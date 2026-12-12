@@ -14,8 +14,11 @@
 // is the one send loop's round: oldest first, one at a time, the first that waits ends it; the bubble runs it again
 // after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
 // The draft – written, not sent yet – lives here too (12.12.2026: a 16-minute dictation lived only in memory and died with the
-// app three times): one file, draft.json, beside the entries (keepDraft/draft/dropDraft; BubbleDraft writes it as it changes),
-// written whole through the same temp-file-and-rename as entry.json; a Forget drops it with the entries.
+// app three times) as the task line it becomes: DraftLines, one d-<clientId> folder per bubble session beside the entries – the
+// queued writes of that line (newest wins) and every file it holds, synced as tasks.addLine {draft: true} (lines().write/upload,
+// two loops: words never wait behind audio). Send is sendDraft: the same line's non-draft addLine with the same client id and
+// the PC's task id, carrying only what the PC does not have yet; a Forget drops the lines with the entries. The hotfix's draft.json
+// is read once into a line and removed (migrate).
 // Pure Java (relay/Json), so a host test pins it (test/phoneuse/OutboxTest.java).
 // Never: Android classes, logs the words, keeps an entry Autark took, or names an entry whose files are not all there.
 package com.teydralab.autark.android.phoneuse;
@@ -57,7 +60,7 @@ final class Outbox {
 
     /** forGood for a call: phoneUse.line's `not_found` (that run no longer holds this phone) is final too – only there. */
     static boolean forGood(String method, String code) {
-        return forGood(code) || (BubbleChat.HOLD_LINE.equals(method) && "not_found".equals(code));
+        return forGood(code) || ((BubbleChat.HOLD_LINE.equals(method) || BubbleChat.DELETE.equals(method)) && "not_found".equals(code));
     }
 
     /** What goes into an entry: a file's name for the agent, its type, and its bytes or a file of the app's to move in. */
@@ -66,8 +69,11 @@ final class Outbox {
         final String mime;
         final byte[] bytes;
         final File file;
-        Part(String name, String mime, byte[] bytes) { this.name = name; this.mime = mime; this.bytes = bytes; this.file = null; }
-        Part(String name, String mime, File file) { this.name = name; this.mime = mime; this.bytes = null; this.file = file; }
+        /** Its file id when the PC has the file already (a draft line's file that went up): it is not uploaded again. */
+        final String fileId;
+        Part(String name, String mime, byte[] bytes) { this.name = name; this.mime = mime; this.bytes = bytes; this.file = null; this.fileId = null; }
+        Part(String name, String mime, File file) { this.name = name; this.mime = mime; this.bytes = null; this.file = file; this.fileId = null; }
+        Part(String name, String mime, File file, String fileId) { this.name = name; this.mime = mime; this.bytes = null; this.file = file; this.fileId = fileId; }
     }
 
     /** One file of an entry: its name in the entry's folder, its name for the agent, its type, its file id once uploaded. */
@@ -88,14 +94,16 @@ final class Outbox {
         final Map<String, Object> fields;
         final String place;
         final String clientId;
+        /** The PC's task id of the draft line this Send turns into a line (null: none – the first create by client id). */
+        final String taskId;
         final String text;
         final long at;
         final List<Item> files;
         Entry(String id, String place, String clientId, String text, long at, List<Item> files) {
-            this(id, place, clientId, text, at, files, "task", null, null);
+            this(id, place, clientId, null, text, at, files, "task", null, null);
         }
-        Entry(String id, String place, String clientId, String text, long at, List<Item> files, String kind, String event, Map<String, Object> fields) {
-            this.id = id; this.place = place; this.clientId = clientId; this.text = text; this.at = at; this.files = files;
+        Entry(String id, String place, String clientId, String taskId, String text, long at, List<Item> files, String kind, String event, Map<String, Object> fields) {
+            this.id = id; this.place = place; this.clientId = clientId; this.taskId = taskId; this.text = text; this.at = at; this.files = files;
             this.kind = kind; this.event = event; this.fields = fields;
         }
     }
@@ -112,13 +120,42 @@ final class Outbox {
     private static final String ENTRY = "entry.json";
     private final File folder;
 
-    Outbox(File folder) { this.folder = folder; }
+    private final DraftLines lines;
+
+    Outbox(File folder) {
+        this.folder = folder;
+        this.lines = new DraftLines(folder);
+    }
+
+    /** The draft lines (the bubble's draft: their writes and files, see DraftLines). */
+    DraftLines lines() { return lines; }
 
     /** The folder under the app's files the bubble's outbox lives in (TodoButton; a Forget with no bubble running, UseService). */
     static final String FOLDER = "bubble-outbox";
 
     /** Puts an entry for the company at `place`: its files first, entry.json last (an entry never names a file that is not there yet). */
     synchronized Entry put(String place, String text, List<Part> parts, long now) throws IOException {
+        return put(place, null, null, text, parts, now);
+    }
+
+    /** Send of the bubble's draft line `clientId` (null: no line was written): the entry carries the line's client id and task id and
+     *  the files the PC does not have yet (moved in from the line, with their file ids when they went up), then `parts` (a
+     *  screenshot taken at Send); the line goes locally once the entry stands – the entry's addLine turns the PC's row into the task. */
+    synchronized Entry sendDraft(String place, String clientId, String text, List<Part> parts, long now) throws IOException {
+        DraftLines.Line line = lines.get(clientId);
+        List<Part> all = new ArrayList<>();
+        if (line != null) {
+            for (DraftLines.Att att : line.waiting()) {
+                if (att.local) all.add(new Part(att.name, att.mime, lines.file(clientId, att), att.fileId));
+            }
+        }
+        all.addAll(parts);
+        Entry entry = put(place, clientId, line == null ? null : line.taskId, text, all, now);
+        if (line != null) lines.remove(clientId);
+        return entry;
+    }
+
+    private Entry put(String place, String clientId, String taskId, String text, List<Part> parts, long now) throws IOException {
         String id = "e" + now + "-" + UUID.randomUUID().toString().substring(0, 8);
         File dir = new File(folder, id);
         if (!dir.mkdirs()) throw new IOException("no outbox folder");
@@ -131,9 +168,10 @@ final class Outbox {
                 if (part.bytes != null) write(target, part.bytes);
                 else if (part.file.renameTo(target)) moved.add(new File[] { part.file, target });
                 else Files.copy(part.file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                files.add(new Item(stored, part.name, part.mime, null));
+                files.add(new Item(stored, part.name, part.mime, part.fileId));
             }
-            Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), text == null ? "" : text, now, files);
+            Entry entry = new Entry(id, place == null ? "" : place, clientId == null ? UUID.randomUUID().toString() : clientId, taskId,
+                    text == null ? "" : text, now, files, "task", null, null);
             save(entry);
             for (Part part : parts) if (part.file != null) part.file.delete(); // a copied one; a moved one is gone already
             return entry;
@@ -161,7 +199,7 @@ final class Outbox {
         File dir = new File(folder, id);
         if (!dir.mkdirs()) throw new IOException("no outbox folder");
         try {
-            Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), text, at,
+            Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), null, text, at,
                     new ArrayList<>(), kind, event, fields);
             save(entry);
             return entry;
@@ -174,7 +212,7 @@ final class Outbox {
     /** The entries, oldest first; a folder without entry.json (a put cut off midway) goes. */
     synchronized List<Entry> entries() {
         List<Entry> out = new ArrayList<>();
-        File[] dirs = folder.listFiles(File::isDirectory);
+        File[] dirs = folder.listFiles(Outbox::isEntryDir);
         if (dirs == null) return out;
         for (File dir : dirs) {
             Entry entry = read(dir);
@@ -184,9 +222,12 @@ final class Outbox {
         return out;
     }
 
-    /** Whether no entry waits (the draft beside them is no entry). */
+    /** An entry's folder: any but a draft line's (DraftLines.PREFIX). */
+    private static boolean isEntryDir(File dir) { return dir.isDirectory() && !dir.getName().startsWith(DraftLines.PREFIX); }
+
+    /** Whether no entry waits (the draft lines beside them are no entries). */
     synchronized boolean isEmpty() {
-        File[] dirs = folder.listFiles(File::isDirectory);
+        File[] dirs = folder.listFiles(Outbox::isEntryDir);
         return dirs == null || dirs.length == 0;
     }
 
@@ -205,7 +246,7 @@ final class Outbox {
     /** task_7h78g0xj: the phone forgot the company at `place` – its entries go unsent, so none reaches a company paired later
      *  on the same local origin (Forget's words say so before). */
     synchronized void forget(String place) {
-        dropDraft(); // the draft goes with any Forget, as the bubble's own draft does (TodoButton.forgetDraft)
+        lines.forget(place); // the draft lines go with any Forget, as the bubble's own draft does (TodoButton.forgetDraft)
         if (place == null) return;
         for (Entry entry : entries()) if (entry.place.equals(place)) remove(entry);
     }
@@ -265,10 +306,10 @@ final class Outbox {
             attachments.add(new String[] { item.fileId, item.name });
         }
         Object result;
-        try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments)); }
+        try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, entry.taskId, attachments)); }
         catch (Refused refused) { // bad_request "Invalid parameter "params.from"": the PC does not know `from` yet
             if (!BubbleChat.olderPc(refused.getMessage())) throw refused;
-            result = wire.call("tasks.addLine", BubbleChat.addLineAsBefore(entry.text, entry.clientId, attachments));
+            result = wire.call("tasks.addLine", BubbleChat.addLineAsBefore(entry.text, entry.clientId, entry.taskId, attachments));
         }
         if (BubbleChat.allFailed(result)) throw new Refused("Autark could not add the task.");
         return result;
@@ -305,6 +346,7 @@ final class Outbox {
         File dir = new File(folder, entry.id);
         File temp = new File(dir, ENTRY + ".tmp");
         Map<String, Object> json = Json.map("place", entry.place, "clientId", entry.clientId, "text", entry.text, "at", entry.at, "files", files);
+        if (entry.taskId != null) json.put("taskId", entry.taskId);
         if (!"task".equals(entry.kind)) {
             json.put("kind", entry.kind); json.put("fields", entry.fields);
             if (entry.event != null) json.put("event", entry.event);
@@ -318,50 +360,28 @@ final class Outbox {
         Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
-    // ------------------------------------------------------------------ the draft: written, not sent yet
+    // ------------------------------------------------------------------ the hotfix's draft.json
 
-    /** The bubble's draft: its words, the caret, the company's link (its device id, may be null) and the call recipient the
-     *  draft keeps (BubbleTarget: a draft keeps its recipient; may be null). */
-    static final class Draft {
-        final String text;
-        final int caret;
-        final String device;
-        final String recipient;
-        Draft(String text, int caret, String device, String recipient) {
-            this.text = text == null ? "" : text; this.caret = caret; this.device = device; this.recipient = recipient;
-        }
-    }
-
-    static final String DRAFT = "draft.json";
-
-    /** The draft on the disk now, whole (temp file and rename); an empty one removes it. */
-    synchronized void keepDraft(Draft draft) throws IOException {
-        if (draft == null || draft.text.isEmpty()) { dropDraft(); return; }
-        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("no outbox folder");
-        Map<String, Object> json = Json.map("text", draft.text, "caret", draft.caret);
-        if (draft.device != null) json.put("device", draft.device);
-        if (draft.recipient != null) json.put("recipient", draft.recipient);
-        commit(new File(folder, DRAFT + ".tmp"), new File(folder, DRAFT), Json.write(json).getBytes(StandardCharsets.UTF_8));
-    }
-
-    /** The draft kept on the disk, or null (none, or unreadable). */
-    synchronized Draft draft() {
-        File file = new File(folder, DRAFT);
+    /** The hotfix build (12.12.2026, before the draft was a line) kept the draft as one file, draft.json: it is read once into a
+     *  draft line for the company at `place` and removed – there is no second store beside the lines. Null: none was there. */
+    synchronized DraftLines.Line migrate(String place, long now) {
+        File file = new File(folder, "draft.json");
+        File temp = new File(folder, "draft.json.tmp");
+        temp.delete();
         if (!file.isFile()) return null;
+        DraftLines.Line line = null;
         try {
             Map<String, Object> json = Json.object(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
             String text = Json.str(json, "text");
-            if (text == null || text.isEmpty()) return null;
-            return new Draft(text, (int) Math.max(-1, Math.min(Integer.MAX_VALUE, Json.num(json, "caret", -1))), Json.str(json, "device"), Json.str(json, "recipient"));
+            if (text != null && !text.isEmpty()) {
+                line = lines.edit(UUID.randomUUID().toString(), place, text, (int) Math.max(-1, Math.min(Integer.MAX_VALUE, Json.num(json, "caret", -1))),
+                        Json.str(json, "device"), Json.str(json, "recipient"), false, now);
+            }
         } catch (IOException | RuntimeException unreadable) {
-            return null;
+            return null; // a broken file stays for the next start; it is no draft
         }
-    }
-
-    /** The draft went out or was cleared: its file goes. */
-    synchronized void dropDraft() {
-        new File(folder, DRAFT).delete();
-        new File(folder, DRAFT + ".tmp").delete();
+        file.delete();
+        return line;
     }
 
     private static Entry read(File dir) {
@@ -386,7 +406,7 @@ final class Outbox {
             @SuppressWarnings("unchecked") Map<String, Object> fields = json.get("fields") instanceof Map ? (Map<String, Object>) json.get("fields") : null;
             if ("log".equals(kind) && (Json.str(json, "event") == null || fields == null)) return null;
             if ("line".equals(kind) && (fields == null || (Json.str(fields, "chat") == null && Json.str(fields, "job") == null))) return null;
-            return new Entry(dir.getName(), place == null ? "" : place, clientId, text == null ? "" : text, Json.num(json, "at", 0), files,
+            return new Entry(dir.getName(), place == null ? "" : place, clientId, Json.str(json, "taskId"), text == null ? "" : text, Json.num(json, "at", 0), files,
                     kind == null ? "task" : kind, Json.str(json, "event"), fields);
         } catch (IOException | RuntimeException unreadable) {
             return null;

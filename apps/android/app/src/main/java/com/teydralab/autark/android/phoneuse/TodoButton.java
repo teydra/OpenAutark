@@ -273,9 +273,28 @@ final class TodoButton {
     /** The text while the window is gone (the link paused), and its caret (-1: the end); on the disk too (kept, BubbleDraft). */
     private String draft = "";
     private int draftCaret = -1;
-    /** The draft on the phone's disk as it changes (12.12.2026: a long dictation died with the app); read back at start(). */
+    /** The draft as the task line it becomes, in the outbox as it changes (12.12.2026: a long dictation died with the app; Vera's
+     *  design B): its words, every dictation piece, its client id – read back at start(). The PC's line is the truth, the outbox
+     *  only its transport (DraftLines): the text loop and the upload loop below send it. */
     private final BubbleDraft kept;
     private boolean closed;
+    /** The draft line's sync (main thread's flags): the small writes (draftNet) and the audio uploads (draftUp) are two loops, so words never wait behind sound. */
+    private final ExecutorService draftNet = Executors.newSingleThreadExecutor(job -> {
+        Thread thread = new Thread(job, "autark-todo-draft-net");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final ExecutorService draftUp = Executors.newSingleThreadExecutor(job -> {
+        Thread thread = new Thread(job, "autark-todo-draft-up");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private boolean draftDue, draftWriting, draftWriteAgain, draftUploading, draftUploadAgain;
+    private int draftTries, uploadTries;
+    private static final long DRAFT_SYNC_MS = 1500;
+    private final Runnable draftRound = this::sendDrafts;
+    /** The client ids whose line was joined with the PC's once (a reopened bubble, Continue) – main thread. */
+    private final java.util.Set<String> reconciled = new java.util.HashSet<>();
 
     /** Main thread: none of these states may disappear in a silent self-update, even with the panel hidden; the draft's
      *  words alone never hold it – they are kept on the disk and come back after it (BubbleDraft.holdsUpdate). */
@@ -350,7 +369,7 @@ final class TodoButton {
         this.keyguard = (KeyguardManager) service.getSystemService(Context.KEYGUARD_SERVICE);
         this.power = (PowerManager) service.getSystemService(Context.POWER_SERVICE);
         this.outbox = new Outbox(new File(service.getFilesDir(), Outbox.FOLDER));
-        this.kept = new BubbleDraft(outbox, draftWork);
+        this.kept = new BubbleDraft(outbox, draftWork, this::draftSoon);
     }
 
     /** Shows while this phone is paired, from now on (the main thread). */
@@ -358,12 +377,13 @@ final class TodoButton {
         UseLink.onLinked(onLink);
         DotCall.PHONE.watch(onCall);
         callChanged(); // a bubble that starts again during a call picks it up
-        Outbox.Draft before = kept.restore(); // the words of a bubble the app lost (a crash, an OS kill, an update) come back
+        DraftLines.Line before = kept.restore(company(), System.currentTimeMillis()); // the line of a bubble the app lost (a crash, an OS kill, an update) comes back
         if (before != null && field == null && draft.isEmpty()) {
             draft = before.text;
             draftCaret = before.caret;
             headDevice = before.device; // a draft keeps its recipient (BubbleTarget) – in its own company only (refreshHead)
             headId = before.recipient;
+            kept.open(false, System.currentTimeMillis()); // the bubble is not open yet: the PC's card says "Recording interrupted" at once
         }
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
@@ -388,12 +408,14 @@ final class TodoButton {
         sendCapture.shutdownNow();
         quickWork.shutdownNow();
         draftWork.shutdown(); // a write under way still ends; the draft stays on the disk for the next start
+        draftNet.shutdownNow(); // the sync is the outbox's: what it did not send waits on the disk for the next start
+        draftUp.shutdownNow();
         main.post(() -> {
             closed = true;
             draftEpoch++;
             if (watchingLock) { try { service.unregisterReceiver(lockChanged); } catch (RuntimeException ignored) { /* gone */ } watchingLock = false; }
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
-            stopAudio(false); main.removeCallbacks(outboxRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
+            stopAudio(false); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
         });
     }
 
@@ -474,6 +496,7 @@ final class TodoButton {
             ensure();
             refreshLanguage();
             sendOutbox(); // the link stands (again): what waits goes out now
+            syncDraft(UseLink.linked()); // and the draft line: joined with the PC's once, its writes and its sound up
             if (!fresh && quickReadable != BubbleLock.readable(locked)) loadQuick(); // locked or unlocked meanwhile: words or only the count
         } else {
             languageFor = null;
@@ -645,6 +668,7 @@ final class TodoButton {
         root = null;
         params = null;
         look = Look.DOT;
+        kept.open(false, System.currentTimeMillis()); // the window is gone: the line stays, its bubble is not open
         dodging = false;
         main.removeCallbacks(dodgeStep);
         BubblePull.changed(service);
@@ -660,6 +684,7 @@ final class TodoButton {
         if (root == null) return;
         look = next;
         refreshLanguage(); // the speech language may have changed on the PC since the link began (due again after SpeechLang.STALE_MS)
+        kept.open(next == Look.PANEL, System.currentTimeMillis()); // the draft line says whether its bubble is open (the PC's "Recording interrupted" card)
         if (next != Look.TAB) dodging = false; // only the dodge itself calls show(TAB) with dodging set
         dot.setVisibility(next == Look.DOT ? View.VISIBLE : View.GONE);
         tab.setVisibility(next == Look.TAB ? View.VISIBLE : View.GONE);
@@ -1207,7 +1232,7 @@ final class TodoButton {
         run(() -> {
             String note;
             try {
-                Outbox.Entry entry = put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked);
+                Outbox.Entry entry = put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked, false);
                 main.post(() -> { busy = false; awaiting = entry.id; awaitingHold = true; showClock(); sendOutbox(); });
                 return;
             } catch (Failed error) {
@@ -1471,8 +1496,11 @@ final class TodoButton {
 
     /** Whether nothing is in the draft (no words, shots or files): only then does the head follow a newer target. */
     private boolean draftEmpty() {
-        return (field != null ? field.length() == 0 : draft.isEmpty()) && post.bare();
+        return (field != null ? field.length() == 0 : draft.isEmpty()) && draftBare();
     }
+
+    /** Whether the draft holds no shot, no file and no dictation piece (words aside). */
+    private boolean draftBare() { return post.bare() && kept.pieces() == 0; }
 
     /** The phone's own target for the linked company, or null. */
     private String phoneTarget(String device) {
@@ -2201,7 +2229,9 @@ final class TodoButton {
         Dictation[] mine = new Dictation[1];
         MicSource source = projection == null ? new Mic(service)
                 : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason, german)); }));
-        mine[0] = new Dictation(service, link, language(), (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source);
+        String at = company();
+        mine[0] = new Dictation(service, link, language(), (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source,
+                (wav, ms) -> kept.piece(at, wav, ms, System.currentTimeMillis())); // every piece, heard or not, is a file of the draft line from the moment it is cut
         if (!mine[0].start()) { source.stop(); say(german ? "Das Mikrofon ging nicht auf." : "The microphone did not open."); return; }
         dictation = mine[0];
         transcribing = false;
@@ -2239,13 +2269,13 @@ final class TodoButton {
             String next = SpokenAudio.join(now, text);
             if (window) setText(next); else { draft = next; keepDraft(); }
         }
-        boolean kept = keepAudio(take.held());
-        say(problem != null ? problem : kept ? heldLine() : text.isEmpty() ? (german ? "Nichts verstanden." : "Didn't catch that.") : null);
+        boolean unheard = take.keepsPieces() ? !take.held().isEmpty() : keepAudio(take.held()); // a take with a sink has every piece on the draft line already
+        say(problem != null ? problem : unheard ? heldLine() : text.isEmpty() ? (german ? "Nichts verstanden." : "Didn't catch that.") : null);
         FutureTask<TodoPost.Shot> picture = sendAfter;
         sendAfter = null;
         if (picture == null) return;
         String words = (window ? field.getText().toString() : draft).trim();
-        if (problem != null || (words.isEmpty() && post.bare())) {
+        if (problem != null || (words.isEmpty() && draftBare())) {
             picture.cancel(true);
             setBusy(false);
             return;
@@ -2279,7 +2309,7 @@ final class TodoButton {
 
     /** The take is dropped (the window goes, the link went): nothing more is sent. */
     private void dropDictation() {
-        if (dictation != null) { keepAudio(dictation.held()); dictation.cancel(); } // what nobody heard yet stays with the draft
+        if (dictation != null) { if (!dictation.keepsPieces()) keepAudio(dictation.held()); dictation.cancel(); } // what nobody heard yet stays with the draft (a take with a sink: every piece is on its line)
         dictation = null;
         transcribing = false;
         keepAwake();
@@ -2314,7 +2344,7 @@ final class TodoButton {
         stopAudio(true); // Send while audio records: the recording goes along
         showMenu(false);
         String text = field.getText().toString().trim();
-        if (dictation == null && text.isEmpty() && post.bare()) {
+        if (dictation == null && text.isEmpty() && draftBare()) {
             if (!wasRecording) say(german ? "Schreib oder sag etwas." : "Type or say something."); // else its line says why nothing came
             return;
         }
@@ -2336,7 +2366,7 @@ final class TodoButton {
         String company = company();
         run(() -> {
             try {
-                Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);
+                Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked, true);
                 main.post(() -> { draftSent(); setBusy(false); awaiting = entry.id; awaitingHold = false; showClock(); sendOutbox(); });
             } catch (Failed error) {
                 main.post(() -> { setBusy(false); say(error.getMessage()); });
@@ -2354,7 +2384,7 @@ final class TodoButton {
      * hears). Sent while locked (`wasLocked`): nothing in OFF, the note for the agent after the words in NOTE (BubbleLock);
      * without a screenshot (Android 8–10) the words say so (NO_SHOT_NOTE) – both on the words' line, never a to-do of their own.
      */
-    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<byte[]> voice, String choice, boolean wasLocked) throws Failed, IOException {
+    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<byte[]> voice, String choice, boolean wasLocked, boolean ofDraft) throws Failed, IOException {
         if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(german ? "Nicht gesendet – die Blase ist auf dem Sperrbildschirm aus." : "Not sent – the bubble is off on the lock screen.");
         String body = BubbleLock.body(text, BubbleLock.noted(choice, wasLocked));
         if (currentPage == null && Build.VERSION.SDK_INT < 30) body = BubbleChat.withNote(body, NO_SHOT_NOTE);
@@ -2365,7 +2395,13 @@ final class TodoButton {
             byte[] wav = SpokenAudio.joinWav(voice);
             parts.add(new Outbox.Part(BubbleChat.dictationName(SpokenAudio.wavMs(wav), 1), "audio/wav", wav));
         }
-        return outbox.put(company, body, parts, System.currentTimeMillis());
+        if (!ofDraft) return outbox.put(company, body, parts, System.currentTimeMillis()); // the dot's hold: a task of its own, the panel's draft is not it
+        // Send: the draft line is turned into the task – the same client id, its task id, only what the PC does not have yet.
+        // The line ends for the bubble first, so a late write of its words never brings it back.
+        String line = kept.id();
+        kept.finish();
+        try { return outbox.sendDraft(company, line, body, parts, System.currentTimeMillis()); }
+        catch (IOException | RuntimeException failed) { if (line != null) kept.adopt(line); throw failed; }
     }
 
     /** Whether words may go from the lock screen now (the person's choice, BubbleLock): the use bubble asks before its field. */
@@ -2447,7 +2483,7 @@ final class TodoButton {
             sentTo(taken.get(i));
             if (!round.sent.get(i).id.equals(awaiting)) continue;
             awaiting = null;
-            if (awaitingHold) holdSent(); else if (look == Look.PANEL && field != null && field.getText().length() == 0 && post.bare()) sent();
+            if (awaitingHold) holdSent(); else if (look == Look.PANEL && field != null && field.getText().length() == 0 && draftBare()) sent();
         }
         for (int i = 0; i < round.refused.size(); i++) {
             if ("line".equals(round.refused.get(i).kind)) {
@@ -2582,7 +2618,8 @@ final class TodoButton {
      *  so nothing of it reaches a company paired later on that origin. */
     void forgetDraft(String origin) {
         draftEpoch++;
-        outbox.forget(origin);
+        kept.finish();
+        outbox.forget(origin); // its draft lines go too, locally (the PC is the one that phone forgot)
         showClock();
         stopAudio(false);
         dropDictation();
@@ -2604,8 +2641,9 @@ final class TodoButton {
         draftCaret = -1;
         if (field != null) setText("");
         if (strip != null) renderStrip();
+        kept.finish(); // the line ended (sent: it is the task now; forgotten: gone) – the next words are a new line
         refreshHead(); // no draft now: the head follows the phone's call target again
-        keepDraft(); // empty: its file goes
+        keepDraft(); // empty: nothing is written
     }
 
     /** The draft as it is now goes to the phone's disk (BubbleDraft, off this thread): the field's text and caret, else the
@@ -2615,7 +2653,137 @@ final class TodoButton {
         if (closed) return;
         String text = field != null ? field.getText().toString() : draft;
         int caret = field != null ? field.getSelectionEnd() : draftCaret;
-        kept.changed(text, caret, headDevice, headId);
+        kept.changed(company(), text, caret, headDevice, headId, look == Look.PANEL);
+    }
+
+    // ------------------------------------------------------------------ the draft line's sync (DraftLines)
+
+    /** The draft line changed on the disk (any thread): its sync starts in a moment – at most one every DRAFT_SYNC_MS while the person types. */
+    private void draftSoon() {
+        main.post(() -> {
+            if (closed || draftDue) return;
+            draftDue = true;
+            main.postDelayed(draftRound, DRAFT_SYNC_MS);
+        });
+    }
+
+    /** The link stands (the main thread): the open draft is joined with the PC's line once (its newer words win), then its writes go. */
+    private void syncDraft(UseLink link) {
+        String id = kept.id();
+        if (link != null && id != null && reconciled.add(id)) {
+            String before = currentText();
+            String origin = link.origin();
+            draftNet.execute(() -> {
+                DraftLines.Line line = null;
+                try { line = outbox.lines().reconcile(wire(link), origin, id, null, System.currentTimeMillis()); }
+                catch (Outbox.Waiting | Outbox.Refused | IOException | RuntimeException away) { main.post(() -> reconciled.remove(id)); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                DraftLines.Line joined = line;
+                main.post(() -> remoteDraft(id, before, joined));
+            });
+        }
+        draftSoon();
+    }
+
+    private String currentText() { return field != null ? field.getText().toString() : draft; }
+
+    /** The PC's words for the open draft came (main thread): shown when the person did not type meanwhile and they differ. */
+    private void remoteDraft(String id, String before, DraftLines.Line line) {
+        if (closed || line == null || !id.equals(kept.id())) return;
+        String now = currentText();
+        if (!now.equals(before) || line.text.equals(now)) return;
+        if (field != null) setText(line.text, line.caret >= 0 ? line.caret : line.text.length());
+        else { draft = line.text; draftCaret = line.caret; }
+    }
+
+    /** The two loops (main thread): the small writes – words, counts, open, attaches – and the audio uploads, each one at a time, each again after a backoff while it waits. */
+    private void sendDrafts() {
+        main.removeCallbacks(draftRound);
+        draftDue = false;
+        UseLink link = UseLink.linked();
+        if (closed || link == null) return;
+        String origin = link.origin();
+        DraftLines lines = outbox.lines();
+        if (draftWriting) draftWriteAgain = true;
+        else {
+            draftWriting = true;
+            draftNet.execute(() -> {
+                boolean waits = true;
+                try { waits = lines.write(wire(link), origin); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                catch (RuntimeException error) { android.util.Log.w("autark", "draft sync failed: " + error.getClass().getName()); }
+                boolean again = waits;
+                main.post(() -> draftWritten(again));
+            });
+        }
+        if (draftUploading) draftUploadAgain = true;
+        else {
+            draftUploading = true;
+            draftUp.execute(() -> {
+                boolean waits = true;
+                try { waits = lines.upload(wire(link), origin); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                catch (RuntimeException error) { android.util.Log.w("autark", "draft upload failed: " + error.getClass().getName()); }
+                boolean again = waits;
+                main.post(() -> draftUploaded(again));
+            });
+        }
+    }
+
+    private void draftWritten(boolean waits) {
+        draftWriting = false;
+        boolean again = draftWriteAgain;
+        draftWriteAgain = false;
+        if (closed) return;
+        if (waits) { draftTries++; main.postDelayed(draftRound, Again.againIn(draftTries, Again.SEND)); }
+        else { draftTries = 0; if (again) draftSoon(); }
+    }
+
+    private void draftUploaded(boolean waits) {
+        draftUploading = false;
+        boolean again = draftUploadAgain;
+        draftUploadAgain = false;
+        if (closed) return;
+        if (waits) { uploadTries++; main.postDelayed(draftRound, Again.againIn(uploadTries, Again.SEND)); }
+        else { uploadTries = 0; if (again) draftSoon(); }
+    }
+
+    /**
+     * The Tasks card's Continue (the page's {t:'draft.continue', clientId, taskId}, NativePort → BubblePull; main thread): the bubble opens
+     * with the draft line `clientId` – the phone's own copy joined with the PC's (the newer words win), or the PC's alone when this
+     * phone never had it. The draft in the bubble now stays as its own line. Send then makes the task.
+     */
+    void continueDraft(String clientId, String taskId) {
+        if (closed || clientId == null || clientId.isEmpty()) return;
+        keepDraft(); // what is in the field now is kept as its own line first
+        UseLink link = UseLink.linked();
+        if (link == null) { Toast.makeText(service, german ? "Gerade nicht mit Autark verbunden." : UseLink.UNLINKED, Toast.LENGTH_SHORT).show(); return; }
+        draftNet.execute(() -> {
+            DraftLines.Line line = outbox.lines().get(clientId);
+            try { line = outbox.lines().reconcile(wire(link), link.origin(), clientId, taskId, System.currentTimeMillis()); }
+            catch (Outbox.Waiting | Outbox.Refused | IOException | RuntimeException away) { /* the phone's own copy, if it has one */ }
+            catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
+            DraftLines.Line found = line;
+            main.post(() -> openDraft(clientId, found));
+        });
+    }
+
+    private void openDraft(String clientId, DraftLines.Line line) {
+        if (closed) return;
+        if (line == null || line.deleted) { Toast.makeText(service, german ? "Den Entwurf gibt es nicht mehr." : "That draft is gone.", Toast.LENGTH_SHORT).show(); return; }
+        kept.adopt(clientId);
+        reconciled.add(clientId);
+        headDevice = line.device;
+        headId = line.recipient;
+        if (root == null) {
+            draft = line.text;
+            draftCaret = line.caret;
+            comeOut(-1, -1);
+        } else if (field != null) {
+            setText(line.text, line.caret >= 0 ? line.caret : line.text.length());
+        }
+        if (root != null) open();
+        draftSoon();
     }
 
     /** An AI tap on Send or Call stays the person's. */
