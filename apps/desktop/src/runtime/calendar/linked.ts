@@ -70,6 +70,7 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
   const link = linkOf(record);
   if (!link || !record) throw new WorkforceError('forbidden', 'Calendar requests come only from linked PCs.');
   const p = plain(params) ? params : {};
+  if (plain(p.agent)) throw new WorkforceError('unavailable', 'Agent calendar requests to linked PCs are disabled.');
   const calendar = s.calendar;
   if (!calendar) throw new WorkforceError('unavailable', 'The calendar is not available on this PC yet.');
   if (p.op === 'add') {
@@ -106,6 +107,7 @@ function facts(s: AskServices, from: number, to: number, local = localAvailabili
 
 /** Asks linked PC `deviceId` (named `who.name` / `who.pc` in the answers); offline: a clear 'unavailable'. */
 export async function askPeer(s: Pick<RuntimeServices, 'devices'>, deviceId: string, params: AskParams, who: { name: string; pc: string }, signal?: AbortSignal): Promise<AskAnswer> {
+  if (params.agent) throw new WorkforceError('unavailable', 'Agent calendar requests to linked PCs are disabled.');
   let online = false;
   try { online = s.devices.online(deviceId); } catch { online = false; }
   if (!online) throw new WorkforceError('unavailable', `${who.name} is offline (${who.pc}).`, { details: { deviceId, reachable: false } });

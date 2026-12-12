@@ -9,7 +9,6 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/calendar.ts';
-import { GoogleAgentDoor } from '../calendar/google-mcp.ts';
 import { CalendarServiceImpl } from '../calendar/service.ts';
 import { CalendarSourcesImpl } from '../calendar/sources/index.ts';
 import { KeepAwake } from '../day/keep-awake.ts';
@@ -25,10 +24,10 @@ export function createCalendar(s: RuntimeServices): void {
   const sources = new CalendarSourcesImpl(s);
   s.calendar = calendar;
   s.calendarSources = sources;
-  const agents = new GoogleAgentDoor(s);
-  s.calendarAgents = agents;
+  // Agent Google access stays off until consent, transport trust and data-lifetime proofs are complete.
+  delete s.calendarAgents;
   registerCalendarAsk(s, EVERY_LINK);
-  const parts: Startable[] = [calendar, sources, agents, new KeepAwake(s)];
+  const parts: Startable[] = [calendar, sources, new KeepAwake(s)];
   running.set(s, parts);
   for (const part of parts) {
     try { part.start(); } catch (error) { s.log.warn('calendar part did not start', { error: String(error) }); }
