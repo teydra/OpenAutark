@@ -10,7 +10,8 @@
 // Owns: param checks. Never: drives the phone or decides what it does.
 
 import '../../../shared/api/methods-phone.ts';
-import { PHONE_LINE_MAX, type PhonePc } from '../../../shared/api/methods-phone.ts';
+import { type PhonePc } from '../../../shared/api/methods-phone.ts';
+import { LINE_TEXT_MAX } from '../../../shared/model/task-center.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { validAddress } from '../../devices/pair-proof.ts';
 import { MAX_ADDRESSES } from '../../devices/reach.ts';
@@ -97,7 +98,7 @@ export function register(table: HandlerTable): void {
   table.add('phoneUse.line', { agent: 'phone', params: {
     type: 'object',
     description: 'The paired phone itself: what the person typed into the bubble, for the run that holds this phone (job) – once per client id.',
-    properties: { job: { type: 'string', minLength: 1, maxLength: 128 }, id: { type: 'string', minLength: 1, maxLength: 128 }, text: { type: 'string', minLength: 1, maxLength: PHONE_LINE_MAX } },
+    properties: { job: { type: 'string', minLength: 1, maxLength: 128 }, id: { type: 'string', minLength: 1, maxLength: 128 }, text: { type: 'string', minLength: 1, maxLength: LINE_TEXT_MAX } },
     required: ['job', 'id', 'text'], additionalProperties: false,
   } }, async (params, ctx) => {
     const deviceId = deviceOf(ctx);
@@ -105,7 +106,7 @@ export function register(table: HandlerTable): void {
     onlyKeys(o, ['job', 'id', 'text']);
     const inputs = ctx.services.phones?.inputs;
     if (!inputs) throw new WorkforceError('not_found', 'Phone use is not available on this PC.');
-    await inputs.accept(deviceId, { job: text(o, 'job', { max: 128 }), id: text(o, 'id', { max: 128 }), text: text(o, 'text', { max: PHONE_LINE_MAX, multiline: true }) });
+    await inputs.accept(deviceId, { job: text(o, 'job', { max: 128 }), id: text(o, 'id', { max: 128 }), text: text(o, 'text', { max: LINE_TEXT_MAX, multiline: true }) });
     return { ok: true as const };
   });
 
