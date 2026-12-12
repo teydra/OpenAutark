@@ -13,7 +13,7 @@
 
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { counterpartId, displayTitle } from '../../shared/text/chat-names.ts';
+import { counterpartId, displayTitle, nameAndTopic } from '../../shared/text/chat-names.ts';
 import { knownAgentMap, settings } from './store.ts';
 import { peopleMap } from './people.ts';
 import { selfIdentity } from './self-identity.ts';
@@ -46,6 +46,11 @@ function activeMembers(chat: ChatMembers): Member[] {
 export function chatTitle(chat: ChatNaming): string {
   if (chat.id && chat.task) return taskTitle(chat.id) || UNKNOWN_TASK;
   return displayTitle(chat, activeMembers(chat), HUMAN_ID, memberName) || UNTITLED_CHAT;
+}
+
+/** A 1:1 about a topic, in its two parts (the phone header gives each its own line); else undefined – a task's room too. */
+export function chatTopic(chat: ChatNaming): { name: string; topic: string } | undefined {
+  return chat.task ? undefined : nameAndTopic(chat, activeMembers(chat), HUMAN_ID, memberName);
 }
 
 /** The one active member besides the caller (two-member room, or a room of one the caller is not in); else undefined. */

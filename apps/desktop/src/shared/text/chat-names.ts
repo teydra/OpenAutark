@@ -98,6 +98,26 @@ export function onlyNames(title: string, names: readonly string[]): boolean {
   return Boolean(title.trim()) && parts.every((part) => part && names.includes(part));
 }
 
+/** The title that names a topic: none for the default 1:1 and for a two-member room titled with its members' names. */
+function topicTitle(chat: { title: string; settings?: { direct?: boolean } }, ids: readonly string[], nameOf: (id: string) => string | undefined): string {
+  const stored = chat.title.trim();
+  const names = () => ids.map((id) => nameOf(id)?.trim()).filter((name): name is string => Boolean(name)); // asked only for two members
+  return chat.settings?.direct || (ids.length === 2 && onlyNames(stored, names())) ? '' : stored;
+}
+
+/** A 1:1 of `viewerId` about a topic – the two parts of its "name · topic" title; else undefined. */
+export function nameAndTopic(
+  chat: { title: string; settings?: { direct?: boolean } },
+  active: ReadonlyArray<{ memberId: string }>,
+  viewerId: string,
+  nameOf: (id: string) => string | undefined,
+): { name: string; topic: string } | undefined {
+  const other = counterpartId(active, viewerId);
+  const name = other === undefined ? '' : nameOf(other)?.trim();
+  const topic = topicTitle(chat, active.map((member) => member.memberId), nameOf);
+  return name && topic ? { name, topic } : undefined;
+}
+
 /**
  * B-050 K2: the chat's title as `viewerId` sees it (`active`: its active members; `nameOf`: a
  * member's display name, undefined when unknown). The default 1:1 (settings.direct) is named by its
@@ -118,7 +138,7 @@ export function displayTitle(
   const stored = chat.title.trim();
   const names = (ids: string[]) => ids.map((id) => nameOf(id)?.trim()).filter((name): name is string => Boolean(name));
   const ids = active.map((member) => member.memberId);
-  const title = chat.settings?.direct || (ids.length === 2 && onlyNames(stored, names(ids))) ? '' : stored;
+  const title = topicTitle(chat, ids, nameOf);
   if (active.length === 2) {
     const other = counterpartId(active, viewerId);
     if (other === undefined) return title || names(ids).join(' & ') || stored;
