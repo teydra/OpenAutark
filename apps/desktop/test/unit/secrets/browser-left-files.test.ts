@@ -42,7 +42,7 @@ function rig(base: string, folders: Folders | undefined, launch: () => void) {
     services: { paths: { temp }, secrets, clock: new ManualClock(), org: { list: () => [] }, host: { ...(folders ? { userFolders: async () => folders } : {}), showWindow: async () => { front.push('front'); } } },
   } as never;
   const call = (method: string, params?: unknown) => Promise.resolve(table.get(method)!.handler(params as never, ctx)) as Promise<Answer>;
-  return { call, front, temp, home, stop };
+  return { call, front, temp, home, stop, secrets };
 }
 
 function bases(): { base: string; dir: (name: string) => string; done: () => void } {
@@ -228,6 +228,19 @@ test('a password export too large to read is called a password file, with its pa
     await assert.rejects(r.call('secrets.browserTake'), unread);
     assert.deepEqual(await r.call('secrets.browserDeleteLeft'), { deleted: [big], left: [] });
     assert.equal(existsSync(big), false);
+  } finally { t.done(); }
+});
+
+test('an export with more than 10,000 logins is never cut: nothing is imported, the file stays and its path is said', async () => {
+  const t = bases();
+  try {
+    const desktop = t.dir('Desktop');
+    const r = rig(t.base, { downloads: t.dir('Downloads'), documents: t.dir('Documents'), desktop }, () => undefined);
+    const file = path.join(desktop, 'Chrome Passwords.csv');
+    writeFileSync(file, CHROME('u', 'p-row') + 'example.test,https://example.test/,u,p-row,\n'.repeat(10_000)); // 10,001 rows
+    await assert.rejects(r.call('secrets.browserTake', { path: file }), (error: Error) => error.message.startsWith(`Autark could not read the password file ${file} `) && /10,000 logins/.test(error.message));
+    assert.ok(existsSync(file), 'the only full copy stays');
+    assert.equal(r.secrets.list().length, 0, 'no first 10,000 either');
   } finally { t.done(); }
 });
 

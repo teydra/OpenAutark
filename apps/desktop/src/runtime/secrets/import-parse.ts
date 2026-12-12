@@ -80,7 +80,7 @@ function skipList() {
 
 /** A larger text is refused (an export of thousands of logins is far smaller). */
 export const MAX_IMPORT_CHARS = 5 * 1024 * 1024;
-/** At most this many rows are read. */
+/** At most this many entries are imported; a file with more is refused whole, never cut. */
 export const MAX_IMPORT_ROWS = 10_000;
 /** The format of a CSV with a password column that no known browser or password manager wrote (e.g. a project's users.csv). */
 export const GENERIC_EXPORT = 'a password export';
@@ -154,10 +154,11 @@ function delimiterOf(text: string): string {
 
 /**
  * RFC 4180 rows: quoted fields with "" escapes and line breaks; CRLF or LF; a leading BOM dropped; empty lines skipped.
+ * Reading stops after `maxRows`: the default is the header and one row more than an import takes, so fromCsv sees a file that is over.
  * `broken` (optional) gets the index of each row whose quotes are wrong – a quote inside a plain field, text after a closing
  * quote, a quote never closed – so a caller can skip such a row instead of trusting a guessed split.
  */
-export function parseCsv(input: string, maxRows = MAX_IMPORT_ROWS + 1, broken?: Set<number>): string[][] {
+export function parseCsv(input: string, maxRows = MAX_IMPORT_ROWS + 2, broken?: Set<number>): string[][] {
   const text = input.replace(/^﻿/, '');
   const delimiter = delimiterOf(text);
   const rows: string[][] = [];
@@ -295,10 +296,11 @@ interface BitwardenItem {
 
 function fromBitwardenJson(data: { encrypted?: boolean; items?: BitwardenItem[]; folders?: Array<{ id?: string; name?: string }> }): ParsedExport {
   if (data.encrypted) throw new Error('This Bitwarden export is encrypted. Export it again as "JSON" or ".csv" (not the encrypted format).');
+  if ((data.items?.length ?? 0) > MAX_IMPORT_ROWS) throw new Error(`The file has more than ${MAX_IMPORT_ROWS} entries.`);
   const folders = new Map((data.folders ?? []).map((folder) => [folder.id, folder.name]));
   const items: ImportedItem[] = [];
   const skips = skipList();
-  for (const entry of (data.items ?? []).slice(0, MAX_IMPORT_ROWS)) {
+  for (const entry of data.items ?? []) {
     const folder = clean(entry.folderId ? folders.get(entry.folderId) ?? undefined : undefined);
     const name = clean(entry.name ?? undefined)?.slice(0, 120);
     const notes = clean(entry.notes ?? undefined);

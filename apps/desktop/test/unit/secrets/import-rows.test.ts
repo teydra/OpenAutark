@@ -66,3 +66,12 @@ test('two logins of one site get separate names from a browser; one login keeps 
   assert.deepEqual(labels, ['example.test', 'example.test/shop', 'example.test', 'other.test'].sort());
   assert.ok(!labels.some((label) => /token|a1b2c3|reset/.test(label ?? '')));
 });
+
+test('10,000 logins are read whole; one more and the file is refused, never cut (CSV and Bitwarden JSON)', () => {
+  const csv = (rows: number) => HEADER + 'x.example,https://x.example/,alex@example.test,fine-pass-1,\r\n'.repeat(rows);
+  assert.equal(parseExport(csv(10_000), 'Chrome Passwords.csv').items.length, 10_000);
+  assert.throws(() => parseExport(csv(10_001), 'Chrome Passwords.csv'), /more than 10000 entries/);
+  const json = (rows: number) => JSON.stringify({ items: Array.from({ length: rows }, () => ({ type: 1, login: { password: 'fine-pass-1' } })) });
+  assert.equal(parseExport(json(10_000)).items.length, 10_000);
+  assert.throws(() => parseExport(json(10_001)), /more than 10000 entries/);
+});
