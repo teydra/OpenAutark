@@ -54,3 +54,14 @@ test('a draft made through PC A and sent through PC B is one task on both', asyn
   assert.equal(again.tasks[0].id, id);
   for (const pc of [a, b]) assert.deepEqual(rows(pc), [[id, 'open']]);
 });
+
+test('the person\'s phone gets the draft row – its Tasks page shows the card from its own copy', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  const phone = makePc(net, 'dev_phone', 0, { kind: 'phone' });
+  link(a, phone);
+  await settle();
+  const id = (await write(a, { draft: true, clientId: 'd3', text: 'on the way' })).tasks[0].id;
+  await settle();
+  assert.deepEqual(rows(phone), [[id, 'draft']]);
+});

@@ -24,6 +24,8 @@ import { Header } from '../lib/header.tsx';
 import { isMobile, todoClock, todos } from '../lib/store.ts';
 import { hiddenSources, watchSources } from './calendar-sources.ts';
 import { DayLine } from './DayLine.tsx';
+import { DraftCards } from './DraftCard.tsx';
+import { useInterruptedDrafts } from './use-drafts.ts';
 import { busyDays, dayAgenda, nextUp } from './day-preview.ts';
 import { DayList, NextUp } from './DayPreview.tsx';
 import { lineDays, windowSpan } from './day-strip.ts';
@@ -129,6 +131,7 @@ export function TasksPage(props: { scope?: PageScope }) {
   }, [span.first, span.days, zone]);
 
   const index = taskIndex.value;
+  const drafts = useInterruptedDrafts(scope);
   const children = useMemo(() => childrenOf(index), [index]);
   const cards = useMemo(() => waitingCards(new Map([...todos.value, ...index.values()].map((task) => [task.id, task])).values(), now), [index, todos.value, Math.floor(now / 60_000)]);
   const selected = routePart().task ?? null; // the open task (its chat in the main zone): its row is marked
@@ -150,6 +153,7 @@ export function TasksPage(props: { scope?: PageScope }) {
   );
   const list = (
     <section class="tasks-list" aria-label="Tasks">
+      {!past && !searching && <DraftCards drafts={drafts} scope={scope} now={now} />}
       {onToday && !searching && <NextUp lines={nextUp(rows, now, zone, lookup, hiddenSources.value)} wide={wide} />}
       {!past && <TaskInput scope={scope} />}
       {(phone || scope === 'pane') && <QuestChips index={index} />}

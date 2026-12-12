@@ -111,11 +111,13 @@ export interface Line {
   choice: Signal<PhraseChoice>;
   field: { current: HTMLTextAreaElement | null };
   files: Signal<Attachment[]>;
+  /** The draft line (the Android bubble's, "Recording interrupted" card › Continue) this field holds: its send turns that row into the line (draft-model.ts draftSendFields). null: a new line. */
+  continues: Signal<{ id: string; clientId: string; pieces: string[] } | null>;
 }
 
 const newLine = (): Line => ({
   text: signal(''), choice: signal(NO_CHOICE), field: { current: null },
-  files: signal([]),
+  files: signal([]), continues: signal(null),
 });
 
 const lines: Record<PageScope, Line> = { main: newLine(), pane: newLine() };
@@ -127,4 +129,5 @@ export function clearLine(line: Line): void {
   line.text.value = '';
   line.choice.value = NO_CHOICE;
   line.files.value = [];
+  line.continues.value = null;
 }

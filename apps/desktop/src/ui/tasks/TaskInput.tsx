@@ -39,7 +39,7 @@ export async function submitLine(scope: PageScope, slotAt?: number): Promise<boo
   const line = lineOf(scope);
   const text = line.text.peek();
   if (!text.trim() && !line.files.peek().length) return false;
-  const sent = await sendLine(text, line.choice.peek(), line.files.peek(), slotAt);
+  const sent = await sendLine(text, line.choice.peek(), line.files.peek(), slotAt, line.continues.peek() ?? undefined);
   if (!sent) return false; // the call failed whole: the line stays as it was
   const given = sent.tasks.find((task) => !isMine(task));
   if (given) pushToast({ title: `${sent.tasks.length > 1 ? `${sent.tasks.length} tasks` : 'Task'} → ${doerName(doerOf(given))}` }, 3000);

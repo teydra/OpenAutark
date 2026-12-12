@@ -28,7 +28,7 @@ export interface DeviceCaps {
   /**
    * 12.12.2026 (0.3.56): this PC knows the 'draft' task state (the Android bubble's line before Send – tasks/draft.ts). A PC
    * before it would store a draft as an ordinary task and show it; sync (devices/sync/access.ts mayHave) sends draft rows
-   * only to a PC that says so. Older PCs send none.
+   * only to a PC that says so. Older PCs send none. Phones get them without it: no router there, and their page comes from a PC.
    */
   draftLines?: true;
 }
