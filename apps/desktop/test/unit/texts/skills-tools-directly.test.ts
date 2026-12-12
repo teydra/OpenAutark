@@ -11,6 +11,7 @@ const NO_TOOL = new Set([
   'models.list', // only for {"refresh":true}: the tool has no refresh
   'agents.get', 'bridges.list', 'bridges.disconnect', 'chats.connectExternal', 'rpc.methods',
   'voice.localModels', 'voice.pullLocal',
+  'agents.contextInspect', // the agent's own look at its latest request: the viewer's RPC, no tool
   'agents.voices', // a tool now; stays only while agent-portrait still says `wf call` (#527 / #541 change that line)
 ]);
 

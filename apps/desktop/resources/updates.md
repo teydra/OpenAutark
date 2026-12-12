@@ -6,7 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## Unreleased
-AIs: open Context at the bottom of an AI’s profile to see its latest model request with secrets masked, or a clearly marked partial record where the exact request is not available. Captures stay on the PC that ran the AI; it no longer writes last-prompt.md or last-run.md.
+AIs: open Context at the bottom of an AI’s profile to see its latest model request with secrets masked, or a clearly marked partial record where the exact request is not available. Captures stay on the PC that ran the AI; no last-prompt.md or last-run.md is written or read any more. An older version may have left these two in the AIs' folders (agents/<id>/): look for them and delete them.
 
 ## 0.3.57
 Dictation: a Gemini key (or another model that hears audio and is billed per use) now writes your dictation when no free or plan way can and paid use is allowed – before, it was left out and this PC's small model wrote it. A key may be named for speech to text only in settings.json (models with "uses": ["stt"]). When only the small local model could hear you, Autark says so once.

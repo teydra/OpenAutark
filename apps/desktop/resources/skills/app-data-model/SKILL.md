@@ -53,7 +53,7 @@ Skill `chat-bridge` builds a whole channel from this.
 
 ## Settings and agents
 - `settings.json`: every setting with its comment; skill `app-settings`. Models and providers: skill `ai-providers`.
-- `agents/<id>/`: `SYSTEM.md` (applies at once), `agent.json`, `skills/<name>/SKILL.md`, `last-prompt.md` (what was last sent).
+- `agents/<id>/`: `SYSTEM.md` (applies at once), `agent.json`, `skills/<name>/SKILL.md`. What was last sent is no file: `agents.contextInspect`.
   `agents/README.md` says who is who. `agents.list`, `agents.create`, `agents.update` are the same over RPC.
   A folder no agent in `agents.list` owns is an archived agent's: `agents.list` with `includeArchived` names it, `untouched`
   when it never worked here (a first-run Manager retired when its PC joined) – its folder stays for a restore.

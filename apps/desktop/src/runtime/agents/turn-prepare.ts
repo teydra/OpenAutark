@@ -18,8 +18,7 @@
 // cannot know it. The prompt: the stable part is the system prompt; the live (volatile) part goes to the engine with the turn,
 // which sends it as the first block of the input (engines/shared.ts contextText) – all of it on a new, renewed or rebuilt
 // session or a stateless engine (my latest answers kept in my run log follow it as the input's first lines), only what changed since my last finished
-// turn on a resumed one (B-049 F6, volatile-delta.ts; turn-finish records what it then holds). B-066: last-prompt.md shows
-// both as they go out this turn, written once the session is chosen.
+// turn on a resumed one (B-049 F6, volatile-delta.ts; turn-finish records what it then holds).
 // Whose turn (tasks/owners.ts): a follow-up (retry/review) for a task another agent owns now plans
 // no turn (its owner's manager's review does). Only a wake the human caused
 // (answer, approval, or a manual run – messages.retry wakes 'manual' with the stopped run's task)

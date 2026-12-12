@@ -8,9 +8,8 @@
 // store.loadAll), then "From next context" (stored as the start model, applied when its context is next rebuilt) or
 // "Now" (asks "Switch model now?" first; the agent reads the whole conversation again) – a start value it changes
 // itself when the work needs another,
-// and the runtime tells it who set it (models.setPolicy stores pinBy). Then the agent's two files that open in
-// the pane's file tab (SYSTEM.md, last-prompt.md; B-081: a missing SYSTEM.md opens in the editor, a missing
-// last-prompt.md on the not-found page), the agent folder with its skills (the agent and the AI write
+// and the runtime tells it who set it (models.setPolicy stores pinBy). Then the agent's own files that open in
+// the pane's file tab (SYSTEM.md, HUMAN.md; B-081: a missing one opens in the editor), the agent folder with its skills (the agent and the AI write
 // SKILL.md files; here only their names and "Open folder") and the schedules it owns – its notes and posts, the person's
 // one place for them (Settings › Scheduled holds the person's own): the next three by their next run, the rest (later
 // ones, then the paused and ended schedules with local history) under one fixed "More (n)" toggle at the end (opening it
@@ -202,7 +201,6 @@ function FolderSection(props: { agent: Agent }) {
       <Section title="Files">
         <FileRow folder={folder} name={SYSTEM_FILE} hint="Its instructions" create />
         <FileRow folder={folder} name={HUMAN_FILE} hint="Your own lines to it, near the end of its instructions" create />
-        <FileRow folder={folder} name="last-prompt.md" hint="The whole system prompt the app sent on its last turn" />
       </Section>
     )}
     <Section title="Skills" action={platform === 'desktop' && folder ? <button type="button" class="text-button" onClick={open}>Open folder</button> : undefined}>

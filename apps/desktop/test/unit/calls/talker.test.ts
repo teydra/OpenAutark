@@ -15,7 +15,7 @@ import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { quietPickupLine } from '../../../src/runtime/chat/quiet-pickup.ts';
 import { CALL_WAKE, CallTalker, actsOn, handOver } from '../../../src/runtime/calls/talker.ts';
-import { CALL_VOICE, voiceEndAsk, workLine } from '../../../src/runtime/calls/talker-prompt.ts';
+import { CALL_VOICE, voiceEndAsk, voiceSystem, workLine } from '../../../src/runtime/calls/talker-prompt.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { callRecord } from '../../../src/shared/model/call.ts';
@@ -671,3 +671,17 @@ test('no tag of the voice reaches the call card: the summary line and what an ag
   assert.equal(summaryText('Summary: Strudel. <main next>look it up</main'), 'Strudel. look it up');
   assert.equal(readVoice('Ich schaue nach. <main now').say, 'Ich schaue nach.', 'a tag cut off at the end');
 });
+
+test('the voice knows my latest run from the run log, secrets redacted before the cut', () => {
+  const h = setup(() => 'Ja.');
+  const run = { id: 'run_1', agentId: 'ag_ava', trigger: 'message', status: 'done', summary: 'short' };
+  const items = [
+    { id: '1', runId: 'run_1', seq: 1, kind: 'tool_call', name: 'files.read', data: { summary: 'read s3cret notes' }, createdAt: 0 },
+    { id: '2', runId: 'run_1', seq: 2, kind: 'note', name: 'Answer', data: { answer: true, text: 'The build is done.' }, createdAt: 0 },
+  ];
+  Object.assign(h.services, { runs: { list: () => [run], listTopLevel: () => [run], items: () => items } });
+  const system = voiceSystem(h.services as RuntimeServices, 'ag_ava', h.solo.id);
+  assert.match(system, /My latest run:\n- files\.read: read \[hidden\] notes\nI said at the end: The build is done\./);
+  assert.doesNotMatch(system, /s3cret/);
+});
+

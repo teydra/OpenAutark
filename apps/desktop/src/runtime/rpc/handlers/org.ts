@@ -111,7 +111,8 @@ export function register(table: HandlerTable): void {
       offset: { type: 'integer', minimum: 0 }, query: { type: 'string', maxLength: 200 },
     },
   } }, (params, ctx) => {
-    const principal = contextPrincipal({ caller: ctx.scope });
+    // Not an owner rule: whoever acts for the capture's principal reads it – the person, or the agent in its own turn.
+    const principal = contextPrincipal({ caller: ctx.scope, runsOf: (agentId) => ctx.services.runs.list(agentId, 10) });
     if (principal === undefined) throw new WorkforceError('forbidden', 'This connection has no context principal.');
     ctx.services.org.require(id(input(params)));
     return capturesOf(ctx.services.db).inspect(principal, params);

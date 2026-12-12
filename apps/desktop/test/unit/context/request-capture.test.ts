@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { contextPrincipal } from '../../../src/runtime/context/principal.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { attemptWithClaudeTap, startClaudeTap } from '../../../src/runtime/context/claude-tap.ts';
 import { RequestCaptures } from '../../../src/runtime/context/request-capture.ts';
 import { postJson } from '../../../src/runtime/engines/http/common.ts';
@@ -139,4 +141,18 @@ test('a proven forwarding failure before dispatch allows one retry without the o
     return 'failed';
   }, (result) => result === 'failed');
   assert.deepEqual(attempt, { result: 'untapped', fallback: 'claude-tap' });
+});
+
+test('a Context read is answered for the principal the caller acts for, not for an owner: unknown callers get none', () => {
+  const run = (status: 'running' | 'done', principal?: string) => ({ id: 'r', agentId: id, trigger: 'message', status, principal }) as const;
+  const of = (caller: ClientScope, runs: ReturnType<typeof run>[] = []) => contextPrincipal({ caller, runsOf: () => runs });
+  assert.equal(of({ kind: 'owner', person: true }), 'company');
+  assert.equal(of({ kind: 'device', deviceId: 'd' }), 'company');
+  // The agent's own look, only inside its turn and only when that turn's principal is one.
+  assert.equal(of({ kind: 'owner', agentId: id }, [run('running')]), 'company');
+  assert.equal(of({ kind: 'owner', agentId: id }, [run('running', 'user:7'), run('done')]), 'user:7');
+  assert.equal(of({ kind: 'owner', agentId: id }, [run('done')]), undefined);
+  assert.equal(of({ kind: 'owner', agentId: id }, [run('running', 'user:7'), run('running')]), undefined);
+  assert.equal(of({ kind: 'owner' }, [run('running')]), undefined);
+  assert.equal(of({ kind: 'peer', deviceId: 'd' }, [run('running')]), undefined);
 });
