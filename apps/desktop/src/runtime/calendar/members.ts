@@ -155,6 +155,8 @@ export async function availability(s: MemberServices, member: Member, from: numb
   if (member.where === 'none') throw new WorkforceError('not_found', member.reason);
   if (member.where === 'here') return localAvailability(s, member.ownerId, from, to, member.room === true, op === 'list');
   if (member.where === 'address') return addressAvailability(s, member.address, from, to);
+  // Older peers can return synced Google times even for busy. Until the peer path is verified, only the person's page may ask.
+  if (op === 'busy') throw new WorkforceError('unavailable', 'Agent calendar requests to linked PCs are disabled.');
   const reply: AskAnswer = await askPeer(s, member.deviceId, { op, from, to }, { name: member.name, pc: member.pc }, signal);
   return { tz: reply.tz, hours: reply.hours, bufferMin: reply.bufferMin, busy: reply.busy, fixed: reply.fixed, ...(reply.entries ? { entries: reply.entries } : {}) };
 }
