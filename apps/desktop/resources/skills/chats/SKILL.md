@@ -58,7 +58,7 @@ whom I want to act and name the others plainly.
 
 ## Knowing where I am
 
-Every line I receive names its chat, its author and its number – `[ch_7f3kq "Rechnungen" · Kim (CEO) · 14:05 #57]` – and
+Every line I receive names its chat, its author and its number – `[ID "Rechnungen" · Kim (CEO) · 14:05 #57]` – and
 "## My chats" lists all of mine with their newest line. A line from a chat I worked in earlier I answer there, wherever
 my current work began.
 
@@ -78,12 +78,12 @@ until I, my lead or the person names another.
 ## The block
 
 ```
-<chat to="ch_7f3kq">Paid the invoice, receipt attached.</chat>
-<chat to="ch_7f3kq ch_9xk2m" push files="out/receipt.pdf">The supplier changed the IBAN – I stopped the transfer.</chat>
-<chat to="ch_4mz8p" quiet>The numbers are with Mara; the draft follows from them.</chat>
+<chat to="ID">Paid the invoice, receipt attached.</chat>
+<chat to="ID ID2" push files="out/receipt.pdf">The supplier changed the IBAN – I stopped the transfer.</chat>
+<chat to="ID" quiet>The numbers are with Mara; the draft follows from them.</chat>
 ```
 
-`to` takes one or more chat ids; `push` or `quiet` set the level (none: normal); `files` takes workspace paths, file ids
+`to` takes one or more chat ids – ID stands for the chat's or task's id exactly as My chats or the task list shows it, e.g. 3.1.2; `push` or `quiet` set the level (none: normal); `files` takes workspace paths, file ids
 or stored-at paths. Ask blocks and ```app todo blocks inside become the person's tasks as usual. A block that is not
 posted – a chat I am no member of, a missing file – is told to me, so silence means it stands in the chat. When others
 wrote in that chat since my turn began, my block is held once and I see their lines: if mine still adds something, I
