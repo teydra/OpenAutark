@@ -9,8 +9,13 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { ownPageUrl, startRuntime } from '../e2e/lib/runtime-client.mjs';
+import { detectChannel } from '../../src/runtime/browser/channel.ts';
 
 const TOPIC = 'Tick test for the phone app';
+// The runtime's own page needs an installed Chrome or Edge (as secret-attachments-window.test.mjs opens it);
+// AUTARK_TEST_CHROMIUM names another browser.
+const executablePath = process.env.AUTARK_TEST_CHROMIUM;
+const channel = executablePath ? undefined : process.env.WORKFORCE_PWA_CHANNEL || detectChannel();
 const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : '';
 
 test('phone: the header of a chat with a topic shows the topic, at 270, 360 and 390 px', { timeout: 180_000 }, async (t) => {
@@ -23,15 +28,12 @@ test('phone: the header of a chat with a topic shows the topic, at 270, 360 and 
   const errors = [];
   /** The runtime's own page in a browser of its own: the phone's (touch) or the computer's. */
   const open = async (options) => {
-    const browser = await chromium.launch({ executablePath: process.env.AUTARK_TEST_CHROMIUM });
+    const browser = await chromium.launch({ executablePath, channel });
     t.after(() => browser.close());
     const page = await (await browser.newContext({ colorScheme: 'dark', ...options })).newPage();
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('console', (line) => { if (line.type() === 'error') errors.push(line.text()); });
     await page.goto(ownPageUrl(runtime));
-    await page.locator('.shell, .mobile-shell').first().waitFor({ timeout: 30_000 }).catch(async (error) => {
-      throw new Error(`no app on the page. It shows: "${(await page.locator('body').innerText()).slice(0, 300)}" (${(await page.content()).length} characters); errors: ${errors.join(' | ').slice(0, 600)}; runtime: ${runtime.stderr().slice(-600)}`, { cause: error });
-    });
+    await page.locator('.shell, .mobile-shell').first().waitFor({ timeout: 30_000 });
     await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
     await page.locator('.chat-header .chat-title').waitFor({ timeout: 15_000 });
     return page;
