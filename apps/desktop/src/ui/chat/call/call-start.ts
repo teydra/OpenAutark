@@ -61,7 +61,7 @@ export async function startCall(conversationId: string, callId?: string, deps: T
   await talk(conversationId, callId, deps, deps.prepare(), there && callId !== undefined); // inside the tap: mobile browsers keep a later output suspended
 }
 
-/** How often the page asks the PC that rang (the app moves it between the tries, or the link comes back), and the pause between them. */
+/** How often one answer asks the PC that rang, in all (the app moves the page between the tries, or the link comes back), and the pause between them. */
 export const RING_TRIES = 4;
 export const RING_RETRY_MS = 1000;
 
@@ -76,26 +76,30 @@ export function answerRing(conversationId: string, callId: string, deps: TalkDep
  * (accepted-call.ts atRingingPc), the start that answers the ring – the real one (calls.start, calls.realtimeOpen), so the AI's
  * opening line stays with the voice that speaks it – asks the PC the page is on with `there`; a PC that did not ring refuses,
  * naming the one that did (details.rang), the app moves the page there – it keeps it there for a minute, across a link flap – and
- * the start is asked again; a connection that broke under the ask is asked again too. After RING_TRIES it is answered where the
- * page is, as before (a call that is answered still beats one that is not); any other refusal (the call ended …) is the start's
+ * the start is asked again; a connection that broke under the ask is asked again too. `asked` counts the asks of this one answer
+ * over all its starts – the voice conversation that takes over after a failed live or realtime start gets no second round. After
+ * RING_TRIES it is answered where the page is, as before (a call that is answered still beats one that is not); any other refusal (the call ended …) is the start's
  * own. Without the app – a browser, an older app, the iPhone – nothing is asked `there`.
  */
-async function atTheRingingPc(deps: TalkDeps, start: (there: boolean) => Promise<void>): Promise<void> {
-  for (let tried = 1; ; tried++) {
+async function atTheRingingPc(deps: TalkDeps, asked: { times: number }, start: (there: boolean) => Promise<void>): Promise<void> {
+  while (asked.times < RING_TRIES) {
+    asked.times++;
     try { return await start(true); } catch (error) {
       const rang = error instanceof RpcError ? error.data.details?.['rang'] : undefined;
       if (typeof rang !== 'string' && !connectionFailure(error)) throw error;
-      if (tried >= RING_TRIES) return start(false);
+      if (asked.times >= RING_TRIES) break;
       if (typeof rang === 'string') await deps.move(rang);
       await deps.pause(RING_RETRY_MS);
     }
   }
+  return start(false);
 }
 
 /** startCall from the point where the audio output exists. */
 async function talk(conversationId: string, callId: string | undefined, deps: TalkDeps, output: AudioContext | null, there = false): Promise<void> {
   liveMiss.value = null;
-  const ring = (start: (here: boolean) => Promise<void>) => there ? atTheRingingPc(deps, start) : start(false);
+  const asked = { times: 0 };
+  const ring = (start: (here: boolean) => Promise<void>) => there ? atTheRingingPc(deps, asked, start) : start(false);
   // The voice conversation takes the ring itself (without `there`): a ring no start answered yet is asked on the PC that rang first.
   const askRing = async () => {
     if (!there || !callId) return;

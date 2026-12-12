@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.56
+Calls on your phone: a call you answered for another PC now stays on that PC for as long as you talk, also when that PC runs an older Autark – before, the phone could move to another PC after a minute, in the middle of the call (needs the updated Android app). And when the live voice cannot start after you accept, the free voice takes over a few seconds sooner. Nothing from an older version has to be repaired.
+
 ## 0.3.55
 Calls: answering on your phone now works when the call came from your other PC. Before, if your phone was linked to a different PC than the one that rang, or its link dropped for a moment just as you tapped Accept, the call never went live and the AI that rang you could not speak in it. Now the Android app takes the phone to the PC that rang and keeps it there for a minute (also across a short link drop), and a PC that did not ring sends the answer on to the one that did (after four tries it takes the call itself, so a call that is answered always beats one that is not). It needs the updated Android app; without it a call is answered on the PC the phone is linked to, as before. The log now has a line for every answer that arrives and for every one a PC refuses. Nothing from an older version has to be repaired.
 Linux: the one-line install (wget -qO- … | bash) now installs the .deb on Ubuntu, Debian, Mint and their relatives, and the AppImage only on other Linux (AUTARK_FORMAT=appimage asks for the AppImage anywhere). An Autark installed earlier from the AppImage keeps working and stays in place; running the line then installs the .deb next to it, and the app menu starts the package. Nothing from an older version has to be repaired.
