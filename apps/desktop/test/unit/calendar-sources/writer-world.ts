@@ -6,7 +6,7 @@
 import { ackSeen } from '../../../src/runtime/calendar/writer.ts';
 import { tick, type Peer } from './fixture.ts';
 import { FakeGoogle } from './google-fake.ts';
-import { setup } from './google-world.ts';
+import { setup, person } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 
 export const DAY = '2026-10-24';
@@ -68,6 +68,7 @@ export function exchange(...pcs: Pc[]): void {
 export function place(w: Pc, title: string, hhmm: string) {
   const task = w.todo(title);
   w.tasks.update(task.id, { at: vienna(DAY, hhmm), minutes: 30 }, 'human');
+  person(w).saved(); // as calendar.add / calendar.move do for the person
   return w.calendar.repo.get(task.id)!;
 }
 

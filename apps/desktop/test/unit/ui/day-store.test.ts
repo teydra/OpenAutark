@@ -1,7 +1,7 @@
 // The calendar's client data (src/ui/lib/day-store.ts, B-041 §6; the Tasks page 20.11.2026): local days and midnights
 // in the day's zone (DST included), events applied to the calendar window (the caller's and the agents' rows that
 // overlap it – never a colleague's), the next moment the day clock moves, loadDay gated by the session (no call it may
-// not make), wireDay's one timeout and its calendar sync when the window comes to the front.
+// not make), wireDay's one timeout and what the runtime is told about the screen (calendar.view).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import type { EventMap, EventName } from '../../../src/shared/api/events.ts';
 import type { LoadCall } from '../../../src/ui/lib/load.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import {
-  calendarWindow, dayClock, dayRange, loadDay, localDate, nextDayChange, nextMidnight, wireDay, withEvent, withoutEvent,
+  calendarWindow, dayClock, dayRange, loadDay, localDate, nextDayChange, nextMidnight, showCalendar, wireDay, withEvent, withoutEvent,
 } from '../../../src/ui/lib/day-store.ts';
 import type { CalendarWindow, DayEvents } from '../../../src/ui/lib/day-store.ts';
 
@@ -148,11 +148,11 @@ test('wireDay: a burst of calendar rows (a sync, a calendar switched on) is appl
   }
 });
 
-test('wireDay: coming to the front syncs the calendars, then loads the day again – once per 30 s', async () => {
+test('wireDay: coming to the front tells the runtime and loads the day again – once per 30 s', async () => {
   const fronts: Array<() => void> = [];
   const source: DayEvents = { on: () => () => {} };
   session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] } as unknown as typeof session.value;
-  const owner = fakeCall({ 'calendar.sync': [], 'calendar.list': list([]) });
+  const owner = fakeCall({ 'calendar.view': null, 'calendar.list': list([]) });
   let now = D2410 + 9 * H;
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   const stop = wireDay(source, { call: owner.call, connected: () => true, now: () => now, timers: { set: () => 0, clear: () => {} }, front: { on: (fn) => { fronts.push(fn); return () => fronts.splice(0); } } });
@@ -161,7 +161,8 @@ test('wireDay: coming to the front syncs the calendars, then loads the day again
     fronts[0]();
     fronts[0](); // focus and visibilitychange together
     await settle(); await settle();
-    assert.deepEqual(owner.calls.map(([method]) => method), ['calendar.sync', 'calendar.list'], 'sync first, then one reload');
+    assert.deepEqual(owner.calls.map(([method]) => method), ['calendar.view', 'calendar.list'], 'one word to the runtime, one reload');
+    assert.deepEqual(owner.calls[0][1], { visible: false, front: true }, 'no calendar on screen');
     now += 10_000;
     fronts[0]();
     await settle();
@@ -169,11 +170,44 @@ test('wireDay: coming to the front syncs the calendars, then loads the day again
     now += 30_000;
     fronts[0]();
     await settle(); await settle();
-    assert.equal(owner.calls.filter(([method]) => method === 'calendar.sync').length, 2);
+    assert.equal(owner.calls.filter(([method]) => method === 'calendar.view').length, 2);
+    assert.equal(owner.calls.some(([method]) => method === 'calendar.sync'), false, 'the client never syncs on its own');
   } finally {
     stop();
     session.value = null;
     calendarWindow.value = null;
   }
   assert.equal(fronts.length, 0, 'the disposer stops listening');
+});
+
+test('showCalendar: the runtime hears that the calendar is on screen, with its range, when it is hidden and when it left', async () => {
+  const fronts: Array<(hidden?: boolean) => void> = [];
+  const source: DayEvents = { on: () => () => {} };
+  session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] } as unknown as typeof session.value;
+  const owner = fakeCall({ 'calendar.view': null, 'calendar.list': list([]) });
+  const views = () => owner.calls.filter(([method]) => method === 'calendar.view').map(([, params]) => params);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const week = dayRange('2026-10-26', TZ, 7);
+  const next = dayRange('2027-03-01', TZ, 7);
+  await loadDay(week, { call: owner.call, tz: TZ });
+  assert.deepEqual(views(), [], 'no calendar mounted: nothing said');
+  const stop = wireDay(source, { call: owner.call, connected: () => true, now: () => D2410, timers: { set: () => 0, clear: () => {} }, front: { on: (fn) => { fronts.push(fn); return () => fronts.splice(0); } } });
+  const leave = showCalendar(owner.call);
+  try {
+    assert.deepEqual(views(), [{ visible: true, ...week, front: false }]);
+    await loadDay(next, { call: owner.call });
+    assert.deepEqual(views().at(-1), { visible: true, ...next, front: false }, 'the page moved to another week');
+    fronts[0](true);
+    assert.deepEqual(views().at(-1), { visible: false, front: false }, 'the window is hidden');
+    owner.calls.length = 0;
+    fronts[0]();
+    await settle();
+    assert.deepEqual(views()[0], { visible: true, ...next, front: true }, 'back in front');
+  } finally {
+    leave();
+    stop();
+    session.value = null;
+    calendarWindow.value = null;
+  }
+  assert.deepEqual(views().at(-1), { visible: false, front: false }, 'the page left the calendar');
 });

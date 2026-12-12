@@ -52,17 +52,19 @@ export function formBody(fields: Record<string, string | undefined>): string {
   return params.toString();
 }
 
-/** A failed HTTP call: its status, the provider's short error code (e.g. 'invalid_grant') and Google's project number, never its body. */
+/** A failed HTTP call: its status, the provider's short error code (e.g. 'invalid_grant'), Google's project number and how long a throttled caller is told to wait – never its body. */
 export class HttpFailure extends Error {
   readonly status: number;
   readonly code?: string;
   readonly project?: string;
-  constructor(status: number, code?: string, project?: string) {
+  readonly retryAfterMs?: number;
+  constructor(status: number, code?: string, project?: string, retryAfterMs?: number) {
     super(`HTTP ${status}${code ? ` (${code})` : ''}`);
     this.name = 'HttpFailure';
     this.status = status;
     this.code = code;
     this.project = project;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -102,7 +104,8 @@ export async function callJson<T>(fetchFn: FetchFn, url: string, init: { method?
   const text = response.status === 204 ? '' : await response.text().catch(() => '');
   if (!response.ok) {
     const facts = errorFacts(text);
-    throw new HttpFailure(response.status, facts.code, facts.project);
+    const wait = Number(response.headers.get('retry-after') || NaN); // seconds (Google, Graph); a date is left to the backoff
+    throw new HttpFailure(response.status, facts.code, facts.project, Number.isFinite(wait) && wait > 0 ? wait * 1000 : undefined);
   }
   if (!text) return undefined as T;
   try { return JSON.parse(text) as T; } catch { throw new WorkforceError('unavailable', `${what} sent an answer that could not be read.`); }

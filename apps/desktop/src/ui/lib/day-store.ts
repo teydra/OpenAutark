@@ -3,13 +3,13 @@
 // done in it, the agents' to-dos on the AI lane, the agents' notes as runs, the zone the runtime does day math in) and
 // the day clock. Loaded after every (re)connect by store.loadAll (today and the six days after it; the page loads its
 // week itself) and kept fresh by events (wireDay from store-events.wireEvents): calendar.upserted/removed, collected
-// and applied once per frame (a sync sends a burst). When the window comes to the front (focus, or the page turns
-// visible) the connected calendars are synced (calendar.sync; the runtime skips a source synced in the last 30 s)
-// and the window is loaded again. Every call is gated with can(): a connection that may not call a method gets an
+// and applied once per frame (a sync sends a burst). The runtime reads the connected calendars; the client only says
+// what it shows (calendar.view: the calendar is on screen with this range, or no longer – showCalendar) and, when the
+// window comes to the front (focus, or the page turns visible), that it did; then the window is loaded again. Every call is gated with can(): a connection that may not call a method gets an
 // empty value, never a refused call. The day clock is one timeout to the next block start or end or the next local
 // midnight in the day's zone, re-armed when the window changes – never an interval.
 // Owns: these signals, their loader (and listEvents, a range read beside the window), the event apply, the clock and
-// the sync on coming to the front.
+// what the runtime is told about the screen.
 // Never: renders, decides what the page shows (ui/tasks/calendar-model.ts), writes (the page's calls do), imports
 // the store (store.ts imports this) or polls.
 
@@ -99,6 +99,35 @@ let calendarRequest = 0;
 /** The range the page asked for last: a reconnect (loadDay without a range) loads it again. */
 let lastRange: DayRange | undefined;
 
+// ------------------------------------------------------------------ what the runtime is told about the screen
+
+/** The calendars mounted now (ui/tasks/TaskCalendar.tsx). */
+let showing = 0;
+
+const pageHidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+/** calendar.view: on screen with the page's range, or not. `front`: the window just came to the front. Never rejects. */
+function tell(call: LoadCall, front = false, hidden = pageHidden()): void {
+  if (!can('calendar.view')) return;
+  const tz = dayZone.peek();
+  const range = lastRange ?? dayRange(localDate(Date.now(), tz), tz, DAY_DAYS);
+  const params = showing > 0 && !hidden ? { visible: true, from: range.from, to: range.to, front } : { visible: false, front };
+  void Promise.resolve(call('calendar.view', params)).catch(() => undefined);
+}
+
+/**
+ * The calendar is on screen until the returned function is called: the runtime reads the connected calendars often while
+ * it is, and follows the range the page shows (loadDay).
+ */
+export function showCalendar(call: LoadCall = rpc.call): () => void {
+  showing += 1;
+  tell(call);
+  return () => {
+    showing -= 1;
+    if (!showing) tell(call);
+  };
+}
+
 /**
  * Loads the calendar for `range` (default: the range the page asked for last, else today and the six days after it in
  * the day's zone); only the newest request is applied. Never rejects; what may not be read is empty.
@@ -112,6 +141,7 @@ export async function loadDay(range?: DayRange, options: LoadDayOptions = {}): P
   if (range) lastRange = range;
   const shown = range ?? lastRange ?? dayRange(localDate(now, tz), tz, DAY_DAYS);
   const request = ++calendarRequest;
+  if (showing) tell(call); // a new range on screen, or a new connection that has to hear of it
   if (!can('calendar.list')) { calendarWindow.value = null; return; }
   try {
     const list = readList(await call('calendar.list', { from: shown.from, to: shown.to }), zone.peek());
@@ -158,37 +188,44 @@ function wireDayClock(timers: DayTimers, now: () => number): () => void {
   return () => { stop(); if (timer !== undefined) timers.clear(timer); };
 }
 
-/** Where wireDay hears that the window came to the front (window focus, page visible); a fake in unit tests. */
-export interface DayFront { on(fn: () => void): () => void }
+/** Where wireDay hears that the window came to the front (window focus, page visible) or `hidden`; a fake in unit tests. */
+export interface DayFront { on(fn: (hidden?: boolean) => void): () => void }
 
 const WINDOW_FRONT: DayFront = {
   on: (fn) => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
-    const shown = () => { if (document.visibilityState === 'visible') fn(); };
-    window.addEventListener('focus', fn);
-    document.addEventListener('visibilitychange', shown);
-    return () => { window.removeEventListener('focus', fn); document.removeEventListener('visibilitychange', shown); };
+    const focused = () => fn();
+    const turned = () => fn(document.visibilityState === 'hidden');
+    window.addEventListener('focus', focused);
+    document.addEventListener('visibilitychange', turned);
+    return () => { window.removeEventListener('focus', focused); document.removeEventListener('visibilitychange', turned); };
   },
 };
 
-/** Focus and visibilitychange fire together, and the runtime ignores a calendar.sync within 30 s: one run per 30 s. */
+/** Focus and visibilitychange fire together: one run per 30 s (the runtime reads what is older than that). */
 const FRONT_GAP_MS = 30_000;
 
 /**
- * On coming to the front: calendar.sync (where allowed), then the window again (the range the page showed last). Not
- * while the connection is down (19.11.2026, D2): the calls would only wait and fail, and the reconnect loads it anyway.
+ * On coming to the front: the runtime hears it (calendar.view), then the window again (the range the page showed last).
+ * Not while the connection is down (19.11.2026, D2): the calls would only wait and fail, and the reconnect loads it
+ * anyway. A page that gets hidden says so while a calendar is on it.
  */
 function wireFront(front: DayFront, call: () => LoadCall, now: () => number, connected: () => boolean): () => void {
   let last = -Infinity;
   let running = false;
-  return front.on(() => {
+  return front.on((hidden) => {
+    if (hidden) {
+      last = -Infinity; // coming back is news again
+      if (showing && connected()) tell(call(), false, true);
+      return;
+    }
     const at = now();
     if (running || at - last < FRONT_GAP_MS || !connected()) return;
     last = at;
     running = true;
     const current = call();
-    const synced = can('calendar.sync') ? current('calendar.sync', {}).then(() => undefined, () => undefined) : Promise.resolve();
-    void synced.then(() => loadDay(undefined, { call: current })).finally(() => { running = false; });
+    tell(current, true);
+    void loadDay(undefined, { call: current }).finally(() => { running = false; });
   });
 }
 

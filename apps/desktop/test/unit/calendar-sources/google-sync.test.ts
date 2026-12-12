@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { world } from './fixture.ts';
-import { CLIENT, setup, timed, until } from './google-world.ts';
+import { CLIENT, person, setup, timed, until } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 
 const BUILT_IN_GOOGLE_CLIENT_ID = 'fake-autark-desktop.apps.googleusercontent.com';
@@ -84,7 +84,7 @@ for (const startWithOwn of [false, true]) {
     const refresh = async (id: string) => {
       const firstCall = google.tokenForms.length;
       w.clock.advance(2 * 3_600_000);
-      const [source] = await w.sources.sync(id);
+      const [source] = await person(w).sync(id);
       assert.equal(source.status, 'ok');
       const calls = google.tokenForms.slice(firstCall).filter((form) => form.get('grant_type') === 'refresh_token');
       assert.equal(calls.length, 1);
@@ -147,10 +147,10 @@ test('incremental reads apply changes since the token; a deleted series takes it
   google.put(timed('meet-1', '2026-10-26', '12:00', '13:00'));
   google.put(timed('meet-3', '2026-10-29', '08:00', '09:00'));
   google.cancel('weekly');
-  google.put(timed('far', '2027-06-01', '08:00', '09:00'));
+  google.put(timed('far', '2028-06-01', '08:00', '09:00'));
   w.clock.advance(60_000);
   w.events.length = 0;
-  const [after] = await w.sources.sync(source.id);
+  const [after] = await person(w).sync(source.id);
   assert.equal(after.status, 'ok');
   const incremental = google.calls.filter((call) => call.url.includes('/calendars/primary/events')).at(-1)!;
   assert.match(incremental.url, /syncToken=st-3/);
@@ -163,7 +163,7 @@ test('incremental reads apply changes since the token; a deleted series takes it
   google.expireTokens = true;
   google.put(timed('meet-4', '2026-10-30', '08:00', '09:00'));
   w.clock.advance(60_000);
-  await w.sources.sync(source.id);
+  await person(w).sync(source.id);
   const reads = google.calls.filter((call) => call.url.includes('/calendars/primary/events')).map((call) => call.url);
   const refused = reads.findLastIndex((url) => url.includes('syncToken='));
   assert.ok(refused > 0 && reads.length > refused + 1);
@@ -177,7 +177,7 @@ test('an expired sign-in (invalid_grant) shows "reconnect"; connecting again ren
   const { source } = await connect();
   google.refreshError = 'invalid_grant';
   w.clock.advance(2 * 3_600_000); // the access token expired
-  const [expired] = await w.sources.sync(source.id);
+  const [expired] = await person(w).sync(source.id);
   assert.deepEqual([expired.status, expired.error], ['reconnect', 'Google sign-in expired. Connect again.']);
   assert.equal(w.sources.google().connected, true, 'still connected – it needs a new consent');
   google.refreshError = undefined;
