@@ -31,10 +31,11 @@ import { GoogleMirror } from './google-mirror.ts';
 import { GoogleCalendar } from './google.ts';
 import { globalFetch, HttpFailure, type FetchFn } from './http.ts';
 import { fetchIcs, icsAddress, readIcs } from './ics.ts';
+import { IcsCalendar } from './ics-provider.ts';
 import { isZone } from './ics-time.ts';
 import { MicrosoftCalendar } from './microsoft/index.ts';
 import { ReconnectNeeded } from './oauth-account.ts';
-import type { Provider, ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
+import type { Provider, ProviderDeps, SignInProvider, SyncWindow } from './provider.ts';
 import { failureText, signInExpired, SourceWrites } from './writes.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import type { LoopbackServerFactory } from '../../apps/oauth/loopback.ts';
@@ -96,7 +97,7 @@ export class CalendarSourcesImpl implements CalendarSources {
     this.googleClient = new GoogleCalendar(deps);
     this.microsoftClient = new MicrosoftCalendar(deps);
     this.caldav = new CaldavCalendar(deps);
-    this.providers = { ics: { read: (record, window, zone) => this.readIcsSource(record, window, zone) }, google: this.googleClient, microsoft: this.microsoftClient, caldav: this.caldav };
+    this.providers = { ics: new IcsCalendar(deps), google: this.googleClient, microsoft: this.microsoftClient, caldav: this.caldav };
     this.mirror = new GoogleMirror({ s, repo: this.repo, writer: this.pcWriter, google: this.googleClient, zone: () => this.zone(), reconnect: (source) => this.needsReconnect(source.id) });
     this.writes = new SourceWrites({
       repo: this.repo, rows: this.rows, providers: this.providers, log: s.log, view: (record) => this.view(record), needsReconnect: (id) => this.needsReconnect(id),
@@ -287,7 +288,7 @@ export class CalendarSourcesImpl implements CalendarSources {
     try {
       const provider = this.providers[record.kind];
       if (!provider) throw new WorkforceError('unavailable', 'This kind of calendar is not known to this version of Autark.');
-      this.apply(record, await provider.read(record, window, this.zone()));
+      await this.readWindow(record, window, provider);
       let unknown = false; // a Google connection made before accounts were told apart: read, but it connects again once before any PC writes
       if (record.kind === 'google') {
         const known = this.repo.get(record.id) ?? record;
@@ -303,19 +304,12 @@ export class CalendarSourcesImpl implements CalendarSources {
     }
   }
 
-  /** A read's rows land; then the provider keeps what it keeps of the read (its next sync token). */
-  private apply(record: SourceRecord, read: ReadResult): void {
-    if ('full' in read) this.rows.replace(record, read.full); else this.rows.change(record, read.upserts, read.removals);
-    read.keep?.();
+  /** Reads `window` and lands it; a calendar of the account that did not answer is the source's error. */
+  private async readWindow(record: SourceRecord, window: SyncWindow, provider: Provider): Promise<void> {
+    const read = await provider.read(record, { window, zone: this.zone(), mode: 'home' });
+    this.rows.apply(record, read, { window, mode: 'home' });
+    if (read.failed?.length) throw read.failed[0].error;
   }
-
-  private async readIcsSource(record: SourceRecord, window: SyncWindow, zone: string): Promise<ReadResult> {
-    if (!record.secretId) throw new WorkforceError('not_found', 'The calendar link is no longer stored. Remove the calendar and add it again.');
-    let url: string;
-    try { url = await this.s.secrets.use(record.secretId, SYSTEM_ID); } catch { throw new WorkforceError('not_found', 'The calendar link is no longer stored. Remove the calendar and add it again.'); }
-    return { full: readIcs(await fetchIcs(this.fetchFn, url), window.from, window.to, zone).occurrences };
-  }
-
   /** A source that asks to connect again and still reads: a Google connection whose account is not known yet (run). */
   private readsOn(record: SourceRecord): boolean {
     return record.kind === 'google' && !this.pcWriter.identity(record);

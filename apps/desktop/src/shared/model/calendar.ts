@@ -27,7 +27,12 @@ export interface CalendarEvent {
   allDay?: boolean;
   tz?: string;
   sourceId: string; // 'local' or a calendar_sources id
+  /** Mirrored rows: the provider's calendar of that account ('' for a feed by link). A row's key is (sourceId, calendarId, externalId). */
+  calendarId?: string;
   externalId?: string;
+  /** An occurrence of a repeating entry: the series' id at the provider and the occurrence's original start as the provider names it. */
+  seriesId?: string;
+  seriesKey?: string;
   etag?: string;
   setBy: CalendarSetBy; // 'person' = pinned: an agent never moves it
   state: CalendarEventState;
@@ -146,6 +151,58 @@ export interface CaldavInput {
 }
 export type CalendarSourceStatus = 'ok' | 'error' | 'reconnect' | 'syncing';
 
+/** What the account may do in one of its calendars; 'busy': it only sees busy times (no entries are read). */
+export type CalendarAccess = 'owner' | 'writer' | 'reader' | 'busy';
+
+/** One calendar of a connected account, as its provider lists it (CalendarEvent.calendarId names it). */
+export interface SourceCalendar {
+  id: string;
+  name: string;
+  color?: string;
+  access: CalendarAccess;
+  /** Autark can write here: the account's access and the permission it gave Autark. */
+  writable: boolean;
+  /** The account's main calendar. */
+  primary?: boolean;
+  /** Not shown (the provider's own list hides it). */
+  hidden?: boolean;
+  /** Removed at the provider, or the account lost access: its entries are gone. */
+  gone?: boolean;
+}
+
+/** A change to a repeating entry: only this occurrence, or the whole series. */
+export type SeriesScope = 'this' | 'all';
+
+/** What the person can do with an entry, and in one line why not – the same answer for the RPC and the screen. */
+export interface EventRights {
+  edit: boolean;
+  remove: boolean;
+  /** Accept, maybe, decline. */
+  reply: boolean;
+  /** A repeating entry: which of its occurrences a change can take. */
+  scopes: SeriesScope[];
+  reason?: string;
+}
+
+const NO_RIGHTS = (reason: string): EventRights => ({ edit: false, remove: false, reply: false, scopes: [], reason });
+
+/** `calendar` is the entry's own (CalendarSource.calendars); a sign-in that expired is the source's status, not a right. */
+export function eventRights(event: Pick<CalendarEvent, 'sourceId' | 'seriesId' | 'meeting' | 'kind'>, source: Pick<CalendarSource, 'kind'> | undefined, calendar: SourceCalendar | undefined): EventRights {
+  const scopes: SeriesScope[] = event.seriesId ? ['this', 'all'] : [];
+  if (event.sourceId === LOCAL_SOURCE_ID) return { edit: true, remove: true, reply: false, scopes: [] };
+  if (!source) return NO_RIGHTS('This calendar is no longer connected.');
+  if (source.kind === 'ics') return NO_RIGHTS('A calendar added by link is read only.');
+  if (!calendar || calendar.gone) return NO_RIGHTS('This calendar is no longer there.');
+  if (!calendar.writable) {
+    return NO_RIGHTS(calendar.access === 'owner' || calendar.access === 'writer'
+      ? 'Autark has no permission to change this calendar. Connect the account again and allow it.'
+      : 'You can only view this calendar.');
+  }
+  const response = event.meeting?.response;
+  if (response && response !== 'organizer') return { edit: false, remove: false, reply: true, scopes, reason: 'Only the organizer can change it.' };
+  return { edit: true, remove: true, reply: false, scopes };
+}
+
 export interface CalendarSource {
   id: string;
   ownerId: string;
@@ -159,6 +216,8 @@ export interface CalendarSource {
   lastSyncAt?: number;
   /** The meeting links this account makes (google: meet; microsoft: teams once its meeting kind is known). */
   meetingKinds?: MeetingKind[];
+  /** The account's calendars (absent for a feed by link, and before the first read). */
+  calendars?: SourceCalendar[];
 }
 
 /** A planned run of an agent's schedule inside the listed window (computed, never stored). */

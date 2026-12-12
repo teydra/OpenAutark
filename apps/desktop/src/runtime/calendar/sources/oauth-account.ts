@@ -1,21 +1,23 @@
 // A calendar account signed in through the system browser (29.11.2026: one island for Google and Microsoft, before only
 // in google.ts/google-auth.ts): the consent on the loopback listener (apps/oauth/loopback.ts, PKCE S256), the code
-// exchanged for a refresh token – stored in the vault (usable by no agent, saved from the provider's token host) – and an
-// access token kept in memory only, refreshed shortly before it expires (concurrent callers share one refresh). A
+// exchanged for a refresh token – stored in the versioned vault entry (sources/vault.ts; usable by no agent, saved from
+// the provider's token host) – and an access token kept in memory only, refreshed shortly before it expires (concurrent
+// callers share one refresh; a rotated token is stored only while no newer sign-in was). A
 // refresh the provider answers with invalid_grant (revoked, expired, a Google client in "Testing" after 7 days) needs a
 // new consent: ReconnectNeeded. A finished consent makes the owner's source of that kind, or renews the one there is
-// (a new client: its sync token and write calendar start over). Each provider is a preset (endpoints, scopes, the
+// (a new client or account: what was read and its write calendar start over). Each provider is a preset (endpoints, scopes, the
 // consent page's extra parameters) and keeps only its API and event mapping of its own.
 // Owns: the consent, the token exchanges and the in-memory access tokens. Never: a token in a log, an error text, the
 // UI or the database outside the vault; a provider's API.
 
-import { SYSTEM_ID, newId } from '../../../shared/ids.ts';
+import { newId } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { openLoopback, type LoopbackListener } from '../../apps/oauth/loopback.ts';
 import { callJson, formBody, HttpFailure, type FetchFn } from './http.ts';
 import type { ProviderDeps } from './provider.ts';
 import type { SourceState } from './repo.ts';
+import type { TokenVault } from './vault.ts';
 
 /** One kind of account's sign-in. */
 export interface OAuthPreset {
@@ -100,19 +102,10 @@ export async function revokeToken(fetchFn: FetchFn, preset: OAuthPreset, token: 
   } catch { /* gone already, or offline */ }
 }
 
-/** Saves a refresh token in the vault (a new value into `id` when given); the vault id. */
-export async function storeRefreshToken(secrets: RuntimeServices['secrets'], preset: OAuthPreset, token: string, id?: string): Promise<string> {
-  const label = `${preset.label} sign-in`;
-  const saved = id
-    ? await secrets.save({ id, label, kind: 'token', value: token })
-    : await secrets.save({ label, kind: 'token', value: token, source: preset.tokenHost });
-  return saved.id;
-}
-
 export interface AccountTokensDeps {
   fetch: FetchFn;
   clock: RuntimeServices['clock'];
-  secrets: RuntimeServices['secrets'];
+  vault: TokenVault;
   preset: OAuthPreset;
   /** The OAuth client of a source (the one its refresh token belongs to). */
   client(sourceId: string): Promise<OAuthClient>;
@@ -120,7 +113,7 @@ export interface AccountTokensDeps {
 
 /** Access tokens of the connected sources of one kind (memory only). */
 export class AccountTokens {
-  private readonly deps: AccountTokensDeps;
+  readonly deps: AccountTokensDeps;
   private readonly held = new Map<string, { token: string; expiresAt: number }>();
   private readonly pending = new Map<string, Promise<string>>();
 
@@ -148,15 +141,21 @@ export class AccountTokens {
 
   /** The refresh token's value (for a revoke); undefined when the vault no longer has it. */
   async refreshToken(secretId: string): Promise<string | undefined> {
-    try { return await this.deps.secrets.use(secretId, SYSTEM_ID, this.deps.preset.tokenHost); } catch { return undefined; }
+    return (await this.deps.vault.get(secretId, this.deps.preset.tokenHost))?.value;
   }
 
   private async renew(sourceId: string, secretId: string): Promise<string> {
-    const refresh = await this.refreshToken(secretId);
-    if (refresh === undefined) throw new ReconnectNeeded(this.deps.preset.name);
+    const { preset, vault } = this.deps;
+    const entry = await vault.get(secretId, preset.tokenHost);
+    if (!entry) throw new ReconnectNeeded(preset.name);
     const client = await this.deps.client(sourceId);
-    const answer = await refreshAccess(this.deps.fetch, this.deps.preset, client, refresh, this.deps.clock.now());
-    if (answer.refreshToken && answer.refreshToken !== refresh) await storeRefreshToken(this.deps.secrets, this.deps.preset, answer.refreshToken, secretId);
+    let answer: Awaited<ReturnType<typeof refreshAccess>>;
+    try { answer = await refreshAccess(this.deps.fetch, preset, client, entry.value, this.deps.clock.now()); } catch (error) {
+      // a newer sign-in landed while the old token was refused: use that one, not a "connect again"
+      if (error instanceof ReconnectNeeded && ((await vault.get(secretId, preset.tokenHost))?.version ?? entry.version) !== entry.version) return this.renew(sourceId, secretId);
+      throw error;
+    }
+    if (answer.refreshToken && answer.refreshToken !== entry.value) await vault.put(secretId, answer.refreshToken, { label: `${preset.label} sign-in` }, entry.version);
     this.held.set(sourceId, { token: answer.accessToken, expiresAt: answer.expiresAt });
     return answer.accessToken;
   }
@@ -237,19 +236,20 @@ export class AccountConsent {
       d.s.log?.info('calendar account did not describe itself', { kind: preset.kind, error: error instanceof Error ? error.message.slice(0, 120) : 'error' });
     }
     const existing = d.repo.list(ownerId).find((source) => source.kind === preset.kind);
-    const secretId = await storeRefreshToken(d.s.secrets, preset, granted.refreshToken, existing?.secretId);
+    const secretId = (await tokens.deps.vault.put(existing?.secretId, granted.refreshToken, { label: `${preset.label} sign-in`, host: preset.tokenHost }))!.id;
     const label = about.label?.trim().slice(0, 80);
     let id: string;
     if (existing) {
       id = existing.id;
       const before = d.repo.state(id);
       const same = before.clientId === clientId && (preset.kind !== 'google' || (before.account !== undefined && before.account === about.state?.account)); // another client or another Google account starts over
-      d.repo.patch(id, { secretId, writable: true, status: 'ok', error: null, ...(same ? {} : { syncToken: null, writeCalendarId: null }) });
+      d.repo.patch(id, { secretId, writable: true, status: 'ok', error: null, ...(same ? {} : { writeCalendarId: null }) });
+      if (!same) { d.rows.clear(existing); d.repo.forgetReads(id); } // the other account's entries and cursors
     } else {
       id = newId('cal', now);
       d.repo.insert({ id, ownerId, kind: preset.kind, label: label || preset.label, visible: true, writable: true, secretId, status: 'ok', createdAt: now });
     }
-    d.repo.setState(id, { ...(existing ? d.repo.state(id) : {}), account: undefined, ...about.state, clientId, scopes, horizon: undefined }, now); // the account is whatever this consent says, never an older one
+    d.repo.setState(id, { ...(existing ? d.repo.state(id) : {}), account: undefined, ...about.state, clientId, scopes }, now); // the account is whatever this consent says, never an older one
     tokens.hold(id, granted.accessToken, granted.expiresAt);
     d.s.log?.info('calendar account connected', { kind: preset.kind, sourceId: id, renewed: Boolean(existing) });
     d.connected(id);

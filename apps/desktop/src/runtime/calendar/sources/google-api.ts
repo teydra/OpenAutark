@@ -18,7 +18,7 @@ const MAX_PAGES = 40;
 
 export interface EventPage { items?: GoogleEvent[]; nextPageToken?: string; nextSyncToken?: string; summary?: string; timeZone?: string }
 /** A calendar of the account's list (calendarList). */
-export interface CalendarEntry { id: string; summary?: string; accessRole?: string }
+export interface CalendarEntry { id: string; summary?: string; summaryOverride?: string; accessRole?: string; backgroundColor?: string; primary?: boolean; selected?: boolean; deleted?: boolean }
 export interface ListResult { items: GoogleEvent[]; nextSyncToken?: string; summary?: string; complete: boolean }
 
 /** The access token of the source; `fresh` after a 401. */
@@ -84,12 +84,12 @@ export class GoogleApi {
     return { items, summary, complete: false };
   }
 
-  /** The calendars the account lists (owner role only, every page): where the app's own calendar is looked for before one is made. */
-  async listCalendars(): Promise<CalendarEntry[]> {
+  /** The calendars the account lists, every page (minAccessRole 'owner': where the app's own calendar is looked for before one is made). */
+  async listCalendars(minAccessRole?: 'owner'): Promise<CalendarEntry[]> {
     const out: CalendarEntry[] = [];
     let pageToken: string | undefined;
     for (let page = 0; page < 10; page++) {
-      const answer = await this.call<{ items?: CalendarEntry[]; nextPageToken?: string }>(`${GOOGLE_API}/users/me/calendarList${query({ minAccessRole: 'owner', maxResults: '250', ...(pageToken ? { pageToken } : {}) })}`);
+      const answer = await this.call<{ items?: CalendarEntry[]; nextPageToken?: string }>(`${GOOGLE_API}/users/me/calendarList${query({ ...(minAccessRole ? { minAccessRole } : {}), maxResults: '250', ...(pageToken ? { pageToken } : {}) })}`);
       out.push(...(answer?.items ?? []));
       if (!answer?.nextPageToken) return out;
       pageToken = answer.nextPageToken;

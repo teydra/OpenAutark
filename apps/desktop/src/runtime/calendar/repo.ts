@@ -3,8 +3,8 @@
 // time, read from their tasks as rows of kind 'todo' (todoRow: id = taskId = the task's, no title and no notes – the view
 // reads the task; never stored): an open one of a person at its `at` for `minutes` (else DEFAULT_MINUTES) – open agent work
 // has no row (it has no time of its own, Quests round 20.11.2026) –, a done one at the time it was done (the logbook); a day without a time (shared/model/day-settings.ts isDayOnly) is an all-day row of that day,
-// so the Google mirror writes an all-day event and it blocks no hour. A row of a hidden source (calendar_sources.visible = 0) is left out of the window and the busy
-// spans. Also used by the sources sync (track G) for its mirrored rows (bySource, bySeries, byExternal, deleteBySource)
+// so the Google mirror writes an all-day event and it blocks no hour. A row of a hidden source (calendar_sources.visible = 0) or of a hidden calendar of an account
+// is left out of the window and the busy spans. Also used by the sources sync (track G) for its mirrored rows (bySource, byCalendar, byExternal, deleteBySource)
 // and by the Google mirror (inRange, get – the to-do rows included).
 // Owns: SQL for calendar_events, the to-do rows' read and the staleness read of calendar_sources. Never: emits events,
 // writes tasks, stores task text, or decides who may change a row (runtime/calendar/service.ts).
@@ -21,8 +21,9 @@ import { toTask } from '../../shared/model/from-row.ts';
 
 type Row = Record<string, unknown>;
 
-/** Rows of the app itself, or of a source the person shows (alias `e`). */
-const SHOWN = `(e.source_id = '${LOCAL_SOURCE_ID}' OR e.source_id IN (SELECT id FROM calendar_sources WHERE visible = 1))`;
+/** Rows of the app itself, or of a source the person shows and a calendar of it that is not hidden (alias `e`). */
+const SHOWN = `(e.source_id = '${LOCAL_SOURCE_ID}' OR (e.source_id IN (SELECT id FROM calendar_sources WHERE visible = 1)
+  AND NOT EXISTS (SELECT 1 FROM calendar_collections c WHERE c.source_id = e.source_id AND c.calendar_id = e.calendar_id AND c.hidden = 1)))`;
 const MIN = 60_000;
 /** A to-do row is at most this long, so a window looks this far back for one that reaches into it. */
 const LONGEST_MS = 24 * 60 * MIN;
@@ -37,13 +38,19 @@ export function toEvent(row: Row): CalendarEvent {
   const title = opt<string>(row.title);
   const notes = opt<string>(row.notes);
   const tz = opt<string>(row.tz);
+  const calendarId = opt<string>(row.calendar_id);
   const externalId = opt<string>(row.external_id);
+  const seriesId = opt<string>(row.series_id);
+  const seriesKey = opt<string>(row.series_key);
   const etag = opt<string>(row.etag);
   if (taskId) event.taskId = taskId;
   if (title !== undefined) event.title = title;
   if (notes !== undefined) event.notes = notes;
   if (tz) event.tz = tz;
+  if (calendarId) event.calendarId = calendarId;
   if (externalId) event.externalId = externalId;
+  if (seriesId) event.seriesId = seriesId;
+  if (seriesKey) event.seriesKey = seriesKey;
   if (etag) event.etag = etag;
   if (bool(row.all_day)) event.allDay = true;
   if (bool(row.read_only)) event.readOnly = true;
@@ -109,21 +116,21 @@ export class CalendarRepo {
 
   insert(event: CalendarEvent): void {
     this.db.run(
-      `INSERT INTO calendar_events (id, owner_id, kind, task_id, title, notes, start_at, end_at, all_day, tz, source_id, external_id, etag, set_by, state,
-         read_only, meeting, created_by, rev, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO calendar_events (id, owner_id, kind, task_id, title, notes, start_at, end_at, all_day, tz, source_id, calendar_id, external_id, series_id, series_key,
+         etag, set_by, state, read_only, meeting, created_by, rev, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [event.id, event.ownerId, event.kind, nul(event.taskId), nul(event.title), nul(event.notes), event.startAt, event.endAt, int(event.allDay === true), nul(event.tz),
-        event.sourceId, nul(event.externalId), nul(event.etag), event.setBy, event.state, int(event.readOnly === true), meetingText(event.meeting), event.createdBy, event.rev,
-        event.createdAt, event.updatedAt],
+        event.sourceId, event.calendarId ?? '', nul(event.externalId), nul(event.seriesId), nul(event.seriesKey), nul(event.etag), event.setBy, event.state,
+        int(event.readOnly === true), meetingText(event.meeting), event.createdBy, event.rev, event.createdAt, event.updatedAt],
     );
   }
 
   /** Writes a changed row that was read at `rev` (event.rev is its new one); false when it changed meanwhile. */
   save(event: CalendarEvent, rev: number): boolean {
     return this.db.run(
-      `UPDATE calendar_events SET title = ?, notes = ?, start_at = ?, end_at = ?, all_day = ?, tz = ?, external_id = ?, etag = ?, set_by = ?, state = ?,
-         read_only = ?, meeting = ?, rev = ?, updated_at = ? WHERE id = ? AND rev = ?`,
-      [nul(event.title), nul(event.notes), event.startAt, event.endAt, int(event.allDay === true), nul(event.tz), nul(event.externalId), nul(event.etag), event.setBy,
-        event.state, int(event.readOnly === true), meetingText(event.meeting), event.rev, event.updatedAt, event.id, rev],
+      `UPDATE calendar_events SET title = ?, notes = ?, start_at = ?, end_at = ?, all_day = ?, tz = ?, external_id = ?, series_id = ?, series_key = ?, etag = ?, set_by = ?,
+         state = ?, read_only = ?, meeting = ?, rev = ?, updated_at = ? WHERE id = ? AND rev = ?`,
+      [nul(event.title), nul(event.notes), event.startAt, event.endAt, int(event.allDay === true), nul(event.tz), nul(event.externalId), nul(event.seriesId),
+        nul(event.seriesKey), nul(event.etag), event.setBy, event.state, int(event.readOnly === true), meetingText(event.meeting), event.rev, event.updatedAt, event.id, rev],
     ).changes > 0;
   }
 
@@ -159,9 +166,10 @@ export class CalendarRepo {
     return out;
   }
 
-  /** A mirrored row by its source and the source's own id (sources sync). */
-  byExternal(sourceId: string, externalId: string): CalendarEvent | undefined {
-    const row = this.db.get<Row>('SELECT * FROM calendar_events WHERE source_id = ? AND external_id = ?', [sourceId, externalId]);
+  /** A mirrored row by its source, the source's own id and (two calendars may hold the same id) its calendar. */
+  byExternal(sourceId: string, externalId: string, calendarId?: string): CalendarEvent | undefined {
+    const row = this.db.get<Row>(`SELECT * FROM calendar_events WHERE source_id = ? AND external_id = ?${calendarId === undefined ? '' : ' AND calendar_id = ?'}`,
+      [sourceId, externalId, ...(calendarId === undefined ? [] : [calendarId])]);
     return row ? toEvent(row) : undefined;
   }
 
@@ -170,12 +178,10 @@ export class CalendarRepo {
     return this.db.all<Row>('SELECT * FROM calendar_events WHERE source_id = ? ORDER BY start_at, id', [sourceId]).map(toEvent);
   }
 
-  /** Rows of a source whose external id is `externalId` or one of its instances ("<id>_<time>", Google's recurring events). */
-  bySeries(sourceId: string, externalId: string): CalendarEvent[] {
-    const like = `${externalId.replace(/[\\%_]/g, (char) => `\\${char}`)}\\_%`;
-    return this.db.all<Row>(`SELECT * FROM calendar_events WHERE source_id = ? AND (external_id = ? OR external_id LIKE ? ESCAPE '\\')`, [sourceId, externalId, like]).map(toEvent);
+  /** The mirrored rows of one calendar of a source. */
+  byCalendar(sourceId: string, calendarId: string): CalendarEvent[] {
+    return this.db.all<Row>('SELECT * FROM calendar_events WHERE source_id = ? AND calendar_id = ? ORDER BY start_at, id', [sourceId, calendarId]).map(toEvent);
   }
-
   /** Removes every row of a source (a removed connection); the removed ids. */
   deleteBySource(sourceId: string): string[] {
     const ids = this.db.all<{ id: string }>('SELECT id FROM calendar_events WHERE source_id = ?', [sourceId]).map((row) => row.id);

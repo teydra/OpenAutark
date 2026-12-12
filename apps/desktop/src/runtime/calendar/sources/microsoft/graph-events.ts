@@ -19,6 +19,10 @@ export interface GraphEvent {
   '@odata.etag'?: string;
   subject?: string;
   bodyPreview?: string;
+  body?: { content?: string };
+  /** An occurrence or exception: its series and which of it. */
+  seriesMasterId?: string | null;
+  originalStart?: string | null;
   start?: GraphTime;
   end?: GraphTime;
   isAllDay?: boolean;
@@ -34,7 +38,7 @@ export interface GraphEvent {
 }
 
 /** The fields every read asks for. */
-export const EVENT_FIELDS = 'id,subject,bodyPreview,start,end,isAllDay,isCancelled,location,isOnlineMeeting,onlineMeeting,onlineMeetingUrl,organizer,attendees,responseStatus,isOrganizer,type';
+export const EVENT_FIELDS = 'id,subject,bodyPreview,start,end,isAllDay,isCancelled,location,isOnlineMeeting,onlineMeeting,onlineMeetingUrl,organizer,attendees,responseStatus,isOrganizer,type,body,seriesMasterId,originalStart';
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -96,10 +100,11 @@ export function occurrenceOf(event: GraphEvent, zone: string): SourceOccurrence 
     endAt = Number.isFinite(end) && end >= startAt ? end : startAt;
   }
   const title = event.subject?.trim();
-  const notes = event.bodyPreview?.trim();
+  const notes = (event.body?.content ?? event.bodyPreview)?.replace(/\r\n/g, '\n').trim(); // the calls ask for text bodies
   const meeting = meetingOf(event);
   return {
     externalId: event.id, startAt, endAt,
+    ...(event.seriesMasterId ? { seriesId: event.seriesMasterId, seriesKey: event.originalStart ?? event.start?.dateTime ?? event.id } : {}),
     ...(title ? { title: clip(title, ICS_TEXT_LIMITS.title) } : {}), ...(notes ? { notes: clip(notes, ICS_TEXT_LIMITS.notes) } : {}),
     ...(allDay ? { allDay: true } : {}), ...(event['@odata.etag'] ? { etag: event['@odata.etag'] } : {}), ...(meeting ? { meeting } : {}),
   };

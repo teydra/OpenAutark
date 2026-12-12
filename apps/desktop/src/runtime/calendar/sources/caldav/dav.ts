@@ -72,18 +72,24 @@ export function multistatus(xml: string): DavResponse[] {
   return out;
 }
 
-const NS = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"';
+const NS = 'xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:ic="http://apple.com/ns/ical/"';
+const report = (name: string, prop: string, rest: string) => `<?xml version="1.0" encoding="utf-8"?><c:${name} ${NS}><d:prop>${prop}</d:prop>${rest}</c:${name}>`;
+const inRange = (start: string, end: string) => `<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="${start}" end="${end}"/></c:comp-filter></c:comp-filter></c:filter>`;
+const escapeXml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const propfind = (props: string) => `<?xml version="1.0" encoding="utf-8"?><d:propfind ${NS}><d:prop>${props}</d:prop></d:propfind>`;
 export const BODIES = Object.freeze({
   principal: propfind('<d:current-user-principal/>'),
   home: propfind('<c:calendar-home-set/><c:calendar-user-address-set/><c:schedule-default-calendar-URL/>'),
-  calendars: propfind('<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/><d:current-user-privilege-set/>'),
+  calendars: propfind('<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/><d:current-user-privilege-set/><cs:getctag/><d:sync-token/><ic:calendar-color/>'),
   /** Every VEVENT resource overlapping [start, end) (UTC basic format). */
-  events: (start: string, end: string) => `<?xml version="1.0" encoding="utf-8"?><c:calendar-query ${NS}><d:prop><d:getetag/><c:calendar-data/></d:prop>`
-    + `<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="${start}" end="${end}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>`,
+  events: (start: string, end: string) => report('calendar-query', '<d:getetag/><c:calendar-data/>', inRange(start, end)),
+  /** The same resources by address and version only. */
+  inventory: (start: string, end: string) => report('calendar-query', '<d:getetag/>', inRange(start, end)),
+  /** The named resources whole. */
+  multiget: (hrefs: readonly string[]) => report('calendar-multiget', '<d:getetag/><c:calendar-data/>', hrefs.map((href) => `<d:href>${escapeXml(href)}</d:href>`).join('')),
 });
 
-export interface DavAnswer { status: number; text: string; etag?: string; /** The address the answer came from after redirects. */ url: string }
+export interface DavAnswer { status: number; text: string; etag?: string; /** Seconds the server asks to wait (Retry-After). */ retryAfter?: number; /** The address the answer came from after redirects. */ url: string }
 
 /** The same site: the same host, or hosts under one registrable-looking domain (caldav.icloud.com → p12-caldav.icloud.com). */
 export function sameSite(a: string, b: string): boolean {
@@ -123,8 +129,8 @@ export class Dav {
         response = await this.fetchFn(url.href, { method, headers, body: options.body, redirect: 'manual', signal: AbortSignal.timeout(DAV_LIMITS.timeoutMs) });
       } catch (error) {
         const name = (error as { name?: string } | undefined)?.name;
-        if (name === 'TimeoutError' || name === 'AbortError') throw new WorkforceError('timeout', 'The calendar server did not answer in time.');
-        throw new WorkforceError('unavailable', 'The calendar server could not be reached.');
+        if (name === 'TimeoutError' || name === 'AbortError') throw new WorkforceError('timeout', 'The calendar server did not answer in time.', { details: { network: true } });
+        throw new WorkforceError('unavailable', 'The calendar server could not be reached.', { details: { network: true } });
       }
       const location = response.headers.get('location');
       if ([301, 302, 307, 308].includes(response.status) && location) {
@@ -136,13 +142,15 @@ export class Dav {
         if (error instanceof WorkforceError) throw error;
         throw new WorkforceError('unavailable', 'The calendar server\'s answer could not be read.');
       });
-      return { status: response.status, text, etag: response.headers.get('etag') ?? undefined, url: url.href };
+      const wait = Number(response.headers.get('retry-after'));
+      return { status: response.status, text, etag: response.headers.get('etag') ?? undefined, ...(wait > 0 ? { retryAfter: wait } : {}), url: url.href };
     }
   }
 }
 
 /** A user-safe error for an answer that is no success (never the address or the body). */
-export function refusal(status: number, what: string): WorkforceError {
+export function refusal(status: number, what: string, retryAfter?: number): WorkforceError {
+  if (status === 429 || status === 503) return new WorkforceError('rate_limited', 'The calendar server asks Autark to slow down.', retryAfter ? { retryAfterMs: retryAfter * 1000 } : undefined);
   if (status === 401 || status === 403) return new WorkforceError('forbidden', 'The calendar server refused the user name or app password.');
   if (status === 404 || status === 410) return new WorkforceError('not_found', `${what} was not found on the calendar server.`);
   if (status === 412) return new WorkforceError('conflict', 'The entry changed meanwhile; read the calendar again.');

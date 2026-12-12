@@ -28,6 +28,8 @@ export interface GoogleEvent {
   start?: GoogleTime;
   end?: GoogleTime;
   recurringEventId?: string;
+  /** An instance's original start: which occurrence of the series it is, also after it moved. */
+  originalStartTime?: GoogleTime;
   attendees?: GoogleAttendee[];
   organizer?: { email?: string; self?: boolean };
   creator?: { email?: string; self?: boolean };
@@ -110,6 +112,7 @@ export function occurrenceOf(event: GoogleEvent, zone: string): SourceOccurrence
   const meeting = meetingOf(event);
   return {
     externalId: event.id, startAt: start.at, endAt,
+    ...(event.recurringEventId ? { seriesId: event.recurringEventId, seriesKey: event.originalStartTime?.dateTime ?? event.originalStartTime?.date ?? event.id } : {}),
     ...(title ? { title: clip(title, ICS_TEXT_LIMITS.title) } : {}), ...(notes ? { notes: clip(notes, ICS_TEXT_LIMITS.notes) } : {}),
     ...(allDay ? { allDay: true } : event.start?.timeZone ? { tz: event.start.timeZone } : {}), ...(event.etag ? { etag: event.etag } : {}),
     ...(meeting ? { meeting } : {}),

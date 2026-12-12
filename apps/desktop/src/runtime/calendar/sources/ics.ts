@@ -17,7 +17,7 @@ import { expandDates, parseRRule } from './rrule.ts';
 import { readCapped, type FetchFn, type FetchResponse } from './http.ts';
 
 /** One occurrence read from an ICS file (what a mirrored calendar row is made of). */
-export type IcsOccurrence = Pick<CalendarEvent, 'title' | 'notes' | 'startAt' | 'endAt' | 'allDay' | 'tz'> & { externalId: string; meeting?: MeetingInfo };
+export type IcsOccurrence = Pick<CalendarEvent, 'title' | 'notes' | 'startAt' | 'endAt' | 'allDay' | 'tz' | 'seriesId' | 'seriesKey'> & { externalId: string; meeting?: MeetingInfo };
 
 export const ICS_LIMITS = Object.freeze({ bytes: 5_000_000, timeoutMs: 20_000, occurrences: 5_000 });
 
@@ -41,6 +41,10 @@ export async function fetchIcs(fetchFn: FetchFn, url: string, limits: { bytes?: 
     const name = (error as { name?: string } | undefined)?.name;
     throw new WorkforceError(name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'unavailable',
       name === 'TimeoutError' || name === 'AbortError' ? 'The calendar link did not answer in time.' : 'The calendar link could not be reached.');
+  }
+  if (response.status === 429 || response.status === 503) {
+    const seconds = Number(response.headers.get('retry-after'));
+    throw new WorkforceError('rate_limited', 'The calendar link asks Autark to slow down.', seconds > 0 ? { retryAfterMs: seconds * 1000 } : {});
   }
   if (!response.ok) {
     throw new WorkforceError(response.status === 404 || response.status === 410 ? 'not_found' : 'unavailable',
@@ -128,9 +132,10 @@ function meetingOf(event: IcsEvent, me: string | undefined): { meeting?: Meeting
   return { ...(Object.keys(meeting).length ? { meeting } : {}), declined };
 }
 
-function occurrence(event: IcsEvent, start: IcsTime, externalId: string, meeting: MeetingInfo | undefined, length = lengthOf(event)): IcsOccurrence {
+function occurrence(event: IcsEvent, start: IcsTime, externalId: string, meeting: MeetingInfo | undefined, length = lengthOf(event), seriesKey?: string): IcsOccurrence {
   return {
     externalId, startAt: start.at, endAt: endOf(start, length),
+    ...(seriesKey ? { seriesId: event.uid, seriesKey } : {}),
     ...(event.title ? { title: event.title } : {}), ...(event.notes ? { notes: event.notes } : {}),
     ...(start.allDay ? { allDay: true } : { tz: start.tz }),
     ...(meeting ? { meeting } : {}),
@@ -160,7 +165,7 @@ function seriesOccurrences(master: IcsEvent | undefined, overrides: readonly Ics
       const key = occurrenceKey(start);
       const day = wallOf(start.at, master.start.tz).date;
       if (exKeys.has(key) || exDays.has(day) || replaced.has(key) || replacedDays.has(day)) continue;
-      const item = occurrence(master, start, series ? `${uid}#${key}` : uid, info!.meeting, length);
+      const item = occurrence(master, start, series ? `${uid}#${key}` : uid, info!.meeting, length, series ? key : undefined);
       if (overlaps(item.startAt, item.endAt, from, to)) out.set(item.externalId, item);
     }
   }
@@ -168,7 +173,8 @@ function seriesOccurrences(master: IcsEvent | undefined, overrides: readonly Ics
     if (event.cancelled) continue;
     const own = meetingOf(event, me);
     if (own.declined) continue;
-    const item = occurrence(event, event.start, `${uid}#${occurrenceKey(event.recurrenceId!)}`, own.meeting);
+    const key = occurrenceKey(event.recurrenceId!);
+    const item = occurrence(event, event.start, `${uid}#${key}`, own.meeting, lengthOf(event), key);
     if (overlaps(item.startAt, item.endAt, from, to)) out.set(item.externalId, item);
   }
 }
