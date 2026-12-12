@@ -40,8 +40,8 @@ test('whole system: every agent first, then people, each by name; the search mat
 
 test('Luna\'s line shows when more than one agent is reached and nobody is picked', () => {
   assert.equal(lunaLine({ agents: 1, wholeSystem: false, picked: 0 }), undefined);
-  assert.equal(lunaLine({ agents: 3, wholeSystem: false, picked: 0 }), "Luna listens and brings in who's needed");
-  assert.equal(lunaLine({ agents: 1, wholeSystem: true, picked: 0 }), "Luna listens and brings in who's needed");
+  assert.equal(lunaLine({ agents: 3, wholeSystem: false, picked: 0 }), "Brings in who's needed as you talk");
+  assert.equal(lunaLine({ agents: 1, wholeSystem: true, picked: 0 }), "Brings in who's needed as you talk");
   assert.equal(lunaLine({ agents: 3, wholeSystem: true, picked: 2 }), undefined);
 });
 
