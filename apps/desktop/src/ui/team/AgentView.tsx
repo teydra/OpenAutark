@@ -1,15 +1,5 @@
-// Agent page (#/team/<agentId>, the avatar click target): its profile – identity and live status, "Show work", its
-// model, folder and skills, its schedules. "Show work" opens its Work page (#/team/<agentId>/work, AgentWork.tsx; owner
-// F12, 15.11.2026): what it does right now, its really active tasks and its activity log – one place for the log, so the
-// profile carries none. Team-Call 21.11.2026: under "Show work", "New chat" with it and the chats shared with it
-// (MemberChats.tsx). The header (lib/header.tsx) has no icon cells of its own: the agent's NAME is the dropdown, with the same
-// menu as a right click on the agent anywhere (menus.ts agentMenu: Message · Browser · Connect Telegram… ·
-// Duplicate · Change reports-to… · Export · Archive). "Browser" shows the live view of the agent's own browser and its own area (agent:<id>,
-// AgentBrowser.tsx) instead of the profile, "Profile" brings it back. An archived agent is read-only with "Restore" in that menu. On the
-// phone the header is the stack's one top row with Back as its lead (shell/views.ts ownsTopRow) and the feedback cell at its end
-// (feedback/cell.tsx, as on every phone row).
-// Owns: the view frame, the name dropdown and useAgent (the Work page reads its agent the same way). Never: shows
-// invented thoughts or fake status.
+// Team route and its existing management menu; the profile content is shared with the chat.
+// Owns: The Team route, management menu and agent lookup. Never: copies an active agent row.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { Agent } from '../../shared/model/org.ts';
@@ -17,34 +7,31 @@ import { EmptyState, Spinner } from '../lib/ui.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import type { HeaderCell } from '../lib/header.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
-import { agentMap, isMobile } from '../lib/store.ts';
+import { allAgents, isMobile, knownAgentMap, upsertById } from '../lib/store.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
-import { back, go } from '../lib/router.ts';
-import { AgentProfile } from './AgentProfile.tsx';
-import { AgentDetails } from './AgentDetails.tsx';
+import { back } from '../lib/router.ts';
+
+import { Profile } from './Profile.tsx';
 import { AgentBrowser } from './AgentBrowser.tsx';
 import { TitleMenu } from './TitleMenu.tsx';
 import { agentBrowser, agentMenu } from './menus.ts';
 import { ensureSpaces } from './org-state.ts';
 import { keptPage } from '../lib/kept-page.ts';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
-import { can } from '../lib/session.ts';
-import { MemberChats } from './MemberChats.tsx';
 
 /** The agent from the store, or (archived / not yet loaded) fetched once. */
 export function useAgent(agentId: string): { agent: Agent | undefined; missing: boolean } {
-  const fromStore = agentMap.value.get(agentId);
-  const [fetched, setFetched] = useState<Agent | undefined>(undefined);
-  const [missing, setMissing] = useState(false);
+  const fromStore = knownAgentMap.value.get(agentId);
+  const [notFound, setNotFound] = useState<string>();
   useEffect(() => {
     if (fromStore) return;
     let alive = true;
     rpc.call('agents.get', { id: agentId })
-      .then((agent) => { if (alive) setFetched(agent); })
-      .catch((error) => { if (alive && error instanceof RpcError && error.code === 'not_found') setMissing(true); });
+      .then((agent) => { if (alive) upsertById(allAgents, agent); })
+      .catch((error) => { if (alive && error instanceof RpcError && error.code === 'not_found') setNotFound(agentId); });
     return () => { alive = false; };
   }, [agentId, !!fromStore]);
-  return { agent: fromStore ?? fetched, missing };
+  return { agent: fromStore, missing: !fromStore && notFound === agentId };
 }
 
 /** The phone's Back: this page draws the stack's one top row itself (shell/views.ts ownsTopRow). */
@@ -74,10 +61,7 @@ export function AgentView(props: { agentId: string }) {
       {agentBrowser.value === agent.id ? <AgentBrowser agentId={agent.id} /> : <div class="agent-scroll" {...keptPage}>
         <div class="agent-column" {...menu}>
           {archived && <p class="agent-archived">Archived</p>}
-          <AgentProfile agent={agent} readOnly={archived} />
-          <button type="button" class="text-button agent-work-link" onClick={() => go.work(agent.id)}>Show work</button>
-          <MemberChats memberId={agent.id} canStart={!archived && can('chats.create')} />
-          <AgentDetails agent={agent} />
+          <Profile key={agent.id} member={{ kind: 'agent', agent }} />
         </div>
       </div>}
     </div>

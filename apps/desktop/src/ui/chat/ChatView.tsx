@@ -15,7 +15,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
-import { conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
+import { conversationMap, ensureConversation, isMobile, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
 import { fullView } from '../workspace/full-view.ts';
@@ -30,6 +30,8 @@ import { AskStrip } from './AskStrip.tsx';
 import { LiveBar } from './LiveBar.tsx';
 import { HeldStep } from './HeldStep.tsx';
 import { ChatArea } from './ChatArea.tsx';
+import { ChatProfile } from './ChatProfile.tsx';
+import { profilePartner } from '../team/profile-model.ts';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
 import { MeetingBar } from '../meeting/MeetingBar.tsx';
 import { captureStart, type CatchUpStart } from './catch-up.ts';
@@ -98,10 +100,17 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   if (!chat && embedded) return <div class="chat-missing">{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</div>;
   if (!chat) return <ChatPlaceholder lead={chatLead()}>{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</ChatPlaceholder>;
 
+  const partner = profilePartner(chat);
+  const details = panel === 'details' && !partner;
+  const profile = panel === 'profile' && partner;
+  const phoneProfile = !!profile && isMobile.value;
+  const closePanel = () => setChatPanel(conversationId, null);
+  const profilePage = profile && <ChatProfile key={profile.memberId} partner={profile} conversationId={conversationId} onClose={closePanel} />;
+
   return (
-    <div class={`chat-view${panel ? ' with-panel' : ''}`}>
-      {!embedded && <ChatHeader chat={chat} />}
-      <div class="chat-body">
+    <div class={`chat-view${details ? ' with-panel' : ''}${phoneProfile ? ' profile-pushed' : ''}`}>
+      {!embedded && <ChatHeader chat={chat} inert={phoneProfile} />}
+      <div class="chat-body" inert={phoneProfile}>
         <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
           {area && <ChatArea chat={chat} />}
           {!embedded && <MeetingBar conversationId={conversationId} />}
@@ -111,8 +120,10 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
           <HeldStep conversationId={conversationId} />
           <Composer chat={chat} />
         </section>
-        {panel && <ChatSidePanel chat={chat} panel={panel} onClose={() => setChatPanel(conversationId, null)} />}
+        {details && <ChatSidePanel chat={chat} onClose={closePanel} />}
+        {!phoneProfile && profilePage}
       </div>
+      {phoneProfile && profilePage}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 // Real Electron UI, isolated demo profile (owner 21.11.2026): Settings › Scheduled – the person's own messages by chat;
-// what an agent set up for itself stands on that agent's page (team/AgentDetails.tsx), not here. Schedules are injected
+// agents' own reminders do not appear here. Schedules are injected
 // at the MessagePort boundary (schedules.list) – the layout, not the runtime, is under test here.
 
 import { test } from 'node:test';

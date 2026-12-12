@@ -1,5 +1,5 @@
 // Chat header (lib/header.tsx): one row above the chat column and its side panel. The title cell: the chat's
-// avatar (a 1:1's other member opens their page; a group's picture toggles the details) and two fixed lines –
+// avatar (like the title, opens Profile for a 1:1, or details for a group) and two fixed lines –
 // the chat name, a button that toggles the details panel, and the sub line, always reserved: while the connection is
 // away the PC's quiet state (shell/connection-line.ts connectionAway, owner 27.11.2026: no line over the chat), else who
 // is working (LiveLine.tsx – a click opens the lines of the live bar above the composer, LiveBar.tsx) or the chat's resting line. Right-click (long press) on the title opens the chat's menu (chat-actions.ts).
@@ -39,6 +39,7 @@ import { useCallCell } from './call/CallHeader.tsx';
 import { chatMenu } from './chat-actions.ts';
 import { chatAttention } from '../workspace/attention.ts';
 import { feedbackCell } from '../feedback/cell.tsx';
+import { profilePartner } from '../team/profile-model.ts';
 import { connectionAway } from '../shell/connection-line.ts';
 
 /** The details panel's name: a task's room's is the task's. */
@@ -68,18 +69,20 @@ function ChatTitle(props: { chat: ConversationSummary }) {
   const status = asking ? '' : liveStatus(solo, runs, nameOf);
   const resting = status ? '' : chatSubtitle(chat);
   const away = connectionAway.value; // the connection away: said here, in the line the header reserves (shell/connection-line.ts)
-  const open = chatPanel.value === 'details';
+  const panel = profilePartner(chat) ? 'profile' : 'details';
+  const open = chatPanel.value === panel;
   const runIds = runs.map((run) => run.runId); // F21: each agent's Stop sits at its line in the live bar – one Stop per run in view
   const menu = useContextMenu(() => chatMenu(chat));
   const page = partnerPage(partner);
-  const onAvatar = page ? () => (page.kind === 'agent' ? go.agent(page.id) : go.person(page.id)) : () => toggleChatPanel(chat.id, 'details');
+  const toggle = () => toggleChatPanel(chat.id, panel);
+  const onAvatar = panel === 'details' && page ? () => (page.kind === 'agent' ? go.agent(page.id) : go.person(page.id)) : toggle;
   return (
-    <div class="chat-head" {...menu}>
+    <div class={`chat-head${panel === 'profile' ? ' has-profile' : ''}`} {...menu}>
       <span class="chat-head-avatar">
         <ChatFace chat={chat} size={28} onClick={onAvatar} />
       </span>
       <div class="chat-head-text">
-        <button type="button" class="chat-title-button" aria-expanded={open} onClick={() => toggleChatPanel(chat.id, 'details')}>
+        <button type="button" class="chat-title-button" aria-expanded={open} onClick={toggle}>
           <span class="chat-title">{chatTitle(chat)}</span>
           <Icon name={open ? 'caret-up' : 'caret-down'} size={12} class="chat-title-caret" />
         </button>
@@ -106,10 +109,10 @@ function useChatHeader(chat: ConversationSummary): HeaderProps {
   if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), feedbackCell()] };
   return {
     zone: 'main', class: 'chat-header', lead: chatLead(chat), title, near: [call, tabs('browser')], cells: [],
-    panel: panel ? { title: panelTitle(chat), onClose: () => setChatPanel(chat.id, null) } : undefined,
+    panel: panel === 'details' && !profilePartner(chat) ? { title: panelTitle(chat), onClose: () => setChatPanel(chat.id, null) } : undefined,
   };
 }
 
-export function ChatHeader(props: { chat: ConversationSummary }) {
-  return <Header {...useChatHeader(props.chat)} />;
+export function ChatHeader(props: { chat: ConversationSummary; inert?: boolean }) {
+  return <Header {...useChatHeader(props.chat)} inert={props.inert} />;
 }

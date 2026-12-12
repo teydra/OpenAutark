@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { avatarPaletteIndex } from '../../../src/shared/text/avatar-looks.ts';
-import { draftAvatar, draftOf, editorPatch, firstEmoji, hasChanges, previewLook, shownColor } from '../../../src/ui/team/editor-model.ts';
+import { draftAvatar, draftOf, editorPatch, hasChanges, previewLook, shownColor } from '../../../src/ui/team/editor-model.ts';
 
 /** The agent's SYSTEM.md as the agent page read it (agents.instructions). */
 const TEXT = 'Be brief.';
@@ -50,15 +50,6 @@ test('preview: the look the avatar will be drawn with, and the swatch it marks',
   assert.equal(previewLook(others, 'ag_2', 'Max', { kind: 'emoji', value: '🎬', color: 3 }), undefined);
   assert.equal(shownColor('ag_2', { kind: 'emoji', value: '🎬', color: 3 }), 3);
   assert.equal(shownColor('ag_2', { kind: 'emoji', value: '🎬' }), avatarPaletteIndex('ag_2'));
-});
-
-test('emoji input: the first emoji (one grapheme), nothing for plain text', () => {
-  assert.equal(firstEmoji('🎬 studio'), '🎬');
-  assert.equal(firstEmoji(' 👩‍💻'), '👩‍💻');
-  assert.equal(firstEmoji('🇩🇪'), '🇩🇪');
-  assert.equal(firstEmoji('✍️'), '✍️');
-  assert.equal(firstEmoji('abc'), '');
-  assert.equal(firstEmoji(''), '');
 });
 
 test('voice: the draft starts from the agent\'s voice; a pick sends the whole voice with the speed it had; no pick sends nothing', () => {

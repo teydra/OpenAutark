@@ -43,7 +43,6 @@ import { PersonView } from '../team/PersonView.tsx';
 import { PersonNew } from '../team/PersonNew.tsx'; // F13: #/team/person/new
 import { SplitView } from '../splits/SplitView.tsx'; // B-057: #/team/<agentId>/split/<splitId>
 import { AgentWork } from '../team/AgentWork.tsx'; // F11: #/team/<agentId>/work
-import { PromptView } from '../team/PromptView.tsx'; // #/team/<agentId>/prompt
 import { Settings, settingsSectionTitle } from '../settings/Settings.tsx';
 import { SettingsNav, settingsNavHeader } from '../settings/SettingsNav.tsx';
 import { chatRouteAllowed } from './gates.ts';
@@ -107,7 +106,6 @@ function teamBody(current: Extract<Route, { view: 'team' }>): { key: string; bod
   if (current.personId) return { key: `person:${current.personId}`, body: h(PersonView, { key: current.personId, personId: current.personId }) };
   if (current.agentId && current.splitId) return { key: `split:${current.splitId}`, body: h(SplitView, { key: current.splitId, agentId: current.agentId, splitId: current.splitId }) };
   if (current.agentId && current.work) return { key: `work:${current.agentId}`, body: h(AgentWork, { key: current.agentId, agentId: current.agentId }) };
-  if (current.agentId && current.prompt) return { key: `prompt:${current.agentId}`, body: h(PromptView, { key: current.agentId, agentId: current.agentId }) };
   if (current.agentId) return { key: `agent:${current.agentId}`, body: h(AgentView, { key: current.agentId, agentId: current.agentId }) };
   return { key: 'team', body: h(TeamView, null) };
 }

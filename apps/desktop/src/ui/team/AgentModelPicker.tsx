@@ -21,7 +21,7 @@ import type { ResultOf } from '../../shared/api/methods.ts';
 /** What the router could run now; 'asking' while the answer is on its way; undefined: no answer (the catalog's word stands). */
 type Runnable = ResultOf<'models.runnable'> | 'asking' | undefined;
 
-export function AgentModelPicker(props: { agent: Agent; label: string; title?: string; className?: string; required?: number; rejected?: string; onPicked?: () => void }) {
+export function AgentModelPicker(props: { agent: Agent; label: string; title?: string; className?: string; row?: boolean; required?: number; rejected?: string; onPicked?: () => void }) {
   const { agent, required, rejected } = props;
   const agentId = agent.id;
   const pin = agent.modelPolicy?.pin;
@@ -58,7 +58,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
     <>
       <button ref={anchor} type="button" class={props.className ?? "chip model-chip agent-model"} aria-haspopup="menu" aria-expanded={open} title={props.title} onClick={() => show(!open)}>
         <span class="chip-label">{props.label}</span>
-        <Icon name="caret-down" size={12} class="chip-caret" />
+        <Icon name={props.row ? "caret-right" : "caret-down"} size={12} class="chip-caret" />
       </button>
       <Popover anchor={anchor.current} open={open} onClose={() => show(false)} placement={required ? "bottom-start" : "bottom-end"} width={300} class="menu model-menu" role="menu" label="Model">
         {picked === undefined ? (

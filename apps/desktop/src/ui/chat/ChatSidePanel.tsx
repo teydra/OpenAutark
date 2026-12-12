@@ -7,12 +7,11 @@
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { IconButton } from '../lib/ui.tsx';
-import type { ChatPanel } from '../lib/shell-state.ts';
 import { isMobile } from '../lib/store.ts';
 import { ChatDetails } from './ChatDetails.tsx';
 import { panelTitle } from './ChatHeader.tsx';
 
-export function ChatSidePanel(props: { chat: ConversationSummary; panel: ChatPanel; onClose: () => void }) {
+export function ChatSidePanel(props: { chat: ConversationSummary; onClose: () => void }) {
   const { chat } = props;
   const sheet = isMobile.value;
   const title = panelTitle(chat); // one panel today (ChatPanel 'details')

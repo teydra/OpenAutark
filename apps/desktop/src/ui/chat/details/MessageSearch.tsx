@@ -13,7 +13,7 @@ import { useLoad } from '../../lib/use-load.ts';
 
 type Hit = { message: Message; snippet: string };
 
-export function MessageSearch(props: { conversationId: string; query: string }) {
+export function MessageSearch(props: { conversationId: string; query: string; onOpen?: () => void }) {
   const text = props.query.trim();
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +39,7 @@ export function MessageSearch(props: { conversationId: string; query: string }) 
         <ul class="details-hits">
           {hits.map(({ message, snippet }) => (
             <li key={message.id}>
-              <button type="button" class="details-hit" onClick={() => { focusMessage.value = { conversationId: props.conversationId, messageId: message.id }; }}>
+              <button type="button" class="details-hit" onClick={() => { focusMessage.value = { conversationId: props.conversationId, messageId: message.id }; props.onOpen?.(); }}>
                 <span class="details-hit-head">
                   <span>{message.authorKind === 'human' ? 'You' : agentName(message.authorId)}</span>
                   <time class="tabular">{listTime(message.createdAt)}</time>

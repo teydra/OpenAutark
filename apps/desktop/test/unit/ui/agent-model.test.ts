@@ -1,4 +1,4 @@
-// 26.11.2026 (owner): the agent page's model choice (src/ui/team/agent-model.ts, AgentDetails.tsx) and Settings › Models'
+// 26.11.2026 (owner): the agent page's model choice (src/ui/team/agent-model.ts, Profile.tsx) and Settings › Models'
 // "Advanced" disclosure (ModelUses.tsx, uses-view.ts modelsStatus). The .tsx cannot be imported by node --test, so its
 // wiring is read from the source; the rules live in the .ts files and are asserted directly.
 // Owns: these assertions only.
@@ -47,13 +47,11 @@ test('a start model that waits for the next context is named pending until the a
   assert.equal(pendingModel(undefined, OPUS), undefined);
   assert.equal(pendingModel('auto', OPUS), undefined);
   assert.equal(pendingModel(SOL, undefined), SOL, 'it has not run yet');
-  assert.match(read('team/AgentDetails.tsx'), /`\$\{pendingName\} from its next context`/);
 });
 
 test('the agent page shows the model it is on and opens the choice on a click', () => {
-  const page = read('team/AgentDetails.tsx');
-  assert.match(page, /<Row label="Model" hint=\{hint\}>/);
-  assert.match(page, /<AgentModelPicker key=\{agentId\} agent=\{agent\} label=\{value\}/, 'the row hands the picker the current model');
+  const page = read('team/Profile.tsx');
+  assert.match(page, /<AgentModelPicker agent=\{agent\} label=\{modelLabel\}/, 'the row hands the picker the current model');
   assert.match(read('team/AgentModelPicker.tsx'), /onClick=\{\(\) => show\(!open\)\}>\s*<span class="chip-label">\{props\.label\}<\/span>/, 'the button carries the current model');
   assert.doesNotMatch(page, /Start model/, 'one row: the former Now and Start model rows are one');
 });

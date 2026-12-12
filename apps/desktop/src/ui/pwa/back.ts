@@ -1,5 +1,5 @@
 // B-078: one Back on the phone, layer by layer – an open dialog (search, new chat, feedback, plans, a context menu, a
-// confirm), the global sheet, the chat's side panel (details or a thread, a bottom sheet on the phone), the chat's
+// confirm), the global sheet, the chat's Profile page or Details sheet, the chat's
 // area, a pushed screen (a chat → Chats, an agent or a person → Team, an open task → where the person came from, the
 // Tasks page only on a cold start – the task header's one rule, tasks/jump.ts closeTask), a settings section →
 // all settings → Tasks, any other tab → Tasks; on Tasks it is done (false). The Android app's Back calls
@@ -43,7 +43,7 @@ export function nextBack(current: Route, open: Layers): 'overlay' | 'sheet' | 'p
   }
 }
 
-/** The chat's side panel as a layer: only in the phone layout, where it is a bottom sheet over the chat. */
+/** The chat's side panel as a layer: only in the phone layout, where it is a pushed profile or a details sheet. */
 const panelOpen = (current: Route, panel = chatPanel.peek()) => current.view === 'chat' && isMobile.peek() && panel !== null;
 
 function layers(current: Route): Layers {

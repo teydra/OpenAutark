@@ -128,9 +128,8 @@
 .chat-head { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; height: 36px; }
 /* 36 px for every chat (a 28 px avatar; its working ring lies inside it, base.css): the name starts at the same x in a 1:1 and a group */
 .chat-head-avatar { display: grid; flex: none; place-items: center; width: 36px; height: 36px; }
-/* a phone-wide window (Back and two cells in the row): no avatar cell, so the name and the live line keep
-   their words (the details panel – the name's button – lists who is in the chat); a width, never a state */
-@media (max-width: 519px) { .mobile-shell .chat-head-avatar { display: none; } }
+/* At narrow widths group Details still opens from the name; keep both targets for a 1:1 Profile. */
+@media (max-width: 519px) { .mobile-shell .chat-head:not(.has-profile) .chat-head-avatar { display: none; } }
 /* the two lines 2 px apart (38 px in the 36 px head, centred – the header row keeps its height) and the title's
    button 3 px past its line: a keyboard ring (base.css, inside the button) clears the title's descenders and the
    live line's ring below by 2 px or more (C3 fix) */

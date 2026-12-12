@@ -312,8 +312,10 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   await page.locator('.global-pane .browser-live-toolbar').waitFor();
   assert.equal(await shown(), `${agents[0].name}'s browser`);
 
-  // ---- the chat's own way in lands in its area above the messages (Chat details › Notes); the global pane keeps its tabs
-  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, first.id);
+  // ---- a group's Notes opens in its chat area; the global pane keeps its tabs
+  const observer = await rpc.call('agents.create', { name: 'Observer', role: 'Observe group details' });
+  const group = await rpc.call('chats.create', { title: 'Notes group', agentIds: [agents[0].id, observer.id] });
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, group.id);
   await page.locator('textarea.composer-input').waitFor();
   const paneTabs = () => page.locator('.global-pane .browser-strip-tab').evaluateAll((tabs) => tabs.map((tab) => tab.dataset.tab));
   const globalTabs = await paneTabs();
@@ -322,7 +324,7 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   await page.locator('.chat-title-button').click();
   await page.locator('.chat-panel .details-notes').click();
   await area.locator('.pane-notes-field').waitFor();
-  assert.equal(await area.locator('.browser-strip-tab.selected').getAttribute('data-tab'), `notes:${first.id}`);
+  assert.equal(await area.locator('.browser-strip-tab.selected').getAttribute('data-tab'), `notes:${group.id}`);
   assert.deepEqual(await paneTabs(), globalTabs, 'the global pane keeps its tabs');
   assert.equal(await areaCell.getAttribute('aria-pressed'), 'true', 'the chat\'s cell shows its area open');
   await page.locator('.chat-title-button').click();

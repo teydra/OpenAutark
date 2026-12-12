@@ -1,6 +1,4 @@
-/* AI texts (02.12.2026): Settings › AI (src/ui/settings/AiPage.tsx, ai-text-edit.tsx) and an agent's system prompt
-   view (src/ui/team/PromptView.tsx, the preview in AgentDetails.tsx). Groups and rows are settings.css's.
-   Owns: `ai-*` and `prompt-*` classes. Never: colours outside tokens.css. */
+/* Settings › AI. Owns: ai-* text editor styles. Never: colours outside tokens.css. */
 
 /* a text with its buttons */
 .ai-text { display: flex; flex-direction: column; gap: 8px; padding: 6px 0 10px; min-width: 0; }
@@ -9,23 +7,3 @@
 .ai-text-area[readonly]:focus { border-color: var(--field); }
 .ai-text-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ai-list { margin: 0; padding-left: 18px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.6; }
-
-/* the system prompt: monospace blocks, collapsible cards */
-.prompt-pre { margin: 0; padding: 10px 12px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font: calc(12px * var(--ui-text, 1))/1.6 var(--mono); tab-size: 2; }
-.prompt-preview { position: relative; display: block; width: 100%; max-height: 150px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); text-align: left; cursor: pointer; }
-.prompt-preview:hover { border-color: var(--field); }
-.prompt-card { margin: 0 0 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
-.prompt-card-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 12px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; text-align: left; }
-.prompt-card > .prompt-pre { border-top: 1px solid var(--line); }
-.prompt-block { padding: 10px 12px 2px; }
-.prompt-block-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.prompt-block-title { color: var(--text); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
-.prompt-badge { padding: 2px 8px; border-radius: 999px; background: var(--hover); color: var(--secondary); font-size: calc(11px * var(--ui-text, 1)); }
-.prompt-badge.agent { color: var(--text); }
-.prompt-source { display: block; margin-top: 2px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
-.prompt-source .text-button { padding: 0; font-size: inherit; }
-.prompt-back { margin: -8px 0 16px; padding: 0; font-size: calc(13px * var(--ui-text, 1)); }
-.prompt-values { display: grid; gap: 4px; margin: 0; }
-.prompt-values > div { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.prompt-values dt { flex: none; color: var(--secondary); font: calc(12px * var(--ui-text, 1))/1.6 var(--mono); }
-.prompt-values dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); }

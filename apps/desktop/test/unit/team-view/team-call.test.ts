@@ -1,18 +1,11 @@
-// Team-Call 21.11.2026: what a drop in the team tree changes (src/ui/team/drop-model.ts dropChange – agent onto agent
-// reports to it, person onto agent makes it theirs, agent onto person reports to them, the owner = the top, no drop onto
-// itself, into a loop, as a no-op or with a read-only company colleague) and which chats an agent's or a person's page
-// lists under "New chat" (src/ui/team/member-chats.ts sharedChats); a company colleague on an employee's PC (fromEmployer)
-// is in no chat picker (lib/people.ts colleagues) and offers no New chat or Message (source wiring).
-// Owns: these assertions only. Never: renders, rpc or the store.
+// Team tree drop and colleague-picker rules.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { ConversationSummary, Member } from '../../../src/shared/model/chat.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
 import { colleagues, people as peopleSignal } from '../../../src/ui/lib/people.ts';
 import { dropChange } from '../../../src/ui/team/drop-model.ts';
-import { sharedChats } from '../../../src/ui/team/member-chats.ts';
 
 const agent = (id: string, managerId?: string, archivedAt?: number) => ({ id, ...(managerId ? { managerId } : {}), ...(archivedAt ? { archivedAt } : {}) });
 const person = (id: string, extra: { managerId?: string; owner?: boolean; fromEmployer?: true } = {}) => ({ id, owner: extra.owner ?? id === 'human', ...extra });
@@ -48,28 +41,6 @@ test('a company colleague on an employee PC is read-only', () => {
   assert.equal(dropChange({ kind: 'agent', id: 'jonas' }, { kind: 'person', id: 'owner' }, agents, people), null);
 });
 
-const member = (memberId: string, leftAt?: number): Member => ({ conversationId: 'c', memberId, kind: memberId.startsWith('a') ? 'agent' : 'human', role: 'member', readSeq: 0, joinedAt: 0, ...(leftAt ? { leftAt } : {}) } as Member);
-const chat = (id: string, members: Member[], extra: Partial<ConversationSummary> = {}): ConversationSummary => ({
-  id, title: '', titleNamed: false, createdBy: 'human', pinned: false, settings: {}, lastSeq: 0, createdAt: 1, updatedAt: 1,
-  members, unread: 0, working: [], openTasks: 0, ...extra,
-} as ConversationSummary);
-
-test('the chats shared with a member: both still in, list chats only, newest first', () => {
-  const list = [
-    chat('old', [member('human'), member('ajonas')], { lastMessageAt: 10 }),
-    chat('new', [member('human'), member('ajonas'), member('per_momo00000')], { lastMessageAt: 20 }),
-    chat('left', [member('human'), member('ajonas', 3)], { lastMessageAt: 30 }),
-    chat('other', [member('human'), member('asocial')], { lastMessageAt: 40 }),
-    chat('room', [member('human'), member('ajonas')], { lastMessageAt: 50, task: true }), // a task's room is no list chat
-    chat('sub', [member('human'), member('ajonas')], { lastMessageAt: 45, settings: { parentId: 'old' } }), // a sub-chat (a former thread too) is
-    chat('work', [member('ajonas'), member('asocial')], { lastMessageAt: 60 }),
-    chat('archived', [member('human'), member('ajonas')], { lastMessageAt: 70, archivedAt: 71 }),
-    chat('viewer-left', [member('human', 2), member('ajonas')], { lastMessageAt: 80 }),
-  ];
-  assert.deepEqual(sharedChats(list, 'ajonas').map((entry) => entry.id), ['sub', 'new', 'old']);
-  assert.deepEqual(sharedChats(list, 'per_momo00000').map((entry) => entry.id), ['new']);
-});
-
 test('a company colleague (fromEmployer) is in no chat picker and offers no New chat or Message', () => {
   const row = (id: string, extra: Partial<Person> = {}) => ({ id, name: id, title: '', avatar: { kind: 'initials', value: 'x' }, status: 'active', owner: false, scopes: { spaces: 'all', startChats: true, assignAgents: true }, createdAt: 0, updatedAt: 0, ...extra } as Person);
   peopleSignal.value = [row('human', { owner: true }), row('per_momo00000'), row('owner', { fromEmployer: true }), row('per_ceo000000', { fromEmployer: true })];
@@ -77,5 +48,4 @@ test('a company colleague (fromEmployer) is in no chat picker and offers no New 
   peopleSignal.value = [];
   const src = (file: string) => readFileSync(new URL(`../../../src/ui/team/${file}`, import.meta.url), 'utf8');
   assert.match(src('menus.ts'), /person\.status === 'active' && !person\.fromEmployer && directReachable\(\)/);
-  assert.match(src('PersonView.tsx'), /canStart=\{person\?\.status === 'active' && !person\.fromEmployer/);
 });

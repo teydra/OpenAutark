@@ -29,10 +29,10 @@ export interface RunsOn {
 }
 
 /** Where `agent` runs; undefined where this PC has no other PC (nothing to tell apart). */
-export function runsOn(agent: Pick<Agent, 'deviceId'>, list: readonly Device[] = pcs.value): RunsOn | undefined {
+export function runsOn(agent: Pick<Agent, 'deviceId'>, list: readonly Device[] = pcs.value, options?: { showOnlyPc?: boolean }): RunsOn | undefined {
   const self = list.find((device) => device.self);
   const others = list.filter((device) => !device.self);
-  if (!others.length) return undefined;
+  if (!others.length && (!options?.showOnlyPc || !self)) return undefined;
   if (!agent.deviceId || agent.deviceId === self?.id) return { name: self?.name ?? 'This PC', here: true, company: false, online: true };
   const pc = others.find((device) => device.id === agent.deviceId);
   // A PC this one has no link to: on an employee's PC a company PC, else another of my own.

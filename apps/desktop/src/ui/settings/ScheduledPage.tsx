@@ -1,7 +1,7 @@
 // Settings › Scheduled (owner 21.11.2026: "ein Bereich in den Einstellungen, wo man alle automatischen Chatnachrichten
 // verwalten kann – die immer wiederkommen oder einmal kommen – ändern, Texte umschreiben, alles bearbeiten, löschen und neue
 // hinzufügen. Da wählt man den Chat aus."). The person's own scheduled messages, one group per chat
-// (tasks/schedule-edit.ts); what an agent set up for itself stands on that agent's page (team/AgentDetails.tsx), where the
+// (tasks/schedule-edit.ts); the agent's own reminders are not listed here. The
 // person can step in with the same editor. A row: the text, then the rule in words when it repeats, the next run or its
 // state (tasks/schedule-state.ts) and the level; on the right a switch (on = it runs, off = paused), Edit and Delete in
 // fixed cells – the same three in the row's right-click menu, which alone also has "Duplicate…" (a new message filled from

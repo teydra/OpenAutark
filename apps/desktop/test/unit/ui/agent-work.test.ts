@@ -114,7 +114,7 @@ const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');
 
 test('the wiring: Show work opens the Work page, the log lives only there, useAgent is shared', () => {
   const view = read('team/AgentView.tsx');
-  assert.match(view, /onClick=\{\(\) => go\.work\(agent\.id\)\}>Show work<\/button>/);
+  assert.match(read('team/Profile.tsx'), /onClick=\{\(\) => go\.work\(id\)\}/);
   assert.doesNotMatch(view, /AgentLog|go\.tasks\(/, 'the profile carries no log and no jump to the Work list');
   assert.match(view, /export function useAgent\(/);
   const work = read('team/AgentWork.tsx');

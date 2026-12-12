@@ -1,6 +1,6 @@
 // Hash router for the single shell. Views:
 //   #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] (the default) · #/chats · #/chat/<id> · #/calls (the Calls page)
-//   · #/team[/<agentId>] · #/team/<agentId>/work · #/team/<agentId>/prompt · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
+//   · #/team[/<agentId>] · #/team/<agentId>/work · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
 //     holds those rows, see settingsPage)
@@ -28,7 +28,7 @@ export type Route =
   | { view: 'meeting'; chat: string; messages?: true }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
-  | { view: 'team'; agentId?: string; personId?: string; splitId?: string; work?: true; prompt?: true; addPerson?: true }
+  | { view: 'team'; agentId?: string; personId?: string; splitId?: string; work?: true; addPerson?: true }
   | { view: 'settings'; section?: string };
 
 export type RouteView = Route['view'];
@@ -85,7 +85,6 @@ export function parseRoute(hash: string): Route {
       if (parts[1] === 'person') return parts[2] === 'new' ? { view: 'team', addPerson: true } : parts[2] ? { view: 'team', personId: parts[2] } : { view: 'team' };
       if (parts[1] && parts[2] === 'split' && parts[3]) return { view: 'team', agentId: parts[1], splitId: parts[3] }; // B-057
       if (parts[1] && parts[2] === 'work') return { view: 'team', agentId: parts[1], work: true }; // F11
-      if (parts[1] && parts[2] === 'prompt') return { view: 'team', agentId: parts[1], prompt: true }; // KI-Texte: the agent's whole system prompt
       return parts[1] ? { view: 'team', agentId: parts[1] } : { view: 'team' };
     case 'settings':
       if (parts[1] === 'agents') return { view: 'team' }; // B-044: Settings › Agents went; its agents are on Team
@@ -107,7 +106,6 @@ export function formatRoute(route: Route): string {
       if (route.personId) return `#/team/person/${enc(route.personId)}`;
       if (route.agentId && route.splitId) return `#/team/${enc(route.agentId)}/split/${enc(route.splitId)}`;
       if (route.agentId && route.work) return `#/team/${enc(route.agentId)}/work`;
-      if (route.agentId && route.prompt) return `#/team/${enc(route.agentId)}/prompt`;
       return route.agentId ? `#/team/${enc(route.agentId)}` : '#/team';
     case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
     case 'calls': return route.chat ? `#/calls/${enc(route.chat)}` : '#/calls';
@@ -225,8 +223,6 @@ export const go = {
   split: (agentId: string, splitId: string) => navigate({ view: 'team', agentId, splitId }),
   /** F11: an agent's Work page – what it does now, its active tasks, its activity log. */
   work: (agentId: string) => navigate({ view: 'team', agentId, work: true }),
-  /** An agent's whole system prompt with its editable texts. */
-  prompt: (agentId: string) => navigate({ view: 'team', agentId, prompt: true }),
   /** A person's page in Team (F-52 people: 'per_…'). */
   person: (personId: string) => navigate({ view: 'team', personId }),
   /** F13: Team › Add person, a page. */

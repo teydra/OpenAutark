@@ -152,6 +152,7 @@ export interface CallSheetProps {
   /** The chat the sheet opened in; none: the Calls page (Whole system, nothing picked). */
   chat?: ConversationSummary;
   wholeSystem?: boolean;
+  onStarted?: (chatId: string) => void;
 }
 
 export function CallSheet(props: CallSheetProps) {
@@ -183,7 +184,7 @@ export function CallSheet(props: CallSheetProps) {
     const params = startParams({ conversationId: chat?.id ?? '', wholeSystem: whole, picked });
     setBusy(true);
     void startScoped(params)
-      .then((home) => { props.onClose(); if (home && home !== chat?.id) navigate({ view: 'chat', id: home }); })
+      .then((home) => { props.onClose(); if (home && props.onStarted) props.onStarted(home); else if (home && home !== chat?.id) navigate({ view: 'chat', id: home }); })
       .catch((error: unknown) => toastError(error, 'Call not started'))
       .finally(() => setBusy(false));
   };

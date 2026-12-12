@@ -1,0 +1,65 @@
+/* Owns: the shared profile layout in Team and in the current chat. Never: styles group Details. */
+.chat-profile {
+  display: flex; flex: 0 0 min(360px, 100%); min-width: 0; min-height: 0;
+  background: var(--surface); border-inline-start: 1px solid var(--line);
+}
+@container chat-view (max-width: 699px) {
+  .chat-profile:not(.phone) { position: absolute; inset: 0 0 0 auto; z-index: 8; width: min(360px, 100%); box-shadow: var(--shadow-panel); }
+}
+.chat-view.profile-pushed > .chat-body,
+.chat-view.profile-pushed > .chat-header { visibility: hidden; }
+.chat-profile.phone {
+  position: absolute; inset: 0; z-index: 8; border: 0; padding-bottom: env(safe-area-inset-bottom);
+}
+.profile {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; width: 100%; max-width: 480px;
+  margin-inline: auto; font-size: calc(14px * var(--ui-text, 1));
+}
+.profile-top { flex: none; display: flex; justify-content: flex-end; align-items: center; padding: 8px 18px 0; min-height: 44px; }
+.profile-top.phone { justify-content: space-between; padding-inline: 12px 18px; min-height: 51px; }
+.profile-top.phone .icon-button { min-width: 42px; min-height: 42px; }
+.profile-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.chat-profile .profile-scroll { padding: 0 18px 16px; }
+.profile-identity { text-align: center; padding: 6px 0 14px; }
+.profile-identity h1 { margin: 4px 0 5px; font-size: calc(22px * var(--ui-text, 1)); line-height: 1.25; font-weight: 600; overflow-wrap: anywhere; }
+.profile-role { display: flex; align-items: center; justify-content: center; gap: 3px; color: var(--muted); line-height: 1.35; }
+.profile-role > span { overflow-wrap: anywhere; }
+.profile-row {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 4px 5px;
+  text-align: start; color: var(--text); border-radius: 6px; overflow-wrap: anywhere;
+}
+button.profile-row:hover, .profile-manager-person:is(button):hover, .profile-more:hover, .profile-report:hover { background: var(--hover); }
+.profile-state { margin: 0 0 8px; }
+.profile-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.profile-dot.status-working { background: var(--success); }
+.profile-dot.status-stuck { background: var(--danger); }
+.profile-end, .profile-model .chip-caret { color: var(--muted); margin-inline-start: auto; flex: none; }
+.profile-model .chip-label { white-space: normal; font-size: inherit; }
+.profile-action { border: 1px solid var(--line); padding-inline: 11px; color: var(--muted); border-radius: 10px; }
+.profile-action + .profile-action { margin-top: 6px; }
+.profile-divider { border-top: 1px solid var(--line); margin-top: 12px; }
+.profile-about { padding: 14px 0 10px; line-height: 1.55; color: var(--secondary); overflow-wrap: anywhere; }
+.profile-about p { margin: 0; white-space: pre-line; }
+.profile-more { display: flex; gap: 4px; align-items: center; margin-inline-start: auto; padding: 5px 2px; color: var(--muted); font-size: .92em; }
+.profile-about + .profile-divider { padding-top: 6px; margin-top: 0; }
+.profile-manager { color: var(--muted); gap: 12px; }
+.profile-divider + .profile-manager { border-top: 0; margin-top: 0; }
+.profile-manager-person { display: inline-flex; gap: 7px; align-items: center; min-width: 0; color: var(--text); border-radius: 6px; padding: 3px; }
+.profile-reports { padding: 12px 5px; color: var(--muted); }
+.profile-reports > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.profile-report { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
+.profile-search-field, .profile-picture-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.profile-search-field .details-search { flex: 1 1 auto; }
+.profile .details-section { margin: 8px 0; }
+.mobile-shell .profile { font-size: calc(15px * var(--ui-text, 1)); }
+.mobile-shell .profile-identity { padding: 8px 0 19px; }
+.mobile-shell .profile-identity h1 { font-size: calc(24px * var(--ui-text, 1)); }
+.mobile-shell .profile-row { min-height: 44px; }
+.mobile-shell .profile-divider { margin-top: 16px; }
+.mobile-shell .profile-about + .profile-divider, .mobile-shell .profile-divider + .profile-manager { margin-top: 0; }
+.mobile-shell .profile-about { padding-block: 15px 14px; }
+.mobile-shell .profile-more, .mobile-shell .profile-manager-person { min-height: 38px; }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-profile.phone { animation: profile-push .16s ease-out; }
+  @keyframes profile-push { from { transform: translateX(14px); opacity: .7; } }
+}
