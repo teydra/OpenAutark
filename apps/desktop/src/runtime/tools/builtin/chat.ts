@@ -25,6 +25,7 @@ import { chatSendTools } from './chat-send.ts';
 import { hitLines, readLines } from './chat-lines.ts';
 import { whole } from '../outputs.ts';
 import { CHAT_DAYS } from '../../context/ledger/window.ts';
+import { inputLines } from '../../context/input-lines.ts';
 
 /** What one read shows at most; the rest is named with where it goes on. */
 export const READ_CHARS = 12_000;
@@ -91,7 +92,7 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
       if (first === undefined) return text(`No messages from ${args.from} on.`);
       afterSeq = first - 1;
     }
-    let messages: Message[] = ctx.services.chats.messages(conversationId, { beforeSeq: args.beforeSeq, afterSeq, limit });
+    let messages: Message[] = inputLines(ctx.services.chats, conversationId, { beforeSeq: args.beforeSeq, afterSeq, limit }).lines;
     const placed = args.beforeSeq !== undefined || afterSeq !== undefined;
     let older = '';
     if (!placed && messages.length) { // the reach: the last CHAT_DAYS before the newest line

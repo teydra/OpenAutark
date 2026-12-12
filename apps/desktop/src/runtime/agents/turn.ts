@@ -395,7 +395,7 @@ export class TurnExecutor {
 
   /**
    * A switch someone asked for (route-line.ts: my own request or temperature, a start model set since) becomes one quiet status line
-   * (identity stays the agent) that says why: "Mara → X · high – my start model" (RT5, switch-line.ts; the agent reads it too).
+   * (identity stays the agent) that says why: "Mara → X · high – my start model" (RT5, switch-line.ts).
    */
   private announceSwitch(services: RuntimeServices, plan: TurnPlan, runId: string, turn: RoutedTurn): void {
     const of = { agent: plan.agent.name, sent: this.runsOn(turn).sent, ownTemperature: plan.temperature !== undefined, pinAt: plan.agent.modelPolicy?.pinBy?.at };

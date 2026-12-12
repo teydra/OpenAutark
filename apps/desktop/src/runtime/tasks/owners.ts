@@ -18,6 +18,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { ECHO } from '../../shared/model/status-echo.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { isFinished, isPaused, pausedWait, type Task } from '../../shared/model/tasks.ts';
@@ -117,7 +118,7 @@ export function pauseTask(t: TaskServiceImpl, id: string, by: string): Task | un
     draft.waitingOn = pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since);
   });
   for (const agentId of new Set([before.assigneeId].filter((id): id is string => Boolean(id)))) t.s.wakes.cancel(agentId, { taskId: id });
-  t.line(task, { type: 'note', text: `Paused:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
+  t.line(task, { type: 'note', text: `Paused:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status, ...ECHO } }, by);
   return task;
 }
 
@@ -131,7 +132,7 @@ export function resumeTask(t: TaskServiceImpl, id: string, by: string): Task | u
     delete draft.waitingOn;
     draft.ledger = { ...draft.ledger, movedAt: now };
   });
-  t.line(task, { type: 'note', text: `Resumed:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
+  t.line(task, { type: 'note', text: `Resumed:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status, ...ECHO } }, by);
   if (task.assigneeKind === 'agent' && task.assigneeId && by !== task.assigneeId) {
     tell(t.s, task.assigneeId, { reason: 'task', taskId: id, note: `${nameOf(t.s, by)} resumed my task "${excerpt(task.title, 120)}".` });
   }

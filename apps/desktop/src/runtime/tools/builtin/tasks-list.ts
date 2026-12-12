@@ -16,6 +16,7 @@ import { excerpt } from '../../../shared/text/chat-names.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { profileZone, dueText } from '../../context/time.ts';
 import { humanLabel, renderMessages } from '../../context/render.ts';
+import { inputLines } from '../../context/input-lines.ts';
 import { checklistSuffix, renderTask, taskAge } from '../../context/task-text.ts';
 import { givenWork, isQuest, myQuestsSection, nextNoteOn, nextNoteWords, noteIdsOf, questLine, questSnapshot, todoState } from '../../context/quest-text.ts';
 import { namesFor, type NoteNames } from '../../tasks/names.ts';
@@ -50,7 +51,7 @@ function whole(ctx: ToolContext, id: string): string {
   const ended = quest ? task.steps.filter((todo) => isFinished(todo.status)) : [];
   if (ended.length) lines.push('Ended:', ...ended.map((todo) => `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}`));
   // One log per task (P4): a to-do of a quest reads its quest's room; its own thread from before stays readable.
-  const render = (id: string) => (s.chats.get(id) ? renderMessages({ services: s, agentId: ctx.agent.id, humanName: humanLabel(s), zone, now }, s.chats.messages(id, { limit: THREAD_LINES }), { images: false }).lines : []);
+  const render = (id: string) => (s.chats.get(id) ? renderMessages({ services: s, agentId: ctx.agent.id, humanName: humanLabel(s), zone, now }, inputLines(s.chats, id, { limit: THREAD_LINES }).lines, { images: false }).lines : []);
   const room = roomOf(task);
   const rendered = render(room);
   const where = room === task.id ? '' : ` of its quest ${room}`;

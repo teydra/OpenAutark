@@ -24,6 +24,7 @@ import { stuckOf, type Stuck } from '../../shared/model/task-stuck.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { giverOf, namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
+import { inputLines } from './input-lines.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { checklistSuffix, taskAge, renderTask } from './task-text.ts';
 
@@ -207,7 +208,7 @@ function threadSince(s: QuestDeps, ids: readonly string[], titles: ReadonlyMap<s
     try {
       if (!s.chats.get(id)) continue;
       const member = s.chats.members(id).find((item) => item.memberId === readerId && !item.leftAt);
-      const recent = s.chats.messages(id, { limit: THREAD_READ });
+      const recent = inputLines(s.chats, id, { limit: THREAD_READ }).lines;
       const from = Math.max(member?.readSeq ?? 0, ...recent.filter((line) => line.authorId === readerId).map((line) => line.seq));
       found.push(...recent.filter((line) => line.seq > from && line.kind !== 'status' && line.state !== 'streaming' && line.authorId !== readerId));
     } catch { /* a thread that cannot be read adds nothing */ }

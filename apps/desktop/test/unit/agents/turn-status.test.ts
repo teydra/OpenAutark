@@ -1,7 +1,7 @@
 // RT5: a turn on another model than my last one says why – B-083: "<Agent> → <model> · <effort> – <first reason>" (at most 120
 // characters): the agent's own model.set request ("requested by me", RT2), its start model, its kind's default after a
-// stand-in, and a failover (limit or outage of the model before; the same model on another account names no account); the agent reads the same
-// line in its delta. 17.11.2026 (the model settles): such a turn is rare now, so each one gets its line; an effort alone gets one
+// stand-in, and a failover (limit or outage of the model before; the same model on another account names no account); the chat keeps that line for
+// the person, no agent's input carries it (12.12.2026, a status echo). 17.11.2026 (the model settles): such a turn is rare now, so each one gets its line; an effort alone gets one
 // when somebody asked for it. Judged against my last done turn; a first turn is none.
 
 import { test } from 'node:test';
@@ -59,7 +59,7 @@ test('back from a stand-in where the context starts anew: the router says why it
   // On the code before 17.11.2026 a switch routing made left no line.
   const line = "Tom → GPT-6.1 Sol · medium – executing runs on the frontier tier's first choice";
   assert.deepEqual(s.lines().map((item) => item.body), [line]);
-  assert.ok(s.agentSees().some((seen) => seen.includes(line)), 'the agent reads why it runs elsewhere');
+  assert.ok(!s.agentSees().some((seen) => seen.includes(line)), 'a status echo: not in the agent\'s input');
 });
 
 test("a start model the person set since my last turn: the turn that moves onto it gets the line, the turns on it after that none", async () => {
@@ -73,7 +73,7 @@ test("a start model the person set since my last turn: the turn that moves onto 
   assert.equal(line?.body, 'Tom → Claude Opus 5.5 · high – my start model');
   assert.equal(line?.silent, true, 'still a quiet line');
   assert.deepEqual(line?.meta.status?.details, { from: 'codex:gpt-6.1-sol', to: OPUS, effort: 'high', reason: pin.reason, by: 'pin' });
-  assert.ok(s.agentSees().some((seen) => seen.endsWith(`] · ${line?.body}`)), 'the agent sees the same text in its delta');
+  assert.ok(!s.agentSees().some((seen) => seen.includes(line!.body)), 'a status echo: not in the agent\'s input');
 
   // The next turn on it: nothing changed, nothing to say.
   s.h.runs.unshift({ id: 'run_1', agentId: s.h.tom.id, conversationId: s.h.chat.id, model: OPUS, effort: 'high', status: 'done', startedAt: 3_000 });

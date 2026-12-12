@@ -1,7 +1,8 @@
 // Wording of the quiet "model switched" status line (RT5; B-083 – owner 08.11.: the switches between models, efforts and
 // temperatures in the chat, "jeweil Agent Name", "und dass es wirklich auch stimmt"): "<Agent> → <model> · <effort>
 // [· temperature T[ (stance)]] – <why>", at most 120 characters. The chat shows the text (whose line it is stays readable
-// in a group) and the agent reads the same text in its delta ("· Mara → …", context/render.ts), so both know why it changed.
+// in a group). It is a status echo (12.12.2026, shared/model/status-echo.ts): the person reads it there, no agent's input
+// carries it – an agent's "## Now" says what it runs on.
 // 17.11.2026: the line is for a turn on another model than my last one and for an effort somebody asked for (route-line.ts
 // decides which); the effort my subconscious sets shows in the live bar.
 //   why = the first segment of the route reason ("my start model", "requested by me", a need's text, my kind's default, the

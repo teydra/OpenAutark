@@ -12,6 +12,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { ECHO } from '../../shared/model/status-echo.ts';
 import { isFinished, type ChecklistItem, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import { readChecklist } from '../../shared/model/task-plan.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -63,7 +64,7 @@ export function itemEnded(t: TaskServiceImpl, task: Task): void {
   try {
     t.update(holder.id, { checklist: next }, SYSTEM_ID);
     const text = done ? `Checklist: ticked "${excerpt(item.text, 80)}" – its task is done` : `Checklist: "${excerpt(item.text, 80)}" is back on the list – its task was dropped`;
-    t.line(holder, { type: 'note', text, details: { taskId: holder.id } }, SYSTEM_ID);
+    t.line(holder, { type: 'note', text, details: { taskId: holder.id, ...ECHO } }, SYSTEM_ID);
   } catch (error) {
     t.s.log?.warn('a handed-over checklist item was not updated', { taskId: holder.id, itemTask: task.id, error: String(error) });
   }

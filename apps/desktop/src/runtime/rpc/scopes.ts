@@ -26,6 +26,7 @@
 import type { EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
+import { isStatusEcho } from '../../shared/model/status-echo.ts';
 import { bad, input, isIdLike } from './params.ts';
 
 const FIXED: ReadonlySet<string> = new Set(['chats', 'tasks', 'org', 'providers', 'system']);
@@ -72,7 +73,10 @@ const EXTERNAL_EVENTS: ReadonlySet<string> = new Set(['message.created', 'messag
 
 function externalEvent(scope: ExternalScope, topic: Topic, event: EventName, data: unknown): boolean {
   if (topic !== `chat:${scope.conversationId}` || !EXTERNAL_EVENTS.has(event)) return false;
-  if (event === 'message.created' || event === 'message.updated') return (data as Message | undefined)?.state !== 'streaming'; // B-075
+  if (event === 'message.created' || event === 'message.updated') {
+    const message = data as Message | undefined;
+    return message?.state !== 'streaming' && !(message && isStatusEcho(message)); // B-075; a status echo is no news to an agent
+  }
   if (event !== 'external.mention') return true;
   const mentioned = (data as { memberId?: unknown } | undefined)?.memberId;
   return mentioned === scope.memberId || (typeof mentioned === 'string' && mentioned.startsWith(`${scope.memberId.split(':').slice(0, 3).join(':')}:`));

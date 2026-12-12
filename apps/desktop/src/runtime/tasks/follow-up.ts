@@ -4,6 +4,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { ECHO } from '../../shared/model/status-echo.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import { dayZone } from '../day/clock.ts';
 import { recoverDepends } from './depends.ts';
@@ -26,7 +27,7 @@ function start(t: TaskServiceImpl, task: Task, owner: string): void {
     return next;
   });
   t.emit(opened);
-  t.line(opened, { type: 'note', text: `Open: ${excerpt(task.title, 60)}`, details: { taskId: task.id, status: 'open' } }, SYSTEM_ID);
+  t.line(opened, { type: 'note', text: `Open: ${excerpt(task.title, 60)}`, details: { taskId: task.id, status: 'open', ...ECHO } }, SYSTEM_ID);
 }
 
 /** Recover old waits, enqueue each owner's due work, and return the next instant to check. */

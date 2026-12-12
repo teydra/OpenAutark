@@ -35,6 +35,7 @@ import { callDevice, personCaller } from './calls.ts';
 import { todos } from '../../agents/chat-out.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { repairNotesOf } from '../../agents/repair-notes.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
+import { inputLines } from '../../context/input-lines.ts';
 
 const EFFORTS: readonly Effort[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 const MAX_BODY = 100_000;
@@ -171,8 +172,14 @@ export function registerMessages(table: HandlerTable): void {
     const before = optId(o, 'before');
     const at = before === undefined ? undefined : ctx.services.chats.message(before);
     if (before !== undefined && at?.conversationId !== chat.id) notFound('Line');
-    return linesBefore(ctx.services, chat.id, at ? at.seq : optNum(o, 'beforeSeq', { min: 0 }), optNum(o, 'limit', { min: 1, max: page.max }) ?? page.size, page.settled)
-      .filter((message) => message.createdAt >= from).map(who.message);
+    const beforeSeq = at ? at.seq : optNum(o, 'beforeSeq', { min: 0 });
+    const limit = optNum(o, 'limit', { min: 1, max: page.max }) ?? page.size;
+    // an agent reading a chat (an outside one, or ours through its wf) gets its lines without the status echoes
+    const agentReads = who.kind === 'external' || (ctx.scope?.kind === 'owner' && ctx.scope.agentId !== undefined);
+    const lines = agentReads
+      ? inputLines(ctx.services.chats, chat.id, { beforeSeq, limit, keep: (message) => !page.settled || message.state !== 'streaming' }).lines
+      : linesBefore(ctx.services, chat.id, beforeSeq, limit, page.settled);
+    return lines.filter((message) => message.createdAt >= from).map(who.message);
   });
   addKeysSaved(table, 'messages.send', SEND_PARAMS, (params, ctx) => {
     const o = input(params);

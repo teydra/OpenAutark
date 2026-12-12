@@ -21,6 +21,7 @@ import { displayZone } from './time.ts';
 import { humanLabel, liveVoiceLine, renderMessages, type RenderContext } from './render.ts';
 import type { AttachmentTexts } from './attachments.ts';
 import { CHAT_DAYS } from './ledger/window.ts';
+import { inputLines } from './input-lines.ts';
 
 export const DELTA_LIMIT = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -64,13 +65,12 @@ export interface DeltaInput {
 export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, input: DeltaInput): DeltaResult {
   const { agent, conversationId, sinceSeq } = input;
   const ctx = renderContext(services, agent.id);
-  const newest = services.chats.messages(conversationId, { limit: DELTA_LIMIT });
+  const { lines: newest, through } = inputLines(services.chats, conversationId, { limit: DELTA_LIMIT });
   const unseen = newest.filter((message) => message.seq > sinceSeq);
   // The reach: lines older than CHAT_DAYS before the newest unseen one stay out (named below, read by date when they matter).
   const reach = (unseen.at(-1)?.createdAt ?? 0) - CHAT_DAYS * DAY_MS;
   const fresh = unseen.filter((message) => message.createdAt >= reach);
-  let lastSeq = sinceSeq;
-  for (const message of fresh) lastSeq = Math.max(lastSeq, message.seq);
+  let lastSeq = Math.max(sinceSeq, through); // past the status echoes too: they are never read
   // A colleague's message that is still streaming is shown as it stands, but the cursor stops
   // before it: otherwise its final text would never reach this agent (its seq is already read).
   // A silent one (a background run's live row) holds no text: posted, its answer takes a new seq at the end.
@@ -80,7 +80,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   // More unseen lines than the window: say so instead of silently dropping them.
   let skippedNote: string | undefined;
   if (fresh.length) {
-    const first = unseen.length < newest.length ? unseen[0] : services.chats.messages(conversationId, { afterSeq: sinceSeq, limit: 1 })[0];
+    const first = unseen.length < newest.length ? unseen[0] : inputLines(services.chats, conversationId, { afterSeq: sinceSeq, limit: 1 }).lines[0];
     if (first && first.seq < fresh[0].seq) {
       skippedNote = `(Older unseen messages #${first.seq}–#${fresh[0].seq - 1} are not shown – more than the newest ${DELTA_LIMIT} or older than ${CHAT_DAYS} days before the newest; if they matter, I read them with chat.read.)`;
     }
@@ -104,7 +104,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
 
 /** Attachments of the new lines delta() would render – the same newest-60 window (for AttachmentTexts.prepare). */
 export function unseenAttachments(services: RuntimeServices, input: { agentId: string; conversationId: string; sinceSeq: number }): Message['attachments'] {
-  return services.chats.messages(input.conversationId, { limit: DELTA_LIMIT })
+  return inputLines(services.chats, input.conversationId, { limit: DELTA_LIMIT }).lines
     .filter((message) => message.seq > input.sinceSeq && message.authorId !== input.agentId)
     .flatMap((message) => message.attachments);
 }

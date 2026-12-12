@@ -10,6 +10,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { ECHO } from '../../shared/model/status-echo.ts';
 import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { tell } from './give.ts';
@@ -107,7 +108,7 @@ function stepOn(t: TaskServiceImpl, id: string, ended: Task): Task | undefined {
     delete draft.waitingOn;
     draft.ledger = { ...draft.ledger, movedAt: now };
   });
-  t.line(opened, { type: 'note', text: `Ready: ${excerpt(opened.title, 60)}`, details: { taskId: id } }, SYSTEM_ID);
+  t.line(opened, { type: 'note', text: `Ready: ${excerpt(opened.title, 60)}`, details: { taskId: id, ...ECHO } }, SYSTEM_ID);
   t.emit(opened);
   return opened;
 }

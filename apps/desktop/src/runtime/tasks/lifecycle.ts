@@ -43,6 +43,7 @@ import { isDayOnly } from '../../shared/model/day-settings.ts';
 import { dayZone } from '../day/clock.ts';
 import { dayName, dueText } from '../context/time.ts';
 import { roomOf, threadOf } from './thread.ts';
+import { ECHO } from '../../shared/model/status-echo.ts';
 import { itemEnded } from './checklist.ts';
 import { askDropped } from './cards.ts';
 
@@ -61,7 +62,7 @@ export class TaskLifecycle {
     // One log per task (P4): a new part stands in its task's room as one quiet line ("Part: Sign the build · Ida"); an ask
     // made from a line's block needs none – that line stands there already –, nor an agent's tasks.add ask: its asker's
     // line follows at once (A3 rule 1, 04.12.2026, tasks/human.ts postAsk).
-    if (task.parentId && !task.messageId && !agentAsk(task)) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, ownerOf(task))}`, details: { taskId: task.id } }, task.createdBy);
+    if (task.parentId && !task.messageId && !agentAsk(task)) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, ownerOf(task))}`, details: { taskId: task.id, ...ECHO } }, task.createdBy);
     if (task.status === 'waiting' && (task.waitingOn?.on !== 'task' || !task.dependsOn?.length)) {
       this.changed({ ...task, status: 'open', waitingOn: undefined }, task, task.createdBy);
       if (task.assigneeKind === 'agent') return; // work created in an explicit wait doesn't start now
@@ -73,12 +74,12 @@ export class TaskLifecycle {
   /** After update(): its changed words, time or quest as one line; the status line of a wait or a reopen; an agent owner hears when someone else opened its work. */
   changed(before: Task, task: Task, by: string): void {
     const change = by === SYSTEM_ID ? undefined : changeText(this.t, before, task);
-    if (change) this.t.line(task, { type: 'note', text: ownLine(this.t, task.id, by) ? change : `${change} (by ${nameOf(this.t.s, by)})`, details: { taskId: task.id } }, by);
+    if (change) this.t.line(task, { type: 'note', text: ownLine(this.t, task.id, by) ? change : `${change} (by ${nameOf(this.t.s, by)})`, details: { taskId: task.id, ...ECHO } }, by);
     if (before.status === task.status && before.waitingOn?.why === task.waitingOn?.why) return;
     if (before.status === 'waiting' && task.status === 'waiting') dropWaitLine(this.t, task); // only the why changed
     const text = task.status === 'waiting' ? `Waiting: ${excerpt(task.title, 60)}${task.waitingOn ? ` · ${excerpt(task.waitingOn.why, 80)}` : ''}`
       : isFinished(before.status) ? `Reopened: ${excerpt(task.title, 60)}` : `Open again: ${excerpt(task.title, 60)}`;
-    this.t.line(task, { type: 'note', text, details: { taskId: task.id, status: task.status } }, by);
+    this.t.line(task, { type: 'note', text, details: { taskId: task.id, status: task.status, ...ECHO } }, by);
     // 20.11.2026 (feedback FCMWNRKJ): Felix waited on Konrad and asked him in a quiet line – nobody heard it for 3 h 20 min.
     // The agent a wait names hears it at once, like a task given to it; the owner's line in the chat stays as it was.
     const awaits = task.status === 'waiting' && task.waitingOn?.on === 'who' ? task.waitingOn.who : undefined;
@@ -106,7 +107,7 @@ export class TaskLifecycle {
     const owners = new Map<string, Task[]>();
     for (const todo of back) {
       this.t.emit(todo);
-      this.t.line(todo, { type: 'note', text: `Open again with its quest: ${excerpt(todo.title, 60)}`, details: { taskId: todo.id, status: todo.status } }, by);
+      this.t.line(todo, { type: 'note', text: `Open again with its quest: ${excerpt(todo.title, 60)}`, details: { taskId: todo.id, status: todo.status, ...ECHO } }, by);
       if (todo.assigneeKind === 'agent' && todo.assigneeId && todo.assigneeId !== by) owners.set(todo.assigneeId, [...(owners.get(todo.assigneeId) ?? []), todo]);
     }
     if (back.length) this.t.emit(this.t.repo.get(quest.id) ?? quest);

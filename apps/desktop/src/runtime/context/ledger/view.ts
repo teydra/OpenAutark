@@ -13,6 +13,7 @@
 
 import { compactStamp, type LedgerViewItem } from '../../../shared/model/context-ledger.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { isStatusEcho } from '../../../shared/model/status-echo.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { isScriptCall } from '../../engines/code-mode.ts';
 import { readCall, readItem, managedRows, originalOf, toolOutput, withheldTool, type OriginalDeps } from './originals.ts';
@@ -97,6 +98,8 @@ export function goneWithScript(deps: ViewDeps, rows: readonly LedgerRow[]): Set<
 /** One view entry; undefined for a hidden item. */
 export function viewItem(deps: ViewDeps, row: LedgerRow): LedgerViewItem | undefined {
   if (row.state === 'hidden') return undefined;
+  const line = row.kind === 'message' ? messageOf(deps, row) : undefined;
+  if (line && isStatusEcho(line)) return undefined; // recorded before echoes were left out
   const origin = { ...(row.origin_engine ? { engine: row.origin_engine } : {}), ...(row.origin_model ? { model: row.origin_model } : {}) };
   const base = {
     itemId: row.item_id, kind: row.kind, origin, order: Number(row.order), ...(row.run_id ? { runId: row.run_id } : {}), state: row.state,

@@ -34,6 +34,7 @@ import { blobIdsOf, callRow, journalRow, outputTextOf } from './originals.ts';
 import type { LedgerStore } from './store.ts';
 import { scriptLine } from '../../engines/rebuild-text.ts'; // B-049 F9
 import { tokensOf } from './window.ts';
+import { inputLines } from '../input-lines.ts';
 
 /** Messages recorded per turn at most (the delta's own window, context/delta.ts DELTA_LIMIT). */
 export const SYNC_LIMIT = 60;
@@ -160,7 +161,7 @@ export class LedgerCapture {
     const { agentId, thread } = run;
     if (!conversationId || !seenSeq || seenSeq <= fromSeq) return 0;
     let count = 0;
-    for (const message of this.deps.chats.messages(conversationId, { beforeSeq: seenSeq + 1, limit: SYNC_LIMIT })) {
+    for (const message of inputLines(this.deps.chats, conversationId, { beforeSeq: seenSeq + 1, limit: SYNC_LIMIT }).lines) {
       if (message.seq <= fromSeq || message.seq > seenSeq || message.state === 'streaming') continue;
       if (message.authorId === agentId && message.runId && this.deps.store.hasOwnWords(agentId, thread, message.runId)) continue;
       if (this.deps.store.byRef(agentId, thread, `msg:${message.id}`)) continue;

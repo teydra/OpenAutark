@@ -48,6 +48,7 @@ import { quote, speechNotes } from './speech-notes.ts';
 import { viaNote } from './via-note.ts';
 import { externalMemberLabel } from '../../shared/model/external-agents.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
+import { isStatusEcho } from '../../shared/model/status-echo.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
 import { isPersonId } from '../../shared/model/people.ts';
@@ -423,6 +424,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
   let legend = false; // the dictation marks are explained once, at the first person's line that holds them
   for (const message of messages) {
     if (message.kind === 'status') {
+      if (!options.whole && isStatusEcho(message)) continue; // the task says its state; a line asked for by its number comes as it is
       const notice = changeNotice(ctx, message, byId, latest);
       if (notice === null) continue; // nothing to add: the lines go on as if it were not there
       const text = notice ?? excerpt(message.meta.status?.text ?? message.body, 300);
