@@ -59,7 +59,7 @@ function from(engine: SyncEngine, id: string): Peer {
 }
 
 /** 'sync.have': the other side's vector at its link-up (and the vectors it knows); answered with this device's. */
-export async function receiveHave(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; all: Record<number, Record<string, number>> }> {
+export async function receiveHave(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; all: Record<number, Record<string, number>>; caps: { draftLines: true } }> {
   const peer = from(engine, id);
   const value = (params ?? {}) as { seen?: unknown; all?: unknown };
   await engine.stamped; // what was here before the sync has its version before the other's is compared with it
@@ -69,7 +69,7 @@ export async function receiveHave(engine: SyncEngine, params: unknown, id: strin
   engine.gossip.mine(seen, self);
   if (engine.vectors.raise(peer.device.n, seen)) engine.gossip.grew();
   engine.gossip.merge(value.all, self);
-  return { seen: engine.own(self), all: engine.vectors.all() };
+  return { seen: engine.own(self), all: engine.vectors.all(), caps: { draftLines: true } };
 }
 
 /** 'sync.seen': vectors another device passed on. */

@@ -22,6 +22,7 @@ import { dropTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import type { PhraseChoice } from '../../shared/model/task-line.ts';
 import { putTask } from './task-cache.ts';
+import { draftSendFields } from './draft-model.ts';
 import { checkAnswer } from './todo-actions.ts';
 
 /** A fresh view from a call: into the window's one task map (lib/task-map.ts) – the list, For you and the detail follow. */
@@ -38,10 +39,11 @@ async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | u
  * leaving the title, the files on the first one; see the header). Answers the tasks that stand and the titles of the lines that did not (none: all
  * stood), or undefined when the call failed whole (its toast is shown; nothing stood).
  */
-export async function sendLine(text: string, choice: PhraseChoice, files: readonly Attachment[] = [], slotAt?: number): Promise<{ tasks: TaskView[]; failed: string[] } | undefined> {
-  const attached = files.length ? { attachments: files.map((file) => ({ fileId: file.fileId, ...(file.name ? { name: file.name } : {}) })) } : {};
+export async function sendLine(text: string, choice: PhraseChoice, files: readonly Attachment[] = [], slotAt?: number, draft?: { id: string; clientId: string; pieces: readonly string[] }): Promise<{ tasks: TaskView[]; failed: string[] } | undefined> {
+  const sent: { clientId: string; taskId?: string; files: readonly Attachment[] } = draft ? draftSendFields(draft, files) : { clientId: newId('up'), files }; // a draft's send turns its own row into the line (Recording interrupted › Continue)
+  const attached = sent.files.length ? { attachments: sent.files.map((file) => ({ fileId: file.fileId, ...(file.name ? { name: file.name } : {}) })) } : {};
   const result = await attempt(() => rpc.call('tasks.addLine', {
-    text, clientId: newId('up'), ...attached, ...(slotAt !== undefined ? { slotAt } : {}),
+    text, clientId: sent.clientId, ...(sent.taskId ? { taskId: sent.taskId } : {}), ...attached, ...(slotAt !== undefined ? { slotAt } : {}),
     ...(choice.picked !== null ? { picked: choice.picked } : {}), ...(choice.dropped.size ? { dropped: [...choice.dropped] } : {}),
   }), 'Could not add it');
   if (!result) return undefined;

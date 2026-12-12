@@ -12,6 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { againIn, PACE } from '../../../src/shared/flow/again.ts';
+import { LINE_TEXT_MAX } from '../../../src/shared/model/task-center.ts';
 import { KEPT_NOTE } from '../../../src/main/float-held.ts';
 import { CALL_START_MS, FloatBar, type FloatDeps, type FloatMenuItem, type FloatPlace } from '../../../src/main/float-bar.ts';
 import { CALL_W, DOT, PANEL_H, PANEL_W, TAB_W, inside, panelAt, tabAt, type FloatLook, type Rect } from '../../../src/main/float-bar-place.ts';
@@ -129,6 +130,14 @@ test('a failed post keeps everything and its clientId; the retry posts the same 
   const ids = calls.filter((call) => call.method === 'tasks.addLine').map((call) => call.params.clientId);
   assert.equal(ids.length, 2);
   assert.equal(ids[0], ids[1]);
+});
+
+test('a line past the limit is posted whole – the server refuses it, nothing is cut', async () => {
+  const { bar, calls } = rig();
+  const words = 'x'.repeat(LINE_TEXT_MAX + 5);
+  await bar.act({ act: 'open' });
+  await bar.act({ act: 'send', text: words });
+  assert.equal(calls.find((call) => call.method === 'tasks.addLine')!.params.text.length, words.length);
 });
 
 test('Call starts the picked agent\'s 1:1 call in the page without opening the window; without an agent it opens the task', async () => {

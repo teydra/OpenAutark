@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.58
+What the phone's bubble is still writing – its words and each dictation piece – now also goes to the linked PC as a draft that no agent sees until you send it. If the recording was interrupted, the Tasks page shows it in a "Recording interrupted" card with Continue, Send and Delete, so it survives a crash of the app or the loss of the phone. The phone keeps every word and audio piece until the PC has stored them: a Send without an answer is tried again and arrives once, and a refused one comes back into the draft with its files. A linked PC on an older version gets the line only when it is sent. The card's words are English only for now. Nothing from an older version has to be repaired.
+
 ## 0.3.57
 Dictation: a Gemini key (or another model that hears audio and is billed per use) now writes your dictation when no free or plan way can and paid use is allowed – before, it was left out and this PC's small model wrote it. A key may be named for speech to text only in settings.json (models with "uses": ["stt"]). When only the small local model could hear you, Autark says so once.
 

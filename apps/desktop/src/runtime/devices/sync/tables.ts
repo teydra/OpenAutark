@@ -27,6 +27,7 @@ import { mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { isDefaultRoom, syncedRoomRow } from '../../chat/default-room.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
+import { mergeFiles } from '../../tasks/draft.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
@@ -41,6 +42,7 @@ import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { toTask } from '../../../shared/model/from-row.ts';
+import type { Task } from '../../../shared/model/tasks.ts';
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
@@ -236,7 +238,28 @@ const tasks: Table = {
     const parent = row.parent_id && !exists(s.db, 'tasks', row.parent_id);
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
-    if (current) repo.save(task, current.rev); else repo.insert(task, approvalClient(row));
+    if (!current) { repo.insert(task, approvalClient(row)); return Boolean(chat || parent); }
+    // A line is sent once (tasks/draft.ts): a draft state never takes the place of a sent row of the same id, and a sent row
+    // always takes the place of a draft one – whatever the versions or revs, so every PC ends with the sent line: the draft row
+    // of a Send made through another PC arrives after it. The files of both stay (each fileId once, mergeFiles).
+    const files = mergeFiles(current.files, task.files);
+    if ((task.status === 'draft') !== (current.status === 'draft')) {
+      if (task.status === 'draft') { // the sent line stays; the draft's files join it, and what is here goes back (the sender's draft state is not it)
+        if (files.length > (current.files?.length ?? 0)) repo.save({ ...current, files, rev: current.rev + 1 }, current.rev);
+        return 'kept';
+      }
+      repo.save({ ...task, ...(files.length ? { files } : {}) }, current.rev); // the sent line replaces the draft row
+      return files.length > (task.files?.length ?? 0) ? 'kept' : Boolean(chat || parent);
+    }
+    if (task.status === 'draft') { // two draft rows of one id (a write through a PC that had not synced it, draft.ts writeDraft): the higher text version's words, every file of both
+      const mine = current.ledger.draft;
+      const words = (mine?.seq ?? 0) > (task.ledger.draft?.seq ?? 0) ? current : task; // a tie is the version order's: what came won it
+      const merged: Task = { ...task, title: words.title, notes: words.notes, ...(files.length ? { files } : {}), ledger: { ...task.ledger, ...(words.ledger.draft ? { draft: words.ledger.draft } : {}) } };
+      repo.save(merged, current.rev);
+      const same = merged.notes === task.notes && merged.title === task.title && files.length === (task.files?.length ?? 0) && JSON.stringify(merged.ledger.draft) === JSON.stringify(task.ledger.draft);
+      return same ? Boolean(chat || parent) : 'kept'; // what is here differs from what came: it goes back, so every PC ends with the same row
+    }
+    repo.save(task, current.rev);
     return Boolean(chat || parent);
   },
   drop: (id, { s }) => {

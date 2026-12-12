@@ -20,23 +20,24 @@ import { isPersonId } from '../../shared/model/people.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import { ORIGINS, type Origin } from '../../shared/model/origin.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
-import type { CreateTaskInput, TaskView } from '../../shared/model/tasks.ts';
+import type { CreateTaskInput, Task, TaskView } from '../../shared/model/tasks.ts';
 import { LINE_TEXT_MAX, type QuickTaskParams, type QuickTaskResult, type QuickTaskTarget } from '../../shared/model/task-center.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import type { CreateOptions } from './create.ts';
+import { mergeFiles } from './draft.ts';
 import { TaskRepo } from './repo.ts';
 import { threadOf } from './thread.ts';
 import { restNotes } from './todo-draft.ts';
 
-type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log'>>;
+type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log' | 'numbers'>>;
 /** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from. */
-export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin };
+export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin; /** The draft line this is the Send of (draft.ts): its row becomes the task. */ takeDraft?: Task; /** The Send names a draft's task id that this PC has no row of yet (draft.ts namedId): the task is made under that id. */ named?: { id: string; clientId: string } };
 type CreatingTasks = {
   create(input: CreateTaskInput & { createdBy: string }, options?: CreateOptions): TaskView;
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: CreateOptions & { team?: string }): Promise<TaskView>;
 };
-type Line = { title: string; notes: string; attachments: Attachment[]; clientId?: string };
+type Line = { title: string; notes: string; attachments: Attachment[]; clientId?: string; takeDraft?: Task; named?: { id: string; clientId: string } };
 
 /** The files a to-do was posted with (its row's files; empty for any other task). */
 export function quickFiles(db: Deps['db'], taskId: string): Attachment[] {
@@ -56,14 +57,17 @@ export function defaultReceiver(s: Pick<RuntimeServices, 'org' | 'db' | 'chats'>
 /** One line of tasks.addLine as a task now – the router's to place or their own (see the header). */
 export async function quickCreate(s: Deps, input: QuickInput, by: string): Promise<QuickTaskResult> {
   const text = input.text.trim();
-  const attachments = input.attachments ?? [];
+  const draft = input.takeDraft; // this send is a draft line's Send (tasks/draft.ts): its row becomes the task, its files stay on it
+  const attachments = draft ? mergeFiles(draft.files, input.attachments) : input.attachments ?? [];
   if (!text && !attachments.length) throw new WorkforceError('bad_request', 'Type what should be done.');
   if (text.length > LINE_TEXT_MAX) throw new WorkforceError('bad_request', 'That is too long for one task.');
   const clientId = input.clientId ? `qt:${by}:${input.clientId}` : undefined;
-  const sent = clientId ? new TaskRepo(s.db).byClientId(clientId) : undefined;
-  if (sent) return { task: s.tasks.get(sent.id) ?? (sent as TaskView) };
+  const named = draft ? undefined : input.named;
+  const found = clientId && !draft ? new TaskRepo(s.db).byClientId(clientId) : undefined;
+  if (found && found.status !== 'draft') return { task: s.tasks.get(found.id) ?? (found as TaskView) };
+  const taking = draft ?? found; // a draft found by its key (line.ts found it already; any other caller of quickCreate with the draft's key takes it too)
   const title = excerpt(text.split(/\r?\n/)[0].trim() || attachments[0]?.name || 'Files', 120);
-  const line: Line = { title, notes: text ? restNotes(text, title) : '', attachments, ...(clientId ? { clientId } : {}) };
+  const line: Line = { title, notes: text ? restNotes(text, title) : '', attachments, ...(clientId ? { clientId } : {}), ...(taking ? { takeDraft: taking } : {}), ...(named ? { named } : {}) };
   const onlyMe = !aiHelps(s);
   // A time the person confirmed (a phrase they used, a calendar slot) puts the line on their own calendar: theirs.
   const target = !onlyMe && input.at === undefined ? defaultReceiver(s, by) : undefined;
@@ -77,7 +81,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
     assigneeKind: 'human', ...(isPersonId(by) ? { assigneeId: by } : {}), createdBy: by,
     ...(input.at !== undefined ? { at: input.at } : {}), ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
     ...(input.quest ? { parentId: input.quest } : {}), ...(onlyMe ? { private: true } : {}), ...(attachments.length ? { files: attachments } : {}),
-  }, clientId ? { clientId } : {});
+  }, { ...(clientId ? { clientId } : {}), ...(taking ? { takeDraft: taking } : {}), ...(named ? { named } : {}) });
   firstLine(s, task.id, text, attachments, by);
   return { task: s.tasks.get(task.id) ?? task };
 }
@@ -107,7 +111,7 @@ function firstLine(s: Deps, taskId: string, text: string, attachments: Attachmen
 /** "team": the router places the line (tasks/give.ts) – no time of its own: a line with one stays the person's. */
 async function handOver(s: Deps, input: QuickInput & { target: QuickTaskTarget }, line: Line, by: string): Promise<TaskView> {
   const tasks = s.tasks as unknown as CreatingTasks;
-  const options = line.clientId ? { clientId: line.clientId } : {};
+  const options = { ...(line.clientId ? { clientId: line.clientId } : {}), ...(line.takeDraft ? { takeDraft: line.takeDraft } : {}), ...(line.named ? { named: line.named } : {}) };
   if (input.spaceId && !s.org.spaces().some((space) => space.id === input.spaceId)) throw new WorkforceError('not_found', 'Space not found.', { details: { spaceId: input.spaceId } });
   const own = {
     title: line.title, notes: line.notes, createdBy: by, origin: input.origin ?? ORIGINS.intake,

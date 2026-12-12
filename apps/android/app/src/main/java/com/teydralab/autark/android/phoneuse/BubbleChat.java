@@ -125,19 +125,25 @@ final class BubbleChat {
     /** The PC's call that takes a line for a run (see holdLine). */
     static final String HOLD_LINE = "phoneUse.line";
 
-    /** tasks.addLine's params: the person's words (whole), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone. */
-    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) {
-        Map<String, Object> params = addLineAsBefore(text, clientId, attachments);
+    /** tasks.addLine's params: the person's words (whole), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone.
+     *  `taskId`: the draft line's task id when the bubble wrote one (the Send turns that row into the task; null: none). */
+    static Map<String, Object> addLine(String text, String clientId, String taskId, List<String[]> attachments) {
+        Map<String, Object> params = addLineAsBefore(text, clientId, taskId, attachments);
         params.put("from", FROM);
         return params;
     }
 
+    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) { return addLine(text, clientId, null, attachments); }
+
+    static Map<String, Object> addLineAsBefore(String text, String clientId, List<String[]> attachments) { return addLineAsBefore(text, clientId, null, attachments); }
+
     /** The same params without `from`, for a PC from before rebuild tasks P7 (it refuses keys it does not know: olderPc). */
-    static Map<String, Object> addLineAsBefore(String text, String clientId, List<String[]> attachments) {
+    static Map<String, Object> addLineAsBefore(String text, String clientId, String taskId, List<String[]> attachments) {
         Map<String, Object> params = new LinkedHashMap<>();
         String words = text == null ? "" : text;
         params.put("text", words);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
+        if (taskId != null && !taskId.isEmpty()) params.put("taskId", taskId);
         List<Map<String, Object>> files = new ArrayList<>();
         for (String[] file : attachments) {
             Map<String, Object> one = new LinkedHashMap<>();
@@ -147,6 +153,61 @@ final class BubbleChat {
         }
         if (!files.isEmpty()) params.put("attachments", files);
         return params;
+    }
+
+    // ------------------------------------------------------------------ the draft line (DraftLines): tasks.addLine {draft: true}
+
+    static final String ADD_LINE = "tasks.addLine";
+    static final String LIST = "tasks.list";
+    static final String DELETE = "tasks.delete";
+
+    /**
+     * One write of the draft line (12.12.2026, the desktop contract AddLineParams.draft): the words verbatim (`text` null keeps
+     * the PC's), their version `seq`, how many audio pieces the bubble holds in all, whether the bubble is open, and the files
+     * newly up {fileId, name}. `taskId` (null before the PC's first answer) rides along once known.
+     */
+    static Map<String, Object> draftWrite(String clientId, String taskId, String text, long seq, int pieces, boolean open, List<String[]> attachments) {
+        Map<String, Object> params = addLine(text, clientId, taskId, attachments);
+        params.put("draft", true);
+        if (text == null) params.remove("text");
+        params.put("seq", seq);
+        params.put("pieces", pieces);
+        params.put("open", open);
+        return params;
+    }
+
+    /** tasks.list for the drafts only (a call without `status` never returns them). */
+    static Map<String, Object> draftList() {
+        Map<String, Object> params = new LinkedHashMap<>();
+        List<Object> status = new ArrayList<>();
+        status.add("draft");
+        params.put("status", status);
+        return params;
+    }
+
+    /** tasks.delete's params. */
+    static Map<String, Object> delete(String taskId) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("id", taskId);
+        return params;
+    }
+
+    /** The first task view of an answer {tasks:[…]}, or null. */
+    static Map<?, ?> firstView(Object result) { return firstTask(result); }
+
+    /** The task views of tasks.list's answer (a bare list, or {tasks:[…]}). */
+    static List<Map<?, ?>> views(Object result) {
+        List<Map<?, ?>> out = new ArrayList<>();
+        Object list = result instanceof List ? result : result instanceof Map ? ((Map<?, ?>) result).get("tasks") : null;
+        if (list instanceof List) for (Object one : (List<?>) list) if (one instanceof Map) out.add((Map<?, ?>) one);
+        return out;
+    }
+
+    /** A view's ledger.draft = {clientId, seq, pieces, open}, or null. */
+    static Map<?, ?> draftMeta(Map<?, ?> view) {
+        Object ledger = view.get("ledger");
+        Object draft = ledger instanceof Map ? ((Map<?, ?>) ledger).get("draft") : null;
+        return draft instanceof Map ? (Map<?, ?>) draft : null;
     }
 
     /** The words with a note for the agent (BubbleLock's lock-screen note, TodoButton's missing screenshot) at the end of
@@ -165,6 +226,12 @@ final class BubbleChat {
     /** True when a PC refused the send only for not knowing `from` (a PC from before rebuild tasks P7: "Invalid parameter "params.from""). */
     static boolean olderPc(String refusal) {
         return refusal != null && refusal.contains("\"params.from\"");
+    }
+
+    /** The PC refused the call's files: ids of uploads it does not hold (they went up through another PC of the company). The
+     *  phone still has the bytes, so it sends them up again, once – never a refused Send for that (Outbox, DraftLines). */
+    static boolean unknownFile(String refusal) {
+        return refusal != null && refusal.contains("\"attachments\"");
     }
 
     /** Who got the task, as an agent id: its owner when that is an agent, else the assistant woken to sort it; null when neither. */
@@ -207,6 +274,14 @@ final class BubbleChat {
     }
 
     /** True when the result shows no task came of the line: `failed` names titles and no `tasks` stand, or the answer is not a result at all. */
+    /** The lines of a Send the PC did not add (the result's `failed`). */
+    static List<String> failedLines(Object result) {
+        List<String> out = new ArrayList<>();
+        Object failed = result instanceof Map ? ((Map<?, ?>) result).get("failed") : null;
+        if (failed instanceof List) for (Object one : (List<?>) failed) if (one instanceof String && !((String) one).isEmpty()) out.add((String) one);
+        return out;
+    }
+
     static boolean allFailed(Object result) {
         if (!(result instanceof Map)) return true;
         Map<?, ?> map = (Map<?, ?>) result;

@@ -6,6 +6,7 @@
 // back off; the start-up reconcile finishes a queue a quit interrupted, files of chats deleted
 // before MM6 and old temp parts. One fake timer at most – none left once the queue is empty.
 
+import { addLine } from '../../../src/runtime/tasks/line.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
@@ -267,6 +268,23 @@ test('a described library item of no chat stays (kept on purpose)', async () => 
     assert.ok(s.kept(logo.id));
     assert.ok(s.gone(plain.id));
   } finally { s.temp.cleanup(); }
+});
+
+test('a take on a draft line stays: queued for deletion (as a transcribed take is), before Send and after', async () => {
+  const s = setup();
+  try {
+    const take = await s.put('a dictated piece', 'piece-1.wav');
+    const services = s.h.services as Parameters<typeof addLine>[0];
+    const sent = await addLine(services, { draft: true, clientId: 'd1', text: 'a thought', attachments: [s.toAttachment(take)] }, 'human');
+    s.age();
+    s.blobs.reclaim([take.id]); // what voice/transcribe.ts does with a heard take
+    await s.settle();
+    assert.ok(s.kept(take.id), 'before Send');
+    await addLine(services, { clientId: 'd1', taskId: sent.tasks[0].id, text: 'a thought' }, 'human');
+    s.blobs.reclaim([take.id]);
+    await s.settle();
+    assert.ok(s.kept(take.id), 'after Send');
+  } finally { s.blobs.cleanup.dispose(); s.temp.cleanup(); }
 });
 
 test('a file an agent works with backs off; it goes once the run ended; dispose clears the timer', async () => {

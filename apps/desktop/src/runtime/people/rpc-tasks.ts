@@ -30,7 +30,7 @@ import { realId, viewTaskFor } from './perspective.ts';
 import { caller } from './rpc-base.ts';
 import { mayChange } from './task-rules.ts';
 
-const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
+const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped', 'draft'];
 const MAX_NOTES = 50_000;
 const MAX_MINUTES = 24 * 60;
 

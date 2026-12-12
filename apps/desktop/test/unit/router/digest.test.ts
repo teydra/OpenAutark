@@ -97,6 +97,17 @@ test('the input holds new written lines of chats and task rooms, the task change
   c.close();
 });
 
+test('a draft line (not sent yet) is no task change: the router never reads it', () => {
+  const c = company();
+  try {
+    c.task('task_draft', 'Half a dictated thought', { assignee: 'human', by: 'human', status: 'draft' });
+    c.task('task_sent', 'A sent line', { assignee: 'human', by: 'human' });
+    const text = JSON.stringify(collect(c));
+    assert.match(text, /A sent line/);
+    assert.doesNotMatch(text, /Half a dictated thought/);
+  } finally { c.close(); }
+});
+
 test('privacy: private spaces, "Only me" to-dos, chats without an agent, outside contacts and secrets stay out', () => {
   const c = company();
   c.chat('ch_ok', ['human', 'ag_dev', 'ag_post']);

@@ -73,5 +73,13 @@ button.task-chip:hover { background: var(--hover); }
 .wcard-reply { margin-top: 10px; }
 .wcard-reply textarea { box-sizing: border-box; width: 100%; min-height: 64px; padding: 8px 10px; border: 1px solid var(--field); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: calc(15px * var(--ui-text, 1)); resize: vertical; }
 .wcards-all { min-height: 44px; margin-top: 2px; padding: 0 4px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }
+/* "Recording interrupted" (DraftCard.tsx): the same card frame, a calmer edge – the person's own words, not a question to answer */
+.draft-card { display: flex; flex-direction: column; gap: 4px; border-left-color: var(--field); }
+.draft-card-title { margin: 0; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; line-height: 1.4; }
+.draft-card-meta { margin: 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 18px; }
+.draft-card-text { margin: 0; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); line-height: 1.45; overflow-wrap: anywhere; }
+.draft-card-text.quiet { color: var(--secondary); }
+.draft-card-pieces { align-self: flex-start; min-height: 32px; padding: 0 2px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }
+.draft-card .attachments { margin-top: 2px; }
 
 .task-plan-summary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85em; }

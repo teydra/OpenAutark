@@ -91,8 +91,8 @@ export class PhoneUnits {
   }
 
   /** sync.have: the other side's vector at its link-up – answered with this device's (it passes none on). */
-  have(): Promise<{ seen: Vector; all: Record<string, Vector> }> {
-    return this.queue(async () => ({ seen: await this.vector(), all: {} }));
+  have(): Promise<{ seen: Vector; all: Record<string, Vector>; caps: { draftLines: true } }> {
+    return this.queue(async () => ({ seen: await this.vector(), all: {}, caps: { draftLines: true } })); // draftLines: this page knows the draft task state, so the PC sends draft rows (runtime/devices/sync/access.ts)
   }
 
   /** sync.units: each unit kept when it is newer than the one here and in the window; a complete batch's claim raises the vector. */
