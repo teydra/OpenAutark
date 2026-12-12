@@ -40,6 +40,8 @@ export interface GuidedOptions {
   take: (parsed: ParsedExport, fileName: string) => Promise<void>;
   /** Says which file was taken, once it is deleted (or could not be) – also when `take` failed; `same` is that file's identity, for "Delete it" when it is kept. */
   taken?: (file: ExportedFile, same: LeftExport) => void;
+  /** A password export of this browser that cannot be read (too large, too many logins): it ends the wait and stays. */
+  unread?: (path: string) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
   settleMs?: number;
@@ -50,7 +52,7 @@ export interface GuidedOptions {
 const watchFolder = (dir: string, listener: () => void): FSWatcher => fsWatch(dir, { persistent: false }, listener);
 
 /** The CSVs in `folders` newer than `since`, newest first (name + age in ms). A symlink or anything but a plain file is no candidate; a folder that cannot be read holds none. */
-function candidates(folders: readonly string[], since: number, now: number): Array<{ file: string; age: number; key: string }> {
+function candidates(folders: readonly string[], since: number, now: number, until = Infinity): Array<{ file: string; age: number; key: string }> {
   const out: Array<{ file: string; age: number; key: string }> = [];
   for (const dir of new Set(folders)) {
     let names: string[];
@@ -60,7 +62,7 @@ function candidates(folders: readonly string[], since: number, now: number): Arr
       try {
         const file = path.join(dir, name);
         const info = lstatSync(file);
-        if (info.isFile() && info.mtimeMs >= since) out.push({ file, age: now - info.mtimeMs, key: `${file}:${info.mtimeMs}:${info.size}` });
+        if (info.isFile() && info.mtimeMs >= since && info.mtimeMs <= until) out.push({ file, age: now - info.mtimeMs, key: `${file}:${info.mtimeMs}:${info.size}` });
       } catch { /* gone again */ }
     }
   }
@@ -71,15 +73,12 @@ function candidates(folders: readonly string[], since: number, now: number): Arr
 export interface LeftExport { path: string; dev: number; ino: number; /** Autark took this file itself and could not delete it: the same device and inode is enough. */ ours?: true }
 
 /** The password exports written since `since` that are still there – what a cancelled or timed-out export may have left (which files, never content). */
-export function leftExports(folders: readonly string[], since: number): LeftExport[] {
-  return candidates(folders, since, Date.now()).flatMap(({ file }) => {
-    for (const browser of ['chrome', 'firefox'] as const) {
-      try {
-        const read = readExport(file, browser);
-        if (read) return [{ path: file, dev: read.dev, ino: read.ino }];
-      } catch { /* gone or unreadable: not named */ }
-    }
-    return [];
+export function leftExports(folders: readonly string[], since: number, until = Infinity): LeftExport[] {
+  return candidates(folders, since, Date.now(), until).flatMap(({ file }) => {
+    try {
+      const read = readExport(file);
+      return read ? [{ path: file, dev: read.dev, ino: read.ino }] : [];
+    } catch { return []; } // gone or unreadable: not named
   }).slice(0, 10);
 }
 
@@ -100,6 +99,12 @@ function overwrite(file: string, size: number, dev: number, ino: number): void {
   } catch { /* read-only or locked: the delete below still tries */ }
 }
 
+/** Windows keeps a shortcut to every file that was opened or saved by a dialog in %APPDATA%\Microsoft\Windows\Recent, named like the file (names only, no content); the deleted export's goes too. */
+export function forgetRecent(file: string, recent = process.platform === 'win32' && process.env.APPDATA ? path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Recent') : undefined): void {
+  if (!recent) return;
+  try { rmSync(path.join(recent, `${path.basename(file)}.lnk`), { force: true }); } catch { /* not there, or locked: only a name is in it */ }
+}
+
 /** Deletes the file only while the path still names the file that was looked at; true when it is that file and could not be deleted. */
 function removeSame({ path: file, dev, ino }: LeftExport): boolean {
   try {
@@ -107,6 +112,7 @@ function removeSame({ path: file, dev, ino }: LeftExport): boolean {
     if (now.isFile() && now.dev === dev && now.ino === ino) {
       overwrite(file, now.size, dev, ino);
       try { rmSync(file, { force: true, maxRetries: 5, retryDelay: 200 }); } catch { return true; } // Defender may hold a new file for a moment; still locked or read-only: the person is told
+      forgetRecent(file);
     }
   } catch { /* already gone */ }
   return false;
@@ -117,8 +123,8 @@ function removeSame({ path: file, dev, ino }: LeftExport): boolean {
  * Autark itself took (`ours`: its first line was checked then, and the wipe may have changed it), those that are still the same
  * file by device and inode; `left` are the others that are still there.
  */
-export function deleteLeftExports(folders: readonly string[], since: number, named: readonly LeftExport[]): { deleted: string[]; left: string[] } {
-  const still = leftExports(folders, since);
+export function deleteLeftExports(folders: readonly string[], since: number, named: readonly LeftExport[], until = Infinity): { deleted: string[]; left: string[] } {
+  const still = leftExports(folders, since, until);
   const deleted: string[] = [];
   const left: string[] = [];
   for (const one of named) {
@@ -130,7 +136,7 @@ export function deleteLeftExports(folders: readonly string[], since: number, nam
 
 /**
  * Opens the browser and waits for the export. Resolves with how it ended: 'imported' (the file was taken and deleted),
- * 'cancelled' (the signal) or 'timeout'. A launch that fails rejects before anything is watched for long.
+ * 'unreadable' (the export arrived and cannot be read; `unread` names it), 'cancelled' (the signal) or 'timeout'. A launch that fails rejects before anything is watched for long.
  */
 export async function runGuidedExport(options: GuidedOptions): Promise<GuidedOutcome> {
   const { folders, since, signal } = options;
@@ -168,10 +174,14 @@ export async function runGuidedExport(options: GuidedOptions): Promise<GuidedOut
             const found = candidates(folders, since, Date.now()).filter((one) => !tried.has(one.key));
             const young = found.find((one) => one.age < settle);
             if (young) { clearTimeout(timer); timer = setTimeout(scan, settle - young.age + 20); }
+            let unread: string | undefined;
             for (const one of found.filter((entry) => entry.age >= settle)) {
               tried.add(one.key);
-              if (await takeFile(one.file, options.browser, options.take, options.taken)) { end('imported'); return; }
+              const got = await takeFile(one.file, options.browser, options.take, options.taken);
+              if (got === 'taken') { end('imported'); return; }
+              if (got === 'unreadable') unread ??= one.file;
             }
+            if (unread && !ended) { options.unread?.(unread); end('unreadable'); return; } // after the others: a good one beside it is taken first
           } while (again && !ended);
         } catch (error) { end(error instanceof Error ? error : new Error('The export could not be imported.')); } finally { running = false; }
       })();
@@ -181,36 +191,48 @@ export async function runGuidedExport(options: GuidedOptions): Promise<GuidedOut
   });
 }
 
-/** The file's text when it passes every check, else undefined (and the file is left alone): a plain file – no symlink –, of a sane size, whose first line is the chosen browser's own export header. The size is checked on the open handle the text is read from. */
-function readExport(file: string, browser: BrowserKind): { text: string; dev: number; ino: number } | undefined {
+/** Enough of a file for its first line, when the whole of it is too large to read. */
+const HEAD_BYTES = 4096;
+
+/**
+ * A plain file – no symlink – whose first line is the chosen browser's own export header (any browser's when none is named), else
+ * undefined (and the file is left alone). `text` is missing when the export is too large to read (MAX_IMPORT_CHARS): it is still a
+ * password file, so it is named like any other. Size and first line are read on the one open handle.
+ */
+function readExport(file: string, browser?: BrowserKind): { text?: string; dev: number; ino: number } | undefined {
   const before = lstatSync(file);
   if (!before.isFile() || before.isSymbolicLink()) return undefined;
   const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)); // a link swapped in after the check does not open
   try {
     const own = fstatSync(fd);
-    if (!own.isFile() || own.size > MAX_IMPORT_CHARS || own.dev !== before.dev || own.ino !== before.ino) return undefined;
-    const buffer = Buffer.alloc(own.size);
+    if (!own.isFile() || own.dev !== before.dev || own.ino !== before.ino) return undefined;
+    const whole = own.size <= MAX_IMPORT_CHARS;
+    const buffer = Buffer.alloc(whole ? own.size : HEAD_BYTES);
     let read = 0;
     while (read < buffer.length) { const n = readSync(fd, buffer, read, buffer.length - read, read); if (!n) break; read += n; }
     const text = buffer.subarray(0, read).toString('utf8');
     const [header] = parseCsv(text, 1);
-    const wanted = exportHeaders(browser);
+    const wanted = browser ? exportHeaders(browser) : [...exportHeaders('chrome'), ...exportHeaders('firefox')]; // no browser named: a file the person chose, or one left behind – any browser's export
     if (!header || !wanted.some((columns) => columns.length === header.length && columns.every((name, at) => header[at] === name))) return undefined;
-    return { text, dev: own.dev, ino: own.ino };
+    return { ...(whole ? { text } : {}), dev: own.dev, ino: own.ino };
   } finally { closeSync(fd); }
 }
 
+/** What became of one candidate file: 'taken' (imported and deleted), 'unreadable' (a password export Autark cannot read: too large or broken), 'other' (not one). */
+export type TakeResult = 'taken' | 'unreadable' | 'other';
+
 /**
- * One candidate file: false when it is no export of the chosen browser (it stays untouched – it is not ours); otherwise `take`
- * imports it and the file is deleted afterwards, whatever the import does – only the file that passed readExport, and only
- * while the path still names that same file.
+ * One candidate file: when it is an export of the chosen browser and can be read, `take` imports it and the file is deleted
+ * afterwards, whatever the import does – only the file that passed readExport, and only while the path still names that same
+ * file. Any other file stays untouched.
  */
-async function takeFile(file: string, browser: BrowserKind, take: GuidedOptions['take'], taken: GuidedOptions['taken']): Promise<boolean> {
+async function takeFile(file: string, browser: BrowserKind | undefined, take: GuidedOptions['take'], taken: GuidedOptions['taken']): Promise<TakeResult> {
   let read: ReturnType<typeof readExport>;
-  try { read = readExport(file, browser); } catch { return false; }
-  if (!read) return false;
+  try { read = readExport(file, browser); } catch { return 'other'; }
+  if (!read) return 'other';
+  if (read.text === undefined) return 'unreadable';
   let parsed: ParsedExport;
-  try { parsed = parseExport(read.text, path.basename(file)); } catch { return false; }
+  try { parsed = parseExport(read.text, path.basename(file)); } catch { return 'unreadable'; }
   try {
     await take(parsed, path.basename(file));
   } finally {
@@ -218,8 +240,11 @@ async function takeFile(file: string, browser: BrowserKind, take: GuidedOptions[
     const kept = removeSame(same); // before the optional call: `taken?.()` would skip its arguments
     taken?.({ path: file, kept }, same);
   }
-  return true;
+  return 'taken';
 }
+
+/** The person's own choice (the file dialog) or a file an export left behind: taken when its first line is a browser's password export header, whatever its name and age, imported by `take` and deleted like any export; else it is left alone and the answer says why. */
+export const takeExportedFile = (file: string, take: GuidedOptions['take'], taken?: GuidedOptions['taken']): Promise<TakeResult> => takeFile(file, undefined, take, taken);
 
 /** The command that opens `browser` on this OS – with `url` where the browser takes it (opensExportPage); a user-data folder, when given, for a throwaway profile. */
 export function launchCommand(browser: BrowserKind, url: string, platform: NodeJS.Platform, userDataDir?: string): { file: string; args: string[] } {

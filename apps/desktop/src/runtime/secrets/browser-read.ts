@@ -3,8 +3,8 @@
 // key (browser-keys.ts). A browser source is just another producer of the existing ImportedLogin (import-parse.ts): the caller
 // builds a ParsedExport from it and the one import path (import.ts importParsed) stores it. Skipped: a row with an empty
 // password (a "never save" mark, a passkey-only row). A row that cannot be unlocked is counted – never dropped without a word.
-// 09.12.2026 (security review): nothing is copied or opened until the person has ticked a profile and clicked – no row count
-// for the panel's list (copying every profile's Login Data just to count is what a stealer does).
+// A password is read only after the person ticked a profile and clicked (security review 09.12.2026); the list counts rows without
+// decrypting (browser-count.ts). The rule for the copies: browser-copy.ts.
 // Owns: the SQL and the mapping of a row. Never: logs, returns or keeps a value beyond the ImportedLogin list it hands back;
 // writes anything but its temp copy (deleted at once).
 
@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { BrowserKind } from '../../shared/model/browser-export.ts';
 import { withCopy } from './browser-copy.ts';
 import { decryptValue, prefixOf, type BrowserKeys, type KeyLookup } from './browser-keys.ts';
-import { MAX_IMPORT_ROWS, safeUrl, type ImportedLogin } from './import-parse.ts';
+import { safeUrl, type ImportedLogin } from './import-parse.ts';
 
 /** What one Login Data gave: the logins, and how many rows it could not unlock. */
 export interface ChromiumRead { logins: ImportedLogin[]; locked: number }
@@ -21,12 +21,12 @@ const WITH_PASSWORD = 'blacklisted_by_user = 0 AND length(password_value) > 0';
 
 interface Row { origin_url: string | null; signon_realm: string | null; username_value: string | null; password_value: Uint8Array }
 
-/** The logins of a Login Data, unlocked with `keys` (a key is looked up only for a prefix some row has). */
+/** All logins of a Login Data (never cut: MAX_IMPORT_ROWS bounds a file, which is refused whole), unlocked with `keys` (a key is looked up only for a prefix some row has). */
 export async function readChromium(file: string, browser: BrowserKind, keys: KeyLookup, tmp: string): Promise<ChromiumRead> {
   const rows = await withCopy(file, (copy) => {
     const db = new DatabaseSync(copy);
     try {
-      return db.prepare(`SELECT origin_url, signon_realm, username_value, password_value FROM logins WHERE ${WITH_PASSWORD} LIMIT ${MAX_IMPORT_ROWS}`).all() as unknown as Row[];
+      return db.prepare(`SELECT origin_url, signon_realm, username_value, password_value FROM logins WHERE ${WITH_PASSWORD}`).all() as unknown as Row[];
     } finally { db.close(); }
   }, tmp);
   const logins: ImportedLogin[] = [];

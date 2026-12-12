@@ -5,8 +5,12 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.56
+Secrets › Import from browsers: a password file Autark cannot read (too large or damaged) is now called that, with its path, so you can delete it – before, Autark said it was not a password export. An export with more than 10,000 logins is refused and kept too – before, Autark imported the first 10,000, deleted the file and dropped the rest without a word. A second click on Export… no longer loses sight of a file saved after the first one, and only password files saved up to a day after your last Export… are offered for deleting. A file that is too large or has too many logins ends the wait at once and is named, and "Import and delete" goes on with the other files. Reading a browser's passwords directly now takes all of them, not only the first 10,000. The delete and search guards now protect every browser folder Autark knows, such as Chrome Beta or Firefox from snap. Nothing from an older version has to be repaired.
+
 ## 0.3.55
 Linux: the one-line install (wget -qO- … | bash) now installs the .deb on Ubuntu, Debian, Mint and their relatives, and the AppImage only on other Linux (AUTARK_FORMAT=appimage asks for the AppImage anywhere). An Autark installed earlier from the AppImage keeps working and stays in place; running the line then installs the .deb next to it, and the app menu starts the package. Nothing from an older version has to be repaired.
+Secrets › Import from browsers now finds every browser and channel (Edge Internal, Chrome Beta, Firefox in the XDG, snap and flatpak folders), shows how many logins each holds, and never leaves a password file behind in silence: if the exported file is not found after two minutes you can choose it, and after a cancel or a crash Autark offers "Import and delete" or "Delete" for any password file it finds. Nothing from an older version has to be repaired.
 
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.

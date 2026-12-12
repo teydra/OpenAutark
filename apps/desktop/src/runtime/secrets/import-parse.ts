@@ -80,7 +80,7 @@ function skipList() {
 
 /** A larger text is refused (an export of thousands of logins is far smaller). */
 export const MAX_IMPORT_CHARS = 5 * 1024 * 1024;
-/** At most this many rows are read. */
+/** At most this many entries a file may hold; one with more is refused whole, never cut. */
 export const MAX_IMPORT_ROWS = 10_000;
 /** The format of a CSV with a password column that no known browser or password manager wrote (e.g. a project's users.csv). */
 export const GENERIC_EXPORT = 'a password export';
@@ -152,8 +152,13 @@ function delimiterOf(text: string): string {
   return count > 0 ? best : ',';
 }
 
-/** RFC 4180 rows: quoted fields with "" escapes and line breaks; CRLF or LF; a leading BOM dropped; empty lines skipped. */
-export function parseCsv(input: string, maxRows = MAX_IMPORT_ROWS + 1): string[][] {
+/**
+ * RFC 4180 rows: quoted fields with "" escapes and line breaks; CRLF or LF; a leading BOM dropped; empty lines skipped.
+ * Reading stops after `maxRows`: the default is the header and one row more than an import takes, so fromCsv sees a file that is over.
+ * `broken` (optional) gets the index of each row whose quotes are wrong – a quote inside a plain field, text after a closing
+ * quote, a quote never closed – so a caller can skip such a row instead of trusting a guessed split.
+ */
+export function parseCsv(input: string, maxRows = MAX_IMPORT_ROWS + 2, broken?: Set<number>): string[][] {
   const text = input.replace(/^﻿/, '');
   const delimiter = delimiterOf(text);
   const rows: string[][] = [];
@@ -171,14 +176,21 @@ export function parseCsv(input: string, maxRows = MAX_IMPORT_ROWS + 1): string[]
     const char = text[i];
     if (quoted) {
       if (char === '"' && text[i + 1] === '"') { field += '"'; i += 2; continue; }
-      if (char === '"') { quoted = false; i++; continue; }
+      if (char === '"') {
+        quoted = false; i++;
+        const next = text[i];
+        if (next !== undefined && next !== delimiter && next !== '\r' && next !== '\n') broken?.add(rows.length); // text after the closing quote
+        continue;
+      }
       field += char; i++; continue;
     }
     if (char === '"' && !field.trim()) { field = ''; quoted = true; i++; continue; }
+    if (char === '"') broken?.add(rows.length); // a quote inside a plain field
     if (char === delimiter) { row.push(field); field = ''; i++; continue; }
     if (char === '\r' || char === '\n') { endRow(); i += char === '\r' && text[i + 1] === '\n' ? 2 : 1; continue; }
     field += char; i++;
   }
+  if (quoted) broken?.add(rows.length); // the last quote is never closed
   if (rows.length < maxRows && (field || row.length)) endRow();
   return rows;
 }
@@ -227,7 +239,8 @@ function metaOf(get: (column: 'description' | 'tags' | 'route') => string | unde
 }
 
 function fromCsv(text: string, fileName?: string): ParsedExport {
-  const rows = parseCsv(text);
+  const broken = new Set<number>();
+  const rows = parseCsv(text, undefined, broken);
   if (!rows.length) throw new Error('The file is empty.');
   const [header, ...body] = rows;
   const columns = columnsOf(header);
@@ -237,6 +250,7 @@ function fromCsv(text: string, fileName?: string): ParsedExport {
   const items: ImportedItem[] = [];
   const skips = skipList();
   for (const [rowIndex, row] of body.entries()) {
+    if (broken.has(rowIndex + 1)) { skips.skip(`row ${rowIndex + 2}`, 'its quotes are broken, so the columns cannot be told apart'); continue; } // no name: a guessed split could put a password in it
     const type = get(row, 'type')?.toLowerCase();
     const kind = get(row, 'kind')?.toLowerCase();
     const password = columns.password === undefined ? undefined : row[columns.password]; // a password keeps its spaces
@@ -282,10 +296,11 @@ interface BitwardenItem {
 
 function fromBitwardenJson(data: { encrypted?: boolean; items?: BitwardenItem[]; folders?: Array<{ id?: string; name?: string }> }): ParsedExport {
   if (data.encrypted) throw new Error('This Bitwarden export is encrypted. Export it again as "JSON" or ".csv" (not the encrypted format).');
+  if ((data.items?.length ?? 0) > MAX_IMPORT_ROWS) throw new Error(`The file has more than ${MAX_IMPORT_ROWS} entries.`);
   const folders = new Map((data.folders ?? []).map((folder) => [folder.id, folder.name]));
   const items: ImportedItem[] = [];
   const skips = skipList();
-  for (const entry of (data.items ?? []).slice(0, MAX_IMPORT_ROWS)) {
+  for (const entry of data.items ?? []) {
     const folder = clean(entry.folderId ? folders.get(entry.folderId) ?? undefined : undefined);
     const name = clean(entry.name ?? undefined)?.slice(0, 120);
     const notes = clean(entry.notes ?? undefined);

@@ -116,6 +116,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
       return () => { void id.then((value) => { if (value !== undefined) void bridge.call('releaseAwake', { id: value }).catch(() => undefined); }); };
     },
     setBadge: (count) => { void bridge.call('setBadge', { count }).catch(() => undefined); },
+    showWindow: async () => { await bridge.call('window.show', {}); },
     // Main answers first and restarts the utility process afterwards (RuntimeHost).
     restart: async () => { await bridge.call('runtime.restart', {}); },
     repairFresh: async schema => { await bridge.call('repair.fresh', { schema }); },

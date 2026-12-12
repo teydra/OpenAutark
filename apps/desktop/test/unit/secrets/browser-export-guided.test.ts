@@ -143,7 +143,7 @@ test('a file over the size limit is left alone; a file put in the taken one\'s p
   const t = folder();
   try {
     const big = path.join(t.downloads, 'Chrome Passwords big.csv');
-    assert.deepEqual(await wait(t.downloads, 'chrome', () => writeFileSync(big, CSV('u', 'x'.repeat(MAX_IMPORT_CHARS)))), { outcome: 'timeout', taken: [] });
+    assert.deepEqual(await wait(t.downloads, 'chrome', () => writeFileSync(big, CSV('u', 'x'.repeat(MAX_IMPORT_CHARS)))), { outcome: 'unreadable', taken: [] });
     assert.ok(existsSync(big));
     rmSync(big);
     const file = path.join(t.downloads, 'Chrome Passwords.csv');
@@ -165,7 +165,7 @@ test('cancelling an export whose CSV had already arrived names it, so the person
     ago(path.join(t.downloads, 'old passwords.csv'), 60_000);
     const report = path.join(t.downloads, 'report.csv'); // a CSV that is no password export is never called one
     const table = new HandlerTable();
-    const ctx = { scope: { kind: 'owner', person: true }, services: {}, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
+    const ctx = { scope: { kind: 'owner', person: true }, services: { paths: { temp: path.join(t.base, 'tmp') }, host: {} }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
     registerBrowserImport(table, () => ({
       home: path.join(t.base, 'home'), platform: 'linux', folders: [t.downloads], tmp: path.join(t.base, 'tmp'),
       // the file lands (a moment after the click – file times are coarser than the clock) and the person cancels before it has settled
@@ -197,7 +197,7 @@ test('secrets.browserExport: opens the page, imports the CSV into the catalog, d
       home: path.join(t.base, 'home'), platform: 'linux', folders: [t.downloads], tmp: path.join(t.base, 'tmp'),
       launch: async (source) => { opened.push(source.page!); setTimeout(() => writeFileSync(path.join(t.downloads, 'logins.csv'), 'url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\nhttps://example.test,probe-user,probe-pass-4,,,{g},1,1,1\n'), 20); },
     }));
-    const ctx = { scope: { kind: 'owner', person: true }, services: { secrets: vault, clock: new ManualClock(), org: { list: () => [] } }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
+    const ctx = { scope: { kind: 'owner', person: true }, services: { paths: { temp: path.join(t.base, 'tmp') }, host: {}, secrets: vault, clock: new ManualClock(), org: { list: () => [] } }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
     const answer = await table.get('secrets.browserExport')!.handler({ id: 'firefox' } as never, ctx) as { outcome: string; result?: { format: string; added: number } };
     assert.deepEqual(opened, [exportAddress('firefox')]);
     assert.equal(answer.outcome, 'imported');
@@ -242,7 +242,7 @@ test('secrets.browserExport watches the folders the app names (Downloads and Doc
       launch: async () => { setTimeout(() => writeFileSync(left, CSV('u', 'p-left')), 20); setTimeout(() => void table.get('secrets.browserCancel')!.handler(undefined as never, ctx), 80); },
     }));
     const host = { userFolders: async () => ({ downloads: t.downloads, documents, desktop: path.join(t.base, 'Desktop') }) };
-    const ctx = { scope: { kind: 'owner', person: true }, services: { host }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
+    const ctx = { scope: { kind: 'owner', person: true }, services: { paths: { temp: path.join(t.base, 'tmp') }, host }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
     // a Chrome file while Firefox was chosen: not imported, but named as a password file that is still there
     assert.deepEqual(await table.get('secrets.browserExport')!.handler({ id: 'firefox' } as never, ctx), { outcome: 'cancelled', left: [left] });
   } finally { t.done(); }
@@ -252,11 +252,19 @@ test('the page and the one line the panel shows come from one place; only Firefo
   assert.equal(exportAddress('chrome'), 'chrome://password-manager/settings');
   assert.equal(exportAddress('edge'), 'edge://settings/autofill/passwords');
   assert.equal(exportAddress('firefox'), 'about:logins');
-  assert.equal(exportInstruction('chrome', true), 'Paste this in the address bar (Ctrl+V, Enter), then click Export passwords and save the file in Downloads.');
-  assert.equal(exportInstruction('edge', true), 'Paste this in the address bar (Ctrl+V, Enter), then click ⋯ next to Passwords › Export passwords and save the file in Downloads.');
+  // the steps in the order they happen: the page, the clicks, the PIN or password, then the file
+  const tail = ", enter your computer's PIN or password if it asks, then save the file anywhere – Autark finds it.";
+  assert.equal(exportInstruction('chrome', true), 'The address is copied. In the Chrome window that opened, paste it in the address bar (Ctrl+V, Enter), then click "Download file" next to "Export passwords"' + tail);
+  assert.equal(exportInstruction('edge', true), 'The address is copied. In the Edge window that opened, paste it in the address bar (Ctrl+V, Enter), then click ⋯ next to "Passwords" › "Export passwords" › "Export"' + tail);
   // the clipboard refused: nothing to paste, so the line names the address
-  assert.equal(exportInstruction('chrome', false), 'Type chrome://password-manager/settings in the address bar (Enter), then click Export passwords and save the file in Downloads.');
-  assert.match(exportInstruction('firefox'), /click ⋯ › Export logins and save the file in Downloads/);
+  assert.equal(exportInstruction('chrome', false), 'In the Chrome window that opened, type chrome://password-manager/settings in the address bar (Enter), then click "Download file" next to "Export passwords"' + tail);
+  assert.equal(exportInstruction('firefox'), 'In the Firefox window that opened, click ⋯ › "Export Passwords…" › "Continue with export"' + tail);
+  // a German Autark: the words the browser shows (Chrome 159 real run; Edge 159 de.pak: "Kennwörter"; Firefox aboutLogins.ftl: "Weiter mit Export"), each with its English word in brackets
+  assert.match(exportInstruction('chrome', true, true), /click "Datei herunterladen" \(Download file\) next to "Passwörter exportieren" \(Export passwords\), enter your/);
+  assert.match(exportInstruction('edge', true, true), /click ⋯ next to "Kennwörter" \(Passwords\) › "Kennwörter exportieren" \(Export passwords\) › "Exportieren" \(Export\), enter your/);
+  assert.match(exportInstruction('firefox', false, true), /click ⋯ › "Passwörter exportieren…" \(Export Passwords…\) › "Weiter mit Export" \(Continue with export\), enter your/);
+  assert.doesNotMatch(exportInstruction('edge', true, true), /Passwörter/, 'Edge says Kennwörter, never Chrome\'s word');
+  assert.doesNotMatch(exportInstruction('chrome', true) + exportInstruction('firefox'), /Downloads/, 'any folder works, so no folder is named');
   assert.deepEqual(launchCommand('chrome', 'chrome://password-manager/settings', 'win32'), { file: 'cmd.exe', args: ['/c', 'start', '', 'chrome'] });
   assert.deepEqual(launchCommand('chrome', 'chrome://password-manager/settings', 'win32', 'C:\\temp\\profile'), { file: 'cmd.exe', args: ['/c', 'start', '', 'chrome', '--user-data-dir=C:\\temp\\profile'] });
   assert.deepEqual(launchCommand('firefox', 'about:logins', 'linux'), { file: 'firefox', args: ['about:logins'] });
@@ -285,7 +293,7 @@ test('an export saved to the Desktop is taken, with the folders the app names an
       }));
       const stop = new AbortController();
       const timer = setTimeout(() => stop.abort(), 3000); // a folder that is not watched ends in 'cancelled', not in a 10 minute wait
-      const ctx = { scope: { kind: 'owner', person: true }, services: { secrets, host: { userFolders }, clock: new ManualClock(), org: { list: () => [] } }, extras: {}, topics: new Set(), signal: stop.signal } as never;
+      const ctx = { scope: { kind: 'owner', person: true }, services: { paths: { temp: path.join(t.base, 'tmp') }, secrets, host: { userFolders }, clock: new ManualClock(), org: { list: () => [] } }, extras: {}, topics: new Set(), signal: stop.signal } as never;
       const answer = await table.get('secrets.browserExport')!.handler({ id: 'firefox' } as never, ctx) as { outcome: string; file?: unknown };
       clearTimeout(timer);
       assert.deepEqual([answer.outcome, answer.file], ['imported', { path: file, kept: false }]);
@@ -341,7 +349,7 @@ function firefoxRun(t: ReturnType<typeof folder>, files: Array<[string, string]>
     home, platform: 'linux', folders: [t.downloads], tmp: path.join(t.base, 'tmp'),
     launch: async () => { setTimeout(() => { for (const [name, text] of files) writeFileSync(path.join(t.downloads, name), text); after?.(); }, 20); },
   }));
-  const ctx = { scope: { kind: 'owner', person: true }, services: { secrets, clock: new ManualClock(), org: { list: () => [] } }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
+  const ctx = { scope: { kind: 'owner', person: true }, services: { paths: { temp: path.join(t.base, 'tmp') }, host: {}, secrets, clock: new ManualClock(), org: { list: () => [] } }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
   return (method: string, params?: unknown) => Promise.resolve(table.get(method)!.handler(params as never, ctx)) as Promise<{ outcome?: string; file?: { path: string; kept: boolean }; left?: string[]; deleted?: string[] }>;
 }
 const FIREFOX = (user: string, pass: string) => `url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\nhttps://example.test,${user},${pass},,,{g},1,1,1\n`;
@@ -423,7 +431,7 @@ test('a file left in OneDrive is said to be there, and secrets.browserDeleteLeft
     writeFileSync(path.join(firefox, 'profiles.ini'), '[Profile0]\n');
     const file = path.join(documents, 'passwords.csv');
     const table = new HandlerTable();
-    const ctx = { scope: { kind: 'owner', person: true }, services: {}, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
+    const ctx = { scope: { kind: 'owner', person: true }, services: { paths: { temp: path.join(t.base, 'tmp') }, host: {} }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
     // the variable's spelling does not matter to the pure check: Windows paths compare without case or slash direction
     registerBrowserImport(table, () => ({
       home: path.join(t.base, 'home'), platform: 'win32', env: { OneDrive: path.join(t.base, 'OneDrive') }, folders: [documents], tmp: path.join(t.base, 'tmp'),
