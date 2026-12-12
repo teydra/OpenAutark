@@ -7,11 +7,18 @@
 import { lstatSync, readdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { coreRoot, isCoreFolderName } from '../agent-core/layout.ts';
+import type { Db } from './database.ts';
 import type { Logger } from '../contracts.ts';
 
 const LEFT = ['last-prompt.md', 'last-run.md'];
 
-export function removeOldTurnFiles(dataDir: string, log?: Logger): void {
+// Check from the volume root down: lstat on a leaf alone follows every ancestor.
+function isRealDirectory(dir: string): boolean {
+  const parent = path.dirname(dir);
+  return (parent === dir || isRealDirectory(parent)) && lstatSync(dir).isDirectory();
+}
+
+export function removeOldTurnFiles(db: Db, dataDir: string, log?: Logger): void {
   const failed: string[] = [];
   const attempt = (step: () => void): void => {
     try { step(); } catch (error) {
@@ -20,13 +27,13 @@ export function removeOldTurnFiles(dataDir: string, log?: Logger): void {
     }
   };
   attempt(() => {
-    if (!lstatSync(dataDir).isDirectory()) return;
-    const root = coreRoot(dataDir);
-    if (!lstatSync(root).isDirectory()) return;
+    const root = coreRoot(path.resolve(dataDir));
+    if (!isRealDirectory(root)) return;
+    const known = new Set(db.all<{ id: string }>('SELECT id FROM agents').map(({ id }) => id));
     for (const name of readdirSync(root)) {
       const folder = path.join(root, name);
       attempt(() => {
-        if (!isCoreFolderName(name) || !lstatSync(folder).isDirectory()) return;
+        if (!known.has(name) || !isCoreFolderName(name) || !isRealDirectory(folder)) return;
         for (const file of LEFT) attempt(() => { const at = path.join(folder, file); if (lstatSync(at).isFile()) unlinkSync(at); });
       });
     }

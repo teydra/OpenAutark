@@ -142,7 +142,7 @@ export function openDatabase(options: OpenOptions): Db {
     throw new UpgradeError('migration_failed', `Updating the data from schema ${reached} failed: ${message(error)}`, { dataSchema: reached, cause: error });
   }
   if (from > 0 && from < SCHEMA_VERSION) markMigrated(options);
-  removeOldTurnFiles(options.dataDir, options.log);
+  removeOldTurnFiles(db, options.dataDir, options.log);
   return db;
 }
 
