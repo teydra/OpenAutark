@@ -102,7 +102,7 @@ export function register(table: HandlerTable): void {
     return agents.filter((agent) => sees({ ...agent, archivedAt: undefined })).map((agent) => viewAgent(person.id, agent, person.role === 'ceo'));
   });
   table.add('agents.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.org.require(id(input(params))));
-  table.add('agents.contextInspect', { agent: 'open', person: 'member', secure: true, params: {
+  table.add('agents.contextInspect', { agent: 'open', secure: true, params: {
     type: 'object', required: ['id'], additionalProperties: false,
     properties: {
       id: { type: 'string', maxLength: 128 },

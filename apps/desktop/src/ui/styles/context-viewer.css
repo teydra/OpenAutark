@@ -1,5 +1,5 @@
 /* Owns: full-window Context layout and fields. Never: restyles the host profile. */
-.agent-context-link { align-self: flex-start; color: var(--muted); font: 12px var(--mono, monospace); }
+.agent-context-link { align-self: flex-start; color: var(--muted); font-family: var(--mono, monospace); font-size: calc(12px * var(--ui-text, 1)); }
 
 .context-viewer[open] {
   position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
@@ -11,22 +11,22 @@
   padding-top: max(8px, env(safe-area-inset-top)); background: var(--chrome); border-bottom: 1px solid var(--line);
 }
 .context-viewer-title { flex: 1; min-width: 0; }
-.context-viewer-title h1 { margin: 0; font-size: 15px; font-weight: 650; }
+.context-viewer-title h1 { margin: 0; font-size: calc(15px * var(--ui-text, 1)); font-weight: 650; }
 .context-viewer-title small { color: var(--muted); overflow-wrap: anywhere; }
 .context-viewer button, .context-viewer input {
   border: 1px solid var(--line); background: var(--surface); color: inherit; border-radius: 9px;
   padding: 6px 12px; min-height: 34px;
 }
 .context-viewer button:not(:disabled):hover { background: var(--hover); }
-.context-viewer .context-back { border-color: transparent; background: transparent; font-size: 18px; }
+.context-viewer .context-back { border-color: transparent; background: transparent; font-size: calc(18px * var(--ui-text, 1)); }
 .context-viewer-scroll { min-height: 0; overflow: auto; padding: 14px clamp(12px, 2.2vw, 32px) 28px; }
-.context-notice { margin: 3px 0 16px; color: var(--muted); font-size: 13px; }
+.context-notice { margin: 3px 0 16px; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }
 .context-json { overflow: clip; border: 1px solid var(--line); border-radius: 10px; }
-.context-brace, .context-json pre { background: var(--chrome); padding: 10px 14px; margin: 0; font: 12px/1.6 var(--mono, monospace); }
+.context-brace, .context-json pre { background: var(--chrome); padding: 10px 14px; margin: 0; font-family: var(--mono, monospace); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.6; }
 .context-json pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .context-json summary { cursor: pointer; border-block-start: 1px solid var(--line); padding: 10px 14px; }
 .context-json summary:hover { background: var(--hover); }
-.context-json summary span { float: inline-end; color: var(--muted); margin-inline-start: 8px; font-size: 12px; }
+.context-json summary span { float: inline-end; color: var(--muted); margin-inline-start: 8px; font-size: calc(12px * var(--ui-text, 1)); }
 .context-json summary code { overflow-wrap: anywhere; }
 .context-pages { padding: 8px 14px; display: flex; gap: 8px; }
 @media (max-width: 640px) {
