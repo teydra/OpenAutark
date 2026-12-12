@@ -6,7 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.56
-Phone: the Phone use switch now holds for every step an AI takes on a phone it reaches over ADB. Before, reading the screen, opening a link or taking a screenshot could still run while phone.status was refused. If two Autark apps on phones of the same model are connected and one of them has Phone use off, the AI now says so and names the one that has it on. A phone without the Autark app works as before. Nothing from an older version has to be repaired.
+Phone: the Phone use switch now holds for every step an AI takes on a phone it reaches over ADB. Before, reading the screen, opening a link or taking a screenshot could still run while phone.status was refused. If two Autark apps on phones of the same model are connected and one of them has Phone use off, the AI now says so and names the one that has it on. On an Android 10 phone with Phone use on, a screenshot over ADB keeps working. A phone without the Autark app works as before. Nothing from an older version has to be repaired.
 
 ## 0.3.55
 Linux: the one-line install (wget -qO- … | bash) now installs the .deb on Ubuntu, Debian, Mint and their relatives, and the AppImage only on other Linux (AUTARK_FORMAT=appimage asks for the AppImage anywhere). An Autark installed earlier from the AppImage keeps working and stays in place; running the line then installs the .deb next to it, and the app menu starts the package. Nothing from an older version has to be repaired.

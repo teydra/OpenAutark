@@ -7,7 +7,7 @@
 // phone's app id, so every connected app phone of the same model may be this phone. One of them with phone use off, or a model unknown
 // on either side: refused, nothing is sent. All on: a step goes to that app when it is certainly this phone (one app phone and one ADB
 // phone of the model), so it shows the bubble, obeys Pause and ✕, and no ADB uiautomator session unbinds the app's accessibility
-// service; else ADB. No app phone of the model: ADB. Only connected apps are listed, so the old row of a re-paired phone decides nothing.
+// service; else ADB. A screenshot the app cannot take (Android below 11) is ADB's. No app phone of the model: ADB. Only connected apps are listed, so the old row of a re-paired phone decides nothing.
 // Wireless pairing (pair, connect, disconnect, discover) stays ADB's. Maintenance (phone.status, phone.logcat …) asks an app phone
 // named or implied for status and Autark's own log over the link; the rest needs an ADB serial (app-maintenance.ts).
 // Which phones hang off this PC right now (PhonesHere) says so without asking a phone again: the device caps carry it to
@@ -97,7 +97,15 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
       const viaAdb = (await adb.available().catch(() => false)) ? await adb.devices().catch(() => [] as PhoneDevice[]) : [];
       return [...own, ...viaAdb];
     },
-    screenshot: async (serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> => { const to = await route(serial); return to.driver.screenshot(to.serial, step); },
+    screenshot: async (serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> => {
+      const to = await route(serial);
+      try { return await to.driver.screenshot(to.serial, step); } catch (error) {
+        // Below Android 11 the app takes no screenshot (12.12.2026, S9). It says so only after its own Pause, ✕ and recording checks,
+        // and the rule has just let this ADB serial through: ADB's screencap takes it (it leaves the accessibility service alone).
+        if (to.driver === app && serial && !app.has(serial) && error instanceof WorkforceError && /Android 11 or newer/.test(error.message)) return adb.screenshot(serial, step);
+        throw error;
+      }
+    },
     state: async (serial, step, aside) => { const to = await route(serial); return to.driver.state(to.serial, step, aside); },
     appFor: async (serial, open, step) => { const to = await route(serial); return to.driver.appFor?.(to.serial, open, step); },
     uiTree: async (serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> => { const to = await route(serial); return to.driver.uiTree(to.serial, step); },

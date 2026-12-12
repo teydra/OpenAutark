@@ -166,6 +166,23 @@ test('the older entry of a re-paired phone is no longer connected: it decides no
   assert.deepEqual(rigged.adbCalls, [`status ${ADB_S9}`]);
 });
 
+// Sara 12.12.2026, S9 (Android 10): the app cannot take a screenshot below Android 11. Phone use is on, so ADB's screencap takes it.
+test('a screenshot the app cannot take on this Android goes over ADB for that ADB serial; nothing else does', async () => {
+  const { merged, requests, adbCalls, bus } = rig([S9_APP], ONE_S9);
+  const refuse = async (step: Promise<unknown>, code: string, message: string) => {
+    await tick();
+    bus.emit('phoneUse.reply', { deviceId: S9, id: requests.at(-1)!.id, error: { code, message } });
+    return step;
+  };
+  const old = 'Screenshots need Android 11 or newer; phone.ui_tree reads the screen.';
+  await refuse(merged.screenshot(ADB_S9), 'unavailable', old);
+  assert.deepEqual(adbCalls, [`screenshot ${ADB_S9}`]);
+  // The person's Pause, a recording, any other refusal stands; the app's own serial names no ADB phone.
+  await assert.rejects(refuse(merged.screenshot(ADB_S9), 'conflict', 'Paused on the phone.'), /Paused/);
+  await assert.rejects(refuse(merged.screenshot(S9), 'unavailable', old), /Android 11/);
+  assert.deepEqual(adbCalls, [`screenshot ${ADB_S9}`]);
+});
+
 test('no app phone at all (an emulator, a phone without the app): ADB as before', async () => {
   const { merged, requests, adbCalls } = rig([], [{ serial: 'emulator-5554', model: 'sdk_gphone64_x86_64' }]);
   await merged.tap('emulator-5554', 1, 1);
