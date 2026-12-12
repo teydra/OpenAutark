@@ -99,6 +99,14 @@ export interface FailureDeps {
 }
 
 /**
+ * The failure is that model's alone – gone for the account, or its own used-up daily quota: the account's other models go
+ * on, so a failover leaves out the model, never the account (24.1.86: a free Gemini key's first Pro refusal left no one).
+ */
+export function modelAlone(result: EngineTurnResult): boolean {
+  return accountFailure(result) === 'gone' || quotaOf(result.error?.details)?.perModel === true;
+}
+
+/**
  * Records what a failed attempt on `account` running `model` (the provider's model id) says about the
  * account; returns the failure (undefined: nothing to record). Errors of the account service propagate.
  */

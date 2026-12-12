@@ -58,7 +58,7 @@ import { accountOutage, errorOutcome, finishTurn, saveRepairNotes, takeRepairNot
 import { ChatOutbox, chatBlocks } from './chat-out.ts';
 import { noteSeen } from './pre-send.ts';
 import { SessionStore } from './sessions.ts';
-import { accountFailure, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
+import { accountFailure, modelAlone, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
 import { capText, failoverText, switchText } from './switch-line.ts';
 import { declinedLine, guarded, likeModel, refusalText } from './declined.ts';
 import { defaultNeeds } from '../security/needs.ts';
@@ -263,7 +263,7 @@ export class TurnExecutor {
         this.logDeclined(services, request.runId, failed.modelName, attempt, out);
         if (kept || declinedBy.length > 1) break;
         failedAccounts.push(failed.route.modelId); // the model stays out, on every account; the account is fine
-      } else if (accountFailure(attempt.result) === 'gone') { // 11.12.2026: the provider has no such model for this account – that model stays out, the account (and its other models) is fine
+      } else if (modelAlone(attempt.result)) { // 11.12.2026, 24.1.86: only that model is out (gone, no quota, its own daily quota) – the account and its other models are fine
         failedAccounts.push(failed.route.modelId);
       } else failedAccounts.push(failed.account.id);
       const limited = accountFailure(attempt.result) === 'limit';

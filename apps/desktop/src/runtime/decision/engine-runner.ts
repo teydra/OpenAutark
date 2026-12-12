@@ -47,7 +47,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { Account, Effort, EngineId, RouteDecision } from '../../shared/model/providers.ts';
 import type { AccountService, Clock, EngineRegistry, Logger, ModelCatalog, NotificationService, Paths, RouteRequest, Router, SettingsService } from '../contracts.ts';
 import type { EngineEvent, EngineTurnResult, TurnInputItem } from '../engines/types.ts';
-import { accountFailure, recordAccountFailure } from '../accounts/failure.ts';
+import { accountFailure, modelAlone, recordAccountFailure } from '../accounts/failure.ts';
 import { accountPaidError, assertChargeAllowed, paidAllowed, paidCause, paidSince } from '../accounts/paid-lock.ts';
 import { cachedInput } from '../engines/shared.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
@@ -215,10 +215,10 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
     // One failover like an agent turn's: a used-up or unreachable account goes once to another one, within the same time limit.
     if (done.failure && !cut.aborted) {
       const first = done;
-      const gone = first.failure === 'gone'; // 11.12.2026: that model is not there for the account – the account's other models may answer
-      const away = gone ? [first.route.modelId] : [first.route.accountId, ...first.twins.map((one) => one.id)];
+      const alone = modelAlone(first.result); // 11.12.2026: only that model is out – the account's other models may answer
+      const away = alone ? [first.route.modelId] : [first.route.accountId, ...first.twins.map((one) => one.id)];
       const other = await routeHelper(deps, purpose, { needs, exclude: [...paid, ...away] }, effort).catch(() => undefined);
-      if (other && !away.includes(gone ? other.modelId : other.accountId) && !cut.aborted) {
+      if (other && !away.includes(alone ? other.modelId : other.accountId) && !cut.aborted) {
         done = await attempt(other);
         if (!done.failure && done.result.stop === 'done') {
           try { deps.log?.info('helper call answered by another way', { purpose, failed: `${first.route.modelId} (${first.failure})`, by: other.modelId }); } catch { /* log only */ }
