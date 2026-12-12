@@ -26,7 +26,7 @@ export interface DeviceCaps {
   /** 19.11.2026: the base64url Ed25519 public key of that PC's wake helper (runtime/devices/wake.ts); absent: it cannot be woken. */
   wakeKey?: string;
   /**
-   * 12.12.2026 (0.3.57): this PC or phone knows the 'draft' task state (the Android bubble's line before Send – tasks/draft.ts). A peer
+   * 12.12.2026 (0.3.58): this PC or phone knows the 'draft' task state (the Android bubble's line before Send – tasks/draft.ts). A peer
    * before it would store a draft as an ordinary task and show it; sync (devices/sync/access.ts mayHave) sends draft rows
    * only to a peer that says so – a PC here (and in its sync.have answer), a phone's page in its sync.have answer.
    */

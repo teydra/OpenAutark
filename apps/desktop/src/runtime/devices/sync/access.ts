@@ -116,7 +116,7 @@ const knowsDrafts = (s: RuntimeServices, to: Peer): boolean => new DevicesRepo(s
 /** Whether `to`'s user may have this unit as this device holds it. */
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
   if (windowed(to.device) && !inWindow(wire.k, wire.s, s.clock.now())) return false;
-  if (wire.k === 'tasks' && wire.s?.status === 'draft' && !knowsDrafts(s, to)) return false; // a peer before 0.3.57 would store a draft as a task and show it (a PC's router would read it); it gets the line at Send
+  if (wire.k === 'tasks' && wire.s?.status === 'draft' && !knowsDrafts(s, to)) return false; // a peer before 0.3.58 would store a draft as a task and show it (a PC's router would read it); it gets the line at Send
   if (wire.k === 'users' || wire.k === 'devices') return true;
   if (wire.k === 'record') return recordGoes(s, wire, self, to, true);
   const other = beside(s, wire, self, to);
