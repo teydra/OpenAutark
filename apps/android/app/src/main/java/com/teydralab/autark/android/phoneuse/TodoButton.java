@@ -22,13 +22,13 @@
 // Einfach-Runde 29.11.2026: the bubble sends tasks through tasks.addLine, the Tasks line's own door (owner 29.11.2026: the
 // bubble is the command centre for the AI – what is typed or said there and sent is a TASK, exactly what typing it into
 // the Tasks page's input line and pressing Send does, its screenshots attached like that line's + files; there is no
-// "the PC", the company is a set of equal devices). Einfach-Runde 2 point 26 (30.11.2026): Send, and the dot's hold quick
-// send, put the draft into the durable outbox (Outbox: one folder per entry with its client id, the text with the
-// lock-screen and no-screenshot notes when they apply, the shots, the plus menu's files, the dictated audio nobody heard)
-// and the dot shows a clock until Autark took it; one send loop (sendOutbox) uploads each file once (files.uploadChunk)
-// and sends one tasks.addLine with the entry's client id (the task stands under it, so a resend answers that task and
-// makes nothing twice) and `from: "phone"` (rebuild tasks P7: the task's origin; a PC from before it gets the same send
-// once more without it – Outbox.deliver) – again after Again.againIn(tries, Again.SEND) and whenever the link stands
+// Einfach-Runde 2 point 26 (30.11.2026) and 12.12.2026: everything the person writes, records, shoots or picks is in the
+// Outbox's draft record the moment it exists (one folder per draft: words, files, the task id made on the phone); Send, and
+// the dot's hold quick send, turn that record into what goes out (the lock-screen and no-screenshot notes on its words when
+// they apply, the page at Send), and the dot shows a clock until Autark took it. Two lanes send it (sendOutbox: the words –
+// tasks.addLine under the record's task id, so a repeat makes nothing twice, `from: "phone"`, an older PC gets it without
+// the keys it does not know; sendFiles: each file up once, files.uploadChunk), again after Again.againIn(tries, Again.SEND)
+// and whenever the link stands
 // again; ✓, a toast names the task and who got it – "✓ Task “…” → Mia": its agent owner, else the assistant that sorts
 // it (BubbleChat.receiverId, agents.get), else "✓ Task “…” added"; an entry Autark refuses for good (a result with
 // every title in `failed` too) comes back into the panel with its words and why. No chat is looked up for a send: the head
@@ -81,6 +81,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.PowerManager;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
@@ -111,9 +112,7 @@ import com.teydralab.autark.android.R;
 import com.teydralab.autark.android.relay.Json;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -169,7 +168,6 @@ final class TodoButton {
     private final SharedPreferences place;
     private final float density;
     private volatile boolean german; // the app's own words (UiLang): English, like the rest of the app
-    private final TodoPost post = new TodoPost();
     private final ExecutorService work = Executors.newSingleThreadExecutor((job) -> {
         Thread thread = new Thread(job, "autark-todo");
         thread.setDaemon(true);
@@ -225,14 +223,14 @@ final class TodoButton {
     private ImageView plus;
     private LinearLayout menu;
     private AudioNote recording;
-    /** The small pictures of photos and picked images (shots keep theirs in `thumbs`). */
-    private final Map<TodoPost.Item, Bitmap> fileThumbs = new HashMap<>();
+    /** The small pictures of the draft's shots, photos and picked images (thumbKey); after a restart decoded from the file. */
+    private final Map<String, Bitmap> thumbs = new HashMap<>();
     /** The panel's dictation take, or null; whether the PC hears it now; whether Send waits for its words. */
     private Dictation dictation;
     private boolean transcribing;
     /** Android's question for a take with the phone's sound is open (PhoneAudioAsk). */
     private boolean asking;
-    private FutureTask<TodoPost.Shot> sendAfter;
+    private FutureTask<byte[]> sendAfter;
     private GradientDrawable dotRound;
     private ImageView dotMark;
     private TextView dotCheck;
@@ -242,25 +240,28 @@ final class TodoButton {
     private Dictation holdTake;
     private String holdWords;
     private String holdProblem;
-    private FutureTask<TodoPost.Shot> holdShot;
+    private FutureTask<byte[]> holdShot;
     /** The hold take's pieces nobody heard (they go along as one recording, or into the draft with the words). */
     private HeldAudio holdHeld;
     /**
      * Einfach-Runde 2 point 26 (30.11.2026; owner 29.11.: "geht nicht, nicht connected", the recording gone; 20.11.: six
-     * recordings arrived after 14 hours): a Send is an entry in the durable outbox (Outbox, the app's own files) and the dot
-     * shows a clock until Autark took it; one send loop delivers it as soon as a link stands, again after
-     * Again.againIn(tries, Again.SEND) – 5 s doubling up to 60 s – and whenever the link comes back (sync).
+     * recordings arrived after 14 hours; 12.12.2026: a long dictation died with the app): the Outbox (the app's own files) holds
+     * every draft and every Send until Autark took it, and the dot shows a clock while a Send waits. Two lanes, one call at a
+     * time each: the text lane (sendOutbox: words first, then what goes out) and the file lane (sendFiles: each file on its
+     * own), so words never wait behind sound. A lane that waits tries again after Again.againIn(tries, Again.SEND) – 5 s
+     * doubling up to 60 s – and both start whenever the link comes back (sync).
      */
     private final Outbox outbox;
-    private int outboxTries;
-    private boolean sending;
+    private int outboxTries, uploadTries;
+    private boolean sending, uploading;
     /** The use bubble's lines still in the outbox: what runs once Autark took one (main thread). */
     private final java.util.Map<String, Runnable> lineTaken = new java.util.HashMap<>();
     /** A bubble line Autark refused: its words go back into the bubble's field (UseBubble.notSent). */
     private final java.util.Map<String, Runnable> lineLost = new java.util.HashMap<>();
-    /** sendOutbox came while a round ran: one more round right after it. */
-    private boolean roundAgain;
+    /** A lane was asked to run while it ran: one more pass right after it. */
+    private boolean roundAgain, uploadAgain;
     private final Runnable outboxRound = this::sendOutbox;
+    private final Runnable fileRound = this::sendFiles;
     /** The entry the panel (or the dot, after a hold) waits for: its ✓ shows when Autark took it. */
     private String awaiting;
     private boolean awaitingHold;
@@ -273,34 +274,31 @@ final class TodoButton {
     /** The text while the window is gone (the link paused), and its caret (-1: the end); on the disk too (kept, BubbleDraft). */
     private String draft = "";
     private int draftCaret = -1;
-    /** The draft as the task line it becomes, in the outbox as it changes (12.12.2026: a long dictation died with the app; Vera's
-     *  design B): its words, every dictation piece, its client id – read back at start(). The PC's line is the truth, the outbox
-     *  only its transport (DraftLines): the text loop and the upload loop below send it. */
+    /** The draft as the task line it becomes, in the outbox as it changes (BubbleDraft): words, every dictation piece, shot
+     *  and file, under its task id – read back at start(). */
     private final BubbleDraft kept;
     private boolean closed;
-    /** The draft line's sync (main thread's flags): the small writes (draftNet) and the audio uploads (draftUp) are two loops, so words never wait behind sound. */
-    private final ExecutorService draftNet = Executors.newSingleThreadExecutor(job -> {
-        Thread thread = new Thread(job, "autark-todo-draft-net");
+    private final ExecutorService textLane = Executors.newSingleThreadExecutor(job -> {
+        Thread thread = new Thread(job, "autark-todo-text");
         thread.setDaemon(true);
         return thread;
     });
-    private final ExecutorService draftUp = Executors.newSingleThreadExecutor(job -> {
-        Thread thread = new Thread(job, "autark-todo-draft-up");
+    private final ExecutorService fileLane = Executors.newSingleThreadExecutor(job -> {
+        Thread thread = new Thread(job, "autark-todo-files");
         thread.setDaemon(true);
         return thread;
     });
-    private boolean draftDue, draftWriting, draftWriteAgain, draftUploading, draftUploadAgain;
-    private int draftTries, uploadTries;
+    private boolean draftDue;
     private static final long DRAFT_SYNC_MS = 1500;
-    private final Runnable draftRound = this::sendDrafts;
-    /** The client ids whose line was joined with the PC's once (a reopened bubble, Continue) – main thread. */
+    private final Runnable draftRound = this::send;
+    /** The task ids whose line was joined with the PC's once (a reopened bubble, Continue) – main thread. */
     private final java.util.Set<String> reconciled = new java.util.HashSet<>();
 
     /** Main thread: none of these states may disappear in a silent self-update, even with the panel hidden; the draft's
      *  words alone never hold it – they are kept on the disk and come back after it (BubbleDraft.holdsUpdate). */
     boolean updateBusy() {
         return BubbleDraft.holdsUpdate(look == Look.PANEL, shooting || recording != null || dictation != null
-                || transcribing || asking || hold.active() || holdTake != null || busy, !post.bare());
+                || transcribing || asking || hold.active() || holdTake != null || busy);
     }
     /** The panel's y before the keyboard moved it up (-1: not moved); whether the person types in it now (BubbleTyping). */
     private int yBeforeKeyboard = -1;
@@ -377,7 +375,7 @@ final class TodoButton {
         UseLink.onLinked(onLink);
         DotCall.PHONE.watch(onCall);
         callChanged(); // a bubble that starts again during a call picks it up
-        DraftLines.Line before = kept.restore(company(), System.currentTimeMillis()); // the line of a bubble the app lost (a crash, an OS kill, an update) comes back
+        Outbox.Entry before = kept.restore(company(), System.currentTimeMillis()); // the line of a bubble the app lost (a crash, an OS kill, an update) comes back
         if (before != null && field == null && draft.isEmpty()) {
             draft = before.text;
             draftCaret = before.caret;
@@ -408,14 +406,14 @@ final class TodoButton {
         sendCapture.shutdownNow();
         quickWork.shutdownNow();
         draftWork.shutdown(); // a write under way still ends; the draft stays on the disk for the next start
-        draftNet.shutdownNow(); // the sync is the outbox's: what it did not send waits on the disk for the next start
-        draftUp.shutdownNow();
+        textLane.shutdownNow(); // what a lane did not send waits on the disk for the next start
+        fileLane.shutdownNow();
         main.post(() -> {
             closed = true;
             draftEpoch++;
             if (watchingLock) { try { service.unregisterReceiver(lockChanged); } catch (RuntimeException ignored) { /* gone */ } watchingLock = false; }
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
-            stopAudio(false); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
+            stopAudio(false); main.removeCallbacks(outboxRound); main.removeCallbacks(fileRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
         });
     }
 
@@ -495,8 +493,8 @@ final class TodoButton {
             boolean fresh = root == null;
             ensure();
             refreshLanguage();
-            sendOutbox(); // the link stands (again): what waits goes out now
-            syncDraft(UseLink.linked()); // and the draft line: joined with the PC's once, its writes and its sound up
+            send(); // the link stands (again): what waits goes out now
+            syncDraft(UseLink.linked()); // and the draft line is joined with the PC's once
             if (!fresh && quickReadable != BubbleLock.readable(locked)) loadQuick(); // locked or unlocked meanwhile: words or only the count
         } else {
             languageFor = null;
@@ -1213,7 +1211,7 @@ final class TodoButton {
     private void holdDone() {
         String text = holdWords == null ? "" : holdWords;
         String problem = holdProblem;
-        FutureTask<TodoPost.Shot> picture = holdShot;
+        FutureTask<byte[]> picture = holdShot;
         HeldAudio voice = holdHeld;
         holdShot = null; // the send now owns the image
         dropHold();
@@ -1232,8 +1230,8 @@ final class TodoButton {
         run(() -> {
             String note;
             try {
-                Outbox.Entry entry = put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked, false);
-                main.post(() -> { busy = false; awaiting = entry.id; awaitingHold = true; showClock(); sendOutbox(); });
+                Outbox.Entry entry = put(company, text, requiredPicture(picture), audio, choice, wasLocked, false);
+                main.post(() -> { busy = false; awaiting = entry.id; awaitingHold = true; showClock(); send(); });
                 return;
             } catch (Failed error) {
                 note = error.getMessage();
@@ -1266,16 +1264,18 @@ final class TodoButton {
         say(note);
     }
 
-    /** A Send Autark refused is a draft line again (Outbox.takeBack): the bubble goes on with it, or takes its words and files
-     *  into the draft it holds by now. */
+    /** A Send Autark refused is a draft again (the same record, or a new one for what a sent task did not get): the bubble goes
+     *  on with it, or takes its words and files into the draft it holds by now. */
     private void takenBack(Outbox.Entry entry, String why) {
-        if (kept.id() == null && currentText().trim().isEmpty() && post.bare()) kept.adopt(entry.clientId);
-        String note = entry.files.isEmpty() ? why : why + (german ? " Deine Dateien bleiben beim Entwurf und gehen beim nächsten Senden mit." : " Your files stay with the draft and go with the next Send.");
+        if (kept.id() == null && currentText().trim().isEmpty()) kept.adopt(entry.id);
+        Outbox.Entry back = outbox.get(entry.id);
+        String note = back == null || back.files.isEmpty() ? why : why + (german ? " Deine Dateien bleiben beim Entwurf und gehen beim nächsten Senden mit." : " Your files stay with the draft and go with the next Send.");
         holdToPanel(entry.text, note);
         String into = kept.id();
-        if (into == null) { kept.adopt(entry.clientId); return; }
-        try { outbox.lines().join(entry.clientId, into, System.currentTimeMillis()); }
-        catch (IOException | RuntimeException stays) { /* both lines stand */ }
+        if (into == null) { kept.adopt(entry.id); if (root != null) renderStrip(); return; }
+        try { outbox.join(entry.id, into, System.currentTimeMillis()); }
+        catch (IOException | RuntimeException stays) { /* both drafts stand */ }
+        if (root != null) renderStrip();
     }
 
     // ------------------------------------------------------------------ the panel
@@ -1512,7 +1512,7 @@ final class TodoButton {
     }
 
     /** Whether the draft holds no shot, no file and no dictation piece (words aside). */
-    private boolean draftBare() { return post.bare() && kept.files() == 0; }
+    private boolean draftBare() { return kept.all().isEmpty(); }
 
     /** The phone's own target for the linked company, or null. */
     private String phoneTarget(String device) {
@@ -1897,7 +1897,7 @@ final class TodoButton {
     /** Photo: the camera app gets the screen (the panel folds to the dot) and the panel comes back with the photo. */
     private void takePhoto() {
         if (busy) return;
-        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
+        if (full()) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         collapse();
         BubblePick.photo(service, dp(THUMB_DP), this::picked);
     }
@@ -1905,7 +1905,7 @@ final class TodoButton {
     /** File: Android's picker (several at once); the panel comes back with them. */
     private void pickFiles() {
         if (busy) return;
-        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
+        if (full()) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         collapse();
         BubblePick.files(service, dp(THUMB_DP), this::picked);
     }
@@ -1913,7 +1913,7 @@ final class TodoButton {
     /** Paste is an explicit action. Do not let a result from before Forget attach to a new company. */
     private void pastePicture() {
         if (busy) return;
-        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
+        if (full()) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         collapse();
         setBusy(true);
         int epoch = draftEpoch;
@@ -1928,18 +1928,50 @@ final class TodoButton {
     private void picked(List<BubblePick.Got> got, String problem) {
         String note = problem;
         for (BubblePick.Got one : got) {
-            boolean photo = TodoPost.Item.PHOTO.equals(one.kind);
-            int next = post.count(one.kind) + 1;
+            boolean photo = TodoPost.PHOTO.equals(one.kind);
+            int next = TodoPost.count(kept.all(), one.kind) + 1;
             String name = photo ? BubbleChat.photoName(next) : BubbleChat.fileName(one.name, next);
-            TodoPost.Item item = new TodoPost.Item(one.kind, one.file.getPath(), name, one.mime, one.bytes, 0);
-            String refused = post.attach(item);
-            if (refused != null) { one.file.delete(); note = refusedLine(refused); continue; }
-            if (one.thumb != null) fileThumbs.put(item, one.thumb);
+            String refused = attach(one.kind, name, one.mime, 0, one.file, one.thumb);
+            if (refused != null) { one.file.delete(); note = refused; }
         }
         if (root == null || closed) return;
         if (look != Look.PANEL) show(Look.PANEL);
         renderStrip();
         say(note);
+    }
+
+    /** Whether the plus menu takes no further file. */
+    private boolean full() { return TodoPost.picked(kept.all()) >= TodoPost.FILES_MAX; }
+
+    /** One file of the plus menu into the draft's record (it takes `file` over); the line that says why not, else null. */
+    private String attach(String kind, String name, String mime, long ms, File file, Bitmap thumb) {
+        String refused = TodoPost.refuses(kept.all(), kept.pickedBytes(), file.length());
+        if (refused != null) return refusedLine(refused);
+        try {
+            Outbox.Item item = kept.add(company(), kind, name, mime, ms, null, file, System.currentTimeMillis());
+            if (thumb != null) thumbs.put(thumbKey(item), thumb);
+        } catch (IOException | RuntimeException failed) {
+            android.util.Log.w("autark", "file not kept: " + failed.getClass().getName());
+            return german ? "Kein Platz auf dem Handy." : "No room on the phone.";
+        }
+        return null;
+    }
+
+    private static String thumbKey(Outbox.Item item) { return item.n + " " + item.name; }
+
+    /** A file's small picture: the one made when it came, else from the record's file (after a restart); null for no picture. */
+    private Bitmap thumb(Outbox.Item item) {
+        Bitmap thumb = thumbs.get(thumbKey(item));
+        if (thumb != null || !item.local || !item.mime.startsWith("image/") || kept.id() == null) return thumb;
+        String path = outbox.file(kept.id(), item).getPath();
+        BitmapFactory.Options size = new BitmapFactory.Options();
+        size.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(path, size);
+        BitmapFactory.Options small = new BitmapFactory.Options();
+        small.inSampleSize = Math.max(1, size.outHeight / Math.max(1, dp(THUMB_DP)));
+        thumb = BitmapFactory.decodeFile(path, small);
+        if (thumb != null) thumbs.put(thumbKey(item), thumb);
+        return thumb;
     }
 
     private String refusedLine(String why) {
@@ -1958,7 +1990,7 @@ final class TodoButton {
             openApp(); // the app asks for the microphone where the person sees why
             return;
         }
-        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
+        if (full()) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         if (dictation != null) finishDictation(); // one microphone at a time: the dictated words still come
         endTyping();
         AudioNote note = new AudioNote(service, () -> stopAudio(true));
@@ -2004,10 +2036,8 @@ final class TodoButton {
             say(german ? "Android gibt der Blase gerade kein Mikrofon – die Aufnahme war stumm." : "Android gives the bubble no microphone right now – the recording was silent.");
             return false;
         }
-        TodoPost.Item item = new TodoPost.Item(TodoPost.Item.AUDIO, take.file.getPath(),
-                BubbleChat.audioName(take.ms, post.count(TodoPost.Item.AUDIO) + 1), "audio/mp4", take.file.length(), take.ms);
-        String refused = post.attach(item);
-        if (refused != null) { take.file.delete(); say(refusedLine(refused)); return false; }
+        String refused = attach(TodoPost.AUDIO, BubbleChat.audioName(take.ms, TodoPost.count(kept.all(), TodoPost.AUDIO) + 1), "audio/mp4", take.ms, take.file, null);
+        if (refused != null) { take.file.delete(); say(refused); return false; }
         if (strip != null) renderStrip();
         say(null);
         return true;
@@ -2052,7 +2082,7 @@ final class TodoButton {
 
     private void shoot() {
         if (Build.VERSION.SDK_INT < 30 || busy || shooting) return;
-        if (post.shots().size() >= TodoPost.MAX - 1) {
+        if (TodoPost.count(kept.all(), Outbox.SHOT) >= TodoPost.MAX - 1) {
             say(german ? "Ein Platz bleibt für den Screenshot beim Senden frei." : "One slot is reserved for the screenshot taken on Send.");
             return;
         }
@@ -2065,8 +2095,13 @@ final class TodoButton {
             byte[] bytes = jpeg[0];
             main.post(() -> {
                 shooting = false;
-                if (!post.add(bytes)) return;
-                thumbs.add(thumb);
+                try {
+                    String name = BubbleChat.shotName(TodoPost.count(kept.all(), Outbox.SHOT) + 1);
+                    thumbs.put(thumbKey(kept.add(company(), Outbox.SHOT, name, "image/jpeg", 0, bytes, null, System.currentTimeMillis())), thumb);
+                } catch (IOException | RuntimeException failed) {
+                    say(german ? "Kein Platz auf dem Handy." : "No room on the phone.");
+                    return;
+                }
                 renderStrip();
                 say(null);
             });
@@ -2099,13 +2134,13 @@ final class TodoButton {
     }
 
     /** Queue before dictation finishes or the link is probed. No delayed retry on a later page. */
-    private FutureTask<TodoPost.Shot> captureAtSend() {
+    private FutureTask<byte[]> captureAtSend() {
         // The keyboard of the person's typing closes first (it is not part of the page); the deadline gives it ShotWait.KEYBOARD_MS.
         // 650 ms for everything were too short for that: the first Send tap with the keyboard open said "no screenshot" (29.11.2026).
         boolean keyboardWasOurs = typing;
         long deadline = ShotWait.deadline(SystemClock.elapsedRealtime(), keyboardWasOurs);
         endTyping();
-        FutureTask<TodoPost.Shot> picture = new FutureTask<>(() -> {
+        FutureTask<byte[]> picture = new FutureTask<>(() -> {
             Bitmap full = service.capture(deadline, keyboardWasOurs);
             if (full == null) { // Android hands out one picture per second (and may fail once): once more, as the manual shot does
                 Thread.sleep(1_100);
@@ -2113,7 +2148,7 @@ final class TodoButton {
             }
             if (full == null) return null;
             byte[] jpeg = shotJpeg(scaleShot(full));
-            return jpeg == null ? null : new TodoPost.Shot(jpeg);
+            return jpeg;
         });
         sendCapture.execute(picture);
         return picture;
@@ -2123,10 +2158,10 @@ final class TodoButton {
      *  (BubbleChat.withNote: tasks.addLine makes one to-do per line). English: the agent's line. */
     static final String NO_SHOT_NOTE = "(Sent from the bubble on Android 10 or older: no screenshot of the page is possible there.)";
 
-    private TodoPost.Shot requiredPicture(FutureTask<TodoPost.Shot> picture) throws Failed, InterruptedException {
+    private byte[] requiredPicture(FutureTask<byte[]> picture) throws Failed, InterruptedException {
         if (picture != null) {
             try {
-                TodoPost.Shot shot = picture.get();
+                byte[] shot = picture.get();
                 if (shot != null) return shot;
             } catch (ExecutionException error) {
                 android.util.Log.w("autark", "to-do send screenshot failed: " + error.getCause().getClass().getName());
@@ -2140,33 +2175,28 @@ final class TodoButton {
                 : "Not sent – no screenshot possible. Tap Send again.");
     }
 
-    /** The thumbnails, in the order of post.shots(). */
-    private final List<Bitmap> thumbs = new ArrayList<>();
-
+    /** What goes along: the shots first, then the plus menu's files – each from the draft's record; a tap takes one out. */
     private void renderStrip() {
         strip.removeAllViews();
-        List<TodoPost.Shot> shots = post.shots();
-        for (int i = 0; i < shots.size() && i < thumbs.size(); i++) {
-            TodoPost.Shot shot = shots.get(i);
-            Bitmap thumb = thumbs.get(i);
+        List<Outbox.Item> files = kept.all();
+        int number = 0;
+        for (Outbox.Item item : files) {
+            Bitmap thumb = Outbox.SHOT.equals(item.kind) ? thumb(item) : null;
+            if (thumb == null) continue;
             ImageView view = new ImageView(service);
             view.setImageBitmap(thumb);
             view.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            view.setContentDescription((german ? "Screenshot " : "Screenshot ") + (i + 1) + (german ? " entfernen" : ", remove"));
-            view.setOnClickListener((v) -> {
-                if (busy) return;
-                post.remove(shot);
-                thumbs.remove(thumb);
-                renderStrip();
-            });
+            view.setContentDescription("Screenshot " + (++number) + (german ? " entfernen" : ", remove"));
+            view.setOnClickListener((v) -> takeOut(item));
             LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(THUMB_DP * 2 / 3), dp(THUMB_DP));
             at.setMarginEnd(dp(4));
             strip.addView(view, at);
         }
         // the plus menu's files: a photo or a picked image as its small picture, a recording or another file as a chip
-        for (TodoPost.Item item : post.files()) {
-            Bitmap thumb = fileThumbs.get(item);
-            boolean audio = TodoPost.Item.AUDIO.equals(item.kind);
+        for (Outbox.Item item : files) {
+            if (!TodoPost.picked(item.kind)) continue;
+            Bitmap thumb = thumb(item);
+            boolean audio = TodoPost.AUDIO.equals(item.kind);
             View view;
             LinearLayout.LayoutParams at;
             if (thumb != null) {
@@ -2177,7 +2207,7 @@ final class TodoButton {
                 at = new LinearLayout.LayoutParams(dp(THUMB_DP), dp(THUMB_DP));
             } else {
                 TextView chip = new TextView(service);
-                chip.setText(audio ? "♪ " + BubbleChat.clock(item.durationMs) : item.name);
+                chip.setText(audio ? "♪ " + BubbleChat.clock(item.ms) : item.name);
                 chip.setTextColor(Color.WHITE);
                 chip.setTextSize(11);
                 chip.setSingleLine(true);
@@ -2192,21 +2222,22 @@ final class TodoButton {
                 view = chip;
                 at = new LinearLayout.LayoutParams(-2, dp(THUMB_DP));
             }
-            String what = audio ? (german ? "Audio-Aufnahme " : "Audio recording ") + BubbleChat.clock(item.durationMs)
-                    : TodoPost.Item.PHOTO.equals(item.kind) ? (german ? "Foto" : "Photo") : item.name;
+            String what = audio ? (german ? "Audio-Aufnahme " : "Audio recording ") + BubbleChat.clock(item.ms)
+                    : TodoPost.PHOTO.equals(item.kind) ? (german ? "Foto" : "Photo") : item.name;
             view.setContentDescription(what + (german ? " entfernen" : ", remove"));
-            view.setOnClickListener((v) -> {
-                if (busy) return;
-                post.detach(item);
-                fileThumbs.remove(item);
-                new File(item.path).delete();
-                renderStrip();
-            });
+            view.setOnClickListener((v) -> takeOut(item));
             at.setMarginEnd(dp(4));
             strip.addView(view, at);
         }
-        stripScroll.setVisibility(post.bare() ? View.GONE : View.VISIBLE);
+        stripScroll.setVisibility(strip.getChildCount() == 0 ? View.GONE : View.VISIBLE);
         keepWhole();
+    }
+
+    private void takeOut(Outbox.Item item) {
+        if (busy) return;
+        kept.drop(item.n, System.currentTimeMillis());
+        thumbs.remove(thumbKey(item));
+        renderStrip();
     }
 
     // ------------------------------------------------------------------ dictation
@@ -2283,7 +2314,7 @@ final class TodoButton {
         }
         boolean unheard = take.keepsPieces() ? !take.held().isEmpty() : keepAudio(take.held()); // a take with a sink has every piece on the draft line already
         say(problem != null ? problem : unheard ? heldLine() : text.isEmpty() ? (german ? "Nichts verstanden." : "Didn't catch that.") : null);
-        FutureTask<TodoPost.Shot> picture = sendAfter;
+        FutureTask<byte[]> picture = sendAfter;
         sendAfter = null;
         if (picture == null) return;
         String words = (window ? field.getText().toString() : draft).trim();
@@ -2296,20 +2327,21 @@ final class TodoButton {
     }
 
     /**
-     * A take's pieces nobody heard (no plan login, no link) become one recording of the draft – a chip in the strip, a WAV in
-     * the app's cache – that goes along with the next Send as sound Autark hears (Einfach-Runde 2 point 26: no list in memory,
-     * no second hearing loop). True when one was kept.
+     * A take's pieces nobody heard (no plan login, no link) become one recording of the draft – a chip in the strip, a file of
+     * its record – that goes along with the next Send as sound Autark hears (Einfach-Runde 2 point 26: no list in memory, no
+     * second hearing loop). Never refused for the plus menu's limits. True when one was kept.
      */
     private boolean keepAudio(HeldAudio from) {
         if (from == null || from.isEmpty()) return false;
         byte[] wav = SpokenAudio.joinWav(from.wavs());
         long ms = SpokenAudio.wavMs(wav);
-        File file = new File(service.getCacheDir(), "dictation-" + System.currentTimeMillis() + ".wav");
-        try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) { out.write(wav); }
-        catch (IOException error) { android.util.Log.w("autark", "dictation not kept: " + error.getClass().getName()); return false; }
-        TodoPost.Item item = new TodoPost.Item(TodoPost.Item.AUDIO, file.getPath(), BubbleChat.dictationName(ms, post.count(TodoPost.Item.AUDIO) + 1), "audio/wav", file.length(), ms);
-        String refused = post.attach(item);
-        if (refused != null) { file.delete(); say(refusedLine(refused)); return false; }
+        try {
+            String name = BubbleChat.dictationName(ms, TodoPost.count(kept.all(), TodoPost.AUDIO) + 1);
+            kept.add(company(), TodoPost.AUDIO, name, "audio/wav", ms, wav, null, System.currentTimeMillis());
+        } catch (IOException | RuntimeException error) {
+            android.util.Log.w("autark", "dictation not kept: " + error.getClass().getName());
+            return false;
+        }
         if (strip != null) renderStrip();
         return true;
     }
@@ -2361,7 +2393,7 @@ final class TodoButton {
             return;
         }
         setBusy(true);
-        FutureTask<TodoPost.Shot> picture = captureAtSend();
+        FutureTask<byte[]> picture = captureAtSend();
         if (dictation != null) {
             sendAfter = picture;
             finishDictation();
@@ -2371,15 +2403,15 @@ final class TodoButton {
     }
 
     /** Send (the main thread): the draft becomes an outbox entry on the worker – kept on the phone from then on – and goes out. */
-    private void submit(String text, FutureTask<TodoPost.Shot> picture) {
+    private void submit(String text, FutureTask<byte[]> picture) {
         say(german ? "Wird gesendet …" : "Sending …");
         boolean wasLocked = locked(); // as the person sent it
         String choice = lockChoiceNow();
         String company = company();
         run(() -> {
             try {
-                Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked, true);
-                main.post(() -> { draftSent(); setBusy(false); awaiting = entry.id; awaitingHold = false; showClock(); sendOutbox(); });
+                Outbox.Entry entry = put(company, text, requiredPicture(picture), new ArrayList<>(), choice, wasLocked, true);
+                main.post(() -> { draftSent(); setBusy(false); awaiting = entry.id; awaitingHold = false; showClock(); send(); });
             } catch (Failed error) {
                 main.post(() -> { setBusy(false); say(error.getMessage()); });
             } catch (IOException | RuntimeException error) {
@@ -2391,28 +2423,28 @@ final class TodoButton {
 
     /**
      * The worker thread (Einfach-Runde 29.11.2026: the bubble sends tasks through tasks.addLine, the Tasks line's own door;
-     * Einfach-Runde 2 point 26: through the durable outbox): one Outbox entry with the words, every shot of `from` (the page
-     * at Send last), every file of the plus menu (moved in) and the dictated audio nobody heard (`voice`, one recording Autark
-     * hears). Sent while locked (`wasLocked`): nothing in OFF, the note for the agent after the words in NOTE (BubbleLock);
-     * without a screenshot (Android 8–10) the words say so (NO_SHOT_NOTE) – both on the words' line, never a to-do of their own.
+     * Einfach-Runde 2 point 26: through the durable outbox): the draft's record (`ofDraft`; its shots and files stay where
+     * they are) or a new one (the dot's hold) is turned into a Send, with the page at Send and the dictated audio nobody
+     * heard (`voice`, one recording Autark hears). Sent while locked (`wasLocked`): nothing in OFF, the note for the agent
+     * after the words in NOTE (BubbleLock); without a screenshot (Android 8–10) the words say so (NO_SHOT_NOTE) – both on the
+     * words' line, never a to-do of their own.
      */
-    private Outbox.Entry put(String company, String text, TodoPost from, TodoPost.Shot currentPage, List<byte[]> voice, String choice, boolean wasLocked, boolean ofDraft) throws Failed, IOException {
+    private Outbox.Entry put(String company, String text, byte[] currentPage, List<byte[]> voice, String choice, boolean wasLocked, boolean ofDraft) throws Failed, IOException {
         if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(german ? "Nicht gesendet – die Blase ist auf dem Sperrbildschirm aus." : "Not sent – the bubble is off on the lock screen.");
         String body = BubbleLock.body(text, BubbleLock.noted(choice, wasLocked));
         if (currentPage == null && Build.VERSION.SDK_INT < 30) body = BubbleChat.withNote(body, NO_SHOT_NOTE);
         List<Outbox.Part> parts = new ArrayList<>();
-        for (TodoPost.Shot shot : from.shotsWith(currentPage)) parts.add(new Outbox.Part(BubbleChat.shotName(parts.size() + 1), "image/jpeg", shot.jpeg));
-        for (TodoPost.Item item : from.files()) parts.add(new Outbox.Part(item.name, item.mime, new File(item.path)));
+        int shots = ofDraft ? TodoPost.count(kept.all(), Outbox.SHOT) : 0;
+        if (currentPage != null) parts.add(new Outbox.Part(BubbleChat.shotName(shots + 1), "image/jpeg", currentPage).as(Outbox.SHOT));
         if (!voice.isEmpty()) {
             byte[] wav = SpokenAudio.joinWav(voice);
-            parts.add(new Outbox.Part(BubbleChat.dictationName(SpokenAudio.wavMs(wav), 1), "audio/wav", wav).as(DraftLines.DICTATION));
+            parts.add(new Outbox.Part(BubbleChat.dictationName(SpokenAudio.wavMs(wav), 1), "audio/wav", wav).as(Outbox.DICTATION));
         }
-        if (!ofDraft) return outbox.put(company, body, parts, System.currentTimeMillis()); // the dot's hold: a task of its own, the panel's draft is not it
-        // Send: the draft line is turned into the task – the same client id, its task id, only what the PC does not have yet.
-        // The line ends for the bubble first, so a late write of its words never brings it back.
+        if (!ofDraft) return outbox.send(null, company, text, body, parts, System.currentTimeMillis()); // the dot's hold: a task of its own, the panel's draft is not it
+        // The line ends for the bubble first, so a late write of its words never touches the Send.
         String line = kept.id();
         kept.finish();
-        try { return outbox.sendDraft(company, line, body, parts, System.currentTimeMillis()); }
+        try { return outbox.send(line, company, text, body, parts, System.currentTimeMillis()); }
         catch (IOException | RuntimeException failed) { if (line != null) kept.adopt(line); throw failed; }
     }
 
@@ -2458,28 +2490,70 @@ final class TodoButton {
     }
 
     /**
-     * The one send loop (the main thread): a round on the worker now – oldest entry first, one at a time, the first that
-     * waits ends it – unless one runs; after a round that ended waiting the next comes after Again.againIn(tries,
-     * Again.SEND), and sync() starts one whenever the link stands again. No link: the next link starts it.
+     * Both lanes now (the main thread): after a change, a Send, a link that stands (again). No link: the next link starts them.
      */
+    private void send() {
+        main.removeCallbacks(draftRound);
+        draftDue = false;
+        sendOutbox();
+        sendFiles();
+    }
+
+    /** The text lane: one round (Outbox.round) unless one runs; after a round that ended waiting the next comes after the backoff. */
     private void sendOutbox() {
         main.removeCallbacks(outboxRound);
-        if (sending) { roundAgain = true; return; } // a round runs: one more right after it (an entry put meanwhile)
+        if (sending) { roundAgain = true; return; } // a round runs: one more right after it (a change meanwhile)
         UseLink link = UseLink.linked();
-        if (closed || link == null || !outbox.has(link.origin())) return;
+        if (closed || link == null) return;
         sending = true;
         roundAgain = false;
-        run(() -> {
-            Outbox.Round round = outbox.round(wire(link), link.origin());
-            List<String[]> taken = new ArrayList<>(); // per entry Autark took: {who got it or null, its name or null, the task's title or null}
-            for (int i = 0; i < round.results.size(); i++) {
-                Object result = round.results.get(i);
-                if (!"task".equals(round.sent.get(i).kind)) { taken.add(null); continue; } // a log entry or a bubble line is no task: no toast
-                String receiver = BubbleChat.receiverId(result); // the door's own default receiver (rebuild tasks P5/P7): its owner, else the assistant
-                taken.add(new String[] { receiver, receiver == null ? null : agentName(link, receiver), BubbleChat.taskTitle(result) });
-            }
-            main.post(() -> roundEnded(round, taken));
-        });
+        try {
+            textLane.execute(() -> {
+                try {
+                    Outbox.Round round = outbox.round(wire(link), link.origin());
+                    List<String[]> taken = new ArrayList<>(); // per entry Autark took: {who got it or null, its name or null, the task's title or null}
+                    for (int i = 0; i < round.results.size(); i++) {
+                        Object result = round.results.get(i);
+                        if (!"task".equals(round.sent.get(i).kind)) { taken.add(null); continue; } // a log entry or a bubble line is no task: no toast
+                        String receiver = BubbleChat.receiverId(result); // the door's own default receiver (rebuild tasks P5/P7): its owner, else the assistant
+                        taken.add(new String[] { receiver, receiver == null ? null : agentName(link, receiver), BubbleChat.taskTitle(result) });
+                    }
+                    main.post(() -> roundEnded(round, taken));
+                } catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                catch (RuntimeException error) {
+                    android.util.Log.w("autark", "to-do round failed: " + error.getClass().getName());
+                    main.post(() -> sending = false);
+                }
+            });
+        } catch (RuntimeException shutDown) { sending = false; }
+    }
+
+    /** The file lane: every file not up yet, one after another (Outbox.upload); each one up starts the text lane, which attaches it. */
+    private void sendFiles() {
+        main.removeCallbacks(fileRound);
+        if (uploading) { uploadAgain = true; return; }
+        UseLink link = UseLink.linked();
+        if (closed || link == null) return;
+        uploading = true;
+        uploadAgain = false;
+        try {
+            fileLane.execute(() -> {
+                boolean waits = true;
+                try { waits = outbox.upload(wire(link), link.origin(), () -> main.post(this::sendOutbox)); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+                catch (RuntimeException error) { android.util.Log.w("autark", "to-do upload failed: " + error.getClass().getName()); }
+                boolean again = waits;
+                main.post(() -> filesEnded(again));
+            });
+        } catch (RuntimeException shutDown) { uploading = false; }
+    }
+
+    private void filesEnded(boolean waits) {
+        uploading = false;
+        if (closed) return;
+        if (waits) { uploadTries++; main.postDelayed(fileRound, Again.againIn(uploadTries, Again.SEND)); return; }
+        uploadTries = 0;
+        if (uploadAgain) sendFiles();
     }
 
     /** A round ended (the main thread): for what Autark took a toast naming the task and who got it (sentTo), the words of a
@@ -2505,7 +2579,7 @@ final class TodoButton {
                 if (lost != null) lost.run();
             }
             if (!"task".equals(round.refused.get(i).kind)) continue; // a refused log entry never comes back into the panel
-            if (round.refused.get(i).id.equals(awaiting)) awaiting = null;
+            if (round.refused.get(i).id.equals(outbox.follow(awaiting))) awaiting = null;
             takenBack(round.refused.get(i), (german ? "Nicht gesendet – " : "Not sent – ") + round.why.get(i));
         }
         if (round.waiting) {
@@ -2514,7 +2588,8 @@ final class TodoButton {
             if (awaiting != null && !awaitingHold && look == Look.PANEL && field != null && field.getText().length() == 0) say(clockLine());
         } else {
             outboxTries = 0;
-            if (roundAgain) sendOutbox(); // put while the round ran: it goes now
+            sendFiles(); // a file id a PC did not hold goes up again
+            if (roundAgain) sendOutbox(); // changed while the round ran: it goes now
         }
         showClock();
     }
@@ -2559,42 +2634,6 @@ final class TodoButton {
         return target;
     }
 
-    /** The call's draft up once – every shot (named for the agent: BubbleChat.shotName), then every file of the plus menu –
-     *  through the outbox's one uploader (Outbox.store, files.uploadChunk pieces); {fileId, name} in order. */
-    private List<String[]> uploadDraft(UseLink link) throws Failed, InterruptedException {
-        List<String[]> attachments = new ArrayList<>();
-        Outbox.Wire wire = wire(link);
-        try {
-            for (TodoPost.Shot shot : post.shots()) {
-                String name = BubbleChat.shotName(attachments.size() + 1);
-                if (shot.fileId == null) shot.fileId = taken(Outbox.store(wire, shot.jpeg, name, "image/jpeg"), name);
-                attachments.add(new String[] { shot.fileId, name });
-            }
-            for (TodoPost.Item item : post.files()) {
-                if (item.fileId == null) {
-                    File file = new File(item.path);
-                    try (InputStream in = new FileInputStream(file)) { item.fileId = taken(Outbox.store(wire, in, file.length(), item.name, item.mime), item.name); }
-                    catch (IOException gone) {
-                        throw new Failed(german ? "„" + item.name + "“ ist nicht mehr auf dem Handy – entferne es und hänge es neu an."
-                                : "“" + item.name + "” is no longer on the phone – remove it and attach it again.");
-                    }
-                }
-                attachments.add(new String[] { item.fileId, item.name });
-            }
-        } catch (Outbox.Waiting waiting) {
-            throw new Unreachable(german ? "Autark hat nicht geantwortet." : "Autark did not answer.");
-        } catch (Outbox.Refused refused) {
-            throw new Failed(refused.getMessage());
-        }
-        return attachments;
-    }
-
-    /** A stored file's id, or Failed when Autark kept none. */
-    private String taken(String fileId, String name) throws Failed {
-        if (fileId == null) throw new Failed(german ? "Autark hat „" + name + "“ nicht angenommen." : "Autark did not take “" + name + "”.");
-        return fileId;
-    }
-
     /** The assistant's name for the line that says who took it; null when Autark does not say. */
     private String agentName(UseLink link, String agentId) throws InterruptedException {
         try { return BubbleChat.agentName(link.request("agents.get", Json.map("id", agentId), CALL_MS)); }
@@ -2631,7 +2670,7 @@ final class TodoButton {
     void forgetDraft(String origin) {
         draftEpoch++;
         kept.finish();
-        outbox.forget(origin); // its draft lines go too, locally (the PC is the one that phone forgot)
+        outbox.forget(origin); // its drafts go too, locally (the PC is the one that phone forgot)
         showClock();
         stopAudio(false);
         dropDictation();
@@ -2643,17 +2682,15 @@ final class TodoButton {
         draftSent();
     }
 
-    /** The draft went out: no text, no shots, no files (their copies on the phone go too) – the next opening starts a new draft. */
+    /** The draft went out or was forgotten: the field and the strip are empty, the next words are a new line (its files are
+     *  the record's, which goes with its Send or its Forget). */
     private void draftSent() {
-        for (TodoPost.Item item : post.files()) new File(item.path).delete();
-        fileThumbs.clear();
-        post.clear();
+        kept.finish(); // first: emptying the field must not touch the record
         thumbs.clear();
         draft = "";
         draftCaret = -1;
         if (field != null) setText("");
         if (strip != null) renderStrip();
-        kept.finish(); // the line ended (sent: it is the task now; forgotten: gone) – the next words are a new line
         refreshHead(); // no draft now: the head follows the phone's call target again
         keepDraft(); // empty: nothing is written
     }
@@ -2668,9 +2705,9 @@ final class TodoButton {
         kept.changed(company(), text, caret, headDevice, headId, look == Look.PANEL);
     }
 
-    // ------------------------------------------------------------------ the draft line's sync (DraftLines)
+    // ------------------------------------------------------------------ the draft line and the PC (Outbox)
 
-    /** The draft line changed on the disk (any thread): its sync starts in a moment – at most one every DRAFT_SYNC_MS while the person types. */
+    /** The draft changed on the disk (any thread): the lanes start in a moment – at most once every DRAFT_SYNC_MS while the person types. */
     private void draftSoon() {
         main.post(() -> {
             if (closed || draftDue) return;
@@ -2679,112 +2716,59 @@ final class TodoButton {
         });
     }
 
-    /** The link stands (the main thread): the open draft is joined with the PC's line once (its newer words win), then its writes go. */
+    /** The link stands (the main thread): the open draft is joined with the PC's line once (its newer words win). */
     private void syncDraft(UseLink link) {
         String id = kept.id();
-        if (link != null && id != null && reconciled.add(id)) {
-            String before = currentText();
-            String origin = link.origin();
-            draftNet.execute(() -> {
-                DraftLines.Line line = null;
-                try { line = outbox.lines().reconcile(wire(link), origin, id, null, System.currentTimeMillis()); }
-                catch (Outbox.Waiting | Outbox.Refused | IOException | RuntimeException away) { main.post(() -> reconciled.remove(id)); }
-                catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
-                DraftLines.Line joined = line;
-                main.post(() -> remoteDraft(id, before, joined));
-            });
-        }
-        draftSoon();
+        if (link == null || id == null || !reconciled.add(id)) return;
+        String before = currentText();
+        String origin = link.origin();
+        textLane.execute(() -> {
+            Outbox.Entry line = null;
+            try { line = outbox.reconcile(wire(link), origin, id, System.currentTimeMillis()); }
+            catch (Outbox.Waiting | Outbox.Refused | IOException | RuntimeException away) { main.post(() -> reconciled.remove(id)); }
+            catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+            Outbox.Entry joined = line;
+            main.post(() -> remoteDraft(id, before, joined));
+        });
     }
 
     private String currentText() { return field != null ? field.getText().toString() : draft; }
 
     /** The PC's words for the open draft came (main thread): shown when the person did not type meanwhile and they differ. */
-    private void remoteDraft(String id, String before, DraftLines.Line line) {
-        if (closed || line == null || !id.equals(kept.id())) return;
+    private void remoteDraft(String id, String before, Outbox.Entry line) {
+        if (closed || line == null || !line.draft || !id.equals(kept.id())) return;
         String now = currentText();
         if (!now.equals(before) || line.text.equals(now)) return;
         if (field != null) setText(line.text, line.caret >= 0 ? line.caret : line.text.length());
         else { draft = line.text; draftCaret = line.caret; }
     }
 
-    /** The two loops (main thread): the small writes – words, counts, open, attaches – and the audio uploads, each one at a time, each again after a backoff while it waits. */
-    private void sendDrafts() {
-        main.removeCallbacks(draftRound);
-        draftDue = false;
-        UseLink link = UseLink.linked();
-        if (closed || link == null) return;
-        String origin = link.origin();
-        DraftLines lines = outbox.lines();
-        if (draftWriting) draftWriteAgain = true;
-        else {
-            draftWriting = true;
-            draftNet.execute(() -> {
-                boolean waits = true;
-                try { waits = lines.write(wire(link), origin); }
-                catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
-                catch (RuntimeException error) { android.util.Log.w("autark", "draft sync failed: " + error.getClass().getName()); }
-                boolean again = waits;
-                main.post(() -> draftWritten(again));
-            });
-        }
-        if (draftUploading) draftUploadAgain = true;
-        else {
-            draftUploading = true;
-            draftUp.execute(() -> {
-                boolean waits = true;
-                try { waits = lines.upload(wire(link), origin); }
-                catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
-                catch (RuntimeException error) { android.util.Log.w("autark", "draft upload failed: " + error.getClass().getName()); }
-                boolean again = waits;
-                main.post(() -> draftUploaded(again));
-            });
-        }
-    }
-
-    private void draftWritten(boolean waits) {
-        draftWriting = false;
-        boolean again = draftWriteAgain;
-        draftWriteAgain = false;
-        if (closed) return;
-        if (waits) { draftTries++; main.postDelayed(draftRound, Again.againIn(draftTries, Again.SEND)); }
-        else { draftTries = 0; if (again) draftSoon(); }
-    }
-
-    private void draftUploaded(boolean waits) {
-        draftUploading = false;
-        boolean again = draftUploadAgain;
-        draftUploadAgain = false;
-        if (closed) return;
-        if (waits) { uploadTries++; main.postDelayed(draftRound, Again.againIn(uploadTries, Again.SEND)); }
-        else { uploadTries = 0; if (again) draftSoon(); }
-    }
-
     /**
-     * The Tasks card's Continue (the page's {t:'draft.continue', clientId, taskId}, NativePort → BubblePull; main thread): the bubble opens
-     * with the draft line `clientId` – the phone's own copy joined with the PC's (the newer words win), or the PC's alone when this
-     * phone never had it. The draft in the bubble now stays as its own line. Send then makes the task.
+     * The Tasks card's Continue (the page's {t:'draft.continue', clientId, taskId}, NativePort → BubblePull; main thread): the bubble
+     * opens with the draft line `taskId` – the phone's own record joined with the PC's (the newer words win), or the PC's alone when
+     * this phone never had it. The draft in the bubble now stays as its own line. Send then makes the task.
      */
     void continueDraft(String clientId, String taskId) {
-        if (closed || clientId == null || clientId.isEmpty()) return;
+        String id = taskId != null && !taskId.isEmpty() ? taskId : clientId;
+        if (closed || id == null || id.isEmpty()) return;
         keepDraft(); // what is in the field now is kept as its own line first
         UseLink link = UseLink.linked();
         if (link == null) { Toast.makeText(service, german ? "Gerade nicht mit Autark verbunden." : UseLink.UNLINKED, Toast.LENGTH_SHORT).show(); return; }
-        draftNet.execute(() -> {
-            DraftLines.Line line = outbox.lines().get(clientId);
-            try { line = outbox.lines().reconcile(wire(link), link.origin(), clientId, taskId, System.currentTimeMillis()); }
+        textLane.execute(() -> {
+            Outbox.Entry line = outbox.get(id);
+            try { line = outbox.reconcile(wire(link), link.origin(), id, System.currentTimeMillis()); }
             catch (Outbox.Waiting | Outbox.Refused | IOException | RuntimeException away) { /* the phone's own copy, if it has one */ }
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
-            DraftLines.Line found = line;
-            main.post(() -> openDraft(clientId, found));
+            Outbox.Entry found = line;
+            main.post(() -> openDraft(found));
         });
     }
 
-    private void openDraft(String clientId, DraftLines.Line line) {
+    private void openDraft(Outbox.Entry line) {
         if (closed) return;
-        if (line == null || line.deleted) { Toast.makeText(service, german ? "Den Entwurf gibt es nicht mehr." : "That draft is gone.", Toast.LENGTH_SHORT).show(); return; }
-        kept.adopt(clientId);
-        reconciled.add(clientId);
+        if (line == null || !line.draft || line.deleted) { Toast.makeText(service, german ? "Den Entwurf gibt es nicht mehr." : "That draft is gone.", Toast.LENGTH_SHORT).show(); return; }
+        kept.adopt(line.id);
+        reconciled.add(line.id);
         headDevice = line.device;
         headId = line.recipient;
         if (root == null) {
@@ -2795,6 +2779,7 @@ final class TodoButton {
             setText(line.text, line.caret >= 0 ? line.caret : line.text.length());
         }
         if (root != null) open();
+        if (strip != null) renderStrip();
         draftSoon();
     }
 

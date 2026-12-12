@@ -83,12 +83,6 @@ public final class TodoTest {
         hold.release(() -> events.add("unexpected capture after cancel"));
         check(!hold.active() && events.equals(Arrays.asList("record", "capture", "record again")));
 
-        TodoPost draft = new TodoPost();
-        draft.add(new byte[] {1}); // explicitly tapped the camera before changing pages
-        TodoPost.Shot firstTap = new TodoPost.Shot(new byte[] {2});
-        TodoPost.Shot retryTap = new TodoPost.Shot(new byte[] {3});
-        check(draft.shotsWith(firstTap).get(1) == firstTap);
-        check(draft.shotsWith(retryTap).get(1) == retryTap && draft.shots().size() == 1); // the page at Send is not draft state
     }
 
     private static void speech() {
@@ -216,18 +210,7 @@ public final class TodoTest {
     }
 
     private static void post() {
-        TodoPost post = new TodoPost();
-        for (int i = 0; i < TodoPost.MAX; i++) check(post.add(new byte[] {(byte) i}));
-        check(post.full() && !post.add(new byte[] {9}) && post.shots().size() == TodoPost.MAX);
-        List<TodoPost.Shot> shots = post.shots();
-        post.remove(shots.get(0));
-        check(!post.full() && post.shots().size() == TodoPost.MAX - 1);
-        check("screen-1.jpg".equals(post.name(shots.get(1))) && "screen-5.jpg".equals(post.name(shots.get(5))));
-        String id = post.clientId();
-        check(id.equals(post.clientId()) && id.length() == 36); // the call's line keeps it on a retry
-        post.clear();
-        check(post.shots().isEmpty() && !id.equals(post.clientId())); // the next draft is a new line
-
+        // the shots and files are the draft's record (DraftTest); TodoPost keeps their limits and the upload's frames
         check("abc".equals(TodoPost.fileId(map("id", "abc", "name", "x"))) && "f1".equals(TodoPost.fileId(map("fileId", "f1"))));
         check("f2".equals(TodoPost.fileId(map("received", 3, "file", map("id", "f2"))))); // the final files.uploadChunk answer
         check(TodoPost.fileId(null) == null && TodoPost.fileId(map("id", "")) == null && TodoPost.fileId("x") == null);
@@ -343,8 +326,8 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked, true)")
-                && button.contains("put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked, false)")
+        check(button.contains("put(company, text, requiredPicture(picture), new ArrayList<>(), choice, wasLocked, true)")
+                && button.contains("put(company, text, requiredPicture(picture), audio, choice, wasLocked, false)")
                 && button.contains("Nicht gesendet – kein Screenshot möglich."));
         check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
@@ -371,13 +354,13 @@ public final class TodoTest {
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
         // from the phone (rebuild tasks P7) – a PC from before P7 gets the same send once more without `from` (olderPcSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
-        check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked, true);")
-                && outboxSource.contains("BubbleChat.addLine(entry.text, entry.clientId, entry.taskId, attachments)")
-                && outboxSource.contains("BubbleChat.olderPc(refused.getMessage())") && outboxSource.contains("BubbleChat.addLineAsBefore(entry.text, entry.clientId, entry.taskId, attachments)"));
+        check(button.contains("Outbox.Entry entry = put(company, text, requiredPicture(picture), new ArrayList<>(), choice, wasLocked, true);")
+                && outboxSource.contains("BubbleChat.addLine(entry.words(), entry.clientId, entry.taskId, refs(carried))")
+                && outboxSource.contains("BubbleChat.dropUnknown(params, refused.getMessage())"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
         String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
-        check(sendPath.contains("outbox.put(company, body, parts, System.currentTimeMillis())") && sendPath.contains("outbox.round(wire(link), link.origin())")
+        check(sendPath.contains("outbox.send(line, company, text, body, parts, System.currentTimeMillis())") && sendPath.contains("outbox.round(wire(link), link.origin())")
                 && sendPath.contains("BubbleChat.receiverId(result)") && sendPath.contains("agentName(link, receiver)") && sendPath.contains("BubbleChat.taskTitle(result)"));
         check(!sendPath.contains("messages.send") && !sendPath.contains("ui.state") && !sendPath.contains("chats.get") && !sendPath.contains("chatTarget(") && !sendPath.contains("lastChatId"));
         check(!button.contains("tasks.quickCreate\"") && !button.contains("\"chats.direct\""));
@@ -386,7 +369,7 @@ public final class TodoTest {
                 && button.substring(button.indexOf("private void loadPick()"), button.indexOf("private void renderPick(")).contains("\"chats.list\"")); // and the call's chat chooser (task_244tjyzf)
         check(button.contains("String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1], german);"));
         check(BubbleChat.destination(false).equals("To: Your tasks") && BubbleChat.destination(true).equals("An: Deine Aufgaben") && button.contains("headLabel.setText(BubbleChat.destination(german));")); // main 94892f5b: the head names Tasks
-        check(button.contains("sentTo(taken.get(i))") && button.contains("BubbleChat.shotName(attachments.size() + 1)") && button.contains("BubbleChat.shotName(parts.size() + 1)"));
+        check(button.contains("sentTo(taken.get(i))") && button.contains("BubbleChat.shotName(shots + 1)"));
         // no user-facing string of the bubble says "PC" (the company is a set of equal devices): every string literal of the files
         for (String file : new String[] {"TodoButton", "Dictation", "UseLink"}) {
             String code = file.equals("TodoButton") ? button : file.equals("UseLink") ? link : source("app/src/main/java/com/teydralab/autark/android/phoneuse/" + file + ".java");
@@ -430,11 +413,11 @@ public final class TodoTest {
         // the draft empties only once its entry is on the phone (draftSent after put), never in the failure branches of submit()
         String submitted = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Entry put("));
         check(submitted.indexOf("draftSent();") > submitted.indexOf("Outbox.Entry entry = put(") && submitted.indexOf("draftSent();") < submitted.indexOf("catch (Failed error)")
-                && !submitted.substring(submitted.indexOf("catch (Failed error)")).contains("draftSent()") && button.indexOf("post.clear();") > 0);
-        TodoPost twice = new TodoPost();
-        String first = (String) BubbleChat.addLine("Rufe Anna an", twice.clientId(), new java.util.ArrayList<>()).get("clientId");
-        String again = (String) BubbleChat.addLine("Rufe Anna an", twice.clientId(), new java.util.ArrayList<>()).get("clientId");
-        check(first.equals(again) && first.length() == 36); // a client id as it is, the same on a retry
+                && !submitted.substring(submitted.indexOf("catch (Failed error)")).contains("draftSent()") && button.indexOf("thumbs.clear();") > 0);
+        String id = Outbox.newId();
+        String first = (String) BubbleChat.addLine("Rufe Anna an", id, new java.util.ArrayList<>()).get("clientId");
+        String again = (String) BubbleChat.addLine("Rufe Anna an", id, new java.util.ArrayList<>()).get("clientId");
+        check(first.equals(again) && first.equals(id)); // a client id as it is, the same on a retry
         check(button.contains("PhoneRoutes.call(headId)") && !button.contains("new BubbleCall(")); // the page owns the outgoing call
         // Owner 29.11.2026: the screen stays on while the bubble is used – every touch on its window and every key typed
         // counts, the window carries the flag, and the finger holding the dot keeps it on (the panel's mic, a send and a
@@ -475,27 +458,18 @@ public final class TodoTest {
      * phone – join the draft within their limits, go up in pieces and stand in the same chat line as the shots.
      */
     private static void attachments() {
-        TodoPost post = new TodoPost();
-        check(post.bare() && post.files().isEmpty());
-        TodoPost.Item photo = new TodoPost.Item(TodoPost.Item.PHOTO, "/c/photo-1.jpg", BubbleChat.photoName(1), "image/jpeg", 400_000, 0);
-        TodoPost.Item audio = new TodoPost.Item(TodoPost.Item.AUDIO, "/c/audio-1.m4a", BubbleChat.audioName(12_000, 1), "audio/mp4", 140_000, 12_000);
-        TodoPost.Item file = new TodoPost.Item(TodoPost.Item.FILE, "/c/file-1.bin", BubbleChat.fileName("Rechnung März.pdf", 1), null, 2_000_000, 0);
-        check(post.attach(photo) == null && post.attach(audio) == null && post.attach(file) == null);
-        check(!post.bare() && post.files().equals(Arrays.asList(photo, audio, file)) && post.shots().isEmpty()); // files are not shots: the six-shot limit stays theirs
-        check("application/octet-stream".equals(file.mime) && post.count(TodoPost.Item.AUDIO) == 1 && post.count(TodoPost.Item.FILE) == 1);
+        // the limits: a file at most 50 MB, at most 100 MB together, at most FILES_MAX files of the plus menu; shots and
+        // dictation pieces keep their own room
+        List<Outbox.Item> files = new ArrayList<>();
+        files.add(new Outbox.Item(1, "a1.bin", "x.jpg", "image/jpeg", Outbox.SHOT, 0));
+        files.add(new Outbox.Item(2, "d2-1.bin", "x.wav", "audio/wav", Outbox.DICTATION, 1));
+        check(TodoPost.picked(files) == 0 && TodoPost.refuses(files, 0, TodoPost.FILE_MAX_BYTES) == null);
+        check(TodoPost.TOO_BIG.equals(TodoPost.refuses(files, 0, TodoPost.FILE_MAX_BYTES + 1)));
+        check(TodoPost.TOO_MUCH.equals(TodoPost.refuses(files, TodoPost.FILE_MAX_BYTES + 1, TodoPost.FILE_MAX_BYTES)));
+        for (int i = 0; i < TodoPost.FILES_MAX; i++) files.add(new Outbox.Item(3 + i, "a.bin", "f" + i, "text/plain", i == 0 ? TodoPost.AUDIO : TodoPost.FILE, 0));
+        check(TodoPost.TOO_MANY.equals(TodoPost.refuses(files, 0, 10)) && TodoPost.count(files, TodoPost.AUDIO) == 1);
         check("Dictation, 42 s.wav".equals(BubbleChat.dictationName(42_000, 1)) && "Dictation (2), 1 min 5 s.wav".equals(BubbleChat.dictationName(65_000, 2))); // nobody heard it: it goes as sound
-        post.detach(audio);
-        check(post.files().equals(Arrays.asList(photo, file)) && post.count(TodoPost.Item.AUDIO) == 0);
-        // the limits: a file at most 50 MB, at most 100 MB together, at most FILES_MAX – a refused one changes nothing
-        check(TodoPost.TOO_BIG.equals(post.attach(new TodoPost.Item(TodoPost.Item.FILE, "/c/big", "big.mp4", "video/mp4", TodoPost.FILE_MAX_BYTES + 1, 0))));
-        check(post.attach(new TodoPost.Item(TodoPost.Item.FILE, "/c/a", "a.mp4", "video/mp4", TodoPost.FILE_MAX_BYTES, 0)) == null);
-        check(TodoPost.TOO_MUCH.equals(post.attach(new TodoPost.Item(TodoPost.Item.FILE, "/c/b", "b.mp4", "video/mp4", TodoPost.FILE_MAX_BYTES, 0))));
-        TodoPost many = new TodoPost();
-        for (int i = 0; i < TodoPost.FILES_MAX; i++) check(many.attach(new TodoPost.Item(TodoPost.Item.FILE, "/c/" + i, "f" + i, "text/plain", 10, 0)) == null);
-        check(TodoPost.TOO_MANY.equals(many.attach(new TodoPost.Item(TodoPost.Item.FILE, "/c/x", "x", "text/plain", 10, 0))) && many.files().size() == TodoPost.FILES_MAX);
-        check(many.add(new byte[] {1})); // shots keep their own room
-        many.clear();
-        check(many.bare() && many.files().isEmpty() && many.shots().isEmpty()); // sent: the next line starts empty
+        String recording = BubbleChat.audioName(12_000, 1);
 
         // the names the agent reads
         check("Photo taken with the phone camera.jpg".equals(BubbleChat.photoName(1)) && "Photo taken with the phone camera (2).jpg".equals(BubbleChat.photoName(2)));
@@ -512,23 +486,23 @@ public final class TodoTest {
         check(TodoPost.chunks(0) == 1 && TodoPost.chunks(1) == 1 && TodoPost.chunks(TodoPost.CHUNK) == 1 && TodoPost.chunks(TodoPost.CHUNK + 1L) == 2 && TodoPost.chunks(TodoPost.FILE_MAX_BYTES) == 50);
         String uploadId = TodoPost.uploadId();
         check(uploadId.matches("up_[0-9a-z]{8,40}") && !uploadId.equals(TodoPost.uploadId()));
-        Map<String, Object> first = TodoPost.chunk(uploadId, 0, new byte[] {1, 2, 3, 4}, 4, false, audio.name, audio.mime);
+        Map<String, Object> first = TodoPost.chunk(uploadId, 0, new byte[] {1, 2, 3, 4}, 4, false, recording, "audio/mp4");
         check(first.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("uploadId", "index", "dataBase64", "name", "mime"))));
-        check(uploadId.equals(first.get("uploadId")) && Integer.valueOf(0).equals(first.get("index")) && "audio/mp4".equals(first.get("mime")) && audio.name.equals(first.get("name")));
-        Map<String, Object> last = TodoPost.chunk(uploadId, 1, new byte[] {9, 8, 7, 6}, 2, true, audio.name, audio.mime);
+        check(uploadId.equals(first.get("uploadId")) && Integer.valueOf(0).equals(first.get("index")) && "audio/mp4".equals(first.get("mime")) && recording.equals(first.get("name")));
+        Map<String, Object> last = TodoPost.chunk(uploadId, 1, new byte[] {9, 8, 7, 6}, 2, true, recording, "audio/mp4");
         check(Boolean.TRUE.equals(last.get("final")) && Arrays.equals(Base64.getDecoder().decode((String) last.get("dataBase64")), new byte[] {9, 8}));
-        check("".equals(TodoPost.chunk(uploadId, 0, new byte[1], 0, true, file.name, file.mime).get("dataBase64"))); // an empty file: one empty final piece
+        check("".equals(TodoPost.chunk(uploadId, 0, new byte[1], 0, true, "big.bin", "application/octet-stream").get("dataBase64"))); // an empty file: one empty final piece
         // the recording is sent as sound: its frame names no language, no transcription, no text
         check(!first.containsKey("language") && !first.containsKey("transcribe") && !first.containsKey("text"));
 
         // Send: the words, the shots, then the files – one tasks.addLine, in that order (the files on its first to-do)
-        List<String[]> files = new ArrayList<>();
-        files.add(new String[] {"f_shot", BubbleChat.shotName(1)});
-        files.add(new String[] {"f_audio", audio.name});
-        files.add(new String[] {"f_doc", file.name});
-        Map<String, Object> line = BubbleChat.addLine("", "cid", files);
+        List<String[]> frame = new ArrayList<>();
+        frame.add(new String[] {"f_shot", BubbleChat.shotName(1)});
+        frame.add(new String[] {"f_audio", recording});
+        frame.add(new String[] {"f_doc", "big.bin"});
+        Map<String, Object> line = BubbleChat.addLine("", "cid", frame);
         check(line.get("attachments").equals(Arrays.asList(map("fileId", "f_shot", "name", BubbleChat.shotName(1)),
-                map("fileId", "f_audio", "name", "Audio recording, 12 s.m4a"), map("fileId", "f_doc", "name", "Rechnung März.pdf"))));
+                map("fileId", "f_audio", "name", "Audio recording, 12 s.m4a"), map("fileId", "f_doc", "name", "big.bin"))));
         check("".equals(line.get("text")) && !line.containsKey("silent") && !line.containsKey("conversationId")); // files alone make a to-do too
     }
 
@@ -546,17 +520,15 @@ public final class TodoTest {
         check(pasted.contains("BubblePick.clipboard(") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes
         String audio = button.substring(button.indexOf("private void recordAudio()"), button.indexOf("/** Open the draft without"));
-        check(audio.contains("new AudioNote(service,") && audio.contains("post.attach(item)") && audio.contains("TodoPost.Item.AUDIO"));
+        check(audio.contains("new AudioNote(service,") && audio.contains("attach(TodoPost.AUDIO,"));
         check(!audio.contains("new Dictation(") && !audio.contains("voice.transcribe") && !audio.contains("hearing()") && !audio.contains("SpokenAudio.transcribe"));
         check(!note.contains("voice.transcribe") && !note.contains("Dictation") && !note.contains("hearing") && note.contains("AudioSource.MIC") && note.contains("checkSelfPermission(Manifest.permission.RECORD_AUDIO)"));
         String outbox = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
         String upload = outbox.substring(outbox.indexOf("static String store(Wire wire, InputStream in,"), outbox.indexOf("static String store(Wire wire, byte[] bytes,"));
         check(upload.contains("\"files.uploadChunk\"") && upload.contains("TodoPost.chunk(uploadId, index, piece, length, index == count - 1, name, mime)") && !upload.contains("voice.transcribe"));
         // the files go with the words into the same task's entry (and with a call's shots, through the same uploader), and go from the phone once sent
-        check(button.contains("for (TodoPost.Item item : from.files()) parts.add(new Outbox.Part(item.name, item.mime, new File(item.path)));")
-                );
-        String sent = button.substring(button.indexOf("private void draftSent()"), button.indexOf("private void call()"));
-        check(sent.contains("new File(item.path).delete()") && sent.indexOf("new File(item.path).delete()") < sent.indexOf("post.clear()"));
+        check(button.contains("kept.add(company(), kind, name, mime, ms, null, file, System.currentTimeMillis())") && button.contains("kept.drop(item.n, System.currentTimeMillis());"));
+        check(button.substring(button.indexOf("private void draftSent()"), button.indexOf("private void call()")).contains("kept.finish();"));
         // Send while audio records attaches it first; Send while dictating still waits for the words
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.indexOf("stopAudio(true)") < sendTap.indexOf("captureAtSend()") && sendTap.contains("draftBare()") && sendTap.contains("sendAfter = picture;"));
@@ -667,7 +639,7 @@ public final class TodoTest {
         // the note: decided when the person sends (panel and hold), put into the body only through BubbleLock
         String put = button.substring(button.indexOf("private Outbox.Entry put("), button.indexOf("private void sendOutbox()"));
         check(put.contains("if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(") && put.contains("BubbleLock.body(text, BubbleLock.noted(choice, wasLocked))")
-                && put.indexOf("BubbleLock.shows(") < put.indexOf("outbox.put(")
+                && put.indexOf("BubbleLock.shows(") < put.indexOf("outbox.send(")
                 && put.contains("body = BubbleChat.withNote(body, NO_SHOT_NOTE);") && button.contains("NO_SHOT_NOTE = \"(Sent from the bubble on Android 10 or older")); // Android 8–10: on the words' line
         check(button.split("boolean wasLocked = locked\\(\\);", -1).length == 4 + 1); // submit, the hold, openRoute and the use bubble's line
         String call = button.substring(button.indexOf("private void call()"), button.indexOf("private void openApp()"));

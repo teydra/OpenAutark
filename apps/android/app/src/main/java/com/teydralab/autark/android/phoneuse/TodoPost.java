@@ -1,19 +1,13 @@
-// Owns: one line the person is putting together in the bubble (TodoButton) – its screenshots (JPEG bytes, at most MAX,
-// each with the file id once a call's line took it), the client id of the call's line (a Send's entry in the Outbox has
-// its own, made once and the same on every retry until Autark took it – Einfach-Runde 2 point 26; it becomes the task's
-// own client id – tasks.addLine keeps line n under `<id>:n` – so a resend answers the first task, never a second one –
-// rebuild tasks P7) and the upload frames. Since the plus menu (owner 24.11.2026, task_r0y9wcex: "Foto
-// aufnehmen … Ton aufnehmen und das direkt mitschicken, also nicht transkribieren … Dateien vom Handy anhängen") also its
-// files – a photo from the camera app, an audio recording sent as audio (never heard by a recognizer) and files from the
-// phone's picker – each a file in the app's cache (BubblePick, AudioNote) with its name for the agent; they go up in
-// files.uploadChunk pieces of CHUNK bytes (a whole file never sits in memory or in one socket frame).
+// Owns: what one line from the bubble may carry and how its files go up: the plus menu's limits (owner 24.11.2026,
+// task_r0y9wcex: "Foto aufnehmen … Ton aufnehmen und das direkt mitschicken, also nicht transkribieren … Dateien vom Handy
+// anhängen" – a photo from the camera app, an audio recording sent as audio, files from the phone's picker), the screenshots
+// (at most MAX) and the files.uploadChunk frames (pieces of CHUNK bytes: a whole file never sits in memory or in one socket
+// frame). The files themselves are the draft's record (Outbox).
 // Pure, so a host test pins it.
 // Never: Android classes, or the person's text (that goes only in BubbleChat's tasks.addLine frame).
 package com.teydralab.autark.android.phoneuse;
 
-import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,98 +21,32 @@ final class TodoPost {
     static final long FILES_MAX_BYTES = 100L * 1024 * 1024;
     /** One files.uploadChunk piece (the PC takes up to 4 MB; one minute of dictation WAV, 1.9 MB, is one frame today). */
     static final int CHUNK = 1024 * 1024;
-    /** Why attach refused a file. */
+    /** Why a file is refused. */
     static final String TOO_MANY = "too many", TOO_BIG = "too big", TOO_MUCH = "too much";
+    /** The plus menu's kinds. */
+    static final String PHOTO = "photo", AUDIO = "audio", FILE = "file";
 
-    /** One screenshot: its JPEG, and its file id on the PC once uploaded. */
-    static final class Shot {
-        final byte[] jpeg;
-        volatile String fileId;
-        Shot(byte[] jpeg) { this.jpeg = jpeg; }
-    }
+    private TodoPost() {}
 
-    /** One file of the plus menu: what it is, where the phone keeps it, its name for the agent, its type and size; its file id once uploaded. */
-    static final class Item {
-        static final String PHOTO = "photo", AUDIO = "audio", FILE = "file";
-        final String kind;
-        final String path;
-        final String name;
-        final String mime;
-        final long bytes;
-        /** An audio recording's length (ms), else 0. */
-        final long durationMs;
-        volatile String fileId;
-        Item(String kind, String path, String name, String mime, long bytes, long durationMs) {
-            this.kind = kind;
-            this.path = path;
-            this.name = name;
-            this.mime = mime == null || mime.isEmpty() ? "application/octet-stream" : mime;
-            this.bytes = bytes;
-            this.durationMs = durationMs;
-        }
-    }
-
-    private final List<Shot> shots = new ArrayList<>();
-    private final List<Item> files = new ArrayList<>();
-    private String clientId;
-
-    /** Adds a shot; false when MAX are there already. */
-    synchronized boolean add(byte[] jpeg) {
-        if (shots.size() >= MAX) return false;
-        shots.add(new Shot(jpeg));
-        return true;
-    }
-
-    synchronized boolean full() { return shots.size() >= MAX; }
-
-    synchronized void remove(Shot shot) { shots.remove(shot); }
-
-    synchronized List<Shot> shots() { return Collections.unmodifiableList(new ArrayList<>(shots)); }
-
-    /** Adds a file of the plus menu: null, or why not (TOO_MANY, TOO_BIG, TOO_MUCH) – then nothing changed. */
-    synchronized String attach(Item item) {
-        if (files.size() >= FILES_MAX) return TOO_MANY;
-        if (item.bytes > FILE_MAX_BYTES) return TOO_BIG;
-        long total = item.bytes;
-        for (Item file : files) total += file.bytes;
-        if (total > FILES_MAX_BYTES) return TOO_MUCH;
-        files.add(item);
-        return null;
-    }
-
-    synchronized void detach(Item item) { files.remove(item); }
-
-    synchronized List<Item> files() { return Collections.unmodifiableList(new ArrayList<>(files)); }
+    /** Whether `kind` is a file of the plus menu (they share its limits; shots, dictation and the PC's own files do not). */
+    static boolean picked(String kind) { return PHOTO.equals(kind) || AUDIO.equals(kind) || FILE.equals(kind); }
 
     /** How many files of this kind are there (the next one's number in its name). */
-    synchronized int count(String kind) {
+    static int count(List<Outbox.Item> files, String kind) {
         int count = 0;
-        for (Item file : files) if (file.kind.equals(kind)) count++;
+        for (Outbox.Item file : files) if (file.kind.equals(kind)) count++;
         return count;
     }
 
-    /** Whether nothing goes with the words: no shot and no file. */
-    synchronized boolean bare() { return shots.isEmpty() && files.isEmpty(); }
+    /** How many files of the plus menu are there. */
+    static int picked(List<Outbox.Item> files) { return count(files, PHOTO) + count(files, AUDIO) + count(files, FILE); }
 
-    /** Fresh Send image is not draft state: don't change the draft's retry id or show a stale automatic shot. */
-    synchronized List<Shot> shotsWith(Shot currentPage) {
-        List<Shot> result = new ArrayList<>(shots);
-        if (currentPage != null) result.add(currentPage);
-        return result;
+    /** Why one more file of the plus menu with `bytes` does not fit (`there`: the bytes of those there), or null. */
+    static String refuses(List<Outbox.Item> files, long there, long bytes) {
+        if (picked(files) >= FILES_MAX) return TOO_MANY;
+        if (bytes > FILE_MAX_BYTES) return TOO_BIG;
+        return there + bytes > FILES_MAX_BYTES ? TOO_MUCH : null;
     }
-
-    /** The client id of the call's line with the draft's shots (TodoButton.route): made once, the same on every retry until clear().
-     *  A Send needs none: its outbox entry gets its own (Outbox.put). */
-    synchronized String clientId() {
-        if (clientId == null) clientId = UUID.randomUUID().toString();
-        return clientId;
-    }
-
-    /** The draft went out (into the outbox, or with a call): no shots, no files, a new client id. */
-    synchronized void clear() { shots.clear(); files.clear(); clientId = null; }
-
-    /** The upload's file name: screen-1.jpg, screen-2.jpg … in the order they go up. */
-    synchronized String name(Shot shot) { return "screen-" + (shots.indexOf(shot) + 1) + ".jpg"; }
 
     /** A new upload id for files.uploadChunk (the PC's id form: "up_" and 8–40 of [0-9a-z]). */
     static String uploadId() { return "up_" + UUID.randomUUID().toString().replace("-", ""); }

@@ -43,7 +43,7 @@ public final class ClipPictureTest {
         for (String line : clip.split("\n")) if (line.contains("Log.")) check(!line.contains("uri") && !line.contains("name") && !line.contains("Base64"), "a log line without address, name or content: " + line.trim());
         String picker = source("phoneuse/BubblePick.java");
         check(picker.contains("onWindowFocusChanged(boolean focused)") && picker.contains("!focused || done == null || action != Action.CLIPBOARD")
-                && picker.contains("ClipPicture.readBytes") && picker.contains("new Got(TodoPost.Item.FILE"), "explicit native paste uses the same reader and fills the bubble draft");
+                && picker.contains("ClipPicture.readBytes") && picker.contains("new Got(TodoPost.FILE"), "explicit native paste uses the same reader and fills the bubble draft");
         String port = source("NativePort.java");
         check(port.contains("case \"clip\": { String id = text(in, \"id\"); if (id != null) ClipPicture.read(activity, id, this::clip); break; }"), "the page's tap reaches ClipPicture");
         check(port.contains("new JSONObject().put(\"t\", \"clip\").put(\"id\", id)"), "answered as 'clip' with the id");
