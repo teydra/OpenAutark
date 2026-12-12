@@ -56,8 +56,6 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { DeltaInput, DeltaResult } from '../context/delta.ts';
 import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '../context/recent-actions.ts';
-import { writeLastPrompt } from '../context/last-prompt.ts';
-import { contextText } from '../engines/shared.ts';
 import { isRestartNote } from './restart-note.ts';
 import { fromPerson } from './publishing.ts';
 import { isExternalAgent } from '../../shared/model/external-agents.ts';
@@ -311,11 +309,6 @@ function turnTrace(services: RuntimeServices, plan: TurnPlan, session: SessionBi
   return calls.length ? { calls } : undefined;
 }
 
-/** One input item as last-prompt.md shows it: text as it is, an image by its path. */
-function inputLine(item: RoutedTurn['input'][number]): string {
-  return item.type === 'text' ? item.text : `[image: ${item.path}]`;
-}
-
 /** Resolves engine/account/model for a route, then prompt, tool offer, session and turn input. */
 export async function buildTurn(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, route: RouteDecision, repairNotes: string[]): Promise<RoutedTurn> {
   const engine = services.engines.get(route.engine);
@@ -429,10 +422,6 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const staleNotice = session && !rebuilt ? pendingStaleNotice(services.ledger, plan.agent.id, plan.thread, session.updatedAt) : undefined;
   const uncheckedNotice = staleResult?.unchecked ? `## Not checked for changes this turn: ${staleResult.unchecked} earlier file reads. Open a file again before relying on an old copy.` : undefined;
   const volatile = [changed?.text, shown ? shown.text : prompt.volatile, staleNotice, shown ? undefined : folders, uncheckedNotice].filter(Boolean).join('\n\n');
-  // B-066: what goes out this turn, readable; B-076: the main lane only, like last-run.md beside it.
-  const dataDir = plan.split ? undefined : services.paths?.data;
-  if (dataDir) writeLastPrompt(dataDir, plan.agent.id, { system, input: services.secrets.redact([contextText(volatile), ...input.map(inputLine)].filter(Boolean).join('\n\n')) }, (message, data) => services.log?.debug(message, data));
-
   const trace = turnTrace(services, plan, session, engine, request.runId);
   return {
     route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, stable: system, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,

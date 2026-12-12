@@ -148,6 +148,8 @@ export type EngineEvent =
   | { type: 'compacted'; before?: number; after?: number; ms?: number };
 
 export interface EngineTurnInput {
+  /** Body-only capture for real main-lane turns, never helper or split turns. */
+  captureContext?: import('../context/request-capture.ts').ContextCapture;
   runId: string;
   agentId: string;
   account: Account;

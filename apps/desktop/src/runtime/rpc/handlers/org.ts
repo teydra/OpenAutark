@@ -39,6 +39,8 @@ import { liveSyncOf } from '../../devices/sync/live.ts';
 import { moveRefused } from '../../agents/move.ts'; // Umzug 21.11.2026
 import '../../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { contextPrincipal } from '../../context/principal.ts';
+import { capturesOf } from '../../context/request-capture.ts';
 import { ownAgent } from '../../security/rpc-needs.ts';
 import { actorOf, personOf, stillHere, type Actor } from '../actor.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
@@ -100,6 +102,20 @@ export function register(table: HandlerTable): void {
     return agents.filter((agent) => sees({ ...agent, archivedAt: undefined })).map((agent) => viewAgent(person.id, agent, person.role === 'ceo'));
   });
   table.add('agents.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.org.require(id(input(params))));
+  table.add('agents.contextInspect', { agent: 'open', person: 'member', secure: true, params: {
+    type: 'object', required: ['id'], additionalProperties: false,
+    properties: {
+      id: { type: 'string', maxLength: 128 },
+      part: { type: 'string', enum: ['body', 'block', 'search'] },
+      revision: { type: 'integer', minimum: 1 }, block: { type: 'integer', minimum: 0 },
+      offset: { type: 'integer', minimum: 0 }, query: { type: 'string', maxLength: 200 },
+    },
+  } }, (params, ctx) => {
+    const principal = contextPrincipal({ caller: ctx.scope });
+    if (principal === undefined) throw new WorkforceError('forbidden', 'This connection has no context principal.');
+    ctx.services.org.require(id(input(params)));
+    return capturesOf(ctx.services.db).inspect(principal, params);
+  });
   table.add('agents.instructions', { agent: 'setup', person: 'ceo', params: {
     type: 'object',
     description: 'The agent\'s instructions: its SYSTEM.md as it is now (\'\' without one) – the agent page reads them here, no list carries them.',

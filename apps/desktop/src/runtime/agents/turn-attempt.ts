@@ -83,6 +83,8 @@ import { SessionStore } from './sessions.ts'; // B-080: a fresh native session b
 import { tookInTurn } from './next-route.ts'; // FIXES-3 C1
 import { recordStart } from './session-key.ts'; // S2: with its start record
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
+import { contextPrincipal } from '../context/principal.ts';
+import { capturesOf } from '../context/request-capture.ts';
 import type { ChatOutbox } from './chat-out.ts';
 
 /**
@@ -363,8 +365,14 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     watch.start();
     watch.signal.throwIfAborted(); // an engine that subscribes on startup won't hear an earlier abort
     services.log.info('engine dispatch attempt', { runId: request.runId, engine: turn.engine.id, model: turn.model });
+    const row = !plan.split ? services.runs.get?.(request.runId) : undefined;
+    const principal = row ? contextPrincipal({ run: row }) : undefined;
     result = await runWithNativeTimeouts(turn.engine, {
       runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
+      captureContext: principal !== undefined ? capturesOf(services.db).capture(principal,
+        { engine: turn.engine.id, agentId: plan.agent.id, runId: request.runId },
+        (text) => services.secrets.redact(text), () => services.clock.now(),
+      ) : undefined,
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
       session: turn.session ? { ref: turn.session.ref, generation: turn.session.generation, ...(turn.session.contextTokens !== undefined ? { contextTokens: turn.session.contextTokens } : {}) } : undefined,
       system: turn.prompt, tools,

@@ -33,6 +33,8 @@ import './methods-github.ts';
 
 type Page<T> = { items: T[]; next?: string };
 
+import type {} from './methods-context.ts';
+
 export interface Methods {
   // ----------------------------------------------------------------- system
   'system.info': { params: void; result: SystemInfo };
