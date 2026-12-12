@@ -170,7 +170,7 @@ test('a calendar the agents are not signed in to says so in one line and shows n
   const out = await w.call('calendar.list', { from: DAY, to: DAY });
   assert.equal(out.error, false, out.text);
   assert.deepEqual(out.data!.entries, []);
-  assert.match((out.data!.google as string[])[0], /^robin@example\.com: Agents are not signed in .*google_agents/);
+  assert.match((out.data!.google as string[])[0], /^Google Calendar: Agents are not signed in .*google_agents/);
   const made = await w.call('calendar.meeting', { action: 'create', title: 'Lunch', start: '2026-10-27T12:00' });
   assert.equal(made.error, true);
   assert.match(made.text, /Agents are not signed in/);
