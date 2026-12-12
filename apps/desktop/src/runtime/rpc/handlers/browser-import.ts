@@ -17,7 +17,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { deletedCloudLine, keptLine, type BrowserSource, type DeletedLeft, type ExportedFile, type GuidedResult } from '../../../shared/model/browser-export.ts';
+import { deletedCloudLine, keptLine, unreadLine, type BrowserSource, type DeletedLeft, type ExportedFile, type GuidedResult } from '../../../shared/model/browser-export.ts';
 import type { SecretImportSummary } from '../../../shared/model/security.ts';
 import { browserTmpDir } from '../../secrets/browser-copy.ts';
 import { deleteLeftExports, launchBrowser, leftExports, runGuidedExport, takeExportedFile, type LeftExport } from '../../secrets/browser-export-guided.ts';
@@ -112,8 +112,9 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
       if (outcome === 'imported') front(ctx);
       // every plaintext CSV that is still there, after any outcome – one that arrived and was not imported, a second export, the
       // file that could not be deleted (it may no longer pass the header check after the wipe): the panel names them
-      const files = [...(kept ? [kept] : []), ...leftExports(folders, since).filter((one) => one.path !== kept?.path)];
-      if (files.length && waiting === mine) named = { folders, since, files };
+      const from = exportStartedAt(ctx.services.paths.temp) ?? since; // the flow's first click: a file saved for an older wait is named too
+      const files = [...(kept ? [kept] : []), ...leftExports(folders, from).filter((one) => one.path !== kept?.path)];
+      if (files.length && waiting === mine) named = { folders, since: from, files };
       else if (waiting === mine) clearExportMarker(ctx.services.paths.temp); // nothing is left: no crash can leave anything now
       const left = files.map((one) => one.path);
       const cloud = cloudAmong(env, left);
@@ -174,7 +175,8 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
         const taken = await takeExportedFile(file,
           async (parsed, fileName) => { results.push(startReview(ctx.services, await importParsed(ctx.services.secrets, parsed, { fileName, now: ctx.services.clock.now(), fromBrowser: true }), check)); },
           (one) => { const cloud = cloudOf(env, one.path); kept = { ...one, ...(cloud ? { cloud } : {}) }; files.push(kept); });
-        if (!taken) throw new WorkforceError('bad_request', 'That file is not a password export from a browser, so Autark left it alone.');
+        if (taken === 'other') throw new WorkforceError('bad_request', 'That file is not a password export from a browser, so Autark left it alone.');
+        if (taken === 'unreadable') throw new WorkforceError('bad_request', unreadLine(file, cloudOf(env, file)));
       } catch (error) {
         if (error instanceof WorkforceError || !kept) throw error;
         throw new WorkforceError('bad_request', `${(error as Error).message}${kept.kept ? ` ${keptLine(kept.path, kept.cloud)}` : ''}`);

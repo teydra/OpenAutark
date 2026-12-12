@@ -113,12 +113,12 @@ function entryOf(item: ImportedLogin | ImportedCard, format: string, date: strin
 /** What an import takes besides the items: `fromBrowser` – a browser's own logins or its export (host only, see the header). */
 export interface ImportOptions { fileName?: string; now: number; createdBy?: string; fromBrowser?: boolean }
 
-/** The plain word that opens a URL path ("shop" of example.test/shop): letters only, so it can never be a token. */
+/** The plain word that opens a URL path ("shop" of example.test/shop): letters and hyphens only, at most 24, so it can never be a token. */
 const pathWord = (url: string | undefined): string => {
   try { return url ? /^\/([a-z][a-z-]{1,23})(?:\/|$)/i.exec(new URL(url).pathname)?.[1]?.toLowerCase() ?? '' : ''; } catch { return ''; }
 };
 
-/** The hosts that several logins of one import share with different paths – only their names get the path word. */
+/** The hosts that several logins of one import share with different first path words – only their names get the word (logins with the same word, or none, stay named alike). */
 function sharedHosts(items: ParsedExport['items']): Set<string> {
   const paths = new Map<string, Set<string>>();
   for (const item of items) {

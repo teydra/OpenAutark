@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -169,6 +169,65 @@ test('while the export waits a marker stands, so a crash then is found; the wait
     assert.equal(exportStartedAt(r.temp), undefined);
     assert.deepEqual(readdirSync(r.temp).filter((name) => name.includes('export')), [], 'the marker file is gone');
     clearExportMarker(r.temp); // clearing what is not there is fine
+  } finally { t.done(); }
+});
+
+test('a second Export keeps the first click\'s time: a file saved between the two is still named, and the marker stays', async () => {
+  const t = bases();
+  try {
+    const downloads = t.dir('Downloads');
+    const between = path.join(downloads, 'between.csv'); // the person's Chrome export, saved while the first click still waits
+    const own = path.join(downloads, 'own.csv');
+    let clicks = 0;
+    let second: Promise<Answer> | undefined;
+    const r = rig(t.base, { downloads, documents: t.dir('Documents'), desktop: t.dir('Desktop') }, () => {
+      clicks += 1;
+      if (clicks === 2) { writeFileSync(own, FIREFOX('u', 'p-second')); return; }
+      writeFileSync(between, CHROME('u', 'p-between'));
+      setTimeout(() => { second = r.call('secrets.browserExport', { id: 'firefox' }); }, 50);
+    });
+    assert.equal((await r.call('secrets.browserExport', { id: 'firefox' })).outcome, 'cancelled', 'the second click ends the first wait');
+    const done = await second!;
+    assert.deepEqual([done.outcome, done.left], ['imported', [between]]);
+    assert.ok(exportStartedAt(r.temp) !== undefined, 'a password file is left: the marker stays');
+    assert.deepEqual(await r.call('secrets.browserLeft'), { left: [between] });
+  } finally { t.done(); }
+});
+
+test('a marker nobody clicked again for a day is not believed: a CSV the person keeps is not offered for deleting', async () => {
+  const t = bases();
+  try {
+    const downloads = t.dir('Downloads');
+    const r = rig(t.base, { downloads, documents: t.dir('Documents'), desktop: t.dir('Desktop') }, () => undefined);
+    const threeDays = new Date(Date.now() - 3 * 24 * 60 * 60_000);
+    markExportStarted(r.temp, threeDays.getTime());
+    utimesSync(path.join(r.temp, 'browser-export-since.json'), threeDays, threeDays);
+    writeFileSync(path.join(downloads, 'my-backup.csv'), CHROME('u', 'p-backup'));
+    assert.equal(exportStartedAt(r.temp), undefined);
+    assert.deepEqual(await r.call('secrets.browserLeft'), { left: [] });
+    const now = Date.now();
+    markExportStarted(r.temp, now);
+    assert.equal(exportStartedAt(r.temp), now, 'a new click does not carry the old time on');
+  } finally { t.done(); }
+});
+
+test('a password export too large to read is called a password file, with its path, and stays until the person deletes it – also when it is left behind', async () => {
+  const t = bases();
+  try {
+    const desktop = t.dir('Desktop');
+    const r = rig(t.base, { downloads: t.dir('Downloads'), documents: t.dir('Documents'), desktop }, () => undefined);
+    const big = path.join(desktop, 'big.csv');
+    const write = () => { writeFileSync(big, CHROME('u', 'p-big')); truncateSync(big, 6 * 1024 * 1024); };
+    const unread = (error: Error) => error.message.startsWith(`Autark could not read the password file ${big} `) && /delete it yourself/.test(error.message);
+    write();
+    await assert.rejects(r.call('secrets.browserTake', { path: big }), unread);
+    assert.ok(existsSync(big));
+    markExportStarted(r.temp, Date.now() - 1000);
+    write();
+    assert.deepEqual(await r.call('secrets.browserLeft'), { left: [big] }, 'a too large export is a password file left behind too');
+    await assert.rejects(r.call('secrets.browserTake'), unread);
+    assert.deepEqual(await r.call('secrets.browserDeleteLeft'), { deleted: [big], left: [] });
+    assert.equal(existsSync(big), false);
   } finally { t.done(); }
 });
 

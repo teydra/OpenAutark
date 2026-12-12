@@ -15,6 +15,8 @@
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { browserName } from '../../shared/model/browser-export.ts';
+import { chromiumFolders, firefoxFolders } from '../secrets/browser-scan.ts';
 
 export interface Zone { dir: string; what: string; /** A browser profile: the browser's name (shell-searches.ts names it). */ browser?: string }
 export interface OpenZone extends Zone {
@@ -68,31 +70,23 @@ export function samePath(platform: NodeJS.Platform, a: string, b: string): boole
   return key(platform, a) === key(platform, b);
 }
 
-/** The person's browser profile folders on this platform (whether they exist or not). */
+/**
+ * The person's browser profile folders on this platform (whether they exist or not): the scanner's own list
+ * (secrets/browser-scan.ts, the one place that knows where browsers keep profiles), and what it does not read but is kept
+ * all the same – Safari, Opera's whole folder, all of ~/.mozilla.
+ */
 export function browserProfiles(platform: NodeJS.Platform, home: string, env: NodeJS.ProcessEnv): Zone[] {
   const m = pathOf(platform);
   const zone = (dir: string, name: string): Zone => ({ dir, what: `the person's ${name} profile data`, browser: name });
-  if (platform === 'win32') {
-    const local = env.LOCALAPPDATA || m.join(home, 'AppData', 'Local');
-    const roaming = env.APPDATA || m.join(home, 'AppData', 'Roaming');
-    return [
-      zone(m.join(local, 'Google', 'Chrome', 'User Data'), 'Chrome'), zone(m.join(local, 'Microsoft', 'Edge', 'User Data'), 'Edge'),
-      zone(m.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data'), 'Brave'), zone(m.join(local, 'Chromium', 'User Data'), 'Chromium'),
-      zone(m.join(local, 'Vivaldi', 'User Data'), 'Vivaldi'), zone(m.join(roaming, 'Opera Software'), 'Opera'), zone(m.join(roaming, 'Mozilla', 'Firefox'), 'Firefox'),
-    ];
-  }
-  if (platform === 'darwin') {
-    const support = m.join(home, 'Library', 'Application Support');
-    return [
-      zone(m.join(support, 'Google', 'Chrome'), 'Chrome'), zone(m.join(support, 'Microsoft Edge'), 'Edge'), zone(m.join(support, 'BraveSoftware', 'Brave-Browser'), 'Brave'),
-      zone(m.join(support, 'Chromium'), 'Chromium'), zone(m.join(support, 'Firefox'), 'Firefox'), zone(m.join(home, 'Library', 'Safari'), 'Safari'),
-    ];
-  }
-  const config = env.XDG_CONFIG_HOME || m.join(home, '.config');
-  return [
-    zone(m.join(config, 'google-chrome'), 'Chrome'), zone(m.join(config, 'microsoft-edge'), 'Edge'), zone(m.join(config, 'BraveSoftware', 'Brave-Browser'), 'Brave'),
-    zone(m.join(config, 'chromium'), 'Chromium'), zone(m.join(home, '.mozilla'), 'Firefox'),
+  const whole = platform === 'win32' ? zone(m.join(env.APPDATA || m.join(home, 'AppData', 'Roaming'), 'Opera Software'), 'Opera')
+    : platform === 'darwin' ? zone(m.join(home, 'Library', 'Safari'), 'Safari')
+      : zone(m.join(home, '.mozilla'), 'Firefox');
+  const scan = { home, platform, env };
+  const scanned = [
+    ...chromiumFolders(scan, m).map(([kind, dir]) => zone(dir, browserName(kind))),
+    ...firefoxFolders(scan, m).map((dir) => zone(dir, browserName('firefox'))),
   ];
+  return [whole, ...scanned.filter((one) => !within(platform, whole.dir, one.dir))];
 }
 
 /** The app's installation folder of a packaged build: the .app bundle on macOS, else the executable's folder. */

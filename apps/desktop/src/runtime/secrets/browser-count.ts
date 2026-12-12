@@ -1,5 +1,6 @@
 // How many logins a browser holds, for the scan list (11.12.2026, "N logins" per browser): the rows of a Chromium Login Data
-// (counted by SQL in a private copy – nothing is decrypted, no key is touched; when and how the copy is made and deleted: the one rule in browser-copy.ts) and the entries of a
+// (counted by SQL in a private copy – nothing is decrypted, no key is touched; when and how the copy is made and deleted: the one
+// rule in browser-copy.ts) and the entries of a
 // Firefox logins.json (a JSON list of encrypted entries, only its length is used). Where a count cannot be had – Windows Chrome
 // keeps its Login Data locked while it runs – the answer is undefined and the list says "export needed".
 // Owns: the count. Never: reads, decrypts, logs or returns a value; keeps a copy (withCopy deletes it).

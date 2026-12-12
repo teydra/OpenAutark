@@ -109,6 +109,9 @@ export interface ExportedFile { path: string; kept: boolean; cloud?: CloudName }
 /** The words for an exported file that could not be deleted. */
 export const keptLine = (file: string, cloud?: CloudName): string => `The exported file is still at ${file} – delete it, it holds passwords as plain text.${cloud ? ` ${keptCloudLine(cloud)}` : ''}`;
 
+/** A browser's password export Autark cannot read (too large or broken): nothing was taken and the plain-text file is still there. */
+export const unreadLine = (file: string, cloud?: CloudName): string => `Autark could not read the password file ${file} (it is too large or damaged), so nothing was imported from it. It is still on this PC and anyone can read it – delete it yourself.${cloud ? ` ${keptCloudLine(cloud)}` : ''}`;
+
 /** The answer of secrets.browserExport: how it ended, the import's summary and the file it came from, and – when no import happened – the password CSVs still in Downloads, Documents or the Desktop (their paths; `cloud`: one is in a cloud folder). */
 export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; file?: ExportedFile; left?: string[]; cloud?: CloudName }
 

@@ -300,7 +300,7 @@ test('the copies – the count\'s and the import\'s – live in the one tmp fold
     const temp = path.join(t.home, '..', 'data-tmp');
     const dir = browserTmpDir(temp);
     const rig = rpcRig({ home: t.home }, temp);
-    assert.equal(existsSync(dir), false, 'nothing is copied before the person\'s click');
+    assert.equal(existsSync(dir), false, 'nothing is copied before the panel opens');
     assert.ok((await rig.call('secrets.browserSources', undefined) as Array<{ logins?: number }>).some((one) => one.logins), 'the list counts');
     assert.deepEqual(readdirSync(dir), [], 'the count copied the Login Data here (the folder exists) and deleted the copy again');
     mkdirSync(path.join(dir, 'copy-count'), { recursive: true }); // a crash between the count's copy and its delete

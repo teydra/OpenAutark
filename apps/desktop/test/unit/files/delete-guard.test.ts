@@ -13,7 +13,7 @@ import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { deleteLine } from '../../../src/runtime/context/environment.ts';
 import { runDelete } from '../../../src/runtime/tools/builtin/files-delete.ts';
-import { deleteZones } from '../../../src/runtime/files/delete-zones.ts';
+import { deleteZones, zoneRefusal } from '../../../src/runtime/files/delete-zones.ts';
 import { planTree, removeTree } from '../../../src/runtime/files/delete-tree.ts';
 
 const link = (target: string, at: string) => symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
@@ -382,4 +382,29 @@ test('files.delete: Windows would read "name." as "name" – such a path never r
   assert.deepEqual(asked, []);
   assert.ok(existsSync(path.join(w.workspace, 'report')));
   rmSync(odd, { recursive: true });
+});
+
+test('every browser folder the scanner reads is kept: the channels and the snap and flatpak installs too', () => {
+  const home = '/home/probe';
+  const places: Array<[NodeJS.Platform, string[]]> = [
+    ['linux', ['.config/google-chrome-beta', '.config/google-chrome-unstable', '.config/microsoft-edge-dev', '.config/vivaldi', 'snap/chromium/common/chromium',
+      'snap/firefox/common/.mozilla/firefox', '.var/app/com.google.Chrome/config/google-chrome', '.var/app/org.mozilla.firefox/.mozilla/firefox', '.config/mozilla/firefox']],
+    ['darwin', ['Library/Application Support/Google/Chrome Canary', 'Library/Application Support/Microsoft Edge Beta', 'Library/Application Support/Vivaldi']],
+  ];
+  for (const [platform, folders] of places) {
+    const zones = deleteZones({ platform, home, env: {} });
+    for (const folder of folders) assert.match(zoneRefusal(`${home}/${folder}/x`, zones) ?? '', /profile data/, `${platform}: ${folder}`);
+  }
+});
+
+test('Windows: each channel that is installed is kept (Chrome Beta, Edge Internal), a folder that only starts with "Edge" is none', { skip: process.platform !== 'win32' }, () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'autark-test-channels-'));
+  try {
+    const local = path.join(home, 'AppData', 'Local');
+    const channels = [path.join(local, 'Google', 'Chrome Beta', 'User Data'), path.join(local, 'Microsoft', 'Edge Internal', 'User Data')];
+    for (const dir of [...channels, path.join(local, 'Microsoft', 'EdgeUpdate', 'User Data')]) mkdirSync(dir, { recursive: true });
+    const zones = deleteZones({ home, env: {}, tmp: path.join(home, 'no-tmp') });
+    for (const dir of channels) assert.match(zoneRefusal(path.join(dir, 'Default'), zones) ?? '', /profile data/, dir);
+    assert.equal(zoneRefusal(path.join(local, 'Microsoft', 'EdgeUpdate', 'User Data', 'x'), zones), undefined);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
