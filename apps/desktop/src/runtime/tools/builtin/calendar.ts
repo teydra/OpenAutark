@@ -22,6 +22,7 @@ import '../../contracts/calendar.ts';
 import { googleReader, googleSources, originOf } from '../../calendar/agent-google.ts';
 import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE, type AgentEntry } from '../../calendar/agent-view.ts';
 import { resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
+import { turnOf } from '../../calendar/consent.ts';
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
 import { clockText, fullDateTime, profileZone } from '../../context/time.ts';
 import { GOOGLE_ICS_WAY } from '../../calendar/sources/google.ts';
@@ -121,7 +122,7 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
     const behind = await ctx.services.calendarSources?.freshen(members.flatMap((member) => (member.where === 'here' ? [member.ownerId] : [])));
     const stale = behind ? { stale: staleText(behind.since, ctx.services.clock.now(), tz) } : {};
     // Google calendars are read live, once per owner for the entries and every day's gaps (calendar/agent-google.ts).
-    const google = googleReader(ctx.services, range.from - REACH, range.to + REACH, ctx.signal);
+    const google = googleReader(ctx.services, turnOf(ctx), range.from - REACH, range.to + REACH, ctx.signal);
     const seen = reads();
     const gaps = args.minutes ? await gapsOf(ctx, members, range, args.minutes, tz, google, seen) : {};
     const span = { tz, from: new Date(range.from).toISOString(), to: new Date(range.to).toISOString() };

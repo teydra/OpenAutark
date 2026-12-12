@@ -9,7 +9,8 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { CalendarSource } from '../../../shared/model/calendar.ts';
 import { agentEntry } from '../../calendar/agent-view.ts';
-import { entryId, localTime, readEntryId, rowOf, type McpEvent } from '../../calendar/google-mcp-events.ts';
+import { turnOf } from '../../calendar/consent.ts';
+import { entryId, eventLink, localTime, readEntryId, rowOf, type McpEvent } from '../../calendar/google-mcp-events.ts';
 import type { EventFields, GoogleAgentDoor } from '../../calendar/google-mcp.ts';
 import { firstMeetingUrl, withJoinLink } from '../../calendar/sources/ics.ts';
 import { cannotMake, makes, NO_LINK, refused, SOMEONE_ELSES, timesOf, type LinkAsk, type MeetingArgs } from './calendar-shared.ts';
@@ -29,11 +30,16 @@ function targetOf(sources: Sources, ask: LinkAsk | undefined, named: string | un
     const source = list.find((one) => one.id === named);
     return source?.kind === 'google' ? { google: source } : { other: named };
   }
+  let hidden: CalendarSource | undefined;
   for (const source of list) {
-    if (source.kind === 'google') { if (source.visible && ask !== 'teams') return { google: source }; continue; }
-    if ('source' in sources.writer(HUMAN_ID, source.id) && (!ask || makes(source, ask))) return { other: source.id };
+    if (source.kind === 'google') {
+      if (ask === 'teams') continue;
+      if (source.visible) return { google: source };
+      hidden ??= source;
+    } else if ('source' in sources.writer(HUMAN_ID, source.id) && (!ask || makes(source, ask))) return { other: source.id };
   }
-  return { other: undefined };
+  // A hidden Google calendar still goes through the door: the sources' writer would pick it and use the sync client.
+  return hidden ? { google: hidden } : { other: undefined };
 }
 
 /** The entry as the agent reads it, with where it came from. */
@@ -52,7 +58,7 @@ async function create(door: GoogleAgentDoor, source: CalendarSource, args: Meeti
   if (typeof times === 'string') return failure(times);
   const link = checked.ask ? undefined : checked.online;
   const location = link ? withJoinLink({ location: args.where?.trim(), online: link }).location : args.where?.trim();
-  const made = await door.create(source.id, {
+  const made = await door.create(turnOf(ctx), source.id, {
     summary: args.title.trim(), startTime: localTime(times.startAt, tz), endTime: localTime(times.endAt, tz), timeZone: tz,
     ...(times.allDay ? { allDay: true } : {}), ...(args.notes?.trim() ? { description: args.notes.trim() } : {}), ...(location ? { location } : {}),
     ...(checked.invited?.length ? { attendees: checked.invited } : {}), ...(checked.ask ? { addGoogleMeetUrl: true } : {}),
@@ -62,20 +68,25 @@ async function create(door: GoogleAgentDoor, source: CalendarSource, args: Meeti
 }
 
 async function change(door: GoogleAgentDoor, source: CalendarSource, eventId: string, args: MeetingArgs, checked: Checked, tz: string, now: number, ctx: ToolContext): Promise<ToolOutput> {
-  if (args.action === 'cancel') return failure(NO_DELETE);
   if (args.action === 'answer' && !args.answer) return failure('Give answer: accepted, tentative or declined.');
   if (args.action === 'change' && checked.ask === 'teams') return failure(cannotMake('teams', source.id));
-  const read = await door.event(source.id, eventId, ctx.signal);
+  const turn = turnOf(ctx);
+  const read = await door.event(turn, source.id, eventId, ctx.signal);
   const row = rowOf(source, read.event, tz);
   if (!row) return failure('This entry is cancelled or has no time. Read the calendar again with calendar.list.');
   const response = row.meeting?.response;
   if (args.action === 'answer') {
     if (response === 'organizer') return failure('The person organizes this one: change it (action change).');
     if (!response) return failure('There is no invitation to answer on this entry.');
-    const answered = await door.respond(source.id, eventId, args.answer!, args.comment?.trim() || undefined, ctx.signal);
+    const answered = await door.respond(turn, source.id, eventId, args.answer!, args.comment?.trim() || undefined, ctx.signal);
     return done(answered.origin, { ok: true, entry: entry(source, answered.event, tz, answered.origin).entry });
   }
   if ((response && response !== 'organizer') || (!response && read.event.organizer && !read.event.organizer.self)) return failure(SOMEONE_ELSES);
+  // The agents' server has no delete tool: the person cancels it there, one tap from the entry's link.
+  if (args.action === 'cancel') {
+    const link = eventLink(read.event);
+    return { ...failure(link ? `${NO_DELETE} It is here: ${link}` : NO_DELETE), origins: [read.origin] };
+  }
   const fields: EventFields & { invite?: string[]; remove?: string[] } = {};
   if (args.title?.trim()) fields.summary = args.title.trim();
   if (args.notes !== undefined) fields.description = args.notes.trim();
@@ -94,7 +105,7 @@ async function change(door: GoogleAgentDoor, source: CalendarSource, eventId: st
   if (checked.invited?.length) fields.invite = checked.invited;
   if (checked.dropped?.length) fields.remove = checked.dropped;
   if (!Object.keys(fields).length) return failure('Nothing to change: give title, start, end, where, notes, with, without or online.');
-  const changed = await door.update(source.id, eventId, fields, ctx.signal);
+  const changed = await door.update(turn, source.id, eventId, fields, ctx.signal);
   const after = entry(source, changed.event, tz, changed.origin);
   return done(changed.origin, { ok: true, entry: after.entry, ...(checked.invited?.length ? { invited: checked.invited.length } : {}), ...(checked.ask && !after.row?.meeting?.joinUrl ? { note: NO_LINK } : {}) });
 }

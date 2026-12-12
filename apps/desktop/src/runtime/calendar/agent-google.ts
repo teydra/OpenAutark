@@ -6,6 +6,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { CalendarEvent, CalendarSource } from '../../shared/model/calendar.ts';
 import { profileZone } from '../context/time.ts';
+import type { AgentTurn } from './consent.ts';
 import { originOf } from './google-mcp.ts';
 import { rowOf, takesTime } from './google-mcp-events.ts';
 import { localAvailability, type Availability, type MemberServices } from './members.ts';
@@ -28,15 +29,15 @@ export const googleSources = (s: Pick<MemberServices, 'calendarSources'>, ownerI
 
 const overlaps = (row: { startAt: number; endAt: number }, from: number, to: number) => row.startAt < to && row.endAt > from;
 
-/** The Google calendars of `ownerId` in [from, to), read live. */
-export async function readGoogle(s: GoogleServices, ownerId: string, from: number, to: number, signal?: AbortSignal): Promise<GoogleRead> {
+/** The Google calendars of `ownerId` in [from, to), read live for `turn`. */
+export async function readGoogle(s: GoogleServices, turn: AgentTurn, ownerId: string, from: number, to: number, signal?: AbortSignal): Promise<GoogleRead> {
   const out: GoogleRead = { rows: [], busy: [], origins: [], notes: [] };
   for (const source of googleSources(s, ownerId).filter((one) => one.visible)) {
     const door = s.calendarAgents;
     if (!door) { out.notes.push(`${source.label}: agents cannot read Google Calendar here.`); continue; }
     try {
       const zone = profileZone(s);
-      const read = await door.events(source.id, { from, to, zone }, signal);
+      const read = await door.events(turn, source.id, { from, to, zone }, signal);
       out.origins.push(read.origin);
       for (const event of read.events) {
         const row = rowOf(source, event, zone);
@@ -54,13 +55,15 @@ export async function readGoogle(s: GoogleServices, ownerId: string, from: numbe
 }
 
 /** readGoogle once per owner for a whole tool call, over [from, to): one request serves the entries and every day's gaps. */
-export function googleReader(s: GoogleServices, from: number, to: number, signal?: AbortSignal): (ownerId: string) => Promise<GoogleRead> {
+export type GoogleReader = ((ownerId: string) => Promise<GoogleRead>) & { turn: AgentTurn };
+export function googleReader(s: GoogleServices, turn: AgentTurn, from: number, to: number, signal?: AbortSignal): GoogleReader {
   const held = new Map<string, Promise<GoogleRead>>();
-  return (ownerId) => {
+  const reader = (ownerId: string) => {
     let read = held.get(ownerId);
-    if (!read) held.set(ownerId, (read = readGoogle(s, ownerId, from, to, signal)));
+    if (!read) held.set(ownerId, (read = readGoogle(s, turn, ownerId, from, to, signal)));
     return read;
   };
+  return Object.assign(reader, { turn });
 }
 
 /** A member's availability on this PC as an agent may know it: the synced Google rows out, the live ones in. */

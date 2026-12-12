@@ -20,6 +20,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/calendar.ts';
 import '../contracts/people.ts';
 import { links } from '../devices/sync/home.ts';
+import type { AgentTurn } from './consent.ts';
 import { askPeer, type AskAnswer, type PeerEntry } from './linked.ts';
 import { busySpans, isFixed, type Span } from './rules.ts';
 import { profileZone } from './service.ts';
@@ -151,8 +152,8 @@ async function addressAvailability(s: MemberServices, address: string, from: num
 }
 
 /** A member's availability for [from, to) – asked on their PC when it is there (offline/unreachable: throws 'unavailable').
- *  `agent`: the linked PC answers for an agent (no synced Google rows, calendar/agent-google.ts). */
-export async function availability(s: MemberServices, member: Member, from: number, to: number, op: 'busy' | 'list', signal?: AbortSignal, agent?: true): Promise<Availability> {
+ *  `agent`: the linked PC answers for this agent turn (no synced Google rows; its person's consent counts there). */
+export async function availability(s: MemberServices, member: Member, from: number, to: number, op: 'busy' | 'list', signal?: AbortSignal, agent?: AgentTurn): Promise<Availability> {
   if (member.where === 'none') throw new WorkforceError('not_found', member.reason);
   if (member.where === 'here') return localAvailability(s, member.ownerId, from, to, member.room === true);
   if (member.where === 'address') return addressAvailability(s, member.address, from, to);

@@ -1,6 +1,7 @@
 // The agents' door to Google Calendar (calendar/google-mcp.ts, google-agent-grant.ts, the calendar tools on top): the
 // consent under the agents' own client, live reads with their origin and never the synced copy, writes through the server
-// only, the day's request count and its one-line refusal, and source-disconnected. Against a made-up token endpoint and
+// only, the day's request count and its one-line refusal, source-disconnected, and the person's consent before any of it
+// (calendar/consent.ts: the allowed list, one question, every turn's own account). Against a made-up token endpoint and
 // MCP server; every event here is synthetic.
 // Owns: these checks. Never: a real account, network or secret vault.
 
@@ -13,6 +14,7 @@ import type { ToolContext, ToolDef, ToolOutput } from '../../../src/runtime/tool
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
 import { AGENT_SCOPES, type AgentVault } from '../../../src/runtime/calendar/google-agent-grant.ts';
 import { CALENDAR_MCP_URL, DAY_LIMIT, GoogleAgentDoor } from '../../../src/runtime/calendar/google-mcp.ts';
+import { hasCalendarConsent, setCalendarConsent, type ProviderRule } from '../../../src/runtime/calendar/consent.ts';
 import { GOOGLE_TOKEN_URL } from '../../../src/runtime/calendar/sources/google-auth.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { fakeLoopback } from '../calendar-sources/fixture.ts';
@@ -84,7 +86,10 @@ async function until(check: () => boolean): Promise<void> {
   assert.ok(check(), 'the condition was reached');
 }
 
-async function setup(options: { signIn?: boolean } = {}) {
+type Account = NonNullable<ToolContext['account']>;
+const PLAN: Account = { provider: 'claude', auth: 'cli', plan: 'max' };
+
+async function setup(options: { signIn?: boolean; consent?: boolean; rules?: ProviderRule[]; account?: Account } = {}) {
   const w = world({ now: '08:00' });
   const google = fakeGoogle();
   const vault = memoryVault();
@@ -98,9 +103,10 @@ async function setup(options: { signIn?: boolean } = {}) {
     list: (ownerId: string) => (ownerId === HUMAN_ID ? sources : []), freshen: async () => undefined, row: (id: string) => w.calendar.repo.get(id), google: () => ({ configured: true, connected: true }), microsoft: () => ({ configured: false, connected: false }),
     writer: () => ({ source: GOOGLE }), putMeeting: human, removeMeeting: human, replyMeeting: human, refreshForWrite: human, sync: human,
   } as unknown as CalendarSources;
-  const door = new GoogleAgentDoor(w.s, { fetch: google.fetch, vault, loopback: loopback.factory, env: { WORKFORCE_GOOGLE_AGENTS_CLIENT_ID: CLIENT, WORKFORCE_GOOGLE_AGENTS_CLIENT_SECRET: 'synthetic-secret', WORKFORCE_OAUTH_BUILT_IN: 'off' } });
+  const door = new GoogleAgentDoor(w.s, { fetch: google.fetch, vault, loopback: loopback.factory, env: { WORKFORCE_GOOGLE_AGENTS_CLIENT_ID: CLIENT, WORKFORCE_GOOGLE_AGENTS_CLIENT_SECRET: 'synthetic-secret', WORKFORCE_OAUTH_BUILT_IN: 'off' }, ...(options.rules ? { rules: options.rules } : {}) });
   w.s.calendarAgents = door;
   door.start();
+  if (options.consent !== false) setCalendarConsent(w.s, HUMAN_ID, 'claude');
   const gone: Array<{ connectionId: string; provider: string; user: string }> = [];
   w.s.bus.on('source-disconnected', (event) => gone.push(event));
   const signIn = async () => {
@@ -110,15 +116,26 @@ async function setup(options: { signIn?: boolean } = {}) {
     return authUrl;
   };
   const chat = w.chat();
+  const turn: { account?: Account; conversationId: string; taskId?: string } = { account: 'account' in options ? options.account : PLAN, conversationId: chat.id };
   const call = async (name: string, args: Record<string, unknown>) => {
     const tool: ToolDef = calendarTools.find((item) => item.name === name)!;
-    const ctx = { agent: w.org.get('ag_mara')!, runId: 'run_1', mode: 'secretary', services: w.s, signal: new AbortController().signal, status: () => {}, conversationId: chat.id } as ToolContext;
+    const ctx = { agent: w.org.get('ag_mara')!, runId: 'run_1', mode: 'secretary', services: w.s, signal: new AbortController().signal, status: () => {}, ...turn } as ToolContext;
     const out: ToolOutput = await tool.run(args as never, ctx);
     const text = (out.content[0] as { text: string }).text;
     return { out, error: out.isError === true, text, data: out.isError ? undefined : JSON.parse(text) as Record<string, unknown> };
   };
   const authUrl = options.signIn === false ? '' : await signIn();
-  return { ...w, google, vault, door, gone, call, signIn, authUrl, sources };
+  const asks = () => w.tasks.list({}).filter((task) => task.origin?.source === 'calendar-consent');
+  const answer = async (choice: 'yes' | 'no') => {
+    w.tasks.answer({ taskId: asks().find((task) => task.status !== 'done')!.id, answer: { choice }, by: HUMAN_ID });
+    await tick();
+  };
+  const list = async () => {
+    const out = await call('calendar.list', { from: DAY, to: DAY });
+    assert.equal(out.error, false, out.text);
+    return { notes: (out.data!.google ?? []) as string[], entries: out.data!.entries as unknown[] };
+  };
+  return { ...w, google, vault, door, gone, call, signIn, authUrl, sources, turn, asks, answer, list };
 }
 
 test('agents sign in under their own client, with the two calendar scopes; the refresh token goes to the vault', async () => {
@@ -177,9 +194,9 @@ test('calendar.meeting writes through the server: create, change only what is gi
 
   const sent = w.google.calls.length;
   assert.match((await w.call('calendar.meeting', { action: 'cancel', id: 'g:cal_g:ev1' })).text, /^Agents cannot delete/);
-  assert.equal(w.google.calls.length, sent);
+  assert.deepEqual(w.google.calls.slice(sent).map((call) => call.tool), ['get_event'], 'the entry is read for its link; nothing is changed');
   assert.match((await w.call('calendar.meeting', { action: 'change', id: 'cev_copy', title: 'x' })).text, /Read it again with calendar\.list/);
-  assert.equal(w.google.calls.length, sent);
+  assert.equal(w.google.calls.length, sent + 1);
 });
 
 test('the day of requests: a warning at 80 %, then one line that says until when, and nothing is sent', async () => {
@@ -244,4 +261,81 @@ test('source-disconnected: a revoked sign-in seen by the agents\' client or by t
   person.s.bus.emit('calendar.sources', { ownerId: HUMAN_ID });
   assert.deepEqual(person.gone.map((one) => one.connectionId), ['cal_g']);
   await until(() => !person.door.signedIn('cal_g'));
+});
+
+const create = { action: 'create', title: 'Lunch', start: '2026-10-27T12:00' };
+
+test('consent: without the person’s yes nothing is sent, one question goes to them, and their yes opens reads and writes', async () => {
+  const w = await setup({ consent: false });
+  w.settings.profile = { ...w.settings.profile, language: 'de' } as typeof w.settings.profile;
+  const first = await w.list();
+  assert.match(first.notes[0], /^robin@example\.com: Google Calendar is not shared with Anthropic \(Claude\) yet: I asked the person\./);
+  assert.deepEqual(first.entries, [], 'not the synced copy either');
+  const made = await w.call('calendar.meeting', create);
+  assert.equal(made.error, true);
+  assert.match(made.text, /not shared with Anthropic \(Claude\) yet.*Nothing was read or changed in Google Calendar\.$/);
+  assert.equal(w.google.requests, 0);
+  assert.equal(w.google.tokens.length, 1, 'only the sign-in asked for a token');
+  assert.equal(w.asks().length, 1, 'no second question while one is open');
+  assert.equal(w.asks()[0].title, 'Darf Mara für Aufgaben die nötigen Kalendernamen und Termindetails an Anthropic (Claude) senden? Tipp: Schalte dort das Training mit deinen Daten aus.');
+  assert.deepEqual((w.asks()[0].widget as unknown as { options: Array<{ label: string }> }).options.map((option) => option.label), ['Erlauben', 'Nicht jetzt']);
+
+  await w.answer('yes');
+  assert.equal(hasCalendarConsent(w.s, HUMAN_ID, PLAN), true);
+  const entries = (await w.list()).entries as Array<{ origin?: string }>; // the answered question stands there as a done to-do
+  assert.equal(entries.filter((entry) => entry.origin).length, 1);
+  assert.equal((await w.call('calendar.meeting', create)).error, false);
+});
+
+test('consent: "not now" stores nothing and is not asked again in that task; another task or a new day in a chat asks again', async () => {
+  const w = await setup({ consent: false });
+  await w.list();
+  await w.answer('no');
+  assert.equal(hasCalendarConsent(w.s, HUMAN_ID, PLAN), false);
+  assert.match((await w.list()).notes[0], /The person said not now to sharing Google Calendar with Anthropic \(Claude\)\./);
+  assert.equal(w.asks().length, 1);
+  w.turn.taskId = 'tsk_other';
+  assert.match((await w.list()).notes[0], /I asked the person/);
+  assert.equal(w.asks().length, 2);
+  await w.answer('no');
+  delete w.turn.taskId;
+  assert.match((await w.list()).notes[0], /I asked the person/, 'the last no was in another task');
+  await w.answer('no');
+  assert.match((await w.list()).notes[0], /said not now/);
+  w.clock.set(at('08:00', '2026-10-28'));
+  assert.match((await w.list()).notes[0], /I asked the person/);
+  assert.equal(w.asks().length, 4);
+  assert.equal(w.google.requests, 0);
+});
+
+test('consent: every turn is checked with its own account; a model on this PC needs none; no account is closed', async () => {
+  const w = await setup();
+  assert.equal((await w.list()).entries.length, 1);
+  w.turn.account = { provider: 'codex', auth: 'cli' };
+  const sent = w.google.requests;
+  assert.match((await w.list()).notes[0], /not shared with OpenAI yet/);
+  w.turn.account = undefined;
+  assert.match((await w.list()).notes[0], /does not say which AI account/);
+  assert.equal(w.google.requests, sent);
+  assert.equal(w.asks().length, 1);
+
+  const local = await setup({ consent: false, rules: [], account: { provider: 'ollama', auth: 'local' } });
+  assert.equal((await local.list()).entries.length, 1);
+  assert.equal(local.asks().length, 0);
+});
+
+test('consent: the allowed list decides first, by the account’s own fields, also against a stored yes', async () => {
+  const keys = await setup({ rules: [{ provider: 'claude', auth: 'api_key' }] });
+  const off = await keys.call('calendar.meeting', create);
+  assert.match(off.text, /^Calendar is off for Anthropic \(Claude\) plan logins: Google allows it only for providers that don't train on it\./);
+  assert.equal(keys.google.requests, 0);
+  assert.equal(keys.asks().length, 0, 'a narrowed list is no question to the person');
+  keys.turn.account = { provider: 'claude', auth: 'api_key', plan: 'max' }; // a key with plan credits is a key
+  assert.equal((await keys.call('calendar.meeting', create)).error, false);
+
+  const rules: ProviderRule[] = [{ provider: 'claude', auth: 'cli', plan: 'team' }];
+  setCalendarConsent(keys.s, HUMAN_ID, 'claude');
+  assert.equal(hasCalendarConsent(keys.s, HUMAN_ID, PLAN, rules), false, 'a stored yes does not outlive a narrowed list');
+  assert.equal(hasCalendarConsent(keys.s, HUMAN_ID, { provider: 'claude', auth: 'cli', plan: 'team' }, rules), true);
+  assert.equal(hasCalendarConsent(keys.s, HUMAN_ID, { provider: 'ollama', auth: 'local' }, []), true);
 });

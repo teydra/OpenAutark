@@ -10,13 +10,14 @@
 // or a connected calendar's notes, or logs titles.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/calendar.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { linkOf } from '../devices/sync/home.ts';
 import { agentAvailability, googleReader } from './agent-google.ts';
+import type { AgentTurn } from './consent.ts';
 import { localAvailability, type MemberServices } from './members.ts';
 import type { Span } from './rules.ts';
 
@@ -26,7 +27,7 @@ const MAX_WINDOW = 31 * DAY;
 const MAX_ENTRIES = 300;
 
 export type AskOp = 'busy' | 'list' | 'add';
-export interface AskParams { op: AskOp; from?: number; to?: number; title?: string; startAt?: number; endAt?: number; agent?: true }
+export interface AskParams { op: AskOp; from?: number; to?: number; title?: string; startAt?: number; endAt?: number; agent?: AgentTurn }
 /** One entry as a linked PC sends it (titles already masked there). */
 export interface PeerEntry { title: string; startAt: number; endAt: number; allDay?: true; kind: 'event' | 'to-do' }
 export interface AskAnswer {
@@ -52,6 +53,17 @@ const spans = (value: unknown): Span[] => (Array.isArray(value) ? value.filter((
 
 export type AskServices = MemberServices & Pick<RuntimeServices, 'tasks'>;
 
+/** The agent turn a peer asks for. It asks this PC's person for their Google consent, so their agent ids mean nothing here. */
+function peerTurn(value: Obj): AgentTurn {
+  const text = (field: unknown) => (typeof field === 'string' ? excerpt(field, 60) : '');
+  const account = plain(value.account) ? value.account : undefined;
+  const [provider, auth, plan] = [text(account?.provider), text(account?.auth), text(account?.plan)];
+  return {
+    agentId: SYSTEM_ID, agentName: text(value.agentName) || 'An agent', taskKey: text(value.taskKey),
+    ...(provider && auth ? { account: { provider, auth, ...(plan ? { plan } : {}) } as AgentTurn['account'] } : {}),
+  };
+}
+
 /** 'calendar.ask' from linked PC `from` (see the header). */
 export async function serveAsk(s: AskServices, params: unknown, from: string): Promise<AskAnswer> {
   const record = new DevicesRepo(s.db).get(from);
@@ -72,7 +84,7 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
   if (!time(p.from) || !time(p.to) || p.to <= p.from || p.to - p.from > MAX_WINDOW) throw new WorkforceError('bad_request', 'Give from and to (at most 31 days).');
   const stale = await s.calendarSources?.freshen([HUMAN_ID]); // the asking PC plans with this answer
   // For an agent the synced Google rows stay out and the live times come in (calendar/agent-google.ts).
-  const local = p.agent === true ? await agentAvailability(s, HUMAN_ID, p.from, p.to, false, googleReader(s, p.from, p.to)) : localAvailability(s, HUMAN_ID, p.from, p.to);
+  const local = plain(p.agent) ? await agentAvailability(s, HUMAN_ID, p.from, p.to, false, googleReader(s, peerTurn(p.agent), p.from, p.to)) : localAvailability(s, HUMAN_ID, p.from, p.to);
   const answer = { ...facts(s, p.from, p.to, local), ...(stale ? { stale } : {}), ...(local.origins ? { origins: local.origins } : {}), ...(local.notes ? { notes: local.notes } : {}) };
   if (p.op === 'busy' || link.kind === 'employee') return answer; // an employee's PC sees the company's free/busy only
   const entries: PeerEntry[] = (local.rows ?? []).slice(0, MAX_ENTRIES).map((row) => {

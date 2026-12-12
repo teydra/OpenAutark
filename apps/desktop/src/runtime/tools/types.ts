@@ -10,6 +10,7 @@ import type { AskAbout } from '../../shared/text/permission-words.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Origin } from '../../shared/model/origin.ts';
+import type { Account } from '../../shared/model/providers.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
 import type { ToolNeeds } from '../security/needs.ts';
 import type { WaitKind, WaitSurface, WaitsOn } from '../waits/condition.ts';
@@ -87,6 +88,8 @@ export interface ToolContext {
   status(note: string): void;
   /** Catalog id of the model the run's turn uses, when the caller knows it. */
   modelId?: string;
+  /** The account the turn runs on (calendar/consent.ts: who would receive what a tool reads); absent: not an agent turn here. */
+  account?: Pick<Account, 'provider' | 'auth' | 'plan'>;
   /** X08: set when this PC runs the call for a linked PC (its name; devices/tools.ts runRemoteTool). */
   fromPc?: string;
   /** The registry's id of this call (set by ToolRegistry.call): a tool that waits names it to the turn's tool boundary. */

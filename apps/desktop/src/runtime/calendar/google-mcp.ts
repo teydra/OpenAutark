@@ -2,7 +2,8 @@
 // agents' own OAuth client (google-agent-grant.ts). Google's Workspace AI tools rule (binding 1 Feb 2027) asks for that
 // path; the app's REST sync stays the person's own view (sources/google.ts). Nothing here reads that cache or calls that
 // client, and no answer here falls back to it. Every answer carries `origin` 'google-calendar:<connectionId>', so what
-// is kept of it can expire and be deleted by where it came from. Google allows the project 5,000 requests a day (its
+// is kept of it can expire and be deleted by where it came from. Each read or write names the turn it is for, and passes
+// the person's consent first (consent.ts): nothing is sent without it. Google allows the project 5,000 requests a day (its
 // day ends at midnight in Los Angeles, failed requests count): each request of this installation is counted, the log
 // warns at 80 %, and a used-up day answers one line that says until when.
 // Owns: the MCP sessions, the calls, the day's count. Never: deletes an event (the server has no such tool), keeps
@@ -14,6 +15,8 @@ import { connectMcp } from '../apps/client/index.ts';
 import { McpAuthRequired, McpProtocolError, McpTransportError, type McpCallResult, type McpConnection } from '../apps/types.ts';
 import { fullDateTime, profileZone } from '../context/time.ts';
 import { KvRepo } from '../store/kv.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { followCalendarConsent, requireCalendarConsent, type AgentTurn, type ConsentServices, type ProviderRule } from './consent.ts';
 import { AgentGrants, NOT_SIGNED_IN, type GrantOptions, type GrantServices } from './google-agent-grant.ts';
 import { localTime, type McpEvent } from './google-mcp-events.ts';
 
@@ -52,19 +55,21 @@ export interface EventFields {
 interface Day { day: string; count: number; out?: boolean; warned?: boolean }
 export interface DoorStatus { configured: boolean; signedIn: string[]; requestsToday: number; limit: number; pausedUntil?: string; error?: string }
 
-export type DoorServices = GrantServices;
+export type DoorServices = GrantServices & ConsentServices;
+export type DoorOptions = GrantOptions & { rules?: readonly ProviderRule[] };
 
 export class GoogleAgentDoor {
   readonly grants: AgentGrants;
   private readonly s: DoorServices;
-  private readonly options: GrantOptions;
+  private readonly options: DoorOptions;
   private readonly kv: KvRepo;
   private readonly sessions = new Map<string, Promise<McpConnection>>();
   /** When Google last said "too many this minute". */
   private busyAt = -Infinity;
   private off?: () => void;
+  private offConsent?: () => void;
 
-  constructor(s: DoorServices, options: GrantOptions = {}) {
+  constructor(s: DoorServices, options: DoorOptions = {}) {
     this.s = s;
     this.options = options;
     this.kv = new KvRepo(s.db);
@@ -74,10 +79,12 @@ export class GoogleAgentDoor {
   start(): void {
     this.off = this.s.bus.on('source-disconnected', ({ connectionId }) => this.end(connectionId));
     this.grants.start();
+    this.offConsent = followCalendarConsent(this.s);
   }
 
   stop(): void {
     this.off?.();
+    this.offConsent?.();
     this.grants.stop();
     for (const id of [...this.sessions.keys()]) this.end(id);
   }
@@ -95,11 +102,11 @@ export class GoogleAgentDoor {
     };
   }
 
-  async calendars(sourceId: string, signal?: AbortSignal): Promise<FromGoogle<{ calendars: Array<{ id: string; summary: string; timeZone?: string }> }>> {
+  async calendars(turn: AgentTurn, sourceId: string, signal?: AbortSignal): Promise<FromGoogle<{ calendars: Array<{ id: string; summary: string; timeZone?: string }> }>> {
     const calendars: Array<{ id: string; summary: string; timeZone?: string }> = [];
     let pageToken: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
-      const data = await this.call(sourceId, 'list_calendars', { pageSize: PAGE, ...(pageToken ? { pageToken } : {}) }, signal);
+      const data = await this.call(turn, sourceId, 'list_calendars', { pageSize: PAGE, ...(pageToken ? { pageToken } : {}) }, signal);
       calendars.push(...((data.calendars ?? []) as typeof calendars));
       pageToken = data.nextPageToken as string | undefined;
       if (!pageToken) break;
@@ -108,11 +115,11 @@ export class GoogleAgentDoor {
   }
 
   /** The events of [from, to) in the person's main calendar (or `calendarId`), recurring ones one by one. */
-  async events(sourceId: string, range: { from: number; to: number; zone: string; calendarId?: string }, signal?: AbortSignal): Promise<FromGoogle<{ events: McpEvent[]; more: boolean }>> {
+  async events(turn: AgentTurn, sourceId: string, range: { from: number; to: number; zone: string; calendarId?: string }, signal?: AbortSignal): Promise<FromGoogle<{ events: McpEvent[]; more: boolean }>> {
     const events: McpEvent[] = [];
     let pageToken: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
-      const data = await this.call(sourceId, 'list_events', {
+      const data = await this.call(turn, sourceId, 'list_events', {
         ...(range.calendarId ? { calendarId: range.calendarId } : {}), startTime: localTime(range.from, range.zone), endTime: localTime(range.to, range.zone), timeZone: range.zone,
         orderBy: 'startTime', pageSize: PAGE, ...(pageToken ? { pageToken } : {}),
       }, signal);
@@ -123,25 +130,25 @@ export class GoogleAgentDoor {
     return { origin: originOf(sourceId), events, more: Boolean(pageToken) };
   }
 
-  async event(sourceId: string, eventId: string, signal?: AbortSignal): Promise<FromGoogle<{ event: McpEvent }>> {
-    return this.one(sourceId, await this.call(sourceId, 'get_event', { eventId }, signal));
+  async event(turn: AgentTurn, sourceId: string, eventId: string, signal?: AbortSignal): Promise<FromGoogle<{ event: McpEvent }>> {
+    return this.one(sourceId, await this.call(turn, sourceId, 'get_event', { eventId }, signal));
   }
 
-  async create(sourceId: string, fields: EventFields & { summary: string; startTime: string; endTime: string; attendees?: string[]; calendarId?: string }, signal?: AbortSignal): Promise<FromGoogle<{ event: McpEvent }>> {
+  async create(turn: AgentTurn, sourceId: string, fields: EventFields & { summary: string; startTime: string; endTime: string; attendees?: string[]; calendarId?: string }, signal?: AbortSignal): Promise<FromGoogle<{ event: McpEvent }>> {
     const { attendees, ...rest } = fields;
-    return this.one(sourceId, await this.call(sourceId, 'create_event', { ...rest, ...(attendees?.length ? { attendees: attendees.map((email) => ({ email })) } : {}) }, signal, true));
+    return this.one(sourceId, await this.call(turn, sourceId, 'create_event', { ...rest, ...(attendees?.length ? { attendees: attendees.map((email) => ({ email })) } : {}) }, signal, true));
   }
 
   /** Changes only what `fields` names. */
-  async update(sourceId: string, eventId: string, fields: EventFields & { invite?: string[]; remove?: string[] }, signal?: AbortSignal): Promise<FromGoogle<{ event: McpEvent }>> {
+  async update(turn: AgentTurn, sourceId: string, eventId: string, fields: EventFields & { invite?: string[]; remove?: string[] }, signal?: AbortSignal): Promise<FromGoogle<{ event: McpEvent }>> {
     const { invite, remove, ...rest } = fields;
-    return this.one(sourceId, await this.call(sourceId, 'update_event', {
+    return this.one(sourceId, await this.call(turn, sourceId, 'update_event', {
       eventId, ...rest, ...(invite?.length ? { addedAttendees: invite.map((email) => ({ email })) } : {}), ...(remove?.length ? { removedAttendeeEmails: remove } : {}),
     }, signal, true));
   }
 
-  async respond(sourceId: string, eventId: string, responseStatus: string, responseComment?: string, signal?: AbortSignal): Promise<FromGoogle<{ event: McpEvent }>> {
-    return this.one(sourceId, await this.call(sourceId, 'respond_to_event', { eventId, responseStatus, ...(responseComment ? { responseComment } : {}), notificationLevel: 'ALL' }, signal, true));
+  async respond(turn: AgentTurn, sourceId: string, eventId: string, responseStatus: string, responseComment?: string, signal?: AbortSignal): Promise<FromGoogle<{ event: McpEvent }>> {
+    return this.one(sourceId, await this.call(turn, sourceId, 'respond_to_event', { eventId, responseStatus, ...(responseComment ? { responseComment } : {}), notificationLevel: 'ALL' }, signal, true));
   }
 
   private one(sourceId: string, data: Record<string, unknown>): FromGoogle<{ event: McpEvent }> {
@@ -152,8 +159,10 @@ export class GoogleAgentDoor {
 
   // ------------------------------------------------------------------ one call
 
-  private async call(sourceId: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal, writes = false): Promise<Record<string, unknown>> {
+  private async call(turn: AgentTurn, sourceId: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal, writes = false): Promise<Record<string, unknown>> {
     if (!this.signedIn(sourceId)) throw new WorkforceError('unavailable', NOT_SIGNED_IN);
+    const owner = this.s.db.get<{ owner_id: string }>('SELECT owner_id FROM calendar_sources WHERE id = ?', [sourceId])?.owner_id;
+    requireCalendarConsent(this.s, owner ?? HUMAN_ID, turn, this.options.rules);
     if (this.spent()) throw this.usedUp();
     await this.grants.token(sourceId);
     const began = this.s.clock.now();

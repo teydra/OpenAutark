@@ -11,6 +11,7 @@ import { occurrenceOf, type GoogleEvent } from './sources/google-events.ts';
 export type McpEvent = Omit<GoogleEvent, 'conferenceData'> & {
   conferenceData?: { videoEntryPoint?: { uri?: string } };
   conferenceUrl?: string;
+  htmlLink?: string;
   availability?: string;
   transparency?: string;
 };
@@ -31,6 +32,12 @@ export function localTime(at: number, zone: string): string {
 
 /** Whether the event takes the person's time (not marked free, not declined by them). */
 export const takesTime = (event: McpEvent): boolean => event.availability !== 'AVAILABILITY_FREE' && event.transparency !== 'transparent';
+
+/**
+ * Where the person opens this event to act on it himself (an agent cannot delete). Today Google's own page; C step 3
+ * changes it to Autark's event sheet, where he deletes with one tap – this is the one place that decides.
+ */
+export const eventLink = (event: McpEvent): string | undefined => event.htmlLink;
 
 /**
  * The event as a row of source `sourceId` (never stored); undefined: cancelled or without a readable time. A declined

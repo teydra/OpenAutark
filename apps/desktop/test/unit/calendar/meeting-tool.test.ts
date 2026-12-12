@@ -47,7 +47,11 @@ function setup(options: Options = {}) {
     addIcs: async (input: unknown) => { log.ics.push(input); return LINK; },
     row: (id: string) => rows.find((row) => row.id === id),
     whyNot: (id: string) => { const source = calendars.find((one) => one.id === id); return source?.kind === 'ics' ? `${source.label} is read only (added by link). ${CONNECT_TO_WRITE}` : undefined; },
-    writer: (_owner: string, sourceId?: string) => (options.writer ? options.writer : { source: calendars.find((source) => (sourceId ? source.id === sourceId : true) && source.kind !== 'ics') ?? MS }),
+    writer: (_owner: string, sourceId?: string) => {
+      if (options.writer) return options.writer;
+      if (calendars.some((source) => source.id === sourceId && source.kind === 'ics')) return { reason: READ_ONLY_REFUSAL }; // a link takes nothing
+      return { source: calendars.find((source) => (sourceId ? source.id === sourceId : true) && source.kind !== 'ics') ?? MS };
+    },
     putMeeting: async (_owner: string, input: MeetingInput, put?: { rowId?: string; sourceId?: string }) => {
       log.put.push({ input, options: put });
       return copy(put?.rowId ?? 'cev_new', input.startAt, input.endAt, { ...(input.attendees ? { attendees: input.attendees } : {}), response: 'organizer', ...(input.online ? { joinUrl: isOnlineUrl(input.online) ? input.online : 'https://teams.microsoft.com/l/meetup-join/abc' } : {}) }, { title: input.title, ...options.put });
@@ -191,7 +195,7 @@ test('calendar.meeting online: one string – any, meet, teams or a join URL; th
 
   const both = setup({ calendars: [MS, GOOGLE, LINK] });
   const made: Array<[string, boolean | undefined]> = []; // a Google calendar is written through the agents' door only
-  (both.s as { calendarAgents?: unknown }).calendarAgents = { create: async (sourceId: string, fields: { addGoogleMeetUrl?: boolean }) => {
+  (both.s as { calendarAgents?: unknown }).calendarAgents = { create: async (_turn: unknown, sourceId: string, fields: { addGoogleMeetUrl?: boolean }) => {
     made.push([sourceId, fields.addGoogleMeetUrl]);
     return { origin: `google-calendar:${sourceId}`, event: { id: 'e1', summary: 'Sync', start: { dateTime: '2026-10-27T13:00:00Z' }, end: { dateTime: '2026-10-27T13:30:00Z' }, organizer: { self: true }, conferenceUrl: 'https://meet.google.com/abc-defg-hij' } };
   } };
@@ -255,6 +259,38 @@ test('calendar.meeting change: a new online URL replaces the link, a new place k
   assert.deepEqual([w.log.put[2].input.online, w.log.put[2].input.location], [next, 'Room 9']);
   await w.call('calendar.meeting', { action: 'change', id: 'cev_1', title: 'Renamed' });
   assert.equal(w.log.put[3].input.online, undefined, 'nothing about the link given: it is left as it is');
+});
+
+test('calendar.meeting on a Google account never reaches the sync client: create (also with a hidden calendar), change, answer, cancel', async () => {
+  const synced = copy('cev_sync', at('10:00'), at('11:00'), undefined, { sourceId: 'cal_g' });
+  for (const visible of [true, false]) {
+    const w = setup({ rows: [synced], calendars: [{ ...GOOGLE, visible }, LINK] });
+    const touched: string[] = []; // every call into the sources except the three that only read what is held here
+    const held = w.s as unknown as { calendarSources: Record<string, unknown>; calendarAgents?: unknown };
+    held.calendarSources = new Proxy(held.calendarSources, { get: (target, key) => {
+      const value = target[key as string];
+      if (typeof value !== 'function' || key === 'list' || key === 'row' || key === 'writer') return value;
+      return (...args: unknown[]) => { touched.push(String(key)); return (value as (...a: unknown[]) => unknown)(...args); };
+    } });
+    const sent: string[] = [];
+    const own = { id: 'own', summary: 'Mine', start: { dateTime: '2026-10-27T09:00:00Z' }, end: { dateTime: '2026-10-27T09:30:00Z' }, organizer: { self: true }, htmlLink: 'https://www.google.com/calendar/event?eid=own' };
+    const invite = { ...own, id: 'inv', organizer: { email: 'ann@example.com' }, attendees: [{ self: true, responseStatus: 'needsAction' }] };
+    const says = (event: unknown) => ({ origin: 'google-calendar:cal_g', event });
+    held.calendarAgents = {
+      create: async () => { sent.push('create'); return says(own); },
+      event: async (_turn: unknown, _source: string, id: string) => says(id === 'inv' ? invite : own),
+      update: async () => { sent.push('update'); return says(own); },
+      respond: async () => { sent.push('respond'); return says(invite); },
+    };
+    assert.equal((await w.call('calendar.meeting', { action: 'create', title: 'Dentist', start: '2026-10-27T14:00' })).error, false);
+    assert.equal((await w.call('calendar.meeting', { action: 'change', id: 'g:cal_g:own', title: 'Dentist, room 2' })).error, false);
+    assert.equal((await w.call('calendar.meeting', { action: 'answer', id: 'g:cal_g:inv', answer: 'accepted' })).error, false);
+    const cancelled = await w.call('calendar.meeting', { action: 'cancel', id: 'g:cal_g:own' });
+    assert.match(cancelled.text, /^Agents cannot delete in Google Calendar.*eid=own$/);
+    assert.match((await w.call('calendar.meeting', { action: 'cancel', id: 'cev_sync' })).text, /synced copy of a Google entry/);
+    assert.deepEqual(sent, ['create', 'update', 'respond']);
+    assert.deepEqual(touched, [], `the sync client stays untouched (calendar ${visible ? 'shown' : 'hidden'})`);
+  }
 });
 
 test('calendar.meeting people: with invites (on change: more), without takes off; a new entry takes no without; removing everyone sends an empty list', async () => {

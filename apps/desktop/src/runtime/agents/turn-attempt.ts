@@ -63,7 +63,7 @@ import { hideLinks, preview, safeRedact } from '../tools/outputs.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { turnCwd } from '../git/records.ts';
 import { accountFailure } from '../accounts/failure.ts';
-import { routeRequest } from './turn-prepare.ts';
+import { accountOf, routeRequest } from './turn-prepare.ts';
 import { accountWatch } from './account-watch.ts';
 import { localRuntime, providerOutage } from '../engines/provider-outage.ts'; // B-059 #184
 import { StallWatch } from './stall-watch.ts';
@@ -146,7 +146,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const guard = accountWatch(services, turn, routeRequest(plan), watch);
   const toolCtx: Omit<ToolContext, 'services'> = {
     agent: plan.agent, runId: request.runId, conversationId: plan.conversationId, taskId: plan.task?.id,
-    mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId, signal: callSignal,
+    mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId, account: accountOf(turn), signal: callSignal,
     status: (note) => { watch.activity(); status(note); },
     ...(plan.origin ? { origin: plan.origin } : {}), ...wakeNoteOf(request),
     ...(plan.split ? { split: plan.split } : {}), // B-057 S15: the parent's chat/task for reads
@@ -346,7 +346,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   };
 
   const lease = turn.engine.caps.mcp ? services.mcp.lease({
-    agent: plan.agent, runId: request.runId, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId,
+    agent: plan.agent, runId: request.runId, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId, account: accountOf(turn),
     ...(toolCtx.origin ? { origin: toolCtx.origin } : {}), ...(toolCtx.wakeNote ? { wakeNote: toolCtx.wakeNote } : {}), // B-054: the hub's calls see what started the run too
     ...(toolCtx.split ? { split: toolCtx.split } : {}), // B-057: a split's hub calls carry it too
   }, turn.hubTools) : undefined; // S2: the hub serves the turn's offer (a resumed session's own)
