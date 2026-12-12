@@ -1,8 +1,7 @@
 // Connected calendars (B-041 track G; 29.11.2026 every kind of calendar): the calendar_sources rows (sources/repo.ts; a
 // vault id instead of an ICS address, a password or a refresh token), each read by its provider (sources/provider.ts)
 // into calendar_events (sources/apply.ts) for the window −7 … +60 days – ICS links read only (sources/ics.ts), Google
-// (sources/google.ts; sources/google-mirror.ts writes the app's own rows into a "Workforce" calendar from the one
-// writing PC), Microsoft = Outlook.com, Microsoft 365, Teams (sources/microsoft/), CalDAV = iCloud, Fastmail, Nextcloud
+// (sources/google.ts; the retired outbound mirror does not run), Microsoft = Outlook.com, Microsoft 365, Teams (sources/microsoft/), CalDAV = iCloud, Fastmail, Nextcloud
 // … (sources/caldav/) – and 'calendar.sources' events (owner only) whenever a source, its status or its rows change.
 // Sync triggers are events only: shortly after start (the one timer of this module), host.onPower resume/unlock,
 // before every plan (the day service), the Sync button, the UI regaining focus (calendar.sync) and an agent's read of the
@@ -27,7 +26,6 @@ import { realTimers, type Timers } from '../../flow/timers.ts';
 import { CalendarWriter, CONNECT_ONCE } from '../writer.ts';
 import { SourceRows } from './apply.ts';
 import { CaldavCalendar } from './caldav/index.ts';
-import { GoogleMirror } from './google-mirror.ts';
 import { GoogleCalendar } from './google.ts';
 import { globalFetch, HttpFailure, type FetchFn } from './http.ts';
 import { fetchIcs, icsAddress, readIcs } from './ics.ts';
@@ -70,9 +68,8 @@ export class CalendarSourcesImpl implements CalendarSources {
   readonly googleClient: GoogleCalendar;
   readonly microsoftClient: MicrosoftCalendar;
   readonly caldav: CaldavCalendar;
-  readonly mirror: GoogleMirror;
   readonly writes: SourceWrites;
-  /** The one rule for which PC changes a Google account (calendar/writer.ts); the Google client and the mirror ask it before every change. */
+  /** The one rule for which PC changes a Google account (calendar/writer.ts); the Google client asks it before every change. */
   readonly pcWriter: CalendarWriter;
   private readonly providers: Readonly<Record<CalendarSourceKind, Provider>>;
   private readonly fetchFn: FetchFn;
@@ -97,21 +94,18 @@ export class CalendarSourcesImpl implements CalendarSources {
     this.microsoftClient = new MicrosoftCalendar(deps);
     this.caldav = new CaldavCalendar(deps);
     this.providers = { ics: { read: (record, window, zone) => this.readIcsSource(record, window, zone) }, google: this.googleClient, microsoft: this.microsoftClient, caldav: this.caldav };
-    this.mirror = new GoogleMirror({ s, repo: this.repo, writer: this.pcWriter, google: this.googleClient, zone: () => this.zone(), reconnect: (source) => this.needsReconnect(source.id) });
     this.writes = new SourceWrites({
       repo: this.repo, rows: this.rows, providers: this.providers, log: s.log, view: (record) => this.view(record), needsReconnect: (id) => this.needsReconnect(id),
       resync: (id) => { void this.syncOne(id, 'reply', true).catch(() => undefined); },
     });
   }
 
-  /** Subscribes the triggers: power events, the local calendar's changes (the Google mirror) and one sync shortly after start. */
+  /** Subscribes the read triggers: power events and one sync shortly after start. */
   start(): void {
     if (this.started) return;
     this.started = true;
-    this.mirror.start();
     const host = this.s.host;
     if (host?.onPower) this.offs.push(host.onPower((event) => { if (event === 'resume' || event === 'unlock') void this.sync(undefined, 'resume').catch(() => undefined); }));
-    if (this.s.calendar) this.offs.push(this.s.calendar.onLocalChange((change) => this.mirror.changed(change)));
     this.startTimer = this.timers.set(() => { this.startTimer = undefined; void this.sync(undefined, 'start').catch(() => undefined); }, START_DELAY_MS);
   }
 
@@ -122,7 +116,6 @@ export class CalendarSourcesImpl implements CalendarSources {
     this.startTimer = undefined;
     this.googleClient.stop();
     this.microsoftClient.stop();
-    this.mirror.stop();
     this.started = false;
   }
 
@@ -256,9 +249,9 @@ export class CalendarSourcesImpl implements CalendarSources {
     };
   }
 
-  /** writable: the AI's entries can go there now (Google also: this PC mirrors the to-do blocks). */
+  /** writable: the provider supports direct event changes from this PC, not an outbound mirror. */
   private view(record: SourceRecord): CalendarSource {
-    const writes = !this.writes.whyNot(record) || (record.kind === 'google' && this.mirror.writes(record));
+    const writes = !this.writes.whyNot(record);
     const kinds: MeetingKind[] = record.kind === 'google' ? ['meet'] : record.kind === 'microsoft' && this.repo.state(record.id).meetingProvider ? ['teams'] : [];
     return { ...publicSource(record, this.syncing.has(record.id) ? 'syncing' : record.status, writes), ...(kinds.length ? { meetingKinds: kinds } : {}) };
   }
@@ -293,7 +286,7 @@ export class CalendarSourcesImpl implements CalendarSources {
         const known = this.repo.get(record.id) ?? record;
         this.pcWriter.settle(known); // the account is known now: end an old removal here, ack what is proposed
         unknown = !this.pcWriter.identity(known);
-        await this.mirror.reconcile(known, this.googleClient.api(known), window);
+        // A refresh never writes local rows back to Google, including after an upgrade or restart.
       }
       this.repo.patch(record.id, { ...(unknown ? { status: 'reconnect' as const, error: CONNECT_ONCE } : { status: 'ok' as const, error: null }), lastSyncAt: this.s.clock.now() });
     } catch (error) {
