@@ -5,10 +5,11 @@
 // file and counts. Owns: these assertions. Never: a real window or runtime.
 
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { SecretFileEntry, SecretGroup, SecretInfo } from '../../../src/shared/model/security.ts';
 import {
-  catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, noneSelected, refusedLines, selectedEntries, shownHint, toggled,
+  catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, hasNoFields, noneSelected, refusedLines, selectedEntries, shownHint, toggled,
 } from '../../../src/ui/settings/secret-catalog.ts';
 
 const group = (id: string, label: string, kind: SecretGroup['kind'], route: string): SecretGroup => ({ id, label, kind, route, createdAt: 1 });
@@ -87,4 +88,18 @@ test('an entry a linked PC refuses is named once per PC with the way out: a logi
   assert.deepEqual(refusedLines([{ id: 'sec_gone', devices: ['Example PC'] }], all, secrets), [], 'deleted since: nothing to show');
   const many = Array.from({ length: 8 }, (_, i) => ({ id: 'sec_key', devices: [`PC ${i}`] }));
   assert.equal(refusedLines(many, all, secrets).length, 6, 'five lines and one for the rest');
+});
+
+const source = (file: string) => readFile(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
+
+test('a login without a single field says so instead of dots (12.12.2026)', async () => {
+  const empty = group('g_empty', 'Example login', 'login', 'logins');
+  const all = catalogEntries(secrets, [login, empty], missing);
+  assert.deepEqual(all.filter((entry) => hasNoFields(entry, secrets)).map((entry) => entry.id), ['g_empty'], 'a single secret and a file without a value are not this case');
+  assert.match(await source('settings/SecretsPage.tsx'), /list\.data && hasNoFields\(entry, secrets\)\s*\? <span class="secret-none">No fields – fill it in or delete it<\/span>/);
+});
+
+test('Delete waits until the person has changed the selection; the Add row wraps instead of cutting a label (12.12.2026)', async () => {
+  assert.match(await source('settings/SecretsPage.tsx'), /const deletable = deselected !== UNTOUCHED && selected\.length > 0;[\s\S]*disabled=\{!deletable \|\| busy !== ''\}/);
+  assert.match(await source('styles/settings.css'), /\.secret-band-actions \{[^}]*flex-wrap: wrap;/);
 });

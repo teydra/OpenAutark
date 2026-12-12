@@ -19,6 +19,7 @@ import { functionStatus } from '../models/functions.ts';
 import { loginName } from '../../shared/model/models-uses.ts';
 import { windowApplies, windowScope } from '../../shared/model/plan-quota.ts';
 import { hearingLogin } from '../voice/hear-file.ts';
+import { switchedOffImageAccount } from '../media/codex-image.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { isInstalled } from '../voice/local/store.ts';
 import type { AbilityFacts, LocalNamed, MakeFact, Named } from './status.ts';
@@ -73,7 +74,8 @@ function makeFact(s: Services, kind: GenerationKind, offers: readonly LocalSpeec
     const fetch = voices.find((offer) => offer.recommended) ?? voices[0];
     return installed ? { via: 'local', installed: true } : { via: 'local', installed: false, ...(fetch ? { id: fetch.id, downloadMb: fetch.downloadMb } : {}) };
   }
-  return { via: 'none', off: false, ...noQuotaOf(s, kind) };
+  const switchedOff = kind === 'image' ? quiet(() => switchedOffImageAccount(s)?.label, undefined) : undefined;
+  return { via: 'none', off: false, ...(switchedOff ? { switchedOff } : {}), ...noQuotaOf(s, kind) };
 }
 
 /** 11.12.2026 (3.4.24): a model of this kind that answered "quota exceeded" lately (media/generate.ts noQuota) – the row says so instead of "not set up". */

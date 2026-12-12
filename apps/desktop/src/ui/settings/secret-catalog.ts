@@ -55,6 +55,9 @@ export function shownHint(entry: CatalogEntry, secrets: readonly SecretInfo[]): 
   return fieldsOf(entry.group, secrets).find((info) => (info.field === 'username' || info.field === 'number') && info.hint)?.hint;
 }
 
+/** A login, card or group that holds not one field: its row says so where the value would be, never dots. */
+export const hasNoFields = (entry: CatalogEntry, secrets: readonly SecretInfo[]): boolean => entry.type === 'group' && fieldsOf(entry.group, secrets).length === 0;
+
 /** Whether an entry is selected: `flipped` holds the boxes the person changed from the start (all selected, the app's own not). */
 export const isSelected = (entry: CatalogEntry, flipped: ReadonlySet<string>): boolean => usedByApp(entry) ? flipped.has(entry.id) : !flipped.has(entry.id);
 
@@ -114,7 +117,7 @@ export function refusedNotes(refused: readonly SecretRefused[], entries: readonl
   for (const { id, devices } of refused) {
     const entry = entries.find((one) => one.id === id && one.type !== 'missing');
     if (!entry) continue;
-    const empty = entry.type === 'group' && fieldsOf(entry.group, secrets).length === 0;
+    const empty = hasNoFields(entry, secrets);
     for (const device of devices) {
       notes.push({ key: `${id}/${device}`, text: empty ? `1 secret was not copied to ${device}: ${entry.name} has no fields – fill it in or delete it.` : `1 secret was not copied to ${device}: ${entry.name} could not be stored there – change it or delete it.` });
     }

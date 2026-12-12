@@ -69,6 +69,13 @@ test('read from the services: a Codex plan sees images and makes them, nothing e
   assert.deepEqual([a['make-video'].state, a['make-video'].action?.target], ['off', 'fal']);
 });
 
+test('read from the services: a Codex login that is only switched off is to be switched on, not signed in to (12.12.2026)', async (t) => {
+  const { s } = services({ data: await dataDir(t) });
+  Object.assign(s.accounts, { list: () => [{ ...codex, enabled: false, state: 'disabled' }], candidates: () => [] });
+  const images = abilityList(abilityFacts(s)).find((entry) => entry.id === 'make-images')!;
+  assert.equal(images.note, 'Switch Codex on (Models › Providers), or add a key – fal.ai is the cheapest');
+});
+
 test('read from the services: the chosen downloaded model hears speech; image making turned off reads off', async (t) => {
   const { s } = services({ data: await dataDir(t), voice: { localStt: 'canary-180m-flash-int8' }, installed: ['canary-180m-flash-int8'], functions: { image: 'off' } });
   const a = Object.fromEntries(abilityList(abilityFacts(s)).map((entry) => [entry.id, entry]));

@@ -66,6 +66,11 @@ export function codexImageAccount(s: Pick<RuntimeServices, 'accounts'> & Partial
     .find((account) => account.provider === 'codex' && account.enabled && account.state === 'ok' && accountCharge(account) === 'plan');
 }
 
+/** A ChatGPT plan login that is here but switched off: the one step to images is its switch, not a sign-in. */
+export function switchedOffImageAccount(s: Pick<RuntimeServices, 'accounts'>): Account | undefined {
+  return s.accounts.list().find((account) => account.provider === 'codex' && !account.enabled && accountCharge(account) === 'plan');
+}
+
 /** The account's small model: the newest Luna, else the lowest tier (the image tool does the work, not the chat model). */
 function codexModel(s: Pick<RuntimeServices, 'catalog'>, account: Account): ModelInfo | undefined {
   let models: ModelInfo[];
