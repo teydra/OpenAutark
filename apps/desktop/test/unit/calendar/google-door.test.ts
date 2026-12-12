@@ -280,6 +280,7 @@ test('consent: without the person’s yes nothing is sent, one question goes to 
   assert.equal(w.asks()[0].title, 'Darf Mara für Aufgaben die nötigen Kalendernamen und Termindetails an Anthropic (Claude) senden? Tipp: Schalte dort das Training mit deinen Daten aus.');
   assert.deepEqual((w.asks()[0].widget as unknown as { options: Array<{ label: string }> }).options.map((option) => option.label), ['Erlauben', 'Nicht jetzt']);
 
+  assert.match(w.asks()[0].notes ?? '', /Training ausschalten: https:\/\/privacy\.claude\.com\//);
   await w.answer('yes');
   assert.equal(hasCalendarConsent(w.s, HUMAN_ID, PLAN), true);
   const entries = (await w.list()).entries as Array<{ origin?: string }>; // the answered question stands there as a done to-do

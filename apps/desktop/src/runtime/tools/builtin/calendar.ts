@@ -368,7 +368,7 @@ const meeting = defineTool<MeetingArgs>({
       const base = (row.meeting?.attendees ?? []).map((one) => one.toLowerCase());
       const drop = new Set(dropped);
       const attendees = invited || dropped ? [...new Set([...base, ...(invited ?? [])])].filter((one) => !drop.has(one)) : row.meeting?.attendees;
-      const input: MeetingInput = { title, ...times, ...(notes ? { notes } : {}), ...(location ? { location } : {}), ...(attendees ? { attendees } : {}), ...((online ?? kept) ? { online: online ?? kept } : {}) }; // an empty list is sent: it takes everyone off
+      const input: MeetingInput = { title, ...times, ...(notes || args.notes !== undefined ? { notes } : {}), ...(location || args.where !== undefined ? { location } : {}), ...(attendees ? { attendees } : {}), ...((online ?? kept) ? { online: online ?? kept } : {}) }; // an empty list takes everyone off, '' clears a text
       const changed = await sources.putMeeting(HUMAN_ID, input, { rowId: id });
       return json({ ok: true, entry: agentEntry(changed, undefined, tz), ...asked, ...(ask && !changed.meeting?.joinUrl ? { note: NO_LINK } : {}) });
     } catch (error) { return refused(error); }

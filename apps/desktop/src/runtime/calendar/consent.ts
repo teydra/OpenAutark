@@ -51,6 +51,12 @@ const COMPANIES: Partial<Record<ProviderId, [id: string, name: string]>> = {
   copilot: ['github', 'GitHub (Copilot)'], 'kimi-cli': ['moonshot', 'Moonshot AI (Kimi)'],
 };
 
+/** Each company's own page on keeping a person's content out of training (read 12.12.2026); none found: no link. */
+const TRAINING_HELP: Record<string, string> = {
+  anthropic: 'https://privacy.claude.com/en/articles/12109829',
+  openai: 'https://help.openai.com/en/articles/7730893-data-controls-faq',
+};
+
 /** The company the question names: a plan and an API key of one provider share one answer. */
 export function companyOf(provider: string): { id: string; name: string } {
   const known = COMPANIES[provider as ProviderId];
@@ -108,11 +114,13 @@ function ask(s: ConsentServices, userId: string, turn: AgentTurn, company: { id:
   const question = german
     ? `Darf ${agent} für Aufgaben die nötigen Kalendernamen und Termindetails an ${company.name} senden? Tipp: Schalte dort das Training mit deinen Daten aus.`
     : `May ${agent} send the calendar names and event details a task needs to ${company.name}? Tip: turn off training on your data there.`;
+  const help = TRAINING_HELP[company.id];
+  const own = german
+    ? 'Autark selbst nutzt deine Google-Daten nicht, um allgemeine KI-Modelle zu entwickeln, zu verbessern oder zu trainieren.'
+    : 'Autark itself does not use your Google data to develop, improve or train general AI models.';
   const task = s.tasks.create({
     title: question, assigneeKind: 'human', createdBy: turn.agentId, origin: { source: 'calendar-consent', label: 'Google Calendar' },
-    notes: german
-      ? 'Autark selbst nutzt deine Google-Daten nicht, um allgemeine KI-Modelle zu entwickeln, zu verbessern oder zu trainieren.'
-      : 'Autark itself does not use your Google data to develop, improve or train general AI models.',
+    notes: help ? `${own}\n\n${german ? 'Training ausschalten' : 'Turn training off'}: ${help}` : own,
     widget: { type: 'choice', question, options: [{ label: german ? 'Erlauben' : 'Allow', value: 'yes' }, { label: german ? 'Nicht jetzt' : 'Not now', value: 'no' }] },
   }, { runtimeWidget: true }); // one open question per company is `asked` below
   keep(s, userId, { ...state, asked: { ...state.asked, [company.id]: { taskId: task.id, taskKey: turn.taskKey } } });
