@@ -216,7 +216,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     media: {
       analyze: (request) => hidden.mediaAnalyzer.analyze(request), audio: (request) => hidden.mediaAnalyzer.audio(request),
       image: (request) => hidden.mediaAnalyzer.image(request), preview: (request) => hidden.mediaPreview.preview(request), // 17.11.2026
-    }, pdf: (html) => hidden.pdfPrinter.print(html), // 08.12.2026: print-pdf.ts
+    }, pdf: (html) => hidden.pdfPrinter.print(html), camera: (args) => hidden.camera.capture(args), // 08.12.2026: print-pdf.ts; 12.12.2026: camera.ts
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
     memory: { read: () => process.getSystemMemoryInfo(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)

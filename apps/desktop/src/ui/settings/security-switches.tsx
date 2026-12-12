@@ -11,7 +11,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SecurityMode, SecuritySettings, SecuritySwitch } from '../../shared/model/security-settings.ts';
-import { feedbackOf, otherPcsOf, pcUseOf, SECURITY_LABELS } from '../../shared/model/security-settings.ts';
+import { cameraOf, feedbackOf, otherPcsOf, pcUseOf, SECURITY_LABELS } from '../../shared/model/security-settings.ts';
 import { bridge } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -31,7 +31,7 @@ export function saveSecurity(current: SecuritySettings, change: Partial<Security
 /** One switch: its choices, or the fixed money note in Secure mode; a read-only word where this session may not change it. */
 export function SwitchRow(props: { mode: SecurityMode; name: RowKey; settings: SecuritySettings; editable: boolean }) {
   const { mode, name, settings } = props;
-  const value = (name === 'otherPcs' ? otherPcsOf(settings) : name === 'pcUse' ? pcUseOf(settings) : name === 'feedback' ? feedbackOf(settings) : settings[name]) as string; // otherPcs: absent = yes; pcUse: absent = shared
+  const value = (name === 'otherPcs' ? otherPcsOf(settings) : name === 'pcUse' ? pcUseOf(settings) : name === 'feedback' ? feedbackOf(settings) : name === 'camera' ? cameraOf(settings) : settings[name]) as string; // otherPcs: absent = yes; pcUse: absent = shared; camera: absent = off
   const closed = mode === 'secure' && name === 'money';
   const choices = switchChoices(name);
   // Trust AI mode's money switch is one of the key agreements: Edit → "Yes, change it" every time (owner 19.11.2026).

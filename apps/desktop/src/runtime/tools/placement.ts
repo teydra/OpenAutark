@@ -73,6 +73,7 @@ function placeOn(services: RuntimeServices, tool: ToolDef, args: Record<string, 
     const target = resolveDevice(services, wanted);
     if ('error' in target) return target;
     ctx.deviceId = target.id;
+    ctx.deviceNamed = true;
     return { input, target: target.self ? undefined : target };
   }
   if (!ctx.deviceId) ctx.deviceId = undefined; // '' never names a PC

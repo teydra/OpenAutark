@@ -67,6 +67,7 @@ export interface HostServicesDeps extends TimerHooks {
   };
   /** 08.12.2026: HTML → PDF in a hidden window (main/print-pdf.ts); missing = 'unavailable'. */
   pdf?(html: string): Promise<Uint8Array>;
+  camera?(args: HostOps['camera.capture']['args']): Promise<HostOps['camera.capture']['result']>; // 12.12.2026: this PC's webcam (main/camera.ts)
   /** B-055: agents in the person's side browser (main/side-driver); missing = 'unavailable'. */
   sideBrowser?: (call: SideBrowserCall) => Promise<SideBrowserResult>;
   /** B-076: a side tab watched from another PC or a phone (main/side-driver/caster.ts checks every field); missing = 'unavailable'. */
@@ -182,6 +183,7 @@ export class HostServices {
         if (pdf.length > PDF_LIMITS.bytes) throw new WorkforceError('bad_request', `The PDF is too large (${Math.ceil(pdf.length / 1e6)} MB; the limit is ${PDF_LIMITS.bytes / 1e6} MB). Use fewer or smaller pictures and print again.`);
         return { data: ownBytes(pdf) } satisfies Result<'pdf.print'>;
       }
+      case 'camera.capture': if (this.deps.camera) return this.deps.camera(args as Args<'camera.capture'>); throw new WorkforceError('unavailable', 'The camera is not available in this build of the app.'); // main/camera.ts checks the seconds
       case 'sideBrowser': // B-055: main/side-driver answers when wired
         if (!this.deps.sideBrowser) throw new WorkforceError('unavailable', 'The side browser is not available in this window.');
         return this.deps.sideBrowser(args as unknown as Args<'sideBrowser'>); // main/side-driver checks every field

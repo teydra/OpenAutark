@@ -144,7 +144,7 @@
       "extendInfo": {
         "NSAccessibilityUsageDescription": "Autark uses the Accessibility permission to operate other apps for you – click, type and read their controls – when you ask its agents to work on this Mac.",
         "NSMicrophoneUsageDescription": "Autark uses the microphone for calls with your agents, dictation and the floating to-do button.",
-        "NSCameraUsageDescription": "Apps in the Autark workspace can ask for the camera, for example to record a video.",
+        "NSCameraUsageDescription": "Apps in the Autark workspace can ask for the camera, for example to record a video, and agents take a photo or clip when you switched Camera on in Settings.",
         "NSAppleEventsUsageDescription": "Autark asks other apps to open documents and windows when you ask its agents to, and asks Terminal to run the sign-in of an AI engine such as Claude Code or Codex."
       }
     },

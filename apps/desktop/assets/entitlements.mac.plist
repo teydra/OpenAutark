@@ -14,7 +14,7 @@
          the hardened runtime hands the app silence and macOS never asks. -->
     <key>com.apple.security.device.audio-input</key>
     <true/>
-    <!-- Camera: only workspace apps that ask for permissions="microphone,camera". -->
+    <!-- Camera: workspace apps that ask for permissions="microphone,camera", and the camera window (main/camera.ts). -->
     <key>com.apple.security.device.camera</key>
     <true/>
     <!-- osascript tells Terminal to run the engine sign-in (runtime/accounts/terminal-login.ts). -->

@@ -69,7 +69,10 @@ export const SWITCH_HINT: Readonly<Record<SecuritySwitch, string>> = {
 export const COMMANDS_OPEN_HINT = 'Open: commands run without asking and can read any file or send data anywhere this user can, including keys';
 
 /** A row of the page's head: a switch of the gate, or `pcUse` (who uses this PC – it chooses standard texts, it gates nothing). */
-export type RowKey = SecuritySwitch | 'pcUse';
+export type RowKey = SecuritySwitch | 'pcUse' | 'camera';
+
+/** 12.12.2026: the line under "Camera" – what On allows, and that it is Autark's rule, not a lock. */
+export const CAMERA_HINT = 'Lets agents take a photo or short clip with this PC\'s camera. Off stops Autark\'s camera tool; it does not lock the camera.';
 
 /** 02.12.2026: the line under "Who uses this PC", by value; both end with what the choice does to the standard texts. */
 export const PC_USE_HINT: Readonly<Record<PcUse, string>> = {
@@ -80,6 +83,7 @@ export const PC_USE_HINT: Readonly<Record<PcUse, string>> = {
 /** The line under a switch in this mode with this value. */
 export function switchHint(mode: SecurityMode, key: RowKey, value: string): string {
   if (key === 'pcUse') return PC_USE_HINT[value === 'team' ? 'team' : 'shared'];
+  if (key === 'camera') return CAMERA_HINT;
   return mode === 'secure' && key === 'commands' && value === 'yes' ? COMMANDS_OPEN_HINT : SWITCH_HINT[key];
 }
 
@@ -95,6 +99,7 @@ const YES_ASK_NO: readonly Choice[] = [...YES_ASK, { value: 'no', label: 'No' }]
 /** The choices a switch offers in Secure mode (files: everywhere or chosen folders; apps: all, chosen or ask). */
 export function switchChoices(key: RowKey): readonly Choice[] {
   if (key === 'pcUse') return [{ value: 'shared', label: 'You too' }, { value: 'team', label: 'Only the team' }];
+  if (key === 'camera') return [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }];
   if (key === 'read' || key === 'write') return [{ value: 'all', label: 'Everywhere' }, { value: 'chosen', label: 'Chosen folders' }];
   if (key === 'computer') return [{ value: 'yes', label: 'All apps' }, { value: 'chosen', label: 'Chosen apps' }, { value: 'ask', label: 'Ask' }];
   // 25.11.2026: searching stays open; a site not on the list asks ("Allow once" is one call), "Always: this site" adds it
@@ -170,7 +175,7 @@ export function switchMode(current: SecuritySettings, to: SecurityMode): Securit
   const open = securityDefaults('trust');
   const untouched = SECURITY_SWITCHES.every((key) => TRUST_SWITCHES.includes(key) || current[key] === open[key])
     && !current.readFolders.length && !current.writeFolders.length && !current.computerApps.length && !current.webDomains?.length;
-  return untouched ? { ...securityDefaults('secure'), ...(current.otherPcs ? { otherPcs: current.otherPcs } : {}), ...(current.feedback ? { feedback: current.feedback } : {}) } : { ...current, mode: 'secure' }; // otherPcs: both modes
+  return untouched ? { ...securityDefaults('secure'), ...(current.otherPcs ? { otherPcs: current.otherPcs } : {}), ...(current.feedback ? { feedback: current.feedback } : {}), ...(current.camera ? { camera: current.camera } : {}) } : { ...current, mode: 'secure' }; // otherPcs, camera: both modes
 }
 
 /** The first run's write: that mode's defaults, unless the company already is in that mode (Set up again keeps it). */
