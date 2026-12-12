@@ -29,11 +29,7 @@ export function userOfScope(scope: Scope): number | undefined {
 /** The stored text as a Scope; undefined when it is none (a missing, empty or malformed value – the caller decides what that means). */
 export function parseScope(text: unknown): Scope | undefined {
   if (text === COMPANY) return COMPANY;
-  const match = typeof text === 'string' ? /^user:([1-9]\d{0,8})$/.exec(text) : null;
-  return match ? userScope(Number(match[1])) : undefined;
-}
-
-/** Whether user `n` holds this scope's data: the company's – every user –, or their own. */
-export function heldBy(scope: Scope, n: number): boolean {
-  return scope === COMPANY || scope === userScope(n);
+  const match = typeof text === 'string' ? /^user:([1-9]\d{0,15})$/.exec(text) : null;
+  const n = match ? Number(match[1]) : NaN;
+  return Number.isSafeInteger(n) ? userScope(n) : undefined;
 }

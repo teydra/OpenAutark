@@ -19,7 +19,7 @@ import { COMPANY, userScope, type Scope } from '../shared/model/scope.ts';
 import type { Task } from '../shared/model/tasks.ts';
 import type { Db } from './db/database.ts';
 import { isSeat } from './devices/sync/home.ts';
-import { selfNumbers, userNumberOf } from './numbers/index.ts';
+import { selfNumbers, humanNumberOf } from './numbers/index.ts';
 import { chatAccess, readsTask } from './people/access.ts';
 
 /** What the task rule of people/access.ts needs of a task. */
@@ -27,7 +27,7 @@ export type ScopedTask = Pick<Task, 'id' | 'parentId' | 'assigneeKind' | 'assign
 
 /** A row whose scope is asked: by kind, with what the rule needs of it. */
 export type ScopedRow =
-  | { kind: 'chat' | 'chat_notes'; id: string }
+  | { kind: 'chat'; id: string }
   | { kind: 'message'; conversationId: string }
   | { kind: 'task'; task: ScopedTask }
   | { kind: 'calendar'; ownerId: string }
@@ -36,7 +36,7 @@ export type ScopedRow =
 
 /** The scope of the human with this record id ('human' = the owner, or a per_… id); undefined when they have no user number. */
 export function userScopeOf(db: Db, ref: string): Scope | undefined {
-  const n = userNumberOf(db, ref);
+  const n = humanNumberOf(db, ref);
   return n === undefined ? undefined : userScope(n);
 }
 
@@ -71,7 +71,7 @@ function chatScope(db: Db, id: string): Scope | undefined {
   let settings: ConversationSettings;
   try { settings = JSON.parse(String(row.settings)) as ConversationSettings; } catch { return undefined; }
   // An app-owned chat; a people's own chat (marked theirs until the owner joins: whether he reads it is not proven); a past, bridged or unknown member.
-  if (settings.system || settings.peopleChat || !membersKnown(db, [id], humans)) return undefined;
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings) || settings.system || settings.peopleChat || !membersKnown(db, [id], humans)) return undefined;
   const first = db.get<{ t: number | null }>('SELECT MIN(created_at) AS t FROM messages WHERE conversation_id = ?', [id])?.t;
   const start = first === null || first === undefined ? Infinity : Number(first);
   const readers = new Set([HUMAN_ID]);
@@ -110,7 +110,7 @@ function exists(db: Db, table: 'agents' | 'spaces' | 'people', id: string): bool
  */
 export function scopeOf(db: Db, row: ScopedRow): Scope | undefined {
   switch (row.kind) {
-    case 'chat': case 'chat_notes': return chatScope(db, row.id);
+    case 'chat': return chatScope(db, row.id);
     case 'message': return chatScope(db, row.conversationId);
     case 'task': return taskScope(db, row.task);
     case 'calendar': {

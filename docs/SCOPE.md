@@ -19,13 +19,13 @@ here**: it lands separately (0P) and nothing may rely on it before.
 
 | Row | Tag | Why |
 |---|---|---|
-| Chat, its message stream, its notes | company when **every human** reads it **from its first message**; the one human who is its only reader; else unresolved | `companyChat` is a **CEO-only** rule: a CEO reads every company chat, an employee only as a member from the join (unless the chat shares its history). A group an employee is not in, a reader who joined later, or a CEO who reads only from when it stopped being the owner's own, is not "all members" – unresolved. |
+| Chat and its message stream | company when **every human** reads it **from its first message**; the one human who is its only reader; else unresolved | `companyChat` is a **CEO-only** rule: a CEO reads every company chat, an employee only as a member from the join (unless the chat shares its history). A group an employee is not in, a reader who joined later, or a CEO who reads only from when it stopped being the owner's own, is not "all members" – unresolved. |
 | Task | company when every human `readsTask`; the owner alone for the owner's own to-do; else unresolved | A task lives in no chat: its room (its own or its quest's) and its maker/assignee decide, plus a CEO's company tasks. A past room member, `owner`, or an unknown person in its fields: unresolved. |
 | Calendar event or source | by its stored `owner_id` – see Calendar | |
 | Agent, space, person (directory rows) | company, when the row exists | See "Directory vs gates". Not derived from run data; no memory or derived row is tagged. |
 
 Always unresolved: an app-owned chat (`settings.system`), a people's own chat (`settings.peopleChat`), a chat with a past
-member, a bridged outside contact (`ext:…`) or an unknown member, anything on an employee's PC (where `human` is the
+member, a bridged outside contact (`ext:…`) or an unknown member, chat, message and task tags on an employee's PC (where `human` is the
 employee, `devices/sync/home.ts` `isSeat`), and anything whose people cannot be read.
 
 ## Calendar
@@ -67,6 +67,7 @@ employee, `devices/sync/home.ts` `isSeat`), and anything whose people cannot be 
 | 1:1 between two people | Two humans: the type has no scope for two. | DESIGN D4 (step 4) |
 | Chat of some humans only; a chat whose audience changed over time | Not every human, not one. | step 4 (B) |
 | App-owned chat (`settings.system`) | Belongs to the app. | step 4 |
+| Shared chat notes | Check note readers separately before equating them with message readers. | step 4 |
 | Stored files | One blob can be attached in several chats; the scope is the referencing row's. | step 4 |
 | Settings | One file mixes company, user and device keys. | step 1 |
 | Vault secrets, plan logins, API keys | No owner stored. | step 2 |

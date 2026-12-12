@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMPANY, heldBy, parseScope, userOfScope, userScope } from '../../../src/shared/model/scope.ts';
+import { COMPANY, parseScope, userOfScope, userScope } from '../../../src/shared/model/scope.ts';
 import { scopeOf, userScopeOf, type ScopedTask } from '../../../src/runtime/scope.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -40,14 +40,11 @@ function chat(db: Db, id: string, members: Array<[string, string, number, number
 const GROUP: Array<[string, string, number]> = [['human', 'human', 1], ['ag_one', 'agent', 1], ['ag_two', 'agent', 1]];
 
 test('the type: round trip, and nothing else parses', () => {
-  for (const text of [COMPANY, userScope(1), userScope(42)]) assert.equal(parseScope(text), text);
+  for (const text of [COMPANY, userScope(1), userScope(42), userScope(Number.MAX_SAFE_INTEGER)]) assert.equal(parseScope(text), text);
   assert.equal(userOfScope(userScope(3)), 3);
   assert.equal(userOfScope(COMPANY), undefined);
-  for (const bad of [undefined, null, '', 'Company', 'user:', 'user:0', 'user:-1', 'user:1.5', 'user:01', 'per_ben', 'agent:1']) assert.equal(parseScope(bad), undefined, String(bad));
+  for (const bad of [undefined, null, '', 'Company', 'user:', 'user:0', 'user:-1', 'user:1.5', 'user:01', 'user:9007199254740992', 'per_ben', 'agent:1']) assert.equal(parseScope(bad), undefined, String(bad));
   assert.throws(() => userScope(0), RangeError);
-  assert.equal(heldBy(COMPANY, 2), true);
-  assert.equal(heldBy(userScope(1), 2), false);
-  assert.equal(heldBy(userScope(2), 2), true);
 });
 
 test('chat: the owner\'s own chat is his; with only CEOs a group is the company\'s', (t) => {
@@ -58,7 +55,6 @@ test('chat: the owner\'s own chat is his; with only CEOs a group is the company\
   assert.equal(scope('own'), userScope(f.owner)); // a CEO does not read the owner's own chat (companyChat is false)
   assert.equal(scope('group'), COMPANY); // a CEO reads every company chat, so owner and CEO2 are every human here
   assert.equal(scopeOf(f.db, { kind: 'message', conversationId: 'own' }), userScope(f.owner));
-  assert.equal(scopeOf(f.db, { kind: 'chat_notes', id: 'group' }), COMPANY);
 });
 
 test('chat: companyChat is CEO-only – an employee outside the chat makes it unresolved, a member from the start makes it the company\'s', (t) => {
@@ -144,4 +140,6 @@ test('userScopeOf: a human by record id; none without a user number', (t) => {
   assert.equal(userScopeOf(f.db, 'human'), userScope(f.owner));
   assert.equal(userScopeOf(f.db, ANNA), userScope(f.anna!));
   assert.equal(userScopeOf(f.db, 'per_nobodynow'), undefined);
+  giveUser(f.db, 'ag_one', 'ai', 1);
+  assert.equal(userScopeOf(f.db, 'ag_one'), undefined);
 });
