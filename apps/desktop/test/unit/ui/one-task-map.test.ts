@@ -19,7 +19,7 @@ const { fetchTask } = await import('../../../src/ui/tasks/task-cache.ts');
 
 const DAY = Date.UTC(2026, 10, 30, 0, 0);
 const row = (id: string, extra: Partial<TaskView> = {}): TaskView => ({
-  id, kind: 'todo', title: id, notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human', priority: 0, ledger: {},
+  id, kind: 'todo', title: id, notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human', requester: 'human', priority: 0, ledger: {},
   sort: 0, rev: 1, createdAt: DAY + 1, updatedAt: DAY + 1, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false, ...extra,
 });
 const step = (n: number, extra: Partial<Task> = {}): Task => row(`task_step${n}`, { parentId: 'task_quest', sort: n, ...extra });

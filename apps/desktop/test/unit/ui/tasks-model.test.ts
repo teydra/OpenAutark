@@ -15,7 +15,7 @@ function task(patch: Partial<TaskView> = {}): TaskView {
   seq++;
   return {
     id: patch.id ?? `task_${seq}`, kind: 'todo', conversationId: 'ch_a', title: `Task ${seq}`, notes: '', status: 'open', assigneeKind: 'team',
-    createdBy: 'human', priority: 0, ledger: {}, sort: seq, rev: 1, createdAt: NOW - 1000 * seq, updatedAt: NOW,
+    createdBy: 'human', requester: 'human', priority: 0, ledger: {}, sort: seq, rev: 1, createdAt: NOW - 1000 * seq, updatedAt: NOW,
     steps: [], progress: { done: 0, total: 0 }, conversationTitle: 'Alpha', running: false,
     ...patch,
   };

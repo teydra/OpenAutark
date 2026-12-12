@@ -16,7 +16,7 @@ const names = (id: string) => ({ ag_ida: 'Ida', per_mara: 'Mara' } as Record<str
 
 function task(extra: Partial<TaskView> = {}): TaskView {
   return {
-    id: 'task_1', kind: 'todo', title: 'T', notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'human', priority: 0,
+    id: 'task_1', kind: 'todo', title: 'T', notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'human', requester: 'human', priority: 0,
     ledger: {}, sort: 0, rev: 0, createdAt: SINCE, updatedAt: SINCE, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false, ...extra,
   };
 }

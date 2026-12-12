@@ -17,7 +17,7 @@ let seq = 0;
 function task(patch: Partial<Task> = {}): Task {
   seq++;
   return {
-    id: `task_${String(seq).padStart(8, '0')}`, kind: 'todo', title: `T${seq}`, notes: '', status: 'open', assigneeKind: 'human', createdBy: 'ag_mira',
+    id: `task_${String(seq).padStart(8, '0')}`, kind: 'todo', title: `T${seq}`, notes: '', status: 'open', assigneeKind: 'human', createdBy: 'ag_mira', requester: 'ag_mira',
     priority: 0, ledger: {}, sort: seq, rev: 1, createdAt: NOW, updatedAt: NOW, ...patch,
   };
 }

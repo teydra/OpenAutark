@@ -157,7 +157,7 @@ test('a row an older PC sends afterwards is read into the same one home', (t) =>
     status: 'waiting', depends_on: '["sign"]', assigned_by: HUMAN_ID, waiting_on: JSON.stringify({ on: 'outside', why: 'A date' }),
     widget: JSON.stringify({ type: 'timer', label: 'Later', at: new Date(UNTIL).toISOString() }), ledger: JSON.stringify({ plan: ['Check'] }),
     notes: '', kind: 'todo', priority: 0, sort: 0, rev: 1, files: '[]', private: 0,
-  }), { s: h.services, first: false });
+  }), { s: h.services, first: false }, false);
   const late = h.tasks.get('late')!;
   assert.deepEqual(late.waitingOn?.ids, ['sign']);
   assert.equal(late.at, UNTIL);
