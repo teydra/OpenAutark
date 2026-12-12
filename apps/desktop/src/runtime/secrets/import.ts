@@ -17,8 +17,10 @@
 // the review task covers only the entries that came without a description (an earlier import's "not described yet"
 // counts as none), and its brief names several logins of one service by their account ("OpenAI - max@firma.de").
 // 09.12.2026 (security review of the browser import): a login that came from a browser (`fromBrowser`) is stored under its
-// site's host only – no page title, no URL path, query or fragment (they can hold a reset or session token, and secrets.list
-// shows an entry's name and description to every agent), no tags, folder or route of the file. A new entry is written
+// site's host only – no page title, no URL query or fragment, no path (they can hold a reset or session token, and secrets.list
+// shows an entry's name and description to every agent) – except one plain letters-only word of it ("example.test/shop")
+// when one import holds several logins of that site (11.12.2026: two entries both named "example.test" looked like a
+// duplicate; a word of letters cannot be a token) –, no tags, folder or route of the file. A new entry is written
 // create-only (a second import at the same moment that picked the same id gets a new one); the review task asks for the
 // sign-in check only when the person opted in (`check`).
 // Owns: turning parsed items into catalog entries, the summary and the review task. Never: logs, returns or keeps a
@@ -111,12 +113,31 @@ function entryOf(item: ImportedLogin | ImportedCard, format: string, date: strin
 /** What an import takes besides the items: `fromBrowser` – a browser's own logins or its export (host only, see the header). */
 export interface ImportOptions { fileName?: string; now: number; createdBy?: string; fromBrowser?: boolean }
 
-/** A browser's login reduced to what the catalog may show: the host as name and url, never a title, path, query or tag. */
-function hostOnly(item: ImportedLogin): ImportedLogin {
+/** The plain word that opens a URL path ("shop" of example.test/shop): letters only, so it can never be a token. */
+const pathWord = (url: string | undefined): string => {
+  try { return url ? /^\/([a-z][a-z-]{1,23})(?:\/|$)/i.exec(new URL(url).pathname)?.[1]?.toLowerCase() ?? '' : ''; } catch { return ''; }
+};
+
+/** The hosts that several logins of one import share with different paths – only their names get the path word. */
+function sharedHosts(items: ParsedExport['items']): Set<string> {
+  const paths = new Map<string, Set<string>>();
+  for (const item of items) {
+    if (item.type !== 'login' || !item.url || item.url.startsWith('android app ')) continue;
+    try { const host = new URL(item.url).host; (paths.get(host) ?? paths.set(host, new Set()).get(host)!).add(pathWord(item.url)); } catch { /* no host */ }
+  }
+  return new Set([...paths].filter(([, set]) => set.size > 1).map(([host]) => host));
+}
+
+/**
+ * A browser's login reduced to what the catalog may show: the host as name and url, never a title, query or tag. Logins of a
+ * site that has several (`shared`) get the path's first plain word in the name ("example.test/shop"): no look of a duplicate.
+ */
+function hostOnly(item: ImportedLogin, shared: Set<string>): ImportedLogin {
   const host = item.url?.startsWith('android app ') ? item.url : (() => { try { return item.url ? new URL(item.url).host : ''; } catch { return ''; } })();
+  const word = shared.has(host) ? pathWord(item.url) : '';
   return {
     type: 'login', password: item.password, ...(item.username ? { username: item.username } : {}), ...(item.totp ? { totp: item.totp } : {}), ...(item.notes ? { notes: item.notes } : {}),
-    ...(host ? { name: host, url: item.url!.startsWith('android app ') ? host : `https://${host}` } : {}),
+    ...(host ? { name: word ? `${host}/${word}` : host, url: item.url!.startsWith('android app ') ? host : `https://${host}` } : {}),
   };
 }
 
@@ -138,10 +159,11 @@ export async function importParsed(vault: Vault, parsed: ParsedExport, options: 
   const values = new Set(prints.values); // what the vault holds, plus each value stored below
   const known = prints.logins.map((login) => ({ ...login, site: siteOf(login.source ? (login.source.includes('://') ? login.source : `https://${login.source}`) : undefined) || (login.source ?? '') }));
   const seen = new Set<string>();
+  const shared = options.fromBrowser ? sharedHosts(parsed.items) : new Set<string>();
   const taken: Array<{ id: string }> = [...vault.list(), ...vault.groups()]; // the ids in use, kept here (no list per entry)
   for (const given of parsed.items) {
     if (options.fromBrowser && given.type !== 'login') { result.skipped++; continue; } // a browser holds logins only
-    const item = options.fromBrowser && given.type === 'login' ? hostOnly(given) : given;
+    const item = options.fromBrowser && given.type === 'login' ? hostOnly(given, shared) : given;
     if (item.type === 'value') {
       const print = prints.print(item.value);
       if (values.has(print)) { result.unchanged++; continue; }

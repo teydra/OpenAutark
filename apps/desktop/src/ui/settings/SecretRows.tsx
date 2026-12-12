@@ -72,7 +72,7 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
   const [line, setLine] = useState<Line | undefined>(undefined);
   const [busy, setBusy] = useState<'' | 'add' | 'import'>('');
   const [over, setOver] = useState(false);
-  const [finding, setFinding] = useState(false); // 09.12.2026: the "Find browser passwords" panel in the band's slot
+  const [finding, setFinding] = useState(false); // 09.12.2026: the "Import from browsers" panel in the band's slot
   const bandRef = useRef<HTMLDivElement>(null); // the band, not the drop zone: that holds the whole catalog and is taller than the view
   const canImport = can('secrets.import');
   const canFind = can('secrets.browserImport') && can('secrets.browserSources');
@@ -134,10 +134,10 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
               <div class="secret-band-body"><NameValueRows rows={rows} onChange={(next) => { setRows(next); setLine(undefined); }} onEnter={add} /></div>
               <BandFoot line={line?.text ?? BAND_HINT} tone={line?.tone ?? 'muted'}>
                 <Button variant="primary" class="small" busy={busy === 'add'} disabled={!ready.length || busy !== ''} onClick={add}>Add</Button>
+                {canFind && <button type="button" class="button secondary small" onClick={() => setFinding(true)}>Import from browsers</button>}
                 {canImport && (
                   <button type="button" class="button secondary small" onClick={pick}>Choose file…</button>
                 )}
-                {canFind && <button type="button" class="button secondary small" onClick={() => setFinding(true)}>Find browser passwords</button>}
                 <button type="button" class="button ghost small secret-band-more" onClick={() => props.onForm(true)}>Login, card or fields…</button>
               </BandFoot>
             </>

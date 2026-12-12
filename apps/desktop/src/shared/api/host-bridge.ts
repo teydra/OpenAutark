@@ -59,6 +59,8 @@ export interface HostOps {
   keepAwake: { args: { reason: string }; result: { id: number } };
   releaseAwake: { args: { id: number }; result: { ok: true } };
   setBadge: { args: { count: number }; result: { ok: true } };
+  /** Brings Autark's window to the front (restored, focused) – after a guided export, when the browser covers it. */
+  'window.show': { args: Record<string, never>; result: { ok: true } };
   /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
   'repair.fresh': { args: { schema?: number }; result: { ok: true } };
   /** The old-data to-do's "Bring back all my old data" (bridge, main/old-profile.ts stageBringBack): main answers, stages the token, quits and opens this company again. */
@@ -66,8 +68,8 @@ export interface HostOps {
   /** Repair only: main answers, then quits and opens this company again. */
   'repair.relaunch': { args: Record<string, never>; result: { ok: true } };
   'repair.downloads': { args: Record<string, never>; result: { path: string } };
-  /** The person's own Downloads and Documents as the OS names them (redirected to OneDrive, localized): where a browser's password export lands (secrets/browser-export-guided.ts). */
-  'user.folders': { args: Record<string, never>; result: { downloads: string; documents: string; desktop: string } };
+  /** The person's own Downloads, Documents and Desktop as the OS names them (redirected to OneDrive, localized), `more`: their Music, Pictures, Videos and home folder – where a browser's password export may land (secrets/browser-export-guided.ts). */
+  'user.folders': { args: Record<string, never>; result: { downloads: string; documents: string; desktop: string; more?: string[] } };
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
   /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
@@ -166,7 +168,7 @@ export type HostOp = keyof HostOps;
 
 export const HOST_OPS: readonly HostOp[] = [
   'storage.ready', 'encrypt', 'decrypt', 'notify', 'openExternal', 'openPath', 'screenshot', 'displays', 'idleSeconds',
-  'keepAwake', 'releaseAwake', 'setBadge',
+  'keepAwake', 'releaseAwake', 'setBadge', 'window.show',
   'repair.fresh', 'repair.bringBack', 'repair.relaunch', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
   'user.folders',
   'media.analyze', // MM4
