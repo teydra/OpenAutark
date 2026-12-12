@@ -16,6 +16,7 @@ import { loginChoice, useValue, USE_AUTO, USE_LOCAL, USE_OFF, PLAN_DICTATION } f
 import { accountCharge } from '../../shared/model/charge.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { functionStatus, loginsFor, STT_LOGINS, type SttLogin } from '../models/functions.ts';
+import { listenerBills } from './listen-transcribe.ts';
 import { spansFromInline, type SpanMark } from '../../shared/voice/marks.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -45,6 +46,8 @@ export type Hearing = Heard & {
   by?: HeardBy;
   /** The ChatGPT plan was asked first and gave no text. */
   planMissed?: true;
+  /** Dictation: this PC's small model wrote it because no better way could – nobody chose it. */
+  fallback?: true;
 };
 
 export type HearingWay = 'plan' | 'listener' | 'login' | 'service' | 'local';
@@ -57,14 +60,19 @@ export const NO_TEXT = 'The transcription returned no usable text.';
  *   "off" – none;
  *   "auto" / "codex" – the ChatGPT plan's endpoint, a listening model, the configured transcription endpoint, another
  *     plan login that hears (models/functions.ts STT_LOGINS), the local model when one is downloaded. The login is
- *     included in a plan, so it comes before the endpoint when that one bills per use (`paidService`);
+ *     included in a plan, so it comes before the endpoint when that one bills per use (`paidService`) and before the
+ *     listening model when only a pay-per-use key listens (`paidListener`; a free endpoint then comes first too);
  *   "antigravity" – that login first (the ChatGPT plan is not asked), then the rest;
  *   a model id – that transcription endpoint first (no plan is asked), then a listening model, then the local model.
  */
-export function hearingOrder(choice: string, paidService = false): HearingWay[] {
+export function hearingOrder(choice: string, paidService = false, paidListener = false): HearingWay[] {
   if (choice === USE_OFF) return [];
   if (choice === USE_LOCAL) return ['local'];
-  if (choice === USE_AUTO || choice === PLAN_DICTATION) return paidService ? ['plan', 'listener', 'login', 'service', 'local'] : ['plan', 'listener', 'service', 'login', 'local'];
+  if (choice === USE_AUTO || choice === PLAN_DICTATION) {
+    // the four orders (the login goes before what bills per use; a free listener or endpoint goes before the login)
+    if (paidListener) return paidService ? ['plan', 'login', 'listener', 'service', 'local'] : ['plan', 'service', 'login', 'listener', 'local'];
+    return paidService ? ['plan', 'listener', 'login', 'service', 'local'] : ['plan', 'listener', 'service', 'login', 'local'];
+  }
   if (loginChoice('stt', choice)) return ['login', 'listener', 'service', 'local'];
   return ['service', 'listener', 'local'];
 }
@@ -77,7 +85,7 @@ export function hearingWays(s: Hears): HearingWay[] {
   try { choice = useValue(s.settings.get().routing, 'stt'); } catch { /* a stub without settings: nothing picked */ }
   const picked = functionStatus(s, 'stt').choice;
   const service = picked ? s.accounts.get(picked.accountId) : undefined;
-  return hearingOrder(choice, service !== undefined && accountCharge(service) === 'paid');
+  return hearingOrder(choice, service !== undefined && accountCharge(service) === 'paid', listenerBills(s));
 }
 
 /** The plan login that hears now, and what it is asked before; undefined: none is ready here, or the choice leaves it out. */

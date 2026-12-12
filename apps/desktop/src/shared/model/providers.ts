@@ -377,3 +377,7 @@ export const ACP_PLAN_PROVIDERS: readonly ProviderId[] = ['gemini-cli', 'antigra
 export function isAcpPlan(provider: ProviderId): boolean {
   return ACP_PLAN_PROVIDERS.includes(provider);
 }
+
+/** Providers without an OpenAI-compatible /audio/transcriptions (plans, CLIs, media-only APIs; Google's answers 404 there,
+ *  12.12.2026): their models hear, where they can, as a chat turn (runtime decision/listener.ts). */
+export const NO_TRANSCRIPTION: ReadonlySet<string> = new Set(['codex', 'claude', 'anthropic', 'google', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli', 'elevenlabs', 'fal']);
