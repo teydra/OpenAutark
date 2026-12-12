@@ -10,8 +10,7 @@
 // second header inside it). Phone: Back as the lead and the cells [call][chat tabs][feedback] at the row's end (the
 // feedback cell as on every phone row, feedback/cell.tsx; the details sheet keeps its own top line). Who works and what comes from the chat's running runs
 // (lib/working.ts runsIn) – the same line on every device –, a running split group as one entry (B-057).
-// 12.12.2026: a 1:1 about a topic reads "name · topic" on the computer; on the phone that one line was cut inside the
-// name, so there the topic is the title and the name is the resting line under it.
+// On the phone a 1:1 about a topic gives each its own line (topic over name): one "name · topic" line is cut there.
 // 04.12.2026 (a task opens as the normal chat): a task's room has Back as its lead on the desktop too (to where the person
 // came from – a chat, the page, a link, the side pane –, the Tasks page only on a cold start straight into the task:
 // tasks/jump.ts closeTask; a recording not sent yet asks first), the task's state as its resting line

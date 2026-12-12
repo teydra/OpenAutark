@@ -135,6 +135,8 @@ export function displayTitle(
   viewerId: string,
   nameOf: (id: string) => string | undefined,
 ): string {
+  const parts = nameAndTopic(chat, active, viewerId, nameOf);
+  if (parts) return `${parts.name} · ${parts.topic}`;
   const stored = chat.title.trim();
   const names = (ids: string[]) => ids.map((id) => nameOf(id)?.trim()).filter((name): name is string => Boolean(name));
   const ids = active.map((member) => member.memberId);
@@ -142,9 +144,7 @@ export function displayTitle(
   if (active.length === 2) {
     const other = counterpartId(active, viewerId);
     if (other === undefined) return title || names(ids).join(' & ') || stored;
-    const name = nameOf(other)?.trim() || '';
-    if (!title) return name || stored;
-    return name ? `${name} · ${title}` : title;
+    return nameOf(other)?.trim() || title || stored;
   }
   return title || names(ids.filter((id) => id !== viewerId)).join(', ') || stored;
 }

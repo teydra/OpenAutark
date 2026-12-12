@@ -1,6 +1,6 @@
 // The chat header of a 1:1 with a topic on the phone page (the runtime's own UI in Chromium, fake engine, isolated profile).
-// The one-line "name · topic" title was cut inside the name on a narrow phone ("Man…"), so the topic was never to be seen
-// (12.12.2026, a 270 px phone). On the phone the topic is the title and the name is the line under it.
+// One "name · topic" line is cut inside the name on a narrow phone ("Man…"), so on the phone the topic is the title and
+// the name is the line under it.
 // Run: npm run build && node --test test/ui/phone-topic-header-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { test } from 'node:test';
@@ -12,6 +12,7 @@ import { ownPageUrl, startRuntime } from '../e2e/lib/runtime-client.mjs';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 
 const TOPIC = 'Tick test for the phone app';
+const LONG_TOPIC = 'Tick test for the phone app and every other thing we want to check before release';
 // The runtime's own page needs an installed Chrome or Edge (as secret-attachments-window.test.mjs opens it);
 // AUTARK_TEST_CHROMIUM names another browser.
 const executablePath = process.env.AUTARK_TEST_CHROMIUM;
@@ -71,6 +72,18 @@ test('phone: the header of a chat with a topic shows the topic, at 270, 360 and 
     assert.equal(now.sub.text, manager.name, `${width} px: the name is the line under it`);
     assert.ok(now.page <= 1, `${width} px: the page does not scroll sideways (${now.page}px)`);
   }
+
+  // a topic too long for the line is cut at its end; the name under it stays whole
+  const long = await rpc.call('chats.create', { title: LONG_TOPIC, agentIds: [manager.id] });
+  await page.setViewportSize({ width: 270, height: 640 });
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, long.id);
+  await page.waitForFunction((topic) => document.querySelector('.chat-header .chat-title')?.textContent === topic, LONG_TOPIC, { timeout: 15_000 });
+  await shot(page, 'long-topic-header-270');
+  const cut = await page.locator('.chat-header .chat-title').evaluate((el) => ({ over: el.scrollWidth > el.clientWidth, end: getComputedStyle(el).textOverflow }));
+  assert.deepEqual(cut, { over: true, end: 'ellipsis' }, 'a long topic ends in "…"');
+  const under = await header();
+  assert.equal(under.sub.shown, manager.name, `the whole name is under a long topic (only "${under.sub.shown}")`);
+  assert.ok(under.page <= 1, `a long topic does not scroll the page sideways (${under.page}px)`);
 
   // the computer's header is as before: one line "name · topic"
   const desktop = await open({ viewport: { width: 1280, height: 800 } });
