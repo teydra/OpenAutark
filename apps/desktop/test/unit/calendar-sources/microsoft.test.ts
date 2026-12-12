@@ -1,20 +1,26 @@
 // 29.11.2026: the Microsoft provider (Outlook.com, Microsoft 365, Teams) against a fake Graph – the preset, the refused
 // connect without a client (the ICS way), the browser consent through the shared island ending in a source with the
-// account's address and meeting kind, a full read with paging (all-day, declined, cancelled, Teams link, the person's
-// answer), writing (create with attendees and a Teams link, change, remove, accept / decline), free/busy with an
+// account's address and meeting kind, a read with paging (all-day, declined, cancelled, Teams link, the person's
+// answer), every calendar of the account with the main one's delta, a busy Graph (429 / 503 with Retry-After), writing (create with attendees and a Teams link, change, remove, accept / decline), free/busy with an
 // unshared calendar, a stale access token refreshed once and a sign-in that is gone.
 // Owns: checks of runtime/calendar/sources/microsoft/*.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
+import type { Landing, ProviderRead, ReadResult } from '../../../src/runtime/calendar/sources/provider.ts';
 import { occurrenceOf } from '../../../src/runtime/calendar/sources/microsoft/graph-events.ts';
 import { MICROSOFT_ICS_WAY, MICROSOFT_PRESET } from '../../../src/runtime/calendar/sources/microsoft/index.ts';
 import { BUILT_IN_MICROSOFT_CLIENT_ID } from '../../../src/runtime/calendar/sources/built-in-clients.ts';
 import { ReconnectNeeded } from '../../../src/runtime/calendar/sources/oauth-account.ts';
 import { CLIENT, FULL_SCOPE, microsoftWorld, timed, until } from './microsoft-fake.ts';
 
-const WINDOW = (w: ReturnType<typeof microsoftWorld>) => ({ from: w.vienna('2026-10-17'), to: w.vienna('2026-12-23') });
+const HOME = (w: ReturnType<typeof microsoftWorld>): ProviderRead => ({ window: { from: w.vienna('2026-10-17'), to: w.vienna('2026-12-23') }, zone: 'Europe/Vienna', mode: 'home' });
+/** Every entry a read brought whole. */
+const itemsOf = (read: ReadResult) => read.streams.flatMap((stream) => (stream.kind === 'snapshot' ? stream.items : []));
+/** The entry a write left at Outlook. */
+const written = async (landing: Promise<Landing>) => (await landing).upserts[0]!;
 const row = (externalId: string, extra: Partial<CalendarEvent> = {}) => ({ externalId, ...extra }) as CalendarEvent;
 
 async function connected() {
@@ -60,7 +66,7 @@ for (const startWithOwn of [false, true]) {
     const refresh = async (source: typeof first.source) => {
       const firstCall = w.fake.tokenForms.length;
       w.h.clock.advance(2 * 3_600_000);
-      await w.provider.read(source, WINDOW(w), 'Europe/Vienna');
+      await w.provider.read(source, HOME(w));
       const calls = w.fake.tokenForms.slice(firstCall).filter((form) => form.get('grant_type') === 'refresh_token');
       assert.equal(calls.length, 1);
       return [calls[0].get('client_id'), calls[0].get('client_secret')];
@@ -132,12 +138,10 @@ test('read pages through the window and maps all-day, declined, cancelled, Teams
   fake.add(timed('mine', '2026-10-28', '08:00', '09:00', { isOrganizer: true, onlineMeetingUrl: 'http://insecure.example/x', responseStatus: { response: 'organizer' } }));
   fake.add(timed('open', '2026-10-29', '08:00', '09:00', { responseStatus: { response: 'none' } }));
   fake.add(timed('far', '2027-06-01', '08:00', '09:00'));
-  const result = await provider.read(source, WINDOW(w), 'Europe/Vienna');
-  assert.ok('full' in result);
-  const byId = new Map(result.full.map((one) => [one.externalId, one]));
+  const byId = new Map(itemsOf(await provider.read(source, HOME(w))).map((one) => [one.externalId, one]));
   assert.deepEqual([...byId.keys()].sort(), ['holiday', 'mine', 'open', 'team'], 'declined, cancelled and out-of-window entries are none');
-  assert.equal(fake.apiCalls().filter((call) => call.includes('calendarView')).length, 3, 'six in the window: three pages of two');
-  assert.equal(fake.calls.find((call) => call.url.includes('calendarView'))!.headers.prefer, 'outlook.timezone="UTC", outlook.body-content-type="text"');
+  assert.equal(fake.apiCalls().filter((call) => call === 'GET /me/calendarView').length, 3, 'six in the window: three pages of two');
+  assert.equal(fake.calls.find((call) => call.url.includes('/calendarView?'))!.headers.prefer, 'outlook.timezone="UTC", outlook.body-content-type="text"');
   const team = byId.get('team')!;
   assert.deepEqual([team.title, team.notes, team.etag, team.startAt, team.endAt], ['Team sync', 'Agenda', 'W/"1"', w.vienna('2026-10-26', '10:00'), w.vienna('2026-10-26', '11:00')]);
   assert.deepEqual(team.meeting, { location: 'Room 4', joinUrl: 'https://teams.microsoft.com/l/meetup-join/x', organizer: 'boss@example.com', attendees: ['robin@example.com', 'kim@example.com'], response: 'tentative' });
@@ -149,7 +153,7 @@ test('read pages through the window and maps all-day, declined, cancelled, Teams
 
 test('put creates an entry with attendees and a Teams link; the answer is the entry as Outlook has it', async () => {
   const { w, source } = await connected();
-  const entry = await w.provider.put(source, { title: 'Review', startAt: w.vienna('2026-10-30', '14:00'), endAt: w.vienna('2026-10-30', '15:00'), notes: 'Slides', location: 'HQ', attendees: ['kim@example.com'], online: 'any' });
+  const entry = await written(w.provider.put(source, { title: 'Review', startAt: w.vienna('2026-10-30', '14:00'), endAt: w.vienna('2026-10-30', '15:00'), notes: 'Slides', location: 'HQ', attendees: ['kim@example.com'], online: 'any' }));
   const [sent] = w.fake.bodies('POST', '/me/events');
   assert.deepEqual([sent.subject, sent.body, sent.isAllDay, sent.start, sent.end, sent.location, sent.attendees, sent.isOnlineMeeting, sent.onlineMeetingProvider], [
     'Review', { contentType: 'text', content: 'Slides' }, false, { dateTime: '2026-10-30T13:00:00', timeZone: 'UTC' }, { dateTime: '2026-10-30T14:00:00', timeZone: 'UTC' },
@@ -157,19 +161,19 @@ test('put creates an entry with attendees and a Teams link; the answer is the en
   assert.deepEqual([entry.title, entry.startAt, entry.endAt, entry.meeting?.response, entry.meeting?.attendees], ['Review', w.vienna('2026-10-30', '14:00'), w.vienna('2026-10-30', '15:00'), 'organizer', ['kim@example.com']]);
   assert.match(entry.meeting!.joinUrl!, /^https:\/\/teams\.microsoft\.com\//);
   assert.ok(entry.etag);
-  const plain = await w.provider.put(source, { title: 'Lunch', startAt: w.vienna('2026-10-30', '12:00'), endAt: w.vienna('2026-10-30', '13:00') });
+  const plain = await written(w.provider.put(source, { title: 'Lunch', startAt: w.vienna('2026-10-30', '12:00'), endAt: w.vienna('2026-10-30', '13:00') }));
   const [, second] = w.fake.bodies('POST', '/me/events');
   assert.deepEqual([second.attendees, second.isOnlineMeeting, plain.meeting?.joinUrl], [undefined, undefined, undefined], 'no attendees, no link unless asked');
 });
 
 test('put all-day writes the local dates; a change patches the entry and keeps its link', async () => {
   const { w, source } = await connected();
-  const day = await w.provider.put(source, { title: 'Offsite', startAt: w.vienna('2026-11-02'), endAt: w.vienna('2026-11-03'), allDay: true });
+  const day = await written(w.provider.put(source, { title: 'Offsite', startAt: w.vienna('2026-11-02'), endAt: w.vienna('2026-11-03'), allDay: true }));
   const [sent] = w.fake.bodies('POST', '/me/events');
   assert.deepEqual([sent.isAllDay, sent.start, sent.end], [true, { dateTime: '2026-11-02T00:00:00', timeZone: 'UTC' }, { dateTime: '2026-11-03T00:00:00', timeZone: 'UTC' }]);
   assert.deepEqual([day.allDay, day.startAt, day.endAt], [true, w.vienna('2026-11-02'), w.vienna('2026-11-03')]);
-  const made = await w.provider.put(source, { title: 'Call', startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30'), online: 'any' });
-  const changed = await w.provider.put(source, { title: 'Call (moved)', startAt: w.vienna('2026-11-04', '10:00'), endAt: w.vienna('2026-11-04', '10:30'), online: 'any' }, row(made.externalId, { meeting: made.meeting }));
+  const made = await written(w.provider.put(source, { title: 'Call', startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30'), online: 'any' }));
+  const changed = await written(w.provider.put(source, { title: 'Call (moved)', startAt: w.vienna('2026-11-04', '10:00'), endAt: w.vienna('2026-11-04', '10:30'), online: 'any' }, row(made.externalId, { meeting: made.meeting })));
   const [patch] = w.fake.bodies('PATCH', `/me/events/${made.externalId}`);
   assert.deepEqual([patch.subject, patch.start.dateTime, patch.isOnlineMeeting], ['Call (moved)', '2026-11-04T09:00:00', undefined], 'its link is not asked for again');
   assert.deepEqual([changed.externalId, changed.title, changed.startAt, changed.meeting?.joinUrl], [made.externalId, 'Call (moved)', w.vienna('2026-11-04', '10:00'), made.meeting?.joinUrl]);
@@ -180,11 +184,11 @@ test('a personal account (no Teams for work): isOnlineMeeting goes without a pro
   personal.fake.allowedProviders = ['skypeForConsumer']; personal.fake.defaultProvider = 'unknown';
   const source = (await personal.connect()).source;
   const times = { startAt: personal.vienna('2026-11-04', '09:00'), endAt: personal.vienna('2026-11-04', '09:30') };
-  const none = await personal.provider.put(source, { title: 'Call', ...times, online: 'any' });
+  const none = await written(personal.provider.put(source, { title: 'Call', ...times, online: 'any' }));
   const [sent] = personal.fake.bodies('POST', '/me/events');
   assert.deepEqual([sent.isOnlineMeeting, 'onlineMeetingProvider' in sent, none.meeting?.joinUrl], [true, false, undefined], 'asked for without a provider; this fake gave no link');
   personal.fake.linkWithoutProvider = true;
-  const some = await personal.provider.put(source, { title: 'Call 2', ...times, online: 'teams' });
+  const some = await written(personal.provider.put(source, { title: 'Call 2', ...times, online: 'teams' }));
   assert.match(some.meeting!.joinUrl!, /^https:\/\/teams\.microsoft\.com\//);
   assert.equal('onlineMeetingProvider' in personal.fake.bodies('POST', '/me/events')[1], false);
   const work = await connected();
@@ -196,7 +200,7 @@ test('a join URL in online goes into the place only; no online meeting is asked 
   const { w, source } = await connected();
   const zoom = 'https://us02web.zoom.us/j/12345?pwd=hidden';
   const times = { startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30') };
-  const entry = await w.provider.put(source, { title: 'Zoom call', ...times, notes: 'Agenda', online: zoom });
+  const entry = await written(w.provider.put(source, { title: 'Zoom call', ...times, notes: 'Agenda', online: zoom }));
   const [sent] = w.fake.bodies('POST', '/me/events');
   assert.deepEqual([sent.location, sent.body.content, sent.isOnlineMeeting], [{ displayName: zoom }, 'Agenda', undefined]);
   assert.equal(entry.meeting?.joinUrl, zoom, 'read back from the place');
@@ -214,13 +218,13 @@ test('cancel with a reason uses /cancel with the comment when people are invited
   fake.add(timed('a', '2026-11-05', '10:00', '11:00'));
   fake.add(timed('b', '2026-11-05', '12:00', '13:00'));
   fake.add(timed('c', '2026-11-05', '14:00', '15:00'));
-  await provider.remove(source, row('a', { meeting: { attendees: ['kim@example.com'] } }), 'Sick, sorry');
+  await provider.remove(source, row('a', { meeting: { attendees: ['kim@example.com'] } }), { reason: 'Sick, sorry' });
   assert.deepEqual(fake.bodies('POST', '/me/events/a/cancel'), [{ comment: 'Sick, sorry' }]);
   assert.equal(fake.events.has('a'), false);
   await provider.remove(source, row('b', { meeting: { attendees: ['kim@example.com'] } }));
-  await provider.remove(source, row('c'), 'Nobody to tell');
+  await provider.remove(source, row('c'), { reason: 'Nobody to tell' });
   assert.deepEqual(fake.apiCalls().filter((call) => /\/me\/events\/[bc]\b/.test(call)), ['DELETE /me/events/b', 'DELETE /me/events/c'], 'no reason or no invited: DELETE as before');
-  await provider.remove(source, row('a', { meeting: { attendees: ['kim@example.com'] } }), 'again'); // already gone: fine
+  await provider.remove(source, row('a', { meeting: { attendees: ['kim@example.com'] } }), { reason: 'again' }); // already gone: fine
 });
 
 test('remove deletes the entry and a missing one counts as done; reply accepts or declines and tells the organizer', async () => {
@@ -229,15 +233,15 @@ test('remove deletes the entry and a missing one counts as done; reply accepts o
   fake.add(timed('a', '2026-11-05', '10:00', '11:00'));
   fake.add(timed('b', '2026-11-05', '12:00', '13:00'));
   fake.add(timed('c', '2026-11-05', '14:00', '15:00'));
-  await provider.remove(source, row('a'));
+  assert.deepEqual(await provider.remove(source, row('a')), { calendarId: 'primary', upserts: [], removals: ['a'] });
   assert.equal(fake.events.has('a'), false);
   await provider.remove(source, row('a'));
   const accepted = await provider.reply(source, row('b'), 'accepted', 'See you');
   assert.deepEqual(fake.bodies('POST', '/me/events/b/accept'), [{ sendResponse: true, comment: 'See you' }]);
-  assert.equal(accepted?.meeting?.response, 'accepted');
-  assert.equal((await provider.reply(source, row('b'), 'tentative'))?.meeting?.response, 'tentative');
+  assert.equal(accepted.upserts[0]!.meeting?.response, 'accepted');
+  assert.equal((await provider.reply(source, row('b'), 'tentative')).upserts[0]!.meeting?.response, 'tentative');
   assert.deepEqual(fake.bodies('POST', '/me/events/b/tentativelyAccept'), [{ sendResponse: true }]);
-  assert.equal(await provider.reply(source, row('c'), 'declined'), undefined);
+  assert.deepEqual(await provider.reply(source, row('c'), 'declined'), { calendarId: 'primary', upserts: [], removals: ['c'] });
   assert.deepEqual(fake.bodies('POST', '/me/events/c/decline'), [{ sendResponse: true }]);
   await assert.rejects(provider.reply(source, row('gone'), 'accepted'), /not in the Outlook calendar/);
 });
@@ -266,14 +270,13 @@ test('a stale access token is refreshed once; a sign-in that is gone needs a new
   const { fake, provider } = w;
   fake.add(timed('a', '2026-10-26', '10:00', '11:00'));
   fake.validAccess = new Set(); // the held token went stale
-  const result = await provider.read(source, WINDOW(w), 'Europe/Vienna');
-  assert.ok('full' in result && result.full.length === 1);
+  assert.equal(itemsOf(await provider.read(source, HOME(w))).length, 1);
   const refreshes = fake.tokenForms.filter((form) => form.get('grant_type') === 'refresh_token');
   assert.equal(refreshes.length, 1);
   assert.deepEqual([refreshes[0].get('client_id'), refreshes[0].get('client_secret'), refreshes[0].get('scope')], [CLIENT, null, 'offline_access User.Read Calendars.ReadWrite']);
-  assert.equal(fake.apiCalls().filter((call) => call.includes('calendarView')).length, 2, 'one 401, one retry');
+  assert.equal(fake.apiCalls().filter((call) => call === 'GET /me/calendars').length, 2, 'one 401, one retry');
   fake.rejectAll = true;
-  await assert.rejects(provider.read(source, WINDOW(w), 'Europe/Vienna'), (error: Error) => error instanceof ReconnectNeeded && error.message === 'Microsoft sign-in expired. Connect again.');
+  await assert.rejects(provider.read(source, HOME(w)), (error: Error) => error instanceof ReconnectNeeded && error.message === 'Microsoft sign-in expired. Connect again.');
   fake.rejectAll = false;
   fake.validAccess = new Set();
   fake.refreshError = 'invalid_grant';
@@ -289,10 +292,76 @@ test('cannotWrite names a read-only connection; a failure is a user-safe sentenc
   const fine = await connected();
   assert.equal(fine.w.provider.cannotWrite(fine.source), undefined);
   fine.w.fake.down = true;
-  await assert.rejects(fine.w.provider.read(fine.source, WINDOW(fine.w), 'Europe/Vienna'), (error: Error) => error.message === 'Outlook answered with HTTP 503.');
+  await assert.rejects(fine.w.provider.read(fine.source, HOME(fine.w)), (error: Error) => error.message === 'Outlook is busy. Try again in a moment.');
   fine.w.fake.down = false;
   await fine.w.provider.disconnect(fine.source);
   const before = fine.w.fake.tokenForms.length;
-  await fine.w.provider.read(fine.source, WINDOW(fine.w), 'Europe/Vienna');
+  await fine.w.provider.read(fine.source, HOME(fine.w));
   assert.equal(fine.w.fake.tokenForms.length, before + 1, 'the forgotten access token is fetched again');
+});
+
+test('429 and 503 ask the scheduler to slow down, for as long as Retry-After says, on reads and writes', async () => {
+  const { w, source } = await connected();
+  const busy = (wait: number | undefined) => (error: unknown) => error instanceof WorkforceError && error.code === 'rate_limited' && error.retryAfterMs === wait && !error.message.includes('secret');
+  for (const status of [429, 503] as const) {
+    for (const retryAfter of [7, undefined]) {
+      w.fake.throttle = { status, retryAfter };
+      const wait = retryAfter === undefined ? undefined : retryAfter * 1000;
+      await assert.rejects(w.provider.read(source, HOME(w)), busy(wait), `read ${status}`);
+      await assert.rejects(w.provider.put(source, { title: 'x', startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '10:00') }), busy(wait), `write ${status}`);
+    }
+  }
+});
+
+test('a personal account: Outlook names an alias as the owner of the person\'s calendars, they are theirs all the same', async () => {
+  const { w, source } = await connected();
+  const alias = 'outlook_0001@outlook.com';
+  w.fake.mainOwner = alias;
+  w.fake.calendars = [{ id: 'AAMk-trips', name: 'Trips', canEdit: true, owner: alias }, { id: 'AAMk-team', name: 'Team', canEdit: true, owner: 'boss@example.com' }];
+  const read = await w.provider.read(source, HOME(w));
+  assert.deepEqual(read.calendars!.map((one) => [one.id, one.access]), [['primary', 'owner'], ['AAMk-trips', 'owner'], ['AAMk-team', 'writer']]);
+});
+
+test('every calendar of the account is read; the delta of the main one says "unchanged", the others are read whole; a write goes to the calendar named', async () => {
+  const { w, source } = await connected();
+  const { fake, provider, repo } = w;
+  fake.calendars = [{ id: 'AAMk-team', name: 'Team', canEdit: true, owner: 'boss@example.com' }, { id: 'AAMk-holidays', name: 'Holidays', canEdit: false, owner: 'holidays@example.com' }];
+  fake.add(timed('a', '2026-10-26', '10:00', '11:00'));
+  fake.add(timed('t', '2026-10-27', '10:00', '11:00'), 'AAMk-team');
+  const held = () => w.h.db.all<{ calendar_id: string; external_id: string }>('SELECT calendar_id, external_id FROM calendar_events WHERE source_id = ? ORDER BY calendar_id, external_id', [source.id])
+    .map((one) => `${one.calendar_id}:${one.external_id}`);
+  const sync = async () => {
+    const read = await provider.read(source, HOME(w));
+    w.deps.rows.apply(source, read, HOME(w));
+    return read;
+  };
+  const views = () => fake.apiCalls().filter((call) => call === 'GET /me/calendarView').length;
+  const shape = (read: ReadResult) => read.streams.map((stream) => [stream.calendarId, stream.kind]);
+
+  const first = await sync();
+  assert.deepEqual(first.calendars!.map((one) => [one.id, one.access, one.writable]), [['primary', 'owner', true], ['AAMk-team', 'writer', true], ['AAMk-holidays', 'reader', false]]);
+  assert.deepEqual(shape(first), [['primary', 'snapshot'], ['AAMk-team', 'snapshot'], ['AAMk-holidays', 'snapshot']]);
+  assert.deepEqual(held(), ['AAMk-team:t', 'primary:a']);
+  assert.ok(repo.stream(source.id, 'primary')?.cursor, 'the main calendar keeps its delta link');
+  assert.equal(repo.stream(source.id, 'AAMk-team')?.cursor, undefined);
+
+  const before = views();
+  assert.deepEqual(shape(await sync()), [['primary', 'unchanged'], ['AAMk-team', 'snapshot'], ['AAMk-holidays', 'snapshot']]);
+  assert.equal(views(), before, 'nothing changed: the main calendar is not read');
+  assert.deepEqual(held(), ['AAMk-team:t', 'primary:a']);
+
+  fake.add(timed('b', '2026-10-28', '10:00', '11:00'));
+  assert.equal(shape(await sync())[0]![1], 'snapshot');
+  assert.deepEqual(held(), ['AAMk-team:t', 'primary:a', 'primary:b']);
+
+  fake.deltaExpired = true;
+  fake.events.delete('b');
+  assert.equal(shape(await sync())[0]![1], 'snapshot', 'a delta link Outlook no longer takes: read whole');
+  assert.deepEqual(held(), ['AAMk-team:t', 'primary:a']);
+
+  const made = await provider.put(source, { title: 'Planning', startAt: w.vienna('2026-10-29', '10:00'), endAt: w.vienna('2026-10-29', '11:00') }, undefined, { calendarId: 'AAMk-team' });
+  assert.equal(made.calendarId, 'AAMk-team');
+  assert.equal(fake.bodies('POST', '/me/calendars/AAMk-team/events').length, 1);
+  w.deps.rows.land(source, made);
+  assert.deepEqual(held(), [`AAMk-team:${made.upserts[0]!.externalId}`, 'AAMk-team:t', 'primary:a'].sort());
 });

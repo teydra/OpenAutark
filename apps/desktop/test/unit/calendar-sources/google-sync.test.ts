@@ -15,6 +15,9 @@ import { vienna } from './ics-fixtures.ts';
 
 const BUILT_IN_GOOGLE_CLIENT_ID = 'fake-autark-desktop.apps.googleusercontent.com';
 const BUILT_IN_GOOGLE_CLIENT_SECRET = 'fake-autark-desktop-value';
+/** The sync token kept for one calendar of the source. */
+const cursorOf = (w: ReturnType<typeof world>, sourceId: string, calendarId = 'primary') =>
+  w.db.get<{ cursor: string | null }>('SELECT cursor FROM calendar_streams WHERE source_id = ? AND calendar_id = ?', [sourceId, calendarId])?.cursor ?? undefined;
 function fakeBundledGoogle(t: import('node:test').TestContext) {
   const globals = globalThis as typeof globalThis & { __AUTARK_GOOGLE_OAUTH__?: { clientId: string; clientSecret: string } };
   globals.__AUTARK_GOOGLE_OAUTH__ = { clientId: BUILT_IN_GOOGLE_CLIENT_ID, clientSecret: BUILT_IN_GOOGLE_CLIENT_SECRET };
@@ -111,7 +114,7 @@ test('connect: PKCE S256 consent on the loopback, opened in the browser; the tok
   const params = Object.fromEntries(url.searchParams);
   assert.deepEqual([params.client_id, params.redirect_uri, params.response_type, params.code_challenge_method, params.access_type, params.prompt],
     [CLIENT, 'http://127.0.0.1:50123', 'code', 'S256', 'offline', 'consent']);
-  assert.deepEqual(params.scope.split(' ').sort(), ['https://www.googleapis.com/auth/calendar.app.created', 'https://www.googleapis.com/auth/calendar.events.owned', 'https://www.googleapis.com/auth/calendar.events.readonly', 'openid']);
+  assert.deepEqual(params.scope.split(' ').sort(), ['https://www.googleapis.com/auth/calendar.app.created', 'https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events.owned', 'https://www.googleapis.com/auth/calendar.events.readonly', 'openid']);
   assert.deepEqual(w.opened, [authUrl], 'opened in the system browser');
   assert.equal(page.status, 200);
   assert.match(page.body, /signed in/);
@@ -130,7 +133,7 @@ test('connect: PKCE S256 consent on the loopback, opened in the browser; the tok
   const reads = google.calls.filter((call) => call.url.includes('/calendars/primary/events'));
   assert.equal(reads.length, 2);
   assert.ok(reads.every((call) => !call.url.includes('syncToken')) && reads[0].url.includes('singleEvents=true') && reads[0].url.includes('timeMin='));
-  assert.equal(w.sourceRows()[0].sync_token, 'st-4');
+  assert.equal(cursorOf(w, source.id), 'st-4');
   const rows = new Map(w.eventRows(source.id).map((row) => [row.external_id, row]));
   assert.deepEqual([...rows.keys()].sort(), ['holiday', 'meet-1', 'meet-2'], 'declined events are no busy time');
   assert.deepEqual([rows.get('holiday')!.all_day, rows.get('holiday')!.start_at, rows.get('holiday')!.end_at], [1, vienna('2026-10-26'), vienna('2026-10-27')]);
@@ -159,7 +162,7 @@ test('incremental reads apply changes since the token; a deleted series takes it
   assert.deepEqual([...rows.keys()].sort(), ['meet-1', 'meet-3'], 'the series and its instances went; events past the window are not kept');
   assert.deepEqual([rows.get('meet-1')!.start_at, rows.get('meet-1')!.rev], [vienna('2026-10-26', '12:00'), 1]);
   assert.equal(w.of('calendar.removed').length, 2);
-  assert.equal(w.sourceRows()[0].sync_token, 'st-7');
+  assert.equal(cursorOf(w, source.id), 'st-7');
   google.expireTokens = true;
   google.put(timed('meet-4', '2026-10-30', '08:00', '09:00'));
   w.clock.advance(60_000);
@@ -215,4 +218,52 @@ test('removing the Google source removes its rows and vault entry and asks Googl
   assert.deepEqual(google.revoked, ['rt-1']);
   assert.deepEqual([w.sourceRows().length, w.eventRows(source.id).length, w.secretRows().filter((row) => row.label === 'Google Calendar sign-in').length], [0, 0, 0]);
   assert.deepEqual(w.sources.google(), { configured: true, connected: false });
+});
+
+test('every calendar of the account is read: a hidden one is not, one that fails keeps its rows, one no longer listed loses them', async () => {
+  const { google, w, connect } = await setup();
+  google.others = [{ id: 'team@group.calendar.google.com', summary: 'Team', accessRole: 'writer', selected: true }, { id: 'hidden@group.calendar.google.com', summary: 'Hidden', accessRole: 'reader' }];
+  for (const one of google.others) google.calendars.set(one.id, new Map([['same', { ...timed('same', '2026-10-28', '09:00', '10:00'), status: 'confirmed' }]]));
+  google.put(timed('same', '2026-10-27', '09:00', '10:00'));
+  const { source } = await connect();
+  const held = () => w.db.all<{ calendar_id: string; external_id: string }>('SELECT calendar_id, external_id FROM calendar_events WHERE source_id = ? ORDER BY calendar_id, external_id', [source.id])
+    .map((one) => `${one.calendar_id}:${one.external_id}`);
+  assert.deepEqual(held(), ['primary:same', 'team@group.calendar.google.com:same'], 'the same id in two calendars is two entries; the unticked one is not read');
+  assert.deepEqual(w.sources.repo.calendars(source.id).map((one) => [one.id, one.access, one.writable]),
+    [['primary', 'owner', true], ['hidden@group.calendar.google.com', 'reader', false], ['team@group.calendar.google.com', 'writer', false]]);
+  google.broken.add('team@group.calendar.google.com');
+  google.put(timed('new', '2026-10-29', '09:00', '10:00'));
+  w.clock.advance(60_000);
+  await person(w).sync(source.id);
+  assert.deepEqual(held(), ['primary:new', 'primary:same', 'team@group.calendar.google.com:same'], 'what did not answer stays as it was');
+  google.broken.clear();
+  google.others = [];
+  google.calendars.clear();
+  w.clock.advance(60_000);
+  await person(w).sync(source.id);
+  assert.deepEqual(held(), ['primary:new', 'primary:same'], 'a calendar no longer listed takes its rows along');
+});
+
+test('a read that stops at the page cap removes nothing and keeps no cursor; the next one reads whole again', async () => {
+  const { google, w, connect } = await setup();
+  google.put(timed('a', '2026-10-26', '10:00', '11:00'));
+  google.put(timed('b', '2026-10-27', '10:00', '11:00'));
+  const { source } = await connect();
+  assert.ok(cursorOf(w, source.id));
+  // the token expires, b is gone at Google, and more events follow than the pages read reach
+  google.expireTokens = true;
+  google.primary.delete('b');
+  google.pageSize = 1;
+  for (let i = 0; i < 45; i++) google.put(timed(`more-${String(i).padStart(2, '0')}`, '2026-10-28', '10:00', '11:00'));
+  w.clock.advance(60_000);
+  await person(w).sync(source.id);
+  const ids = () => w.eventRows(source.id).map((row) => row.external_id as string);
+  assert.ok(ids().includes('b'), 'a partial answer removes nothing');
+  assert.equal(cursorOf(w, source.id), undefined);
+  google.pageSize = 100;
+  w.clock.advance(60_000);
+  await person(w).sync(source.id);
+  assert.equal(ids().includes('b'), false);
+  assert.equal(ids().length, 46);
+  assert.ok(cursorOf(w, source.id));
 });

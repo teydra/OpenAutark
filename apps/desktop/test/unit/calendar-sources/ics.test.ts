@@ -6,7 +6,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstMeetingUrl, icsAddress, readIcs, withJoinLink } from '../../../src/runtime/calendar/sources/ics.ts';
+import { fetchIcs, firstMeetingUrl, icsAddress, readIcs, withJoinLink } from '../../../src/runtime/calendar/sources/ics.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
+import { answer } from './fixture.ts';
 import { parseDuration, parseLine, readCalendar, unescapeText, unfold } from '../../../src/runtime/calendar/sources/ics-parse.ts';
 import { parseIcsTime, zoneOf } from '../../../src/runtime/calendar/sources/ics-time.ts';
 import { FROM, GOOGLE_EXPORT, OUTLOOK_EVENT, TO, VIENNA, vienna } from './ics-fixtures.ts';
@@ -212,4 +214,13 @@ test('meeting info is clipped to its limits', () => {
   const item = meetingRead(meetingFeed(vevent('big', `LOCATION:${'L'.repeat(500)}`, ...many)))?.get('big')!;
   assert.equal(item.meeting!.location!.length, 200);
   assert.equal(item.meeting!.attendees!.length, 50);
+});
+
+test('a calendar link that answers 429 or 503 asks the scheduler to slow down, for as long as Retry-After says', async () => {
+  for (const status of [429, 503]) {
+    for (const [headers, wait] of [[{ 'retry-after': '7' }, 7000], [{}, undefined]] as const) {
+      await assert.rejects(fetchIcs(async () => answer(status, 'busy', headers), 'https://example.com/family.ics'),
+        (error: unknown) => error instanceof WorkforceError && error.code === 'rate_limited' && error.retryAfterMs === wait, ``);
+    }
+  }
 });

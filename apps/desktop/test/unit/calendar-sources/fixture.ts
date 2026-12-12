@@ -88,7 +88,7 @@ export function world(options: { now?: number; fetch?: FetchFn; env?: Record<str
 
   const calls: FetchCall[] = [];
   /** ICS address → its answer (a function gets the call count). */
-  const feeds = new Map<string, FetchResponse | ((count: number) => FetchResponse)>();
+  const feeds = new Map<string, FetchResponse | ((count: number) => FetchResponse | Promise<FetchResponse>)>();
   let feedCalls = 0;
   const icsFetch: FetchFn = async (url, init) => {
     calls.push({ method: init.method, url, headers: init.headers, body: init.body });

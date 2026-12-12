@@ -147,7 +147,7 @@ export class GoogleMirror {
 
   /** The app calendar of the account as Google lists it (the lowest id when there are several); undefined: none. */
   private async findCalendar(api: GoogleApi): Promise<string | undefined> {
-    const found = (await api.listCalendars()).filter((entry) => entry.summary === WORKFORCE_CALENDAR && (!entry.accessRole || entry.accessRole === 'owner'));
+    const found = (await api.listCalendars('owner')).filter((entry) => entry.summary === WORKFORCE_CALENDAR && (!entry.accessRole || entry.accessRole === 'owner'));
     return found.map((entry) => entry.id).sort()[0];
   }
 

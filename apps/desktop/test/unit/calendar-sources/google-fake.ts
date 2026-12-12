@@ -12,7 +12,7 @@ import { answer, type FetchCall } from './fixture.ts';
 const json = (status: number, body: unknown) => answer(status, body === undefined ? '' : JSON.stringify(body), { 'content-type': 'application/json' });
 
 export const BOTH_SCOPES = 'https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.readonly';
-export const ALL_SCOPES = `${BOTH_SCOPES} https://www.googleapis.com/auth/calendar.events.owned openid`;
+export const ALL_SCOPES = `${BOTH_SCOPES} https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.owned openid`;
 export const MEET_LINK = 'https://meet.google.com/abc-defg-hij';
 
 export class FakeGoogle {
@@ -30,6 +30,10 @@ export class FakeGoogle {
   /** calendarList does not show the app calendars yet (Google's list lags behind an insert). */
   hideFromList = false;
   pageSize = 2;
+  /** Further calendars of the person's list (their events sit in `calendars` under the same id). */
+  others: Array<{ id: string; summary: string; accessRole: string; selected?: boolean }> = [];
+  /** Calendars whose events Google does not answer for now. */
+  broken = new Set<string>();
   private calendarSeq = 0;
   expireTokens = false;
   /** The Calendar API answers 503 (the token endpoint still works). */
@@ -80,7 +84,7 @@ export class FakeGoogle {
     const path = target.pathname.replace('/calendar/v3', '').split('/').map(decodeURIComponent);
     const body = init.body ? JSON.parse(init.body) as GoogleEvent : undefined;
     if (path[1] === 'users' && path[2] === 'me' && path[3] === 'calendarList' && init.method === 'GET') {
-      return json(200, { items: [{ id: 'robin@example.com', summary: 'robin@example.com', accessRole: 'owner', primary: true }, ...(this.hideFromList ? [] : [...this.calendars.keys()]).map((id) => ({ id, summary: this.titles.get(id), accessRole: 'owner' }))] });
+      return json(200, { items: [{ id: 'robin@example.com', summary: 'robin@example.com', accessRole: 'owner', primary: true }, ...(this.hideFromList ? [] : [...this.calendars.keys()]).filter((id) => !this.others.some((one) => one.id === id)).map((id) => ({ id, summary: this.titles.get(id), accessRole: 'owner' })), ...this.others] });
     }
     if (path[1] === 'calendars' && path.length === 2 && init.method === 'POST') {
       const id = `wf-cal-${++this.calendarSeq}@group.calendar.google.com`;
@@ -92,6 +96,7 @@ export class FakeGoogle {
     const calendarId = path[2];
     if (path[3] !== 'events') return json(404, {});
     if (calendarId === 'primary') return path[4] || init.method !== 'GET' ? this.writePrimary(init.method, path[4], target.searchParams, body) : this.listPrimary(target.searchParams);
+    if (this.broken.has(calendarId)) return json(500, { error: { errors: [{ reason: 'backendError' }] } });
     const events = this.calendars.get(calendarId);
     if (!events) return json(404, { error: { errors: [{ reason: 'notFound' }] } });
     const eventId = path[4];

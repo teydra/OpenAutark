@@ -39,7 +39,7 @@ test('freshen: a provider that does not answer holds the read for 8 s at most, w
   const readAt = w.clock.now();
   w.clock.advance(37 * MIN);
   let release: () => void = () => undefined;
-  (w.sources as unknown as { fetchFn: FetchFn }).fetchFn = async () => { await new Promise<void>((done) => { release = done; }); return answer(200, GOOGLE_EXPORT); };
+  w.feeds.set(LINK, async () => { await new Promise<void>((done) => { release = done; }); return answer(200, GOOGLE_EXPORT); });
   let said: { since?: number } | undefined | 'waiting' = 'waiting';
   const reading = w.sources.freshen([HUMAN_ID]).then((value) => { said = value; });
   await tick();

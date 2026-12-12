@@ -36,6 +36,7 @@ import { sql as planVoiceOn } from './migrations/134-plan-voice-on.ts';
 import { sql as agentLook } from './migrations/135-agent-look.ts';
 import { sql as creditOwner } from './migrations/137-credit-owner.ts';
 import { sql as syncUnitsLogical } from './migrations/138-sync-units-logical.ts';
+import { sql as calendarEngine } from './migrations/141-calendar-engine.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
@@ -94,6 +95,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 135, name: 'agent-look', sql: agentLook }, // 09.12.2026 faces & voices: agents.look – the agent's own look line
   { version: 137, name: 'credit-owner', sql: creditOwner },
   { version: 138, name: 'sync-units-logical', sql: syncUnitsLogical }, // 23.1.110: sync_units.l – a version's logical time (stamp.ts compareVersions)
+  { version: 141, name: 'calendar-engine', sql: calendarEngine }, // 12.12.2026 rebuild C: several calendars per account, entries keyed per calendar, per-calendar cursors (140: one-home merges first)
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

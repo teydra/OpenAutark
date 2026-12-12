@@ -71,10 +71,12 @@ export async function* candidates(input: CaldavInput, srv: SrvResolver): AsyncGe
   } catch { /* no SRV record */ }
 }
 
-export interface FoundCalendar { path: string; name: string; writable: boolean }
+export interface FoundCalendar { path: string; name: string; writable: boolean; color?: string; /** Changes with every change inside the calendar. */ ctag?: string }
 export interface Found {
   /** The origin the calendars live on (iCloud: the account's own partition host). */
   server: string;
+  /** The path that holds the calendars (listed again at each read). */
+  home: string;
   calendars: FoundCalendar[];
   writeHref?: string;
   /** The account's own e-mail address from calendar-user-address-set. */
@@ -90,16 +92,36 @@ function resolve(href: string, base: string): URL | undefined {
   try { const url = new URL(href, base); return allowedUrl(url) ? url : undefined; } catch { return undefined; }
 }
 
+/** The collections that hold events in a listing of the calendar home (PROPFIND depth 1 answered from `url`). */
+export function collections(xml: string, url: string, origin: string): FoundCalendar[] {
+  const calendars: FoundCalendar[] = [];
+  for (const response of multistatus(xml)) {
+    const prop = response.prop;
+    if (!dig(prop, 'resourcetype', 'calendar')) continue;
+    const components = child(prop, 'supported-calendar-component-set');
+    if (components && components.kids.length && !components.kids.some((kid) => kid.name === 'comp' && kid.attrs.name?.toUpperCase() === 'VEVENT')) continue;
+    const at = resolve(response.href, url);
+    if (!at || at.origin !== origin) continue;
+    const privileges = child(prop, 'current-user-privilege-set');
+    // a server that does not report privileges is tried (a refused write says so then)
+    const writable = !privileges || privileges.kids.some((privilege) => privilege.kids.some((kid) => WRITE.includes(kid.name)));
+    const color = /^#[0-9a-f]{6}/i.exec(textAt(prop, 'calendar-color') ?? '')?.[0];
+    const ctag = textAt(prop, 'getctag') ?? textAt(prop, 'sync-token');
+    calendars.push({ path: at.pathname + at.search, name: textAt(prop, 'displayname') ?? '', writable, ...(color ? { color } : {}), ...(ctag ? { ctag } : {}) });
+  }
+  return calendars;
+}
+
 /** The principal → home → collections walk from `start`. undefined: nothing calendar-like there (try the next candidate). Throws 'forbidden' for a refused login. */
 export async function walk(dav: Dav, start: URL): Promise<Found | undefined> {
   const asked = await dav.send('PROPFIND', start.href, { depth: '0', body: BODIES.principal });
-  if (asked.status === 401 || asked.status === 403) throw refusal(asked.status, 'The account');
+  if ([401, 403, 429, 503].includes(asked.status)) throw refusal(asked.status, 'The account', asked.retryAfter);
   if (asked.status !== 207) return undefined;
   const first = multistatus(asked.text)[0];
   const principalHref = hrefs(dig(first?.prop, 'current-user-principal'))[0];
   const principal = (principalHref && resolve(principalHref, asked.url)) || new URL(asked.url);
   const homeAnswer = await dav.send('PROPFIND', principal.href, { depth: '0', body: BODIES.home });
-  if (homeAnswer.status === 401 || homeAnswer.status === 403) throw refusal(homeAnswer.status, 'The account');
+  if ([401, 403, 429, 503].includes(homeAnswer.status)) throw refusal(homeAnswer.status, 'The account', homeAnswer.retryAfter);
   if (homeAnswer.status !== 207) return undefined;
   const props = multistatus(homeAnswer.text)[0]?.prop;
   const homeHref = hrefs(child(props, 'calendar-home-set'))[0];
@@ -108,24 +130,12 @@ export async function walk(dav: Dav, start: URL): Promise<Found | undefined> {
   const mailto = hrefs(child(props, 'calendar-user-address-set')).map((value) => /^mailto:(.+)$/i.exec(value)?.[1]?.trim().toLowerCase()).find((value) => value && isEmail(value));
   const defaultHref = hrefs(child(props, 'schedule-default-calendar-url'))[0];
   const listing = await dav.send('PROPFIND', home.href, { depth: '1', body: BODIES.calendars });
-  if (listing.status === 401 || listing.status === 403) throw refusal(listing.status, 'The account');
+  if ([401, 403, 429, 503].includes(listing.status)) throw refusal(listing.status, 'The account', listing.retryAfter);
   if (listing.status !== 207) return undefined;
-  const calendars: FoundCalendar[] = [];
-  for (const response of multistatus(listing.text)) {
-    const prop = response.prop;
-    if (!dig(prop, 'resourcetype', 'calendar')) continue;
-    const components = child(prop, 'supported-calendar-component-set');
-    if (components && components.kids.length && !components.kids.some((kid) => kid.name === 'comp' && kid.attrs.name?.toUpperCase() === 'VEVENT')) continue;
-    const url = resolve(response.href, listing.url);
-    if (!url || url.origin !== home.origin) continue;
-    const privileges = child(prop, 'current-user-privilege-set');
-    // a server that does not report privileges is tried (a refused write says so then)
-    const writable = !privileges || privileges.kids.some((privilege) => privilege.kids.some((kid) => WRITE.includes(kid.name)));
-    calendars.push({ path: url.pathname + url.search, name: textAt(prop, 'displayname') ?? '', writable });
-  }
+  const calendars = collections(listing.text, listing.url, home.origin);
   if (!calendars.length) return undefined;
   const preferred = defaultHref ? resolve(defaultHref, homeAnswer.url) : undefined;
   const byDefault = preferred && calendars.find((calendar) => calendar.writable && calendar.path.replace(/\/$/, '') === preferred.pathname.replace(/\/$/, ''));
   const write = byDefault ?? calendars.find((calendar) => calendar.writable && PREFERRED.test(calendar.name)) ?? calendars.find((calendar) => calendar.writable);
-  return { server: home.origin, calendars, ...(write ? { writeHref: write.path } : {}), ...(mailto ? { address: mailto } : {}) };
+  return { server: home.origin, home: home.pathname, calendars, ...(write ? { writeHref: write.path } : {}), ...(mailto ? { address: mailto } : {}) };
 }

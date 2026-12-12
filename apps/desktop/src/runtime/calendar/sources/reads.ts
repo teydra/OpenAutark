@@ -1,6 +1,6 @@
-// What is read and when it lands (rebuild C step 2, slice 2): the schedule (sources/scheduler.ts) with what each view
-// shows, one read of one connection – the usual window around today and the other ranges on screen, each through the
-// service's readWindow –, the rows of such a read, and the status it leaves. The usual window carries the provider's
+// What is read and when (rebuild C step 2, slice 2): the schedule (sources/scheduler.ts) with what each view shows,
+// one read of one connection – the usual window around today and the other ranges on screen, each through the service's
+// readWindow, which lands its rows (sources/apply.ts) – and the status it leaves. The usual window carries the provider's
 // sync cursor; another range is read without it and never takes rows of the usual window.
 // Owns: the ranges on screen and which of them each source has read (memory only). Never: a provider's protocol.
 
@@ -9,12 +9,11 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { CONNECT_ONCE, type CalendarWriter } from '../writer.ts';
-import type { SourceRows } from './apply.ts';
 import type { GoogleMirror } from './google-mirror.ts';
 import type { GoogleCalendar } from './google.ts';
 import { HttpFailure } from './http.ts';
 import { ReconnectNeeded } from './oauth-account.ts';
-import type { ReadResult, SyncWindow } from './provider.ts';
+import type { SyncWindow } from './provider.ts';
 import type { SourceRecord, SourcesRepo } from './repo.ts';
 import { RangeScheduler, type Polled, type ReadReason, type Throttled } from './scheduler.ts';
 import { failureText } from './writes.ts';
@@ -35,8 +34,6 @@ const AFTER_DAYS = 365;
 /** What the Google mirror writes into the app's own calendar. */
 const MIRROR_BEFORE_DAYS = 7;
 const MIRROR_AFTER_DAYS = 60;
-/** How far past the usual window a full Google read keeps rows (google.ts). */
-const BEYOND_MS = 7 * 86_400_000;
 /** A source read well this recently is not read again for a mere "sync now". */
 const FRESH_MS = 30_000;
 const SLOW_DOWN = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded']);
@@ -50,40 +47,7 @@ function throttleOf(error: unknown): Throttled | undefined {
   return retryAfterMs ? { retryAfterMs } : {};
 }
 
-const overlaps = (item: { startAt: number; endAt: number }, window: SyncWindow): boolean => item.startAt < window.to && Math.max(item.endAt, item.startAt + 1) > window.from;
 const rangeKey = (window: SyncWindow): string => `${window.from}-${window.to}`;
-
-/**
- * A read's rows land. Home: rows outside the window go, unless a view shows their range; then the provider keeps what it
- * keeps of the read (its next sync token). Range: only rows outside the usual window `home` can go, and no token moves.
- */
-export function landRead(rows: SourceRows, record: SourceRecord, read: ReadResult, request: ReadRequest, home: SyncWindow): void {
-  const stored = rows.calendar.bySource(record.id);
-  if (request.mode === 'range') {
-    const items = ('full' in read ? read.full : read.upserts).filter((item) => overlaps(item, request.window));
-    const wanted = new Set(items.map((item) => item.externalId));
-    const gone = 'full' in read ? stored.filter((row) => row.externalId && !wanted.has(row.externalId) && overlaps(row, request.window) && !overlaps(row, home)).map((row) => row.externalId!) : [];
-    rows.change(record, items, gone);
-    return;
-  }
-  const kept = new Set(stored.filter((row) => !overlaps(row, home) && request.held.some((window) => overlaps(row, window))).map((row) => row.id));
-  if ('full' in read) {
-    if (!kept.size) rows.replace(record, read.full);
-    else {
-      const wanted = new Set(read.full.map((item) => item.externalId));
-      rows.change(record, read.full, stored.filter((row) => row.externalId && !wanted.has(row.externalId) && !kept.has(row.id)).map((row) => row.externalId!));
-    }
-  } else {
-    // "No longer in the window" does not take a row a view shows; what was deleted there goes with that range's read.
-    const removals = read.removals.filter((externalId) => {
-      const hit = rows.calendar.bySeries(record.id, externalId);
-      return !hit.length || hit.some((row) => !kept.has(row.id));
-    });
-    const past = stored.filter((row) => row.externalId && row.startAt >= home.to + BEYOND_MS && !kept.has(row.id)).map((row) => row.externalId!);
-    rows.change(record, read.upserts, [...removals, ...past]);
-  }
-  read.keep?.();
-}
 
 export interface ReadsDeps {
   repo: SourcesRepo;

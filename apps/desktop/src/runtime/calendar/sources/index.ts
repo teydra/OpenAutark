@@ -1,6 +1,6 @@
 // Connected calendars (B-041 track G; 29.11.2026 every kind of calendar): the calendar_sources rows (sources/repo.ts; a
 // vault id instead of an ICS address, a password or a refresh token), each read by its provider (sources/provider.ts)
-// into calendar_events (sources/apply.ts) for the window −7 … +60 days – ICS links read only (sources/ics.ts), Google
+// into calendar_events (sources/apply.ts) for the window −30 … +365 days and the ranges on screen – ICS links read only (sources/ics-provider.ts), Google
 // (sources/google.ts; sources/google-mirror.ts writes the app's own rows into a "Workforce" calendar from the one
 // writing PC), Microsoft = Outlook.com, Microsoft 365, Teams (sources/microsoft/), CalDAV = iCloud, Fastmail, Nextcloud
 // … (sources/caldav/) – and 'calendar.sources' events (owner only) whenever a source, its status or its rows change.
@@ -27,7 +27,7 @@ import type { CalendarSources } from '../../contracts/calendar.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { CalendarWriter } from '../writer.ts';
 import type { HumanCalendar } from './human.ts';
-import { landRead, SourceReads, type ReadRequest } from './reads.ts';
+import { SourceReads, type ReadRequest } from './reads.ts';
 import type { ReadReason } from './scheduler.ts';
 import { SourceRows } from './apply.ts';
 import { CaldavCalendar } from './caldav/index.ts';
@@ -35,9 +35,10 @@ import { GoogleMirror } from './google-mirror.ts';
 import { GoogleCalendar } from './google.ts';
 import { globalFetch, type FetchFn } from './http.ts';
 import { fetchIcs, icsAddress, readIcs } from './ics.ts';
+import { IcsCalendar } from './ics-provider.ts';
 import { isZone } from './ics-time.ts';
 import { MicrosoftCalendar } from './microsoft/index.ts';
-import type { Provider, ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
+import type { Provider, ProviderDeps, SignInProvider } from './provider.ts';
 import { signInExpired, SourceWrites } from './writes.ts';
 import type { LoopbackServerFactory } from '../../apps/oauth/loopback.ts';
 import { publicSource, SourcesRepo, type SourceRecord } from './repo.ts';
@@ -105,7 +106,7 @@ export class CalendarSourcesImpl implements CalendarSources {
     this.googleClient = new GoogleCalendar(deps);
     this.microsoftClient = new MicrosoftCalendar(deps);
     this.caldav = new CaldavCalendar(deps);
-    this.providers = { ics: { read: (record, window, zone) => this.readIcsSource(record, window, zone) }, google: this.googleClient, microsoft: this.microsoftClient, caldav: this.caldav };
+    this.providers = { ics: new IcsCalendar(deps), google: this.googleClient, microsoft: this.microsoftClient, caldav: this.caldav };
     this.mirror = new GoogleMirror({ s, repo: this.repo, writer: this.pcWriter, google: this.googleClient, zone: () => this.zone(), reconnect: (source) => this.needsReconnect(source.id) });
     this.writes = new SourceWrites({
       repo: this.repo, rows: this.rows, providers: this.providers, log: s.log, view: (record) => this.view(record), needsReconnect: (id) => this.needsReconnect(id),
@@ -356,16 +357,9 @@ export class CalendarSourcesImpl implements CalendarSources {
   private async readWindow(record: SourceRecord, request: ReadRequest): Promise<void> {
     const provider = this.providers[record.kind];
     if (!provider) throw new WorkforceError('unavailable', 'This kind of calendar is not known to this version of Autark.');
-    // Another range never uses the cursor of the usual window.
-    const read = await provider.read(request.mode === 'home' ? record : { ...record, syncToken: undefined }, request.window, request.zone);
-    landRead(this.rows, record, read, request, request.mode === 'home' ? request.window : this.reads.window());
-  }
-
-  private async readIcsSource(record: SourceRecord, window: SyncWindow, zone: string): Promise<ReadResult> {
-    if (!record.secretId) throw new WorkforceError('not_found', 'The calendar link is no longer stored. Remove the calendar and add it again.');
-    let url: string;
-    try { url = await this.s.secrets.use(record.secretId, SYSTEM_ID); } catch { throw new WorkforceError('not_found', 'The calendar link is no longer stored. Remove the calendar and add it again.'); }
-    return { full: readIcs(await fetchIcs(this.fetchFn, url), window.from, window.to, zone).occurrences };
+    const read = await provider.read(record, { window: request.window, zone: request.zone, mode: request.mode });
+    this.rows.apply(record, read, request); // another range never reads or moves the usual window's cursor
+    if (read.failed?.length) throw read.failed[0].error; // what did answer is in; the source says what did not
   }
 
   private needsReconnect(id: string, announce = true): void {

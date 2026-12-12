@@ -1,28 +1,32 @@
 // Microsoft calendars as a two-way source (29.11.2026): Outlook.com, Microsoft 365 and Teams meetings over Microsoft Graph.
 // The sign-in is the shared island (sources/oauth-account.ts: browser consent on the loopback, PKCE, refresh token in the
 // vault, access token in memory) with a public client – an app registration's client id, never a secret. This provider
-// keeps what is Microsoft's own: reading the sync window (the whole window every time – syncs are rare), writing an
-// entry into the main calendar (with attendees Outlook sends the invitations; `online` asks for a Teams link), removing
-// it (the organizer's removal cancels it), answering an invitation and other people's free/busy (getSchedule). The
-// client id: settings.calendar.microsoftClientId (the person's own app), WORKFORCE_MICROSOFT_CLIENT_ID, or Autark's own built-in
-// one (built-in-clients.ts). Without any, a
-// connect is refused with the way that works then (MICROSOFT_ICS_WAY: the published ICS address, added by link).
+// keeps what is Microsoft's own: reading every calendar of the account (the main one's delta says whether anything
+// changed, then its window is read whole; other calendars are read whole each time), writing an entry into one of them
+// (with attendees Outlook sends the invitations; `online` asks for a Teams link), removing it (the organizer's removal
+// cancels it), answering an invitation and other people's free/busy (getSchedule). The client id:
+// settings.calendar.microsoftClientId (the person's own app), WORKFORCE_MICROSOFT_CLIENT_ID, or Autark's own built-in
+// one (built-in-clients.ts). Without any, a connect is refused with the way that works then (MICROSOFT_ICS_WAY: the
+// published ICS address, added by link).
 // Owns: the Microsoft client of the sources. Never: a token in a log or an error text; a client secret.
 
 import { WorkforceError } from '../../../../shared/errors.ts';
-import type { CalendarEvent, FreeBusy, MeetingInput, MeetingReply } from '../../../../shared/model/calendar.ts';
+import type { CalendarAccess, CalendarEvent, FreeBusy, MeetingInput, MeetingReply, SourceCalendar } from '../../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from '../apply.ts';
 import { builtInClients } from '../built-in-clients.ts';
+import { stopsRead } from '../edit.ts';
 import { AccountConsent, AccountTokens, ReconnectNeeded, type OAuthClient, type OAuthPreset } from '../oauth-account.ts';
-import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from '../provider.ts';
+import type { CalendarStream, Landing, ProviderDeps, ProviderRead, PutOptions, ReadResult, SignInProvider, WriteOptions } from '../provider.ts';
 import type { SourceRecord, SourceState } from '../repo.ts';
+import { secretVault } from '../vault.ts';
 import { GraphApi, SCHEDULE_BATCH } from './graph-api.ts';
 import { eventBody, occurrenceOf, utcInstant } from './graph-events.ts';
 
-
-
 export const MICROSOFT_ICS_WAY = 'Microsoft sign-in has no app here (this build has none built in and none of the person\'s own is set), so an Outlook calendar connects through its published ICS address (Outlook on the web › Settings › Calendar › Shared calendars › Publish a calendar), added as a calendar by link (ICS).';
-
+/** Days past the read window a read covers. */
+const HORIZON_EXTRA_MS = 7 * 86_400_000;
+/** The request a calendar's cursor belongs to. */
+const QUERY = 'graph:view:v2';
 
 /** A granted scope without Graph's prefix, lower case. */
 const plain = (scope: string) => scope.replace(/^https:\/\/graph\.microsoft\.com\//i, '').toLowerCase();
@@ -51,7 +55,7 @@ export class MicrosoftCalendar implements SignInProvider {
   constructor(d: ProviderDeps) {
     this.d = d;
     this.tokens = new AccountTokens({
-      fetch: d.fetch, clock: d.s.clock, secrets: d.s.secrets, preset: MICROSOFT_PRESET,
+      fetch: d.fetch, clock: d.s.clock, vault: secretVault(d.s), preset: MICROSOFT_PRESET,
       client: async (sourceId) => this.client(d.repo.state(sourceId).clientId),
     });
     this.consent = new AccountConsent({ d, preset: MICROSOFT_PRESET, tokens: this.tokens, client: async (clientId) => ({ clientId }), builtIn: (clientId) => clientId === builtInClients(d.env).microsoftClientId, describe: (grant) => this.describe(grant.accessToken) });
@@ -103,38 +107,102 @@ export class MicrosoftCalendar implements SignInProvider {
     return new GraphApi(this.d.fetch, (fresh) => this.tokens.access(source.id, secretId, fresh));
   }
 
-  async read(source: SourceRecord, window: SyncWindow, zone: string): Promise<ReadResult> {
-    const events = await this.api(source).view(window.from, window.to);
-    return { full: events.flatMap((event) => occurrenceOf(event, zone) ?? []) };
+  /** Reads every calendar of the account. */
+  async read(source: SourceRecord, request: ProviderRead): Promise<ReadResult> {
+    const api = this.api(source);
+    const calendars = await this.calendars(source, api);
+    const streams: CalendarStream[] = [];
+    const failed: NonNullable<ReadResult['failed']> = [];
+    for (const calendar of calendars) {
+      try {
+        streams.push(await this.stream(source, api, calendar, request));
+      } catch (error) {
+        if (stopsRead(error)) throw error;
+        failed.push({ calendarId: calendar.id, error });
+      }
+    }
+    return { calendars, streams, ...(failed.length ? { failed } : {}) };
+  }
+
+  /** The account's calendars; the main one is always `primary`. */
+  private async calendars(source: SourceRecord, api: GraphApi): Promise<SourceCalendar[]> {
+    const { address } = this.d.repo.state(source.id);
+    const writes = this.writeScope(source);
+    const listed = await api.calendars();
+    // The owner is a mailbox address: for a personal account an outlook.com alias, not the sign-in address – the main calendar's tells it.
+    const mine = [address, listed.find((calendar) => calendar.isDefaultCalendar)?.owner?.address?.toLowerCase()];
+    return listed.map((calendar) => {
+      const primary = calendar.isDefaultCalendar === true;
+      const own = !calendar.owner?.address || mine.includes(calendar.owner.address.toLowerCase());
+      const access: CalendarAccess = !calendar.canEdit ? 'reader' : own ? 'owner' : 'writer';
+      return {
+        id: primary ? 'primary' : calendar.id,
+        name: (calendar.name || 'Calendar').slice(0, 80),
+        ...(/^#[0-9a-f]{6}$/i.test(calendar.hexColor ?? '') ? { color: calendar.hexColor! } : {}),
+        access,
+        writable: Boolean(calendar.canEdit) && writes,
+        ...(primary ? { primary: true } : {}),
+      };
+    });
+  }
+
+  /**
+   * One calendar. The main one in the kept window: nothing while its delta stays empty. Else the window whole – Graph
+   * documents a delta for the main calendar only.
+   */
+  private async stream(source: SourceRecord, api: GraphApi, calendar: SourceCalendar, { window, zone, mode }: ProviderRead): Promise<CalendarStream> {
+    const calendarId = calendar.id;
+    const covers = mode === 'home' ? { from: window.from, to: window.to + HORIZON_EXTRA_MS } : window;
+    let cursor: string | undefined;
+    if (mode === 'home' && calendar.primary) {
+      const stored = this.d.repo.stream(source.id, calendarId);
+      if (stored?.cursor && stored.query === QUERY && stored.covers.from <= window.from && stored.covers.to >= window.to) {
+        const delta = await api.delta(stored.cursor);
+        if (delta && !delta.changed) return { calendarId, query: QUERY, covers: { from: window.from, to: stored.covers.to }, cursor: delta.link, kind: 'unchanged' };
+      }
+      cursor = (await api.delta(covers))?.link; // taken before the read: a change meanwhile shows at the next one
+    }
+    const view = await api.view(covers.from, covers.to, calendar.primary ? undefined : calendarId);
+    const items = view.items.flatMap((event) => occurrenceOf(event, zone) ?? []);
+    return { calendarId, query: QUERY, covers, kind: 'snapshot', items, complete: view.complete, ...(cursor && view.complete ? { cursor } : {}) };
+  }
+
+  private writeScope(source: SourceRecord): boolean {
+    const scopes = this.d.repo.state(source.id).scopes;
+    return !scopes?.length || scopes.some((scope) => plain(scope) === 'calendars.readwrite');
   }
 
   cannotWrite(source: SourceRecord): string | undefined {
     if (source.status === 'reconnect') return 'Microsoft sign-in expired. Connect again.';
-    const scopes = this.d.repo.state(source.id).scopes;
-    if (scopes?.length && !scopes.some((scope) => plain(scope) === 'calendars.readwrite')) return 'Outlook was connected read only. Connect it again to allow writing.';
+    if (!this.writeScope(source)) return 'Outlook was connected read only. Connect it again to allow writing.';
     return undefined;
   }
 
-  async put(source: SourceRecord, input: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
+  async put(source: SourceRecord, input: MeetingInput, row?: CalendarEvent, options: PutOptions = {}): Promise<Landing> {
     const api = this.api(source);
     if (row && !row.externalId) throw new WorkforceError('bad_request', 'That entry has no Outlook counterpart.');
+    const calendarId = row?.calendarId || options.calendarId || 'primary';
     const body = eventBody(input, this.d.zone(), this.d.repo.state(source.id).meetingProvider, Boolean(row?.meeting?.joinUrl));
-    const written = row ? await api.change(row.externalId!, body) : await api.create(body);
-    return this.entry(await api.get(written.id));
+    const written = row ? await api.change(row.externalId!, body) : await api.create(body, calendarId === 'primary' ? undefined : calendarId);
+    return { calendarId, upserts: [this.entry(await api.get(written.id))], removals: [] };
   }
 
   /** With a reason and invited people the cancellation carries it (POST …/cancel); else the plain delete, which also tells them. */
-  async remove(source: SourceRecord, row: CalendarEvent, reason?: string): Promise<void> {
-    if (!row.externalId) return;
+  async remove(source: SourceRecord, row: CalendarEvent, options: WriteOptions & { reason?: string } = {}): Promise<Landing> {
+    const gone: Landing = { calendarId: row.calendarId || 'primary', upserts: [], removals: row.externalId ? [row.externalId] : [] };
+    if (!row.externalId) return gone;
     const api = this.api(source);
-    if (reason && row.meeting?.attendees?.length) await api.cancel(row.externalId, reason); else await api.remove(row.externalId);
+    if (options.reason && row.meeting?.attendees?.length) await api.cancel(row.externalId, options.reason); else await api.remove(row.externalId);
+    return gone;
   }
 
-  async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<SourceOccurrence | undefined> {
+  async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<Landing> {
     if (!row.externalId) throw new WorkforceError('bad_request', 'That entry has no Outlook counterpart.');
     const api = this.api(source);
     await api.respond(row.externalId, answer === 'accepted' ? 'accept' : answer === 'tentative' ? 'tentativelyAccept' : 'decline', comment?.trim() || undefined);
-    return answer === 'declined' ? undefined : this.entry(await api.get(row.externalId));
+    const calendarId = row.calendarId || 'primary';
+    if (answer === 'declined') return { calendarId, upserts: [], removals: [row.externalId] };
+    return { calendarId, upserts: [this.entry(await api.get(row.externalId))], removals: [] };
   }
 
   async freeBusy(source: SourceRecord, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]> {
