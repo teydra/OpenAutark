@@ -15,6 +15,7 @@ import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { models } from './store.ts';
 import { shortModelName } from '../chat/live-text.ts';
 import { resetClock } from './limits.ts';
+import { accountChip } from '../settings/providers.ts';
 
 const infoOf = (id: string) => models.value.find((model) => model.id === id || model.model === id);
 
@@ -49,7 +50,9 @@ export interface PickerRow {
   copies: ModelInfo[];
   /** An older version of its family (models/order.ts). */
   newer: boolean;
-  /** Why no account can run it now ("Used up until 14:00", "Not signed in" …); undefined when one can. */
+  /** Every account of it is turned off: the picker shows it only when searched or picked. */
+  off?: boolean;
+  /** Why no account can run it now ("Used up until 14:00", or an account's Settings chip: "Sign-in needed" …); undefined when one can. */
   wait?: string;
 }
 
@@ -57,8 +60,12 @@ export interface PickerRow {
  * 23.1.47: the catalog as picker rows – the copies of one model (the same provider model id, or the same shown name) are one
  * row, at the first copy's place; a model without a name is keyed and shown by its model id. A row waits when no copy can run now, by the router's own account rules
  * (shared/model/account-order.ts; `paidUse` false: no account that bills per use, runtime accounts/paid-lock.ts): the
- * earliest reset of a used-up one, else not signed in, else paid use is off. An account this connection does not see
- * counts as able to run (a missing reading proves no outage).
+ * earliest reset of a used-up one, else a sign-in is needed, else paid use is off, else what is wrong with an account that
+ * is on, else – every account switched off (`off`: the picker lists it only when searched – 12.12.2026, the person
+ * switched it off, five grey rows were noise) – why it is off. An account
+ * this connection does not see counts as able to run (a missing reading proves no outage).
+ * 12.12.2026 (3.1.263): within current and within older versions, rows that can run come first; a waiting row says an
+ * account's Settings chip (settings/providers.ts accountChip), "Unavailable" only when no account tells.
  */
 export function pickerRows(list: readonly ModelInfo[], accounts: readonly Account[], now: number, paidUse = true): PickerRow[] {
   const rows: PickerRow[] = [];
@@ -74,11 +81,18 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
   const byId = new Map(accounts.map((account) => [account.id, account]));
   for (const row of rows) {
     let back: number | undefined;
-    let signedOut = false;
+    let signedOut: string | undefined;
     let paidOff = false;
+    let broken: string | undefined;
+    let offChip: string | undefined;
     const runs = (account: Account | undefined, model: string) => {
       if (!account) return true;
-      if (!isUsableState(account)) { signedOut ||= account.enabled && account.state === 'needs_login'; return false; }
+      if (!isUsableState(account)) {
+        if (account.enabled) broken ??= accountChip(account, now);
+        else offChip ??= accountChip(account, now);
+        if (account.enabled && account.state === 'needs_login') signedOut ??= accountChip(account, now);
+        return false;
+      }
       if (!paidUse && accountCharge(account) === 'paid') { paidOff = true; return false; }
       // a plan on its extra usage costs money too: used up while paid use is off
       const until = blockedUntil(account, now, model) ?? (!paidUse && inOverage(account, now, model) ? quotaResetAt(account.limits, now, model) : undefined);
@@ -91,7 +105,12 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
       return info.available && (!can.length || can.includes(true));
     });
     if (able.length) row.model = able[0].model;
-    else row.wait = back !== undefined ? `Used up until ${resetClock(back, now)}` : signedOut ? 'Not signed in' : paidOff ? 'Paid use is off' : 'Unavailable';
+    else {
+      row.off = row.copies.every((info) => info.accounts.length > 0 && info.accounts.every((id) => byId.get(id)?.enabled === false));
+      row.wait = back !== undefined ? `Used up until ${resetClock(back, now)}` : signedOut ?? (paidOff ? 'Paid use is off'
+        : (row.off ? offChip : broken) ?? 'Unavailable');
+    }
   }
-  return rows;
+  // stable: the catalog's order stays inside each of the four groups
+  return rows.sort((a, b) => Number(a.newer) - Number(b.newer) || Number(Boolean(a.wait)) - Number(Boolean(b.wait)));
 }

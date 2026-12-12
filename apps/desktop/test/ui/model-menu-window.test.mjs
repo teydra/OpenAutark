@@ -86,7 +86,8 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
   for (const model of models) assert.ok(!menuText.includes(model.id), `no catalog id in the menu: ${model.id}`);
   const temperature = menu.getByRole('group', { name: 'Temperature' });
   assert.equal(await temperature.locator('input[type="range"]').count(), 1, 'the temperature slider');
-  assert.equal((await temperature.locator('.temp-value').textContent()).trim(), 'Auto', 'no temperature suggested');
+  assert.equal((await temperature.locator('.temp-value').textContent()).trim(), '', 'no temperature suggested: the cell is empty');
+  assert.equal(await temperature.getByText('Auto', { exact: true }).count(), 1, '"Auto" once in the row');
   assert.equal(await menu.getByRole('group', { name: 'Effort' }).locator('button').count(), 5, 'the effort row: Low … Max with Very high');
   assert.equal(await menu.getByText(/Always use|Below quality floor|Above cost guide|Recommended/).count(), 0, 'no routing captions or pins');
   await shot('model-menu-01-open-light');

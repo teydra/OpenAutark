@@ -35,7 +35,7 @@ test('a pick is a suggestion: modelHints, the old hard pin goes; Auto clears mod
 });
 
 test('only the newest of each family unless searched or chosen; "Older versions" above the first older one shown', () => {
-  assert.match(chip, /isPicked\(row\) \|\| \(\(q \|\| !row\.newer\)/);
+  assert.match(chip, /isPicked\(row\) \|\| \(\(q \|\| \(!row\.newer && !row\.off\)\)/);
   assert.match(chip, /const older = list\.findIndex\(\(row\) => row\.newer\);/);
   assert.match(chip, /rows\.splice\(older, 0, <p key="older" class="menu-title" role="presentation">Older versions<\/p>\)/);
 });
@@ -44,7 +44,7 @@ test('the temperature row: slider 0–1 in tenths saved on change, value in a fi
   assert.match(chip, /type="range" min=\{0\} max=\{1\} step=\{0\.1\}/);
   assert.match(chip, /onInput=\{\(event\) => setDraft\(tenths\(event\)\)\} onChange=\{\(event\) => commit\(tenths\(event\)\)\}/, 'moving only shows, letting go saves');
   assert.match(chip, /onPointerUp=\{\(event\) => \{ if \(shown === undefined\) commit\(tenths\(event\)\); \}\}/, 'a tap on Auto\'s resting 0.5 saves it');
-  assert.match(chip, /<span class="temp-value">\{tempText\(shown\)\}<\/span>/);
+  assert.match(chip, /<span class="temp-value">\{shown\?\.toFixed\(1\)\}<\/span>/, 'the cell is empty while Auto: the word once, on the button');
   assert.match(chip, /onClick=\{\(\) => commit\(undefined\)\}>\{AUTO\}<\/button>/);
   assert.match(chip, /\n\s*<TemperatureRow key=\{agentId\} value=\{temperature\} onSave=\{saveTemperature\} \/>\s*<div class="menu-section effort-row"/, 'always shown');
   const chats = readFileSync(path.join(ui, '../runtime/rpc/handlers/chats.ts'), 'utf8');
@@ -111,8 +111,8 @@ test('23.1.47: a model no account can run now stays, greyed with why – the ear
   const used = account('g1', { limits: { windows: [{ name: '5h', usedPercent: 100, resetsAt }] } as Account['limits'] });
   const [row] = pickerRows([gemini], [used], now);
   assert.match(row.wait ?? '', /^Used up until \S/, 'used up: greyed with its reset');
-  assert.equal(pickerRows([gemini], [account('g1', { state: 'needs_login' })], now)[0].wait, 'Not signed in');
-  assert.equal(pickerRows([gemini], [account('g1', { state: 'error' })], now)[0].wait, 'Unavailable');
+  assert.equal(pickerRows([gemini], [account('g1', { state: 'needs_login' })], now)[0].wait, 'Sign-in needed');
+  assert.equal(pickerRows([gemini], [account('g1', { state: 'error' })], now)[0].wait, 'Connection error');
   const key = account('g1', { auth: 'api_key' });
   assert.equal(pickerRows([gemini], [key], now, false)[0].wait, 'Paid use is off', 'a key billed per use runs nothing while paid use is off');
   assert.equal(pickerRows([gemini], [key], now, true)[0].wait, undefined);
@@ -122,8 +122,53 @@ test('23.1.47: a model no account can run now stays, greyed with why – the ear
   assert.deepEqual(rows.map((entry) => [entry.name, entry.model, entry.wait]), [['Gemini 4 Hydrogen', 'gemini-4.0-hydrogen', undefined]]);
   assert.equal(pickerRows([gemini], [account('g1')], now)[0].wait, undefined, 'an account with quota left runs it');
   assert.equal(pickerRows([{ ...gemini, available: false }], [], now)[0].wait, 'Unavailable');
+  const off = pickerRows([{ ...gemini, available: false }], [account('g1', { enabled: false, state: 'disabled' })], now)[0];
+  assert.deepEqual([off.wait, off.off], ['Switched off', true], 'every account turned off: says so, and the picker hides it unless searched');
+  const halfOff = pickerRows([gemini, { ...gemini, id: 'x:gemini', accounts: ['g2'] }], [account('g1', { state: 'error' }), account('g2', { enabled: false, state: 'disabled' })], now)[0];
+  assert.deepEqual([halfOff.wait, halfOff.off], ['Connection error', false], 'one account still on: its trouble, not hidden');
+  const unseen = pickerRows([{ ...gemini, available: false, accounts: ['g9'] }, { ...gemini, id: 'x:gemini', available: false, accounts: ['g2'] }], [account('g2', { enabled: false, state: 'disabled' })], now)[0];
+  assert.equal(unseen.off, false, 'a copy on an account this connection cannot see is not turned off: the row stays');
+  assert.match(chip, /\(q \|\| \(!row\.newer && !row\.off\)\)/, 'off rows only by search, like older versions');
   assert.match(chip, /\{row\.wait && <span class="menu-hint">\{row\.wait\}<\/span>\}/);
   assert.match(chip, /class=\{`menu-item model-option\$\{row\.wait \? ' unavailable' : ''\}`\}/);
+});
+
+test('3.1.263: a row whose account is on but cannot run says what is wrong, not just Unavailable', async () => {
+  const { pickerRows } = await import('../../../src/ui/lib/model-name.ts');
+  const info = { id: 'own:alpha', provider: 'own', model: 'alpha', name: 'Alpha', engine: 'openai', efforts: [],
+    caps: {}, tier: 'frontier', strengths: {}, available: false, accounts: ['a1'] } as unknown as ModelInfo;
+  const reason = (extra: Partial<Account>) => pickerRows([info], [{ id: 'a1', auth: 'api_key', state: 'ok', enabled: true, ...extra } as Account], 0)[0].wait;
+  assert.equal(reason({ state: 'error' }), 'Connection error');
+  assert.equal(reason({ state: 'unreachable', auth: 'local' }), 'Not running');
+  assert.equal(reason({ state: 'key_refused' }), 'Key refused');
+  assert.equal(reason({ prepaidCreditHeld: true }), 'Credits paused');
+  assert.equal(reason({}), 'Unavailable', 'nothing about the account tells why: no guess');
+});
+
+test('3.1.263: a waiting row and the Settings row of the same account say the same words (Felix, one account chip)', async () => {
+  const { pickerRows } = await import('../../../src/ui/lib/model-name.ts');
+  const { accountChip } = await import('../../../src/ui/settings/providers.ts');
+  const info = { id: 'own:alpha', provider: 'own', model: 'alpha', name: 'Alpha', engine: 'openai', efforts: [],
+    caps: {}, tier: 'frontier', strengths: {}, available: false, accounts: ['a1'] } as unknown as ModelInfo;
+  const cases: Array<[Partial<Account>, string]> = [
+    [{ state: 'key_refused' }, 'Key refused'],
+    [{ state: 'error' }, 'Connection error'],
+    [{ provider: 'claude', state: 'error', plan: 'free' }, 'Needs Pro or Max'],
+    [{ state: 'needs_login' }, 'Sign-in needed'],
+    [{ enabled: false, hold: { reason: 'billing' } as Account['hold'] }, 'Off: payment problem'],
+  ];
+  for (const [extra, words] of cases) {
+    const account = { id: 'a1', auth: 'api_key', state: 'ok', enabled: true, ...extra } as Account;
+    assert.deepEqual([pickerRows([info], [account], 0)[0].wait, accountChip(account, 0)], [words, words]);
+  }
+});
+
+test('3.1.263: usable models come first, waiting ones below them; older versions stay after the current ones', async () => {
+  const { pickerRows } = await import('../../../src/ui/lib/model-name.ts');
+  const info = (model: string, available: boolean, newer = false) => ({ id: `own:${model}`, provider: 'own', model, name: model, engine: 'openai',
+    efforts: [], caps: {}, tier: 'frontier', strengths: {}, available, accounts: [], newer }) as unknown as ModelInfo;
+  const rows = pickerRows([info('down-1', false), info('up-1', true), info('down-2', false), info('up-2', true), info('old-down', false, true), info('old-up', true, true)], [], 0);
+  assert.deepEqual(rows.map((row) => row.model), ['up-1', 'up-2', 'down-1', 'down-2', 'old-up', 'old-down']);
 });
 
 test('effort cells: the model\'s own, else Low … Max with Very high (an API row lists only none, or the suggested effort is not among them); the chip names any suggested effort', () => {

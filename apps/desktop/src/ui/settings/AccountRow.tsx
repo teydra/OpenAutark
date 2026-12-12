@@ -47,7 +47,7 @@ import { extraUsageView } from './extra-usage.ts';
 import { ApiCredits } from './ApiCredits.tsx';
 import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signInStarted, signOutText, startLogin } from './account-actions.ts';
-import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
+import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, accountChip, unreachableHint } from './providers.ts';
 
 /** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Antigravity and Copilot CLI have one per PC. */
 const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli', 'kimi-cli', 'grok-cli']);
@@ -223,7 +223,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
-      label={<><span>{title}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{account.prepaidCreditHeld ? 'Credits paused' : stateLabel(account, now)}</span>}</>}
+      label={<><span>{title}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{accountChip(account, now)}</span>}</>}
       hint={<>
         {account.email && <div class="account-login">Login: {account.email}</div>}
         <div class="account-hint" title={hint}>{hint}</div>
