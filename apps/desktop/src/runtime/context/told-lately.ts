@@ -1,7 +1,7 @@
 // "## Told the person lately" of the live part (06.12.2026, owner: "dass praktisch mir zwei Leute selber in verschiedenen
 // Chats schreiben und das ist halt Überfüllung für mich"): one voice per topic across chats. What my colleagues told a person
-// in the last WINDOW_MS – one line each, newest last, at most MAX_LINES: when, who, where, the first words –, from every chat
-// a person is in, also the ones I am not in, so a second agent sees what the person already heard before writing about the
+// in the last WINDOW_MS – one line per message, newest last, at most MAX_LINES: when, who, where (every chat it went to,
+// 12.12.2026: one post to four threads stood four times), the first words –, from every chat a person is in, also the ones I am not in, so a second agent sees what the person already heard before writing about the
 // same thing. Only agents' normal lines: never a person's words, no quiet or status line, none of mine.
 // Owns: that section's query and lines. Never: more than the first words of a line, or a person's own lines.
 
@@ -17,6 +17,8 @@ export const WINDOW_MS = 30 * 60_000;
 export const MAX_LINES = 8;
 /** First words shown of each line. */
 export const FIRST_WORDS = 90;
+/** Rows read for them: one message stands once in every chat it went to. */
+const MAX_ROWS = MAX_LINES * 8;
 
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'settings' | 'clock'> & Partial<Pick<RuntimeServices, 'people' | 'tasks'>>;
 
@@ -30,8 +32,8 @@ function recentLines(services: Services, agentId: string, since: number): Row[] 
        AND EXISTS (SELECT 1 FROM members mb WHERE mb.conversation_id = c.id AND mb.kind = 'human' AND mb.left_at IS NULL)
        AND m.created_at >= ? AND m.author_kind = 'agent' AND m.author_id != ? AND m.kind = 'text' AND m.silent = 0
        AND m.state = 'final' AND trim(m.body) != ''
-     ORDER BY m.created_at DESC LIMIT ?`,
-    [since, since, agentId, MAX_LINES],
+     ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`,
+    [since, since, agentId, MAX_ROWS],
   );
 }
 
@@ -44,15 +46,27 @@ function where(services: Services, chatId: string, authorId: string): string {
   return title ? `${chatId} "${title}"` : chatId;
 }
 
+/** The newest MAX_LINES messages since `since`, oldest first: the same words of the same colleague are one, with every chat they stand in. */
+function toldMessages(services: Services, agentId: string, since: number): Array<{ row: Row; chats: string[] }> {
+  const said = new Map<string, { row: Row; chats: Set<string> }>();
+  for (const row of recentLines(services, agentId, since)) { // newest first
+    const key = `${row.author_id}\n${row.body.trim()}`;
+    const known = said.get(key);
+    if (known) known.chats.add(row.conversation_id);
+    else if (said.size < MAX_LINES) said.set(key, { row, chats: new Set([row.conversation_id]) });
+  }
+  return [...said.values()].reverse().map(({ row, chats }) => ({ row, chats: [...chats].reverse() }));
+}
+
 /** The section, '' when no colleague told a person anything within WINDOW_MS. */
 export function toldLatelySection(services: Services, agentId: string): string {
-  const now = services.clock.now();
-  const rows = recentLines(services, agentId, now - WINDOW_MS);
-  if (!rows.length) return '';
+  const said = toldMessages(services, agentId, services.clock.now() - WINDOW_MS);
+  if (!said.length) return '';
   const zone = profileZone(services);
-  const lines = rows.reverse().map((row) => {
+  const lines = said.map(({ row, chats }) => {
     const author = memberName(services, row.author_id) ?? 'a colleague';
-    return `- ${clockText(row.created_at, zone)} ${author} in ${where(services, row.conversation_id, row.author_id)}: "${excerpt(row.body, FIRST_WORDS)}"`;
+    const places = chats.map((chatId) => where(services, chatId, row.author_id)).join(', ');
+    return `- ${clockText(row.created_at, zone)} ${author} in ${places}: "${excerpt(row.body, FIRST_WORDS)}"`;
   });
   return ['## Told the person lately', 'What colleagues told a person in the last 30 minutes – before I write about the same thing, I add only what is new, where they said it.', ...lines].join('\n');
 }

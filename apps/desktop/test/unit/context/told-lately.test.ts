@@ -62,3 +62,16 @@ test('the live part carries it as its own section after "## My chats"', () => {
   assert.ok(names.includes('told'), names.join(','));
   if (names.includes('chats')) assert.equal(names.indexOf('told'), names.indexOf('chats') + 1);
 });
+
+test('one post to several chats is one line naming them all; the newest MAX_LINES are messages, not rows', () => {
+  const o = office();
+  const second = o.chats.create({ title: 'Release', agentIds: ['ag_lukas', 'ag_konrad'], createdBy: HUMAN_ID });
+  for (let i = 0; i < MAX_LINES; i++) { o.clock.advance(1_000); o.say(o.group.id, 'ag_paula', `update ${i}`); }
+  o.clock.advance(1_000);
+  for (const chat of [o.lukas.id, o.group.id, second.id]) o.say(chat, 'ag_lukas', 'The release is out.');
+  const lines = toldLatelySection(o.services, 'ag_konrad').split('\n').slice(2);
+  assert.equal(lines.length, MAX_LINES);
+  assert.match(lines.at(-1)!, new RegExp(`^- \\d\\d:\\d\\d Lukas in a 1:1 with Alex, ${o.group.id} "Leadership", ${second.id} "Release": "The release is out\\."$`));
+  assert.equal(lines.filter((line) => line.includes('The release is out.')).length, 1);
+  assert.match(lines[0], /"update 1"$/, 'three rows of one message took one place');
+});
