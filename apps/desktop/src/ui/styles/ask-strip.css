@@ -28,3 +28,14 @@
 @media (pointer: coarse) { .ask-strip { height: 48px; } .ask-strip-answer { height: 34px; } }
 .mobile-shell .ask-strip { width: auto; margin: 0 10px 6px; } /* the phone composer's side margin (mobile.css) */
 .mobile-shell .ask-strip-answer { max-width: 96px; }
+
+/* 11.12.2026 (task 24.1.16): the card of a step held for the person, under the live bar (ui/chat/HeldStep.tsx) – the
+   Tasks page's ask card in the composer's axis, framed like the strip above so it reads as "this waits for you". */
+.held-step {
+  --col-inset: clamp(16px, 5cqi, 24px);
+  flex: 0 1 auto; box-sizing: border-box; width: min(var(--message-max), calc((100cqi - 2 * var(--col-inset)) / var(--chat-zoom, 1)));
+  max-height: min(50vh, 420px); margin: 0 auto 6px; padding: 10px 12px; overflow-y: auto;
+  border: 1.5px solid var(--warn); border-radius: var(--r-lg); background: color-mix(in srgb, var(--warn) 6%, var(--surface));
+}
+.mobile-shell .held-step { width: auto; margin: 0 10px 6px; }
+.held-step .ask-block { margin: 4px 0 0; padding: 0; background: none; } /* one frame: the card's, not a box inside it */
