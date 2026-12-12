@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
-import { openDatabase } from '../../../src/runtime/db/upgrade.ts';
+import { openDatabase, storedSchema } from '../../../src/runtime/db/upgrade.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { tempDir } from '../store/helpers.ts';
 
-test('the update of older data removes last-prompt.md and last-run.md directly in the agent folders, nothing else, through no link', () => {
+test('a startup with an already-current schema removes last-prompt.md and last-run.md directly in the agent folders, nothing else, through no link', () => {
   const temp = tempDir('wf-old-turn-');
   try {
     const data = path.join(temp.dir, 'data');
@@ -21,19 +21,41 @@ test('the update of older data removes last-prompt.md and last-run.md directly i
     symlinkSync(outside, at('linked'), 'junction'); // a junction on Windows, a symlink elsewhere
 
     const file = path.join(data, 'workforce.db');
-    const older = new Db(file);
-    migrate(older, { until: SCHEMA_VERSION - 1 });
-    older.close();
+    const current = new Db(file);
+    migrate(current);
+    current.close();
 
     const log = new MemoryLogger();
-    openDatabase({ file, dataDir: data, version: '9.0.0', log }).close();
+    const opened = openDatabase({ file, dataDir: data, version: '9.0.0', log });
+    try { assert.equal(storedSchema(opened), SCHEMA_VERSION); } finally { opened.close(); }
     for (const left of gone) assert.equal(existsSync(left), false, left);
     for (const stays of kept) assert.equal(existsSync(stays), true, stays);
     assert.equal(existsSync(at('dir', 'last-run.md')), true, 'a folder of that name stays');
 
-    writeFileSync(gone[0]!, 'x');
-    openDatabase({ file, dataDir: data, version: '9.0.0', log }).close(); // the next start: nothing to update
-    assert.equal(existsSync(gone[0]!), true);
+    const listing = () => ['tom', 'mara', 'dir'].map((name) => readdirSync(at(name)).sort());
+    const afterCleanup = listing();
+    openDatabase({ file, dataDir: data, version: '9.0.0', log }).close();
+    assert.deepEqual(listing(), afterCleanup, 'the second start has no files left to remove');
+    assert.equal(existsSync(path.join(data, 'backups')), false, 'no pre-upgrade backup for an unchanged schema');
+    assert.equal(log.entries.filter((entry) => entry.level === 'warn').length, 0);
+  } finally { temp.cleanup(); }
+});
+
+test('startup leaves a linked agents root alone and accepts a missing agents root', () => {
+  const temp = tempDir('wf-old-turn-root-');
+  try {
+    const linked = path.join(temp.dir, 'linked-company');
+    const empty = path.join(temp.dir, 'empty-company');
+    const outside = path.join(temp.dir, 'other-agents');
+    for (const dir of [linked, empty, path.join(outside, 'tom')]) mkdirSync(dir, { recursive: true });
+    const stays = path.join(outside, 'tom', 'last-run.md');
+    writeFileSync(stays, 'untouched');
+    symlinkSync(outside, path.join(linked, 'agents'), 'junction');
+    const log = new MemoryLogger();
+    for (const dataDir of [linked, empty]) {
+      openDatabase({ file: path.join(dataDir, 'workforce.db'), dataDir, version: '9.0.0', log }).close();
+    }
+    assert.equal(existsSync(stays), true);
     assert.equal(log.entries.filter((entry) => entry.level === 'warn').length, 0);
   } finally { temp.cleanup(); }
 });

@@ -4,8 +4,8 @@
 // of the same version after a failed migration takes none (`VACUUM INTO`
 // <data>/backups/pre-upgrade/<version>-s<schema>.db plus a .json manifest; written to .part and
 // renamed, only with enough free disk space) and then migrates; a finished migration stamps the
-// copy's `migratedAt`, and the agent-folder files nothing reads any more go (old-turn-files.ts). A copy made from data an
-// incomplete update left behind is `partial`.
+// copy's `migratedAt`. A copy made from data an incomplete update left behind is `partial`.
+// After opening supported data, the startup cleanup also runs on PCs already at the current schema (old-turn-files.ts).
 // Pruning keeps the newest KEEP_BACKUPS copies and always the newest clean (not partial) one – the
 // real rollback point a released version can open. Data older than this version updates (migrate.ts MIN_UPGRADE_SCHEMA) is
 // refused before any copy, with a backup-first repair message (olderData); so is a first start in "Autark"
@@ -141,10 +141,8 @@ export function openDatabase(options: OpenOptions): Db {
     if (UNREADABLE.test(message(error))) throw new UpgradeError('data_unreadable', `The data file cannot be read: ${message(error)}`, { dataSchema: reached, cause: error });
     throw new UpgradeError('migration_failed', `Updating the data from schema ${reached} failed: ${message(error)}`, { dataSchema: reached, cause: error });
   }
-  if (from > 0 && from < SCHEMA_VERSION) {
-    markMigrated(options);
-    removeOldTurnFiles(options.dataDir, options.log);
-  }
+  if (from > 0 && from < SCHEMA_VERSION) markMigrated(options);
+  removeOldTurnFiles(options.dataDir, options.log);
   return db;
 }
 
