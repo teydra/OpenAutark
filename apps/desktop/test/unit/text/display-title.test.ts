@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chatName, counterpartId, displayTitle, onlyNames } from '../../../src/shared/text/chat-names.ts';
+import { chatName, counterpartId, displayTitle, nameAndTopic, onlyNames } from '../../../src/shared/text/chat-names.ts';
 
 const NAMES: Record<string, string> = { human: 'Karin', ag_tom: 'Tom', ag_mara: 'Mara', per_anna000000: 'Anna Berg' };
 const nameOf = (id: string): string | undefined => NAMES[id];
@@ -71,4 +71,14 @@ test('a default 1:1 others joined (K1): the names of the others, never its store
 test('chatName stays for its callers', () => {
   assert.equal(chatName('', false, ['Tom', 'Mara']), 'Tom, Mara');
   assert.equal(chatName('Launch', true, ['Tom']), 'Launch');
+});
+
+test('nameAndTopic: the two parts of a 1:1 about a topic (the phone header gives each its own line), else nothing', () => {
+  const nameOf = (id: string) => ({ ag_tom: 'Tom', human: 'Karin' })[id];
+  const two = [{ memberId: 'human' }, { memberId: 'ag_tom' }];
+  assert.deepEqual(nameAndTopic({ title: ' Launch plan ' }, two, 'human', nameOf), { name: 'Tom', topic: 'Launch plan' });
+  assert.equal(nameAndTopic({ title: 'Tom' }, two, 'human', nameOf), undefined, 'a title of names names no topic');
+  assert.equal(nameAndTopic({ title: 'Hello', settings: { direct: true } }, two, 'human', nameOf), undefined, 'the default 1:1');
+  assert.equal(nameAndTopic({ title: 'Launch plan' }, [...two, { memberId: 'ag_ada' }], 'human', nameOf), undefined, 'a group keeps its title');
+  assert.equal(nameAndTopic({ title: 'Launch plan' }, two, 'per_other', nameOf), undefined, 'not one of the two');
 });

@@ -17,7 +17,7 @@ import { modelLimitLine } from '../chat/model-limit.ts';
 import { taskViews } from './task-map.ts';
 import { heldTask, runsIn } from './working.ts';
 
-export { chatPartner, chatTitle, memberName, partnerPage } from './chat-naming.ts';
+export { chatPartner, chatTitle, chatTopic, memberName, partnerPage } from './chat-naming.ts';
 
 /** The header's resting line: a task room's task state, else the chat's members (chat-naming.ts). */
 export function chatSubtitle(chat: ConversationSummary): string {

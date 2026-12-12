@@ -45,13 +45,13 @@
   :root[data-platform=desktop] .mobile-shell .frame-header-cell.slot > .profile-button { width: 32px; height: 32px; }
 }
 /* Very narrow phones with large display size (task_244tjyzf: S9 at 270 px showed only "T.." and no search field):
-   the top row's cells close up to 36 px with no gap, and while the search field is open only search and the profile
-   stay beside it, so the field gets the row's width. */
+   the top row's and the chat header's cells close up to 36 px with no gap (the chat's title gets the width), and while
+   the search field is open only search and the profile stay beside it, so the field gets the row's width. */
 @media (max-width: 339px) {
-  .mobile-shell > .mobile-top { padding-right: 8px; padding-left: calc(8px + var(--caption-start-space, 0px)); }
-  .mobile-shell > .mobile-top.has-lead { grid-template-columns: 36px minmax(0, 1fr) auto var(--caption-space, 0px); }
-  .mobile-shell > .mobile-top .frame-header-cells { grid-auto-columns: 36px; column-gap: 0; }
-  .mobile-shell > .mobile-top .frame-header-cell { width: 36px; }
+  .mobile-shell > .mobile-top, .mobile-shell .chat-header { padding-right: 8px; padding-left: calc(8px + var(--caption-start-space, 0px)); }
+  .mobile-shell > .mobile-top.has-lead, .mobile-shell .chat-header.has-lead { grid-template-columns: 36px minmax(0, 1fr) auto var(--caption-space, 0px); }
+  .mobile-shell > .mobile-top .frame-header-cells, .mobile-shell .chat-header .frame-header-cells { grid-auto-columns: 36px; column-gap: 0; }
+  .mobile-shell > .mobile-top .frame-header-cell, .mobile-shell .chat-header .frame-header-cell { width: 36px; }
   .mobile-shell > .mobile-top .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
   .mobile-shell > .mobile-top:has(.frame-header-search) .frame-header-end > .frame-header-cell:not([data-cell=search], [data-cell=profile]) { display: none; }
 }

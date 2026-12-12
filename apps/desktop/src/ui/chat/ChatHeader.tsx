@@ -10,6 +10,7 @@
 // second header inside it). Phone: Back as the lead and the cells [call][chat tabs][feedback] at the row's end (the
 // feedback cell as on every phone row, feedback/cell.tsx; the details sheet keeps its own top line). Who works and what comes from the chat's running runs
 // (lib/working.ts runsIn) – the same line on every device –, a running split group as one entry (B-057).
+// On the phone a 1:1 about a topic gives each its own line (topic over name): one "name · topic" line is cut there.
 // 04.12.2026 (a task opens as the normal chat): a task's room has Back as its lead on the desktop too (to where the person
 // came from – a chat, the page, a link, the side pane –, the Tasks page only on a cold start straight into the task:
 // tasks/jump.ts closeTask; a recording not sent yet asks first), the task's state as its resting line
@@ -18,7 +19,7 @@
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { Icon } from '../lib/ui.tsx';
-import { ChatFace, chatPartner, chatSubtitle, chatTitle, partnerPage } from '../lib/chat-face.tsx';
+import { ChatFace, chatPartner, chatSubtitle, chatTitle, chatTopic, partnerPage } from '../lib/chat-face.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import type { HeaderCell, HeaderProps } from '../lib/header.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
@@ -66,7 +67,8 @@ function ChatTitle(props: { chat: ConversationSummary }) {
   const nameOf = (id: string) => knownAgentMap.value.get(id)?.name;
   const asking = chat.task && askFor(chat.id) !== undefined; // its agent's step waits for the person's click: said above the live line, one tap to the card
   const status = asking ? '' : liveStatus(solo, runs, nameOf);
-  const resting = status ? '' : chatSubtitle(chat);
+  const about = isMobile.value ? chatTopic(chat) : undefined; // a phone has no room for "name · topic" on one line
+  const resting = status ? '' : about?.name ?? chatSubtitle(chat);
   const away = connectionAway.value; // the connection away: said here, in the line the header reserves (shell/connection-line.ts)
   const open = chatPanel.value === 'details';
   const runIds = runs.map((run) => run.runId); // F21: each agent's Stop sits at its line in the live bar – one Stop per run in view
@@ -80,7 +82,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
       </span>
       <div class="chat-head-text">
         <button type="button" class="chat-title-button" aria-expanded={open} onClick={() => toggleChatPanel(chat.id, 'details')}>
-          <span class="chat-title">{chatTitle(chat)}</span>
+          <span class="chat-title">{about?.topic ?? chatTitle(chat)}</span>
           <Icon name={open ? 'caret-up' : 'caret-down'} size={12} class="chat-title-caret" />
         </button>
         <div class="chat-sub" data-clock={clock12 ? '12' : undefined}>
