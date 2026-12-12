@@ -66,7 +66,10 @@ public final class DraftLinesTest {
                         row.put("ledger", new LinkedHashMap<String, Object>(Map.of("draft", new LinkedHashMap<String, Object>(Map.of("clientId", params.get("clientId"), "seq", 0L)))));
                         rows.put((String) row.get("id"), row);
                     }
-                    if (!"draft".equals(row.get("status")) && draft) return Map.of("tasks", List.of(row)); // sent already: only the row is answered
+                    if (!"draft".equals(row.get("status")) && draft) { // sent already: only late files are added
+                        if (params.get("attachments") instanceof List) ((List<Object>) row.get("files")).addAll((List<?>) params.get("attachments"));
+                        return Map.of("tasks", List.of(row));
+                    }
                     Map<String, Object> meta = (Map<String, Object>) ((Map<String, Object>) row.get("ledger")).get("draft");
                     long seq = params.get("seq") instanceof Number ? ((Number) params.get("seq")).longValue() : 0;
                     if (params.get("text") != null && seq >= ((Number) meta.get("seq")).longValue()) { row.put("notes", params.get("text")); meta.put("seq", seq); }
@@ -108,6 +111,7 @@ public final class DraftLinesTest {
             deletes(new File(root, "delete"));
             olderPc(new File(root, "older"));
             sentMeanwhile(new File(root, "sent"));
+            sentWithPiecesWaiting(new File(root, "late"));
             continues(new File(root, "continue"));
         } finally {
             deleteAll(root);
@@ -263,8 +267,33 @@ public final class DraftLinesTest {
         lines.edit("c9", HERE, "a", 1, null, null, true, 1L);
         lines.write(pc, HERE);
         pc.only().put("status", "open");
+        List<String> moves = new ArrayList<>();
+        lines.onMoved((from, to) -> { moves.add(from); moves.add(to); });
         lines.edit("c9", HERE, "ab", 2, null, null, true, 2L);
-        check(!lines.write(pc, HERE) && lines.get("c9") == null && "a".equals(pc.only().get("notes")), "a sent line is not written again and ends on the phone");
+        lines.add("c9", HERE, DraftLines.DICTATION, "p1.wav", "audio/wav", 5000, new byte[] { 7 }, null, false, 3L);
+        lines.write(pc, HERE);
+        check(lines.get("c9") == null && "a".equals(pc.only().get("notes")), "a sent line is not written again");
+        check(moves.size() == 2 && "c9".equals(moves.get(0)), "the bubble is told the new id");
+        DraftLines.Line fresh = lines.get(moves.get(1));
+        check(fresh != null && "ab".equals(fresh.text) && fresh.taskId == null && fresh.atts.size() == 1 && lines.file(fresh.clientId, fresh.atts.get(0)).isFile(),
+                "the words and the piece the task does not have go on as a new draft");
+    }
+
+    /** Sent elsewhere with all words, but a piece still on the phone: it joins the sent task, then the line ends. */
+    private static void sentWithPiecesWaiting(File folder) throws Exception {
+        DraftLines lines = new DraftLines(folder);
+        Pc pc = new Pc();
+        lines.edit("c11", HERE, "a", 1, null, null, true, 1L);
+        lines.write(pc, HERE);
+        pc.only().put("status", "open");
+        lines.add("c11", HERE, DraftLines.DICTATION, "p1.wav", "audio/wav", 5000, new byte[] { 1 }, null, false, 2L);
+        lines.add("c11", HERE, DraftLines.DICTATION, "p2.wav", "audio/wav", 5000, new byte[] { 2 }, null, false, 3L);
+        File second = lines.file("c11", lines.get("c11").atts.get(1));
+        pc.failUpload = true;
+        lines.write(pc, HERE);
+        check(lines.upload(pc, HERE) && second.isFile() && lines.get("c11") != null, "the phone keeps the line while a piece waits");
+        pc.failUpload = false;
+        check(!lines.upload(pc, HERE) && pc.files(pc.only()) == 2 && lines.get("c11") == null && pc.rows.size() == 1, "both pieces are on the sent task, then the line goes");
     }
 
     /** Continue: the PC's line is joined with the phone's; the newer words win; the PC's files show as remote ones. */

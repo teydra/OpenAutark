@@ -13,7 +13,9 @@
 package com.teydralab.autark.android.phoneuse;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
@@ -40,6 +42,8 @@ final class BubbleDraft {
     private final AtomicReference<Change> newest = new AtomicReference<>();
     private final AtomicBoolean queued = new AtomicBoolean();
     private final Object lock = new Object();
+    /** Guarded by lock: client ids whose words went on under a new one (DraftLines: the old line was sent elsewhere). */
+    private final Map<String, String> movedTo = new HashMap<>();
     /** Guarded by lock: this session's client id, and the ones that ended (a late change for them is dropped, never a new line). */
     private String id;
     private final Set<String> gone = new HashSet<>();
@@ -48,6 +52,14 @@ final class BubbleDraft {
         this.store = store;
         this.work = work;
         this.kept = kept;
+        store.lines().onMoved(this::moved);
+    }
+
+    private void moved(String from, String to) {
+        synchronized (lock) {
+            movedTo.put(from, to);
+            if (from.equals(id)) id = to;
+        }
     }
 
     /** This session's client id, or null when no words or piece made one yet. */
@@ -118,6 +130,12 @@ final class BubbleDraft {
         return now == null ? 0 : store.lines().pieces(now);
     }
 
+    /** How many attachments the draft holds, on the phone or the PC (a refused Send's shots and files too). */
+    int files() {
+        String now = id();
+        return now == null ? 0 : store.lines().files(now);
+    }
+
     /** Whether the bubble is open or not (it must not touch the words). */
     void open(boolean open, long now) {
         Runnable job = () -> {
@@ -135,9 +153,10 @@ final class BubbleDraft {
         if (now == null) return;
         try {
             synchronized (lock) { // with finish(): a Send that took the line is never written back
-                if (gone.contains(now.clientId)) return;
-                DraftLines.Line line = store.lines().edit(now.clientId, now.place, now.text, now.caret, now.device, now.recipient, now.open, System.currentTimeMillis());
-                if (line == null && now.clientId.equals(id)) { gone.add(id); id = null; } // emptied (and no piece): the line is deleted, on the PC too once it was written
+                String client = movedTo.getOrDefault(now.clientId, now.clientId);
+                if (gone.contains(client)) return;
+                DraftLines.Line line = store.lines().edit(client, now.place, now.text, now.caret, now.device, now.recipient, now.open, System.currentTimeMillis());
+                if (line == null && client.equals(id)) { gone.add(id); id = null; } // emptied (and no piece): the line is deleted, on the PC too once it was written
             }
         } catch (IOException | RuntimeException failed) { return; /* the next change writes again; the words stay in the field */ }
         if (kept != null) kept.run();

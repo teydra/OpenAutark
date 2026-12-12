@@ -11,7 +11,8 @@
 // try goes on with the pieces not yet up (their file ids are kept). A file leaves the phone only after the write that attached it
 // was answered ok (a dictation piece at once, a shot, photo or picked file when the line is sent or deleted – the bubble shows them).
 // The first write's answer gives the task's id (view.id); every later write, Send (Outbox.sendDraft) and delete carry it – the
-// client id only dedupes the first create. A line the PC says was sent already (view.status != 'draft') ends here. A PC that
+// client id only dedupes the first create. A line the PC says was sent already (view.status != 'draft') ends here once that
+// task has all its pieces; words or files it does not have go on as a new draft (rehome). A PC that
 // refuses the draft write for good (an older PC) leaves the line local: its words and files go with Send as before (`stuck`).
 // A Forget or an emptied bubble is tasks.delete, queued like any write.
 // Pure Java (relay/Json), so a host test pins it (test/phoneuse/DraftLinesTest.java).
@@ -34,6 +35,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.BiConsumer;
 
 final class DraftLines {
     static final String PREFIX = "d-";
@@ -257,6 +260,66 @@ final class DraftLines {
 
     private synchronized void stick(String clientId) { stuck.add(clientId); }
 
+    // ------------------------------------------------------------------ nothing is lost: a refused Send, a line sent elsewhere
+
+    /** How many attachments the line holds (on the phone or the PC). */
+    synchronized int files(String clientId) {
+        Line line = get(clientId);
+        return line == null || line.deleted ? 0 : line.atts.size();
+    }
+
+    /** A refused Send comes back (Outbox): these are the line's words again, newer than any version the PC's row holds. */
+    synchronized void takeBack(String clientId, String place, String taskId, String text, long now) throws IOException {
+        Line line = get(clientId);
+        if (line == null) line = new Line(clientId, place);
+        line.deleted = false;
+        line.text = text;
+        line.seq = Math.max(line.seq + 1, now);
+        line.taskId = taskId;
+        line.tried = taskId != null;
+        line.synced = 0;
+        line.open = false;
+        line.syncedOpen = false;
+        line.syncedPieces = -1;
+        line.touched = now;
+        save(line);
+        stuck.remove(clientId);
+    }
+
+    /** The files of the line `from` join the line `into` (a refused Send while the bubble holds another draft); `from` goes once they stand there. */
+    synchronized void join(String from, String into, long now) throws IOException {
+        Line source = get(from);
+        if (source == null || from.equals(into)) return;
+        for (Att att : source.atts) {
+            if (!att.local) continue; // the PC has it, on the row it stays on
+            File copy = new File(dir(from), att.id + ".join");
+            Files.copy(file(from, att).toPath(), copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            add(into, source.place, att.kind, att.name, att.mime, att.ms, null, copy, att.keep, now);
+        }
+        remove(from);
+    }
+
+    /** Told (old id, new id) when a line's words go on under a new client id. Set by the bubble (BubbleDraft). */
+    private volatile BiConsumer<String, String> moved;
+
+    void onMoved(BiConsumer<String, String> listener) { moved = listener; }
+
+    /** The line `old` was sent elsewhere while the phone held words or files the task does not have: they go on as a draft of
+     *  their own, under a new client id (the attachments the PC has stay on the sent task). */
+    private String rehome(Line old) throws IOException {
+        Line line = new Line(UUID.randomUUID().toString(), old.place);
+        if (!dir(old.clientId).renameTo(dir(line.clientId))) throw new IOException("no outbox folder");
+        line.text = old.text; line.caret = old.caret; line.device = old.device; line.recipient = old.recipient;
+        line.seq = old.seq; line.open = old.open; line.touched = old.touched; line.next = old.next;
+        for (Att att : old.atts) {
+            if (!att.attached) line.atts.add(att);
+            else if (att.local) file(line.clientId, att).delete();
+        }
+        save(line);
+        stuck.remove(old.clientId);
+        return line.clientId;
+    }
+
     // ------------------------------------------------------------------ the writes (the text loop)
 
     private static final int WRITES_MAX = 100;
@@ -285,6 +348,8 @@ final class DraftLines {
         Map<String, Object> params;
         Line line;
         List<Integer> attach = new ArrayList<>();
+        /** Set by the answer: the line's new client id (rehome). */
+        String rehomed;
         long seq;
         boolean open;
         int pieces;
@@ -297,7 +362,10 @@ final class DraftLines {
             if (plan == null) return false;
             if (plan.method == null) return delete(wire, plan.line);
             Object answer = wire.call(plan.method, plan.params);
-            return acked(clientId, plan, answer);
+            boolean more = acked(clientId, plan, answer);
+            BiConsumer<String, String> listener = moved;
+            if (plan.rehomed != null && listener != null) listener.accept(clientId, plan.rehomed); // outside this object's lock
+            return more;
         }
     }
 
@@ -331,11 +399,12 @@ final class DraftLines {
         Line now = get(clientId);
         if (now == null) return false; // sent or deleted meanwhile
         Object status = view.get("status");
-        if (status instanceof String && !"draft".equals(status)) { remove(clientId); return false; } // the line was sent already: drop the queued writes
+        boolean sent = status instanceof String && !"draft".equals(status); // the line was sent already (its page, another phone)
+        boolean wordsLeft = now.seq > now.synced; // and these words it did not take
         Object id = view.get("id");
         if (!(id instanceof String) || ((String) id).isEmpty()) throw new Outbox.Refused("Autark gave the draft no id.");
         now.taskId = (String) id;
-        now.synced = Math.max(now.synced, plan.seq);
+        if (!sent) now.synced = Math.max(now.synced, plan.seq);
         now.syncedOpen = plan.open;
         now.syncedPieces = plan.pieces;
         for (int attId : plan.attach) {
@@ -344,8 +413,15 @@ final class DraftLines {
             att.attached = true;
             if (!att.keep) { file(clientId, att).delete(); att.local = false; } // the PC has it: the phone's copy goes
         }
-        try { save(now); } catch (IOException failed) { return false; }
-        return true;
+        try {
+            if (!sent) { save(now); return true; }
+            boolean others = wordsLeft;
+            for (Att att : now.waiting()) if (!DICTATION.equals(att.kind)) others = true;
+            if (others) plan.rehomed = rehome(now);
+            else if (now.waiting().isEmpty()) remove(clientId);
+            else save(now); // pieces still to go up: they join the sent task, then the line ends
+        } catch (IOException failed) { return false; }
+        return false;
     }
 
     /** The line's delete: tasks.delete with the task's id (asked for first when no answer ever came); the line goes locally after. */

@@ -268,6 +268,14 @@ final class BubbleChat {
     }
 
     /** True when the result shows no task came of the line: `failed` names titles and no `tasks` stand, or the answer is not a result at all. */
+    /** The lines of a Send the PC did not add (the result's `failed`). */
+    static List<String> failedLines(Object result) {
+        List<String> out = new ArrayList<>();
+        Object failed = result instanceof Map ? ((Map<?, ?>) result).get("failed") : null;
+        if (failed instanceof List) for (Object one : (List<?>) failed) if (one instanceof String && !((String) one).isEmpty()) out.add((String) one);
+        return out;
+    }
+
     static boolean allFailed(Object result) {
         if (!(result instanceof Map)) return true;
         Map<?, ?> map = (Map<?, ?>) result;

@@ -49,6 +49,8 @@ public final class OutboxTest {
     /** A fake link: `up` says whether a call gets through; it records each call and answers like the PC. */
     private static final class Link implements Outbox.Wire {
         boolean up = true;
+        /** The lines the next tasks.addLine answers as not added. */
+        List<String> failed = List.of();
         /** The answer to tasks.addLine is lost once (the PC took it, the phone heard nothing). */
         boolean loseAnswer;
         String refuseCode;
@@ -76,7 +78,7 @@ public final class OutboxTest {
                 clientIds.add(clientId);
                 attachments.add(params.get("attachments"));
                 if (loseAnswer) { loseAnswer = false; throw new Outbox.Waiting(); }
-                return java.util.Map.of("tasks", List.of(java.util.Map.of("id", "ta_1")), "failed", List.of(), "assistantId", "ag_ada");
+                return java.util.Map.of("tasks", List.of(java.util.Map.of("id", "ta_1")), "failed", failed, "assistantId", "ag_ada");
             }
             return null;
         }
@@ -89,6 +91,8 @@ public final class OutboxTest {
             lift(new File(root, "lift"));
             lostAnswer(new File(root, "lost"));
             refusals(new File(root, "refused"));
+            refusedKeepsAll(new File(root, "kept"));
+            partlyAdded(new File(root, "partly"));
             order(new File(root, "order"));
             companies(new File(root, "companies"));
             brokenPut(new File(root, "broken"));
@@ -149,6 +153,7 @@ public final class OutboxTest {
         check(!again.round(link, HERE).waiting && again.isEmpty(), "the resend went");
         check(link.calls.equals(List.of("files.uploadChunk", "tasks.addLine", "tasks.addLine")), "the file went up once: " + link.calls);
         check(link.clientIds.equals(List.of(entry.clientId, entry.clientId)) && link.tasks == 1, "the same client id: the PC answers the first task, one task");
+        check(link.attachments.get(0).equals(link.attachments.get(1)), "the same file ids: nothing is doubled");
     }
 
     /** A refusal for good (bad request, not allowed) ends the entry; a passing one (rate limited, no code) waits. */
@@ -164,6 +169,39 @@ public final class OutboxTest {
         Outbox.Round round = outbox.round(link, HERE);
         check(!round.waiting && round.refused.size() == 1 && "one".equals(round.refused.get(0).text) && outbox.isEmpty(), "a refusal for good ends it; its words come back");
         check(round.why.get(0).contains("own to-dos"), "with why");
+    }
+
+    /** A Send refused for good deletes nothing: the words and every file are the draft line again; the next Send takes them. */
+    private static void refusedKeepsAll(File folder) throws Exception {
+        Outbox outbox = new Outbox(folder);
+        DraftLines lines = outbox.lines();
+        lines.edit("r1", HERE, "half", 4, null, null, true, 1L);
+        lines.add("r1", HERE, DraftLines.DICTATION, "p1.wav", "audio/wav", 5000, new byte[] {4, 5}, null, false, 2L);
+        outbox.sendDraft(HERE, "r1", "all the words", new java.util.ArrayList<>(List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {6}))), 3);
+        Link link = new Link();
+        link.refuseCode = "forbidden";
+        Outbox.Round round = outbox.round(link, HERE);
+        check(round.refused.size() == 1 && outbox.isEmpty(), "refused: the entry ended");
+        DraftLines.Line back = new Outbox(folder).lines().get("r1");
+        check(back != null && "all the words".equals(back.text) && back.atts.size() == 2, "the words and both files are the draft again");
+        check(Arrays.equals(Files.readAllBytes(lines.file("r1", back.atts.get(0)).toPath()), new byte[] {4, 5})
+                && Arrays.equals(Files.readAllBytes(lines.file("r1", back.atts.get(1)).toPath()), new byte[] {6}), "byte for byte");
+        check(DraftLines.DICTATION.equals(back.atts.get(0).kind), "a piece stays a piece");
+        link.refuseCode = null;
+        outbox.sendDraft(HERE, "r1", back.text, new java.util.ArrayList<>(), 4);
+        check(outbox.round(link, HERE).sent.size() == 1 && ((List<?>) link.attachments.get(0)).size() == 2 && lines.get("r1") == null, "the next Send takes both, once");
+    }
+
+    /** Lines the PC did not add come back as a draft, with the files; the added ones are sent. */
+    private static void partlyAdded(File folder) throws Exception {
+        Outbox outbox = new Outbox(folder);
+        outbox.put(HERE, "one\ntwo", List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {8})), 1);
+        Link link = new Link();
+        link.failed = List.of("two");
+        Outbox.Round round = outbox.round(link, HERE);
+        check(round.sent.size() == 1 && round.refused.size() == 1 && "two".equals(round.refused.get(0).text) && outbox.isEmpty(), "one added, one back");
+        DraftLines.Line back = outbox.lines().get(round.refused.get(0).clientId);
+        check(back != null && "two".equals(back.text) && back.atts.size() == 1 && !back.clientId.equals(round.sent.get(0).clientId), "a draft of its own, so its Send is no repeat");
     }
 
     /** Oldest first, one at a time; the first that waits ends the round. */

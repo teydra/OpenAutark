@@ -1266,6 +1266,18 @@ final class TodoButton {
         say(note);
     }
 
+    /** A Send Autark refused is a draft line again (Outbox.takeBack): the bubble goes on with it, or takes its words and files
+     *  into the draft it holds by now. */
+    private void takenBack(Outbox.Entry entry, String why) {
+        if (kept.id() == null && currentText().trim().isEmpty() && post.bare()) kept.adopt(entry.clientId);
+        String note = entry.files.isEmpty() ? why : why + (german ? " Deine Dateien bleiben beim Entwurf und gehen beim nächsten Senden mit." : " Your files stay with the draft and go with the next Send.");
+        holdToPanel(entry.text, note);
+        String into = kept.id();
+        if (into == null) { kept.adopt(entry.clientId); return; }
+        try { outbox.lines().join(entry.clientId, into, System.currentTimeMillis()); }
+        catch (IOException | RuntimeException stays) { /* both lines stand */ }
+    }
+
     // ------------------------------------------------------------------ the panel
 
     private LinearLayout makePanel() {
@@ -1500,7 +1512,7 @@ final class TodoButton {
     }
 
     /** Whether the draft holds no shot, no file and no dictation piece (words aside). */
-    private boolean draftBare() { return post.bare() && kept.pieces() == 0; }
+    private boolean draftBare() { return post.bare() && kept.files() == 0; }
 
     /** The phone's own target for the linked company, or null. */
     private String phoneTarget(String device) {
@@ -2393,7 +2405,7 @@ final class TodoButton {
         for (TodoPost.Item item : from.files()) parts.add(new Outbox.Part(item.name, item.mime, new File(item.path)));
         if (!voice.isEmpty()) {
             byte[] wav = SpokenAudio.joinWav(voice);
-            parts.add(new Outbox.Part(BubbleChat.dictationName(SpokenAudio.wavMs(wav), 1), "audio/wav", wav));
+            parts.add(new Outbox.Part(BubbleChat.dictationName(SpokenAudio.wavMs(wav), 1), "audio/wav", wav).as(DraftLines.DICTATION));
         }
         if (!ofDraft) return outbox.put(company, body, parts, System.currentTimeMillis()); // the dot's hold: a task of its own, the panel's draft is not it
         // Send: the draft line is turned into the task – the same client id, its task id, only what the PC does not have yet.
@@ -2494,7 +2506,7 @@ final class TodoButton {
             }
             if (!"task".equals(round.refused.get(i).kind)) continue; // a refused log entry never comes back into the panel
             if (round.refused.get(i).id.equals(awaiting)) awaiting = null;
-            holdToPanel(round.refused.get(i).text, (german ? "Nicht gesendet – " : "Not sent – ") + round.why.get(i));
+            takenBack(round.refused.get(i), (german ? "Nicht gesendet – " : "Not sent – ") + round.why.get(i));
         }
         if (round.waiting) {
             outboxTries++;

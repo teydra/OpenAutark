@@ -71,7 +71,10 @@ final class Outbox {
         final File file;
         /** Its file id when the PC has the file already (a draft line's file that went up): it is not uploaded again. */
         final String fileId;
+        /** What it is (DraftLines' kinds; "file" for anything else): a refused Send puts it back into the draft as that. */
+        String kind = "file";
         Part(String name, String mime, byte[] bytes) { this.name = name; this.mime = mime; this.bytes = bytes; this.file = null; this.fileId = null; }
+        Part as(String kind) { this.kind = kind; return this; }
         Part(String name, String mime, File file) { this.name = name; this.mime = mime; this.bytes = null; this.file = file; this.fileId = null; }
         Part(String name, String mime, File file, String fileId) { this.name = name; this.mime = mime; this.bytes = null; this.file = file; this.fileId = fileId; }
     }
@@ -82,6 +85,7 @@ final class Outbox {
         final String name;
         final String mime;
         volatile String fileId;
+        String kind = "file";
         Item(String stored, String name, String mime, String fileId) { this.stored = stored; this.name = name; this.mime = mime; this.fileId = fileId; }
     }
 
@@ -146,7 +150,7 @@ final class Outbox {
         List<Part> all = new ArrayList<>();
         if (line != null) {
             for (DraftLines.Att att : line.waiting()) {
-                if (att.local) all.add(new Part(att.name, att.mime, lines.file(clientId, att), att.fileId));
+                if (att.local) all.add(new Part(att.name, att.mime, lines.file(clientId, att), att.fileId).as(att.kind));
             }
         }
         all.addAll(parts);
@@ -168,7 +172,9 @@ final class Outbox {
                 if (part.bytes != null) write(target, part.bytes);
                 else if (part.file.renameTo(target)) moved.add(new File[] { part.file, target });
                 else Files.copy(part.file.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                files.add(new Item(stored, part.name, part.mime, part.fileId));
+                Item item = new Item(stored, part.name, part.mime, part.fileId);
+                item.kind = part.kind;
+                files.add(item);
             }
             Entry entry = new Entry(id, place == null ? "" : place, clientId == null ? UUID.randomUUID().toString() : clientId, taskId,
                     text == null ? "" : text, now, files, "task", null, null);
@@ -240,8 +246,24 @@ final class Outbox {
         return false;
     }
 
-    /** Autark took the entry (or refused it for good): its folder goes. */
+    /** Autark took the entry (a "line" or "log" entry: or refused it for good): its folder goes. */
     synchronized void remove(Entry entry) { delete(new File(folder, entry.id)); }
+
+    /** A Send Autark refused for good (or some of whose lines it did not add) deletes nothing (owner 12.12.2026: words and audio
+     *  stay on the phone until the PC has them): the words and every file are a draft line again, under the entry's client id
+     *  and task id, and the entry goes once that line stands. The files go up anew with the next Send. */
+    private synchronized void takeBack(Entry entry, long now) throws IOException {
+        File dir = new File(folder, entry.id);
+        for (Item item : entry.files) {
+            File file = new File(dir, item.stored);
+            if (!file.isFile()) continue;
+            File copy = new File(dir, item.stored + ".back"); // the entry stays whole until the line has everything
+            Files.copy(file.toPath(), copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            lines.add(entry.clientId, entry.place, item.kind, item.name, item.mime, 0, null, copy, !DraftLines.DICTATION.equals(item.kind), now);
+        }
+        lines.takeBack(entry.clientId, entry.place, entry.taskId, entry.text, now);
+        remove(entry);
+    }
 
     /** task_7h78g0xj: the phone forgot the company at `place` – its entries go unsent, so none reaches a company paired later
      *  on the same local origin (Forget's words say so before). */
@@ -259,11 +281,24 @@ final class Outbox {
             if (!entry.place.equals(place)) continue;
             try {
                 Object result = deliver(entry, wire);
-                remove(entry);
+                List<String> left = "task".equals(entry.kind) ? BubbleChat.failedLines(result) : new ArrayList<>();
+                if (left.isEmpty()) remove(entry);
+                else { // the lines the PC did not add come back as a draft of their own, with the files
+                    Entry rest = new Entry(entry.id, entry.place, UUID.randomUUID().toString(), null, String.join("\n", left), entry.at, entry.files, "task", null, null);
+                    takeBack(rest, System.currentTimeMillis());
+                    round.refused.add(rest);
+                    round.why.add("Autark could not add every line.");
+                }
                 round.sent.add(entry);
                 round.results.add(result);
             } catch (Refused refused) {
-                remove(entry);
+                try {
+                    if ("task".equals(entry.kind)) takeBack(entry, System.currentTimeMillis());
+                    else remove(entry);
+                } catch (IOException | RuntimeException noRoom) { // the entry stays as it is
+                    round.waiting = true;
+                    break;
+                }
                 round.refused.add(entry);
                 round.why.add(refused.getMessage());
             } catch (Waiting | IOException | RuntimeException waits) {
@@ -341,6 +376,7 @@ final class Outbox {
         for (Item item : entry.files) {
             Map<String, Object> one = Json.map("stored", item.stored, "name", item.name, "mime", item.mime);
             if (item.fileId != null) one.put("fileId", item.fileId);
+            one.put("kind", item.kind);
             files.add(one);
         }
         File dir = new File(folder, entry.id);
@@ -396,7 +432,9 @@ final class Outbox {
                     @SuppressWarnings("unchecked") Map<String, Object> one = (Map<String, Object>) value;
                     String stored = Json.str(one, "stored");
                     if (stored == null || !stored.matches("[0-9]{1,3}\\.bin") || !new File(dir, stored).isFile()) return null;
-                    files.add(new Item(stored, String.valueOf(Json.str(one, "name")), String.valueOf(Json.str(one, "mime")), Json.str(one, "fileId")));
+                    Item item = new Item(stored, String.valueOf(Json.str(one, "name")), String.valueOf(Json.str(one, "mime")), Json.str(one, "fileId"));
+                    if (Json.str(one, "kind") != null) item.kind = Json.str(one, "kind");
+                    files.add(item);
                 }
             }
             String text = Json.str(json, "text");
