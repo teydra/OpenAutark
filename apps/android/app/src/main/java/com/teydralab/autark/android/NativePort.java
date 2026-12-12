@@ -39,8 +39,9 @@
 // tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026). App → page
 // 'call.native' {ids}: the rings the app shows itself, to every new page and on every change.
 // 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc}; the app pins the page to that PC for
-// a minute (PhoneConnection.pageTo – it also returns there after a link flap) and answers {t:'call.pc', pc, on} once the page
-// rides it (on: true) or gives up after MOVE_MS (on: false); 'status' says callPc:true.
+// a minute (PhoneConnection.pageTo – it also returns there after a link flap; a call live on it keeps the pin until its voice
+// ends) and answers {t:'call.pc', pc, on} once the page rides it (on: true) or gives up after MOVE_MS (on: false); 'status'
+// says callPc:true.
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -486,6 +487,8 @@ final class NativePort {
     }
     private void voice(boolean on, String kind, boolean connected) {
         voice = on;
+        PhoneConnection current = connection.get();
+        if (current != null) current.callLive(on && "call".equals(kind)); // a pinned page (movePage) stays while its call runs
         listener.voiceLive(on, kind, connected);
     }
 

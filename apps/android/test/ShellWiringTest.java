@@ -49,6 +49,7 @@ public final class ShellWiringTest {
         check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4)\")"), "only capture names, never a path");
         String port = source("NativePort.java");
         check(port.contains("case \"refused\": listener.refused(); break;") && port.contains("case \"shot\": shot(); break;"), "the page's refused and shot");
+        check(port.contains("if (current != null) current.callLive(on && \"call\".equals(kind));"), "a call's voice, not a dictation, keeps a pinned page on the PC that rang");
         check(!port.contains(".put(\"save\", true)") && !port.contains("case \"save\":") && port.contains("case \"download\": downloads.chunk("), "identity-sync P8: the page reads a stored file over the link and hands its bytes over; the app fetches nothing of its own");
         // Review of #67, point 7 (what 0.3.28 left of it): each start removes the cache parts a process left that ended mid-download, off the main thread.
         String opened = source("MainActivity.java"), downloads = source("PhoneDownloads.java");
