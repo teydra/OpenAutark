@@ -21,15 +21,13 @@ import { act, Group, Row, useAsync, useLive } from './controls.tsx';
 import { secretGroupList, secretList } from './settings-lists.ts';
 import type { SecretTarget } from './SecretForm.tsx';
 import {
-  catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, hasNoFields, isSelected, noneSelected, refusedNotes, routeLabel, selectedEntries, shownHint, toggled,
-  usedByApp, type CatalogEntry,
+  canDeleteSelection, catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, hasNoFields, isSelected, NO_FIELDS, noneSelected, refusedNotes, routeLabel, selectedEntries, shownHint, toggled,
+  UNTOUCHED, usedByApp, type CatalogEntry,
 } from './secret-catalog.ts';
 import { deleteGroupText, fieldsOf } from './secret-groups.ts';
 import { SecretBand } from './SecretRows.tsx';
 
 const MASK = '••••••••';
-/** The selection as the page opens (all selected): while it is still this very set, Delete stays off. */
-const UNTOUCHED: ReadonlySet<string> = new Set();
 
 /** What the form works on for one entry. */
 function targetOf(entry: CatalogEntry, secrets: readonly SecretInfo[]): SecretTarget {
@@ -57,7 +55,7 @@ export function SecretsPage() {
   const selectable = canDelete || canExport;
   const selected = selectedEntries(entries, deselected);
   const exportable = exportIds(selected);
-  const deletable = deselected !== UNTOUCHED && selected.length > 0;
+  const deletable = canDeleteSelection(deselected, selected.length);
   const remove = async (entry: CatalogEntry) => {
     const body = usedByApp(entry) ? 'The app itself works with it (an account, a bridge or a calendar) – that stops until a new one is saved.'
       : entry.type === 'missing' ? 'Its file is deleted.' : entry.type === 'group' ? deleteGroupText(fieldsOf(entry.group, secrets).length) : 'Agents using it lose access.';
@@ -73,7 +71,7 @@ export function SecretsPage() {
     } finally { setBusy(''); }
   };
   const removeSelected = async () => {
-    if (busy || !selected.length) return;
+    if (busy || !deletable) return;
     if (!(await confirm({ ...deleteQuestion(selected.length), confirmLabel: 'Delete', danger: true }))) return;
     setBusy('delete');
     try {
@@ -87,7 +85,7 @@ export function SecretsPage() {
       <button type="button" class="button ghost small" disabled={!entries.length} onClick={() => setDeselected(noneSelected(entries))}>None</button>
       <span class="secret-selected">{selected.length} selected</span>
       {canExport && <Button variant="ghost" class="small" busy={busy === 'export'} disabled={!exportable.length || busy !== ''} onClick={() => void exportSelected()}>Export</Button>}
-      {canDelete && <Button variant="ghost" class={deletable ? 'small danger' : 'small'} busy={busy === 'delete'} disabled={!deletable || busy !== ''} onClick={() => void removeSelected()}>Delete</Button>}
+      {canDelete && <Button variant="ghost" class={deletable ? 'small danger' : 'small'} busy={busy === 'delete'} disabled={!deletable || busy !== ''} title={deletable ? undefined : 'Pick what to delete first'} onClick={() => void removeSelected()}>Delete</Button>}
     </>
   );
   const refused = refusedNotes(folder.data?.refused ?? [], entries, secrets); // a linked PC refuses these for good (23.1.77): where to look and what to do
@@ -117,7 +115,7 @@ export function SecretsPage() {
           <Row key={entry.id} class="secret-entry" label={label} hint={entryLine(entry)} reserve>
             <div class="set-inline">
               {list.data && hasNoFields(entry, secrets)
-                ? <span class="secret-none">No fields – fill it in or delete it</span>
+                ? <span class="secret-none">{NO_FIELDS}</span>
                 : entry.type !== 'missing' && <span class="masked" title={hint} aria-label={hint ? undefined : 'Hidden value'}>{hint ?? MASK}</span>}
               {canDelete && can(entry.type === 'group' ? 'secrets.saveGroup' : 'secrets.save') && <button type="button" class="button ghost small" aria-label={`Edit ${entry.name}`} onClick={() => setEditing(entry)}>Edit</button>}
               {canDelete && <button type="button" class="button ghost small danger" aria-label={`Delete ${entry.name}`} onClick={() => void remove(entry)}>Delete</button>}

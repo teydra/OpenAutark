@@ -74,6 +74,9 @@ test('read from the services: a Codex login that is only switched off is to be s
   Object.assign(s.accounts, { list: () => [{ ...codex, enabled: false, state: 'disabled' }], candidates: () => [] });
   const images = abilityList(abilityFacts(s)).find((entry) => entry.id === 'make-images')!;
   assert.equal(images.note, 'Switch Codex on (Models › Providers), or add a key – fal.ai is the cheapest');
+  // Switched on but signed out: the switch is not the way, the sign-in is.
+  Object.assign(s.accounts, { list: () => [{ ...codex, state: 'needs_login' }] });
+  assert.match(abilityList(abilityFacts(s)).find((entry) => entry.id === 'make-images')!.note!, /^Sign in to Codex/);
 });
 
 test('read from the services: the chosen downloaded model hears speech; image making turned off reads off', async (t) => {

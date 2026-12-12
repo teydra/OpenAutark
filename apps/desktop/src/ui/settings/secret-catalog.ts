@@ -55,6 +55,9 @@ export function shownHint(entry: CatalogEntry, secrets: readonly SecretInfo[]): 
   return fieldsOf(entry.group, secrets).find((info) => (info.field === 'username' || info.field === 'number') && info.hint)?.hint;
 }
 
+/** What a login or card without a single field says, on its row and in a linked PC's refusal. */
+export const NO_FIELDS = 'No fields – fill it in or delete it';
+
 /** A login, card or group that holds not one field: its row says so where the value would be, never dots. */
 export const hasNoFields = (entry: CatalogEntry, secrets: readonly SecretInfo[]): boolean => entry.type === 'group' && fieldsOf(entry.group, secrets).length === 0;
 
@@ -63,6 +66,12 @@ export const isSelected = (entry: CatalogEntry, flipped: ReadonlySet<string>): b
 
 /** The selected entries. */
 export const selectedEntries = (entries: readonly CatalogEntry[], flipped: ReadonlySet<string>): CatalogEntry[] => entries.filter((entry) => isSelected(entry, flipped));
+
+/** The selection as the page opens: no box changed. Every click on All, None or a box makes a new set. */
+export const UNTOUCHED: ReadonlySet<string> = new Set();
+
+/** Delete is open only once the person has changed the selection and something is selected. */
+export const canDeleteSelection = (flipped: ReadonlySet<string>, selectedCount: number): boolean => flipped !== UNTOUCHED && selectedCount > 0;
 
 /** The changed boxes after a click on one entry's box. */
 export function toggled(deselected: ReadonlySet<string>, id: string): Set<string> {
@@ -119,7 +128,7 @@ export function refusedNotes(refused: readonly SecretRefused[], entries: readonl
     if (!entry) continue;
     const empty = hasNoFields(entry, secrets);
     for (const device of devices) {
-      notes.push({ key: `${id}/${device}`, text: empty ? `1 secret was not copied to ${device}: ${entry.name} has no fields – fill it in or delete it.` : `1 secret was not copied to ${device}: ${entry.name} could not be stored there – change it or delete it.` });
+      notes.push({ key: `${id}/${device}`, text: empty ? `1 secret was not copied to ${device}: ${entry.name} has ${NO_FIELDS.toLowerCase()}.` : `1 secret was not copied to ${device}: ${entry.name} could not be stored there – change it or delete it.` });
     }
   }
   return notes.length > MAX_REFUSED_LINES ? [...notes.slice(0, MAX_REFUSED_LINES), { key: 'more', text: `${notes.length - MAX_REFUSED_LINES} more secrets were not copied to another PC.` }] : notes;
