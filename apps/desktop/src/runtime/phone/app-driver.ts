@@ -74,6 +74,10 @@ const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state'
 
 const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
 
+/** The words both sides say when a phone cannot take a screenshot (UseService.java says the same, a test reads it):
+ *  drivers.ts turns to ADB's screencap on them. */
+export const NEEDS_ANDROID_11 = 'Android 11 or newer';
+
 /** Appended where the PC refuses before anything left for the phone. */
 const NOT_SENT = 'The step was not sent.';
 
@@ -145,7 +149,7 @@ export class AppPhones implements PhoneDriver {
   async screenshot(serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> {
     const device = this.pick(serial);
     const shot = await this.ask(device, 'screenshot', step?.bubble ? { bubble: true } : {}, step) as { data?: unknown; mime?: unknown; width?: unknown; height?: unknown; screen?: { width?: unknown; height?: unknown }; bubble?: unknown };
-    if (typeof shot?.data !== 'string') throw new WorkforceError('unavailable', 'The phone sent no screenshot (it needs Android 11 or newer).');
+    if (typeof shot?.data !== 'string') throw new WorkforceError('unavailable', `The phone sent no screenshot (it needs ${NEEDS_ANDROID_11}).`);
     if (step?.bubble && shot.bubble !== true) throw new WorkforceError('unavailable', NEEDS_BUBBLE_APP);
     const width = num(shot.width);
     const screen = { width: num(shot.screen?.width) || width, height: num(shot.screen?.height) || num(shot.height) };
