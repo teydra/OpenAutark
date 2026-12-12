@@ -35,7 +35,7 @@ test('a pick is a suggestion: modelHints, the old hard pin goes; Auto clears mod
 });
 
 test('only the newest of each family unless searched or chosen; "Older versions" above the first older one shown', () => {
-  assert.match(chip, /isPicked\(row\) \|\| \(\(q \|\| !row\.newer\)/);
+  assert.match(chip, /isPicked\(row\) \|\| \(\(q \|\| \(!row\.newer && !row\.off\)\)/);
   assert.match(chip, /const older = list\.findIndex\(\(row\) => row\.newer\);/);
   assert.match(chip, /rows\.splice\(older, 0, <p key="older" class="menu-title" role="presentation">Older versions<\/p>\)/);
 });
@@ -44,7 +44,7 @@ test('the temperature row: slider 0–1 in tenths saved on change, value in a fi
   assert.match(chip, /type="range" min=\{0\} max=\{1\} step=\{0\.1\}/);
   assert.match(chip, /onInput=\{\(event\) => setDraft\(tenths\(event\)\)\} onChange=\{\(event\) => commit\(tenths\(event\)\)\}/, 'moving only shows, letting go saves');
   assert.match(chip, /onPointerUp=\{\(event\) => \{ if \(shown === undefined\) commit\(tenths\(event\)\); \}\}/, 'a tap on Auto\'s resting 0.5 saves it');
-  assert.match(chip, /<span class="temp-value">\{tempText\(shown\)\}<\/span>/);
+  assert.match(chip, /<span class="temp-value">\{shown\?\.toFixed\(1\)\}<\/span>/, 'the cell is empty while Auto: the word once, on the button');
   assert.match(chip, /onClick=\{\(\) => commit\(undefined\)\}>\{AUTO\}<\/button>/);
   assert.match(chip, /\n\s*<TemperatureRow key=\{agentId\} value=\{temperature\} onSave=\{saveTemperature\} \/>\s*<div class="menu-section effort-row"/, 'always shown');
   const chats = readFileSync(path.join(ui, '../runtime/rpc/handlers/chats.ts'), 'utf8');
@@ -122,6 +122,11 @@ test('23.1.47: a model no account can run now stays, greyed with why – the ear
   assert.deepEqual(rows.map((entry) => [entry.name, entry.model, entry.wait]), [['Gemini 4 Hydrogen', 'gemini-4.0-hydrogen', undefined]]);
   assert.equal(pickerRows([gemini], [account('g1')], now)[0].wait, undefined, 'an account with quota left runs it');
   assert.equal(pickerRows([{ ...gemini, available: false }], [], now)[0].wait, 'Unavailable');
+  const off = pickerRows([{ ...gemini, available: false }], [account('g1', { enabled: false, state: 'disabled' })], now)[0];
+  assert.deepEqual([off.wait, off.off], ['Turned off', true], 'every account turned off: says so, and the picker hides it unless searched');
+  const halfOff = pickerRows([gemini, { ...gemini, id: 'x:gemini', accounts: ['g2'] }], [account('g1', { state: 'error' }), account('g2', { enabled: false, state: 'disabled' })], now)[0];
+  assert.deepEqual([halfOff.wait, halfOff.off], ['Unavailable', false], 'one account still on: not hidden');
+  assert.match(chip, /\(q \|\| \(!row\.newer && !row\.off\)\)/, 'off rows only by search, like older versions');
   assert.match(chip, /\{row\.wait && <span class="menu-hint">\{row\.wait\}<\/span>\}/);
   assert.match(chip, /class=\{`menu-item model-option\$\{row\.wait \? ' unavailable' : ''\}`\}/);
 });

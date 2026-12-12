@@ -49,6 +49,8 @@ export interface PickerRow {
   copies: ModelInfo[];
   /** An older version of its family (models/order.ts). */
   newer: boolean;
+  /** Every account of it is turned off: the picker shows it only when searched or picked. */
+  off?: boolean;
   /** Why no account can run it now ("Used up until 14:00", "Not signed in" …); undefined when one can. */
   wait?: string;
 }
@@ -57,8 +59,9 @@ export interface PickerRow {
  * 23.1.47: the catalog as picker rows – the copies of one model (the same provider model id, or the same shown name) are one
  * row, at the first copy's place; a model without a name is keyed and shown by its model id. A row waits when no copy can run now, by the router's own account rules
  * (shared/model/account-order.ts; `paidUse` false: no account that bills per use, runtime accounts/paid-lock.ts): the
- * earliest reset of a used-up one, else not signed in, else paid use is off. An account this connection does not see
- * counts as able to run (a missing reading proves no outage).
+ * earliest reset of a used-up one, else not signed in, else paid use is off, else every account turned off (`off`: the
+ * picker lists it only when searched – 12.12.2026, the person switched it off, five grey rows were noise). An account
+ * this connection does not see counts as able to run (a missing reading proves no outage).
  */
 export function pickerRows(list: readonly ModelInfo[], accounts: readonly Account[], now: number, paidUse = true): PickerRow[] {
   const rows: PickerRow[] = [];
@@ -76,8 +79,10 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
     let back: number | undefined;
     let signedOut = false;
     let paidOff = false;
+    let enabled = false;
     const runs = (account: Account | undefined, model: string) => {
       if (!account) return true;
+      enabled ||= account.enabled;
       if (!isUsableState(account)) { signedOut ||= account.enabled && account.state === 'needs_login'; return false; }
       if (!paidUse && accountCharge(account) === 'paid') { paidOff = true; return false; }
       // a plan on its extra usage costs money too: used up while paid use is off
@@ -91,7 +96,11 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
       return info.available && (!can.length || can.includes(true));
     });
     if (able.length) row.model = able[0].model;
-    else row.wait = back !== undefined ? `Used up until ${resetClock(back, now)}` : signedOut ? 'Not signed in' : paidOff ? 'Paid use is off' : 'Unavailable';
+    else {
+      row.off = !enabled && row.copies.some((info) => info.accounts.some((id) => byId.has(id)));
+      row.wait = back !== undefined ? `Used up until ${resetClock(back, now)}` : signedOut ? 'Not signed in' : paidOff ? 'Paid use is off'
+        : row.off ? 'Turned off' : 'Unavailable';
+    }
   }
   return rows;
 }

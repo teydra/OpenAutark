@@ -87,7 +87,8 @@ const tenths = (event: Event) => Math.round(Number((event.target as HTMLInputEle
 
 /**
  * The suggested temperature: a slider 0.0–1.0 in tenths, saved when it is let go (not while it moves; a tap on Auto's
- * resting point saves 0.5, which fires no change), its value in a fixed cell beside it, and "Auto" (no value).
+ * resting point saves 0.5, which fires no change), its value in a fixed cell beside it (empty while Auto – 12.12.2026:
+ * "Auto Auto" read twice), and "Auto" (no value; greyed while it is the state).
  * `draft` is what the slider shows until the saved value arrives (null = Auto).
  */
 function TemperatureRow(props: { value: number | undefined; onSave: (value: number | undefined) => Promise<boolean> }) {
@@ -104,7 +105,7 @@ function TemperatureRow(props: { value: number | undefined; onSave: (value: numb
       <input class="temp-slider" type="range" min={0} max={1} step={0.1} value={shown ?? AUTO_AT} aria-label="Temperature"
         aria-valuetext={tempText(shown)} onInput={(event) => setDraft(tenths(event))} onChange={(event) => commit(tenths(event))}
         onPointerUp={(event) => { if (shown === undefined) commit(tenths(event)); }} />
-      <span class="temp-value">{tempText(shown)}</span>
+      <span class="temp-value">{shown?.toFixed(1)}</span>
       <button type="button" class="temp-auto" disabled={shown === undefined} onClick={() => commit(undefined)}>{AUTO}</button>
     </div>
   );
@@ -150,7 +151,7 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   // a suggested effort the model lacks keeps its cell (lit, so a tap takes it back)
   const efforts = listed.length && (!effort || listed.includes(effort)) ? listed : EFFORTS;
   const list = all
-    .filter((row) => isPicked(row) || ((q || !row.newer) && (!q || row.copies.some((model) => model.name.toLowerCase().includes(q)))));
+    .filter((row) => isPicked(row) || ((q || (!row.newer && !row.off)) && (!q || row.copies.some((model) => model.name.toLowerCase().includes(q)))));
   const rows = list.map((row) => <ModelRow key={row.model} row={row} selected={isPicked(row)} onPick={() => pick(row.model)} />);
   // the catalog lists the newest of each family first, the older versions after them (runtime/models/order.ts)
   const older = list.findIndex((row) => row.newer);
