@@ -239,12 +239,11 @@ export interface WakeRequest {
   coalesceKey?: string; // wakes with the same key for the same agent merge
   /** B-054: what caused it (runtime-written; chat and task wakes may omit it). On a merge the older origin wins. */
   origin?: Origin;
-  /** Rebuild A step 0: the scope the woken turn acts for; absent: that of the code that wakes (runtime/scope.ts currentPrincipal). On a merge a person's beats the company's, else the older wins. */
-  principal?: Scope;
+  principal?: Scope; // rebuild A step 0: whom the woken turn acts for; absent: the waking code's (runtime/scope.ts)
 }
 
 /** A stored wake (row of `wakes`). Added for the dispatcher's claim/done cycle. */
-export interface Wake {
+export interface Wake extends Pick<WakeRequest, 'origin' | 'principal'> { // B-054 (wakes.source/source_label)
   id: string;
   agentId: string;
   reason: WakeReason;
@@ -255,8 +254,6 @@ export interface Wake {
   createdAt: number;
   claimedAt?: number;
   attempts: number;
-  origin?: Origin; // B-054 (wakes.source/source_label)
-  principal?: Scope; // Rebuild A step 0 (wakes.principal)
 }
 
 export interface WakeQueue {
