@@ -12,6 +12,7 @@
 import { json, toJson, type Db, type Row } from '../db/database.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { cleanOrigin, type Origin } from '../../shared/model/origin.ts';
+import { parseScope } from '../../shared/model/scope.ts';
 import { compact, nul, opt, optNumber } from './rows.ts';
 
 function toRun(row: Row): Run {
@@ -43,6 +44,7 @@ function toRun(row: Row): Run {
     route: json<Run['route']>(row.route, undefined),
     origin: originOf(row),
     splitId: opt<string>(row.split_id), // B-057
+    principal: parseScope(row.principal), // Rebuild A step 0
   });
 }
 
@@ -115,8 +117,8 @@ export class RunRepo {
     this.db.run(
       `INSERT INTO runs (id, agent_id, conversation_id, task_id, trigger, engine, model, effort, account_id, device_id, status,
          started_at, ended_at, input_tokens, output_tokens, cost_usd, error, summary, route, source, source_label, split_id, mail_origin,
-         cached_tokens, model_calls, cache_write_tokens)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         cached_tokens, model_calls, cache_write_tokens, principal)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET conversation_id = excluded.conversation_id, task_id = excluded.task_id,
          engine = excluded.engine, model = excluded.model, effort = excluded.effort, account_id = excluded.account_id,
          device_id = excluded.device_id, status = excluded.status, started_at = excluded.started_at,
@@ -125,7 +127,7 @@ export class RunRepo {
          cost_usd = excluded.cost_usd, error = excluded.error, summary = excluded.summary, route = excluded.route,
          mail_origin = CASE WHEN runs.source IS NULL THEN excluded.mail_origin ELSE runs.mail_origin END,
          source = COALESCE(runs.source, excluded.source), source_label = CASE WHEN runs.source IS NULL THEN excluded.source_label ELSE runs.source_label END,
-         split_id = COALESCE(runs.split_id, excluded.split_id)`,
+         split_id = COALESCE(runs.split_id, excluded.split_id), principal = COALESCE(runs.principal, excluded.principal)`,
       [
         run.id, run.agentId, nul(run.conversationId), nul(run.taskId), run.trigger, nul(run.engine), nul(run.model),
         nul(run.effort), nul(run.accountId), nul(run.deviceId), run.status, nul(run.startedAt), nul(run.endedAt),
@@ -133,6 +135,7 @@ export class RunRepo {
         run.route ? toJson(run.route) : null, nul(run.origin?.source), nul(run.origin?.label), nul(run.splitId),
         run.origin?.mailProvenance || run.origin?.mailScope ? toJson({ mailProvenance: run.origin.mailProvenance, mailScope: run.origin.mailScope }) : null,
         nul(run.cachedTokens), nul(run.modelCalls), nul(run.cacheWriteTokens), // B-089, package C
+        nul(run.principal), // Rebuild A step 0: kept like the origin
       ],
     );
   }

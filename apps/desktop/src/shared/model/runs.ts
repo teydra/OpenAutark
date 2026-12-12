@@ -11,6 +11,7 @@
 
 import type { Effort, EngineId } from './providers.ts';
 import type { Origin } from './origin.ts';
+import type { Scope } from './scope.ts';
 
 export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'interrupted' | 'unknown';
 
@@ -59,6 +60,8 @@ export interface Run {
   route?: { reason: string; by: string; category: string; temperature?: number; temperatureSent?: boolean; effortBy?: EffortBy; standIn?: true };
   origin?: Origin; // B-054: what started it (runs.source/source_label); absent on chat and task runs without one
   splitId?: string; // B-057: the split this run worked for (runs.split_id, shared/model/splits.ts); absent on every other run
+  /** Rebuild A step 0: the scope the turn acted for (runs.principal; runtime/scope.ts) – a person's line: that person; a part, wake or handed task: its maker's; a monitor: the company. Absent: a run from before – read as the company's. */
+  principal?: Scope;
 }
 
 export type RunItemKind = 'tool_call' | 'tool_result' | 'reasoning' | 'plan' | 'effect' | 'approval' | 'note' | 'error';
