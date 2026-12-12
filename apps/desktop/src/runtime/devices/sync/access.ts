@@ -99,13 +99,24 @@ function recordGoes(s: RuntimeServices, wire: Pick<Wire, 'id'>, self: Side, othe
   return ceo(other.user) && fromEmployer(s.db, agentId);
 }
 
-/** Whether the PC `to` said it knows the draft task state (caps.draftLines – an older PC never does; unknown yet: no). */
+/**
+ * What a peer's `sync.have` answer says it knows, kept on its device row: a phone's page has no other way to say it
+ * (ui/pwa/units.ts), and a PC just updated is known before the first unit goes (its DeviceCaps say it too, mesh.ts).
+ */
+export function heardCaps(s: RuntimeServices, peerId: string, caps: unknown): void {
+  if ((caps as { draftLines?: unknown } | undefined)?.draftLines !== true) return;
+  const devices = new DevicesRepo(s.db);
+  const known = devices.get(peerId);
+  if (known && !known.caps.draftLines) devices.patch(peerId, { caps: { ...known.caps, draftLines: true } });
+}
+
+/** Whether the peer `to` – a PC or a phone – said it knows the draft task state (caps.draftLines; an older one never does; unknown yet: no). */
 const knowsDrafts = (s: RuntimeServices, to: Peer): boolean => new DevicesRepo(s.db).get(to.id)?.caps.draftLines === true;
 
 /** Whether `to`'s user may have this unit as this device holds it. */
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
   if (windowed(to.device) && !inWindow(wire.k, wire.s, s.clock.now())) return false;
-  if (wire.k === 'tasks' && wire.s?.status === 'draft' && !windowed(to.device) && !knowsDrafts(s, to)) return false; // a PC before 0.3.56 would store a draft as a task and its router would read it (it gets the line at Send); a phone's page shows its card from its own copy and comes from the PC
+  if (wire.k === 'tasks' && wire.s?.status === 'draft' && !knowsDrafts(s, to)) return false; // a peer before 0.3.56 would store a draft as a task and show it (a PC's router would read it); it gets the line at Send
   if (wire.k === 'users' || wire.k === 'devices') return true;
   if (wire.k === 'record') return recordGoes(s, wire, self, to, true);
   const other = beside(s, wire, self, to);

@@ -26,9 +26,9 @@ export interface DeviceCaps {
   /** 19.11.2026: the base64url Ed25519 public key of that PC's wake helper (runtime/devices/wake.ts); absent: it cannot be woken. */
   wakeKey?: string;
   /**
-   * 12.12.2026 (0.3.56): this PC knows the 'draft' task state (the Android bubble's line before Send – tasks/draft.ts). A PC
+   * 12.12.2026 (0.3.56): this PC or phone knows the 'draft' task state (the Android bubble's line before Send – tasks/draft.ts). A peer
    * before it would store a draft as an ordinary task and show it; sync (devices/sync/access.ts mayHave) sends draft rows
-   * only to a PC that says so. Older PCs send none. Phones get them without it: no router there, and their page comes from a PC.
+   * only to a peer that says so – a PC here (and in its sync.have answer), a phone's page in its sync.have answer.
    */
   draftLines?: true;
 }

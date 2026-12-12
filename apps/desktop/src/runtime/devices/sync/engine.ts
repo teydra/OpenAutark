@@ -28,7 +28,7 @@ import { againIn, PACE, type Pace } from '../../../shared/flow/again.ts';
 import { DevicesRepo } from '../repo.ts';
 import { LinkRetry } from './link-retry.ts';
 import { selfId } from './home.ts';
-import { claimable, mayHave, reached, shapeOut, whole, windowed, type Self } from './access.ts';
+import { claimable, heardCaps, mayHave, reached, shapeOut, whole, windowed, type Self } from './access.ts';
 import { Isolate } from './isolate.ts';
 import { needsSwitch } from './switch.ts';
 import { hashOf, PAGE, Units, type Indexed, type Range } from './units.ts';
@@ -273,7 +273,8 @@ export class SyncEngine {
         claim = only(before, claimable(self, link.peer));
       }
       const have = { seen: this.own(self), all: this.vectors.all() }; link.step = 'have';
-      trace?.phase('have'); const answer = await this.enqueue(link, async () => (await this.s.devices.call(link.peer.id, HAVE_METHOD, have)) as { seen?: unknown; all?: unknown });
+      trace?.phase('have'); const answer = await this.enqueue(link, async () => (await this.s.devices.call(link.peer.id, HAVE_METHOD, have)) as { seen?: unknown; all?: unknown; caps?: unknown });
+      heardCaps(this.s, link.peer.id, answer?.caps); // before any unit goes: what the peer knows
       this.gossip.heard(link, answer);
       this.gossip.merge(answer?.all, self);
       await stamping;
