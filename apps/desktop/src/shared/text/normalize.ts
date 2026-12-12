@@ -62,6 +62,21 @@ export function ftsQuery(text: string, maxTokens = 12): string {
     .join(' AND ');
 }
 
+// Common glue words add noise to a broad OR search over conversations, not meaning.
+const WORD_SEARCH_STOP = new Set(`a an and are as at be by for from in is it of on or that the this to was were with what when where which who why how i we you your der die das den dem des ein eine einer eines einem einen und oder ist sind war mit von zu zur zum im in am auf fur bei als dass was wann wo wie wer ich wir du ihr es nicht`.split(' '));
+
+/** Broad ranked history search: any meaningful word, safely quoted for FTS5. */
+export function ftsWordQuery(text: string, maxTokens = 12): string {
+  const all = tokens(text);
+  // An intentional short query such as AI is useful, but a short prefix matches too broadly.
+  if (maxTokens > 0 && all.length === 1 && all[0].length === 2 && !WORD_SEARCH_STOP.has(all[0])) return `"${all[0]}"`;
+  const words = [...new Set(all.filter(word => !WORD_SEARCH_STOP.has(word) && (word.length >= 3 || /\d/u.test(word))))].slice(0, Math.max(0, maxTokens));
+  return words.map(word => {
+    const terms = prefixes(word).map(term => `"${term}"*`);
+    return terms.length > 1 ? `(${terms.join(' OR ')})` : terms[0];
+  }).join(' OR ');
+}
+
 /** True when every folded token of `query` (by its stem, as ftsQuery) prefixes some word of `text` (client-side filter). */
 export function matchesQuery(text: string, query: string): boolean {
   const wanted = tokens(query);

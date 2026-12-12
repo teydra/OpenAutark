@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { int, toJson, type Db } from '../db/database.ts';
 import { CALL_ITEM_SQL, CALL_LINE_SQL } from '../../shared/model/call.ts';
 import { nul } from '../store/rows.ts';
-import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
+import { foldText, ftsWordQuery } from '../../shared/text/normalize.ts';
 import { isId, newId } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
@@ -175,7 +175,7 @@ export class MessageRepo {
 
   /** bm25-ranked full-text search over folded text. */
   search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[] }): Message[] {
-    const query = ftsQuery(text);
+    const query = ftsWordQuery(text);
     if (!query) return [];
     const where = ['messages_fts MATCH ?'];
     const params: Array<string | number> = [query];
