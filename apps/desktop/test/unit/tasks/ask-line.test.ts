@@ -1,8 +1,7 @@
-// A3 (round 04.12.2026) – asks: one record, one line in a room. tasks.add {ask} posts the asker's line (question and notes,
-// meta.ask naming the to-do) into the to-do's room and anchors the to-do to it; the widget stays on the row (Rebuild C), so
-// the answer goes to the row, stands as the person's line there and wakes the asker as a line does; an older PC's fenced
-// line still answers its row; an old message-less ask answers into its own room; an ask without what and why is refused by
-// the tool and as a chat block.
+// A3 (round 04.12.2026) – asks: one record, one line in a room. tasks.add {ask} posts the asker's line (notes, then the ```ui
+// block with an id) into the to-do's room and anchors the to-do to it, so the one chat-block path serves it: blockTodo finds
+// it, a re-ingest of the line keeps one to-do, the answer is the person's line there and wakes the asker as a line does; an
+// old message-less ask answers into its own room; an ask without what and why is refused by the tool and as a chat block.
 // Owns: these assertions only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +27,7 @@ function setup() {
   return { ...h, ask };
 }
 
-test('a tool ask stands as its asker\'s line in its own room: question and notes, naming the to-do; the to-do points to it', async () => {
+test('a tool ask stands as its asker\'s line in its own room: notes, then the block with the to-do\'s id; the to-do points to it', async () => {
   const h = setup();
   const out = await h.ask();
   assert.equal(out.error, false, out.text);
@@ -42,18 +41,24 @@ test('a tool ask stands as its asker\'s line in its own room: question and notes
   assert.equal(line.conversationId, id);
   assert.equal(line.authorId, 'ag_tom');
   assert.equal(line.silent, false, 'a normal line, not quiet');
-  assert.equal(line.body, `Which certificate should I buy for signing?\n\n${NOTES}`);
-  assert.equal(line.meta.ask, id, 'the room draws the row\'s widget under it');
-  assert.equal(uiBlocksOf(line.body).length, 0, 'no copy of the widget in the line');
-  assert.equal(task.widget?.type, 'choice');
+  assert.ok(line.body.startsWith(NOTES), line.body);
+  const blocks = uiBlocksOf(line.body);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].index, 0);
+  assert.equal(blocks[0].block.id, id, 'the block\'s id is the to-do\'s own');
+  assert.equal(blocks[0].block.question, 'Which certificate should I buy for signing?');
+  assert.equal(task.widget?.id, id);
+  assert.equal(blockTodo(h.s, line.id, 0)?.id, id, 'the chat-block lookup finds it');
 });
 
-test('the line carries no block, so ingesting it makes nothing – one to-do, its notes whole', async () => {
+test('the line ingested again keeps exactly one to-do – open and after its answer', async () => {
   const h = setup();
   const id = String((await h.ask({ ask: { type: 'choice', options: ['Sectigo OV', 'DigiCert EV'], important: true } })).data?.taskId);
   const line = h.chats.message(h.tasks.get(id)!.messageId!)!;
   const count = () => h.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks WHERE assignee_kind = 'human'")!.n;
   todos(h.s, line);
+  const blocks = uiBlocksOf(line.body);
+  assert.deepEqual(h.tasks.ingestBlocks(line, blocks.map((item) => item.block), blocks.map((item) => item.index)).map((task) => task.id), [id]);
   assert.equal(count(), 1);
   assert.equal(h.tasks.get(id)!.notes, NOTES, 'its notes stay whole (no cut to the chat block\'s 1,000 characters)');
   h.tasks.answer({ taskId: id, answer: { choice: 'Sectigo OV' }, by: HUMAN_ID });
@@ -66,7 +71,7 @@ test('the person\'s answer is their line in that room, a reply to the ask, and w
   const id = String((await h.ask()).data?.taskId);
   const ask = h.tasks.get(id)!;
   h.db.run('DELETE FROM wakes');
-  const done = h.tasks.answer({ taskId: id, answer: { choice: 'Sectigo OV' }, by: HUMAN_ID });
+  const done = h.tasks.answer({ messageId: ask.messageId!, blockIndex: 0, answer: { choice: 'Sectigo OV' }, by: HUMAN_ID });
   assert.equal(done?.status, 'done');
   const answers = h.chats.messages(id, { limit: 50 }).filter((line) => line.kind === 'answer');
   assert.equal(answers.length, 1);
@@ -77,17 +82,6 @@ test('the person\'s answer is their line in that room, a reply to the ask, and w
   assert.equal(wakes.length, 1, JSON.stringify(h.wakeRows()));
   assert.equal(wakes[0].reason, 'message');
   assert.equal(wakes[0].conversation_id, id);
-});
-
-test('an older PC\'s fenced ask line still answers the row it names', () => {
-  const h = setup();
-  const old = h.tasks.create({ title: 'Plug in the signing stick?', assigneeKind: 'human', createdBy: 'ag_tom', widget: { type: 'choice', id: 'stick', question: 'Plug in the signing stick?', options: ['Yes', 'No'] } as never });
-  const room = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  const line = h.chats.send({ conversationId: room.id, authorId: 'ag_tom', authorKind: 'agent', body: ui('{"type":"choice","id":"stick","question":"Plug in the signing stick?","options":["Yes","No"]}') });
-  h.db.run('UPDATE tasks SET message_id = ? WHERE id = ?', [line.id, old.id]);
-  assert.equal(blockTodo(h.s, line.id, 0)?.id, old.id, 'the block names its row');
-  assert.equal(h.tasks.answer({ messageId: line.id, blockIndex: 0, answer: { choice: 'Yes' }, by: HUMAN_ID })?.status, 'done');
-  assert.equal(h.tasks.get(old.id)!.result?.answer !== undefined, true, 'the answer is on the row');
 });
 
 test('a part\'s ask stands in its quest\'s room', async () => {
@@ -130,7 +124,7 @@ test('recover (Q4): an open ask of an agent without a line gets it – quiet, an
   assert.equal(line.conversationId, old.id, 'in its own room');
   assert.equal(line.authorId, 'ag_tom');
   assert.equal(line.silent, true, 'quiet: no push for an old ask');
-  assert.equal(line.meta.ask, old.id);
+  assert.equal(blockTodo(h.s, line.id, 0)?.id, old.id);
   assert.equal(h.tasks.get(mine.id)!.messageId, undefined, 'the person\'s own to-do has no asker');
   const count = () => h.chats.messages(old.id, { limit: 50 }).length;
   const before = count();

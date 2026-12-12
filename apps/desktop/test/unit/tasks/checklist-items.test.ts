@@ -3,7 +3,7 @@
 // and "Run again" copies a finished task with its checklist unticked and the same owners.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { linesOfOlderPc, readChecklist, readPlan, settleItems, writePlan } from '../../../src/shared/model/task-plan.ts';
+import { readChecklist, readPlan, settleItems, writePlan } from '../../../src/shared/model/task-plan.ts';
 import { renderTask } from '../../../src/runtime/context/task-text.ts';
 import { center, company } from '../task-center/fixture.ts';
 
@@ -11,7 +11,7 @@ import { center, company } from '../task-center/fixture.ts';
 const checklistBlock = (h: ReturnType<typeof center>, id: string) => renderTask(h.s, h.tasks.get(id)!, 'UTC', 'Task');
 
 test('an old plan of lines reads as items p1, p2 … with every word and tick kept', () => {
-  const items = linesOfOlderPc({ plan: ['✓ Review copy', 'Upload', 'Announce'] })!;
+  const items = readChecklist({ plan: ['✓ Review copy', 'Upload', 'Announce'] });
   assert.deepEqual(items, [
     { id: 'p1', text: 'Review copy', done: true },
     { id: 'p2', text: 'Upload', done: false },
@@ -23,10 +23,9 @@ test('an old plan of lines reads as items p1, p2 … with every word and tick ke
 test('an older PC that rewrites the lines keeps each item\'s id, owner and task by its words', () => {
   const known = settleItems([{ text: 'Review copy', done: false }, { text: 'Upload', done: false, owner: 'ag_lea', taskId: 'task_up' }]);
   const ledger = { plan: writePlan(known), checklist: known };
-  assert.equal(linesOfOlderPc(ledger), undefined, 'in step: nothing to take over');
-  assert.deepEqual(readChecklist(ledger), known);
+  assert.deepEqual(readChecklist(ledger), known, 'in step: the stored items');
   const old = { ...ledger, plan: ['✓ Review copy', 'upload', 'Announce'] }; // an older PC ticked, re-cased and added a line
-  const items = linesOfOlderPc(old)!;
+  const items = readChecklist(old);
   assert.deepEqual(items.map((item) => [item.id, item.done, item.owner, item.taskId]), [
     ['p1', true, undefined, undefined], ['p2', false, 'ag_lea', 'task_up'], ['p3', false, undefined, undefined],
   ]);

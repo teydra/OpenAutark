@@ -135,7 +135,7 @@ function TaskLine(props: { task: Listed; detail: string }) {
 
 /** An open task's line under its title: running now, where it sits among the quests, plan progress, its last move. */
 function openDetail(task: Listed, every: ReadonlyMap<string, Task>): string {
-  return [task.running ? 'Working on it now' : '', questLine(task, every) ?? '', planProgress(task.ledger?.checklist) ?? '', `moved ${relative(movedAt(task))}`].filter(Boolean).join(' · ');
+  return [task.running ? 'Working on it now' : '', questLine(task, every) ?? '', planProgress(task.ledger?.plan) ?? '', `moved ${relative(movedAt(task))}`].filter(Boolean).join(' · ');
 }
 
 /** A folded group of tasks: one fixed toggle row; opening it only adds its rows below. */

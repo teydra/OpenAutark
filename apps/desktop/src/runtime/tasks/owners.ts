@@ -28,7 +28,6 @@ import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { giveTask, tell } from './give.ts';
-import { keepAhead } from './depends.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { nameOf } from './names.ts';
 
@@ -102,7 +101,7 @@ function waitOnPerson(t: TaskServiceImpl, task: Task, previous: string): void {
   if (task.status === 'waiting' && task.waitingOn?.on === 'who' && task.waitingOn.who === HUMAN_ID && task.waitingOn.why === why) return;
   t.emit(t.mutate(task.id, (draft) => {
     draft.status = 'waiting';
-    draft.waitingOn = keepAhead(t.repo, task, { on: 'who', who: HUMAN_ID, why, since: t.s.clock.now() });
+    draft.waitingOn = { on: 'who', who: HUMAN_ID, why, since: t.s.clock.now() };
     draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []), `${previous} was archived; no manager could take this over.`].slice(-20) };
   }));
   tell(t.s, HUMAN_ID, { kind: 'blocker', title: excerpt(task.title, 80), body: why, taskId: task.id });
@@ -115,7 +114,7 @@ export function pauseTask(t: TaskServiceImpl, id: string, by: string): Task | un
   const since = t.s.clock.now();
   const task = t.mutate(id, (draft) => {
     draft.status = 'waiting';
-    draft.waitingOn = keepAhead(t.repo, before, pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since));
+    draft.waitingOn = pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since);
   });
   for (const agentId of new Set([before.assigneeId].filter((id): id is string => Boolean(id)))) t.s.wakes.cancel(agentId, { taskId: id });
   t.line(task, { type: 'note', text: `Paused:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);

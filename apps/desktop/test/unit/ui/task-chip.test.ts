@@ -29,7 +29,7 @@ test('a task id in a line is a spot for its chip: bare or alone in a code span â
 
 const NOW = 1_790_000_000_000;
 const view = (patch: Partial<TaskView> = {}): TaskView => ({
-  id: 'task_1', kind: 'todo', title: 'Book the venue', notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_mia', createdBy: 'human', requester: 'human',
+  id: 'task_1', kind: 'todo', title: 'Book the venue', notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_mia', createdBy: 'human',
   priority: 0, ledger: {}, sort: 0, rev: 1, createdAt: 10, updatedAt: 10, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false, ...patch,
 });
 

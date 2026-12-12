@@ -1,6 +1,5 @@
 // A deadline on a wait is a one-shot follow-up, not an appointment or an automatic reopening. The one exception is a delayed
-// start (`opens`): nothing is awaited but the time itself, so the task opens then. A waiting task's look-again time is
-// waitingOn.until, with its owner's own words in waitingOn.note when a wait has no time of its own (tasks/wait-note.ts).
+// start (`opens`): nothing is awaited but the time itself, so the task opens then.
 // Owns: the default deadline and the persisted one-shot delivery of dated waits. Never: ends a wait on something outside.
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Task } from '../../shared/model/tasks.ts';
@@ -69,9 +68,7 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
       const [first] = tasks;
       const single = tasks.length === 1;
       const words = 'Follow up on ' + tasks.map(describeTask).join('; '); // the person's card: its words now
-      const ref = (task: Task) => ({ id: task.id, status: 'followup' as const });
-      const own = tasks.flatMap((task) => (task.waitingOn?.note ? [`\n\nMy note on ${taskRefs([ref(task)])}: ${task.waitingOn.note.replace(/\n{2,}/g, '\n')}`] : [])); // one paragraph each (renderRefs)
-      const note = `Follow up on ${taskRefs(tasks.map(ref))}${own.join('')}`; // an agent's wake: read again at delivery (wakes/fresh.ts)
+      const note = `Follow up on ${taskRefs(tasks.map((task) => ({ id: task.id, status: 'followup' as const })))}`; // an agent's wake: read again at delivery (wakes/fresh.ts)
       // Record the delivery and the durable wake in the same SQLite transaction; a restart cannot enqueue it again.
       const marked = s.db.tx(() => {
         const changes = tasks.map((task) => t.mutate(task.id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, followedUp: true }; }));

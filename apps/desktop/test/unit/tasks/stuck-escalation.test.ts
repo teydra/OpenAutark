@@ -82,7 +82,7 @@ test('a to-do whose time is ahead, or waiting on an unfinished task, does not es
   const h = setup();
   h.tasks.create({ title: 'Publish on Friday', createdBy: 'ag_kai', assigneeId: 'ag_kai', at: h.start + 10 * DAY });
   const first = h.tasks.create({ title: 'Render', createdBy: 'ag_lea', assigneeId: 'ag_lea' });
-  h.tasks.create({ title: 'Upload', createdBy: 'ag_kai', assigneeId: 'ag_kai', after: [first.id] });
+  h.tasks.create({ title: 'Upload', createdBy: 'ag_kai', assigneeId: 'ag_kai', dependsOn: [first.id] });
   h.at(2 * DAY);
   assert.deepEqual(h.stuckWakes().map((row) => [row.agent_id, row.task_id]), [['ag_mara', first.id]], 'only the blocking task escalates');
 });

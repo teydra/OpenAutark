@@ -6,7 +6,7 @@
 // the room), the block as a card draws it under its own question and context (shownBlock) and the card's receipt words
 // ("You answered: …"). The scroll to an ask's line is the one jump of every surface (tasks/jump.ts openTask,
 // jumpToMessage – MessageList pages back to it).
-// Owns: AskTarget, submitAnswer(), submitSnooze(), useAnswered(), rowOf(), receipt summaries, the asked text and those readings.
+// Owns: AskTarget, submitAnswer(), submitSnooze(), useAnswered(), receipt summaries, the asked text and those readings.
 // Never: draws anything, scrolls, or decides where an ask stands on a page.
 
 import { useEffect, useState } from 'preact/hooks';
@@ -46,18 +46,12 @@ export async function submitSnooze(target: AskTarget, until: number): Promise<vo
 
 /** Answered state shared by every mounted widget of the same block (chat + list at once). */
 const answered = new Map<string, string>();
-/** The to-do behind a chat block (blocks.state), where it has one: the row holds the widget then. */
-const rows = new Map<string, string>();
 const listeners = new Set<() => void>();
 let listening = false;
 
-function redraw(): void {
-  for (const fn of [...listeners]) fn();
-}
-
 function markAnswered(key: string, summary: string): void {
   answered.set(key, summary);
-  redraw();
+  for (const fn of [...listeners]) fn();
 }
 
 function listen(): void {
@@ -90,8 +84,7 @@ export function useAnswered(target: AskTarget): string | undefined {
     const fn = () => force(n => n + 1);
     listeners.add(fn);
     if (target.kind === 'block' && !answered.has(key)) {
-      rpc.call('blocks.state', { messageId: target.messageId, blockIndex: target.blockIndex }).then(({ state, taskId }) => {
-        if (taskId && rows.get(key) !== taskId) { rows.set(key, taskId); redraw(); }
+      rpc.call('blocks.state', { messageId: target.messageId, blockIndex: target.blockIndex }).then(({ state }) => {
         const value = state as { answered?: boolean; answer?: unknown; summary?: string } | null | undefined;
         if (value && (value.answered || value.answer !== undefined)) markAnswered(key, value.summary ?? 'Answered');
       }).catch(() => undefined);
@@ -100,9 +93,6 @@ export function useAnswered(target: AskTarget): string | undefined {
   }, [key]);
   return answeredOf(target);
 }
-
-/** The to-do behind a chat block, once useAnswered has asked for it (none for a quick reply). */
-export const rowOf = (target: AskTarget): string | undefined => (target.kind === 'block' ? rows.get(targetKey(target)) : undefined);
 
 /**
  * One-line receipt: the person's own line on one line – "Approved", "Recorded 0:48", the picked option's text

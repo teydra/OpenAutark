@@ -90,18 +90,16 @@ export function textOf(task: Pick<Row, 'title'> & Long, todos: ReadonlyArray<Pic
   const ledger = parseLedger(task.ledger);
   return {
     title: task.title,
-    description: [...todos.map((todo) => todo.title), ...(ledger.checklist ?? [])].join('\n'),
+    description: [...todos.map((todo) => todo.title), ...(ledger.plan ?? []).map((line) => line.replace(/^✓\s*/, ''))].join('\n'),
     body: [task.notes, task.done_when ?? '', ...(ledger.facts ?? [])].filter(Boolean).join('\n'),
   };
 }
 
-/** The words of a stored ledger: its checklist items and its facts. */
-function parseLedger(text: string): { checklist?: string[]; facts?: string[] } {
+function parseLedger(text: string): { plan?: string[]; facts?: string[] } {
   try {
-    const ledger = JSON.parse(text) as { checklist?: unknown; facts?: unknown };
+    const ledger = JSON.parse(text) as { plan?: unknown; facts?: unknown };
     const lines = (value: unknown) => (Array.isArray(value) ? value.filter((line): line is string => typeof line === 'string') : undefined);
-    const items = Array.isArray(ledger.checklist) ? ledger.checklist.map((item) => (item as { text?: unknown } | null)?.text) : undefined;
-    return { checklist: lines(items), facts: lines(ledger.facts) };
+    return { plan: lines(ledger.plan), facts: lines(ledger.facts) };
   } catch {
     return {};
   }

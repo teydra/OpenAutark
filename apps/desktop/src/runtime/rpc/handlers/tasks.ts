@@ -30,7 +30,7 @@ const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
 const ASSIGNEES = ['team', 'agent', 'human'] as const;
 const PRIORITIES = [0, 1, 2] as const;
 const MAX_NOTES = 50_000;
-const PATCH_KEYS = ['title', 'notes', 'at', 'minutes', 'priority', 'doneWhen', 'after', 'sort', 'plan', 'status', 'private', 'parentId', 'kind'] as const;
+const PATCH_KEYS = ['title', 'notes', 'at', 'minutes', 'priority', 'doneWhen', 'dependsOn', 'sort', 'plan', 'status', 'private', 'parentId', 'kind'] as const;
 const MAX_MINUTES = 24 * 60;
 
 function taskOrThrow(services: RuntimeServices, taskId: string): TaskView {
@@ -64,7 +64,7 @@ function filterOf(params: unknown): TaskFilter {
 
 function createInput(params: unknown): { input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'>; to: string } {
   const o = input(params);
-  onlyKeys(o, ['conversationId', 'kind', 'title', 'notes', 'plan', 'to', 'at', 'minutes', 'priority', 'doneWhen', 'after', 'parentId', 'widget', 'clientId', 'private']);
+  onlyKeys(o, ['conversationId', 'kind', 'title', 'notes', 'plan', 'to', 'at', 'minutes', 'priority', 'doneWhen', 'dependsOn', 'parentId', 'widget', 'clientId', 'private']);
   return {
     to: optText(o, 'to', { max: 120 }) ?? 'me',
     input: {
@@ -72,7 +72,7 @@ function createInput(params: unknown): { input: Omit<CreateTaskInput, 'assigneeK
       kind: optOneOf(o, 'kind', TASK_KINDS), plan: optStrings(o, 'plan', { maxItems: 20, max: 300 }), at: optNum(o, 'at', { min: 0 }),
       minutes: optNum(o, 'minutes', { min: 1, max: MAX_MINUTES }), priority: priorityOf(o), private: optBool(o, 'private'),
       doneWhen: optText(o, 'doneWhen', { max: 2000, multiline: true }), parentId: optId(o, 'parentId'), widget: widgetOf(o),
-      clientId: optText(o, 'clientId', { max: 100 }), after: optIds(o, 'after', 50),
+      clientId: optText(o, 'clientId', { max: 100 }), dependsOn: optIds(o, 'dependsOn', 50),
     },
   };
 }
@@ -91,7 +91,7 @@ function patchOf(value: unknown): TaskPatch {
   if ('private' in o) patch.private = optBool(o, 'private') === true;
   if ('priority' in o) patch.priority = priorityOf(o) ?? 0;
   if ('doneWhen' in o) patch.doneWhen = optText(o, 'doneWhen', { max: 2000, multiline: true });
-  if ('after' in o) patch.after = optIds(o, 'after', 50) ?? [];
+  if ('dependsOn' in o) patch.dependsOn = optIds(o, 'dependsOn', 50) ?? [];
   if ('sort' in o) patch.sort = optNum(o, 'sort', { integer: false, min: -1e15, max: 1e15 });
   if ('plan' in o) patch.plan = optStrings(o, 'plan', { maxItems: 20, max: 300 }) ?? [];
   if ('status' in o) patch.status = optOneOf(o, 'status', ['open'] as const);
@@ -173,7 +173,7 @@ export function register(table: HandlerTable): void {
       minutes: { type: ['number', 'null'] },
       priority: { type: ['number', 'null'] },
       doneWhen: { type: ['string', 'null'] },
-      after: { type: ['array', 'null'] },
+      dependsOn: { type: ['array', 'null'] },
       widget: { type: ['object', 'null'] },
       clientId: { type: ['string', 'null'] },
       to: { type: ['string', 'null'] },

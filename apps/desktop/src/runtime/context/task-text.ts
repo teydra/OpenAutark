@@ -59,7 +59,7 @@ export function taskAge(task: Task, zone: string, now: number): string {
 }
 
 export function checklistSummary(task: Task, nextLimit = 100): string | undefined {
-  const { done, total, next } = planProgress(task.ledger.checklist);
+  const { done, total, next } = planProgress(task.ledger.plan);
   if (total) return `☑ ${done}/${total}${next ? ` · Next: ${excerpt(next, nextLimit)}` : ''}`;
 }
 
@@ -95,7 +95,7 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
     const { until, followedUp } = task.waitingOn;
     if (until !== undefined) lines.push(`Follow-up: ${dueText(until, zone, now)}${followedUp ? ' (sent)' : ''}`);
   }
-  if (task.waitingOn?.ids?.length) lines.push(`After: ${task.waitingOn.ids.join(', ')}`);
+  if (task.dependsOn?.length) lines.push(`After: ${task.dependsOn.join(', ')}`);
   if (task.notes.trim()) lines.push(`Notes:\n${task.notes.trim()}`);
   const files = fileLines(services, task, zone, now);
   if (files.length) lines.push(`Files:\n${files.join('\n')}`);

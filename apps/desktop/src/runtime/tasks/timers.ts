@@ -3,9 +3,8 @@
 //  * prepareWidget (pure): an agent's widget goes through the catalog's validation with coercion (invalid → a precise
 //    'bad_request' the agent gets back, with the type's catalog signature); widgets the runtime built itself (typed
 //    to-dos, "Show as…", the verifier's review to-do) are kept as they are. A timer's duration ("PT10M") becomes an
-//    time from the creation time (the duration stays in the widget), a wall time is read in the person's zone
-//    (tools/builtin/util.ts parseWhen), and that time is the to-do's `at` – its one home: the widget keeps none, and a
-//    view takes it from the row (shared/model/tasks.ts shownWidget);
+//    absolute `at` from the creation time (the duration stays for display), a wall time is read in the person's zone
+//    (tools/builtin/util.ts parseWhen), and that time is the to-do's `at`;
 //  * one repeat form (rebuild tasks P8, 30.11.2026): a timer's `repeat` is a ScheduleSpec – a preset word (daily · weekdays ·
 //    weekly, the menu's or an agent's block) is written as its spec at the timer's time in the person's zone (prepareWidget;
 //    schedules/when.ts presetSpec, the translator of tasks.remind's words); a word an older row still holds is read the same
@@ -44,11 +43,10 @@ export function prepareWidget(widget: UiBlock, from: number, by: string, zone: s
     block = rest as UiBlock;
   }
   if (block.type !== 'timer') return { widget: block };
-  const { at: given, ...timer } = block; // the time goes to the to-do, never into its widget
-  const at = parseWhen(given, from, zone) ?? parseWhen(block.duration, from, zone);
-  if (at === undefined) return { widget: timer as UiBlock };
+  const at = parseWhen(block.at, from, zone) ?? parseWhen(block.duration, from, zone);
+  if (at === undefined) return { widget: block };
   const preset = typeof block.repeat === 'string' ? presetOf(block.repeat) : undefined; // a word becomes its spec here
-  return { widget: { ...timer, ...(preset ? { repeat: presetSpec(preset, at, zone) } : {}) } as UiBlock, at };
+  return { widget: { ...block, at: new Date(at).toISOString(), ...(preset ? { repeat: presetSpec(preset, at, zone) } : {}) }, at };
 }
 
 /** Whether a widget repeats (a timer with a repeat, in either form). */

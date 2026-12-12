@@ -19,7 +19,7 @@ let seq = 0;
 function todo(patch: Partial<TaskView> = {}): TaskView {
   seq++;
   return {
-    id: `task_${seq}`, kind: 'todo', title: `To-do ${seq}`, notes: '', status: 'open', assigneeKind: 'human', createdBy: 'ag_ava', requester: 'ag_ava', priority: 0,
+    id: `task_${seq}`, kind: 'todo', title: `To-do ${seq}`, notes: '', status: 'open', assigneeKind: 'human', createdBy: 'ag_ava', priority: 0,
     ledger: {}, sort: seq, rev: 1, createdAt: NOW - 1000 * seq, updatedAt: NOW, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false,
     ...patch,
   };

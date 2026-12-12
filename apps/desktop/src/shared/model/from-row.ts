@@ -11,9 +11,8 @@ import type { Attachment, Conversation, ConversationSettings, Member, Message, M
 import { chatOrigin, type Origin } from './origin.ts';
 import type { Agent, Avatar } from './org.ts';
 import { DEFAULT_PERSON_SCOPES, type Person, type PersonScopes, type PersonStatus } from './people.ts';
-import { requesterOf, type Task, type TaskLedger, type TaskResult } from './tasks.ts';
+import type { Task, TaskLedger, TaskResult } from './tasks.ts';
 import type { UiBlock } from '../blocks/catalog.ts';
-import { checklistLedger, linesOfOlderPc } from './task-plan.ts';
 
 type Row = Record<string, unknown>;
 
@@ -118,7 +117,6 @@ export function toTask(row: Row): Task {
     status: String(row.status) as Task['status'],
     assigneeKind: String(row.assignee_kind) as Task['assigneeKind'],
     createdBy: String(row.created_by),
-    requester: '',
     priority: Number(row.priority) as Task['priority'],
     ledger: json<TaskLedger>(row.ledger, {}),
     sort: Number(row.sort),
@@ -143,28 +141,12 @@ export function toTask(row: Row): Task {
   set('result', row.result === null ? undefined : json<TaskResult | undefined>(row.result, undefined));
   set('completedAt', row.completed_at === null || row.completed_at === undefined ? undefined : Number(row.completed_at));
   set('assignedBy', opt<string>(row.assigned_by));
-  task.requester = opt<string>(row.requester) ?? requesterOf(task); // the parent's rule needs its row: migration 140, tables.ts
   if (Number(row.private) === 1) task.private = true; // 0 = absent (compact rows)
-  oneHome(task, json<string[]>(row.depends_on, []));
+  const after = json<string[]>(row.depends_on, []);
+  if (after.length) task.dependsOn = after; // [] = absent (compact rows)
   const files = json<Attachment[]>(row.files, []);
   if (Array.isArray(files) && files.length) task.files = files; // [] or no column = absent
   return task;
-}
-
-/**
- * A row of an older PC (≤ 0.3.57) keeps some facts twice; each moves to its one home here: the tasks it comes after
- * (depends_on) into its wait, a timer's time (widget.at) into `at`, a checklist changed as lines into the checklist.
- */
-function oneHome(task: Task, after: string[]): void {
-  if (after.length && task.waitingOn) task.waitingOn = { ...task.waitingOn, ids: [...new Set([...(task.waitingOn.ids ?? []), ...after])] };
-  if (task.widget?.type === 'timer' && 'at' in task.widget) {
-    const { at, ...widget } = task.widget;
-    task.widget = widget as UiBlock;
-    const time = typeof at === 'string' ? Date.parse(at) : NaN;
-    if (task.at === undefined && Number.isFinite(time)) task.at = time;
-  }
-  const items = linesOfOlderPc(task.ledger);
-  if (items) task.ledger = { ...task.ledger, ...checklistLedger(items) };
 }
 
 /** The stored list of PC ids; undefined when it is empty or unreadable. */

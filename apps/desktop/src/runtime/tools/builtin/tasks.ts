@@ -155,7 +155,7 @@ function readWait(ctx: ToolContext, line: string, until?: string, old?: TaskWait
   const time = timeOf(ctx, until, 'until');
   if ('refused' in time) return time.refused;
   const same = old?.on === wait.on && old.why === wait.why;
-  const at = time.at ?? (same || (old?.note && !old.followedUp) ? old?.until : undefined); // a look stays at its time (tasks/wait-note.ts)
+  const at = time.at ?? (same ? old?.until : undefined);
   if (at !== undefined) return { wait: { ...wait, until: at, ...(same && old?.until === at && old.followedUp ? { followedUp: true } : {}) } };
   if (wait.on !== 'outside') return { wait };
   const zone = profileZone(ctx.services);
@@ -258,7 +258,7 @@ const addTool = defineTool<AddArgs>({
     for (const after of args.after ?? []) requireTask(ctx, after);
     const task = await ctx.services.tasks.createTo({
       ...(conversationId ? { conversationId } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...(quest ? { kind: 'quest' as const } : {}),
-      title: args.title, ...(notes ? { notes } : {}), doneWhen: args.doneWhen, parentId, after: args.after, widget, waitingOn: wait?.wait, ...(args.plan?.length ? { checklist: settleItems(itemsOf(args.plan)) } : {}),
+      title: args.title, ...(notes ? { notes } : {}), doneWhen: args.doneWhen, parentId, dependsOn: args.after, widget, waitingOn: wait?.wait, ...(args.plan?.length ? { checklist: settleItems(itemsOf(args.plan)) } : {}),
       ...(typeof time.at === 'number' ? { at: time.at } : {}), ...(args.minutes ? { minutes: args.minutes } : {}), createdBy: ctx.agent.id,
       ...(args.priority ? { priority: priorityOf(args.priority) } : {}), ...(startedBy(ctx) ? { assignedBy: startedBy(ctx) } : {}),
     }, to, to !== ctx.agent.id && !isPerson(to) && args.effort ? { route: { effort: args.effort } } : {});
@@ -360,7 +360,7 @@ const updateTool = defineTool<UpdateArgs>({
       if (target && target.kind !== 'quest') ctx.services.tasks.update(target.id, { kind: 'quest' }, ctx.agent.id); // a lone to-do named as the place becomes a quest, as on add
       patch.parentId = into ?? null;
     }
-    if (args.after !== undefined) { for (const after of args.after) requireTask(ctx, after); patch.after = args.after; }
+    if (args.after !== undefined) { for (const after of args.after) requireTask(ctx, after); patch.dependsOn = args.after; }
     let followUp: string | undefined;
     if (args.until !== undefined && (ending || args.status === 'open')) return failure('until needs a waiting task.');
     if (args.waiting !== undefined || args.status === 'waiting' || args.until !== undefined) {

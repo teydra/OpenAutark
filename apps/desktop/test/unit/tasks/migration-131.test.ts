@@ -18,10 +18,9 @@ const T = 1_790_000_000_000;
 test('migration 131: the person\'s tasks lose the id \'human\' and keep their place in the sync', () => {
   const db = new Db(':memory:');
   migrate(db, { until: 130 });
-  db.exec('ALTER TABLE tasks ADD COLUMN requester TEXT'); // today's TaskRepo writes it (migration 140)
   const repo = new TaskRepo(db);
   const put = (id: string, extra: Partial<Task> = {}) => repo.insert({
-    id, kind: 'todo', title: id, notes: '', status: 'open', assigneeKind: 'human', createdBy: 'human', requester: 'human', priority: 0, ledger: {}, sort: 0, rev: 0, createdAt: T, updatedAt: T, ...extra,
+    id, kind: 'todo', title: id, notes: '', status: 'open', assigneeKind: 'human', createdBy: 'human', priority: 0, ledger: {}, sort: 0, rev: 0, createdAt: T, updatedAt: T, ...extra,
   });
   const raw = (id: string) => db.get<Record<string, unknown>>('SELECT * FROM tasks WHERE id = ?', [id])!;
   const syncHash = (id: string) => hashOf(compared(TABLE.get('tasks')!, { ...raw(id) }));

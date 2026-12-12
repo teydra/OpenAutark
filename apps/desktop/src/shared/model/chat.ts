@@ -134,7 +134,6 @@ export interface MessageMeta {
   modelMissed?: string; // 3.4.60: with modelContextRequired – the chosen model did not run ("<model>: <why>"); the one that was too small stood in
   status?: StatusLine; // for kind 'status'
   answer?: { blockKey: string; taskId?: string; summary: string; question?: string }; // for kind 'answer'; question: what the block asked (B-076)
-  ask?: string; // an ask's line: the to-do whose widget the room draws under it – the row holds it (runtime/tasks/human.ts postAsk)
   level?: 'normal' | 'push' | 'quiet'; // an agent's line: the level it asked for (agents/chat-line.ts) – `silent` alone also marks a task room's normal line
   [key: string]: unknown;
 }

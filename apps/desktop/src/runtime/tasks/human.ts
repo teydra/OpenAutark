@@ -24,8 +24,7 @@
 // no person's line, no author wake here (the service wakes the agent when no call waits).
 // Umzug 21.11.2026 (H2): a request another of the person's PCs holds gets the answer there (security/answer-relay.ts).
 // 04.12.2026 (A3 asks: one record, one line in a room): tasks.add {ask} gets its asker's line in its room and is anchored
-// to it (postAsk). Rebuild C (12.12.2026): that line is the question and notes as text and names the row (meta.ask) – the
-// room draws the row's widget under it, so an ask stands in one place; a chat block's to-do keeps its why and the message's text
+// to it (postAsk), so every ask runs the one chat-block path; a chat block's to-do keeps its why and the message's text
 // around it as notes (≤ 1,000 characters), and a block that would become a to-do without question and context is none
 // (catalog.ts askProblem – agents/repair-notes.ts tells the agent); an agent's ask whose line could not be posted answers
 // into its room. 04.12.2026 (Q4): at start TaskWatcher.recover gives every open ask of an agent that has no line its line
@@ -60,6 +59,7 @@ import { relayAnswer } from '../security/answer-relay.ts'; // Umzug H2: an answe
 import { currentCaller } from '../rpc/caller.ts';
 import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { toTask } from '../../shared/model/from-row.ts';
 
 const DAY_MS = 86_400_000;
 /** The context a chat block's to-do keeps from its message (A3 rule 2). */
@@ -77,12 +77,12 @@ type AskLineDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pic
 /**
  * A3 rule 1 (04.12.2026): an ask always has a line in a room. The ask `taskId` an agent made with tasks.add {ask} (a
  * person's to-do with a widget, no line yet) gets its asker's message in its room – its quest's room for a part, else its
- * own (tasks/thread.ts): the question and notes as text, `meta.ask` naming the row; a normal line, not quiet – except
- * `quiet` (04.12.2026: the repair at start, TaskWatcher.recover, gives an ask that has no line its line without a push:
- * silent). The widget stays on the row alone: the room draws it under this line (ui/blocks/MessageBody.tsx) and the answer
- * goes to the row (tasks.finish), then stands as the person's line there; the row names the line (messageId – and with it
- * its room). Undefined when no line could be posted (logged): the to-do stays as it is and its answer still reaches the
- * asker (answer() tries its room again).
+ * own (tasks/thread.ts): the notes, then the ```ui block with an id (the to-do's own when the agent set none); a normal
+ * line, not quiet – except `quiet` (04.12.2026: the repair at start, TaskWatcher.recover, gives an ask that has no line its
+ * line without a push: silent). The to-do is anchored to it (messageId – the line names its room), so the one chat-block path
+ * serves it: blockTodo, the answer as the person's line there (postAnswer with a chat), receipts, snooze, "Show as…", the
+ * cards. Its message is not ingested (ingestBlocks finds the same to-do by its block id when it is). Undefined when no line
+ * could be posted (logged): the to-do stays as it is and its answer still reaches the asker (answer() tries its room again).
  */
 export function postAsk(s: AskLineDeps, taskId: string, by: string, runId?: string, options: { quiet?: boolean } = {}): Message | undefined {
   const t = s.tasks as unknown as TaskServiceImpl;
@@ -90,15 +90,22 @@ export function postAsk(s: AskLineDeps, taskId: string, by: string, runId?: stri
   try {
     const task = t.repo.get(taskId);
     if (!task?.widget || task.messageId || task.assigneeKind !== 'human') return undefined;
-    const body = [task.title.trim(), task.notes.trim()].filter(Boolean).join('\n\n');
+    const block: UiBlock = { ...task.widget, id: typeof task.widget.id === 'string' && task.widget.id ? task.widget.id : task.id };
+    const fence = `\`\`\`ui\n${JSON.stringify(block, null, 2)}\n\`\`\``;
+    const stands = (body: string) => uiBlocksOf(body).some((item) => item.block.id === block.id);
+    const full = [task.notes.trim(), fence].filter(Boolean).join('\n\n');
+    const body = stands(full) ? full : fence; // notes that would swallow the block (an open fence in them) stay on the to-do
+    if (!stands(body)) return undefined; // a widget no message can carry (logged below as not posted)
     const room = threadOf(s, task.id, by).id;
     const message = s.chats.send({
-      conversationId: room, body, authorId: by, authorKind: 'agent', taskId: task.id, priority: 'normal', silent: options.quiet === true,
-      meta: { ask: task.id }, ...(runId ? { runId } : {}),
+      conversationId: room, body, authorId: by, authorKind: 'agent', taskId: task.id, priority: 'normal', silent: options.quiet === true, ...(runId ? { runId } : {}),
     });
     // Only the message is kept: it names its room (the task's own or its quest's – roomOf). The row's chat stays unset – a
     // task never lives in a chat (create.ts), and one whose chat were its own room would name itself without end.
-    t.emit(t.mutate(task.id, (draft) => { draft.messageId = message.id; }));
+    t.emit(t.mutate(task.id, (draft) => {
+      if (draft.widget) draft.widget = { ...draft.widget, id: block.id };
+      draft.messageId = message.id;
+    }));
     return message;
   } catch (error) {
     s.log?.warn('the ask\'s line was not posted', { taskId, error: String(error) });
@@ -124,6 +131,9 @@ export class HumanTodos {
       const title = titleForBlock(block);
       // A later block with the same "id" in the same chat replaces the open one – only the same author's.
       const previous = typeof block.id === 'string' && block.id ? this.t.repo.openByBlockId(message.conversationId, block.id, message.authorId) : undefined;
+      // 04.12.2026: the same message again (an ask's own room line, tasks.add – postAsk) finds its to-do as it stands, open or answered.
+      const anchored = typeof block.id === 'string' && block.id ? this.anchoredTo(message.id, block.id) : undefined;
+      if (anchored) { out.push(this.t.views([anchored])[0]); return; }
       // B-078 D9: an ordinary quick reply stays in the message (blocks.answer answers it there); only an important
       // one, "todo": true or a timer becomes a to-do – and a block that updates an open to-do keeps it current.
       if (!previous && !becomesTodo(block)) return;
@@ -175,6 +185,14 @@ export class HumanTodos {
       }
     }
     return out;
+  }
+
+  /** The person's to-do of block id `blockId` anchored to message `messageId` (as tasks/block-todo.ts reads it), open or finished. */
+  private anchoredTo(messageId: string, blockId: string): Task | undefined {
+    const row = this.t.s.db.get<Record<string, unknown>>(
+      `SELECT * FROM tasks WHERE message_id = ? AND assignee_kind = 'human' AND json_extract(widget, '$.id') = ? ORDER BY created_at DESC LIMIT 1`,
+      [messageId, blockId]);
+    return row ? toTask(row) : undefined;
   }
 
   /** The open top task of the task the message is about (a part's line: its top task's, P4): a to-do from its blocks becomes a part of it. */
@@ -231,7 +249,7 @@ export class HumanTodos {
       view = this.t.emit(this.t.mutate(task.id, draft => {
         draft.ledger = { ...draft.ledger, doneCount: count };
         draft.at = next;
-        if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, repeat };
+        if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(next).toISOString(), repeat };
       }));
     } else if (task) {
       view = this.t.finish(task.id, { status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer }, input.by);

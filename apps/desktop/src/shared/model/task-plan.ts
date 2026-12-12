@@ -1,8 +1,10 @@
-// A task's checklist (Mika's task system, P4 and P5): ledger.checklist is its one home – each item with a stable id, its
-// words, its tick, its owner when it was handed over and the task that does it. Callers give lines ("✓ " before a ticked
-// one: tools, the person's edit). ledger.plan is only a copy checklistLedger derives for older PCs, which read the lines;
-// a row one of them changed comes in as lines (linesOfOlderPc, read by shared/model/from-row.ts).
-// Owns: the conversion between lines and checklist items, item ids and the progress. Never: writes a task.
+// A task's checklist (Mika's task system, P4 stage 1 and P5 stage 2). Stage 1 stored only lines in ledger.plan ("✓ " before
+// a ticked one); stage 2 keeps each item with a stable id, its owner when it was handed over and the task that does it
+// (ledger.checklist). Both are written together, so a PC that only knows ledger.plan still reads and writes the same list:
+// when ledger.plan no longer matches ledger.checklist (an older PC changed the lines), the lines win and each keeps the
+// id, owner and task of the item with the same text – nothing is lost either way. A plan that never had items reads with
+// the ids p1, p2 … in its order, the same on every read until it is first written.
+// Owns: the conversion between plan lines and checklist items, item ids and the progress. Never: writes a task.
 import type { ChecklistItem, TaskLedger } from './tasks.ts';
 
 export type { ChecklistItem } from './tasks.ts';
@@ -58,25 +60,15 @@ export function settleItems(given: readonly PlanItem[], known: readonly Checklis
   return out;
 }
 
-/** The checklist a ledger holds (a copy of each item). */
-export function readChecklist(ledger: Pick<TaskLedger, 'checklist'> | undefined): ChecklistItem[] {
-  return (ledger?.checklist ?? []).map((item) => ({ ...item }));
+/** The checklist a ledger holds (see the header): stage-2 items while they match the plan lines, else the lines with what is known of them. */
+export function readChecklist(ledger: Pick<TaskLedger, 'plan' | 'checklist'> | undefined): ChecklistItem[] {
+  const lines = ledger?.plan ?? [];
+  const known = ledger?.checklist ?? [];
+  if (known.length && lines.length === known.length && writePlan(known).every((line, index) => line === lines[index])) return known.map((item) => ({ ...item }));
+  return settleItems(readPlan(lines), known);
 }
 
-/**
- * The items of a row an older PC wrote: its lines differ from its items (it changed only the lines, or never had items) –
- * each line keeps the id, owner and task of the item with its words. Undefined when they match.
- */
-export function linesOfOlderPc(ledger: Pick<TaskLedger, 'plan' | 'checklist'>): ChecklistItem[] | undefined {
-  const { plan, checklist = [] } = ledger;
-  if (!plan || (plan.length === checklist.length && writePlan(checklist).every((line, index) => line === plan[index]))) return undefined;
-  return settleItems(readPlan(plan), checklist);
-}
-
-/**
- * The ledger fields that store `items`: the checklist, and `plan` – its lines, a copy for linked PCs below the next sync
- * floor (devices/floor.ts LINK_FLOOR 4 today; the copy goes when the floor rises past 4). Nothing on this PC reads it.
- */
+/** The ledger fields that store `items`: both the items and their lines (an older PC reads the lines). */
 export function checklistLedger(items: readonly ChecklistItem[]): Pick<TaskLedger, 'plan' | 'checklist'> {
   const kept = items.filter((item) => item.text.trim()).slice(0, MAX_ITEMS);
   return {
@@ -85,6 +77,7 @@ export function checklistLedger(items: readonly ChecklistItem[]): Pick<TaskLedge
   };
 }
 
-export function planProgress(items: readonly Pick<PlanItem, 'text' | 'done'>[] = []) {
+export function planProgress(lines?: readonly string[]) {
+  const items = readPlan(lines);
   return { done: items.filter((item) => item.done).length, total: items.length, next: items.find((item) => !item.done)?.text };
 }

@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Schedule, Task } from '../../../src/shared/model/tasks.ts';
 import { waitingCards } from '../../../src/shared/model/waiting-cards.ts';
-import { giverOf, requesterOf } from '../../../src/shared/model/tasks.ts';
+import { giverOf } from '../../../src/shared/model/tasks.ts';
 import {
   HUES, doerOf, doneToday, finishedText, setupChore, forYou, nextNote, pageLists, ASKED_SHOWN, askedShown, questChoices, questHue, questLines, questProgress, stillShown, type ListsInput,
 } from '../../../src/ui/tasks/page-model.ts';
@@ -22,11 +22,10 @@ let seq = 0;
 
 function task(patch: Partial<Task> = {}): Task {
   seq++;
-  const row = {
-    id: `task_${String(seq).padStart(8, '0')}`, kind: 'todo' as const, title: `T${seq}`, notes: '', status: 'open' as const, assigneeKind: 'human' as const, createdBy: 'ag_lukas',
-    priority: 0 as const, ledger: {}, sort: seq, rev: 1, createdAt: NOW - 100_000 + seq, updatedAt: NOW, ...patch,
+  return {
+    id: `task_${String(seq).padStart(8, '0')}`, kind: 'todo', title: `T${seq}`, notes: '', status: 'open', assigneeKind: 'human', createdBy: 'ag_lukas',
+    priority: 0, ledger: {}, sort: seq, rev: 1, createdAt: NOW - 100_000 + seq, updatedAt: NOW, ...patch,
   };
-  return { ...row, requester: patch.requester ?? requesterOf(row) }; // as a stored row is read (from-row.ts)
 }
 
 const indexOf = (...list: Task[]) => new Map(list.map((entry) => [entry.id, entry]));

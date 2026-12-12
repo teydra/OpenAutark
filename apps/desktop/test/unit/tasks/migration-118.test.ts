@@ -18,10 +18,9 @@ const H = 3_600_000;
 function at117() {
   const db = new Db(':memory:');
   migrate(db, { until: 117 });
-  db.exec('ALTER TABLE tasks ADD COLUMN requester TEXT'); // today's TaskRepo writes it (migration 140)
   const repo = new TaskRepo(db);
   const put = (id: string, extra: Partial<Task> = {}) => repo.insert({
-    id, kind: 'todo', title: id, notes: '', status: 'open', assigneeKind: 'human', createdBy: 'human', requester: 'human', priority: 0, ledger: {}, sort: 0, rev: 0, createdAt: T, updatedAt: T, ...extra,
+    id, kind: 'todo', title: id, notes: '', status: 'open', assigneeKind: 'human', createdBy: 'human', priority: 0, ledger: {}, sort: 0, rev: 0, createdAt: T, updatedAt: T, ...extra,
   });
   return { db, repo, put };
 }

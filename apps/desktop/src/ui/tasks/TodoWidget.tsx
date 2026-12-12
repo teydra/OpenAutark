@@ -17,7 +17,7 @@
 
 import { DETAILS_WORD } from '../../shared/text/permission-words.ts';
 import { useEffect, useState } from 'preact/hooks';
-import { shownWidget, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import { newId } from '../../shared/ids.ts';
 import { AskBlock } from '../blocks/AskBlock.tsx';
@@ -152,7 +152,7 @@ export function TodoWidget(props: { task: TaskView; now: number }) {
       {browser ? <BrowserTodo task={task} target={browser} /> : <BrowserTodoNote task={task} />}
       {app ? <AppTodoBody task={task} widget={app} />
         : task.widget
-          ? <AskBlock block={shownBlock(withoutRepeat(shownWidget(task)!, label), { question: label, context: task.notes })} target={askTargetOf(task)} authorId={task.createdBy} onAnswered={() => { handBackQuietly(task.id); openAskedIn(task.id); }} />
+          ? <AskBlock block={shownBlock(withoutRepeat(task.widget, label), { question: label, context: task.notes })} target={askTargetOf(task)} authorId={task.createdBy} onAnswered={() => { handBackQuietly(task.id); openAskedIn(task.id); }} />
           : <PlainDone task={task} />}
       {task.ledger?.askDetail && <AskDetail detail={task.ledger.askDetail} />}
     </div>

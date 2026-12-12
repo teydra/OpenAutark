@@ -127,7 +127,7 @@ export function waitingCards(tasks: Iterable<Task>, now: number, person: string 
     if (task.status !== 'waiting' || isPaused(task) || asks.has(task.id) || ownerOf(task) === person) continue;
     const wait = task.waitingOn;
     if (!wait) continue;
-    const on = wait.on === 'task' ? (wait.ids ?? []).map((id) => asks.get(id)).find(Boolean) : undefined;
+    const on = wait.on === 'task' ? [...(wait.ids ?? []), ...(task.dependsOn ?? [])].map((id) => asks.get(id)).find(Boolean) : undefined;
     if (on) { put(`ask:${on.id}`, task, on); continue; }
     if (wait.on !== 'who' || wait.who !== person) continue;
     const inner = askIn.get(task.id);

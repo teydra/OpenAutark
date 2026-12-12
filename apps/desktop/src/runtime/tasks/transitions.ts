@@ -17,7 +17,6 @@ import { isFinished, isPaused, type Task, type TaskResult, ownerOf } from '../..
 import type { TaskService } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { tell } from './give.ts';
-import { afterWait } from './depends.ts';
 import { giverOf, nameOf } from './names.ts';
 
 const EVIDENCE_CAP = 8;
@@ -68,9 +67,7 @@ export function lastTodoNote(quest: Pick<Task, 'title' | 'doneWhen'>): string {
 /** A wait on the one who ended a piece ends with it – an answered ask too (its line is the news; answer-receipt.ts wakes the asker). */
 export function endWaitOn(t: TaskServiceImpl, parent: Task | undefined, piece: Task, by: string): void {
   if (!parent || isPaused(parent) || parent.status !== 'waiting' || parent.waitingOn?.on !== 'who') return;
-  if (parent.waitingOn.who !== ownerOf(piece)) return;
-  const next = afterWait(t.repo, parent.waitingOn.ids); // it still comes after other tasks: it waits on them now
-  t.update(parent.id, next ? { status: 'waiting', waitingOn: next } : { status: 'open' }, by);
+  if (parent.waitingOn.who === ownerOf(piece)) t.update(parent.id, { status: 'open' }, by);
 }
 
 /**

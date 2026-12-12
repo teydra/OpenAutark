@@ -68,7 +68,7 @@ test('H1: a file-tab request from another PC passes otherPcs – no refuses, ask
 test('H2: an approval to-do keeps its client id apr:<id> between PCs; every other client id stays home', () => {
   const a = pc('dev_a');
   const repo = new TaskRepo(a.db);
-  const base = { kind: 'task', title: 't', notes: '', status: 'open', assigneeKind: 'human', requester: 'human', priority: 1, ledger: {}, sort: 0, rev: 1, createdAt: 1, updatedAt: 1 };
+  const base = { kind: 'task', title: 't', notes: '', status: 'open', assigneeKind: 'human', priority: 1, ledger: {}, sort: 0, rev: 1, createdAt: 1, updatedAt: 1 };
   repo.insert({ ...base, id: 'tk_apr', createdBy: SYSTEM_ID } as never, 'apr:apr_1');
   repo.insert({ ...base, id: 'tk_own', createdBy: 'human' } as never, 'cl_1');
   repo.insert({ ...base, id: 'tk_fake', createdBy: 'ag_tom' } as never, 'apr:apr_2');

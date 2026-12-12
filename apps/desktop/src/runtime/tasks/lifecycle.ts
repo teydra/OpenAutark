@@ -57,13 +57,12 @@ export class TaskLifecycle {
   private readonly verification: TaskVerification;
   constructor(tasks: TaskServiceImpl) { this.t = tasks; this.verification = new TaskVerification(tasks); }
 
-  /** `ordered`: it was made to come after other tasks (create's `after`). */
-  created(task: Task, ordered = false): void {
+  created(task: Task): void {
     // One log per task (P4): a new part stands in its task's room as one quiet line ("Part: Sign the build · Ida"); an ask
     // made from a line's block needs none – that line stands there already –, nor an agent's tasks.add ask: its asker's
     // line follows at once (A3 rule 1, 04.12.2026, tasks/human.ts postAsk).
     if (task.parentId && !task.messageId && !agentAsk(task)) this.t.line(task, { type: 'note', text: `Part: ${excerpt(task.title, 60)} · ${nameOf(this.t.s, ownerOf(task))}`, details: { taskId: task.id } }, task.createdBy);
-    if (task.status === 'waiting' && (task.waitingOn?.on !== 'task' || !ordered)) {
+    if (task.status === 'waiting' && (task.waitingOn?.on !== 'task' || !task.dependsOn?.length)) {
       this.changed({ ...task, status: 'open', waitingOn: undefined }, task, task.createdBy);
       if (task.assigneeKind === 'agent') return; // work created in an explicit wait doesn't start now
     }

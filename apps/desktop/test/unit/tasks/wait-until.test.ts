@@ -66,7 +66,7 @@ test('legacy outside waits get one persisted deadline and one grouped wake per o
 test('a waiter left behind by a synced completion resumes at recovery', () => {
   const h = setup();
   const first = h.tasks.create({ title: 'Sign package', assigneeId: 'ag_lea', createdBy: 'ag_lea' });
-  const next = h.tasks.create({ title: 'Publish package', assigneeId: 'ag_tom', createdBy: 'ag_tom', after: [first.id] });
+  const next = h.tasks.create({ title: 'Publish package', assigneeId: 'ag_tom', createdBy: 'ag_tom', dependsOn: [first.id] });
   h.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [first.id]);
   h.db.run('DELETE FROM wakes');
   h.watcher().recover();

@@ -104,7 +104,7 @@ export function viewSummary(
 }
 
 function viewTaskRow<T extends Task>(self: string, task: T): T {
-  const view = { ...task, createdBy: viewId(self, task.createdBy), requester: viewId(self, task.requester) } as T;
+  const view = { ...task, createdBy: viewId(self, task.createdBy) } as T;
   if (task.assignedBy !== undefined) view.assignedBy = viewId(self, task.assignedBy);
   if (task.assigneeKind === 'human') {
     // The caller's own work reads as "mine"; the owner's as the CEO's.

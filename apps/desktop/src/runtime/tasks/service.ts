@@ -29,7 +29,7 @@ import { dayZone } from '../day/clock.ts';
 import { createTask, type CreateOptions } from './create.ts';
 import { taskViews } from './views.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
-import { afterWait, applyDepends, checkDepends, keepAhead } from './depends.ts';
+import { applyDepends, checkDepends } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
 import { giveTask, receiverOf, type GiveInput } from './give.ts';
 import { applyUndo, recordChange, undoable } from './changes.ts';
@@ -42,7 +42,6 @@ import { checklistLedger, readChecklist, readPlan, settleItems, type PlanItem } 
 import { handOverItem, runAgain } from './checklist.ts';
 import { answerCard, laterCard, type CardAnswer } from './cards.ts';
 import { nameOf } from './names.ts';
-import { canHold, pendingLook, settleLook, type Look } from './wait-note.ts';
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
   & Partial<Pick<RuntimeServices, 'org' | 'subconscious' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions' | 'ownership'>>;
@@ -54,8 +53,8 @@ export type WaitInput = Omit<TaskWait, 'since'>;
  * What update() takes: the fields, its time (`at`/`minutes`, null clears), its quest (`parentId`, null takes it out), its
  * kind, a wait (status 'waiting' + waitingOn) or its end (status 'open'), the plan and a fact.
  */
-export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'sort' | 'widget' | 'status' | 'private' | 'kind'>>
-  & { at?: number | null; minutes?: number | null; parentId?: string | null; after?: string[]; waitingOn?: WaitInput; plan?: string[]; checklist?: PlanItem[]; fact?: string; facts?: string[]; doneCount?: number };
+export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'sort' | 'widget' | 'dependsOn' | 'status' | 'private' | 'kind'>>
+  & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; plan?: string[]; checklist?: PlanItem[]; fact?: string; facts?: string[]; doneCount?: number };
 
 /** What finish() takes. */
 export interface FinishInput {
@@ -171,7 +170,7 @@ export class TaskServiceImpl implements TaskService {
     if (patch.parentId !== undefined && patch.parentId !== (current.parentId ?? null)) checkMove(this, current, patch.parentId);
     if (patch.kind !== undefined) checkKind(this, { ...current, ...(patch.parentId !== undefined ? { parentId: patch.parentId ?? undefined } : {}) }, patch.kind);
     const parent = patch.parentId === undefined ? current.parentId : patch.parentId ?? undefined;
-    const after = patch.after ? checkDepends(this.repo, id, parent, patch.after) : undefined;
+    const after = patch.dependsOn ? checkDepends(this.repo, id, parent, patch.dependsOn) : undefined;
     const now = this.s.clock.now();
     const task = this.mutate(id, draft => {
       const fields = draft as unknown as Record<string, unknown>;
@@ -196,7 +195,7 @@ export class TaskServiceImpl implements TaskService {
       if (patch.facts !== undefined) draft.ledger = { ...draft.ledger, facts: patch.facts.slice(-20) }; // a runtime caller's whole list
       if (patch.doneCount !== undefined) draft.ledger = { ...draft.ledger, doneCount: patch.doneCount };
       if (patch.status === 'waiting') {
-        const wait = keepAhead(this.repo, current, patch.waitingOn ?? current.waitingOn!);
+        const wait = patch.waitingOn ?? current.waitingOn!;
         const same = current.status === 'waiting' && current.waitingOn?.on === wait.on && current.waitingOn.who === wait.who;
         draft.status = 'waiting';
         draft.waitingOn = { ...wait, since: same ? current.waitingOn!.since : now }; // a refreshed wait keeps when it began
@@ -208,18 +207,16 @@ export class TaskServiceImpl implements TaskService {
         if (isFinished(current.status)) draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []), `Reopened by ${nameOf(this.s, by)}.`].slice(-20) };
         moved = true;
       } else if (patch.waitingOn && draft.status === 'waiting') {
-        draft.waitingOn = { ...keepAhead(this.repo, current, patch.waitingOn), since: draft.waitingOn?.since ?? now };
+        draft.waitingOn = { ...patch.waitingOn, since: draft.waitingOn?.since ?? now };
       }
       // 24.11.2026 (Demo Workshop, task_1rv87q8g): the Developer the Reviewer waited on set the wait to "Reviewer: round 2" –
       // a wait on the owner itself, which wakes nobody; the task stood 6 min. Whoever hands a wait back to its agent owner ends it.
       if (draft.status === 'waiting' && draft.waitingOn?.on === 'who' && draft.assigneeKind === 'agent' && draft.waitingOn.who === draft.assigneeId && by !== draft.assigneeId) {
-        const next = afterWait(this.repo, draft.waitingOn.ids);
-        if (next) draft.waitingOn = { ...next, since: now };
-        else { draft.status = 'open'; delete draft.waitingOn; }
+        draft.status = 'open';
+        delete draft.waitingOn;
         moved = true;
       }
-      // a wait on tasks set in this same call stays on them too
-      if (after) applyDepends(this.repo, draft, patch.waitingOn?.on === 'task' ? [...after, ...(patch.waitingOn.ids ?? [])] : after, now);
+      if (after) applyDepends(this.repo, draft, after, now);
       if (moved) draft.ledger = { ...draft.ledger, movedAt: now };
       recordChange(draft, current, by, 'update', now); // the change log (tasks/changes.ts): the person's "Undo"
     }, rev);
@@ -348,25 +345,11 @@ export class TaskServiceImpl implements TaskService {
     change(draft);
     draft.rev = current.rev + 1;
     draft.updatedAt = this.s.clock.now();
-    const settle = settleLook(this.s, current, draft); // a waiting task's next look has one home (tasks/wait-note.ts)
     settleRing(draft, current, draft.updatedAt); // a time set that came already counts as rung (tasks/timers.ts)
-    this.s.db.tx(() => { // the task and the note it hands back change together or not at all
-      if (!this.repo.save(draft, current.rev)) {
-        throw new WorkforceError('conflict', 'The task changed meanwhile. Reload and try again.', { details: { taskId: id } });
-      }
-      settle();
-    });
+    if (!this.repo.save(draft, current.rev)) {
+      throw new WorkforceError('conflict', 'The task changed meanwhile. Reload and try again.', { details: { taskId: id } });
+    }
     return draft;
-  }
-
-  /** tasks.remind on my own waiting task: the note is that wait's next look (tasks/wait-note.ts); null drops a held one – never a time the wait has of its own. */
-  setLook(id: string, look: Look | null): TaskView {
-    return this.emit(this.mutate(id, (draft) => {
-      if (look && !canHold(draft)) throw new WorkforceError('conflict', 'This wait has a time of its own or holds a note already; the note stays a note.', { details: { taskId: id } });
-      if (!look && !pendingLook(draft)) return;
-      const { followedUp: _done, until: _at, ...wait } = draft.waitingOn!;
-      draft.waitingOn = look ? { ...wait, until: look.at, note: look.note } : { ...wait, note: '' }; // '' drops it (settleLook)
-    }));
   }
 
   emit(task: Task): TaskView {
