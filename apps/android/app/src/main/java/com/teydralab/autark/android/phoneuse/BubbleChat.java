@@ -228,6 +228,12 @@ final class BubbleChat {
         return refusal != null && refusal.contains("\"params.from\"");
     }
 
+    /** The PC refused the call's files: ids of uploads it does not hold (they went up through another PC of the company). The
+     *  phone still has the bytes, so it sends them up again, once – never a refused Send for that (Outbox, DraftLines). */
+    static boolean unknownFile(String refusal) {
+        return refusal != null && refusal.contains("\"attachments\"");
+    }
+
     /** Who got the task, as an agent id: its owner when that is an agent, else the assistant woken to sort it; null when neither. */
     static String receiverId(Object result) {
         Map<?, ?> task = firstTask(result);

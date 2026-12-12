@@ -103,6 +103,8 @@ final class DraftLines {
     /** One draft write on the wire at a time (the text loop's and the upload loop's). */
     private final Object writer = new Object();
     private final Set<String> stuck = new HashSet<>();
+    /** Attachments sent up a second time because a PC did not hold them (`<clientId>/<id>`): once each. */
+    private final Set<String> again = new HashSet<>();
 
     DraftLines(File folder) { this.folder = folder; }
 
@@ -361,7 +363,12 @@ final class DraftLines {
             Plan plan = plan(clientId);
             if (plan == null) return false;
             if (plan.method == null) return delete(wire, plan.line);
-            Object answer = wire.call(plan.method, plan.params);
+            Object answer;
+            try { answer = wire.call(plan.method, plan.params); }
+            catch (Outbox.Refused refused) {
+                if (!BubbleChat.unknownFile(refused.getMessage()) || !uploadAgain(clientId, plan.attach)) throw refused;
+                throw new Outbox.Waiting(); // the file loop takes them up again, to the PC that is linked now
+            }
             boolean more = acked(clientId, plan, answer);
             BiConsumer<String, String> listener = moved;
             if (plan.rehomed != null && listener != null) listener.accept(clientId, plan.rehomed); // outside this object's lock
@@ -391,6 +398,20 @@ final class DraftLines {
         plan.params = BubbleChat.draftWrite(clientId, line.taskId, text ? line.text : null, line.seq, plan.pieces, line.open, files);
         if (!line.tried) { line.tried = true; try { save(line); } catch (IOException failed) { /* tried again with the next write */ } }
         return plan;
+    }
+
+    /** The uploaded, not yet attached files `ids` count as not up again (BubbleChat.unknownFile); false when none is left to try. */
+    private synchronized boolean uploadAgain(String clientId, List<Integer> ids) {
+        Line line = get(clientId);
+        boolean any = false;
+        for (int id : ids) {
+            Att att = line == null ? null : line.att(id);
+            if (att == null || !again.add(clientId + "/" + id)) continue;
+            att.fileId = null;
+            any = true;
+        }
+        if (any) try { save(line); } catch (IOException failed) { return false; }
+        return any;
     }
 
     private synchronized boolean acked(String clientId, Plan plan, Object answer) throws Outbox.Refused {

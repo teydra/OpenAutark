@@ -329,6 +329,7 @@ final class Outbox {
             return wire.call("phone.log", Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "event", entry.event, "fields", entry.fields));
         }
         List<String[]> attachments = new ArrayList<>();
+        boolean reused = entry.files.stream().anyMatch((item) -> item.fileId != null); // uploaded before this try
         for (Item item : entry.files) {
             if (item.fileId == null) {
                 File file = new File(new File(folder, entry.id), item.stored);
@@ -342,7 +343,13 @@ final class Outbox {
         }
         Object result;
         try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, entry.taskId, attachments)); }
-        catch (Refused refused) { // bad_request "Invalid parameter "params.from"": the PC does not know `from` yet
+        catch (Refused refused) {
+            if (reused && BubbleChat.unknownFile(refused.getMessage())) { // another PC than the one they went up to: up again
+                for (Item item : entry.files) item.fileId = null;
+                synchronized (this) { save(entry); }
+                return deliver(entry, wire);
+            }
+            // bad_request "Invalid parameter "params.from"": the PC does not know `from` yet
             if (!BubbleChat.olderPc(refused.getMessage())) throw refused;
             result = wire.call("tasks.addLine", BubbleChat.addLineAsBefore(entry.text, entry.clientId, entry.taskId, attachments));
         }

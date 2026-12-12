@@ -30,6 +30,9 @@ public final class DraftLinesTest {
         boolean failUpload;
         boolean failAddLine;
         boolean refuseDraft;
+        /** A second PC of the same company: its own file ids, and an attachment it does not hold is refused (its files door). */
+        boolean onlyOwnFiles;
+        String prefix = "fi_";
         final List<String> calls = new ArrayList<>();
         final List<Map<String, Object>> writes = new ArrayList<>();
         final List<String> uploaded = new ArrayList<>();
@@ -46,12 +49,15 @@ public final class DraftLinesTest {
                     if (failUpload) throw new Outbox.Waiting();
                     if (!Boolean.TRUE.equals(params.get("final"))) return Map.of("received", 1);
                     uploaded.add((String) params.get("name"));
-                    return Map.of("received", 3, "file", Map.of("id", "fi_" + (++stored), "name", params.get("name")));
+                    return Map.of("received", 3, "file", Map.of("id", prefix + (++stored), "name", params.get("name")));
                 }
                 case "tasks.addLine": {
                     if (failAddLine) throw new Outbox.Waiting();
                     boolean draft = Boolean.TRUE.equals(params.get("draft"));
                     if (draft && refuseDraft) throw new Outbox.Refused("Invalid parameter \"params.draft\"");
+                    if (onlyOwnFiles && params.get("attachments") instanceof List) for (Object one : (List<?>) params.get("attachments")) {
+                        if (!((String) ((Map<?, ?>) one).get("fileId")).startsWith(prefix)) throw new Outbox.Refused("Invalid parameter \"attachments\": expected files uploaded with files.upload.");
+                    }
                     writes.add(new LinkedHashMap<>(params));
                     Map<String, Object> row = null;
                     Object id = params.get("taskId");
@@ -113,6 +119,7 @@ public final class DraftLinesTest {
             sentMeanwhile(new File(root, "sent"));
             sentWithPiecesWaiting(new File(root, "late"));
             continues(new File(root, "continue"));
+            otherPc(new File(root, "other"));
         } finally {
             deleteAll(root);
         }
@@ -317,6 +324,35 @@ public final class DraftLinesTest {
         two.edit("c10", HERE, "v3 + phone", 2, null, null, true, 7L);
         check("v3 + phone".equals(two.reconcile(pc, HERE, "c10", id, 8L).text), "the phone's newer words are kept over the PC's");
         check(two.reconcile(pc, HERE, "none", "ta_nope", 9L) == null, "no line anywhere: nothing");
+    }
+
+    /** A piece went up through PC A, the attach did not; the link now goes to PC B, which does not hold that file: the phone's
+     *  bytes go up again – for a draft write and for Send, nothing refused, nothing asked of the person. */
+    private static void otherPc(File folder) throws Exception {
+        for (boolean send : new boolean[] { false, true }) {
+            Outbox outbox = new Outbox(new File(folder, send ? "send" : "write"));
+            DraftLines lines = outbox.lines();
+            Pc a = new Pc();
+            lines.edit("c11", HERE, "words", 5, null, null, true, 1L);
+            check(!lines.write(a, HERE), "the draft stands on A");
+            lines.add("c11", HERE, DraftLines.DICTATION, "p1.wav", "audio/wav", 5000, new byte[] { 1 }, null, false, 2L);
+            a.failAddLine = true;
+            check(lines.upload(a, HERE), "p1 is up on A, not attached");
+            Pc b = new Pc();
+            b.onlyOwnFiles = true;
+            b.prefix = "fb_";
+            if (send) {
+                outbox.sendDraft(HERE, "c11", "words", new ArrayList<>(), 3L);
+                Outbox.Round round = outbox.round(b, HERE);
+                check(round.sent.size() == 1 && round.refused.isEmpty() && outbox.isEmpty(), "Send through B goes out: " + round.why);
+                check("words".equals(b.only().get("notes")) && "open".equals(b.only().get("status")), "with its words");
+            } else {
+                check(lines.write(b, HERE), "refused once: the file loop takes the piece up again");
+                check(!lines.upload(b, HERE) && !lines.write(b, HERE), "then it stands on B");
+                check(!lines.stuck("c11") && lines.get("c11").atts.get(0).attached, "the line is not stuck");
+            }
+            check(b.uploaded.equals(List.of("p1.wav")) && b.files(b.only()) == 1, "B holds the piece: " + b.uploaded);
+        }
     }
 
     private static void deleteAll(File file) {
