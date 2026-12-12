@@ -83,6 +83,17 @@ test('cancel drops the look, and a finished task keeps none', async () => {
   assert.equal(nextWake(h.s, 'ag_tom'), undefined);
 });
 
+test('nextWake gives the earlier of a waiting task\'s look and a reminder without a task', async () => {
+  const h = setup();
+  const id = await h.waiting();
+  await h.note(id, '+4h', 'Ask the store again');
+  const reminder = (hours: number) => h.scheduler.create({ ownerId: 'ag_tom', kind: 'reminder', title: `Water in ${hours} h`, spec: { at: h.now() + hours * H }, payload: { note: 'Water the plant' } });
+  reminder(6);
+  assert.deepEqual(nextWake(h.s, 'ag_tom'), { at: h.now() + 4 * H, note: 'Ask the store again', taskId: id });
+  const sooner = reminder(1);
+  assert.deepEqual(nextWake(h.s, 'ag_tom'), { at: h.now() + H, note: 'Water in 1 h', scheduleId: sooner.id });
+});
+
 test('a note saved beside a waiting task moves into it at the watcher start', async () => {
   const h = setup();
   const id = await h.waiting();
