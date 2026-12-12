@@ -25,7 +25,7 @@ export interface MeaningDoc {
 export interface RankInput {
   query: string;
   /** The word search's hits, best first, scores 0..1 relative to the best. */
-  words: ReadonlyArray<{ key: string; score: number }>;
+  words: ReadonlyArray<{ key: string; score: number; /** This text holds every word of the query (the word guard 'strong' reads it). */ full?: true }>;
   /** Every text the search could return within the caller's reach: what the words missed may come by meaning. */
   docs: readonly MeaningDoc[];
   limit: number;
@@ -50,6 +50,8 @@ export interface VectorService {
   available(): boolean;
   /** The word hits re-ranked by meaning; without a model the words as they are, with a note. */
   rank(input: RankInput): Promise<RankResult>;
+  /** Queues the meaning of texts a search could return (no wait; the background queue embeds them). Returns how many wait. */
+  index(docs: readonly MeaningDoc[]): number;
   /** Adds files or folders (absolute paths) to the search: their words now, their meaning once a model embedded them. */
   embed(paths: string[], opts?: { budgetMs?: number }): Promise<VectorEmbedResult>;
   /** The added files under the places in `in`, by their words and meaning. */
@@ -58,6 +60,8 @@ export interface VectorService {
   forget(key: string): void;
   /** The app stops: the queue ends, a running local model ends. */
   stop?(): void;
+  /** Memory is short: a running local model's worker ends (the next text starts it again). Returns how many ended. */
+  relieve?(): number;
 }
 
 declare module '../contracts.ts' {

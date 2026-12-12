@@ -20,7 +20,7 @@
 import { accountCharge } from '../../shared/model/charge.ts';
 import { FIT_WORDS, type LocalSpeechOffer, type LocalSpeechPull } from '../../shared/model/local-speech-models.ts';
 import {
-  loginChoice, LOGIN_CHOICES, OFFABLE_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, USE_ABOUT, USE_AUTO, USE_LABELS, USE_LOCAL, USE_OFF, WORK_PLAN_PROVIDERS,
+  EMBEDDING_PICKS, loginChoice, LOGIN_CHOICES, OFFABLE_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, USE_ABOUT, USE_AUTO, USE_LABELS, USE_LOCAL, USE_OFF, WORK_PLAN_PROVIDERS,
   modelsFor, speechAsTts, useWrite, voiceDefault, type ModelUse, type UseNow, type UseWrite,
 } from '../../shared/model/models-uses.ts';
 import { modelOwner, type ProviderEntries } from '../../shared/model/provider-entries.ts';
@@ -146,7 +146,7 @@ export function modelOptions(use: ModelUse, provider: string, now: UseNow | unde
   const options: UseOption[] = [];
   if (provider === THIS_PC) {
     const named = now?.kind === 'this-pc' && now.name ? now.name : 'This PC';
-    if (use === 'embeddings') options.push({ value: USE_LOCAL, label: named, ...hinted(fitHint(now, USE_LOCAL)) });
+    if (use === 'embeddings') options.push(...(now?.choices ?? []).filter((entry) => entry.value === USE_AUTO || (EMBEDDING_PICKS as readonly string[]).includes(entry.value)).map((entry) => ({ value: entry.value, label: entry.label, ...hinted(entry.note) })));
     else if (use === 'voice') {
       // 21.11.2026: a call on this PC hears with Speech to text's models – the cell picks among them (it never sat fixed)
       if (accounts.some((entry) => isPlan(entry) && entry.provider === PLAN_DICTATION)) options.push(DICTATION);
@@ -222,7 +222,7 @@ export function useRowView(use: ModelUse, now: UseNow | undefined, models: reado
 /** A model picked in the model select of `provider` – the value it names, written by the one mapping (useWrite). */
 export function writeModel(use: ModelUse, provider: string, value: string, models: readonly ModelInfo[], offers: readonly LocalSpeechOffer[]): UseWrite {
   if (provider === THIS_PC) {
-    if (use === 'embeddings') return useWrite(use, USE_LOCAL, offers);
+    if (use === 'embeddings') return useWrite(use, (EMBEDDING_PICKS as readonly string[]).includes(value) ? value : USE_AUTO, offers);
     // voice: the model a call on this PC hears with (or this PC's speech as it is); stt / tts: the local model, else the local route
     return useWrite(use, value && (value === PLAN_DICTATION || offers.some((offer) => offer.id === value)) ? value : USE_LOCAL, offers);
   }

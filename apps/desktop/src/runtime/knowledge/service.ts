@@ -98,6 +98,11 @@ export class KnowledgeStore implements KnowledgeService {
     this.follow.stop();
   }
 
+  /** Queues the meaning of every note (the embedding model just became ready or changed): the background queue embeds them, no wait. */
+  indexMeaning(): Promise<number> {
+    return this.words.queueMeaning();
+  }
+
   memoryBrowse(folder = ''): MemoryFolder {
     this.describeTopOnce();
     return this.tree.browse(this.tree.rel(folder));

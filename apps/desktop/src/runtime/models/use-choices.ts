@@ -16,14 +16,11 @@ import {
 } from '../../shared/model/models-uses.ts';
 import { modelOwner } from '../../shared/model/provider-entries.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
-import { LOCAL_EMBEDDING_NAME } from '../vectors/local-model.ts';
+import { autoEmbedding, OFFERED_EMBEDDINGS } from '../vectors/local-catalog.ts';
 import { planAccount } from '../voice/plan-transcribe.ts';
 
 /** Connected models listed per use. */
 export const LISTED = 40;
-/** MiniLM-L12 while it embeds (vectors/local-model.ts: 430–530 MB). */
-const EMBEDDING_RAM_MB = 500;
-
 const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
 const fitted = (ramMb: number, totalMb: number): Pick<UseChoice, 'fit'> => ({ fit: memoryFit(ramMb, totalMb) });
@@ -51,7 +48,8 @@ export function useChoices(s: RuntimeServices, now: readonly UseNow[], totalMb =
   const dictation = quiet(() => planAccount(s), undefined);
   const out = {} as Record<ModelUse, UseChoice[]>;
   for (const use of MODEL_USES) {
-    const list: UseChoice[] = [{ value: USE_AUTO, label: 'Nothing picked: what is there' }];
+    const thisPc = use === 'embeddings' && now.find((entry) => entry.use === 'embeddings')?.thisPc === true;
+    const list: UseChoice[] = [{ value: USE_AUTO, label: use === 'embeddings' ? (thisPc ? `Auto: ${autoEmbedding(totalMb).name} for this PC` : 'Auto: this PC cannot run a model') : 'Nothing picked: what is there' }];
     if (OFFABLE_USES.has(use)) list.push({ value: USE_OFF, label: 'Off' });
     if (use === 'work') for (const plan of plans.filter((entry) => WORK_PLAN_PROVIDERS.includes(entry.provider))) list.push({ value: plan.provider, label: `${plan.label}: its best model for each turn` });
     for (const login of LOGIN_CHOICES[use] ?? []) {
@@ -61,7 +59,7 @@ export function useChoices(s: RuntimeServices, now: readonly UseNow[], totalMb =
     if (use === 'stt' || use === 'tts') list.push(...offers.filter((offer) => offer.purpose === use).map(offerChoice));
     if (use === 'tts' || use === 'speech') list.push({ value: USE_LOCAL, label: 'This PC\'s voice' });
     if (use === 'voice') list.push({ value: USE_LOCAL, label: 'This PC: hears with Speech to text, speaks with Text to speech' });
-    if (use === 'embeddings' && now.find((entry) => entry.use === 'embeddings')?.thisPc) list.push({ value: USE_LOCAL, label: LOCAL_EMBEDDING_NAME, ...fitted(EMBEDDING_RAM_MB, totalMb), note: `this PC · ${FIT_WORDS[memoryFit(EMBEDDING_RAM_MB, totalMb)]}` });
+    if (thisPc) for (const spec of OFFERED_EMBEDDINGS) list.push({ value: spec.key, label: spec.name, ...fitted(spec.ramMb, totalMb), note: `${spec.about} · ${FIT_WORDS[memoryFit(spec.ramMb, totalMb)]}` });
     const served = modelsFor(use, models);
     list.push(...served.slice(0, LISTED).map((model) => modelChoice(model, accounts, totalMb)));
     if (use === 'voice') {
