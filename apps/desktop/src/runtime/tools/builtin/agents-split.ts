@@ -73,7 +73,7 @@ const DESCRIPTION = 'Splits my work into parts of me that run in parallel and co
   + 'They start when my turn ends, so I end it; each comes back with its last words; a note from one wakes me for a whole turn. '
   + 'A fresh part runs on the model its needs asks for, not on mine. '
   + 'With wait they start at once and this call brings their last words back inside my turn; a new line for me ends the wait. '
-  + `Up to ${SPLIT_LIMITS.partsPerCall} parts; as many run at once as Settings › AI allows (${PARTS_AT_ONCE.default} unless set), more wait.`;
+  + `Up to ${SPLIT_LIMITS.partsPerCall} parts; as many run at once as the parts-at-once setting allows (${PARTS_AT_ONCE.default} unless set), more wait.`;
 
 /** The turn's working folder (agents/turn-attempt.ts: turnCwd of its task and agent). */
 function cwdOf(ctx: ToolContext): string | undefined {
