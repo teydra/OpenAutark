@@ -11,7 +11,9 @@
 //                     functions.ts, OpenAI-compatible /audio/transcriptions, transcribe-endpoint.ts), 4. another plan
 //                     login that hears (functions.ts STT_LOGINS: Google Antigravity; before 3 when 3 bills per use),
 //                     5. this device's model when one is downloaded (local/service.ts; WAV/PCM itself, other formats
-//                     through the desktop app's decoder, media/hear-any.ts);
+//                     through the desktop app's decoder, media/hear-any.ts). A listening model that bills per use comes
+//                     after what is free or in a plan (hear-file.ts hearingOrder); a take only this device's model could
+//                     hear is answered `fallback`, and the log names why each way before it was left out;
 //   "antigravity"     that login first (the ChatGPT plan is not asked), then 2, 3 and 5;
 //   a model id        that endpoint first (no plan is asked), then a listening model, then this device's model;
 //   "off"             none.
@@ -39,7 +41,7 @@
 
 import type { RuntimeServices, SpeechToText, SpeechToTextState } from '../contracts.ts';
 import type { VoiceApi } from '../rpc/extras.ts';
-import type { Account } from '../../shared/model/providers.ts';
+import { NO_TRANSCRIPTION, type Account } from '../../shared/model/providers.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { vocabularyPrompt } from '../../shared/voice/vocabulary.ts';
@@ -55,11 +57,11 @@ import type { HeardBy } from '../../shared/api/methods-app.ts';
 import { planHears, USE_LOCAL, useValue } from '../../shared/model/models-uses.ts';
 import { readsTake, serviceLanguage, type LocalSpeech } from './local/service.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
-import { canListen, listenerReady, listenTranscript, spokenText, transcriptionAsk } from './listen-transcribe.ts';
+import { listenerReady, listenSkip, listenTranscript, spokenText, transcriptionAsk } from './listen-transcribe.ts';
 import { audioExtension, endpointHeard, uploadOf, uploadWay, type FetchFn, type Heard } from './transcribe-endpoint.ts';
 import type { Listener } from '../decision/listener.ts';
 import { planMissing, planReady, planTranscribe, type PlanTranscription } from './plan-transcribe.ts';
-import { missOf, NoWay, tryWays, type WaysResult, type Way } from '../flow/ways.ts';
+import { missOf, NoWay, tryWays, type Miss, type WaysResult, type Way } from '../flow/ways.ts';
 import {
   hearingLogin, hearingWays, NO_TEXT, shapeHearing, storedHearing, storeHearing, withPartialNote, type HearingWay, type Hearing, type HearOptions,
 } from './hear-file.ts';
@@ -68,10 +70,12 @@ export { audioExtension, LANGUAGES_FIELD, languageCode, MAX_AUDIO_BYTES, PIECE_M
 export type { FetchFn, Heard, HeardPart } from './transcribe-endpoint.ts';
 export type { HearOptions, Hearing } from './hear-file.ts';
 
-/** Providers without an OpenAI-compatible /audio/transcriptions (plans, CLIs, media-only APIs). */
-const NO_TRANSCRIPTION = new Set(['codex', 'claude', 'anthropic', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli', 'elevenlabs', 'fal']);
 const NOT_SET_UP = 'Speech to text is not set up yet: nothing here can turn speech into text – no ChatGPT or Google Antigravity login, no model that listens, no transcription service and no downloaded speech model. Download a speech model (Settings › Models › Speech to text) or connect an OpenAI or OpenAI-compatible account with a transcription model.';
 const LOCAL_MISSING = 'You chose this device\'s own speech model for speech to text, and none is downloaded yet. Download one (Settings › Models › Speech to text) or choose another way.';
+/** Why a way is left out when nothing for it is connected here: no reason to tell the person. */
+const NOTHING_THERE: ReadonlySet<string> = new Set(['no_plan_login', 'no plan transcription', 'no plan login that hears', 'no speech-to-text model chosen', 'no connected model hears audio']);
+/** A way before the local model that was there but failed or was left out (not: one nothing is connected for). */
+const betterWayMissed = (miss: Miss): boolean => miss.way !== 'local' && (miss.error !== undefined || (miss.skipped !== undefined && !NOTHING_THERE.has(miss.skipped)));
 /** A WAV up to this size is checked for voice before it is heard (a minute of 16 kHz PCM16 is 1.9 MB). */
 export const VOICE_CHECK_MAX_BYTES = 32 * 1024 * 1024;
 /** A dictation transcribes the take it uploaded just before (the run itself takes ≤ 120 s) … */
@@ -223,15 +227,13 @@ export class Transcriber implements VoiceApi, SpeechToText {
     const order = hearingWays(s);
     const login = hearingLogin(s);
     const plan = order.includes('plan') ? this.deps.plan ?? (planReady(s) ? planTranscribe : undefined) : undefined;
-    // A hearing without the plan says why: a weak transcript is otherwise unexplained (16.11.2026).
-    if (order.includes('plan') && !plan) s.log?.info?.('plan transcription skipped', { reason: planMissing(s) }); // ?.: service stubs without a log
     const upload = { bytes: ref.size, format: audioExtension(ref.mime, ref.name) ?? 'other' };
     const hint = serviceLanguage(options.language, this.systemLocale()); // no 'en' for speech of another language
     // Each way keeps its own limit inside (plan 45 s, the endpoint's timeoutMs 120 s, the listener 120 s).
     const all: Record<HearingWay, Way<Heard>> = {
       plan: { // B-088: whenever the plan's login is here, one request; its text is the text
         name: 'plan',
-        skip: () => (plan ? undefined : 'no plan transcription'),
+        skip: () => (plan ? undefined : planMissing(s) ?? 'no plan transcription'),
         run: async () => {
           const asked = Date.now();
           try {
@@ -246,10 +248,10 @@ export class Transcriber implements VoiceApi, SpeechToText {
       },
       listener: { // a model that hears: it transcribes by itself – nothing corrects it afterwards
         name: 'listener',
-        skip: () => (canListen(s, ref) ? undefined : 'no listening model'),
+        skip: () => listenSkip(s, ref, !options.live),
         run: async () => {
           const context = dictation ? { ...this.dictationContext(s, options.chatId, options.before), alternatives: !options.live } : undefined;
-          const text = await listenTranscript(s, ref, hint, this.deps.listener, context);
+          const text = await listenTranscript(s, ref, hint, this.deps.listener, context, !options.live);
           if (!text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
           return { text };
         },
@@ -288,12 +290,18 @@ export class Transcriber implements VoiceApi, SpeechToText {
     };
     // 3.4.73: flow/ways.ts logs each way that was asked – which login or model heard it, or failed (the code only).
     const route = (name: string) => (name === 'plan' ? 'codex' : name === 'login' ? 'antigravity' : name === 'service' && status.choice ? `${status.choice.provider}:${status.choice.model}` : name);
+    // A hearing that leaves ways out says why, in one line: a weak transcript is otherwise unexplained (16.11.2026, 12.12.2026).
+    const skipped = (misses: readonly Miss[]) => {
+      const out = misses.filter((miss) => miss.skipped !== undefined);
+      if (out.length) s.log?.info?.('transcription ways skipped', Object.fromEntries(out.map((miss) => [miss.way, miss.skipped!]))); // ?.: service stubs without a log
+    };
     let won: WaysResult<Heard>;
     try {
       // The local model answering with a non-WorkforceError (a bug) ends the chain; every other failure moves on.
       won = await tryWays(order.map((name) => all[name]), { log: { info: (message, data) => s.log?.info?.(message, data), line: (way) => `transcribe via ${route(way)}` }, movesOn: (error, way) => way !== 'local' || error instanceof WorkforceError });
     } catch (error) {
       if (!(error instanceof NoWay)) throw error;
+      skipped(error.misses);
       const failed = missOf(error.misses, 'local'); // the local model's reason (memory, blocked engine) is the one the person can act on
       if (failed) throw failed;
       // the plan's miss is told by the log and `planMissed`, not as the reason nothing is set up
@@ -307,6 +315,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
         : NOT_SET_UP);
     }
     const heard = won.value;
+    skipped(won.misses);
     if (won.by === 'plan') return { ...heard, by: 'plan' };
     /** The answer of another way than the plan, named (and whether the plan was asked first). */
     const by = (way: HeardBy, answer: Heard) => ({ ...answer, by: way, ...(missOf(won.misses, 'plan') !== undefined ? { planMissed: true as const } : {}) });
@@ -314,7 +323,9 @@ export class Transcriber implements VoiceApi, SpeechToText {
     // No words heard is no failure to fall back after (silence must not go on to a paid service).
     if (!heard.text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
     if (!dictation || !heard.text || options.live) return by('local', heard);
-    return by('local', { ...heard, text: markUncertainWords(heard.text, heard.words) }); // this device's model shows its weakest words
+    // this device's model shows its weakest words; `fallback`: nobody chose it and a better way was there but left out or
+    // failed (the page says so) – on a PC where nothing else is connected, the note would only be noise
+    return { ...by('local', { ...heard, text: markUncertainWords(heard.text, heard.words) }), ...(order[0] !== 'local' && won.misses.some(betterWayMissed) ? { fallback: true as const } : {}) };
   }
 
   /** The take heard by the speech-to-text function model's transcription endpoint. */

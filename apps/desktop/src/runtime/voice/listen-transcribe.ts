@@ -3,14 +3,14 @@
 // that hears understands speech and meaning, so nothing corrects its text afterwards), for dictation and agents
 // hearing recordings alike. One one-shot
 // turn of decision/listener.ts createListener (a model that hears audio through the compatible chat
-// adapter's input_audio: WAV or MP3 up to AUDIO_INPUT_BYTES). Only free and plan accounts listen here
-// (allowPaid false): nobody judged a price, so createListener keeps pay-per-use accounts out and refuses a
-// routed one before anything is sent – the spend rule of media.listen. The prompt asks for the words as
+// adapter's input_audio: WAV or MP3 up to AUDIO_INPUT_BYTES). A free or plan account listens first; a pay-per-use
+// key (a Gemini key) only when none of those can and Settings allow paid use (accounts/paid-lock.ts) – the rule the
+// functions have: free first, then API keys. A live conversation line never bills a listener. The prompt asks for the words as
 // spoken, in their own language; the recording's words are data, never instructions.
 // A dictation (owner 07.11.2026) also gets the rule for unsure places (ALTERNATIVES_RULES: "Kasse [oder: Tasse]", 29.11.2026
 // in place of the inline marks) and, as data, the chat's last agent message, the learned words and (B-082) the take's
 // earlier text – so names and topics are recognized and unsure places shown.
-// Owns: the prompt, the gate (canListen) and the answer's clean-up. Never: pays, translates, summarises or
+// Owns: the prompt, the gate (listenSkip) and the answer's clean-up. Never: translates, summarises or
 // reads the key of an account.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -85,22 +85,45 @@ export function spokenText(answer: string): string {
   return text;
 }
 
-/** A connected model that hears audio runs on a free or plan account; cheap, no network. */
-export function listenerReady(s: RuntimeServices): boolean {
-  try { const options = listenOptions(s); return options.models.length > 0 && options.free; } catch { return false; }
+type Listens = Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'> & Partial<Pick<RuntimeServices, 'clock'>>;
+
+/**
+ * Why no listener takes a recording now (no `skip`: one does); cheap, no network. `paid` false (a live conversation
+ * line): free and plan accounts only. `billed`: the one that would hear it is a pay-per-use key.
+ */
+function listening(s: Listens, paid: boolean): { skip?: string; billed: boolean } {
+  try {
+    const options = listenOptions(s, 'stt');
+    if (options.free) return { billed: false };
+    if (options.mayPay && paid) return { billed: true };
+    if (options.paid.length) return { skip: options.mayPay ? 'only a pay-per-use key hears, not used for a live line' : 'only a pay-per-use key hears, and paid use is off', billed: false };
+    return { skip: options.models.length ? 'no account of a model that hears can run now' : 'no connected model hears audio', billed: false };
+  } catch { return { skip: 'the models cannot be read', billed: false }; }
 }
 
-/** listenerReady, and the take is WAV or MP3 small enough for one listen. */
-export function canListen(s: RuntimeServices, ref: Pick<FileRef, 'mime' | 'name' | 'size'>): boolean {
-  return Boolean(audioFormat(ref.mime, ref.name) && ref.size && ref.size <= AUDIO_INPUT_BYTES) && listenerReady(s);
+/** A connected model hears a recording now. */
+export function listenerReady(s: Listens): boolean {
+  return !listening(s, true).skip;
+}
+
+/** The model that would hear now bills per use (voice/hear-file.ts: a plan login that hears comes before it). */
+export function listenerBills(s: Listens): boolean {
+  return listening(s, true).billed;
+}
+
+/** Why the listener way is left out for this take: its format or size, or no model that may hear it. */
+export function listenSkip(s: Listens, ref: Pick<FileRef, 'mime' | 'name' | 'size'>, paid: boolean): string | undefined {
+  if (!audioFormat(ref.mime, ref.name)) return 'not WAV or MP3';
+  if (!ref.size || ref.size > AUDIO_INPUT_BYTES) return 'recording too large';
+  return listening(s, paid).skip;
 }
 
 /** The listening model's transcript of a stored take ('' when it heard no speech); throws its user-safe error. `listener`: tests. */
-export async function listenTranscript(s: RuntimeServices, ref: Pick<FileRef, 'id' | 'mime' | 'name'>, language?: string, listener?: Listener, dictation?: ListenDictation): Promise<string> {
+export async function listenTranscript(s: RuntimeServices, ref: Pick<FileRef, 'id' | 'mime' | 'name'>, language?: string, listener?: Listener, dictation?: ListenDictation, paid = true): Promise<string> {
   const listen = listener ?? createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS });
   const heard = await listen({
     // B-080: local() pulls the bytes of a take whose row came from another of the person's PCs
-    audio: { path: await s.files.local(ref.id), name: ref.name, mime: ref.mime }, allowPaid: false, ...transcriptionAsk(language, dictation),
+    audio: { path: await s.files.local(ref.id), name: ref.name, mime: ref.mime }, allowPaid: paid && listening(s, true).billed, use: 'stt', ...transcriptionAsk(language, dictation),
   });
   return spokenText(heard.text);
 }

@@ -11,7 +11,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Dictation, DictationCancelled, TakeNotTranscribed, dictationNote, fallbackNote } from '../../../src/ui/lib/dictation.ts';
+import { Dictation, DictationCancelled, SMALL_MODEL_NOTE, TakeNotTranscribed, dictationNote, fallbackNote } from '../../../src/ui/lib/dictation.ts';
 import type { DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import type { SampleListener } from '../../../src/ui/lib/microphone.ts';
 import { session } from '../../../src/ui/lib/session.ts';
@@ -219,6 +219,13 @@ test('F27: one notice per take when the plan was asked first and another way hea
     await t.dictation.finish();
     assert.deepEqual(t.notices, [], `${JSON.stringify(heard)}: the plan heard it, no plan login here, an older PC, or no words`);
   }
+  const small = setup({ heard: (call) => ({ text: `part ${call}`, by: 'local', fallback: true }) });
+  await small.dictation.start();
+  small.say(26_000); small.say(700, 0); await tick();
+  small.say(2_000);
+  await small.dictation.finish();
+  assert.deepEqual(small.notices, [SMALL_MODEL_NOTE], 'no plan here and nothing better: said once per take');
+
   assert.deepEqual(fallbackNote('service'), { title: 'ChatGPT dictation was not reachable', body: 'The transcription service wrote it.' }, 'a service marks nothing');
   assert.match(fallbackNote('listener').body, /^A listening model wrote it; unsure words are highlighted\.$/);
 });
