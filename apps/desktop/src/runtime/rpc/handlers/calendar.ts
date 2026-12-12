@@ -10,8 +10,9 @@
 // next days for their page, from their own linked PC (calendar.ask) or their rows here.
 // calendar.view and calendar.sync are the person's own (refused to every agent): they reach the person's door of the
 // connected calendars (sources/index.ts humanCalendar), the only way besides the schedule to Google's REST API. What that
-// door brought is the person's to see: calendar.list leaves Google's rows out for an agent's session, calendar.person is
-// refused to it (Google's rule: an agent reads Google live through Google's MCP, never from our cache).
+// door brought is the person's to see (calendar/agent-view.ts agentRows; Google's rule: an agent reads Google live through
+// Google's MCP, never from our cache): for an agent's session calendar.list leaves Google's rows out, calendar.move and
+// calendar.remove do not find them, calendar.person is refused (and rpc/server.ts keeps their events from it).
 // Owns: parameter checks and scope rules. Never: calendar rules (runtime/calendar/*), or a source's address or
 // token in an answer or an error.
 
@@ -21,7 +22,6 @@ import '../../../shared/api/methods-calendar.ts'; // the method shapes (module a
 import { CALENDAR_ADD_KINDS } from '../../../shared/model/calendar.ts';
 import '../../contracts/calendar.ts';
 import type { CalendarService, CalendarSources } from '../../contracts/calendar.ts';
-import type { CalendarList } from '../../../shared/model/calendar.ts';
 import { bad, id, input, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { isPersonId, OWNER_ALIAS } from '../../../shared/model/people.ts';
@@ -31,6 +31,7 @@ import { humanCalendar, type HumanCalendar } from '../../calendar/sources/index.
 import { resolveMember, roomId } from '../../calendar/members.ts';
 import { personCalendar } from '../../calendar/team.ts';
 import { personOf } from '../actor.ts';
+import { agentMayRead, agentRows } from '../../calendar/agent-view.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** The widest window calendar.list answers (a month view plus its edges). */
@@ -66,10 +67,12 @@ async function saved<T>(ctx: HandlerContext, change: T | Promise<T>): Promise<T>
   return result;
 }
 
-/** `list` as an agent's session may see it: without the rows read from the person's Google calendars. */
-function withoutGoogle(ctx: HandlerContext, list: CalendarList): CalendarList {
-  const google = new Set((ctx.services.calendarSources?.list(HUMAN_ID) ?? []).filter((source) => source.kind === 'google').map((source) => source.id));
-  return google.size ? { ...list, events: list.events.filter((event) => !google.has(event.sourceId)) } : list;
+/** A row an agent's session may not have is not there for it either: a change would answer with it. */
+function findable(ctx: HandlerContext, rowId: string): string {
+  if (isPersonScope(ctx.scope)) return rowId;
+  const row = ctx.services.calendarSources?.row(rowId);
+  if (row && !agentMayRead(ctx.services.db, row)) throw new WorkforceError('not_found', 'Calendar entry not found.', { details: { id: rowId } });
+  return rowId;
 }
 
 /** An end after `start` within MAX_SPAN_MS. */
@@ -139,7 +142,7 @@ export function register(table: HandlerTable): void {
     const agentId = optId(o, 'agentId');
     if (to <= from || to - from > MAX_LIST_RANGE_MS) bad('to', 'a time after from (at most 62 days later)');
     const list = agentId === undefined ? calendarOf(ctx).list(HUMAN_ID, from, to) : calendarOf(ctx).list(HUMAN_ID, from, to, agentId);
-    return isPersonScope(ctx.scope) ? list : withoutGoogle(ctx, list);
+    return isPersonScope(ctx.scope) ? list : { ...list, events: agentRows(ctx.services.db, list.events) };
   });
 
   table.add('calendar.add', { agent: 'open', params: {
@@ -175,7 +178,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     const startAt = num(o, 'startAt', { min: 0 });
-    return saved(ctx, calendarOf(ctx).move(id(o), startAt, endAfter(o, 'endAt', startAt, true)!, num(o, 'rev', { min: 0 }), HUMAN_ID));
+    return saved(ctx, calendarOf(ctx).move(findable(ctx, id(o)), startAt, endAfter(o, 'endAt', startAt, true)!, num(o, 'rev', { min: 0 }), HUMAN_ID));
   });
 
   table.add('calendar.remove', { agent: 'open', params: {
@@ -185,7 +188,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return saved(ctx, calendarOf(ctx).remove(id(o), HUMAN_ID));
+    return saved(ctx, calendarOf(ctx).remove(findable(ctx, id(o)), HUMAN_ID));
   });
 
   // B-078 (D20): the owner opens a person's page and sees their next days (calendar/team.ts personCalendar).

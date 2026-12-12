@@ -23,7 +23,7 @@ import { links } from '../devices/sync/home.ts';
 import { askPeer, type AskAnswer, type PeerEntry } from './linked.ts';
 import { busySpans, isFixed, type Span } from './rules.ts';
 import { profileZone } from './service.ts';
-import { workHours } from './agent-view.ts';
+import { agentRows, workHours } from './agent-view.ts';
 
 export const ROOM_PREFIX = 'room:';
 
@@ -125,11 +125,13 @@ function ownHours(s: MemberServices): { hours: { start: string; end: string }; b
   return { hours: { start: day.workStart, end: day.workEnd }, bufferMin: day.bufferMin };
 }
 
-/** The local answer of calendar.ask and of a member here: busy, fixed, zone and hours of `ownerId` for [from, to). */
-export function localAvailability(s: MemberServices, ownerId: string, from: number, to: number, room = false): Availability {
+/** The local answer of calendar.ask and of a member here: busy, fixed, zone and hours of `ownerId` for [from, to).
+ *  Agents plan with it, so Google's rows stay out (agent-view.ts) unless `person`: it is for that person's page. */
+export function localAvailability(s: MemberServices, ownerId: string, from: number, to: number, room = false, person = false): Availability {
   const calendar = s.calendar;
   if (!calendar) throw new WorkforceError('unavailable', 'The calendar is not available.');
-  const rows = calendar.list(ownerId, from, to).events;
+  const all = calendar.list(ownerId, from, to).events;
+  const rows = person ? all : agentRows(s.db, all);
   const own = ownHours(s);
   return {
     tz: profileZone(s), ...(room ? {} : { hours: own.hours }), bufferMin: room ? 0 : own.bufferMin, busy: busySpans(rows),
@@ -147,10 +149,11 @@ async function addressAvailability(s: MemberServices, address: string, from: num
   return { tz: profileZone(s), hours: own.hours, bufferMin: 0, busy: found.busy.map(({ startAt, endAt }) => ({ startAt, endAt })), fixed: [] };
 }
 
-/** A member's availability for [from, to) – asked on their PC when it is there (offline/unreachable: throws 'unavailable'). */
+/** A member's availability for [from, to) – asked on their PC when it is there (offline/unreachable: throws 'unavailable').
+ *  `op`: 'busy' is what agents plan with; 'list' is the person's page only (calendar.person, refused to agents). */
 export async function availability(s: MemberServices, member: Member, from: number, to: number, op: 'busy' | 'list', signal?: AbortSignal): Promise<Availability> {
   if (member.where === 'none') throw new WorkforceError('not_found', member.reason);
-  if (member.where === 'here') return localAvailability(s, member.ownerId, from, to, member.room === true);
+  if (member.where === 'here') return localAvailability(s, member.ownerId, from, to, member.room === true, op === 'list');
   if (member.where === 'address') return addressAvailability(s, member.address, from, to);
   const reply: AskAnswer = await askPeer(s, member.deviceId, { op, from, to }, { name: member.name, pc: member.pc }, signal);
   return { tz: reply.tz, hours: reply.hours, bufferMin: reply.bufferMin, busy: reply.busy, fixed: reply.fixed, ...(reply.entries ? { entries: reply.entries } : {}) };

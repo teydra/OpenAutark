@@ -19,7 +19,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { DEFAULT_MINUTES, isLocalDate, LOCAL_SOURCE_ID, MEETING_LIMITS, MEETING_REPLIES, type CalendarEvent, type CalendarSource, type MeetingInput, type MeetingKind, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import '../../contracts/calendar.ts';
-import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
+import { agentEntry, agentMayRead, agentRows, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
 import { addressOf, resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
 import { clockText, fullDateTime, profileZone } from '../../context/time.ts';
@@ -112,7 +112,7 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
       return json({ ...span, members: busy, ...gaps, note: 'Busy times: I read titles only of the person whose calendar it is, in a turn only they read.', ...stale });
     }
     const list = calendar.list(only.ownerId, range.from, range.to);
-    const entries = list.events.map((row) => {
+    const entries = agentRows(ctx.services.db, list.events).map((row) => {
       const task = row.taskId ? ctx.services.tasks.get(row.taskId) : undefined;
       return agentEntry(row, task, list.tz);
     });
@@ -359,6 +359,7 @@ const meeting = defineTool<MeetingArgs>({
       if (!id) return failure('Give id: the entry\'s id from calendar.list.');
       if (args.action !== 'change') await sources.freshen([HUMAN_ID]);
       const before = sources.row(id);
+      if (before && !agentMayRead(ctx.services.db, before)) return failure('No calendar entry with this id (calendar.list shows them).');
       // A change sends the whole entry. Read its own calendar now, and merge from that fresh copy.
       if (args.action === 'change' && before && !before.readOnly && before.sourceId !== LOCAL_SOURCE_ID) {
         if (!await sources.refreshForWrite(before.sourceId)) return failure("I couldn't refresh this event's calendar. Nothing was changed. Try again after the calendar syncs.");
