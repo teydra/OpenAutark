@@ -244,7 +244,7 @@ export class ChatServiceImpl implements ChatService {
       if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq);
       else this.convs.advanceReadIfCaughtUp(conversation.id, input.authorId, message.seq);
       if (chose) this.convs.update(conversation);
-      if (!conversation.titleNamed && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
+      if (!conversation.titleNamed && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && !message.meta.call && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
         const title = deriveTitle(message.body);
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
       }

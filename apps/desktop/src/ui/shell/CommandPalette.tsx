@@ -99,7 +99,7 @@ function callEntries(): Entry[] {
       .catch((error: unknown) => toastError(error, 'Call not started'));
   };
   return [
-    { id: 'k:everyone', group: 'Calls', label: 'Call everyone', hint: 'Luna brings in who\'s needed', icon: 'phone', run: call({ kind: 'system' }) },
+    { id: 'k:everyone', group: 'Calls', label: 'Call everyone', hint: 'Brings in who\'s needed', icon: 'phone', run: call({ kind: 'system' }) },
     ...agents.value.filter((agent) => !agent.archivedAt)
       .map((agent): Entry => ({ id: `k:${agent.id}`, group: 'Calls', label: `Call ${agent.name}`, hint: agent.role, icon: 'phone', run: call({ kind: 'pick', members: [agent.id] }) })),
   ];
