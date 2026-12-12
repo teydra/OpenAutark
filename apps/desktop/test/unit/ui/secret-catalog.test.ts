@@ -5,10 +5,11 @@
 // file and counts. Owns: these assertions. Never: a real window or runtime.
 
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { SecretFileEntry, SecretGroup, SecretInfo } from '../../../src/shared/model/security.ts';
 import {
-  catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, noneSelected, refusedLines, selectedEntries, shownHint, toggled,
+  canDeleteSelection, catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, hasNoFields, NO_FIELDS, noneSelected, refusedLines, selectedEntries, shownHint, toggled, UNTOUCHED,
 } from '../../../src/ui/settings/secret-catalog.ts';
 
 const group = (id: string, label: string, kind: SecretGroup['kind'], route: string): SecretGroup => ({ id, label, kind, route, createdAt: 1 });
@@ -87,4 +88,24 @@ test('an entry a linked PC refuses is named once per PC with the way out: a logi
   assert.deepEqual(refusedLines([{ id: 'sec_gone', devices: ['Example PC'] }], all, secrets), [], 'deleted since: nothing to show');
   const many = Array.from({ length: 8 }, (_, i) => ({ id: 'sec_key', devices: [`PC ${i}`] }));
   assert.equal(refusedLines(many, all, secrets).length, 6, 'five lines and one for the rest');
+});
+
+const source = (file: string) => readFile(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
+
+test('a login without a single field is told apart; its row and a refusal use the same words (12.12.2026)', () => {
+  const empty = group('g_empty', 'Example login', 'login', 'logins');
+  const all = catalogEntries(secrets, [login, empty], missing);
+  assert.deepEqual(all.filter((entry) => hasNoFields(entry, secrets)).map((entry) => entry.id), ['g_empty'], 'a single secret and a file without a value are not this case');
+  assert.equal(NO_FIELDS, 'No fields – fill it in or delete it');
+});
+
+test('Delete is open only once the person changed the selection and something is selected (12.12.2026)', () => {
+  assert.equal(canDeleteSelection(UNTOUCHED, selectedEntries(entries, UNTOUCHED).length), false, 'as the page opens: all selected, Delete off');
+  assert.equal(canDeleteSelection(new Set(), entries.length), true, 'All: the person\'s own set, every entry selected');
+  assert.equal(canDeleteSelection(toggled(UNTOUCHED, 'sec_key'), 3), true);
+  assert.equal(canDeleteSelection(noneSelected(entries), 0), false, 'nothing selected');
+});
+
+test('the Add row wraps instead of cutting a label (12.12.2026)', async () => {
+  assert.match(await source('styles/settings.css'), /\.secret-band-actions \{[^}]*flex-wrap: wrap;/);
 });

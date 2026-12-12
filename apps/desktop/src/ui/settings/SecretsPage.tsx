@@ -8,6 +8,7 @@
 // Owner 04.11.2026 (select, export, see the email): on the PC a box in each row's label selects it – all are selected
 // until deselected (secret-catalog.ts) – and the group's head holds All, None, the count, Export (one CSV file, its path
 // in a toast) and Delete (asks once); a login shows its username where a value would be, a card its last digits.
+// 12.12.2026: a login or card without a single field says so there; Delete waits until the person has changed the selection.
 // Owns: the list UI. Never: displays or logs a value.
 
 import { useEffect, useState } from 'preact/hooks';
@@ -20,8 +21,8 @@ import { act, Group, Row, useAsync, useLive } from './controls.tsx';
 import { secretGroupList, secretList } from './settings-lists.ts';
 import type { SecretTarget } from './SecretForm.tsx';
 import {
-  catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, isSelected, noneSelected, refusedNotes, routeLabel, selectedEntries, shownHint, toggled,
-  usedByApp, type CatalogEntry,
+  canDeleteSelection, catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, hasNoFields, isSelected, NO_FIELDS, noneSelected, refusedNotes, routeLabel, selectedEntries, shownHint, toggled,
+  UNTOUCHED, usedByApp, type CatalogEntry,
 } from './secret-catalog.ts';
 import { deleteGroupText, fieldsOf } from './secret-groups.ts';
 import { SecretBand } from './SecretRows.tsx';
@@ -40,7 +41,7 @@ export function SecretsPage() {
   const groups = useLive(secretGroupList);
   const folder = useAsync(async () => (can('secrets.folder') ? rpc.call('secrets.folder') : { missing: [], notices: [], refused: [] }), []);
   const [editing, setEditing] = useState<CatalogEntry | 'new' | undefined>(undefined);
-  const [deselected, setDeselected] = useState<ReadonlySet<string>>(() => new Set());
+  const [deselected, setDeselected] = useState(UNTOUCHED);
   const [busy, setBusy] = useState<'' | 'export' | 'delete'>('');
   const reload = () => { void list.reload(); void groups.reload(); void folder.reload(); };
   useEffect(() => rpc.on('secrets.changed', () => void folder.reload()), [folder.reload]);
@@ -54,6 +55,7 @@ export function SecretsPage() {
   const selectable = canDelete || canExport;
   const selected = selectedEntries(entries, deselected);
   const exportable = exportIds(selected);
+  const deletable = canDeleteSelection(deselected, selected.length);
   const remove = async (entry: CatalogEntry) => {
     const body = usedByApp(entry) ? 'The app itself works with it (an account, a bridge or a calendar) – that stops until a new one is saved.'
       : entry.type === 'missing' ? 'Its file is deleted.' : entry.type === 'group' ? deleteGroupText(fieldsOf(entry.group, secrets).length) : 'Agents using it lose access.';
@@ -69,7 +71,7 @@ export function SecretsPage() {
     } finally { setBusy(''); }
   };
   const removeSelected = async () => {
-    if (busy || !selected.length) return;
+    if (busy || !deletable) return;
     if (!(await confirm({ ...deleteQuestion(selected.length), confirmLabel: 'Delete', danger: true }))) return;
     setBusy('delete');
     try {
@@ -83,7 +85,7 @@ export function SecretsPage() {
       <button type="button" class="button ghost small" disabled={!entries.length} onClick={() => setDeselected(noneSelected(entries))}>None</button>
       <span class="secret-selected">{selected.length} selected</span>
       {canExport && <Button variant="ghost" class="small" busy={busy === 'export'} disabled={!exportable.length || busy !== ''} onClick={() => void exportSelected()}>Export</Button>}
-      {canDelete && <Button variant="ghost" class="small danger" busy={busy === 'delete'} disabled={!selected.length || busy !== ''} onClick={() => void removeSelected()}>Delete</Button>}
+      {canDelete && <Button variant="ghost" class={deletable ? 'small danger' : 'small'} busy={busy === 'delete'} disabled={!deletable || busy !== ''} title={deletable ? undefined : 'Pick what to delete first'} onClick={() => void removeSelected()}>Delete</Button>}
     </>
   );
   const refused = refusedNotes(folder.data?.refused ?? [], entries, secrets); // a linked PC refuses these for good (23.1.77): where to look and what to do
@@ -112,7 +114,9 @@ export function SecretsPage() {
             : null,
           <Row key={entry.id} class="secret-entry" label={label} hint={entryLine(entry)} reserve>
             <div class="set-inline">
-              {entry.type !== 'missing' && <span class="masked" title={hint} aria-label={hint ? undefined : 'Hidden value'}>{hint ?? MASK}</span>}
+              {list.data && hasNoFields(entry, secrets)
+                ? <span class="secret-none">{NO_FIELDS}</span>
+                : entry.type !== 'missing' && <span class="masked" title={hint} aria-label={hint ? undefined : 'Hidden value'}>{hint ?? MASK}</span>}
               {canDelete && can(entry.type === 'group' ? 'secrets.saveGroup' : 'secrets.save') && <button type="button" class="button ghost small" aria-label={`Edit ${entry.name}`} onClick={() => setEditing(entry)}>Edit</button>}
               {canDelete && <button type="button" class="button ghost small danger" aria-label={`Delete ${entry.name}`} onClick={() => void remove(entry)}>Delete</button>}
             </div>

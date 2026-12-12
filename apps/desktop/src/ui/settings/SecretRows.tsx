@@ -138,7 +138,7 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
                   <button type="button" class="button secondary small" onClick={pick}>Choose file…</button>
                 )}
                 {canFind && <button type="button" class="button secondary small" onClick={() => setFinding(true)}>Find browser passwords</button>}
-                <button type="button" class="button ghost small secret-band-more" onClick={() => props.onForm(true)}>Login, card or fields…</button>
+                <button type="button" class="button ghost small" onClick={() => props.onForm(true)}>Login, card or fields…</button>
               </BandFoot>
             </>
           )}

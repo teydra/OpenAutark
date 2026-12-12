@@ -235,6 +235,7 @@ dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dia
 .secret-pick > input { flex: none; width: 16px; height: 16px; margin: 0; }
 .secret-selected { min-width: 13ch; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .secret-entry .masked { max-width: 28ch; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.secret-none { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .secret-edit :is(.input, .set-select) + .field-label { display: block; margin-top: 14px; }
 .secret-edit .set-select { width: 100%; }
 .secret-purpose-field { width: 100%; height: calc(3 * 1.5em + 16px); line-height: 1.5; overflow-y: auto; resize: none; font: inherit; }
@@ -264,9 +265,8 @@ dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dia
   .secret-kv-row > :last-child:not(.input) { grid-column: 2; grid-row: 1 / span 2; align-self: center; justify-self: center; }
 }
 .secret-band-foot { display: grid; gap: 6px; flex: none; margin-top: 10px; }
-.secret-band-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.secret-band-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; } /* a narrow column (the side pane open) wraps them: no label is ever cut */
 .secret-band-actions > .button { flex: none; }
-.secret-band-actions > .secret-band-more { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .secret-band-close { flex: none; margin-left: auto; }
 .secret-band-line {
   display: -webkit-box; height: 36px; margin: 0; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1)));
