@@ -137,7 +137,7 @@ test('connect: PKCE S256 consent on the loopback, opened in the browser; the tok
   const rows = new Map(w.eventRows(source.id).map((row) => [row.external_id, row]));
   assert.deepEqual([...rows.keys()].sort(), ['holiday', 'meet-1', 'meet-2'], 'declined events are no busy time');
   assert.deepEqual([rows.get('holiday')!.all_day, rows.get('holiday')!.start_at, rows.get('holiday')!.end_at], [1, vienna('2026-10-26'), vienna('2026-10-27')]);
-  assert.deepEqual([rows.get('meet-2')!.notes, rows.get('meet-2')!.tz, rows.get('meet-2')!.read_only], ['Room 4\n\nAgenda\n1. Budget', 'Europe/Vienna', 1]);
+  assert.deepEqual([rows.get('meet-2')!.notes, rows.get('meet-2')!.tz, rows.get('meet-2')!.read_only], ['Agenda\n1. Budget', 'Europe/Vienna', 1]);
 });
 
 test('incremental reads apply changes since the token; a deleted series takes its instances along; 410 reads everything again', async () => {

@@ -27,6 +27,7 @@ export interface GoogleEvent {
   location?: string;
   start?: GoogleTime;
   end?: GoogleTime;
+  recurrence?: string[];
   recurringEventId?: string;
   /** An instance's original start: which occurrence of the series it is, also after it moved. */
   originalStartTime?: GoogleTime;
@@ -107,7 +108,7 @@ export function occurrenceOf(event: GoogleEvent, zone: string): SourceOccurrence
   if (!start) return undefined;
   const allDay = start.date !== undefined;
   const endAt = end && end.at >= start.at ? end.at : allDay ? wallTime(addDays(start.date!, 1), 0, zone) : start.at;
-  const notes = [event.location?.trim(), event.description ? plainText(event.description) : ''].filter(Boolean).join('\n\n');
+  const notes = event.description ? plainText(event.description) : ''; // the place is the meeting's `location`
   const title = event.summary?.trim();
   const meeting = meetingOf(event);
   return {
@@ -117,6 +118,12 @@ export function occurrenceOf(event: GoogleEvent, zone: string): SourceOccurrence
     ...(allDay ? { allDay: true } : event.start?.timeZone ? { tz: event.start.timeZone } : {}), ...(event.etag ? { etag: event.etag } : {}),
     ...(meeting ? { meeting } : {}),
   };
+}
+
+/** The invited people of a changed event: those who stay keep their entry, so their answers stay. */
+export function attendeesFor(wanted: readonly string[], current: readonly GoogleAttendee[] = []): GoogleAttendee[] {
+  const known = new Map(current.map((one) => [one.email?.toLowerCase() ?? '', one]));
+  return wanted.map((email) => known.get(email) ?? { email });
 }
 
 /** Whether a local row is mirrored to Google: the app's own rows of the owner (to-do blocks and events), not mirrored ones. */

@@ -8,6 +8,7 @@
 import { isOnlineUrl, MEETING_LIMITS, type MeetingInfo, type MeetingInput, type MeetingResponse } from '../../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../../shared/text/when.ts';
 import type { SourceOccurrence } from '../apply.ts';
+import type { EntryChanges } from '../edit.ts';
 import { firstMeetingUrl, withJoinLink } from '../ics.ts';
 import { ICS_TEXT_LIMITS } from '../ics-parse.ts';
 
@@ -23,6 +24,8 @@ export interface GraphEvent {
   /** An occurrence or exception: its series and which of it. */
   seriesMasterId?: string | null;
   originalStart?: string | null;
+  /** The zone the entry was made in (a Windows or IANA name); only asked for on a single entry. */
+  originalStartTimeZone?: string;
   start?: GraphTime;
   end?: GraphTime;
   isAllDay?: boolean;
@@ -111,6 +114,20 @@ export function occurrenceOf(event: GraphEvent, zone: string): SourceOccurrence 
 }
 
 const utc = (at: number) => new Date(at).toISOString().slice(0, 19);
+
+/** Of a create body (eventBody) only the fields the edit changes; invited people who stay keep their entry and answer. */
+export function changedBody(full: Record<string, unknown>, changes: EntryChanges, current?: GraphEvent): Record<string, unknown> {
+  const pick = (...names: string[]) => Object.fromEntries(names.filter((name) => name in full).map((name) => [name, full[name]]));
+  const known = new Map((current?.attendees ?? []).map((one) => [one.emailAddress?.address?.toLowerCase() ?? '', one]));
+  return {
+    ...(changes.title !== undefined ? pick('subject') : {}),
+    ...(changes.notes !== undefined ? pick('body') : {}),
+    ...(changes.location !== undefined ? pick('location') : {}),
+    ...(changes.times ? pick('start', 'end', 'isAllDay') : {}),
+    ...(changes.attendees ? { attendees: changes.attendees.map((address) => known.get(address) ?? { emailAddress: { address }, type: 'required' }) } : {}),
+    ...pick('isOnlineMeeting', 'onlineMeetingProvider'),
+  };
+}
 
 /**
  * The body of a create or change call. A wanted link (`online`) the entry has none of yet is asked for with

@@ -1,11 +1,11 @@
 // What Google, Microsoft and CalDAV share when they read calendars and change entries (rebuild C): which failure of one
 // calendar stops the whole read, which fields an edit really changes against the version the editor saw (only those go to
-// the provider, so nothing else there is touched), and where a whole series moves to when one of its occurrences was moved.
+// the provider, so nothing else there is touched), and how a whole series moves when one of its dates was moved.
 // Owns: these rules. Never: I/O.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { CalendarEvent, MeetingInput } from '../../../shared/model/calendar.ts';
-import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
+import { wallOf } from '../../../shared/text/when.ts';
 import { HttpFailure } from './http.ts';
 import { daysBetween } from './ics-time.ts';
 import { ReconnectNeeded } from './oauth-account.ts';
@@ -47,19 +47,28 @@ export function entryChanges(input: MeetingInput, row: CalendarEvent): EntryChan
 }
 
 /**
- * The series' new first start and length after its occurrence `row` became `input` ("all events"): the same move in wall
- * time of the series' zone, so 09:00 stays 09:00 across a daylight-saving change.
+ * A whole series changes its time of day and its length only: another day would have to rewrite the repeat rule, which
+ * stays the provider's. The wall-clock move in minutes (in `zone`) and the new length, timed (ms) and all-day (days).
  */
-export function shiftSeries(master: { startAt: number }, row: Pick<CalendarEvent, 'startAt'>, input: MeetingInput, zone: string): { startAt: number; endAt: number } {
+export function seriesMove(row: Pick<CalendarEvent, 'startAt' | 'allDay'>, input: MeetingInput, zone: string, where: string): { minutes: number; length: number; days: number } {
   const from = wallOf(row.startAt, zone);
   const to = wallOf(input.startAt, zone);
-  const first = wallOf(master.startAt, zone);
-  const days = daysBetween(from.date, to.date);
-  if (input.allDay) {
-    const date = addDays(first.date, days);
-    const length = Math.max(1, daysBetween(to.date, wallOf(input.endAt, zone).date));
-    return { startAt: wallTime(date, 0, zone), endAt: wallTime(addDays(date, length), 0, zone) };
+  if (from.date !== to.date || Boolean(row.allDay) !== Boolean(input.allDay)) {
+    throw new WorkforceError('bad_request', `To move a whole series to another day, or to or from all day, do it in ${where}. Here you can move this one date.`);
   }
-  const startAt = wallTime(addDays(first.date, days), first.minutes + (to.minutes - from.minutes), zone);
-  return { startAt, endAt: startAt + Math.max(0, input.endAt - input.startAt) };
+  return { minutes: to.minutes - from.minutes, length: input.endAt - input.startAt, days: Math.max(1, daysBetween(to.date, wallOf(input.endAt, zone).date)) };
+}
+
+/** The wall time `text` ("2027-03-22T09:00:00.000" or "20270322T090000", with or without Z) moved by `minutes`, in the same form. */
+export function movedWall(text: string, minutes: number): string {
+  const m = /^(\d{4})(-?)(\d{2})-?(\d{2})T(\d{2})(:?)(\d{2}):?(\d{2})(?:\.\d+)?(Z?)$/.exec(text);
+  if (!m) return text;
+  const [, year, dash, month, day, hour, colon, minute, second, z] = m;
+  const moved = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute) + minutes, Number(second))).toISOString();
+  return `${moved.slice(0, 4)}${dash}${moved.slice(5, 7)}${dash}${moved.slice(8, 10)}T${moved.slice(11, 13)}${colon}${moved.slice(14, 16)}${colon}${moved.slice(17, 19)}${z}`;
+}
+
+/** Of the dates of a series read back after a change, the one the person edited: the closest to where they put it. */
+export function nearest<T extends { startAt: number }>(items: readonly T[], at: number): T | undefined {
+  return [...items].sort((a, b) => Math.abs(a.startAt - at) - Math.abs(b.startAt - at))[0];
 }

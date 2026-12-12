@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildEvent, escapeText, foldLine, isSeries, rewriteEvent, setPartstat } from '../../../src/runtime/calendar/sources/caldav/ics-write.ts';
+import { buildEvent, changeDate, escapeText, excludeDate, foldLine, isSeries, rewriteEvent, setPartstat } from '../../../src/runtime/calendar/sources/caldav/ics-write.ts';
 import { readIcs } from '../../../src/runtime/calendar/sources/ics.ts';
 import { unfold } from '../../../src/runtime/calendar/sources/ics-parse.ts';
 import { vienna, VIENNA } from './ics-fixtures.ts';
@@ -73,8 +73,22 @@ test('the answer: PARTSTAT set on the matching ATTENDEE only (case-insensitive),
   assert.equal(setPartstat(SERVER.replace('BEGIN:VALARM', 'BEGIN:VALARM\r\nATTENDEE:mailto:zed@x.org'), 'zed@x.org', 'accepted'), undefined, 'an alarm\'s attendee is not the invitation');
 });
 
-test('series are told apart', () => {
+test('series are told apart: the master carries the rule; a lone exception is an entry of its own', () => {
   assert.equal(isSeries(SERVER), false);
   assert.equal(isSeries(SERVER.replace('SUMMARY:Old', 'RRULE:FREQ=DAILY\r\nSUMMARY:Old')), true);
-  assert.equal(isSeries(SERVER.replace('SUMMARY:Old', 'RECURRENCE-ID:20261026T120000Z\r\nSUMMARY:Old')), true);
+  assert.equal(isSeries(SERVER.replace('SUMMARY:Old', 'RECURRENCE-ID:20261026T120000Z\r\nSUMMARY:Old')), false);
+});
+
+test('an all-day series: one date changed stays a date, one date out is a date EXDATE', () => {
+  const series = SERVER.replace(/DTSTART[^\r]*/, 'DTSTART;VALUE=DATE:20261026\r\nRRULE:FREQ=WEEKLY;COUNT=3').replace(/DTEND[^\r]*/, 'DTEND;VALUE=DATE:20261027');
+  const date = { startAt: vienna('2026-11-02'), endAt: vienna('2026-11-03'), allDay: true };
+  const changed = unfold(changeDate(series, '20261102', date, { title: 'Longer', startAt: vienna('2026-11-02'), endAt: vienna('2026-11-04'), allDay: true }, NOW, VIENNA)!);
+  assert.ok(changed.includes('RECURRENCE-ID;VALUE=DATE:20261102') && changed.includes('DTSTART;VALUE=DATE:20261102') && changed.includes('DTEND;VALUE=DATE:20261104'), changed.join('\n'));
+  const read = readIcs(changed.join('\r\n'), vienna('2026-10-25'), vienna('2026-11-20'), VIENNA).occurrences.sort((a, b) => a.startAt - b.startAt);
+  assert.deepEqual(read.map((one) => [one.startAt, one.endAt, one.title]), [
+    [vienna('2026-10-26'), vienna('2026-10-27'), 'Old'], [vienna('2026-11-02'), vienna('2026-11-04'), 'Longer'], [vienna('2026-11-09'), vienna('2026-11-10'), 'Old'],
+  ]);
+  const without = unfold(excludeDate(series, '20261102', NOW, VIENNA)!);
+  assert.ok(without.includes('EXDATE;VALUE=DATE:20261102'));
+  assert.equal(readIcs(without.join('\r\n'), vienna('2026-10-25'), vienna('2026-11-20'), VIENNA).occurrences.length, 2);
 });

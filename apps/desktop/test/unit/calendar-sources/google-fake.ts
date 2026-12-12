@@ -95,7 +95,13 @@ export class FakeGoogle {
     }
     const calendarId = path[2];
     if (path[3] !== 'events') return json(404, {});
-    if (calendarId === 'primary') return path[4] || init.method !== 'GET' ? this.writePrimary(init.method, path[4], target.searchParams, body) : this.listPrimary(target.searchParams);
+    if (calendarId === 'primary' && path[5] === 'instances') return json(200, { items: [...this.primary.values()].filter((one) => one.recurringEventId === path[4] && one.status !== 'cancelled') });
+    if (calendarId === 'primary') {
+      // a change or delete on a version that moved on is refused, as Google does with If-Match
+      const stale = init.headers['if-match'] && this.primary.get(path[4] ?? '')?.etag !== init.headers['if-match'];
+      if (stale) return json(412, { error: { errors: [{ reason: 'conditionNotMet' }] } });
+      return path[4] || init.method !== 'GET' ? this.writePrimary(init.method, path[4], target.searchParams, body) : this.listPrimary(target.searchParams);
+    }
     if (this.broken.has(calendarId)) return json(500, { error: { errors: [{ reason: 'backendError' }] } });
     const events = this.calendars.get(calendarId);
     if (!events) return json(404, { error: { errors: [{ reason: 'notFound' }] } });
@@ -135,7 +141,8 @@ export class FakeGoogle {
     if (method === 'POST' && !id) {
       const attendees = body!.attendees?.length ? [{ ...me, responseStatus: 'accepted' }, ...body!.attendees.map((attendee) => ({ ...attendee, responseStatus: 'needsAction' }))] : undefined;
       const { conferenceData, ...rest } = body! as GoogleEvent & { conferenceData?: { createRequest?: unknown } };
-      const event = conference({ ...rest, id: `new-${++this.created}`, organizer: me, creator: me, ...(attendees ? { attendees } : {}) }, query.get('conferenceDataVersion') === '1' && conferenceData?.createRequest);
+      if (rest.id && this.primary.has(rest.id)) return json(409, { error: { errors: [{ reason: 'duplicate' }] } });
+      const event = conference({ ...rest, id: rest.id ?? `new-${++this.created}`, organizer: me, creator: me, ...(attendees ? { attendees } : {}) }, query.get('conferenceDataVersion') === '1' && conferenceData?.createRequest);
       this.put(event);
       return json(200, this.primary.get(event.id));
     }

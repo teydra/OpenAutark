@@ -155,3 +155,32 @@ test("events: calendar rows travel on 'tasks' to every phone; source changes onl
   assert.ok(mayReceive(device(), 'system', 'calendar.sources', { ownerId: 'human' }));
   assert.ok(!mayReceive({ ...device(), secure: false } as ClientScope, 'system', 'calendar.sources', { ownerId: 'human' }));
 });
+
+test("calendar.write, .delete, .reply: the person's own secure door with checked values; refused to an agent and an insecure phone", async (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(() => f.cleanup());
+  const got: unknown[] = [];
+  (f.services as { calendarSources?: unknown }).calendarSources = { human: {
+    put: async (owner: string, meeting: unknown, choice: unknown) => { got.push(['put', owner, meeting, choice]); return { id: 'cev_1' }; },
+    remove: async (id: string, reason: unknown, choice: unknown) => { got.push(['remove', id, reason, choice]); },
+    reply: async (id: string, answer: string, comment: unknown, choice: unknown) => { got.push(['reply', id, answer, comment, choice]); return { id }; },
+  } };
+  const owner = new TestClient(f.server, OWNER);
+  await owner.call('calendar.write', { title: 'Lunch', startAt: 1_000, endAt: 2_000, notes: '', sourceId: 'cal_1', calendarId: 'primary', clientId: 'draft-1' });
+  await owner.call('calendar.write', { id: 'cev_1', title: 'Lunch', startAt: 1_000, endAt: 2_000, scope: 'all', rev: 3 });
+  await owner.call('calendar.delete', { id: 'cev_1', scope: 'this', rev: 3 });
+  await owner.call('calendar.reply', { id: 'cev_1', answer: 'declined' });
+  assert.deepEqual(got, [
+    ['put', 'human', { title: 'Lunch', startAt: 1_000, endAt: 2_000, notes: '' }, { sourceId: 'cal_1', calendarId: 'primary', clientId: 'draft-1' }],
+    ['put', 'human', { title: 'Lunch', startAt: 1_000, endAt: 2_000 }, { scope: 'all', rev: 3, rowId: 'cev_1' }],
+    ['remove', 'cev_1', undefined, { scope: 'this', rev: 3 }],
+    ['reply', 'cev_1', 'declined', undefined, {}],
+  ]);
+  const agent = new TestClient(f.server, { kind: 'agent', agentId: 'ag_mara', runId: 'run_1' });
+  const insecure = new TestClient(f.server, device(false));
+  for (const [method, params] of [['calendar.write', { title: 'x', startAt: 1, endAt: 2 }], ['calendar.delete', { id: 'cev_1' }], ['calendar.reply', { id: 'cev_1', answer: 'accepted' }]] as const) {
+    assert.equal((await agent.request(method, params)).error?.code, 'forbidden', `${method}: never an agent`);
+    assert.equal((await insecure.request(method, params)).error?.code, 'forbidden', `${method}: not on an insecure transport`);
+  }
+  assert.equal(got.length, 4, 'nothing refused reached the door');
+});

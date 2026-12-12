@@ -179,12 +179,19 @@ export interface EventRights {
   remove: boolean;
   /** Accept, maybe, decline. */
   reply: boolean;
-  /** A repeating entry: which of its occurrences a change can take. */
+  /** A repeating entry: which scope each supported action can take. */
   scopes: SeriesScope[];
+  removeScopes?: SeriesScope[];
+  replyScopes?: SeriesScope[];
   reason?: string;
 }
 
 const NO_RIGHTS = (reason: string): EventRights => ({ edit: false, remove: false, reply: false, scopes: [], reason });
+
+/** Graph does not honor a delete precondition. Do not offer delete or cancel in Autark. */
+export const GOOGLE_SERIES_EDIT_REASON = 'To edit the whole series without losing exceptions, edit it in Google Calendar. Here you can edit this date.';
+
+export const OUTLOOK_REMOVE_REASON = 'To delete or cancel this entry, open it in Outlook.';
 
 /** `calendar` is the entry's own (CalendarSource.calendars); a sign-in that expired is the source's status, not a right. */
 export function eventRights(event: Pick<CalendarEvent, 'sourceId' | 'seriesId' | 'meeting' | 'kind'>, source: Pick<CalendarSource, 'kind'> | undefined, calendar: SourceCalendar | undefined): EventRights {
@@ -199,7 +206,12 @@ export function eventRights(event: Pick<CalendarEvent, 'sourceId' | 'seriesId' |
       : 'You can only view this calendar.');
   }
   const response = event.meeting?.response;
-  if (response && response !== 'organizer') return { edit: false, remove: false, reply: true, scopes, reason: 'Only the organizer can change it.' };
+  if (response && response !== 'organizer') {
+    const replyScopes: SeriesScope[] = !event.seriesId ? [] : source.kind === 'caldav' ? ['all'] : source.kind === 'google' ? ['this'] : scopes;
+    return { edit: false, remove: false, reply: true, scopes: [], replyScopes, reason: 'Only the organizer can change it.' };
+  }
+  if (source.kind === 'google') return { edit: true, remove: true, reply: false, scopes: event.seriesId ? ['this'] : [], removeScopes: scopes };
+  if (source.kind === 'microsoft') return { edit: true, remove: false, reply: false, scopes, reason: OUTLOOK_REMOVE_REASON };
   return { edit: true, remove: true, reply: false, scopes };
 }
 

@@ -3,28 +3,33 @@
 // vault, access token in memory) with a public client – an app registration's client id, never a secret. This provider
 // keeps what is Microsoft's own: reading every calendar of the account (the main one's delta says whether anything
 // changed, then its window is read whole; other calendars are read whole each time), writing an entry into one of them
-// (with attendees Outlook sends the invitations; `online` asks for a Teams link), removing it (the organizer's removal
-// cancels it), answering an invitation and other people's free/busy (getSchedule). The client id:
+// (with attendees Outlook sends the invitations; `online` asks for a Teams link; a change sends only what the edit changes,
+// on the version the editor saw; a whole series is its master event),
+// answering an invitation and other people's free/busy (getSchedule). The client id:
 // settings.calendar.microsoftClientId (the person's own app), WORKFORCE_MICROSOFT_CLIENT_ID, or Autark's own built-in
 // one (built-in-clients.ts). Without any, a connect is refused with the way that works then (MICROSOFT_ICS_WAY: the
 // published ICS address, added by link).
 // Owns: the Microsoft client of the sources. Never: a token in a log or an error text; a client secret.
 
 import { WorkforceError } from '../../../../shared/errors.ts';
+import { OUTLOOK_REMOVE_REASON } from '../../../../shared/model/calendar.ts';
 import type { CalendarAccess, CalendarEvent, FreeBusy, MeetingInput, MeetingReply, SourceCalendar } from '../../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from '../apply.ts';
 import { builtInClients } from '../built-in-clients.ts';
-import { stopsRead } from '../edit.ts';
+import { changedMeanwhile, entryChanges, movedWall, nearest, seriesMove, stopsRead } from '../edit.ts';
+import { withJoinLink } from '../ics.ts';
 import { AccountConsent, AccountTokens, ReconnectNeeded, type OAuthClient, type OAuthPreset } from '../oauth-account.ts';
 import type { CalendarStream, Landing, ProviderDeps, ProviderRead, PutOptions, ReadResult, SignInProvider, WriteOptions } from '../provider.ts';
 import type { SourceRecord, SourceState } from '../repo.ts';
 import { secretVault } from '../vault.ts';
 import { GraphApi, SCHEDULE_BATCH } from './graph-api.ts';
-import { eventBody, occurrenceOf, utcInstant } from './graph-events.ts';
+import { changedBody, eventBody, occurrenceOf, utcInstant, type GraphEvent } from './graph-events.ts';
 
 export const MICROSOFT_ICS_WAY = 'Microsoft sign-in has no app here (this build has none built in and none of the person\'s own is set), so an Outlook calendar connects through its published ICS address (Outlook on the web › Settings › Calendar › Shared calendars › Publish a calendar), added as a calendar by link (ICS).';
 /** Days past the read window a read covers. */
 const HORIZON_EXTRA_MS = 7 * 86_400_000;
+/** How far around an edited date a series is read back. */
+const DAY_MS = 86_400_000;
 /** The request a calendar's cursor belongs to. */
 const QUERY = 'graph:view:v2';
 
@@ -178,31 +183,72 @@ export class MicrosoftCalendar implements SignInProvider {
     return undefined;
   }
 
-  async put(source: SourceRecord, input: MeetingInput, row?: CalendarEvent, options: PutOptions = {}): Promise<Landing> {
+  async put(source: SourceRecord, given: MeetingInput, row?: CalendarEvent, options: PutOptions = {}): Promise<Landing> {
     const api = this.api(source);
     if (row && !row.externalId) throw new WorkforceError('bad_request', 'That entry has no Outlook counterpart.');
     const calendarId = row?.calendarId || options.calendarId || 'primary';
-    const body = eventBody(input, this.d.zone(), this.d.repo.state(source.id).meetingProvider, Boolean(row?.meeting?.joinUrl));
-    const written = row ? await api.change(row.externalId!, body) : await api.create(body, calendarId === 'primary' ? undefined : calendarId);
-    return { calendarId, upserts: [this.entry(await api.get(written.id))], removals: [] };
+    const zone = this.d.zone();
+    const input = withJoinLink(given); // a join URL in `online` goes into the place
+    const full = eventBody(input, zone, this.d.repo.state(source.id).meetingProvider, Boolean(row?.meeting?.joinUrl));
+    if (!row) {
+      // the same transactionId is answered with the event already made: a create that is tried again makes no second one
+      const written = await api.create(options.clientId ? { ...full, transactionId: options.clientId } : full, calendarId === 'primary' ? undefined : calendarId);
+      return { calendarId, upserts: [this.entry(await api.get(written.id))], removals: [] };
+    }
+    const series = options.scope === 'all' ? row.seriesId : undefined;
+    if (series) await this.sameAsSeen(api, row);
+    const target = series ?? row.externalId!;
+    const changes = entryChanges(input, row);
+    const current = series || changes.notes !== undefined || changes.attendees ? await api.get(target) : undefined;
+    // an online meeting's join details sit in the notes: new notes would take the meeting off
+    if (changes.notes !== undefined && current?.isOnlineMeeting) throw new WorkforceError('bad_request', 'This is a Teams meeting: change its notes in Outlook, so the join details stay.');
+    const body = changedBody(full, changes, current);
+    if (series && changes.times) Object.assign(body, await this.movedSeries(api, current!, row, input));
+    await api.change(target, body, series ? current!['@odata.etag'] : row.etag);
+    if (series) return this.readBack(api, calendarId, series, input);
+    return { calendarId, upserts: [this.entry(await api.get(target))], removals: [] };
   }
 
-  /** With a reason and invited people the cancellation carries it (POST …/cancel); else the plain delete, which also tells them. */
-  async remove(source: SourceRecord, row: CalendarEvent, options: WriteOptions & { reason?: string } = {}): Promise<Landing> {
-    const gone: Landing = { calendarId: row.calendarId || 'primary', upserts: [], removals: row.externalId ? [row.externalId] : [] };
-    if (!row.externalId) return gone;
-    const api = this.api(source);
-    if (options.reason && row.meeting?.attendees?.length) await api.cancel(row.externalId, options.reason); else await api.remove(row.externalId);
-    return gone;
+  /** Graph accepts even a stale If-Match on DELETE. A read before delete cannot make that safe. */
+  async remove(_source: SourceRecord, _row: CalendarEvent, _options?: WriteOptions & { reason?: string }): Promise<Landing> {
+    throw new WorkforceError('forbidden', OUTLOOK_REMOVE_REASON);
   }
 
-  async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<Landing> {
+  async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string, options: WriteOptions = {}): Promise<Landing> {
     if (!row.externalId) throw new WorkforceError('bad_request', 'That entry has no Outlook counterpart.');
     const api = this.api(source);
-    await api.respond(row.externalId, answer === 'accepted' ? 'accept' : answer === 'tentative' ? 'tentativelyAccept' : 'decline', comment?.trim() || undefined);
+    const series = options.scope === 'all' ? row.seriesId : undefined;
+    await api.respond(series ?? row.externalId, answer === 'accepted' ? 'accept' : answer === 'tentative' ? 'tentativelyAccept' : 'decline', comment?.trim() || undefined);
     const calendarId = row.calendarId || 'primary';
-    if (answer === 'declined') return { calendarId, upserts: [], removals: [row.externalId] };
-    return { calendarId, upserts: [this.entry(await api.get(row.externalId))], removals: [] };
+    const all = series ? { reread: true } : {};
+    if (answer === 'declined') return { calendarId, upserts: [], removals: [series ?? row.externalId], ...all };
+    return { calendarId, upserts: [this.entry(await api.get(row.externalId))], removals: [], ...all };
+  }
+
+  /** The occurrence is still the version the editor saw before working out a change to the master. */
+  private async sameAsSeen(api: GraphApi, row: CalendarEvent): Promise<void> {
+    const now = await api.get(row.externalId!);
+    if (row.etag && now['@odata.etag'] !== row.etag) throw changedMeanwhile('Outlook');
+  }
+
+  /** The series' first start and end after its date `row` was moved to `input`'s time of day and length, in its own zone. */
+  private async movedSeries(api: GraphApi, master: GraphEvent, row: CalendarEvent, input: MeetingInput): Promise<Record<string, unknown>> {
+    const move = seriesMove(row, input, this.d.zone(), 'Outlook');
+    const tz = master.originalStartTimeZone || 'UTC';
+    const first = await api.get(master.id, tz);
+    const start = first.start?.dateTime ?? '';
+    if (input.allDay) return { start: { dateTime: start, timeZone: tz }, end: { dateTime: movedWall(start, move.days * 1440), timeZone: tz }, isAllDay: true };
+    const moved = movedWall(start, move.minutes);
+    return { start: { dateTime: moved, timeZone: tz }, end: { dateTime: movedWall(moved, Math.round(move.length / 60_000)), timeZone: tz } };
+  }
+
+  /** The edited date of a changed series as Outlook has it now; the other dates come with the next read. */
+  private async readBack(api: GraphApi, calendarId: string, seriesId: string, at: { startAt: number; endAt: number }): Promise<Landing> {
+    const zone = this.d.zone();
+    const dates = (await api.instances(seriesId, at.startAt - DAY_MS, at.endAt + DAY_MS)).map((event) => occurrenceOf(event, zone));
+    const edited = nearest(dates.filter((item): item is SourceOccurrence => item !== undefined), at.startAt);
+    if (!edited) throw new WorkforceError('unavailable', 'The series was changed in Outlook, but could not be read back; read the calendar again.');
+    return { calendarId, upserts: [edited], removals: [], reread: true };
   }
 
   async freeBusy(source: SourceRecord, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]> {

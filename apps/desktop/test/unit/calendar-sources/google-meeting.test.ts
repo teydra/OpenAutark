@@ -6,6 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
 import { occurrenceOf } from '../../../src/runtime/calendar/sources/google-events.ts';
 import type { Landing } from '../../../src/runtime/calendar/sources/provider.ts';
 import { BOTH_SCOPES, MEET_LINK } from './google-fake.ts';
@@ -155,4 +156,59 @@ test('occurrenceOf maps the meeting: only present fields, https links, the perso
   const many = occurrenceOf({ ...base, attendees: Array.from({ length: 80 }, (_, i) => ({ email: `p${i}@example.com`, responseStatus: 'needsAction' })) }, 'Europe/Vienna')!;
   assert.equal(many.meeting?.attendees?.length, 50);
   assert.equal(occurrenceOf({ ...base, attendees: [{ email: 'me@example.com', self: true, responseStatus: 'needsAction' }] }, 'Europe/Vienna')!.meeting?.response, 'invited');
+});
+
+test('a change and a delete refuse a version that moved on at Google (If-Match); nothing is overwritten', async () => {
+  const { google, w, connect } = await setup();
+  google.put(timed('call', '2026-10-28', '10:00', '11:00'));
+  const source = w.sources.repo.get((await connect()).source.id)!;
+  const row = w.sources.rows.calendar.byExternal(source.id, 'call', 'primary')!;
+  google.put(timed('call', '2026-10-28', '16:00', '17:00', { summary: 'moved at Google' }));
+  await assert.rejects(w.sources.googleClient.put(source, { title: 'mine', startAt: row.startAt, endAt: row.endAt }, row), { code: 'conflict' });
+  await assert.rejects(w.sources.googleClient.remove(source, row), { code: 'conflict' });
+  assert.deepEqual([google.primary.get('call')!.summary, google.primary.get('call')!.status], ['moved at Google', 'confirmed']);
+  for (const call of google.calls.filter((c) => c.method === 'PATCH' || c.method === 'DELETE')) assert.equal(call.headers['if-match'], row.etag);
+});
+
+test('a create that is tried again with its clientId makes one event', async () => {
+  const { google, w, connect } = await setup();
+  const source = w.sources.repo.get((await connect()).source.id)!;
+  const meeting = { title: 'Once', startAt: vienna('2026-10-28', '10:00'), endAt: vienna('2026-10-28', '11:00') };
+  const first = await written(w.sources.googleClient.put(source, meeting, undefined, { clientId: 'draft-1' }));
+  const again = await written(w.sources.googleClient.put(source, meeting, undefined, { clientId: 'draft-1' }));
+  assert.equal(again.externalId, first.externalId);
+  assert.match(first.externalId, /^[0-9a-f]{40}$/, 'an id Google takes (base32hex)');
+  assert.equal([...google.primary.values()].filter((event) => event.summary === 'Once').length, 1);
+});
+
+test('an occurrence can be edited or deleted without touching the series; whole-series edits would risk its exceptions', async () => {
+  const { google, w, connect } = await setup();
+  const source = w.sources.repo.get((await connect()).source.id)!;
+  google.put(timed('st', '2026-10-20', '10:00', '11:00', { summary: 'Standup', recurrence: ['RRULE:FREQ=WEEKLY'] }));
+  google.put(timed('st_2', '2026-10-27', '10:00', '11:00', { summary: 'Standup', recurringEventId: 'st' }));
+  const date = () => ({
+    externalId: 'st_2', seriesId: 'st', calendarId: 'primary', etag: google.primary.get('st_2')!.etag, title: 'Standup', tz: 'Europe/Vienna',
+    startAt: vienna('2026-10-27', '10:00'), endAt: vienna('2026-10-27', '11:00'),
+  }) as CalendarEvent;
+  await assert.rejects(w.sources.googleClient.put(source, { title: 'Whole series', startAt: date().startAt, endAt: date().endAt }, date(), { scope: 'all' }), { code: 'forbidden' });
+  assert.equal(google.calls.some((c) => c.method === 'PATCH'), false, 'no partial rewrite of the master or its exceptions');
+
+  // one date: the instance only
+  await w.sources.googleClient.put(source, { title: 'Standup, short', startAt: vienna('2026-10-27', '10:00'), endAt: vienna('2026-10-27', '11:00') }, date(), { scope: 'this' });
+  const one = google.calls.filter((c) => c.method === 'PATCH').at(-1)!;
+  assert.deepEqual([new URL(one.url).pathname.split('/').at(-1), JSON.parse(one.body!)], ['st_2', { summary: 'Standup, short' }]);
+  assert.deepEqual((await w.sources.googleClient.remove(source, date(), { scope: 'this' })).removals, ['st_2']);
+  assert.deepEqual([google.primary.get('st_2')!.status, google.primary.get('st')!.status], ['cancelled', 'confirmed']);
+});
+
+test('deleting all dates deletes the series; a stale date is refused first', async () => {
+  const { google, w, connect } = await setup();
+  const source = w.sources.repo.get((await connect()).source.id)!;
+  google.put(timed('st', '2026-10-20', '10:00', '11:00', { recurrence: ['RRULE:FREQ=WEEKLY'] }));
+  google.put(timed('st_2', '2026-10-27', '10:00', '11:00', { recurringEventId: 'st' }));
+  const date = (etag: string) => ({ externalId: 'st_2', seriesId: 'st', calendarId: 'primary', etag }) as CalendarEvent;
+  await assert.rejects(w.sources.googleClient.remove(source, date('"old"'), { scope: 'all' }), { code: 'conflict' });
+  assert.equal(google.primary.get('st')!.status, 'confirmed');
+  const gone = await w.sources.googleClient.remove(source, date(google.primary.get('st_2')!.etag!), { scope: 'all' });
+  assert.deepEqual([gone.removals, gone.reread, google.primary.get('st')!.status], [['st'], true, 'cancelled']);
 });

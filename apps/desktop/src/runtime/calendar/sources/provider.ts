@@ -7,8 +7,10 @@
 // the kept window ('home') goes with cursors; a read of another window the person looks at ('range') reads once and
 // leaves cursors alone. sources/apply.ts turns the answer into rows, cursor and rows in one transaction.
 // A write goes to the provider first, conditional on the version the editor saw (row.etag): a changed entry is refused
-// ('conflict'), never overwritten. It answers with what is there now (a Landing), which becomes the rows at once – the
-// calendar stays the one source, the row its copy.
+// ('conflict'), never overwritten. Only what the edit changes is sent (edit.ts entryChanges), so what Autark does not show
+// stays. A repeating entry changes as this date or as the whole series; a whole series keeps its day (its repeat rule is
+// the provider's). It answers with what is there now (a Landing), which becomes the rows at once – the calendar stays the
+// one source, the row its copy.
 // A sign-in provider (Google, Microsoft) also opens its browser consent (sources/oauth-account.ts AccountConsent).
 // Every provider gets the same ProviderDeps from the sources service and is built as `new X(deps)`.
 // Owns: this seam and its shapes. Never: behaviour.
@@ -52,7 +54,7 @@ export interface ReadResult {
   keep?: () => void;
 }
 
-/** What a write left at the provider: the rows to add or change and to drop in one calendar; `reread`: more changed than that (a series), read the source again. */
+/** What a write left at the provider: the rows to add or change and to drop in one calendar (after a series change: the edited date, read back); `reread`: more changed than that, read the source again. */
 export interface Landing {
   calendarId: string;
   upserts: SourceOccurrence[];
@@ -86,8 +88,8 @@ export interface Provider {
   put?(source: SourceRecord, input: MeetingInput, row?: CalendarEvent, options?: PutOptions): Promise<Landing>;
   /** Removes the entry `row` is the copy of, if unchanged (the organizer's removal cancels it for everyone; `reason` goes with it where the calendar takes one – Microsoft). */
   remove?(source: SourceRecord, row: CalendarEvent, options?: WriteOptions & { reason?: string }): Promise<Landing>;
-  /** Answers an invitation; a declined entry that left the calendar is in `removals`. */
-  reply?(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<Landing>;
+  /** Answers an invitation (`scope` 'all': every date of it); a declined entry that left the calendar is in `removals`. */
+  reply?(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string, options?: WriteOptions): Promise<Landing>;
   /** Other people's busy times by address in [from, to) (Microsoft getSchedule; undefined: not offered). */
   freeBusy?(source: SourceRecord, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]>;
   /** The source is being removed: drop its sign-in (best effort, never throws). */

@@ -7,6 +7,7 @@
 
 import { createHash } from 'node:crypto';
 import { DEFAULT_DAY_SETTINGS } from '../../../src/shared/model/day-settings.ts';
+import { wallOf, wallTime } from '../../../src/shared/text/when.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { SourceRows } from '../../../src/runtime/calendar/sources/apply.ts';
 import type { FetchFn } from '../../../src/runtime/calendar/sources/http.ts';
@@ -25,6 +26,16 @@ export const FULL_SCOPE = 'openid profile email https://graph.microsoft.com/User
 
 const json = (status: number, body: unknown) => answer(status, body === undefined ? '' : JSON.stringify(body), { 'content-type': 'application/json' });
 const graphTime = (at: number) => new Date(at).toISOString().replace('Z', '0000'); // 7 digits, no offset, as Graph writes it
+/** Graph's own zone names, as far as the fixtures use them. */
+const ZONES: Record<string, string> = { 'W. Europe Standard Time': 'Europe/Vienna' };
+
+/** A sent time, stored in UTC as Graph does: already UTC, or a wall time in one of the zones above. */
+function utcTime(time: { dateTime: string; timeZone?: string }): { dateTime: string; timeZone: string } {
+  const zone = ZONES[time.timeZone ?? ''];
+  const [date, clock = '00:00'] = time.dateTime.split('T');
+  const at = zone ? wallTime(date!, Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5)), zone) : Date.parse(`${time.dateTime.slice(0, 19)}Z`);
+  return { dateTime: graphTime(at), timeZone: 'UTC' };
+}
 
 export class FakeMicrosoft {
   calls: FetchCall[] = [];
@@ -54,6 +65,7 @@ export class FakeMicrosoft {
   mainOwner?: string;
   private home = new Map<string, string>();
   /** How often the main calendar changed: what its delta tells. */
+  private readonly transactions = new Map<string, string>();
   private version = 0;
   private access = 0;
   private seq = 0;
@@ -114,11 +126,25 @@ export class FakeMicrosoft {
       if (action === 'decline') this.drop(id); else { this.events.set(id, { ...event, responseStatus: { response } }); this.version++; }
       return answer(202, '');
     }
-    if (init.method === 'GET') return json(200, event);
+    if (action === 'instances') return json(200, { value: [...this.events.values()].filter((one) => one.seriesMasterId === id) });
+    if (init.method === 'GET') return json(200, this.inZone(event, /outlook\.timezone="([^"]+)"/.exec(init.headers.prefer ?? '')?.[1]));
+    // Graph refuses a change on a version that moved on (If-Match); a delete takes no condition
+    if (init.method === 'PATCH' && init.headers['if-match'] && init.headers['if-match'] !== event['@odata.etag']) return json(412, { error: { code: 'ErrorIrresolvableConflict' } });
     if (init.method === 'PATCH') return this.write(body!, event);
     if (init.method === 'DELETE') { this.drop(id); return answer(204, ''); }
     return json(405, {});
   };
+
+  /** An event's times as Graph answers when asked for them in `zone` (its own name for the zone). */
+  private inZone(event: GraphEvent, zone: string | undefined): GraphEvent {
+    const iana = zone ? ZONES[zone] : undefined;
+    if (!iana) return event;
+    const local = (time: GraphEvent['start']) => {
+      const wall = wallOf(Date.parse(`${time!.dateTime!.slice(0, 19)}Z`), iana);
+      return { dateTime: `${wall.date}T${String(Math.floor(wall.minutes / 60)).padStart(2, '0')}:${String(wall.minutes % 60).padStart(2, '0')}:00.0000000`, timeZone: zone! };
+    };
+    return { ...event, start: local(event.start), end: local(event.end) };
+  }
 
   private listed() {
     const own = (this.mail ?? this.principal).toLowerCase();
@@ -139,18 +165,23 @@ export class FakeMicrosoft {
 
   /** Create (no `old`) or change: the stored event as Graph shows it. */
   private write(body: Record<string, any>, old: GraphEvent | undefined, calendarId?: string) {
+    // the same transactionId is answered with the event it made
+    const made = !old && body.transactionId ? this.transactions.get(body.transactionId) : undefined;
+    if (made && this.events.has(made)) return json(201, this.events.get(made));
     const id = old?.id ?? `AAMk-${++this.seq}`;
     const next: GraphEvent = { ...(old ?? { isOrganizer: true, isCancelled: false, responseStatus: { response: 'organizer' } }), id, '@odata.etag': `W/"v${++this.seq}"` };
     if (body.subject !== undefined) next.subject = body.subject;
     if (body.body) { next.bodyPreview = body.body.content; next.body = { content: body.body.content }; }
-    if (body.start) next.start = { dateTime: `${body.start.dateTime}.0000000`, timeZone: 'UTC' };
-    if (body.end) next.end = { dateTime: `${body.end.dateTime}.0000000`, timeZone: 'UTC' };
+    // stored in UTC, whatever zone the times were given in
+    if (body.start) next.start = utcTime(body.start);
+    if (body.end) next.end = utcTime(body.end);
     if (body.isAllDay !== undefined) next.isAllDay = body.isAllDay;
     if (body.location) next.location = { displayName: body.location.displayName };
     if (body.attendees) next.attendees = body.attendees.map((one: { emailAddress: { address: string } }) => ({ emailAddress: { address: one.emailAddress.address } }));
     if (body.isOnlineMeeting && (body.onlineMeetingProvider || this.linkWithoutProvider)) { next.isOnlineMeeting = true; next.onlineMeeting = { joinUrl: `https://teams.microsoft.com/l/meetup-join/${id}` }; }
     next.organizer ??= { emailAddress: { address: this.mail ?? this.principal } };
     this.events.set(id, next);
+    if (!old && body.transactionId) this.transactions.set(body.transactionId, id);
     if (calendarId) this.home.set(id, calendarId); else if (!this.home.has(id)) this.version++;
     return json(old ? 200 : 201, next);
   }

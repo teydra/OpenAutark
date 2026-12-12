@@ -10,21 +10,22 @@
 // settings.calendar.googleSecretId) or WORKFORCE_GOOGLE_CLIENT_ID / WORKFORCE_GOOGLE_CLIENT_SECRET win; else Autark's own
 // built-in app (built-in-clients.ts). Without any client a connect is refused with the way that works then
 // (GOOGLE_ICS_WAY: the calendar's secret iCal address, added by link). Writes (put, remove, reply) go to the entry's
-// calendar with sendUpdates=all, so Google sends the invitations, updates and answers itself.
+// calendar with sendUpdates=all, so Google sends the invitations, updates and answers itself. A change sends only what the
+// edit changes, on the version the editor saw (If-Match). Only delete may target a whole series: a Google master
+// patch can overwrite exceptions.
 // Owns: the Google client of the sources. Never: a token in a log, an error text or a prompt; writes from a second PC.
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
-import { isOnlineUrl, type CalendarAccess, type CalendarEvent, type MeetingInput, type MeetingReply, type SourceCalendar } from '../../../shared/model/calendar.ts';
-import { addDays, wallOf } from '../../../shared/text/when.ts';
+import { GOOGLE_SERIES_EDIT_REASON, isOnlineUrl, type CalendarAccess, type CalendarEvent, type MeetingInput, type MeetingReply, type SourceCalendar } from '../../../shared/model/calendar.ts';
 import { inWindow, type SourceOccurrence } from './apply.ts';
 import { builtInClients } from './built-in-clients.ts';
-import { stopsRead } from './edit.ts';
+import { changedMeanwhile, entryChanges, stopsRead } from './edit.ts';
 import { accountOfIdToken } from './google-account.ts';
 import { GoogleApi } from './google-api.ts';
 import { GOOGLE_AUTH_URL, GOOGLE_REVOKE_URL, GOOGLE_TOKEN_HOST, GOOGLE_TOKEN_URL } from './google-auth.ts';
-import { occurrenceOf, type GoogleEvent, type GoogleTime } from './google-events.ts';
+import { attendeesFor, occurrenceOf, type GoogleEvent, type GoogleTime } from './google-events.ts';
 import { HttpFailure } from './http.ts';
 import { withJoinLink } from './ics.ts';
 import { AccountConsent, AccountTokens, revokeToken, type OAuthClient, type OAuthPreset } from './oauth-account.ts';
@@ -51,7 +52,7 @@ export const GOOGLE_OPTIONAL_SCOPES: readonly string[] = [];
 /** Days past the read window a full read covers (so the window rolling on needs no full read every day). */
 const HORIZON_EXTRA_MS = 7 * 86_400_000;
 /** The request a calendar's cursor belongs to. */
-const QUERY = 'google:events:v2';
+const QUERY = 'google:events:v3';
 const ACCESS: Readonly<Record<string, CalendarAccess>> = { owner: 'owner', writer: 'writer', reader: 'reader', freeBusyReader: 'busy' };
 
 export const GOOGLE_PRESET: OAuthPreset = {
@@ -214,37 +215,75 @@ export class GoogleCalendar implements SignInProvider {
     const calendarId = this.target(source, row?.calendarId || options.calendarId);
     const zone = this.d.zone();
     const input = withJoinLink(given); // a join URL in `online` (Zoom …) goes into the place; Google makes no conference then
-    const body: Record<string, unknown> = { summary: input.title, ...this.times(input, zone) };
-    if (input.notes !== undefined) body.description = input.notes;
-    if (input.location !== undefined) body.location = input.location;
-    if (input.attendees) body.attendees = input.attendees.map((email) => ({ email }));
-    if (input.online && !isOnlineUrl(input.online) && !(row && row.meeting?.joinUrl)) body.conferenceData = { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
     const api = this.api(source);
-    const event = row?.externalId ? await api.patchEvent(calendarId, row.externalId, body, SEND) : await api.insertEvent(calendarId, body, SEND);
-    return this.landed(calendarId, event, zone);
+    const meet = input.online && !isOnlineUrl(input.online) && !row?.meeting?.joinUrl ? { conferenceData: { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } } } : {};
+    if (!row) return this.create(api, calendarId, input, meet, options.clientId);
+    if (!row.externalId) throw new WorkforceError('not_found', 'This entry is not in the Google calendar.');
+    // A real Google master PATCH overwrote the custom title of an exception. We cannot prove a series has none.
+    if (options.scope === 'all' && row.seriesId) throw new WorkforceError('forbidden', GOOGLE_SERIES_EDIT_REASON);
+    const changes = entryChanges(input, row);
+    const body: Record<string, unknown> = {
+      ...(changes.title !== undefined ? { summary: changes.title } : {}),
+      ...(changes.notes !== undefined ? { description: changes.notes } : {}),
+      ...(changes.location !== undefined ? { location: changes.location } : {}),
+      ...meet,
+    };
+    if (changes.times) Object.assign(body, this.changedTimes(input, zone, row.tz));
+    if (changes.attendees) body.attendees = attendeesFor(changes.attendees, (await api.getEvent(calendarId, row.externalId)).attendees);
+    const written = await api.patchEvent(calendarId, row.externalId, body, SEND, row.etag);
+    return this.landed(calendarId, written, zone);
   }
 
-  /** Deletes the event (for the organizer: cancels it for everyone; Google tells the invited). Already gone is fine. */
-  async remove(source: SourceRecord, row: CalendarEvent, _options?: WriteOptions): Promise<Landing> {
+  /** A new event. A named `clientId` gives its id, so a create that is tried again never makes a second event. */
+  private async create(api: GoogleApi, calendarId: string, input: MeetingInput, meet: Record<string, unknown>, clientId?: string): Promise<Landing> {
+    const zone = this.d.zone();
+    const { start, end } = this.times(input, zone);
+    const id = clientId ? createHash('sha256').update(`client:${clientId}`).digest('hex').slice(0, 40) : undefined;
+    const body = {
+      ...(id ? { id } : {}), summary: input.title, start: input.allDay ? start : { ...start, timeZone: zone }, end: input.allDay ? end : { ...end, timeZone: zone },
+      ...(input.notes ? { description: input.notes } : {}), ...(input.location ? { location: input.location } : {}),
+      ...(input.attendees ? { attendees: input.attendees.map((email) => ({ email })) } : {}), ...meet,
+    };
+    try {
+      return this.landed(calendarId, await api.insertEvent(calendarId, body, SEND), zone);
+    } catch (error) {
+      if (!id || !(error instanceof HttpFailure) || error.status !== 409) throw error;
+      return this.landed(calendarId, await api.getEvent(calendarId, id), zone); // made by the first try
+    }
+  }
+
+  /** Deletes the event, or its whole series (for the organizer: cancels it for everyone; Google tells the invited). Already gone is fine. */
+  async remove(source: SourceRecord, row: CalendarEvent, options: WriteOptions = {}): Promise<Landing> {
     this.ready(source);
     if (!row.externalId) throw new WorkforceError('not_found', 'This entry is not in the Google calendar.');
     const calendarId = this.target(source, row.calendarId);
-    await this.api(source).deleteEvent(calendarId, row.externalId, { sendUpdates: 'all' });
-    return { calendarId, upserts: [], removals: [row.externalId] };
+    const api = this.api(source);
+    const series = options.scope === 'all' ? row.seriesId : undefined;
+    const etag = series ? (await this.master(api, calendarId, row, series)).etag : row.etag;
+    await api.deleteEvent(calendarId, series ?? row.externalId, { sendUpdates: 'all' }, etag);
+    return { calendarId, upserts: [], removals: [series ?? row.externalId], ...(series ? { reread: true } : {}) };
   }
 
-  /** Answers an invitation (a declined entry leaves the calendar). */
-  async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<Landing> {
+  /** Answers the selected invitation; a declined entry leaves the calendar. */
+  async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string, options: WriteOptions = {}): Promise<Landing> {
     this.ready(source);
     if (!row.externalId) throw new WorkforceError('not_found', 'This entry is not in the Google calendar.');
     const calendarId = row.calendarId || 'primary'; // only the person's own answer changes: no write right on the calendar needed
     const api = this.api(source);
+    if (options.scope === 'all' && row.seriesId) throw new WorkforceError('forbidden', 'Answer the whole series in Google Calendar. Here you can answer for this date.');
     const event = await api.getEvent(calendarId, row.externalId);
     if (!event.attendees?.some((attendee) => attendee.self === true)) throw new WorkforceError('bad_request', 'This entry is no invitation to the person.');
     const attendees = event.attendees.map((attendee) => (attendee.self === true ? { ...attendee, responseStatus: answer, ...(comment ? { comment } : {}) } : attendee));
-    const after = await api.patchEvent(calendarId, row.externalId, { attendees }, { sendUpdates: 'all' });
+    const after = await api.patchEvent(calendarId, row.externalId, { attendees }, { sendUpdates: 'all' }, event.etag);
     const item = occurrenceOf(after, this.d.zone());
     return { calendarId, upserts: item ? [item] : [], removals: item ? [] : [row.externalId] };
+  }
+
+  /** The master event of the series behind `row`, once the date the editor saw is still that version. */
+  private async master(api: GoogleApi, calendarId: string, row: CalendarEvent, seriesId: string): Promise<GoogleEvent> {
+    const date = await api.getEvent(calendarId, row.externalId!);
+    if (row.etag && date.etag !== row.etag) throw changedMeanwhile('Google Calendar');
+    return api.getEvent(calendarId, seriesId);
   }
 
   /** Removing the connection: the token leaves memory and Google is told to drop the sign-in (best effort). */
@@ -274,6 +313,13 @@ export class GoogleCalendar implements SignInProvider {
     const item = occurrenceOf(event, zone);
     if (!item) throw new WorkforceError('unavailable', 'Google Calendar did not return the entry.');
     return { calendarId, upserts: [item], removals: [] };
+  }
+
+  /** New times for an existing event: a timed one keeps its zone; a change from or to all day clears the other form. */
+  private changedTimes(input: MeetingInput, zone: string, tz = zone): Record<string, unknown> {
+    const { start, end } = this.times(input, zone);
+    const other = input.allDay ? { dateTime: null, timeZone: null } : { date: null, timeZone: tz };
+    return { start: { ...start, ...other }, end: { ...end, ...other } };
   }
 
   /** The start and end of an input: all-day ones by date (end exclusive, in the profile zone), timed ones by instant. */
