@@ -10,7 +10,7 @@ import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-test('the person can open and close a full-window Context view from an agent profile', { timeout: 90_000 }, async (t) => {
+test('the Context view opens and closes full-window and shows no capture when the read is denied', { timeout: 90_000 }, async (t) => {
   const profile = await mkdtemp(path.join(tmpdir(), 'autark-context-viewer-'));
   let connection;
   const app = await electron.launch({
@@ -28,7 +28,9 @@ test('the person can open and close a full-window Context view from an agent pro
   const link = page.getByRole('button', { name: /^(Context|Kontext) \{…\}$/ });
   await link.click();
   const viewer = page.getByRole('dialog', { name: /^(Context|Kontext)$/ });
-  await viewer.getByText(/No request has been captured on this PC yet|Auf diesem PC wurde noch keine Anfrage erfasst/).waitFor();
+  // Before authenticated attribution (0P), the RPC denies production reads instead of returning an empty capture.
+  await viewer.getByRole('alert').filter({ hasText: /Could not load the context|Der Kontext konnte nicht geladen werden/ }).waitFor();
+  assert.equal(await viewer.getByRole('button', { name: /Copy all|Alles kopieren/ }).count(), 0);
   const width = await page.evaluate(() => innerWidth);
   assert.equal((await viewer.boundingBox()).width, width);
   await page.keyboard.press('Escape');
