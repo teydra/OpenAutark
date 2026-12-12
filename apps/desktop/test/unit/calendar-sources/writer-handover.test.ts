@@ -1,17 +1,16 @@
 // Task 24.4.85, Vera's review of the calendar writer: a writer is never replaced without its own ack, one Google account is
 // one Google `sub` (never an address), and changing the writer leaves one event per row in Google. PCs are separate worlds
 // that share one fake Google (writer-world.ts). Each test fails with the guard it is named after taken out.
-// Owns: checks of writer-record.ts (summarize, ack), writer.ts (choose, settle, enter), google-mirror.ts reconcile, the account id.
+// Owns: writer-record, handover, explicit Google writes, account identity and preservation of old remote events.
 // Never: the sync wire, the UI.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { mirrorId } from '../../../src/runtime/calendar/sources/google-events.ts';
 import { ackSeen } from '../../../src/runtime/calendar/writer.ts';
 import { summarize, type WriterUnit } from '../../../src/runtime/calendar/writer-record.ts';
 import { ALL_SCOPES } from './google-fake.ts';
-import { setup, until } from './google-world.ts';
+import { setup, timed } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 import { carry, changes, DAY, exchange, unitKeyOf, pcsOf, place, settle, type Pc } from './writer-world.ts';
 
@@ -86,48 +85,43 @@ test('the old writer acks a new nonce: its own proposal is gone, it cannot write
   for (const w of [a, b]) for (const key of w.sources.pcWriter.record.keys()) for (const nonce of w.sources.pcWriter.record.get(key)!.cleared ?? []) assert.ok(heldNonces(w).has(nonce));
 });
 
-test('changing the writer leaves one event per row in Google, whichever PC made it', async () => {
+test('explicit writes follow the handover; sync preserves old remote events and makes no automatic changes', async () => {
   const pcs = await pcsOf(2);
   const [a, b] = pcs.all;
   const [sa, sb] = [await pcs.connect(0), await pcs.connect(1)];
+  const sourceA = () => a.sources.repo.get(sa)!;
+  const sourceB = () => b.sources.repo.get(sb)!;
+  const old = timed('legacy-event', DAY, '09:00', '10:00', { extendedProperties: { private: { eventId: 'old-row', pcId: 'dev_a' } } });
+  pcs.google.calendars.set('legacy-calendar', new Map([[old.id, old]]));
+  pcs.google.titles.set('legacy-calendar', 'Autark');
   a.sources.chooseWriter(sa);
   exchange(a, b);
-  const rowA = place(a, 'Steuern', '10:00');
-  await until(() => pcs.google.mirrors().length === 1);
-  await settle();
-  assert.deepEqual(pcs.google.mirrors().map((event) => event.id), [mirrorId(rowA.id)], 'the id carries the row, not the PC');
-  // Laptop has the same to-do as its own row; what Desk wrote for it is the event Desk's id function gives that row
-  const row = place(b, 'Steuern', '10:00');
-  const [calendarId] = [...pcs.google.calendars.keys()];
-  const events = pcs.google.calendars.get(calendarId)!;
-  const [mirror] = pcs.google.mirrors();
-  events.delete(mirror.id);
-  const props = { ...mirror.extendedProperties!.private, eventId: row.id, taskId: row.taskId ?? '' };
-  events.set(mirrorId(row.id), { ...mirror, id: mirrorId(row.id), extendedProperties: { private: props } });
-  const legacy = { ...mirror, id: 'a'.repeat(40), extendedProperties: { private: { eventId: row.id, pcId: 'dev_a' } } }; // what an older version of the writer PC made
-  events.set(legacy.id, legacy);
-  assert.equal(pcs.google.mirrors().length, 2);
+  const input = { title: 'Planning', startAt: vienna(DAY, '10:00'), endAt: vienna(DAY, '11:00') };
+  await assert.rejects(b.sources.googleClient.put(sourceB(), input), /Desk/);
+  const made = await a.sources.googleClient.put(sourceA(), input);
+  assert.ok(pcs.google.primary.has(made.externalId));
   b.sources.chooseWriter(sb);
+  await assert.rejects(b.sources.googleClient.put(sourceB(), input), /Waiting|Desk/);
   exchange(a, b);
   assert.equal(b.sources.writerStatus(sb).canWrite, true);
-  b.clock.advance(60_000);
-  await b.sources.sync(sb);
-  await settle();
-  assert.deepEqual(pcs.google.mirrors().map((event) => event.id), [mirrorId(row.id)], 'one event for the row: the other writer\'s copy is not doubled, the legacy copy is deleted');
-  assert.equal(pcs.google.calendars.size, 1, 'and still one app calendar');
-  a.clock.advance(60_000);
+  await assert.rejects(a.sources.googleClient.put(sourceA(), input), /Laptop/);
+  const next = await b.sources.googleClient.put(sourceB(), { ...input, title: 'Review' });
+  assert.ok(pcs.google.primary.has(next.externalId));
+  place(a, 'Local task', '14:00');
+  place(b, 'Another local task', '15:00');
   const before = changes(pcs.google).length;
-  await a.sources.sync(sa);
-  assert.equal(changes(pcs.google).length, before, 'the old writer changes nothing any more');
+  a.clock.advance(60_000); b.clock.advance(60_000);
+  await a.sources.sync(sa); await b.sources.sync(sb); await settle();
+  assert.equal(changes(pcs.google).length, before, 'sync never writes local rows');
+  assert.deepEqual(pcs.google.calendars.get('legacy-calendar')!.get(old.id), old);
+  assert.ok(pcs.google.primary.has(made.externalId), 'the former writer’s explicit event remains');
 });
 
 test('a reconnect clears the Google account id: nothing is written until the new connection says which account it is', async () => {
   const { google, w, connect } = await setup();
   const first = (await connect()).source;
   assert.equal(w.sources.writerStatus(first.id).canWrite, true, 'the only PC writes to an account it knows');
-  place(w, 'Steuern', '10:00');
-  await until(() => google.mirrors().length === 1);
-  await settle();
+  await w.sources.googleClient.put(w.sources.repo.get(first.id)!, { title: 'Planning', startAt: vienna(DAY, '10:00'), endAt: vienna(DAY, '11:00') });
   const before = changes(google).length;
   google.grantedScope = ALL_SCOPES.replace(' openid', ''); // this consent comes back without an account id
   w.clock.advance(60_000);
@@ -140,6 +134,10 @@ test('a reconnect clears the Google account id: nothing is written until the new
   w.clock.advance(5 * 60_000);
   assert.equal(await w.sources.freshen([HUMAN_ID]), undefined, 'and reading stays on: an agent\'s read still syncs it');
   assert.equal(w.sources.list(HUMAN_ID).find((one) => one.id === again.id)!.lastSyncAt, w.clock.now());
+  const deniedAt = google.calls.length;
+  assert.throws(() => w.sources.pcWriter.assertWrite(w.sources.repo.get(again.id)!), /does not know which Google account/i);
+  await assert.rejects(w.sources.googleClient.put(w.sources.repo.get(again.id)!, { title: 'Review', startAt: vienna(DAY, '11:00'), endAt: vienna(DAY, '12:00') }), /sign-in expired/i);
+  assert.equal(google.calls.length, deniedAt, 'unknown identity and reconnect both deny before transport');
   place(w, 'Wäsche', '11:00');
   w.clock.advance(60_000);
   await w.sources.sync(again.id);
@@ -153,25 +151,4 @@ test('a reconnect clears the Google account id: nothing is written until the new
   assert.deepEqual([w.sources.writerStatus(other.id).state, w.sources.writerStatus(other.id).canWrite], ['confirmed', true]);
   assert.equal(w.sources.pcWriter.record.accounts().length, 2, 'each Google account has its own record, named by its id');
   assert.ok(w.sources.pcWriter.record.accounts().every(({ identity }) => !identity.includes('@') && !identity.includes(google.sub)), 'neither an address nor the id itself is stored');
-});
-
-test('an event made in the app on the old writer is not deleted when another PC becomes the writer (app events are local rows, not synced)', async () => {
-  const pcs = await pcsOf(2);
-  const [a, b] = pcs.all;
-  const [sa, sb] = [await pcs.connect(0), await pcs.connect(1)];
-  a.sources.chooseWriter(sa);
-  exchange(a, b);
-  const { event } = await a.calendar.add({ text: 'Lunch with Tom', startAt: vienna(DAY, '12:00'), endAt: vienna(DAY, '13:00'), kind: 'event' }, 'human');
-  place(a, 'Steuern', '10:00');
-  await until(() => pcs.google.mirrors().length === 2);
-  await settle();
-  b.sources.chooseWriter(sb); // Laptop takes over; it has no row for Desk's event
-  exchange(a, b);
-  assert.equal(b.sources.writerStatus(sb).canWrite, true);
-  b.clock.advance(60_000);
-  const before = changes(pcs.google).length;
-  await b.sources.sync(sb);
-  await settle();
-  assert.ok(pcs.google.mirrors().some((one) => one.id === mirrorId(event.id)), 'the event of the former writer is still in Google');
-  assert.equal(changes(pcs.google).slice(before).filter((call) => call.startsWith('DELETE') && call.includes(mirrorId(event.id))).length, 0, 'the new writer did not delete it: a missing local row proves nothing for an event (its to-do block mirror is another matter: tasks sync)');
 });
