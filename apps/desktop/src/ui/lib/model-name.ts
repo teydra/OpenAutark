@@ -15,6 +15,7 @@ import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { models } from './store.ts';
 import { shortModelName } from '../chat/live-text.ts';
 import { resetClock } from './limits.ts';
+import { STATE_LABELS } from '../settings/providers.ts';
 
 const infoOf = (id: string) => models.value.find((model) => model.id === id || model.model === id);
 
@@ -62,6 +63,8 @@ export interface PickerRow {
  * earliest reset of a used-up one, else not signed in, else paid use is off, else every account turned off (`off`: the
  * picker lists it only when searched – 12.12.2026, the person switched it off, five grey rows were noise). An account
  * this connection does not see counts as able to run (a missing reading proves no outage).
+ * 12.12.2026 (3.1.263): within current and within older versions, rows that can run come first; a waiting row says
+ * what is wrong with an account that is on (Settings' words), "Unavailable" only when no account tells.
  */
 export function pickerRows(list: readonly ModelInfo[], accounts: readonly Account[], now: number, paidUse = true): PickerRow[] {
   const rows: PickerRow[] = [];
@@ -79,9 +82,14 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
     let back: number | undefined;
     let signedOut = false;
     let paidOff = false;
+    let broken: string | undefined;
     const runs = (account: Account | undefined, model: string) => {
       if (!account) return true;
-      if (!isUsableState(account)) { signedOut ||= account.enabled && account.state === 'needs_login'; return false; }
+      if (!isUsableState(account)) {
+        signedOut ||= account.enabled && account.state === 'needs_login';
+        if (account.enabled) broken ??= account.prepaidCreditHeld ? 'Credits paused' : account.state === 'error' ? 'Connection error' : STATE_LABELS[account.state];
+        return false;
+      }
       if (!paidUse && accountCharge(account) === 'paid') { paidOff = true; return false; }
       // a plan on its extra usage costs money too: used up while paid use is off
       const until = blockedUntil(account, now, model) ?? (!paidUse && inOverage(account, now, model) ? quotaResetAt(account.limits, now, model) : undefined);
@@ -97,8 +105,9 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
     else {
       row.off = row.copies.every((info) => info.accounts.length > 0 && info.accounts.every((id) => byId.get(id)?.enabled === false));
       row.wait = back !== undefined ? `Used up until ${resetClock(back, now)}` : signedOut ? 'Not signed in' : paidOff ? 'Paid use is off'
-        : row.off ? 'Turned off' : 'Unavailable';
+        : row.off ? 'Turned off' : broken ?? 'Unavailable';
     }
   }
-  return rows;
+  // stable: the catalog's order stays inside each of the four groups
+  return rows.sort((a, b) => Number(a.newer) - Number(b.newer) || Number(Boolean(a.wait)) - Number(Boolean(b.wait)));
 }
