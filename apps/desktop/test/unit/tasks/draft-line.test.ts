@@ -63,6 +63,9 @@ test('Send turns the draft row into the line: same id, its words, its 25 audio p
   const withWords = await f.add({ clientId: 'd2', taskId: id, text: 'Fix the header', from: 'phone' });
   assert.deepEqual([again.tasks[0].id, withWords.tasks[0].id, f.rows().length], [id, id, 1]);
   assert.deepEqual(again.failed, []);
+  // The answer was lost: the phone sends the whole Send again, files and all.
+  await f.add({ clientId: 'd2', taskId: id, text: 'Fix the header', from: 'phone', attachments: [shot] });
+  assert.deepEqual([f.rows().length, f.tasks.get(id)!.files!.length], [1, 26], 'one line, no attachment twice');
 });
 
 test('a piece that arrives after Send still lands on the line; the words stay as sent', async (t) => {
