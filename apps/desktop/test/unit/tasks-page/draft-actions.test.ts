@@ -8,15 +8,18 @@ import assert from 'node:assert/strict';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { draftTask, piece } from './draft-fixtures.ts';
 
+let refusal: string[] | undefined; // set: tasks.addLine comes back refusing these lines
 const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 (rpc as unknown as { call: unknown }).call = async (method: string, params: Record<string, unknown>) => {
   calls.push({ method, params });
+  if (method === 'tasks.addLine' && refusal) return { tasks: [], failed: refusal };
   if (method === 'tasks.addLine') return { tasks: [{ id: 'task_draft0001', kind: 'todo', title: 'x', notes: '', status: 'open', assigneeKind: 'human', createdBy: 'human', priority: 0, ledger: {}, sort: 0, rev: 2, createdAt: 1, updatedAt: 1, steps: [], progress: { done: 0, total: 0 }, conversationTitle: '', running: false }], failed: [] };
   return undefined;
 };
-const { continueDraft, deleteDraft } = await import('../../../src/ui/tasks/draft-actions.ts');
+const { continueDraft, deleteDraft, sendDraft } = await import('../../../src/ui/tasks/draft-actions.ts');
 const { sendLine } = await import('../../../src/ui/tasks/page-actions.ts');
 const { NO_CHOICE } = await import('../../../src/shared/model/task-line.ts');
+const { toasts } = await import('../../../src/ui/lib/toasts.ts');
 const { lineOf, clearLine } = await import('../../../src/ui/tasks/page-state.ts');
 
 /** What TaskInput.tsx submitLine does with the page's field: its text, files and the draft it holds go to sendLine; the field is cleared after. */
@@ -80,4 +83,21 @@ test('Delete asks first (no: nothing called), then calls tasks.delete', async ()
   assert.deepEqual(calls, []);
   assert.equal(await deleteDraft(draftTask(), async () => true), true);
   assert.deepEqual(calls, [{ method: 'tasks.delete', params: { id: 'task_draft0001' } }]);
+});
+
+test('Send on the card: a refused Send shows its reason and returns false – the card and row stay', async () => {
+  toasts.value = [];
+  refusal = ['The text is too long'];
+  try {
+    assert.equal(await sendDraft(draftTask({ notes: 'The whole saved text' })), false);
+  } finally { refusal = undefined; }
+  assert.equal(toasts.value.length, 1);
+  assert.equal(toasts.value[0]!.tone, 'error');
+  assert.match(toasts.value[0]!.body ?? '', /too long/);
+});
+
+test('Send on the card: a sent draft returns true and shows no error', async () => {
+  toasts.value = [];
+  assert.equal(await sendDraft(draftTask({ notes: 'The whole saved text' })), true);
+  assert.deepEqual(toasts.value, []);
 });

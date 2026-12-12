@@ -43,6 +43,10 @@ export async function submitLine(scope: PageScope, slotAt?: number): Promise<boo
   if (!sent) return false; // the call failed whole: the line stays as it was
   const given = sent.tasks.find((task) => !isMine(task));
   if (given) pushToast({ title: `${sent.tasks.length > 1 ? `${sent.tasks.length} tasks` : 'Task'} → ${doerName(doerOf(given))}` }, 3000);
+  if (sent.failed.length && line.continues.peek()) {
+    pushToast({ title: 'Could not send recording', body: sent.failed.join(', '), tone: 'error' });
+    return false; // a draft's send that did not stand whole: its text, pieces and draft mark stay for the retry
+  }
   clearLine(line);
   if (sent.failed.length) line.text.value = sent.failed.join('\n'); // what did not stand stays to try again
   return !sent.failed.length;

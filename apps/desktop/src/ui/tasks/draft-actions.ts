@@ -45,7 +45,13 @@ export function continueDraft(task: Task, scope: PageScope = 'main', native: Nat
 export async function sendDraft(task: Task): Promise<boolean> {
   const draft = draftContinue(task);
   if (!draft) return false;
-  return Boolean(await sendLine(draft.text, NO_CHOICE, [], undefined, { id: draft.id, clientId: draft.clientId, pieces: draft.files.map((file) => file.fileId) }));
+  const result = await sendLine(draft.text, NO_CHOICE, [], undefined, { id: draft.id, clientId: draft.clientId, pieces: draft.files.map((file) => file.fileId) });
+  if (!result) return false; // sendLine shows a thrown refusal; keep this card and its row.
+  if (result.failed.length || !result.tasks.length) {
+    toastError(new Error(result.failed.length ? `Could not send: ${result.failed.join(', ')}` : 'The recording was not sent.'), 'Could not send recording');
+    return false;
+  }
+  return true;
 }
 
 /** Deletes the draft (and its audio) after `ask` said yes (the card passes lib/dialog.tsx confirm). True when it is gone. */

@@ -132,6 +132,14 @@ test('a failed post keeps everything and its clientId; the retry posts the same 
   assert.equal(ids[0], ids[1]);
 });
 
+test('typed text past the limit stays whole in the bar – the one limit is the server\'s, nothing is cut on the way', async () => {
+  const { bar } = rig();
+  const words = 'x'.repeat(LINE_TEXT_MAX + 5);
+  await bar.act({ act: 'open' });
+  const state = await bar.act({ act: 'text', text: words });
+  assert.equal(state.text.length, words.length);
+});
+
 test('a line past the limit is posted whole – the server refuses it, nothing is cut', async () => {
   const { bar, calls } = rig();
   const words = 'x'.repeat(LINE_TEXT_MAX + 5);

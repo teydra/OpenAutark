@@ -23,7 +23,6 @@
 import { randomUUID } from 'node:crypto';
 import { FLOAT_KEYS, type BubbleCall, type NavigateRequest } from '../shared/api/desktop.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../shared/api/methods.ts';
-import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import { DOT, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
 
@@ -267,7 +266,7 @@ export class FloatBar {
         this.keep();
         break;
       }
-      case 'text': this.text = action.text.slice(0, LINE_TEXT_MAX); break;
+      case 'text': this.text = action.text; break;
       case 'hear': await this.hear(action.wav); break;
       case 'unhear': this.hearing++; this.note = undefined; break; // the panel's ×: the words still being heard go nowhere
       case 'send': await this.send(action.text, action.call === true); break;
