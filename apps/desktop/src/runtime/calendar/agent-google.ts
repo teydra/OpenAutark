@@ -29,7 +29,7 @@ export const googleSources = (s: Pick<MemberServices, 'calendarSources'>, ownerI
   (s.calendarSources?.list(ownerId) ?? []).filter((source) => source.kind === 'google');
 
 /** A Google connection as an agent may name it: the account. Any other label is a calendar name the sync client read. */
-export const googleName = (label: string): string => (label.includes('@') ? label : 'Google Calendar');
+export const googleName = (_label: string): string => 'Google Calendar';
 
 const overlaps = (row: { startAt: number; endAt: number }, from: number, to: number) => row.startAt < to && row.endAt > from;
 

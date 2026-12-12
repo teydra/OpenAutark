@@ -13,9 +13,9 @@ test('shipping composition leaves the agent Google door off', async () => {
   try {
     assert.equal(w.s.calendarAgents, undefined);
     let used = false;
-    const result = await readGoogle({ calendarSources: { list: () => [{ id: 'synthetic', kind: 'google', label: 'Synthetic', visible: true }] } as never, calendarAgents: w.s.calendarAgents, settings: { get: () => { used = true; throw Error('unexpected'); } } as never }, turn, 'human', 1, 2);
+    const result = await readGoogle({ calendarSources: { list: () => [{ id: 'synthetic', kind: 'google', label: 'private@example.test', visible: true }] } as never, calendarAgents: w.s.calendarAgents, settings: { get: () => { used = true; throw Error('unexpected'); } } as never }, turn, 'human', 1, 2);
     assert.deepEqual(result.rows, []);
-    assert.match(result.notes[0], /cannot read/);
+    assert.deepEqual(result.notes, ['Google Calendar: agents cannot read Google Calendar here.']);
     assert.equal(used, false);
     assert.equal(w.tasks.list({}).filter(t => t.origin?.source === 'calendar-consent').length, 0);
   } finally { stopCalendar(w.s); }

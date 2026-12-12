@@ -198,10 +198,14 @@ test('calendar.meeting writes through the server: create, change only what is gi
   assert.equal(w.google.calls.length, sent + 1);
 });
 
-test('calendar.connect names a Google connection by its account, never by a calendar name the sync client read', async () => {
+test('calendar.connect hides Google account and calendar labels', async () => {
   const w = await setup();
   const labels = async () => ((await w.call('calendar.connect', { action: 'list' })).data!.sources as Array<{ label: string }>).map((source) => source.label);
-  assert.deepEqual(await labels(), ['robin@example.com']);
+  assert.deepEqual(await labels(), ['Google Calendar']);
+  w.sources[0] = { ...GOOGLE, error: 'private@example.test provider failure' };
+  w.s.calendarSources!.google = () => ({ configured: true, connected: true, error: 'private@example.test account failure' });
+  const output = JSON.stringify((await w.call('calendar.connect', { action: 'list' })).data);
+  assert.doesNotMatch(output, /private@example|robin@example|failure|writable|meetingKinds/);
   w.sources[0] = { ...GOOGLE, label: 'Choir' };
   assert.deepEqual(await labels(), ['Google Calendar']);
 });
@@ -275,7 +279,7 @@ test('consent: without the person’s yes nothing is sent, one question goes to 
   const w = await setup({ consent: false });
   w.settings.profile = { ...w.settings.profile, language: 'de' } as typeof w.settings.profile;
   const first = await w.list();
-  assert.match(first.notes[0], /^robin@example\.com: Google Calendar is not shared with Anthropic \(Claude\) yet: I asked the person\./);
+  assert.match(first.notes[0], /^Google Calendar: Google Calendar is not shared with Anthropic \(Claude\) yet: I asked the person\./);
   assert.deepEqual(first.entries, [], 'not the synced copy either');
   const made = await w.call('calendar.meeting', create);
   assert.equal(made.error, true);

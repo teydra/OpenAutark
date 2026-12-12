@@ -193,14 +193,14 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
     const sources = ctx.services.calendarSources;
     if (!sources) return failure('Connected calendars are not available.');
     const shown = (list: readonly { id: string; kind: string; label: string; status: string; visible: boolean; writable?: boolean; meetingKinds?: string[]; lastSyncAt?: number; error?: string }[]) =>
-      list.map(({ id, kind, label, status, visible, writable, meetingKinds, lastSyncAt, error }) => ({ id, kind, label: kind === 'google' ? googleName(label) : label, status, visible, writable: writable === true, ...(meetingKinds?.length ? { meetingKinds } : {}), ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error ? { error } : {}) }));
+      list.map(({ id, kind, label, status, visible, writable, meetingKinds, lastSyncAt, error }) => ({ id, kind, label: kind === 'google' ? googleName(label) : label, status, visible, ...(kind !== 'google' ? { writable: writable === true } : {}), ...(meetingKinds?.length && kind !== 'google' ? { meetingKinds } : {}), ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error && kind !== 'google' ? { error } : {}) }));
     const door = ctx.services.calendarAgents;
     const googleIds = googleSources(ctx.services, HUMAN_ID).map((source) => source.id);
     try {
       switch (args.action) {
         case 'list': {
           const known = rooms(ctx.services.db).map((room) => ({ id: room.id, name: room.name, sources: shown(sources.list(room.id)) }));
-          return json({ sources: shown(sources.list(HUMAN_ID)), ...(known.length ? { rooms: known } : {}), google: sources.google(), ...(door ? { googleAgents: door.status(googleIds) } : {}), microsoft: sources.microsoft() });
+          return json({ sources: shown(sources.list(HUMAN_ID)), ...(known.length ? { rooms: known } : {}), google: (({ error: _error, ...state }) => state)(sources.google()), ...(door ? { googleAgents: door.status(googleIds) } : {}), microsoft: sources.microsoft() });
         }
         case 'add_ics': {
           if (!args.url?.trim()) return failure('Give url: the calendar\'s https ICS address.');
