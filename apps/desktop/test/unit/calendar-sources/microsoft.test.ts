@@ -313,6 +313,15 @@ test('429 and 503 ask the scheduler to slow down, for as long as Retry-After say
   }
 });
 
+test('a personal account: Outlook names an alias as the owner of the person\'s calendars, they are theirs all the same', async () => {
+  const { w, source } = await connected();
+  const alias = 'outlook_0001@outlook.com';
+  w.fake.mainOwner = alias;
+  w.fake.calendars = [{ id: 'AAMk-trips', name: 'Trips', canEdit: true, owner: alias }, { id: 'AAMk-team', name: 'Team', canEdit: true, owner: 'boss@example.com' }];
+  const read = await w.provider.read(source, HOME(w));
+  assert.deepEqual(read.calendars!.map((one) => [one.id, one.access]), [['primary', 'owner'], ['AAMk-trips', 'owner'], ['AAMk-team', 'writer']]);
+});
+
 test('every calendar of the account is read; the delta of the main one says "unchanged", the others are read whole; a write goes to the calendar named', async () => {
   const { w, source } = await connected();
   const { fake, provider, repo } = w;

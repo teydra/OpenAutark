@@ -50,6 +50,8 @@ export class FakeMicrosoft {
   deltaExpired = false;
   /** The account's calendars beside the main one; their events sit in `events` and are named in `home`. */
   calendars: Array<{ id: string; name: string; canEdit: boolean; owner: string }> = [];
+  /** The owner Outlook names on the main calendar; a personal account has an outlook.com alias there, not the sign-in address. */
+  mainOwner?: string;
   private home = new Map<string, string>();
   /** How often the main calendar changed: what its delta tells. */
   private version = 0;
@@ -121,7 +123,7 @@ export class FakeMicrosoft {
   private listed() {
     const own = (this.mail ?? this.principal).toLowerCase();
     return [
-      { id: 'AAMk-main', name: 'Calendar', isDefaultCalendar: true, canEdit: true, owner: { address: own } },
+      { id: 'AAMk-main', name: 'Calendar', isDefaultCalendar: true, canEdit: true, owner: { address: this.mainOwner ?? own } },
       ...this.calendars.map((one) => ({ id: one.id, name: one.name, isDefaultCalendar: false, canEdit: one.canEdit, owner: { address: one.owner } })),
     ];
   }

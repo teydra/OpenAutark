@@ -128,9 +128,12 @@ export class MicrosoftCalendar implements SignInProvider {
   private async calendars(source: SourceRecord, api: GraphApi): Promise<SourceCalendar[]> {
     const { address } = this.d.repo.state(source.id);
     const writes = this.writeScope(source);
-    return (await api.calendars()).map((calendar) => {
+    const listed = await api.calendars();
+    // The owner is a mailbox address: for a personal account an outlook.com alias, not the sign-in address – the main calendar's tells it.
+    const mine = [address, listed.find((calendar) => calendar.isDefaultCalendar)?.owner?.address?.toLowerCase()];
+    return listed.map((calendar) => {
       const primary = calendar.isDefaultCalendar === true;
-      const own = !calendar.owner?.address || calendar.owner.address.toLowerCase() === address;
+      const own = !calendar.owner?.address || mine.includes(calendar.owner.address.toLowerCase());
       const access: CalendarAccess = !calendar.canEdit ? 'reader' : own ? 'owner' : 'writer';
       return {
         id: primary ? 'primary' : calendar.id,
