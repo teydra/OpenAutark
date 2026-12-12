@@ -218,7 +218,7 @@ export function withheldTool(deps: Pick<OriginalDeps, 'db' | 'journal'>, row: Pi
 export function originalOf(deps: OriginalDeps, row: LedgerRow, max: number): Original {
   const held = withheldTool(deps, row);
   if (held) return { text: held.text, pruned: true, more: 0, withheld: held.reason };
-  if (row.pruned_at === null && sourceGone(deps, row)) return { text: SOURCE_UNAVAILABLE, pruned: true, more: 0, gone: true };
+  if (sourceGone(deps, row)) return { text: SOURCE_UNAVAILABLE, pruned: true, more: 0, gone: true };
   const left: Original = { text: safe(deps, row.condensed ?? row.title), pruned: true, more: 0 };
   if (row.pruned_at !== null || !row.ref) return left;
   if (row.ref.startsWith('msg:')) {

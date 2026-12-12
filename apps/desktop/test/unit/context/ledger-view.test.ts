@@ -105,10 +105,10 @@ test('the person\'s edit retitles the message item; a deleted message keeps none
     assert.equal(ledger.original(tom.id, 'main', id)!.text, 'Fix the signup bug instead.', 'the original is the current text');
     t.chats.removeMessage(asked.id, 'human');
     item = ledger.items(tom.id, 'main').find((entry) => entry.itemId === id)!;
-    assert.equal(item.title, 'Deleted message');
+    assert.equal(item.title, '[Earlier message unavailable: its source was deleted.]');
     assert.equal(item.state, 'hidden');
     assert.equal(item.pruned, true);
-    assert.deepEqual(ledger.original(tom.id, 'main', id), { text: 'Deleted message', pruned: true });
+    assert.deepEqual(ledger.original(tom.id, 'main', id), { text: '[Earlier message unavailable: its source was deleted.]', pruned: true, gone: true });
     assert.ok(!ledger.view(tom.id, 'main').some((entry) => entry.itemId === id));
     assert.match(ledger.needsRebuild(tom.id, 'main')!.reason, /1 hidden/, 'a rebuild drops it from the native session too');
   } finally { t.cleanup(); }
@@ -159,5 +159,37 @@ test('a chat line whose source row is gone (a wait replaced by a path the ledger
     assert.match(restored, /Nothing restored\./);
     assert.ok(restored.includes(`[${a}] ${marker}`) && restored.includes(`[${b}] ${marker}`));
     assert.equal(ledger.view(tom.id, 'main').find((entry) => entry.itemId === a)!.state, 'condensed', 'a restore of a gone item changes no mark');
+  } finally { t.cleanup(); }
+});
+
+test('retention-pruned messages redact missing sources but retain their normal fallback while present', () => {
+  const t = ledgerSetup();
+  try {
+    const { ledger, tom } = t;
+    const gone = t.say('Secret missing title');
+    const present = t.say('Present source title');
+    t.turn(present.seq);
+    const a = mid(t.db, gone), b = mid(t.db, present);
+    for (const id of [a, b]) ledger.mark(tom.id, 'main', [{ itemId: id, state: 'condensed', condensed: `retained words ${id}`, reason: `private reason ${id}`, by: 'subconscious' }]);
+    t.db.run('UPDATE context_items SET pruned_at = ? WHERE agent_id = ? AND conversation_id = ? AND item_id IN (?, ?)', [123, tom.id, 'main', a, b]);
+    const before = ledger.items(tom.id, 'main').find((item) => item.itemId === b)!;
+    assert.equal(before.condensed, `retained words ${b}`);
+    assert.equal(before.markReason, `private reason ${b}`);
+    assert.deepEqual(ledger.original(tom.id, 'main', b), { text: `retained words ${b}`, pruned: true });
+    t.db.run('DELETE FROM messages WHERE id = ?', [gone.id]);
+    const item = ledger.items(tom.id, 'main').find((entry) => entry.itemId === a)!;
+    const marker = '[Earlier message unavailable: its source was deleted.]';
+    assert.equal(item.title, marker);
+    assert.equal(item.pruned, true);
+    assert.deepEqual(Object.keys(item).sort(), ['agentId', 'conversationId', 'createdAt', 'itemId', 'kind', 'markedBy', 'order', 'origin', 'pruned', 'state', 'title', 'tokens'].sort());
+    assert.doesNotMatch(JSON.stringify(item), /Secret missing|retained words|private reason/);
+    assert.deepEqual(ledger.original(tom.id, 'main', a), { text: marker, pruned: true, gone: true });
+    assert.equal(ledger.view(tom.id, 'main').find((entry) => entry.itemId === a)!.text, marker);
+    const restored = restoreItems(t.services, tom.id, 'main', { ids: [a] });
+    assert.doesNotMatch(restored, /Secret missing|retained words|private reason/);
+    assert.ok(restored.includes(marker));
+    assert.match(restored, /Nothing restored/);
+    assert.equal(ledger.items(tom.id, 'main').find((entry) => entry.itemId === a)!.state, 'condensed');
+    assert.equal(ledger.items(tom.id, 'main').find((entry) => entry.itemId === b)!.condensed, `retained words ${b}`);
   } finally { t.cleanup(); }
 });
