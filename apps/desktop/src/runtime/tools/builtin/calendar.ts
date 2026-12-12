@@ -332,9 +332,9 @@ const meeting = defineTool<MeetingArgs>({
       }
       const id = args.id?.trim();
       if (!id) return failure('Give id: the entry\'s id from calendar.list.');
-      if (args.action !== 'change') await sources.freshen([HUMAN_ID]);
       const before = sources.row(id);
       if (before && !agentMayRead(ctx.services.db, before)) return failure('No calendar entry with this id (calendar.list shows them).');
+      if (args.action !== 'change') await sources.freshen([HUMAN_ID]);
       // A change sends the whole entry. Read its own calendar now, and merge from that fresh copy.
       if (args.action === 'change' && before && !before.readOnly && before.sourceId !== LOCAL_SOURCE_ID) {
         if (!await sources.refreshForWrite(before.sourceId)) return failure("I couldn't refresh this event's calendar. Nothing was changed. Try again after the calendar syncs.");

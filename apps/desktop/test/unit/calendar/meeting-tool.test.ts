@@ -265,6 +265,7 @@ test('calendar.meeting on a Google account never reaches the sync client: create
   const synced = copy('cev_sync', at('10:00'), at('11:00'), undefined, { sourceId: 'cal_g' });
   for (const visible of [true, false]) {
     const w = setup({ rows: [synced], calendars: [{ ...GOOGLE, visible }, LINK] });
+    w.db.run("INSERT INTO calendar_sources (id, owner_id, kind, label, visible, writable, status, created_at) VALUES ('cal_g', 'human', 'google', 'Google', ?, 1, 'ok', 1)", [Number(visible)]);
     const touched: string[] = []; // every call into the sources except the three that only read what is held here
     const held = w.s as unknown as { calendarSources: Record<string, unknown>; calendarAgents?: unknown };
     held.calendarSources = new Proxy(held.calendarSources, { get: (target, key) => {
