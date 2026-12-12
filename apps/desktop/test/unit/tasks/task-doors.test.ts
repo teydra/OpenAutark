@@ -59,6 +59,6 @@ test('wiring: the bubble, the float bar and /todo send through tasks.addLine wit
   assert.match(bubble, /params\.put\("from", FROM\);/);
   for (const door of [desktop('main/float-bar.ts'), desktop('ui/chat/composer/slash.ts'), bubble]) assert.doesNotMatch(door, /tasks\.addLine[^\n]*target/, 'the door\'s own default receiver');
   // The bubble's send goes through its durable outbox (Einfach-Runde 2 point 26): one tasks.addLine per entry, its client id the task's.
-  assert.match(android('Outbox.java'), /wire\.call\("tasks\.addLine", BubbleChat\.addLine\(entry\.text, entry\.clientId, attachments\)\)/);
+  assert.match(android('Outbox.java'), /wire\.call\("tasks\.addLine", BubbleChat\.addLine\(entry\.text, entry\.clientId, entry\.taskId, attachments\)\)/);
   assert.match(android('TodoButton.java'), /outbox\.put\(company, body, parts, System\.currentTimeMillis\(\)\)/);
 });
