@@ -55,7 +55,7 @@ export const installSteps = {
     <p>Still nothing? <a href="${maker.contactUrl}">Get help with ${app.name} on Linux</a>. Tell us which Linux version you use.</p>
     <details class="more-ways">
       <summary>Other ways to install</summary>
-      <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. It downloads the ${app.name} AppImage, checks it, adds it to your app menu and starts it. It may ask for your password: to add a missing system package and, on Ubuntu 24.04 and newer, to set up the browser sandbox.</p>
+      <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. On Ubuntu, Debian and Mint it downloads the ${app.name} .deb, checks it and installs it; on other Linux it downloads the AppImage, checks it, adds it to your app menu and starts it. It asks for your password once: to install the package, or for the AppImage to add a missing system package and, on Ubuntu 24.04 and newer, to set up the browser sandbox.</p>
       <p><code>${linuxInstallLine}</code></p>
       <p><button class="btn btn--sm btn--ghost" type="button" data-copy="${linuxInstallLine}">Copy</button></p>
     </details>`,
@@ -66,6 +66,7 @@ export const installSteps = {
       <li><strong>Connect it to your company.</strong> Open ${site.name} on the phone, choose <em>Enter a code</em> and type your <em>My ID</em> (on any of your devices: Settings → Devices), or scan the QR code shown there. Both screens show the same 4 digits. Choose <em>Accept</em> on that device.</li>
       <li><strong>Done.</strong> The phone now belongs to your company, not to one device: the same chats, tasks and notifications as on every device of the company. Read on one device, read everywhere.</li>
     </ol>
+    <p><strong>Samsung phone or tablet blocks the install (German: <em>Unbekannte App gesperrt</em>)?</strong> That is Samsung's <em>Auto Blocker</em>, which blocks every app that does not come from the Play Store or Galaxy Store. Two steps: (1) open <em>Settings › Security and privacy › Auto Blocker</em> (<em>Einstellungen › Sicherheit und Datenschutz › Automatische Sperre</em>) and switch it off; (2) install ${site.name} as above, then switch Auto Blocker on again if you like. The app keeps working afterwards.</p>
     <p><strong>Updates come inside the app:</strong> a line at the top says when a new version exists. <em>Update</em> downloads it with its progress, checks it against the published SHA-256 and hands it to Android; the first time Android asks you to allow installs from ${site.name}, then you confirm the update. A later update may also install by itself, without a dialog, while the app is idle (Android 12 or newer; Android can still ask).</p>
     <p><strong>Phone control</strong> is not part of this download. Developers can install the full version with adb (<code>/get/android-full</code>). Existing full installations keep updating from inside the app.</p>
     <p><strong>The app you download here is the Lite version:</strong> chats, tasks, notifications, voice, calls, the microphone and the camera, without the accessibility service that phone control needs. It has the same package as the full version, so installing it over a full installation removes phone control.</p>`,
