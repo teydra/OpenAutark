@@ -7,7 +7,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
+import { readFileSync } from 'node:fs';
+import { AppPhones, NEEDS_ANDROID_11 } from '../../../src/runtime/phone/app-driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import { waitForPhone } from '../../../src/runtime/phone/wait.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
@@ -142,9 +143,23 @@ test('two connected app entries of one model that disagree: every ADB step is re
   assert.deepEqual(rigged.adbCalls, []);
 });
 
-test('a model unknown on a side while an app phone is attached: refused, not guessed', async () => {
+test('an ADB phone without a model while an app phone is attached: refused, not guessed', async () => {
   await allRefused(rig([S9_OFF], [{ serial: 'R5CT0000' }]), 'R5CT0000', /Could not match this ADB serial .* No command was sent\./);
-  await allRefused(rig([{ ...S9_APP, model: '' }], ONE_S9), ADB_S9, /Could not match this ADB serial .* No command was sent\./);
+});
+
+test('an app phone without a model may be this phone: with phone use off every step is refused', async () => {
+  await allRefused(rig([{ ...S9_OFF, model: '' }], ONE_S9), ADB_S9, OFF);
+});
+
+test('an app phone without a model with phone use on blocks nothing, and no ADB step is sent to it', async () => {
+  // Alone it is not certainly this phone, beside the matching one it makes two: ADB both times.
+  for (const phones of [[{ id: S23, model: '', ready: true }], [S9_APP, { id: S23, model: '', ready: true }]]) {
+    const { merged, requests, adbCalls } = rig(phones, ONE_S9);
+    await merged.tap(ADB_S9, 1, 1);
+    await status(merged, ADB_S9);
+    assert.deepEqual(adbCalls, [`tap ${ADB_S9}`, `status ${ADB_S9}`]);
+    assert.deepEqual(requests, []);
+  }
 });
 
 test('two ADB phones of one model and its app off: neither is driven', async () => {
@@ -181,6 +196,12 @@ test('a screenshot the app cannot take on this Android goes over ADB for that AD
   await assert.rejects(refuse(merged.screenshot(ADB_S9), 'conflict', 'Paused on the phone.'), /Paused/);
   await assert.rejects(refuse(merged.screenshot(S9), 'unavailable', old), /Android 11/);
   assert.deepEqual(adbCalls, [`screenshot ${ADB_S9}`]);
+});
+
+test('the screenshot fallback knows the words the Android app really says below Android 11', async () => {
+  const java = readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java', import.meta.url), 'utf8');
+  const said = /SDK_INT < 30\) throw new UseError\("unavailable", "([^"]+)"\)/.exec(java)?.[1];
+  assert.ok(said?.includes(NEEDS_ANDROID_11), `UseService.java says "${said}"; NEEDS_ANDROID_11 (app-driver.ts) must be part of it`);
 });
 
 test('no app phone at all (an emulator, a phone without the app): ADB as before', async () => {

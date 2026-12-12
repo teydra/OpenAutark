@@ -77,8 +77,8 @@ test('phone use off refuses the matching S9 even by ADB serial, not just by app 
 
 test('a friendly name cannot replace an unknown attached app model in the phone-use check', async () => {
   const { calls, merged, on } = rig(statusDump);
-  on(APP_S9, undefined, false);
-  await assert.rejects(merged.maintenance!(S9, { kind: 'status' }, signal()), /reliably/);
+  on(APP_S9, undefined, false); // no model: it may be this phone, so its switch holds
+  await assert.rejects(merged.maintenance!(S9, { kind: 'status' }, signal()), /Turn on Phone use/);
   assert.deepEqual(calls.map(({ args }) => args), [['devices', '-l']]);
 });
 
