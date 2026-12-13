@@ -34,6 +34,10 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
   const go = (hash) => page.evaluate((target) => { location.hash = target; }, hash);
   const button = (name) => page.getByRole('button', { name, exact: true });
   const item = (name) => page.getByRole('menuitem', { name, exact: true });
+  const back = async (mobile) => {
+    if (mobile) await button('Back').click();
+    else await page.evaluate(() => history.back());
+  };
   const profile = page.locator('.agent-view .profile');
   const person = page.locator('.person-view .profile');
   const row = (name) => page.locator('.team-nav:visible .team-row-open').filter({ hasText: name });
@@ -58,10 +62,14 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await row('Test Meadow').waitFor();
 
     for (const legacy of ['#/team', '#/settings/agents']) {
+      await go('#/tasks');
+      await page.locator('.settings-nav').waitFor({ state: 'detached' });
       await go(legacy);
       await row('Test Orchard').waitFor();
-      assert.equal(await page.locator('.settings-nav').count(), 1, 'legacy directory opens Settings');
+      await button('Search settings').waitFor();
     }
+    await go('#/settings/team');
+    await page.waitForURL(/#\/settings\/team$/);
 
     const add = page.locator('.team-nav .team-add');
     await add.click();
@@ -74,7 +82,7 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await add.click();
     await item('Person').click();
     await page.getByRole('form', { name: 'Add person' }).waitFor();
-    assert.equal(await page.evaluate(() => window.autarkBack()), true);
+    await back(mobile);
     await page.waitForURL(/#\/settings\/team$/);
 
     await button('Search settings').click();
@@ -88,7 +96,7 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await item('Archive').waitFor();
     await page.keyboard.press('Escape');
     await item('Archive').waitFor({ state: 'hidden' });
-    assert.equal(await page.evaluate(() => window.autarkBack()), true);
+    await back(mobile);
     await page.waitForURL(/#\/settings\/team$/);
     await add.waitFor();
 

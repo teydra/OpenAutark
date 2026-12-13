@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS_PAGE: SettingsPage = 'general';
 
 /** Other Settings names (older sections, the one-page groups) → the page that holds those rows now. */
 const PAGE_OF: Readonly<Record<string, SettingsPage>> = {
+  agents: 'team', // Legacy Settings › Agents address: the directory is on Team.
   accounts: 'models', providers: 'models', routing: 'models', usage: 'models', abilities: 'models',
   voice: 'models', speech: 'models', // B-078: the Voice page joined Models
   knowledge: 'skills', memory: 'skills',
@@ -65,6 +66,11 @@ function settingsRoute(section: string | undefined): Route {
   return page ? { view: 'settings', section: page } : { view: 'settings' };
 }
 
+/** The Team directory has one destination. Legacy person and agent details keep their own routes. */
+export function teamDirectory(): Extract<Route, { view: 'settings' }> {
+  return { view: 'settings', section: 'team' };
+}
+
 export function parseRoute(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
   const parts = path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
@@ -82,14 +88,12 @@ export function parseRoute(hash: string): Route {
       return { ...tasksRoute(isLocalDate(date) ? date : undefined), ...(task ? { task } : {}), ...(owner ? { owner } : {}) };
     }
     case 'team':
-      if (parts[1] === 'person') return parts[2] === 'new' ? { view: 'team', addPerson: true } : parts[2] ? { view: 'team', personId: parts[2] } : { view: 'team' };
+      if (parts[1] === 'person') return parts[2] === 'new' ? { view: 'team', addPerson: true } : parts[2] ? { view: 'team', personId: parts[2] } : teamDirectory();
       if (parts[1] && parts[2] === 'split' && parts[3]) return { view: 'team', agentId: parts[1], splitId: parts[3] }; // B-057
       if (parts[1] && parts[2] === 'work') return { view: 'team', agentId: parts[1], work: true }; // F11
       if (parts[1] && parts[2] === 'prompt') return { view: 'team', agentId: parts[1], prompt: true }; // old bookmark: focus Profile text overrides
-      return parts[1] ? { view: 'team', agentId: parts[1] } : { view: 'settings', section: 'team' };
-    case 'settings':
-      if (parts[1] === 'agents') return { view: 'settings', section: 'team' }; // Legacy directory address.
-      return settingsRoute(parts[1]);
+      return parts[1] ? { view: 'team', agentId: parts[1] } : teamDirectory();
+    case 'settings': return settingsRoute(parts[1]);
     default: return { view: 'tasks' };
   }
 }
@@ -108,7 +112,7 @@ export function formatRoute(route: Route): string {
       if (route.agentId && route.splitId) return `#/team/${enc(route.agentId)}/split/${enc(route.splitId)}`;
       if (route.agentId && route.work) return `#/team/${enc(route.agentId)}/work`;
       if (route.agentId && route.prompt) return `#/team/${enc(route.agentId)}/prompt`;
-      return route.agentId ? `#/team/${enc(route.agentId)}` : '#/team';
+      return route.agentId ? `#/team/${enc(route.agentId)}` : formatRoute(teamDirectory());
     case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
     case 'calls': return route.chat ? `#/calls/${enc(route.chat)}` : '#/calls';
     case 'meeting': return `#/meeting/${enc(route.chat)}${route.messages ? '/chat' : ''}`;
@@ -132,7 +136,9 @@ export function roomOpensTask(at: Route, chat: { task?: true } | undefined): Rou
 }
 
 export function navigate(requested: Route, options: { replace?: boolean } = {}): void {
-  const next = requested.view === 'settings' ? settingsRoute(requested.section) : requested; // an older section name opens its page
+  const next = requested.view === 'settings' ? settingsRoute(requested.section)
+    : requested.view === 'team' && !requested.agentId && !requested.personId && !requested.addPerson ? teamDirectory()
+    : requested;
   const hash = formatRoute(next);
   if (route.value.view !== 'settings') lastWorkRoute = route.value;
   if (location.hash === hash) { route.value = next; return; }

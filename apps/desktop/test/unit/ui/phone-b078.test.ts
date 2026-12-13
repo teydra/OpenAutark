@@ -30,7 +30,7 @@ test('Back closes layers first, then goes up, and is done on Tasks', () => {
   assert.deepEqual(nextBack({ view: 'settings', section: 'devices' }, none), { view: 'settings' });
   assert.deepEqual(nextBack({ view: 'settings' }, none), { view: 'tasks' });
   assert.deepEqual(nextBack({ view: 'chats' }, none), { view: 'tasks' });
-  assert.deepEqual(nextBack({ view: 'team' }, none), { view: 'tasks' });
+  assert.deepEqual(nextBack({ view: 'team' }, none), { view: 'settings', section: 'team' });
   assert.equal(nextBack({ view: 'tasks' }, none), false, 'the Tasks page is the tab root');
 });
 
