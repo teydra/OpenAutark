@@ -33,7 +33,7 @@ import type { Microphone } from './microphone.ts';
 import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts';
 import { nativeDictationMic, withPhoneAudio, type DictationSamples } from './phone-audio.ts';
 import { RpcError, rpc } from './rpc.ts';
-import { blockedNote } from './session.ts';
+import { blockedNote, supportsVoicedWindow } from './session.ts';
 import { accounts, models, settings } from './store.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
@@ -234,10 +234,15 @@ export class Dictation {
     return kept.filter((piece): piece is KeptPiece => piece !== null);
   }
 
+  // A queued request may reach a different runtime after reconnect.
+  private windowParams(): { voicedWindow?: true } {
+    return supportsVoicedWindow() && !this.deps.offline?.() ? { voicedWindow: true } : {};
+  }
+
   /** Hears one stored file again ("Transcribe again" on a kept piece). */
   async hear(fileId: string, options: { language?: string; chatId?: string } = {}): Promise<MarkedText> {
     const language = languageHint(options.language);
-    const heard = await this.deps.transcribe({ fileId, voicedWindow: true, ...(language ? { language } : {}), ...(options.chatId ? { chatId: options.chatId } : {}) });
+    const heard = await this.deps.transcribe({ fileId, ...this.windowParams(), ...(language ? { language } : {}), ...(options.chatId ? { chatId: options.chatId } : {}) });
     return markedOf(heard);
   }
 
@@ -336,7 +341,7 @@ export class Dictation {
     const before = joinPieces(earlier).text.slice(-BEFORE_CHARS);
     const chatId = take.options.chatId;
     try {
-      const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(span ? { voicedWindow: true } : {}), ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
+      const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(span ? this.windowParams() : {}), ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
       piece.heard = markedOf(heard);
       if (heard?.planMissed && heard.by && heard.by !== 'plan') piece.missedBy = heard.by;
       if (heard?.fallback) piece.fallback = true;

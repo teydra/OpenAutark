@@ -21,6 +21,12 @@ import { RpcError } from './rpc-error.ts';
 /** The last `session.info` answer (kept over a failed one); null before the first. */
 export const session = signal<SessionInfo | null>(null);
 
+// A cached session can keep controls visible offline, but cannot negotiate new wire parameters.
+let negotiated: SessionInfo | null = null;
+export function supportsVoicedWindow(): boolean {
+  return negotiated === session.peek() && negotiated?.voicedWindow === true;
+}
+
 const allowed = computed(() => new Set<string>(session.value?.allowedMethods ?? []));
 const needsHttps = computed(() => new Set<string>(session.value?.insecure ?? []));
 
@@ -39,6 +45,7 @@ function isSessionInfo(value: unknown): value is SessionInfo {
  * the error and keeps its data).
  */
 export async function loadSession(call: (method: 'session.info') => Promise<SessionInfo>): Promise<SessionInfo | null> {
+  negotiated = null;
   let info: unknown;
   try {
     info = await call('session.info');
@@ -46,7 +53,8 @@ export async function loadSession(call: (method: 'session.info') => Promise<Sess
     if (!(error instanceof RpcError) || error.code === 'unavailable') throw error;
     info = null;
   }
-  session.value = isSessionInfo(info) ? info : null;
+  negotiated = isSessionInfo(info) ? info : null;
+  session.value = negotiated;
   return session.value;
 }
 

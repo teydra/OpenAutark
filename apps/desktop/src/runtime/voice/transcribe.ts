@@ -79,9 +79,9 @@ const NOTHING_THERE: ReadonlySet<string> = new Set(['no_plan_login', 'no plan tr
 const betterWayMissed = (miss: Miss): boolean => miss.way !== 'local' && (miss.error !== undefined || (miss.skipped !== undefined && !NOTHING_THERE.has(miss.skipped)));
 /** A WAV up to this size is checked for voice before it is heard (a minute of 16 kHz PCM16 is 1.9 MB). */
 export const VOICE_CHECK_MAX_BYTES = 32 * 1024 * 1024;
-/** A dictation transcribes the take it uploaded just before (the run itself takes ≤ 120 s) … */
+/** Only successful original takes still fresh at completion qualify for cleanup. */
 export const FRESH_TAKE_MS = 5 * 60_000;
-/** … and its heard take waits this long for the clean-up (a client whose connection dropped attaches it meanwhile). */
+/** Allow time for a client that lost the answer to attach the take. */
 export const HEARD_TAKE_HOLD_MS = 10 * 60_000;
 
 // A retry can also name an older or imported recording. Only slice the exact header written by pcm16Wav.
@@ -202,10 +202,10 @@ export class Transcriber implements VoiceApi, SpeechToText {
     if (!audio) return { text: '' };
     let heard: Hearing;
     try {
-      heard = await this.chain(audio, options);
+      heard = await this.chain(audio.ref, options);
     } finally {
       // Only the derived copy is disposable on failure. Cache and release by the original id.
-      if (audio.id !== fileId) this.release(audio.id);
+      audio.release?.();
     }
     let text = heard.text;
     if (isOnlyAccountName(text, this.accountTerms(s))) { // 08.12.2026: a recognizer's made-up login name is no speech
@@ -219,23 +219,25 @@ export class Transcriber implements VoiceApi, SpeechToText {
   }
 
   /** Check silence once. All listeners (including those requiring a local path) share the same recognition file. */
-  private async recognitionFile(ref: FileRef, options: HearOptions): Promise<FileRef | null> {
-    if (ref.size > VOICE_CHECK_MAX_BYTES || audioExtension(ref.mime, ref.name) !== 'wav') return ref;
+  private async recognitionFile(ref: FileRef, options: HearOptions): Promise<{ ref: FileRef; release?(): void } | null> {
+    if (ref.size > VOICE_CHECK_MAX_BYTES || audioExtension(ref.mime, ref.name) !== 'wav') return { ref };
     const s = this.deps.services();
     const windowed = options.voicedWindow && options.purpose === 'dictation' && !options.live;
     let bytes: Uint8Array;
     try { bytes = await s.files.read(ref.id); } catch (error) {
       if (windowed) throw error; // Keep the take for retry instead of sending untrimmed audio.
-      return ref;
+      return { ref };
     }
     if (windowed && isDictationWav(bytes)) {
       const pcm = bytes.subarray(44);
       const span = androidVoiceSpan(pcm);
       if (!span) return null;
-      if (span.length === pcm.length) return ref;
-      return s.files.put(pcm16Wav([span]), ref.name, ref.mime);
+      if (span.length === pcm.length) return { ref };
+      const wav = pcm16Wav([span]);
+      if (s.files.putTemporary) return s.files.putTemporary(wav, ref.name, ref.mime, HEARD_TAKE_HOLD_MS);
+      return { ref: await s.files.put(wav, ref.name, ref.mime) };
     }
-    if (wavHasVoice(bytes) !== false) return ref;
+    if (wavHasVoice(bytes) !== false) return { ref };
     s.log?.info?.('recording without voice', { bytes: ref.size });
     return null;
   }
