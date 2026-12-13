@@ -188,6 +188,31 @@ test('a reading uses the running server and leaves it running; work that joins a
   assert.equal(server.current, work);
 });
 
+test('idle shutdown waits for a pending read and a turn that joins it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const fake = readingServer();
+  const server = new CodexServer({
+    key: 'acc_test', finder: { find: async () => ({ command: '/bin/codex', prefixArgs: [], path: '/bin/codex' }) },
+    supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' }, idleMs: 20,
+  });
+  t.after(() => server.dispose());
+  const work = await server.rpc();
+  const end = await server.reading(async (rpc) => {
+    const pending = rpc.request('account/read');
+    t.mock.timers.tick(20);
+    assert.deepEqual(await pending, { account: null });
+    assert.equal(server.current, work);
+    return server.beginTurn();
+  });
+  t.mock.timers.tick(20);
+  assert.equal(server.current, work, 'the turn still holds the worker');
+  end();
+  await server.reading(async () => { t.mock.timers.tick(20); });
+  assert.equal(server.current, work);
+  t.mock.timers.tick(20);
+  assert.equal(server.running, false, 'idle shutdown resumes even when no turn joins the read');
+});
+
 test('work arms the idle shutdown; a reading that cannot start the server warns nothing', async (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'wf-codex-read-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));

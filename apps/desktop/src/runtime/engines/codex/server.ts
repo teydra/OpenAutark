@@ -117,7 +117,11 @@ export class CodexServer {
   constructor(options: CodexServerOptions) {
     this.options = options;
     this.key = options.key;
-    this.idle = idleShutdown(options.idleMs, () => void this.dispose());
+    this.idle = idleShutdown(options.idleMs, () => {
+      // A read can outlast the idle deadline of a worker previously used for a turn.
+      if (this.readers) this.idle.touch();
+      else void this.dispose();
+    });
   }
 
   get running(): boolean { return Boolean(this.client && !this.client.isClosed); }
