@@ -7,6 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.59
 Search by meaning: Large runs on your PC. Auto chooses it when Autark detects at least 28,000 MB of RAM. It searches the same local notes without sending them to a new service. You can still choose Standard, Small or Off.
+The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 
 ## 0.3.58
 Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
