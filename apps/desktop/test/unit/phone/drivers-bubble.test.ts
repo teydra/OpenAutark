@@ -251,6 +251,16 @@ test('a fresh driver refuses ADB screenshots before a paired phone reconnects', 
   assert.deepEqual(adbCalls, []);
 });
 
+test('one matching live app cannot identify an ADB serial while another paired phone has unknown hardware', async () => {
+  const inventory = [{ ...paired, status: 'online' as const }, { ...paired, id: S9_SECOND }];
+  const { merged, bus, reply, requests, adbCalls } = rig([S9_APP], ONE_S9, inventory);
+  // Settle an erroneous dispatch immediately so a regression never waits for the app timeout.
+  bus.on('phoneUse.request', ({ deviceId, id }) => reply(deviceId, id, { data: 'AAAA', mime: 'image/png', width: 1, height: 1 }));
+  await assert.rejects(merged.screenshot(ADB_S9), /Could not match/);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(adbCalls, []);
+});
+
 test('an unrelated live app cannot account for another paired phone', async () => {
   const { merged, adbCalls } = rig([BOTH[0]], ONE_S9, [paired]);
   await assert.rejects(merged.screenshot(ADB_S9), /Could not match/);

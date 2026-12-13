@@ -113,31 +113,27 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     screenshot: async (serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> => {
       if (viaApp(serial)) return app.screenshot(serial, step);
       const revision = app.attachmentRevision;
-      const check = () => {
-        step?.signal?.throwIfAborted();
-        if (app.attachmentRevision !== revision) throw new WorkforceError('unavailable', UNMATCHED);
-      };
       // Select once from a fresh list. Never let a cached serial or a second pick follow a reconnect.
       const listed = await adb.devices();
       const device = { ...pickAdbDevice(listed, serial) };
       const match = await appOf(device, listed);
-      check();
-      if (match === null || listed.filter((item) => item.serial === device.serial).length !== 1) throw new WorkforceError('unavailable', UNMATCHED);
-      if (match) return app.screenshot(match, step);
       const key = modelKey(device.model);
-      // Pairing can change without an attachment event while ADB waits to run.
-      const checkAdb = () => {
-        check();
+      // Even a single live match may be the wrong phone. Recheck pairing if ADB waits to run.
+      const checkTarget = () => {
+        step?.signal?.throwIfAborted();
+        if (app.attachmentRevision !== revision) throw new WorkforceError('unavailable', UNMATCHED);
         for (const model of app.disconnectedModels()) {
           if (mayMatch(modelKey(model), key)) throw new WorkforceError('unavailable', UNMATCHED);
         }
       };
-      checkAdb();
+      checkTarget();
+      if (match === null || listed.filter((item) => item.serial === device.serial).length !== 1) throw new WorkforceError('unavailable', UNMATCHED);
+      if (match) return app.screenshot(match, step);
       const { transport } = device;
       if (!transport || !/^[1-9]\d*$/.test(transport) || listed.filter((item) => item.transport === transport).length !== 1) {
         throw new WorkforceError('unavailable', UNMATCHED);
       }
-      return adb.screenshot(device.serial, step, { transport, check: checkAdb });
+      return adb.screenshot(device.serial, step, { transport, check: checkTarget });
     },
     state: async (serial, step, aside) => { const to = await route(serial); return to.driver.state(to.serial, step, aside); },
     appFor: async (serial, open, step) => { const to = await route(serial); return to.driver.appFor?.(to.serial, open, step); },
