@@ -19,6 +19,7 @@
 // or the chat.
 
 import { batch, effect, signal } from '@preact/signals';
+import type { ResultOf } from '../../../shared/api/methods.ts';
 import type { RealtimeOut } from '../../../shared/model/call.ts';
 import { REALTIME_RATE } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
@@ -204,6 +205,7 @@ const browserDeps: RealtimeDeps = {
 };
 
 let current: { stop(): void } | null = null;
+let pendingLive: { conversationId: string; callId?: string } | null = null;
 
 /** The answer audio's output, made and resumed synchronously inside the tap; null where audio cannot play. */
 export function prepareRealtimeOutput(): AudioContext | null {
@@ -221,6 +223,7 @@ export function discardRealtimeOutput(output: unknown): void {
 
 /** Starts realtime voice in `conversationId` on this device (from a tap); `onEnd` runs once it stops by itself; `callId`: the call it takes. */
 export async function startRealtime(conversationId: string, onEnd: (reason?: string) => void, deps: RealtimeDeps = browserDeps, output?: AudioContext | null, callId?: string, there = false): Promise<void> {
+  pendingLive = null;
   current?.stop();
   const call = new RealtimeCall(conversationId, deps, output, callId, there);
   current = call;
@@ -304,7 +307,26 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
  */
 export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
   if (current) stopRealtime(); // Unpublish the stopped call before calls.start can fail or another session can start.
-  const started = await deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
+  const attempt = { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) };
+  pendingLive = attempt;
+  let started: ResultOf<'calls.start'>;
+  try {
+    started = await deps.call('calls.start', attempt);
+  } catch (error) {
+    if (pendingLive === attempt) pendingLive = null;
+    throw error;
+  }
+  if (pendingLive !== attempt) {
+    discardRealtimeOutput(output);
+    // calls.start can return the same open call to both attempts. Leave only a distinct call.
+    const activeId = pendingLive?.callId ?? realtimeCallId.peek();
+    const activeChat = pendingLive?.conversationId ?? realtimeChat.peek();
+    if (activeId ? activeId !== started.callId : activeChat !== conversationId) {
+      void deps.call('calls.end', { callId: started.callId }).catch(() => undefined);
+    }
+    return;
+  }
+  pendingLive = null;
   const failed = (message: string) => new LiveFailed(message, started.callId);
   if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
   if (started.joined) throw failed('This device is in the call beside another one.');
@@ -331,6 +353,7 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
 }
 
 export function stopRealtime(): void {
+  pendingLive = null;
   const call = current;
   current = null;
   setRealtime(null);

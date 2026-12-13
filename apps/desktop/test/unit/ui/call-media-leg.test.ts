@@ -54,7 +54,7 @@ class FakePeer implements LegPeer {
 }
 class FakeAudio implements LegAudio { srcObject: MediaStream | null = null; muted = false; autoplay = false; played = 0; paused = false; sink?: string; async play() { this.played++; } pause() { this.paused = true; } async setSinkId(id: string) { this.sink = id; } }
 
-function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket' } = {}) {
+function harness(options: { start?: Promise<{ callId: string; holder: string }>; answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket' } = {}) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const listeners = new Map<string, (data: unknown) => void>();
   const peer = new FakePeer();
@@ -68,6 +68,7 @@ function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?:
   const deps: MediaLegDeps = {
     call: (async (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
+      if (method === 'calls.start' && options.start) return options.start;
       if (method === 'calls.start') return { callId: CALL, holder: ME, voice: { engine: 'codex-live', transport: options.transport ?? 'webrtc', offer:{ id: 'codex-live', model: 'gpt-realtime', label: 'ChatGPT Live · your plan', paid: 'plan', available: true } } };
       if (method === 'calls.voiceOffer') return options.answer ? options.answer() : { sdp: 'v=0\r\no=- answer' };
       return { ok: true };
@@ -276,6 +277,36 @@ test('a replacement clears the stopped call immediately and its late rejection l
     assert.equal(realtimeCallId.peek(), CALL);
   } finally { stopRealtime(); }
 });
+
+for (const lateId of ['call_old', CALL]) {
+  test(`a late calls.start success for ${lateId} leaves the newer live session running`, async () => {
+    const pending = Promise.withResolvers<{ callId: string; holder: string }>();
+    const late = harness({ start: pending.promise });
+    const next = harness();
+    let closed = 0;
+    const output = { close: async () => { closed++; } } as AudioContext;
+    try {
+      const replacement = startLive(lateId === CALL ? 'ch_next' : CHAT, () => assert.fail('stale end'), output, undefined, late.deps);
+      await startLive('ch_next', () => assert.fail('unexpected end'), null, undefined, next.deps);
+      next.peer.state('connected');
+      setCallMuted(true);
+      pending.resolve({ callId: lateId, holder: ME });
+      await replacement;
+      assert.equal(realtimeChat.peek(), 'ch_next');
+      assert.equal(realtimeCallId.peek(), CALL);
+      assert.equal(realtimePhase.peek(), 'listening');
+      assert.equal(callMuted.peek(), true);
+      assert.equal(next.peer.closed, false);
+      assert.equal(next.running(), true);
+      assert.equal(late.mics.length, 0);
+      assert.equal(closed, 1);
+      assert.deepEqual(late.calls.slice(1), lateId === CALL ? [] : [{ method: 'calls.end', params: { callId: lateId } }]);
+      assert.ok(!next.calls.some(({ method }) => method === 'calls.end'));
+      stopRealtime();
+      assert.deepEqual(next.calls.at(-1), { method: 'calls.end', params: { callId: CALL } });
+    } finally { stopRealtime(); }
+  });
+}
 
 test('startLive: the card and the call bar say Connecting… until the connection is up, then Listening; a connect that fails ends the leg with why', async () => {
   const said = () => statusLine(phaseOf(realtimeChat.peek() ? realtimePhase.peek() : undefined, undefined), 1_000, 4_000);
