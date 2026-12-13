@@ -31,6 +31,9 @@ public final class UseConsent {
 
     public static boolean agreed(Context context) { return ConsentRule.counts(preferences(context).getInt(KEY, 0)); }
 
+    /** This phone is ready only while its service is connected and its agreement still counts. */
+    public static boolean ready(Context context) { return UseService.current() != null && agreed(context); }
+
     static void agree(Context context) { preferences(context).edit().putInt(KEY, VERSION).apply(); }
 
     static void revoke(Context context) { preferences(context).edit().remove(KEY).apply(); }

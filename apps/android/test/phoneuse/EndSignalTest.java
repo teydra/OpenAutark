@@ -46,7 +46,17 @@ public final class EndSignalTest {
         // identity-sync P8: UseLink rides the page's link (PageLink) – its end and its attach answers are the link's own
         String closed = link.substring(link.indexOf("private void unlinked()"));
         check(closed.indexOf("order.clear();") < closed.indexOf("service.link(owner, false)"), "the link's end tells the bar even between steps, and no waiting step survives it");
-        check(link.contains("if (!stopped && service != null) service.link(owner, true)"), "only this link's attach answer recovers the bar");
+        int attach = link.indexOf("call(\"phoneUse.attach\"");
+        int result = link.indexOf("void result(Object result)", attach);
+        int error = link.indexOf("void error(", attach);
+        String success = attach >= 0 && result > attach && error > result
+                ? link.substring(result, error).replaceAll("//[^\n]*", "") : "";
+        int lock = success.indexOf("synchronized (lock)");
+        int guard = success.indexOf("if (stopped || generation != attachGeneration) return;");
+        int serviceLookup = success.indexOf("UseService service = UseService.current();");
+        int recover = success.indexOf("if (service != null) service.link(owner, true);");
+        check(lock >= 0 && guard > lock && serviceLookup > guard && recover > serviceLookup
+                && success.indexOf('}', lock) > recover, "only this link's attach answer recovers the bar");
         int finish = link.indexOf("private void finish(String job");
         int worker = link.indexOf("private Object runStep(UseService service");
         check(finish > 0 && link.indexOf("order.finished(job);", finish) < link.indexOf("service.finished(owner", finish)

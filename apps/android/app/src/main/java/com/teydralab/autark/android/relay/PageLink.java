@@ -174,7 +174,11 @@ public final class PageLink {
         Object method = message.get("method");
         if (id instanceof Number && method == null) { // an answer or an error
             long n = ((Number) id).longValue();
-            if (n < 0) { callChannel.remove(n); Answer answer = appCalls.remove(n); if (answer != null) answered(answer, message); return; }
+            if (n < 0) {
+                Answer answer = takeAnswer(n, from);
+                if (answer != null) answered(answer, message);
+                return;
+            }
             deliver(message);
             return;
         }
@@ -189,12 +193,17 @@ public final class PageLink {
         if (id instanceof Number && method instanceof String) serveCall(from, ((Number) id).longValue(), (String) method, message.get("params"));
     }
 
+    /** Only the original channel can claim a pending call, once, for a reply or close. */
+    private Answer takeAnswer(long id, PeerChannel channel) {
+        if (channel == null || callChannel.get(id) != channel || !callChannel.remove(id, channel)) return null;
+        return appCalls.remove(id);
+    }
+
     /** A channel ended: the app's calls that went on it end (their answers cannot come). */
     public void channelClosed(PeerChannel channel) {
         for (Map.Entry<Long, PeerChannel> entry : new ArrayList<>(callChannel.entrySet())) {
             if (entry.getValue() != channel) continue;
-            callChannel.remove(entry.getKey());
-            Answer answer = appCalls.remove(entry.getKey());
+            Answer answer = takeAnswer(entry.getKey(), channel);
             if (answer != null) answer.error(UNLINKED, "unavailable");
         }
         pcCalls.values().removeIf(each -> each == channel);

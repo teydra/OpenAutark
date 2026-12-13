@@ -15,8 +15,8 @@ import android.content.Intent;
 import com.teydralab.autark.android.PhoneUseUpgrade;
 
 public final class BubblePull {
-    /** The bubble's state for the page (main thread): `available` – this build has phone use; `out` – it is on the screen. */
-    public interface State { void changed(boolean available, boolean out); }
+    /** The bubble's state for the page (main thread): `available` – this build has phone use; `out` – bubble visible; `phoneUse` – service connected and consent current. */
+    public interface State { void changed(boolean available, boolean out, boolean phoneUse); }
 
     private static State listener;
     /** The current gesture brought the bubble out: its moves and its drop place it. */
@@ -27,16 +27,21 @@ public final class BubblePull {
     /** `state` hears every change from now on (null: nobody); it hears the current state at once. Main thread. */
     public static void listen(Context context, State state) {
         listener = state;
-        if (state != null) state.changed(UseConsent.available(context), out());
+        changed(context);
     }
 
     /** Stops `state` – only while it is still the one. */
     public static void unlisten(State state) { if (listener == state) listener = null; }
 
-    /** The bubble came or went (TodoButton). Main thread. */
-    static void changed(Context context) {
+    /** Refresh after a bubble or service change, or on return from disclosure. Main thread. */
+    public static void changed(Context context) {
         State state = listener;
-        if (state != null) state.changed(UseConsent.available(context), out());
+        if (state != null) state.changed(UseConsent.available(context), out(), UseConsent.ready(context));
+    }
+
+    /** Link callbacks can arrive off the main thread. Read the current state at delivery. */
+    static void postChanged(Context context) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> changed(context));
     }
 
     private static boolean out() {
@@ -85,7 +90,7 @@ public final class BubblePull {
         return new int[] { homeX, homeY };
     }
 
-    private static void enable(Activity activity) {
+    public static void enable(Activity activity) {
         if (!UseConsent.available(activity)) { PhoneUseUpgrade.prompt(activity); return; }
         try { activity.startActivity(new Intent(activity, UseDisclosure.class)); } catch (RuntimeException error) { EnablePrompt.show(activity); }
     }

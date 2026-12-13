@@ -86,10 +86,15 @@ stubs = {
         static final long ASK_MS = 1000;
         static volatile int steps;
         private static final UseService current = new UseService();
-        static UseService current() { return current; }
+        static boolean connected = true;
+        static UseService current() { return connected ? current : null; }
         private static volatile Runnable changed;
         """ + listeners + """
-        void link(Object owner, boolean up) {}
+        static volatile Object stepOwner;
+        static final java.util.List<Object> recoveries = new java.util.ArrayList<>();
+        void link(Object owner, boolean up) {
+            if (up) recoveries.add(owner);
+        }
         void finished(Object owner, String job) {}
         static class UseError extends Exception {
             final String code;
@@ -97,11 +102,13 @@ stubs = {
         }
         interface Step { Object run(); }
         Step beginStep(Object owner, String op, Object args, String job, String by, String chat) {
+            stepOwner = owner;
             steps++;
             if (!"status".equals(op)) throw new AssertionError(op);
             return () -> "synthetic status";
         }
     """,
+    package + ".phoneuse.BubblePull": "static void postChanged(Object context) {}",
     package + ".phoneuse.SharedFiles": """
         SharedFiles(Object context, String device) {}
         void stop() {}

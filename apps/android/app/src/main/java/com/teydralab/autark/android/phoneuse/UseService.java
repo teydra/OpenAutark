@@ -194,6 +194,7 @@ public final class UseService extends AccessibilityService {
         awake = new Awake(this);
         todo = new TodoButton(this);
         todo.start();
+        BubblePull.changed(this);
         // Turned on by hand in Android's settings without the in-app disclosure: show it now (on "Not now" it switches itself off).
         if (!UseConsent.agreed(this)) {
             try { startActivity(new Intent(this, UseDisclosure.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
@@ -205,6 +206,7 @@ public final class UseService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         current = null;
+        BubblePull.changed(this);
         Notices kept = notices;
         notices = null; // phone use is off: the notifications and their actions go with it
         if (kept != null) kept.clear();

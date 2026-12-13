@@ -68,6 +68,7 @@ import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
 import com.teydralab.autark.android.phoneuse.PhoneAudioText;
 import com.teydralab.autark.android.phoneuse.PlanHearing;
+import com.teydralab.autark.android.phoneuse.UseConsent;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
@@ -134,8 +135,9 @@ final class NativePort {
     private int mixRound;
     private String mixId;
     /** The bubble's state to the page ('bubble.state'). */
-    private final BubblePull.State bubble = (available, out) -> {
-        try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
+    private final BubblePull.State bubble = (available, out, phoneUse) -> {
+        try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out).put("phoneUse", phoneUse)
+                .put("pcConfirmed", phoneUse && UseLink.confirmedFor(attached))); } catch (JSONException ignored) { /* never for booleans */ }
     };
 
     NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener) {
@@ -356,6 +358,7 @@ final class NativePort {
     void syncFront(boolean front) {
         syncProbe++;
         if (front) {
+            BubblePull.changed(activity);
             try { send(new JSONObject().put("t", "sync.probe").put("probe", syncProbe)); }
             catch (JSONException ignored) { /* fixed keys and an integer */ }
         } else if (attached != null) attached.pageState(syncGeneration, false, false);
@@ -432,6 +435,9 @@ final class NativePort {
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
             case "mix.start": mixStart(text(in, "id")); break;
             case "mix.stop": mixStop(text(in, "id")); break;
+            case "phoneUse.review":
+                if (listener.inFront() && UseConsent.available(activity) && !UseConsent.ready(activity)) BubblePull.enable(activity);
+                break;
             case "bubble.pull": { int[] at = onScreen(in); BubblePull.pull(activity, at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }
             case "bubble.park": BubblePull.park(); break;
             case "bubble.home": { int[] at = onScreen(in); BubblePull.home(at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }

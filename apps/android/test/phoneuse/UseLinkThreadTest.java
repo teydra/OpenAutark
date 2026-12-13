@@ -142,8 +142,8 @@ public final class UseLinkThreadTest {
         check(link.contains("private final Runnable onService = this::changed;") && link.contains("UseService.onChange(onService)"));
         // 16.11.2026: the old company's link stops on its own thread, maybe after the next one started – it drops only its own listener.
         check(link.contains("UseService.dropChange(onService)") && !link.contains("UseService.onChange(null)"));
-        check(link.contains("private void changed() { if (!stopped) steps.post(this::attach); }"));
-        check(link.contains("link.onLinked(() -> steps.post(this::attach));")); // every link to a device attaches there, on the step thread
+        check(link.contains("steps.post(() -> attach(generation))"));
+        check(link.contains("link.onLinked(this::changed);")); // every link to a device attaches there, on the step thread
         check(!link.contains(" attach();") && !link.contains("{attach();")); // no direct attach() left anywhere
         // identity-sync P8: no second socket – the app's calls and the device's phoneUse.request go over the page's link
         check(!link.contains("WebSocketClient") && !link.contains("\"token\"") && link.contains("link.serve(\"phoneUse.request\", this::received);"));
