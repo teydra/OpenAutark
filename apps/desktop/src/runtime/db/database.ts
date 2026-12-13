@@ -3,28 +3,42 @@
 // Owns: connection, pragmas, prepared-statement cache, transactions, JSON column helpers.
 // Never: business logic. Repositories in src/runtime/store/* build on this.
 
+import { companyOwnership, type CompanyOwnership } from '../../host/company-ownership.ts';
+import { basename, dirname } from 'node:path';
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 
 export type Row = Record<string, unknown>;
 export type Params = Record<string, SQLInputValue> | SQLInputValue[];
 
 export class Db {
+  private readonly ownership?: CompanyOwnership;
   readonly raw: DatabaseSync;
   private cache = new Map<string, StatementSync>();
   private depth = 0;
 
   constructor(path: string, options: { readonly?: boolean } = {}) {
-    this.raw = new DatabaseSync(path, { timeout: 5000, readOnly: options.readonly ?? false });
-    if (!options.readonly) {
-      this.raw.exec(`
-        PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = NORMAL;
-        PRAGMA foreign_keys = ON;
-        PRAGMA temp_store = MEMORY;
-        PRAGMA cache_size = -16000;
-        PRAGMA wal_autocheckpoint = 1000;
-        PRAGMA secure_delete = ON; -- deleted rows (forgotten knowledge, removed chats) leave no bytes behind
-      `);
+    if (path !== ':memory:' && basename(path).toLowerCase() === 'workforce.db') {
+      this.ownership = companyOwnership(dirname(path), 'shared');
+    }
+    let raw: DatabaseSync | undefined;
+    try {
+      raw = new DatabaseSync(path, { timeout: 5000, readOnly: options.readonly ?? false });
+      this.raw = raw;
+      if (!options.readonly) {
+        this.raw.exec(`
+          PRAGMA journal_mode = WAL;
+          PRAGMA synchronous = NORMAL;
+          PRAGMA foreign_keys = ON;
+          PRAGMA temp_store = MEMORY;
+          PRAGMA cache_size = -16000;
+          PRAGMA wal_autocheckpoint = 1000;
+          PRAGMA secure_delete = ON; -- deleted rows (forgotten knowledge, removed chats) leave no bytes behind
+        `);
+      }
+    } catch (error) {
+      raw?.close();
+      this.ownership?.close();
+      throw error;
     }
   }
 
@@ -84,6 +98,7 @@ export class Db {
     try { this.raw.exec('PRAGMA optimize'); } catch { /* best effort */ }
     this.cache.clear();
     this.raw.close();
+    this.ownership?.close();
   }
 }
 

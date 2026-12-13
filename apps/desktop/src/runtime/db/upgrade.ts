@@ -18,6 +18,7 @@
 // live data, or puts SQL text or paths of the person's files into an error message beyond the data
 // folder's own names.
 
+import { companyOwnership } from '../../host/company-ownership.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -101,6 +102,8 @@ function defaultFree(dir: string): number | undefined {
  * Throws UpgradeError (database closed) when the start must not go on.
  */
 export function openDatabase(options: OpenOptions): Db {
+  // Overlap the probe with the lifetime lease taken by Db.
+  using ownership = companyOwnership(path.dirname(options.file), 'shared');
   if (unmoved(options)) throw new UpgradeError('migration_failed', olderFolder(), { legacyFolder: true });
   probe(options.file);
   let db: Db | undefined;
@@ -146,16 +149,14 @@ export function openDatabase(options: OpenOptions): Db {
 /** True when `file` holds older data this version will copy and migrate (read-only peek; false when unreadable, new or refused). */
 export function upgradePending(file: string): boolean {
   if (!existsSync(file)) return false;
-  let raw: DatabaseSync | undefined;
   try {
-    raw = new DatabaseSync(file, { readOnly: true });
+    using ownership = companyOwnership(path.dirname(file), 'shared');
+    using raw = new DatabaseSync(file, { readOnly: true });
     const row = raw.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value?: string } | undefined;
     const schema = Number(row?.value ?? 0);
     return schema >= MIN_UPGRADE_SCHEMA && schema < SCHEMA_VERSION;
   } catch {
     return false;
-  } finally {
-    try { raw?.close(); } catch { /* closed */ }
   }
 }
 
@@ -176,15 +177,12 @@ function unmoved(options: Pick<OpenOptions, 'file' | 'dataDir'>): boolean {
  */
 function probe(file: string): void {
   if (!existsSync(file)) return;
-  let raw: DatabaseSync | undefined;
   try {
-    raw = new DatabaseSync(file, { readOnly: true });
+    using raw = new DatabaseSync(file, { readOnly: true });
     raw.prepare(`SELECT count(*) FROM sqlite_master`).get();
   } catch (error) {
     if (UNREADABLE.test(message(error))) throw new UpgradeError('data_unreadable', `The data file cannot be read: ${message(error)}`, { cause: error });
     // Anything else (a lock, a WAL that needs writing) is left to the real open below.
-  } finally {
-    try { raw?.close(); } catch { /* closed */ }
   }
 }
 

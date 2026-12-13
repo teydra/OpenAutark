@@ -39,7 +39,7 @@ export const MACHINE_KEY_FILE = 'runtime.key';
 /** 16.11.2026: a company export's secrets file (portability/company.ts) – their values readable, never put into a data folder. */
 export const EXPORT_SECRETS = 'secrets.csv';
 /** Entries of <data> a backup never carries (the database is copied with VACUUM INTO). */
-const NOT_COPIED = new Set([DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, BACKUPS_DIR, 'pre-upgrade', 'accounts', 'logs', 'tmp', 'engine-cwd', 'engine-prompts', 'engine-transcripts', 'chats', 'custom', 'bin', 'workspace',
+const NOT_COPIED = new Set([DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, `${DB_FILE}-journal`, BACKUPS_DIR, 'pre-upgrade', 'accounts', 'logs', 'tmp', 'engine-cwd', 'engine-prompts', 'engine-transcripts', 'chats', 'custom', 'bin', 'workspace',
   'restore-from.json', 'restore-from.json.part', 'restore-failed.json', 'restore-result.json', REMOVED_FILE, // a removal mark never travels into another company
   RUNTIME_FILE, // the running runtime's port and owner token: never in an export, never another company's address
   MACHINE_KEY_FILE]); // this PC's own key (host-node.ts): another PC's key would make its carried-over identity unreadable

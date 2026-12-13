@@ -32,6 +32,8 @@ test('restore at start: the host waits longer, and a backup brings the workspace
     const backup = await f.portability.backup();
     rmSync(path.dirname(voice), { recursive: true, force: true });
     await f.portability.restore(backup.path);
+    await assert.rejects(restoreAtStart(f.paths, new MemoryLogger(), {}), { code: 'conflict' });
+    assert.ok(existsSync(path.join(f.paths.data, RESTORE_MARKER)));
     f.db.close(); // the runtime restores before createCore opens the database
 
     const reasons: string[] = [];
@@ -49,7 +51,7 @@ test('restore at start: the host waits longer, and a backup brings the workspace
   } finally { f.cleanup(); }
 });
 
-test('restore at start never throws: a host that cannot wait longer and a broken marker leave the start going', async () => {
+test('restore at start: a host that cannot wait longer and a broken marker leave the start going', async () => {
   const f = portabilityFixture();
   try {
     writeFileSync(path.join(f.paths.data, RESTORE_MARKER), '{ not json');

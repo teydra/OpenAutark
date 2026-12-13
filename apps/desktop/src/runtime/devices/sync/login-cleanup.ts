@@ -7,6 +7,7 @@
 // Owns: which login files are removed with a dropped account. Never: removes the account row (accounts.remove does), a folder,
 // or a note, and never writes into another company's data.
 
+import { companyOwnership } from '../../../host/company-ownership.ts';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -23,15 +24,14 @@ type CompanyApp = Pick<AppInfo, 'dataDir' | 'companies'>;
 function usedByAnotherCompany(app: CompanyApp, home: string): boolean {
   return listCompanies(app).some((company) => {
     const file = company.current ? undefined : path.join(companyFolder(app, company.id)!, DB_FILE);
-    if (!file || !existsSync(file)) return false;
-    let db: DatabaseSync | undefined;
+    if (!file) return false;
     try {
-      db = new DatabaseSync(file, { readOnly: true });
+      using ownership = companyOwnership(path.dirname(file), 'shared');
+      if (!existsSync(file)) return false;
+      using db = new DatabaseSync(file, { readOnly: true });
       return db.prepare("SELECT home FROM accounts WHERE auth = 'cli' AND home IS NOT NULL").all().some((row) => homeKey(String(row.home)) === homeKey(home));
     } catch {
       return true; // in doubt the sign-in stays
-    } finally {
-      db?.close();
     }
   });
 }

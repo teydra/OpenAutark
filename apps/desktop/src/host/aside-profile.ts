@@ -2,8 +2,9 @@
 // now?" (08.12.2026, restore choice): main/old-profile.ts reads a folder's schema here before it sets it aside or brings it
 // back, and the old-data to-do (runtime/old-data/consent.ts) asks openableAside before it offers to bring the folder back.
 // Both layers call the same function, so the to-do never offers what the start would refuse.
-// Owns: the read-only schema peek and the openable rule. Never: writes, locks or renames anything.
+// Owns: the read-only schema peek and the openable rule. Never changes the profile. Ownership lives beside it.
 
+import { companyOwnership, type CompanyOwnership } from './company-ownership.ts';
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -22,9 +23,12 @@ function walBytes(file: string): number {
  * beside it and takes no lock, so the folder goes aside byte for byte as it was. An immutable read that finds the file
  * damaged is read once more the ordinary way (which honours locks): a running instance's checkpoint is no damage.
  */
-export function readSchema(file: string): number | 'unreadable' | undefined {
-  const quiet = walBytes(file) === 0 ? peekSchema(file, true) : undefined;
-  return quiet === undefined || quiet === 'unreadable' ? peekSchema(file, false) : quiet;
+export function readSchema(file: string, owner?: CompanyOwnership): number | 'unreadable' | undefined {
+  try {
+    using ownership = owner?.covers(path.dirname(file)) ? undefined : companyOwnership(path.dirname(file), 'shared');
+    const quiet = walBytes(file) === 0 ? peekSchema(file, true) : undefined;
+    return quiet === undefined || quiet === 'unreadable' ? peekSchema(file, false) : quiet;
+  } catch { return undefined; }
 }
 
 function peekSchema(file: string, immutable: boolean): number | 'unreadable' | undefined {
@@ -50,14 +54,14 @@ function peekSchema(file: string, immutable: boolean): number | 'unreadable' | u
  * note's path, never another place), exists, holds a workforce.db, and that database's schema is one this app updates
  * (≥ MIN_UPGRADE_SCHEMA) and not newer than this app's own (`appSchema`).
  */
-export function openableAside(dataDir: string, aside: string, appSchema: number): boolean {
+export function openableAside(dataDir: string, aside: string, appSchema: number, owner?: CompanyOwnership): boolean {
   try {
     const dir = path.resolve(aside);
     if (dir === path.resolve(dataDir) || path.dirname(dir) !== path.dirname(path.resolve(dataDir))) return false;
     if (!statSync(dir).isDirectory()) return false;
     const file = path.join(dir, DATABASE);
     if (!existsSync(file)) return false;
-    const schema = readSchema(file);
+    const schema = readSchema(file, owner);
     return typeof schema === 'number' && schema >= MIN_UPGRADE_SCHEMA && schema <= appSchema;
   } catch { return false; }
 }

@@ -13,6 +13,7 @@
 // Owns: the marker, the swap and the result file. Never: runs while the database is open, or retries a failed
 // restore at every start (a failed marker is renamed to restore-failed.json).
 
+import { companyOwnership } from '../../host/company-ownership.ts';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -30,7 +31,7 @@ const MARKER_FORMAT = 'workforce-restore';
  * Always moved aside: the database files, the settings, the look, the agent folders and the memory tree (the backup's copies
  * come back; a backup from before the folders gets them written from its database at the start).
  */
-const ALWAYS = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, 'settings.json', 'theme.css', 'agents', 'memory'];
+const ALWAYS = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, `${DB_FILE}-journal`, 'settings.json', 'theme.css', 'agents', 'memory'];
 /** Backup entries that are not data-folder entries (the manifest, the workspace's and its agents' skills, a v2 backup's own skills
  *  layout) or never put back (another PC's runtime.key, in a backup made before it was left out; an export's readable secrets). */
 const NOT_DATA = new Set([MANIFEST_FILE, WORKSPACE_SKILLS, AGENT_SKILLS, 'skills', MACHINE_KEY_FILE, EXPORT_SECRETS]);
@@ -98,6 +99,8 @@ export interface ApplyOptions {
 export function applyPendingRestore(dataDir: string, log: Logger, options: ApplyOptions = {}): boolean {
   const now = options.now ?? Date.now();
   const markerFile = path.join(dataDir, RESTORE_MARKER);
+  if (!existsSync(markerFile)) return false;
+  using ownership = companyOwnership(dataDir, 'exclusive');
   if (!existsSync(markerFile)) return false;
   let folder = '';
   let backupAt = 0;

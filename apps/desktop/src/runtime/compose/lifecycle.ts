@@ -8,6 +8,7 @@
 // Owns: the restore call at start and the stop order. Never: business logic, timers, polling or
 // starting anything.
 
+import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger, Paths } from '../contracts.ts';
 import type { Host } from '../host.ts';
 import { applyPendingRestore, restorePending } from '../portability/restore.ts';
@@ -19,7 +20,7 @@ import type { Core } from './services.ts';
 
 /**
  * Applies a restore staged by system.restore (before createCore opens the database); true when
- * applied (applyPendingRestore logs the outcome with its details). Never throws.
+ * applied (applyPendingRestore logs the outcome with its details). Ownership conflicts stop startup with the marker intact.
  */
 export async function restoreAtStart(paths: Pick<Paths, 'data' | 'workspace'>, log: Logger, host: Pick<Host, 'extendBoot'>): Promise<boolean> {
   // MM7: copying a large backup in may take longer than the host's normal wait for 'ready'.
@@ -29,6 +30,8 @@ export async function restoreAtStart(paths: Pick<Paths, 'data' | 'workspace'>, l
     applied = applyPendingRestore(paths.data, log, { workspace: paths.workspace });
   } catch (error) {
     log.error('staged restore failed', { error: String(error) });
+    // Do not accept new writes that a still-pending restore would replace on retry.
+    if (error instanceof WorkforceError && error.code === 'conflict') throw error;
   }
   return applied;
 }

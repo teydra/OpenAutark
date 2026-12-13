@@ -18,6 +18,7 @@
 // Never: deletes, copies or changes the old data (a rename that failed leaves one line in its logs, as the repair start
 // after it does), overwrites a folder, or touches another company's folder.
 
+import { companyOwnership, type CompanyOwnership } from '../host/company-ownership.ts';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -78,14 +79,14 @@ function oldFolderOnly(dataDir: string): boolean {
 }
 
 /** Why this folder must go aside, or undefined when the start goes on with it as it is. */
-export function oldProfileVerdict(dataDir: string, version: string): OldProfileVerdict | undefined {
+export function oldProfileVerdict(dataDir: string, version: string, owner?: CompanyOwnership): OldProfileVerdict | undefined {
   const file = path.join(dataDir, DATABASE);
   if (!existsSync(file)) {
     if (!oldFolderOnly(dataDir)) return undefined;
     const schema = readSchema(path.join(path.dirname(dataDir), OLD_FOLDER, DATABASE));
     return { reason: 'old_folder', ...(typeof schema === 'number' && schema > 0 ? { schema } : {}) };
   }
-  const schema = readSchema(file);
+  const schema = readSchema(file, owner);
   if (schema === 'unreadable') return { reason: 'unreadable' };
   if (schema !== undefined && schema > 0 && schema < MIN_UPGRADE_SCHEMA) return { reason: 'older_schema', schema };
   return pinned(dataDir, version);
@@ -172,8 +173,11 @@ function hasOwnEntries(dir: string): boolean {
 export function moveAsideOldProfile(input: MoveAsideInput): MoveAside {
   const dataDir = path.resolve(input.dataDir);
   const now = (input.now ?? Date.now)();
+  let lock: CompanyOwnership;
+  try { lock = companyOwnership(dataDir, 'exclusive'); } catch { return { kind: 'held' }; }
+  using owner = lock;
   let verdict: OldProfileVerdict | undefined;
-  try { verdict = oldProfileVerdict(dataDir, input.version); } catch { return { kind: 'none' }; }
+  try { verdict = oldProfileVerdict(dataDir, input.version, owner); } catch { return { kind: 'none' }; }
   if (!verdict) return { kind: 'none' };
   if (heldByRunningApp(dataDir, input.platform)) return { kind: 'held' };
   // The old name's folder stays where it is; "Autark" goes aside only when something of its own lies in it (a repair start's journal).
@@ -242,7 +246,7 @@ function swapIn(dataDir: string, aside: string, incoming: string, input: MoveAsi
  * newer work is just another set-aside profile, and undoing is the same choice again. The folder is checked again right
  * before any rename (openableAside); when it fails nothing is renamed and the note carries one line for the to-do.
  */
-function bringBackOld(input: MoveAsideInput, dataDir: string, now: number, appSchema: number): FreshStartResult {
+function bringBackOld(input: MoveAsideInput, dataDir: string, now: number, appSchema: number, owner: CompanyOwnership): FreshStartResult {
   let current: OldProfileNote | undefined;
   try { current = parseOldProfileNote(readFileSync(path.join(dataDir, OLD_PROFILE_FILE), 'utf8')); } catch { /* none */ }
   const refuse = (problem: string): FreshStartResult => {
@@ -251,17 +255,22 @@ function bringBackOld(input: MoveAsideInput, dataDir: string, now: number, appSc
     return { kind: 'failed', message: problem, restore: true, ...(told ? { told: true as const } : {}) };
   };
   const old = current ? path.resolve(current.path) : undefined;
-  if (!old || !openableAside(dataDir, old, appSchema)) {
+  let lock: CompanyOwnership | undefined;
+  if (old && path.dirname(old) === path.dirname(dataDir) && existsSync(old)) {
+    try { lock = companyOwnership(old, 'exclusive'); } catch { return refuse('Close other apps using your old data and try again. Nothing was moved.'); }
+  }
+  using incoming = lock;
+  if (!old || !incoming || !openableAside(dataDir, old, appSchema, incoming)) {
     return refuse('Your old data could not be brought back: this Autark can no longer open it. Nothing was moved.');
   }
   const aside = asideName(dataDir, now);
-  const schema = readSchema(path.join(dataDir, DATABASE));
+  const schema = readSchema(path.join(dataDir, DATABASE), owner);
   const note: OldProfileNote = { reason: 'restored', path: aside, at: now, ...(typeof schema === 'number' && schema > 0 ? { schema } : {}) };
   const swapped = swapIn(dataDir, aside, old, input);
   if (swapped === 'unchanged') return refuse('Your old data could not be brought back: its folder is in use. Close other Autark windows or apps using it, then try again. Nothing was moved.');
   if (swapped === 'stranded') return { kind: 'failed', restore: true, message: `Autark could not bring back your old data. Your newer data is safe in ${aside}. Nothing was deleted.` };
   if (!writeNote(dataDir, note)) logLine(dataDir, `old profile brought back; its note could not be written – the newer data is in ${path.basename(aside)}`, now);
-  logLine(dataDir, `old profile brought back (schema ${readSchema(path.join(dataDir, DATABASE)) ?? '?'}); the newer one set aside: ${path.basename(aside)} – nothing deleted`, now);
+  logLine(dataDir, `old profile brought back (schema ${readSchema(path.join(dataDir, DATABASE), owner) ?? '?'}); the newer one set aside: ${path.basename(aside)} – nothing deleted`, now);
   return { kind: 'moved', note, aside };
 }
 
@@ -269,6 +278,9 @@ export function applyFreshStart(input: MoveAsideInput, token: string): FreshStar
   const dataDir = path.resolve(input.dataDir);
   const now = (input.now ?? Date.now)();
   const unchanged: FreshStartResult = { kind: 'failed', message: 'Your data folder was not moved. Close other Autark windows or apps using it, then try again.' };
+  let lock: CompanyOwnership;
+  try { lock = companyOwnership(dataDir, 'exclusive'); } catch { return unchanged; }
+  using owner = lock;
   let request: { version?: unknown; schema?: unknown; at?: unknown; restore?: unknown; appSchema?: unknown };
   try {
     if (!TOKEN.test(token) || !lstatSync(dataDir).isDirectory() || heldByRunningApp(dataDir, input.platform)) return unchanged;
@@ -279,13 +291,13 @@ export function applyFreshStart(input: MoveAsideInput, token: string): FreshStar
     if (!request || request.version !== input.version || typeof request.at !== 'number' || now - request.at > 10 * 60_000) return unchanged;
     unlinkSync(file);
   } catch { return unchanged; }
-  if (request.restore === true) return typeof request.appSchema === 'number' ? bringBackOld(input, dataDir, now, request.appSchema) : unchanged;
+  if (request.restore === true) return typeof request.appSchema === 'number' ? bringBackOld(input, dataDir, now, request.appSchema, owner) : unchanged;
 
   const aside = asideName(dataDir, now);
   const oldFolder = oldFolderOnly(dataDir);
   const original = oldFolder ? path.join(path.dirname(dataDir), OLD_FOLDER) : aside;
   const schema = oldFolder ? readSchema(path.join(original, DATABASE))
-    : typeof request.schema === 'number' ? request.schema : readSchema(path.join(dataDir, DATABASE));
+    : typeof request.schema === 'number' ? request.schema : readSchema(path.join(dataDir, DATABASE), owner);
   const note: OldProfileNote = {
     reason: oldFolder ? 'old_folder' : 'start_fresh',
     path: original, at: now,

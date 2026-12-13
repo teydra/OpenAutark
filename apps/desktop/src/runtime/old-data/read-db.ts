@@ -6,6 +6,7 @@
 // Owns: opening, closing and the read-only queries of the old database. Never: opens it writable, writes, locks or
 // creates a file in the old folder, or returns a secret's plain value.
 
+import { companyOwnership, type CompanyOwnership } from '../../host/company-ownership.ts';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -33,11 +34,13 @@ function walBytes(file: string): number {
 }
 
 export class OldDb {
+  private readonly ownership: CompanyOwnership;
   private readonly raw: DatabaseSync;
   private readonly copyDir?: string;
   private readonly tables = new Map<string, Set<string>>();
 
-  private constructor(raw: DatabaseSync, copyDir?: string) {
+  private constructor(raw: DatabaseSync, ownership: CompanyOwnership, copyDir?: string) {
+    this.ownership = ownership;
     this.raw = raw;
     this.copyDir = copyDir;
   }
@@ -46,6 +49,7 @@ export class OldDb {
   static open(oldDir: string, tempRoot: string): OldDb {
     const file = path.join(oldDir, OLD_DATABASE);
     if (!existsSync(file)) throw new Error('no database in the old folder');
+    const ownership = companyOwnership(oldDir, 'shared');
     let copyDir: string | undefined;
     let raw: DatabaseSync | undefined;
     try {
@@ -61,9 +65,10 @@ export class OldDb {
         raw = new DatabaseSync(url, { readOnly: true });
       }
       raw.prepare('SELECT count(*) FROM sqlite_master').get();
-      return new OldDb(raw, copyDir);
+      return new OldDb(raw, ownership, copyDir);
     } catch (error) {
       try { raw?.close(); } catch { /* closed */ }
+      ownership.close();
       if (copyDir) rmSync(copyDir, { recursive: true, force: true });
       throw error;
     }
@@ -71,6 +76,7 @@ export class OldDb {
 
   close(): void {
     try { this.raw.close(); } catch { /* closed */ }
+    this.ownership.close();
     if (this.copyDir) rmSync(this.copyDir, { recursive: true, force: true });
   }
 
