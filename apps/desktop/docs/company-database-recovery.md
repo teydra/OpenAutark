@@ -72,8 +72,58 @@ intent outside the directory being renamed.
   propagates, but that marker may already be absent. Its persistence is uncertain.
 - `company-ownership.test.ts` kills child processes during moves and promotion and checks
   restart refusal and recovery from scratch copies. The kernel and its caches stay alive.
-- Neither exercise proves power-loss durability. That requires separate crash testing of
+- These exercises cannot prove power-loss durability. That requires separate crash testing of
   the filesystem and storage stack, including whether the device honors flush requests.
+
+### Linux boundary replay
+
+From `apps/desktop`, run `node test/unit/db/replacement-boundaries.test.ts` with
+Node 26.14.0. Each scenario records a control trace, then uses a new temporary
+fixture for every SIGKILL after a traced operation and every EIO before a directory
+fsync. Repeated syncs of one path count separately. The test checks the trace prefix
+and pins the event counts. Node changes to the implementation of flushed writes
+or recursive copies can require reviewing those counts.
+
+| Synthetic path | SIGKILL | Directory EIO |
+| --- | ---: | ---: |
+| Restore with shared and agent skills | 52 | 18 |
+| Restore into an empty company | 36 | 16 |
+| Repair with original WAL and SHM | 29 | 9 |
+| Repair with original persistent rollback journal | 26 | 9 |
+| Automatic displacement / failed rename | 14 / 7 | 4 / 2 |
+| Fresh start / second rename fails | 13 / 13 | 4 / 3 |
+| Bring back / second rename fails | 21 / 22 | 6 / 7 |
+
+On Linux with Node 26.14.0 at base `ca07c7db5`, all 233 kills and 78 directory
+faults passed. Excluding the ten controls, 35 restarts saw the original state,
+31 saw the new state and 245 refused without cleanup or success.
+
+A new Node process checks startup ownership and runs login cleanup from another
+company. A committed WAL row protects one synthetic login. An unused login tests
+that deletion actually works when the sibling database is readable. On refusal,
+both logins must survive and the fixture must remain byte-identical apart from
+test traces and the lease database's own rollback journal. SQLite removed that
+journal on reacquisition after SIGKILL. The company database journal is checked.
+
+For readable states the checks cover integrity, generation, account and machine
+identity, saved originals, settings, shared and agent skills. SQLite may checkpoint
+both databases during identity transfer. The committed rows must survive. A fresh
+profile or automatic displacement must have the recovery note and intact saved
+profile before the intentionally empty live folder is accepted.
+
+The final live intent unlink leaves a real reporting gap. A crash or directory
+sync error there can leave the complete new state accessible without a restore
+result, or with the repair flag still set. A fresh process sees the current kernel
+view. It cannot say whether an unflushed unlink would survive a power failure.
+Refusal can also leave a partially copied workspace that needs manual recovery.
+
+Coverage starts after staging. It covers the JavaScript filesystem calls on these
+paths, including intent flushes, moves, copies, data and directory syncs, note
+publication and intent removal. It excludes SQLite's internal I/O, individual
+steps inside native copies, hot rollback journal recovery and combinations of
+multiple sync failures. Restart exercises the ownership and cleanup entry points
+without launching Electron, replaying a pending restore into an unmarked folder
+or initializing an empty database.
 
 ## Release blockers
 
