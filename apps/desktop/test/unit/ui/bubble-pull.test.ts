@@ -116,3 +116,19 @@ test('Android Devices offers one Review tap only when off and routes it to the e
   assert.ok(pull.includes('new Intent(activity, UseDisclosure.class)'));
   assert.doesNotMatch(port + pull, /UseConsent\.agree\(/);
 });
+
+test('Settings drops confirmation on PC switch and service loss while the link stays up', () => {
+  for (const out of [false, true]) {
+    const state = (phoneUse: boolean, pcConfirmed: boolean) =>
+      bubbleStateOf({ t: 'bubble.state', available: true, out, phoneUse, pcConfirmed });
+    assert.equal(phoneUseHint(state(true, true)), 'Allowed · PC confirmed');
+    assert.equal(phoneUseHint(state(true, false)), 'Allowed · PC unconfirmed');
+    assert.equal(phoneUseHint(state(true, true)), 'Allowed · PC confirmed');
+    for (const stale of [true, false]) {
+      const off = state(false, stale);
+      assert.equal(off.pcConfirmed, undefined);
+      assert.equal(phoneUseHint(off), 'Off on this phone');
+    }
+    assert.equal(phoneUseHint(state(true, false)), 'Allowed · PC unconfirmed');
+  }
+});

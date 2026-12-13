@@ -114,7 +114,7 @@ public final class UseLink {
         UseLink current = linked;
         if (current == null || current.link != page) return false;
         synchronized (current.lock) {
-            return current.readyConfirmed && current.reachable();
+            return current.readyConfirmed && current.reachable() && UseConsent.ready(current.context);
         }
     }
 

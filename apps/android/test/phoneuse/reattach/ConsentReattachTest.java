@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 public final class ConsentReattachTest {
-    private final PeerChannel peer = new PeerChannel();
+    private volatile PeerChannel peer = new PeerChannel();
     private final PageLink page = new PageLink(() -> peer, Runnable::run);
 
     public static void main(String[] args) throws InterruptedException {
@@ -52,6 +52,76 @@ public final class ConsentReattachTest {
             Map<String, Object> allowed = status(2);
             check("synthetic status".equals(allowed.get("result")) && UseService.steps == 1,
                     "Phone use must serve status after Agree", allowed);
+
+            PeerChannel a = peer;
+            PeerChannel b = new PeerChannel();
+            peer = b;
+            page.linked(b, "B", true);
+            check(!UseLink.confirmedFor(page), "B cannot inherit A's confirmation", b);
+            var pendingB = expectAttach(true);
+            succeed(a, pendingB);
+            check(!UseLink.confirmedFor(page), "A cannot confirm B's request", pendingB);
+            page.fromPc(a, Json.map("id", pendingB.get("id"), "error", Json.map("message", "wrong PC")));
+            succeed(b, pendingB);
+            check(UseLink.confirmedFor(page), "B's request must still be pending", pendingB);
+
+            UseService.notifyChanged();
+            var lateB = expectAttach(true);
+            var answers = new java.util.ArrayList<String>();
+            PageLink.Answer answer = new PageLink.Answer() {
+                public void result(Object result) { answers.add("result"); }
+                public void error(String message, String code) { answers.add(code); }
+            };
+            page.appCall("synthetic.reply", Json.map(), answer);
+            var original = next("B reply probe");
+            page.appCall("synthetic.close", Json.map(), answer);
+            var closing = next("B close probe");
+            peer = a;
+            page.linked(a, "A", true);
+            var pendingA = expectAttach(true);
+            succeed(b, lateB);
+            check(!UseLink.confirmedFor(page), "late B success cannot confirm A", lateB);
+            succeed(a, original);
+            succeed(a, closing);
+            check(answers.isEmpty(), "current route cannot claim B's calls", answers);
+            succeed(b, original);
+            succeed(b, original);
+            page.channelClosed(b);
+            succeed(b, closing);
+            check(answers.equals(java.util.List.of("result", "unavailable")),
+                    "original channel must settle each call exactly once", answers);
+            succeed(a, pendingA);
+            check(UseLink.confirmedFor(page), "A must confirm for itself", pendingA);
+
+            UseConsent.revoke(disclosure);
+            check(!UseConsent.ready(disclosure) && !UseLink.confirmedFor(page), "revoked while linked", prefs);
+            UseService.notifyChanged();
+            var revoked = expectAttach(false);
+            succeed(revoked);
+            check(!UseLink.confirmedFor(page), "revoked attach cannot confirm", revoked);
+            var denied = status(3);
+            check(denied.get("error") instanceof Map<?, ?> failure && "off".equals(failure.get("code"))
+                    && UseService.steps == 1, "revocation must block status", denied);
+
+            disclosure.clickAgree();
+            var renewed = expectAttach(true);
+            check(!UseLink.confirmedFor(page), "Agree requires fresh confirmation", renewed);
+            succeed(renewed);
+            check(UseLink.confirmedFor(page), "renewed agreement confirmed", renewed);
+            UseService.connected = false;
+            check(page.linked() && UseConsent.agreed(disclosure) && !UseConsent.ready(disclosure)
+                    && !UseLink.confirmedFor(page), "service lost before change notification", renewed);
+            UseService.notifyChanged();
+            var offline = expectAttach(false);
+            succeed(offline);
+            check(page.linked() && !UseLink.confirmedFor(page), "service absent on live link", offline);
+            UseService.connected = true;
+            UseService.notifyChanged();
+            var restored = expectAttach(true);
+            check(!UseLink.confirmedFor(page), "service return needs a fresh reply", restored);
+            succeed(restored);
+            check(UseLink.confirmedFor(page), "service restored and confirmed", restored);
+
             UseService.notifyChanged();
             var malformed = expectAttach(true);
             check(!UseLink.confirmedFor(page), "new attempt must clear confirmation", malformed);
@@ -78,7 +148,11 @@ public final class ConsentReattachTest {
     }
 
     private void succeed(Map<String, Object> frame) {
-        page.fromPc(peer, Json.map("id", frame.get("id"), "result", Json.map("pcs", java.util.List.of())));
+        succeed(peer, frame);
+    }
+
+    private void succeed(PeerChannel from, Map<String, Object> frame) {
+        page.fromPc(from, Json.map("id", frame.get("id"), "result", Json.map("pcs", java.util.List.of())));
     }
 
     private Map<String, Object> status(int id) throws InterruptedException {
