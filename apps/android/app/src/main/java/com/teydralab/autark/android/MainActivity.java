@@ -787,6 +787,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == NativePort.DICTATION_PERMISSION && port != null) port.micPermissionResult();
         if (code == AppNotices.REQUEST_NOTIFICATIONS) optional(this::offerFullScreenCalls);
         if (!PairScreens.onPermissionResult(code, results) && chrome != null) chrome.permissionResult(code);
     }

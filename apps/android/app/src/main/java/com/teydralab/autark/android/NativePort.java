@@ -129,8 +129,11 @@ final class NativePort {
     private boolean voice;
     /** The longest the page waits to be moved to the PC that rang (movePage); the page gives up a little later. */
     private static final long MOVE_MS = 5_000;
-    /** The page's dictation take with the phone's sound (main thread), and the latest 'mix.start' (an older answer is dropped). */
+    /** One native dictation source for mic.start or the opt-in mix.start. A stop invalidates pending answers. */
     private MixedMic mix;
+    static final int DICTATION_PERMISSION = 49;
+    private int permissionRound = -1;
+    private boolean permissionReturned;
     private int mixRound;
     private String mixId;
     /** The bubble's state to the page ('bubble.state'). */
@@ -216,23 +219,67 @@ final class NativePort {
         } catch (JSONException ignored) { /* never for these values */ }
     }
 
-    /** The page's dictation take `id` starts with the switch on (main thread): Android's question, then the mixed blocks. */
+    /** mic.start uses the existing PCM channel but never requests a projection, even if the switch changes. */
+    private void micStart(String id) {
+        if (id == null) return;
+        if (!foregroundPage() || permissionRound != -1) { micFailed(id); return; }
+        mixStop(null);
+        mixId = id;
+        if (activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            sourceFor(id, mixRound).got(null, null);
+            return;
+        }
+        permissionRound = mixRound;
+        activity.requestPermissions(new String[] { android.Manifest.permission.RECORD_AUDIO }, DICTATION_PERMISSION);
+    }
+
+    private boolean foregroundPage() {
+        return listener.inFront() && port != null && view != null && origin.get() != null
+                && ConnectionAddress.sameOrigin(origin.get(), view.getUrl());
+    }
+
+    void micPermissionResult() {
+        if (permissionRound == -1) return;
+        permissionReturned = true;
+        resumeMic();
+    }
+
+    /** Permission can return before onResume. A stop or navigation invalidates the waiting take. */
+    private void resumeMic() {
+        if (!permissionReturned || !listener.inFront()) return;
+        permissionReturned = false;
+        int round = permissionRound;
+        permissionRound = -1;
+        if (round != mixRound || mixId == null) return;
+        if (foregroundPage()) sourceFor(mixId, round).got(null, null); // Mic.start checks RECORD_AUDIO again
+        else micFailed(mixId);
+    }
+
+    private void micFailed(String id) {
+        send(message("mix.failed", "id", id, "problem", "The microphone did not open."));
+    }
+
     private void mixStart(String id) {
         if (id == null) return;
         mixStop(null);
-        int round = mixRound;
         mixId = id;
-        PhoneAudioAsk.Done answer = (projection, why) -> {
+        PhoneAudioAsk.Done answer = sourceFor(id, mixRound);
+        if (PhoneAudio.on(activity)) PhoneAudioAsk.ask(activity, () -> {}, answer);
+        else answer.got(null, null);
+    }
+
+    private PhoneAudioAsk.Done sourceFor(String id, int round) {
+        return (projection, why) -> {
             if (round != mixRound || port == null) { PhoneAudio.release(activity, projection); return; } // the take went meanwhile
             MixedMic source = new MixedMic(activity, projection, (reason) -> main.post(() -> {
                 if (round == mixRound) send(message("mix.alone", "id", id, "problem", PhoneAudioText.line(reason, false)));
             }));
-            boolean opened = source.start((block, count) -> sendPcm(id, block, count), () -> main.post(() -> {
+            boolean opened = source.start((block, count) -> sendPcm(id, round, block, count), () -> main.post(() -> {
                 if (round != mixRound) return;
                 mixStop(null);
                 send(message("mix.lost", "id", id));
             }));
-            if (!opened) { source.stop(); mixId = null; send(message("mix.failed", "id", id, "problem", "The microphone did not open.")); return; }
+            if (!opened) { source.stop(); mixId = null; micFailed(id); return; }
             mix = source;
             try {
                 JSONObject started = new JSONObject().put("t", "mix.started").put("id", id).put("phone", source.phoneOn());
@@ -241,8 +288,6 @@ final class NativePort {
                 send(started);
             } catch (JSONException ignored) { /* never for these values */ }
         };
-        if (PhoneAudio.on(activity)) PhoneAudioAsk.ask(activity, () -> {}, answer); // End: the page's voice.stop ends the take
-        else answer.got(null, null); // switched off meanwhile: the microphone alone, as asked
     }
 
     /** The page's take `id` ended (null: whichever runs – the page went, a new take): the recording and its projection end. */
@@ -256,10 +301,14 @@ final class NativePort {
     }
 
     /** One mixed block to the page (the microphone's thread): PCM16 little-endian, base64. */
-    private void sendPcm(String id, short[] block, int count) {
+    private void sendPcm(String id, int round, short[] block, int count) {
         byte[] bytes = new byte[count * 2];
         for (int i = 0; i < count; i++) { bytes[2 * i] = (byte) block[i]; bytes[2 * i + 1] = (byte) (block[i] >> 8); }
-        try { send(new JSONObject().put("t", "mix.pcm").put("id", id).put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))); } catch (JSONException ignored) { /* never for a string */ }
+        String data = Base64.encodeToString(bytes, Base64.NO_WRAP);
+        // Order the first block after mix.started and never hand a late block to another page.
+        main.post(() -> {
+            if (round == mixRound && mix != null) send(message("mix.pcm", "id", id, "data", data));
+        });
     }
 
     /** The last crash's report the person chose to send (main thread): it goes to the page once it has its port. */
@@ -317,6 +366,7 @@ final class NativePort {
             status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
+            status.put("dictationMic", true);
             if (limitUntil > 0) status.put("limit", limitUntil);
             if (floor != null) status.put("floor", floor.appOld ? "app" : "pc").put("floorPc", floor.pc);
             if (floor != null && floor.app != null) status.put("floorApp", floor.app);
@@ -356,6 +406,7 @@ final class NativePort {
     void syncFront(boolean front) {
         syncProbe++;
         if (front) {
+            resumeMic();
             try { send(new JSONObject().put("t", "sync.probe").put("probe", syncProbe)); }
             catch (JSONException ignored) { /* fixed keys and an integer */ }
         } else if (attached != null) attached.pageState(syncGeneration, false, false);
@@ -430,6 +481,7 @@ final class NativePort {
             case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, SystemClock.uptimeMillis() + MOVE_MS); break; }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
+            case "mic.start": micStart(text(in, "id")); break;
             case "mix.start": mixStart(text(in, "id")); break;
             case "mix.stop": mixStop(text(in, "id")); break;
             case "bubble.pull": { int[] at = onScreen(in); BubblePull.pull(activity, at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }
