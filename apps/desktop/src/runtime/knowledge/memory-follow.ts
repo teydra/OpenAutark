@@ -9,8 +9,9 @@ import type { Logger } from '../contracts.ts';
 import type { RootEvent, RootWatcher } from '../root/watcher.ts';
 import type { Db } from '../db/database.ts';
 import { forgetBlobsBelow, noteBlobs, scanChanged } from './memory-blobs.ts';
-import { MEMORY_ENTRY, isEntryName, type MemoryTree } from './memory-tree.ts';
-import type { MemoryVectors } from './search.ts';
+import { MEMORY_ENTRY, isEntryName, itemOfEntry, type MemoryTree } from './memory-tree.ts';
+import { noteKey, type MemoryVectors } from './search.ts';
+import { meaningDoc, meaningText } from '../vectors/meaning.ts';
 
 export class MemoryFollow {
   private readonly db: Db;
@@ -41,11 +42,25 @@ export class MemoryFollow {
 
   changed(rel: string): void {
     this.noteBlobs(rel);
+    this.noteMeaning(rel);
   }
 
   removed(rel: string): void {
     this.noteBlobs(rel);
     if (isEntryName(rel)) this.forget(rel); // a _folder.md or a hidden file never had a meaning of its own
+  }
+
+  /** A new or changed note's meaning is queued as it comes (while a model is on; the queue embeds it in the background). Never stops a memory write. */
+  private noteMeaning(rel: string): void {
+    try {
+      const vectors = this.vectors();
+      if (!isEntryName(rel) || !vectors?.available()) return;
+      const entry = this.tree.read(rel);
+      const item = entry && itemOfEntry(entry);
+      if (item) vectors.index?.([meaningDoc(noteKey(item), noteKey(item), meaningText(item))]);
+    } catch (error) {
+      this.log?.warn('memory: the meaning of a memory file was not queued', { file: rel, error: String(error) });
+    }
   }
 
   /** Never stops a memory write. */

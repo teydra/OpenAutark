@@ -68,5 +68,6 @@ final class CallSession {
         KeepAlive.nativeCall(app, false);
         CallConnectionService.ended(ended);
         CallAudioRoute.reset(app);
+        MainActivity.incomingChanged(); // a call the page never took is the page's to show again
     }
 }

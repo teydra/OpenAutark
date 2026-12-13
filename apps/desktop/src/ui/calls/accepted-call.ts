@@ -5,7 +5,11 @@
 // does not answer: there the address only opens the chat, whose incoming card has its own Accept.
 // While the page asks, the ring is taken: the call row stays 'ringing' until the voice stands, and the page must not show
 // its own ring card, line or tone over the call the person just accepted (10.12.2026).
-// Owns: that check, its two waits and the set of taken rings. Never: starts audio (calls/CallPill.tsx takeAnswer does) or keeps the answer.
+// Which PC answers (21.1.69): only the PC that rang holds the call live – its agent speaks there, its call.say reaches it – and
+// the phone's page is on whichever PC of the company its link came up on first. So the answer asks the PC that rang
+// (calls.start `there`); another PC refuses, naming it, and the app moves the page there (atRingingPc: {t:'call.pc', pc} →
+// the same with `on`: the page rides that PC now, or the app gave up).
+// Owns: that check, its two waits, the app's move and the set of taken rings. Never: starts audio (calls/CallPill.tsx takeAnswer does) or keeps the answer.
 
 import { signal, type ReadonlySignal } from '@preact/signals';
 import { onNative, sendNative } from '../pwa/native-port.ts';
@@ -14,6 +18,8 @@ import { onNative, sendNative } from '../pwa/native-port.ts';
 export const APP_WAIT_MS = 8000;
 /** How long the ring may take to show in the call list after a cold start; the app ends its call after 30 s. */
 export const RING_WAIT_MS = 15_000;
+/** How long the app may take to move the page to the PC that rang (it says `on: false` itself after 5 s). */
+export const MOVE_WAIT_MS = 7000;
 
 export interface RingFacts { callId: string; state: string; until?: number }
 
@@ -29,6 +35,21 @@ export function appAccepted(callId: string, waitMs: number = APP_WAIT_MS): Promi
     const timer = setTimeout(() => finish(false), waitMs);
     offs.push(onNative('call.accepted', (msg) => finish(msg.callId === callId)));
     offs.push(onNative('port', () => { sendNative({ t: 'call.accepted' }); })); // at once when the port is here, else when it comes
+  });
+}
+
+/**
+ * Asks the app to put the phone's page on `pc`, the PC that rang; true once the page rides it (the app pins it there for a
+ * minute, also across a link flap), false when the app gave up, did not answer or is not there. Only the Android app does
+ * this (its 'status' says callPc).
+ */
+export function atRingingPc(pc: string, waitMs: number = MOVE_WAIT_MS): Promise<boolean> {
+  return new Promise((resolve) => {
+    let off: () => void = () => undefined;
+    const finish = (on: boolean) => { clearTimeout(timer); off(); resolve(on); };
+    const timer = setTimeout(() => finish(false), waitMs);
+    off = onNative('call.pc', (msg) => { if (msg.pc === pc) finish(msg.on === true); });
+    if (!sendNative({ t: 'call.pc', pc })) finish(false);
   });
 }
 

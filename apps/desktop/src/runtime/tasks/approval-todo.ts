@@ -1,5 +1,6 @@
 // A security approval request as the person's to-do (Sicher-Runde 19.11.2026): a choice with "Allow once", "Always:
-// <switch>", "Always: <place>" (when the request names one) and "No", chat-free, so it stands on the Tasks page and is pushed
+// <switch>", "Always: <place>" (when the request names one) and "No" – the two "Always" behind the card's "More"
+// (11.12.2026) –, chat-free, so it stands on the Tasks page and is pushed
 // like every new to-do (tasks/give.ts tellGiven). It leads with one plain sentence and speaks the person's language
 // (10.12.2026, shared/text/permission-words.ts); the exact step is behind "Details" (the to-do's askDetail). Made by the app itself (SYSTEM_ID, FX1 19.11.2026: the asking agent is
 // named in the title, but the to-do is not its own to finish or drop) with the runtime's own widget; its client id
@@ -11,7 +12,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
-import { answerWords, closedWords, permissionLang, secureWords, type PermissionLang } from '../../shared/text/permission-words.ts';
+import { answerWords, closedWords, moreWords, permissionLang, secureWords, type PermissionLang } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Db } from '../db/database.ts';
@@ -42,10 +43,14 @@ function pcName(s: TodoServices): string | undefined {
   } catch { return undefined; }
 }
 
+/** The lasting answers: they stand behind the card's "More" (11.12.2026, task 24.1.16 – the card shows Allow once, No, More). */
+const LASTING: ReadonlySet<ApprovalAnswer> = new Set(['setting', 'place']);
+
 /** The choice the person answers. */
 export function approvalWidget(request: Pick<ApprovalRequest, 'agentName' | 'sentence' | 'capability' | 'place'>, lang: PermissionLang): UiBlock {
   const answers: ApprovalAnswer[] = ['once', 'setting', ...(request.place ? ['place' as const] : []), 'decline'];
-  return { type: 'choice', question: questionOf(request), options: answers.map((value) => ({ value, label: answerWords(request, value, lang) })) } as unknown as UiBlock;
+  const options = answers.map((value) => ({ value, label: answerWords(request, value, lang), ...(LASTING.has(value) ? { more: true } : {}) }));
+  return { type: 'choice', question: questionOf(request), options, moreLabel: moreWords(lang) } as unknown as UiBlock;
 }
 
 /** The question and the to-do's title: who asks, then the plain sentence (one that already starts with the name stands alone). */

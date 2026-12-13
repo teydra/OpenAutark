@@ -1,7 +1,7 @@
 // What a person may read and use (F-52) – the one rule set behind every person call and every event
 // a person's device receives:
 //  * chats: only chats where the person is an active member; messages from the time they joined,
-//    unless the chat shares its whole history (settings.history 'full');
+//    unless the chat shows its whole past (people/history-seam.ts – the one place of that rule, until A's key decides);
 //  * tasks: assigned to them, created or assigned by them, or one whose room they are in – its own or its quest's (rebuild
 //    tasks P3, 30.11.2026: a colleague reads a task by being in it; a task lives in no chat; "Only me" hides nothing);
 //  * files: attached to a message they may read, the image avatars of active agents and people, and
@@ -21,12 +21,13 @@
 // Owns: these checks (SQL reads, the org's spaces). Never: writes, events or a check based on what a client claims.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import type { Conversation, ConversationSettings, Message } from '../../shared/model/chat.ts';
+import type { Conversation, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { originChat } from '../../shared/model/origin.ts';
 import type { OrgService } from '../contracts.ts';
+import { READS_WHOLE_PAST_SQL, readsWholePast, readsWholePastJson } from './history-seam.ts';
 import type { Db } from '../db/database.ts';
 
 type MemberRow = { conversation_id: string; joined_at: number; read_seq: number };
@@ -44,7 +45,7 @@ export function chatIdsOf(db: Db, personId: string): Set<string> {
 
 /** From when the person sees a chat's messages (0 = its whole history). */
 export function visibleFrom(chat: Pick<Conversation, 'settings'>, joinedAt: number): number {
-  return chat.settings.history === 'full' ? 0 : joinedAt;
+  return readsWholePast(chat.settings) ? 0 : joinedAt;
 }
 
 /** F13: the person holds the role 'ceo' (stored with their scopes, people/repo.ts) and still has access. */
@@ -74,7 +75,7 @@ const COMPANY_CHAT = `json_extract(c.settings, '$.system') IS NULL AND COALESCE(
  * F13 (alias c): from when a CEO reads a company chat – its start, or, when it began as the owner's own (he and one other,
  * before the third joined), from the third member's join, as that member sees it; its start when it shares its whole history.
  */
-const COMPANY_SINCE = `CASE WHEN json_extract(c.settings, '$.history') = 'full' THEN 0 ELSE COALESCE((
+const COMPANY_SINCE = `CASE WHEN ${READS_WHOLE_PAST_SQL} THEN 0 ELSE COALESCE((
   SELECT CASE WHEN x.joined_at > o.joined_at THEN x.joined_at ELSE 0 END FROM members x
     JOIN members o ON o.conversation_id = x.conversation_id AND o.member_id = '${HUMAN_ID}' AND o.left_at IS NULL
   WHERE x.conversation_id = c.id AND x.left_at IS NULL AND x.member_id NOT LIKE 'ext:%' ORDER BY x.joined_at LIMIT 1 OFFSET 2), 0) END`;
@@ -108,9 +109,7 @@ export function chatAccess(db: Db, personId: string, chat: Pick<Conversation, 'i
   return member ? { from: own!, member } : undefined;
 }
 
-function fullHistory(settingsJson: unknown): boolean {
-  try { return (JSON.parse(String(settingsJson)) as ConversationSettings).history === 'full'; } catch { return false; }
-}
+const fullHistory = readsWholePastJson;
 
 /** May the person see this message (member now, and it is from their visible time on)? A member's rule (see the header). */
 export function mayReadMessage(db: Db, personId: string, chat: Pick<Conversation, 'id' | 'settings'>, message: Pick<Message, 'createdAt'>): boolean {

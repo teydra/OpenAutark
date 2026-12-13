@@ -177,10 +177,10 @@ export class CallFloor {
   }
 }
 
-/** What the arbiter reads of the call now: who speaks (CallAgentState.speaking), who listens, the person's newest final. */
+/** What the arbiter reads of the call now: who speaks (CallAgentState.speaking), who may bid, the person's newest final. */
 export function viewOf(entry: LiveEntry): FloorView {
   const speaking = entry.state.agents.find((agent) => agent.speaking)?.agentId;
-  const listening = entry.state.agents.filter((agent) => agent.role === 'listening').map((agent) => agent.agentId);
+  const listening = entry.state.agents.filter((agent) => agent.role !== 'out' && agent.agentId !== entry.state.lead).map((agent) => agent.agentId);
   const heard = entry.lines.findLast((line) => line.who === 'person')?.at;
   return { listening, ...(speaking ? { speaking } : {}), ...(heard !== undefined ? { heard } : {}) };
 }

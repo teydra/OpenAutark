@@ -48,10 +48,10 @@ const keyOf = (key: StartKey) => `${key.agentId}|${key.thread}|${key.engine}`;
 const sorted = (names: readonly string[]) => [...new Set(names)].sort();
 
 /** The tools this turn offers, natively and through the MCP hub lease: B-049 F4 – the core set, the tools it learned and
- *  tools.find / tools.call (tools/learned.ts engineOffer). */
-export function offeredTools(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'mode'>, caps: Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>): ToolOffer {
-  const native = caps.dynamicTools ? engineOffer(services, plan.agent, plan.mode, { ownTools: caps.ownTools, via: 'native' }) : [];
-  const hub = caps.mcp ? engineOffer(services, plan.agent, plan.mode, { ownTools: true, via: 'mcp' }).map((tool) => tool.name) : [];
+ *  tools.find / tools.call (tools/learned.ts engineOffer). `lean` (3.4.77a): a model on this PC – less of the core set, context/lean.ts. */
+export function offeredTools(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'mode'>, caps: Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>, lean = false): ToolOffer {
+  const native = caps.dynamicTools ? engineOffer(services, plan.agent, plan.mode, { ownTools: caps.ownTools, via: 'native', ...(lean ? { lean } : {}) }) : [];
+  const hub = caps.mcp ? engineOffer(services, plan.agent, plan.mode, { ownTools: true, via: 'mcp', ...(lean ? { lean } : {}) }).map((tool) => tool.name) : [];
   return { native, hub, names: sorted([...native.map((tool) => tool.name), ...hub]) };
 }
 

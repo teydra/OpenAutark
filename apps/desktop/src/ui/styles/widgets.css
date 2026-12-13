@@ -41,6 +41,10 @@
 /* ---------------------------------------------------------------- choice */
 .w-choice { min-width: 0; }
 .w-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.w-group { display: contents; } /* the radios' group inside the row, beside "More" */
+.w-more { color: var(--secondary); }
+.w-more[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.w-more-options { margin-top: 8px; }
 .w-option {
   display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 7px 14px;
   border: 1px solid var(--field); border-radius: var(--r-md); background: var(--surface);

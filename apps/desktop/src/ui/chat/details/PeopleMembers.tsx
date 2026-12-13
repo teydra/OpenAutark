@@ -1,19 +1,18 @@
 // Chat details › Members, the people part (F-52): the humans of the chat besides you (people of the
 // organisation, and on a person's device the CEO), each with title and – where membership may be
-// changed here – Remove from chat; the people the Add picker offers; and the chat's history rule
-// for people who join later (from their join / the whole chat; chats.update settings.history).
+// changed here – Remove from chat; and the people the Add picker offers. No history setting (12.12.2026): a person who is added
+// reads by the one rule of runtime/people/history-seam.ts, and a group never promises privacy.
 // B-041: a known person's avatar and name open their page (#/team/person/<id>).
-// Owns: those rows, the candidate list and the history row. Never: shows a person's other chats.
+// Owns: those rows and the candidate list. Never: shows a person's other chats, or sets what a later joiner reads.
 
 import { useRef, useState } from 'preact/hooks';
 import type { ConversationSummary, Member } from '../../../shared/model/chat.ts';
 import type { Person } from '../../../shared/model/people.ts';
 import { go } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
-import { can } from '../../lib/session.ts';
 import { colleagues, peopleMap } from '../../lib/people.ts';
 import { toastError } from '../../lib/toasts.ts';
-import { AgentAvatar, confirm, Icon, Menu, Select } from '../../lib/ui.tsx';
+import { AgentAvatar, confirm, Icon, Menu } from '../../lib/ui.tsx';
 import type { MenuItem } from '../../lib/ui.tsx';
 
 /** Human members of the chat other than the one using this app ('human'). */
@@ -61,27 +60,5 @@ export function PersonMemberRow(props: { chat: ConversationSummary; member: Memb
         </>
       )}
     </li>
-  );
-}
-
-const HISTORY_OPTIONS = [
-  { value: 'join', label: 'From when they join' },
-  { value: 'full', label: 'The whole chat' },
-];
-
-/** "People added later see": only where chat settings may be changed and the chat has people. */
-export function HistoryRow(props: { chat: ConversationSummary }) {
-  const { chat } = props;
-  if (!can('chats.update') || chat.settings.system) return null;
-  const value = chat.settings.history ?? 'join';
-  const set = async (next: string) => {
-    if (next === value) return;
-    try { await rpc.call('chats.update', { id: chat.id, settings: { history: next as 'join' | 'full' } }); } catch (error) { toastError(error, 'Could not save'); }
-  };
-  return (
-    <div class="details-row person-history">
-      <span class="details-member-text"><span>People added later see</span></span>
-      <Select native label="People added later see" value={value} options={HISTORY_OPTIONS} onChange={(next) => void set(next)} />
-    </div>
   );
 }

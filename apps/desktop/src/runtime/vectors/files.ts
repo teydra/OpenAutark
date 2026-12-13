@@ -12,7 +12,7 @@ import type { VectorEmbedResult, VectorHit, VectorSearchInput, VectorSearchResul
 import { extractPdfText } from '../files/pdf.ts';
 import { WordIndex } from '../knowledge/words.ts';
 import { chunkText } from './chunk.ts';
-import type { Meaning } from './meaning.ts';
+import { FUSE_TOP, type Meaning } from './meaning.ts';
 import { isGone, refusedFolder, walkFolder, type Places } from './places.ts';
 import { isUnder, type VectorStore } from './store.ts';
 
@@ -20,8 +20,6 @@ import { isUnder, type VectorStore } from './store.ts';
 export const EMBED_BUDGET_MS = 45_000;
 export const MAX_K = 50;
 const DEFAULT_K = 8;
-/** Word hits a ranking looks at (meaning may lift one from below the first k). */
-const WORD_HITS = 30;
 /** Bigger files are not added (a log of this size is no knowledge; files.search reads it). */
 const MAX_TEXT_BYTES = 4 * 1024 * 1024;
 const MAX_PDF_BYTES = 64 * 1024 * 1024;
@@ -140,7 +138,7 @@ export class FileTexts {
       return { title: stored ? path.basename(stored.path) : '', description: '', body: stored?.text ?? '' };
     } })));
     const k = Math.max(1, Math.min(Math.trunc(input.k ?? DEFAULT_K), MAX_K));
-    const words = this.index.search(input.query, Math.max(k * 3, WORD_HITS), inPlace).map((hit) => ({ key: hit.id, score: hit.score }));
+    const words = this.index.search(input.query, Math.max(k * 3, FUSE_TOP), inPlace).map((hit) => ({ key: hit.id, score: hit.score }));
     const ranked = await meaning.rank({ query: input.query, words, docs: under.map((key) => ({ key, version: store.get(key)?.version ?? 0 })), limit: k });
     if (ranked.note && meaning.available()) notes.push(ranked.note); // without a model the caller says so once for every place
     const hits: VectorHit[] = [];

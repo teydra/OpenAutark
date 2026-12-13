@@ -11,6 +11,8 @@ export interface Embedder {
   readonly batch: number;
   /** The text leaves this PC (it is redacted first). */
   readonly remote: boolean;
+  /** The share of meaning in the fused score where this model is better or worse than the usual one (default MEANING_WEIGHT). */
+  readonly weight?: number;
   /** One unit vector per text. */
   embed(texts: string[], purpose: 'query' | 'document'): Promise<Float32Array[]>;
 }

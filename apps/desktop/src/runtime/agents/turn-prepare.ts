@@ -75,10 +75,11 @@ import { chooseSession, type SeedContext } from './session-choice.ts';
 import { foldPending } from './rebuild.ts';
 import { markStaleFileReads, pendingStaleNotice } from '../context/ledger/stale-files.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
-import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
+import { callStartedAt } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import { carriedCalls, marksCall, marksOf } from '../context/ledger/marks.ts';
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 import { planSplit, splitResults, splitRoute } from './split-turn.ts'; // B-057
+import { callRoute } from '../routing/split-route.ts';
 import { visionInputs } from '../media/vision-image.ts'; // B-058 G10 (T4): image inputs normalized for every engine
 import { interruptionNote } from './interruption-context.ts';
 import { reminderSnapshot } from '../context/quest-text.ts'; // FIXREAL 5: a reminder's note carries its quest as it stands
@@ -89,6 +90,7 @@ import { roomFor } from '../tasks/thread.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
 import { closingLine } from './closing-line.ts';
 import { hadTo } from './turn-types.ts';
+import { localRuntime } from '../engines/provider-outage.ts';
 
 /** Runs read for the effort and kind of work of my newest done run on the model I am on. */
 const RETURN_WINDOW = 50;
@@ -153,7 +155,8 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   // FIXES-3 D2 (review R2): a line of a running call does not wait for the subconscious, also when it resumes my task
   // (onCall); its answer is spoken only from a turn without a task (callId).
   const lineCall = request.reason === 'message' ? lastInput?.meta.call?.id : undefined;
-  const onCall = lineCall && conversationId && callRunning(services, conversationId, lineCall) ? lineCall : undefined;
+  const callStarted = lineCall && conversationId ? callStartedAt(services, conversationId, lineCall) : undefined;
+  const onCall = callStarted !== undefined ? lineCall : undefined;
   const callId = task ? undefined : onCall;
   // Routing reads what I am asked now: the person's newest line, else my task. Colleagues' reports, paths and
   // addresses in this chat name the topics of the work, not its kind (routing/categories.ts). The card of my task
@@ -187,7 +190,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   let previous: ReturnType<typeof returnChoice>;
   let boundary: ReturnType<typeof boundaryOf>;
   try {
-    boundary = boundaryOf(services, agent.id, thread);
+    boundary = boundaryOf(services, agent.id, thread, callId ? callStarted : undefined); // a call's first turn is a boundary too (3.4.69 b)
     requested = pendingRoute(services.db, agent.id, task?.id, (taskId) => finished(services, taskId));
     previous = returnChoice(services.runs.list(agent.id, RETURN_WINDOW), requested, { on: boundary.on?.modelId });
   } catch (error) {
@@ -251,10 +254,11 @@ export function withoutImages(plan: TurnPlan): TurnPlan {
 export const IMAGES_HIDDEN_NOTE = 'I cannot see the images in this chat right now: no connected model can read images. They are listed by name and stored path. I use a saved description (media.search) when there is one, and say so when I would need to see an image.';
 
 export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
+  const route = { ...splitRoute(plan), ...callRoute(plan) }; // B-057 S10: a split's own model choice; 3.4.69: a call's turn asks for 'check' (routing/split-route.ts)
   return {
     agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode, text: plan.focus,
-    previous: plan.previous, ...(plan.boundary !== undefined ? { boundary: plan.boundary } : {}), exclude, needs: plan.needsVision ? { vision: true } : undefined,
-    ...splitRoute(plan), // B-057 S10: a split's own model choice (routing/split-route.ts)
+    previous: plan.previous, ...(plan.boundary !== undefined ? { boundary: plan.boundary } : {}), exclude,
+    ...route, needs: plan.needsVision || route.needs ? { ...route.needs, ...(plan.needsVision ? { vision: true } : {}) } : undefined,
   };
 }
 
@@ -326,7 +330,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // KI-Texte 02.12.2026: a fold rebuilds the session on the current prompt – the text feed is looked at first (at most 5 s).
   if (services.texts && foldPending(services, plan.agent.id, plan.thread)) await services.texts.beforeFold();
   let prompt = services.context.prompt(promptInput);
-  let offer = offeredTools(services, plan, engine.caps); // B-049 F4: may grow by learned tools below (fresh session only); a part gets its agent's, like its parent
+  const lean = localRuntime(account); // 3.4.77a: a model on this PC holds fewer tools and reads a shorter prompt (context/lean.ts)
+  let offer = offeredTools(services, plan, engine.caps, lean); // B-049 F4: may grow by learned tools below (fresh session only); a part gets its agent's, like its parent
   let key = promptKey(prompt.stable, offer.names);
   // B-057: a split's seeded session starts with this turn's prompt (its volatile part as below).
   // B-049 F4 (TOOLS-CORE), KI-Runde 17.11.2026: tools this agent ran through tools.call join its offer whenever its session
@@ -335,7 +340,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const anew = () => {
     if (!plan.split && promoteLearned(services, plan.agent.id)) {
       prompt = services.context.prompt(promptInput); // its "More tools" list no longer names what became direct
-      offer = offeredTools(services, plan, engine.caps);
+      offer = offeredTools(services, plan, engine.caps, lean);
       key = promptKey(prompt.stable, offer.names);
     }
     return { offer, prompt: { stable: prompt.stable, volatile: prompt.volatile }, promptKey: key };

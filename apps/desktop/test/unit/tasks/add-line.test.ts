@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { dayZone } from '../../../src/runtime/day/clock.ts';
-import type { AddLineResult } from '../../../src/shared/model/task-center.ts';
+import { LINE_TEXT_MAX, type AddLineResult } from '../../../src/shared/model/task-center.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { findTimes } from '../../../src/shared/text/when.ts';
 import { agent } from '../chat/harness.ts';
@@ -46,6 +46,17 @@ test('one to-do per non-empty line; the used time phrase leaves its title and gi
   const picked = await f.owner.call<AddLineResult>('tasks.addLine', { text: 'Write Ben on Friday', clientId: 'send5', picked: 'friday' });
   assert.equal(picked.tasks[0].title, 'Write Ben');
   assert.notEqual(f.tasks.get(picked.tasks[0].id)!.at, undefined);
+});
+
+test('a long dictated line (12.12.2026: a 16-minute prompt, about 42,000 characters) stands whole – one to-do, every word in its notes', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const words = Array.from({ length: 6000 }, (_, i) => `word${i}`).join(' ');
+  assert.ok(words.length > 42_000 && words.length <= LINE_TEXT_MAX);
+  const result = await f.owner.call<AddLineResult>('tasks.addLine', { text: words, clientId: 'long1', from: 'phone' });
+  assert.equal(result.tasks.length, 1);
+  assert.equal(f.tasks.get(result.tasks[0].id)!.notes, words, 'a cut first line: the notes hold the whole text');
+  await assert.rejects(f.owner.call('tasks.addLine', { text: 'x'.repeat(LINE_TEXT_MAX + 1), clientId: 'long2' }), /text/, 'past the one limit: refused, never cut');
 });
 
 test('the files go on the first to-do only; files without words make one to-do', async (t) => {

@@ -19,7 +19,9 @@ import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
-import { conversationMap } from '../lib/store.ts';
+import { messagesFor } from '../lib/chat-lines.ts';
+import { can } from '../lib/session.ts';
+import { conversationMap, settings, updateSettings } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
@@ -33,7 +35,7 @@ import { legConnecting, liveMiss } from '../chat/call/realtime-call.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { VoiceSwitch } from './EngineLine.tsx';
-import { captionView, knockingAgents, titleLine } from './in-call-model.ts';
+import { captionView, knockingAgents, paidOffNote, titleLine } from './in-call-model.ts';
 import { KnockChip } from './KnockChip.tsx';
 import { askPhoneRoutes, audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRoute } from './phone-route.ts';
 import { Roster } from './Roster.tsx';
@@ -70,6 +72,8 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const word = phase === 'listening' || phase === 'speaking' ? statusLine(phase, undefined, now) : undefined;
   // 3.1.100: the live voice the person switched on did not start here – the one line why, under the voice (calls.voiceMiss)
   const miss = liveMiss.value?.conversationId === state.conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
+  // 3.4.69: no model can answer because paid use is off – the card's note (runtime/calls/no-lane.ts) with the Allow of the AI notice, until paid use is on
+  const paid = paidOffNote(messagesFor(state.conversationId).value, state.callId, settings.value?.routing.allowPaidFallback === true);
   useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the sound button's word
   const routes = phoneRoutes.value;
   const next = nextRoute(routes); // the sound button: one tap to the phone's next route (phone ⇄ speaker, Bluetooth when connected)
@@ -85,6 +89,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       </header>
       {word && <p class="in-call-notice in-call-phase" role="status">{word}</p>}
       {miss && <p class="in-call-notice in-call-miss" role="status">{miss}</p>}
+      {paid && <p class="in-call-notice in-call-paid" role="status">{paid}{can('settings.update') && <> <button type="button" class="text-button" onClick={() => void updateSettings({ routing: { allowPaidFallback: true } })}>Allow</button></>}</p>}
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
       <ShareStrip conversationId={state.conversationId} />
       <div class="in-call-body">

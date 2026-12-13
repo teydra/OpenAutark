@@ -127,8 +127,10 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
           // One decider per question (GLOBAL-CALLS.md, 09.12.2026): the free voice is the mouth and decides whether it answers
           // itself or hands the work on (<main>, talker.ts passOn). A woken agent beside it answered the same question a
           // second time, and the two answers disagreed (0.3.42 group call: 200 vs 180 degrees).
-          if (hub.state(callId)?.voice?.engine === 'talker') return undefined;
-          return hub.state(callId)?.stop ? undefined : liveOf(services)?.bridge.addressed(callId, decision.addressed);
+          const state = hub.state(callId);
+          // Before a voice is attached, the talker can already hold the floor for this line.
+          if (state?.stop || state?.voice?.engine === 'talker' || (state && !state.voice && state.floor?.until !== undefined)) return undefined;
+          return liveOf(services)?.bridge.addressed(callId, decision.addressed);
         })
         .catch((error: unknown) => s.log.warn('gate failed', { callId, error: String(error) }));
     }),

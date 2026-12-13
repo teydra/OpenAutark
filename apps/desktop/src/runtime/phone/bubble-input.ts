@@ -10,7 +10,8 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
-import { PHONE_LINE_MAX, PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
+import { PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
+import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import type { RuntimeServices } from '../contracts.ts';
 
 /** Client ids remembered for a resend, and runs whose hold is kept (the oldest drop out first). */
@@ -76,7 +77,7 @@ export class BubbleInputs {
     if (again) return again;
     const text = line.text.replace(/\r\n?/g, '\n').trim();
     if (!text) throw new WorkforceError('bad_request', 'A line needs words.');
-    if (text.length > PHONE_LINE_MAX) throw new WorkforceError('bad_request', `A line is at most ${PHONE_LINE_MAX} characters.`);
+    if (text.length > LINE_TEXT_MAX) throw new WorkforceError('bad_request', `A line is at most ${LINE_TEXT_MAX} characters.`);
     if (!this.deps.ready(deviceId)) throw new WorkforceError('not_found', 'Phone use is off on this phone, so the line did not go to an AI.');
     const holder = this.holders.get(line.job);
     if (!holder?.devices.has(deviceId) || !holder.agent) throw new WorkforceError('not_found', 'The AI that was using the phone is finished, so the line did not go to it.');
