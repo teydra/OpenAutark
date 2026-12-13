@@ -38,8 +38,9 @@ test('adding a link: the address lives only in the vault (bound to its host); ro
   // the window is −30 … +365 days: the September review is in it too
   const reviews = rows.filter((row) => String(row.external_id).startsWith('review@')).map((row) => row.start_at);
   assert.deepEqual(reviews, [vienna('2026-09-25', '15:00'), vienna('2026-10-30', '15:00'), vienna('2026-11-27', '15:00')]);
-  // the calendar sees them: a mirrored event is busy time for the planner
-  assert.ok(w.calendar.busy('human', vienna('2026-10-24', '18:00'), vienna('2026-10-24', '20:00')).length === 1);
+  // Human view keeps the mirror; agent-facing busy must not disclose unverified feed times.
+  assert.equal(w.calendar.list('human', vienna('2026-10-24', '18:00'), vienna('2026-10-24', '20:00')).events.filter((row) => row.sourceId === source.id).length, 1);
+  assert.deepEqual(w.calendar.busy('human', vienna('2026-10-24', '18:00'), vienna('2026-10-24', '20:00')), []);
 });
 
 test('a link that does not return a calendar is refused and nothing is stored', async () => {
