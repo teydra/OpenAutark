@@ -286,6 +286,15 @@ test('the person\'s calendar methods refuse an agent\'s session; calendar.list l
   for (const [method, params] of [['calendar.view', { visible: true, ...range }], ['calendar.sync', {}], ['calendar.person', { id: 'per_anna00000000', ...range }]] as const) {
     assert.equal((await new TestClient(f.server, agent).request(method, params)).error?.code, 'forbidden', method);
   }
+  // Exercise the registered handler wrapper with both agent identities and security modes.
+  for (const mode of ['trust', 'secure']) {
+    Object.assign(f.services, { security: { current: () => ({ mode }) } });
+    for (const scope of [agent, { kind: 'owner', agentId: 'ag_test' } as ClientScope]) {
+      for (const [method, params] of [['calendar.view', { visible: true, ...range }], ['calendar.sync', {}], ['calendar.person', { id: 'per_anna00000000', ...range }]] as const) {
+        assert.equal((await new TestClient(f.server, scope).request(method, params)).error?.code, 'forbidden', `${mode} ${method}`);
+      }
+    }
+  }
   const window = new TestClient(f.server, OWNER);
   assert.equal((await window.request('calendar.view', { visible: true, ...range })).error, undefined);
   assert.equal((await window.request('calendar.view', { visible: true })).error?.code, 'bad_request');

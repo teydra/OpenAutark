@@ -5,7 +5,9 @@
 // employees' calendars) gets the entries, a to-do block by its to-do's title ("Only me" too); an employee's PC asking the
 // company ('employee' link) gets busy spans only. An 'add' goes through this PC's own calendar rules (never over an
 // appointment or a block the person set) and names the asking PC in its notes; it is never retried. Asking an
-// offline PC answers "<name> is offline" at once.
+// offline PC answers "<name> is offline" at once. What a connected calendar of Google brought is the person's view only
+// (calendar/agent-view.ts): no answer of any op carries a Google row, its title or its time – a link kind says what this
+// PC may be asked, not who asks (#716 gives no signed-in person behind a request), so a peer is never that person's page.
 // Owns: the peer method and the client call. Never: passes a request on to a third PC, sends a source's address
 // or a connected calendar's notes, or logs titles.
 
@@ -17,7 +19,7 @@ import '../contracts/calendar.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { linkOf } from '../devices/sync/home.ts';
 import { localAvailability, type MemberServices } from './members.ts';
-import type { Span } from './rules.ts';
+import { peerActor, type Span } from './rules.ts';
 
 export const ASK_METHOD = 'calendar.ask';
 const DAY = 24 * 60 * 60_000;
@@ -61,7 +63,7 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
       throw new WorkforceError('bad_request', 'An appointment needs a title, startAt and endAt (at most 14 days).');
     }
     const text = `${excerpt(p.title.trim().split(/\r?\n/)[0], 120)}\nBooked from ${record.name}`;
-    const { event } = await calendar.add({ text, startAt: p.startAt, endAt: p.endAt, kind: 'event' }, `device:${from}`);
+    const { event } = await calendar.add({ text, startAt: p.startAt, endAt: p.endAt, kind: 'event' }, peerActor(from)); // never mirrored into Google (rules.ts isPeerActor)
     return { ...facts(s, event.startAt, event.endAt), event: { id: event.id, startAt: event.startAt, endAt: event.endAt } };
   }
   if (p.op !== 'busy' && p.op !== 'list') throw new WorkforceError('bad_request', 'Unknown calendar request.');

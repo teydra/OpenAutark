@@ -6,6 +6,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { CalendarEvent, CalendarSource } from '../../shared/model/calendar.ts';
 import { profileZone } from '../context/time.ts';
+import { GOOGLE_AGENT_LABEL } from './agent-view.ts';
 import type { AgentTurn } from './consent.ts';
 import { originOf } from './google-mcp.ts';
 import { rowOf, takesTime } from './google-mcp-events.ts';
@@ -28,9 +29,6 @@ export type GoogleServices = Pick<MemberServices, 'calendarSources' | 'calendarA
 export const googleSources = (s: Pick<MemberServices, 'calendarSources'>, ownerId: string): CalendarSource[] =>
   (s.calendarSources?.list(ownerId) ?? []).filter((source) => source.kind === 'google');
 
-/** Generic name for the agent view; the account address and the sync label are human settings. */
-export const GOOGLE_AGENT_NAME = 'Google Calendar';
-
 const overlaps = (row: { startAt: number; endAt: number }, from: number, to: number) => row.startAt < to && row.endAt > from;
 
 /** The Google calendars of `ownerId` in [from, to), read live for `turn`. */
@@ -38,7 +36,7 @@ export async function readGoogle(s: GoogleServices, turn: AgentTurn, ownerId: st
   const out: GoogleRead = { rows: [], busy: [], origins: [], notes: [] };
   for (const source of googleSources(s, ownerId).filter((one) => one.visible)) {
     const door = s.calendarAgents;
-    if (!door) { out.notes.push(`${GOOGLE_AGENT_NAME}: agents cannot read Google Calendar here.`); continue; }
+    if (!door) { out.notes.push(`${GOOGLE_AGENT_LABEL}: agents cannot read Google Calendar here.`); continue; }
     try {
       const zone = profileZone(s);
       const read = await door.events(turn, source.id, { from, to, zone }, signal);
@@ -49,10 +47,10 @@ export async function readGoogle(s: GoogleServices, turn: AgentTurn, ownerId: st
         out.rows.push(row);
         if (takesTime(event) && !row.allDay) out.busy.push({ startAt: row.startAt, endAt: row.endAt });
       }
-      if (read.more) out.notes.push(`${GOOGLE_AGENT_NAME}: more events than I read; ask for fewer days.`);
+      if (read.more) out.notes.push(`${GOOGLE_AGENT_LABEL}: more events than I read; ask for fewer days.`);
     } catch (error) {
       if (!(error instanceof WorkforceError)) throw error;
-      out.notes.push(`${GOOGLE_AGENT_NAME}: ${error.message}`);
+      out.notes.push(`${GOOGLE_AGENT_LABEL}: ${error.message}`);
     }
   }
   return out;

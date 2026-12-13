@@ -16,11 +16,11 @@
 import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { WHEN_PROPERTY, failure, json } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { DEFAULT_MINUTES, isLocalDate, LOCAL_SOURCE_ID, MEETING_LIMITS, MEETING_REPLIES, type MeetingInput } from '../../../shared/model/calendar.ts';
+import { DEFAULT_MINUTES, isLocalDate, LOCAL_SOURCE_ID, MEETING_LIMITS, MEETING_REPLIES, type CalendarSource, type MeetingInput } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import '../../contracts/calendar.ts';
-import { GOOGLE_AGENT_NAME, googleReader, googleSources, originOf } from '../../calendar/agent-google.ts';
-import { agentEntry, agentMayRead, agentRows, spanText, turnPerson, UNTRUSTED_NOTE, type AgentEntry } from '../../calendar/agent-view.ts';
+import { googleReader, googleSources, originOf } from '../../calendar/agent-google.ts';
+import { AGENT_GOOGLE_CHANGE, agentEntry, agentGoogleState, agentMayRead, agentMaySource, agentMustNotChange, agentRows, agentSource, spanText, turnPerson, UNTRUSTED_NOTE, type AgentEntry } from '../../calendar/agent-view.ts';
 import { resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
 import { turnOf } from '../../calendar/consent.ts';
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
@@ -146,7 +146,7 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
     }
     const untrusted = entries.some((entry) => entry.source === 'connected');
     return seen.answer({ ...span, tz: list.tz, entries, ...gaps, ...(untrusted ? { note: UNTRUSTED_NOTE } : {}),
-      ...(list.staleSources.some((id) => !live.has(id)) ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}), ...stale });
+      ...(list.staleSources.some((id) => agentMaySource(ctx.services.db, id)) ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}), ...stale });
   },
 });
 
@@ -192,8 +192,8 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
   async run(args, ctx) {
     const sources = ctx.services.calendarSources;
     if (!sources) return failure('Connected calendars are not available.');
-    const shown = (list: readonly { id: string; kind: string; label: string; status: string; visible: boolean; writable?: boolean; meetingKinds?: string[]; lastSyncAt?: number; error?: string }[]) =>
-      list.map(({ id, kind, label, status, visible, writable, meetingKinds, lastSyncAt, error }) => ({ id, kind, label: kind === 'google' ? GOOGLE_AGENT_NAME : label, status, visible, ...(kind !== 'google' ? { writable: writable === true } : {}), ...(meetingKinds?.length && kind !== 'google' ? { meetingKinds } : {}), ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error && kind !== 'google' ? { error } : {}) }));
+    const shown = (list: readonly CalendarSource[]) =>
+      list.map((source) => agentSource(source)).map(({ id, kind, label, status, visible, writable, meetingKinds, lastSyncAt, error }) => ({ id, kind, label, status, visible, ...(status !== undefined ? { writable: writable === true } : {}), ...(meetingKinds?.length ? { meetingKinds } : {}), ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error ? { error } : {}) }));
     const withoutDiagnostic = <T extends { error?: string }>({ error: _error, ...status }: T) => status;
     const door = ctx.services.calendarAgents;
     const googleIds = googleSources(ctx.services, HUMAN_ID).map((source) => source.id);
@@ -201,7 +201,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
       switch (args.action) {
         case 'list': {
           const known = rooms(ctx.services.db).map((room) => ({ id: room.id, name: room.name, sources: shown(sources.list(room.id)) }));
-          return json({ sources: shown(sources.list(HUMAN_ID)), ...(known.length ? { rooms: known } : {}), google: withoutDiagnostic(sources.google()), ...(door ? { googleAgents: withoutDiagnostic(door.status(googleIds)) } : {}), microsoft: sources.microsoft() });
+          return json({ sources: shown(sources.list(HUMAN_ID)), ...(known.length ? { rooms: known } : {}), google: agentGoogleState(sources.google()), ...(door ? { googleAgents: withoutDiagnostic(door.status(googleIds)) } : {}), microsoft: sources.microsoft() });
         }
         case 'add_ics': {
           if (!args.url?.trim()) return failure('Give url: the calendar\'s https ICS address.');
@@ -217,6 +217,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
         }
         case 'remove':
           if (!args.sourceId) return failure('Give sourceId (action "list" shows them).');
+          if (agentMustNotChange(ctx.services.db, args.sourceId)) return failure(AGENT_GOOGLE_CHANGE); // a Google calendar is the person's own to remove
           await sources.remove(args.sourceId, HUMAN_ID);
           return json({ ok: true });
         case 'sync': return json({ ok: true, sources: shown(await sources.sync(args.sourceId, 'agent')) });
@@ -235,6 +236,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
         case 'writer': {
           if (!args.sourceId) return failure('Give sourceId of a Google calendar (action "list" shows them).');
           const pc = args.pc?.trim();
+          if (pc && agentMustNotChange(ctx.services.db, args.sourceId)) return failure(AGENT_GOOGLE_CHANGE); // choosing which PC writes into Google is the person's own step
           const status = pc ? sources.chooseWriter(args.sourceId, pc.toLowerCase() === 'this' ? undefined : pc, args.cutOff === true) : sources.writerStatus(args.sourceId);
           return json({ ok: true, writer: status.writer?.name, thisPcWrites: status.canWrite, state: status.state, ...(status.reason ? { why: status.reason } : {}), pcs: status.pcs.map((one) => ({ name: one.name, thisPc: one.self, on: one.online })) });
         }
