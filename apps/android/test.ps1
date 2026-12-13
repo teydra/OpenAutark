@@ -104,3 +104,6 @@ foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairT
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
+# Keep the fixture's Android stand-ins off the shared host classpath.
+& python (Join-Path $root 'test/phoneuse/reattach/run.py')
+if ($LASTEXITCODE -ne 0) { throw 'Host test ConsentReattachTest failed.' }
