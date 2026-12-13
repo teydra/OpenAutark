@@ -247,8 +247,9 @@ export interface ModelInfo {
   accounts: string[]; // account ids that can run it
   /** Addition (FN1): media functions this specialist serves (it is never routed for chat). */
   functions?: ModelFunction[];
-  /** B-083: the id of the newest model of the same family when this one is an older version of it (catalog order,
-   *  models/order.ts – such models stand below the current ones). Absent: this is its family's newest. */
+  /** Explicit catalog release within a publisher's model class. Never inferred from names or ids. */
+  release?: { family: string; order: number };
+  /** Candidate successor from catalog sorting. The link alone does not establish a release relationship. */
   newer?: string;
   /** F05: where it runs, as the person reads it – "Codex", "Claude Code", "OpenRouter", or a connection's own id or
    *  known service name (models/catalog-merge.ts sourceLabel). Optional: an older runtime's catalog has none. */

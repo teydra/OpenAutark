@@ -49,7 +49,7 @@ function billing(account: Account, now: number, model: string): string {
   return charge === 'free' ? 'Free' : 'Plan';
 }
 
-/** Keep catalog order within each section. Only the catalog's newer link marks an older version. */
+/** Keep catalog order within each section. Require explicit release data on both ends of a newer link. */
 export function pickerRows(list: readonly ModelInfo[], accounts: readonly Account[], now: number, paidUse = false, selected?: ReturnType<typeof pickedModel>): PickerRow[] {
   const seen = new Map<string, PickerRow>();
   for (const info of list) {
@@ -100,8 +100,16 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
   // A newer catalog entry may be missing, unavailable or paid-only. Keep alternatives
   // visible unless the catalog points to a usable current row. Never rank their names.
   const current = new Map(rows.filter((row) => !row.wait && !row.copies.some((copy) => copy.newer))
-    .flatMap((row) => row.copies.filter((copy) => copy.available).map((copy) => [copy.id, catalogNamespace(copy)] as const)));
-  for (const row of rows) row.newer = row.copies.every((copy) => !!copy.newer && current.get(copy.newer) === catalogNamespace(copy));
+    .flatMap((row) => row.copies.filter((copy) => copy.available).map((copy) => [copy.id, copy] as const)));
+  for (const row of rows) {
+    row.newer = row.copies.every((copy) => {
+      const target = copy.newer && current.get(copy.newer);
+      const release = copy.release;
+      if (!target || !release || !target.release || catalogNamespace(copy) !== catalogNamespace(target)) return false;
+      return typeof release.family === 'string' && release.family.trim() !== '' && release.family === target.release.family &&
+        Number.isSafeInteger(release.order) && Number.isSafeInteger(target.release.order) && release.order < target.release.order;
+    });
+  }
   return rows.sort((a, b) => Number(a.newer) - Number(b.newer));
 }
 

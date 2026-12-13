@@ -160,14 +160,20 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
     const models = accounts.map(({ id }) => ({
       id: id + ':old', source: id, provider: 'compatible', model: 'old', name: id === 'plan' ? 'Plan Old' : 'Paid Old',
       engine: 'compatible', efforts: [id === 'plan' ? 'high' : 'low'], caps: {}, tier: 'strong',
-      strengths: {}, available: true, accounts: [id], newer: 'plan:current',
+      strengths: {}, available: true, accounts: [id], newer: 'plan:current', release: { family: 'example', order: 1 },
     }));
-    models.push({ ...models[1], id: 'plan:current', model: 'current', name: 'Current', newer: undefined });
-    // An older catalog may link unrelated publishers by the version in the final segment.
-    for (const model of ['studio-a/atlas-1', 'studio-b/atlas-2']) {
-      models.push({ ...models[1], id: 'plan:' + model, model, name: model,
-        newer: model === 'studio-a/atlas-1' ? 'plan:studio-b/atlas-2' : undefined });
-    }
+    const add = (model, family, order, successor) => models.push({
+      ...models[1], id: 'plan:' + model, model, name: model, release: { family, order },
+      newer: successor && 'plan:' + successor,
+    });
+    add('current', 'example', 3);
+    add('previous', 'example', 2, 'current');
+    add('studio-a/atlas-1', 'atlas', 1, 'studio-b/atlas-2');
+    add('studio-b/atlas-2', 'atlas', 2);
+    add('studio/atlas-1', 'atlas', 1, 'studio/comet-2');
+    add('studio/comet-2', 'comet', 2);
+    add('sample-99', 'sample', 99, 'sample-1');
+    add('sample-1', 'sample', 1);
     const post = MessagePort.prototype.postMessage;
     window.pickerWrites = [];
     MessagePort.prototype.postMessage = function (frame, ...rest) {
@@ -193,8 +199,13 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
     await menu.waitFor({ timeout: 5_000 });
     assert.equal(await chip.locator('.chip-label').textContent(), 'Plan Old');
     assert.deepEqual(await menu.locator('.model-identity').allTextContents(), [
-      'compatible · current', 'compatible · studio-a/atlas-1', 'compatible · studio-b/atlas-2', 'compatible · old',
+      'compatible · current', 'compatible · studio-a/atlas-1', 'compatible · studio-b/atlas-2',
+      'compatible · studio/atlas-1', 'compatible · studio/comet-2', 'compatible · sample-99', 'compatible · sample-1',
+      'compatible · old',
     ]);
+    assert.doesNotMatch(await menu.innerText(), /newest/i);
+    await menu.getByRole('menuitem', { name: 'More models' }).click();
+    assert.equal(await menu.locator('.model-identity').last().textContent(), 'compatible · previous');
     const entry = menu.locator('.model-entry').filter({ hasText: 'compatible · old' });
     const option = entry.getByRole('menuitemradio');
     await menu.getByRole('textbox', { name: 'Search models' }).fill('old');

@@ -65,8 +65,8 @@ test('rerender and reselection preserve the qualified suggestion over a paid pin
 });
 
 test('a stale newer link across publisher paths cannot hide either model', () => {
-  const other = copy('plan', 'studio-b/atlas-2');
-  const first = copy('plan', 'studio-a/atlas-1', { newer: other.id });
+  const other = copy('plan', 'studio-b/atlas-2', { release: { family: 'atlas', order: 2 } });
+  const first = copy('plan', 'studio-a/atlas-1', { newer: other.id, release: { family: 'atlas', order: 1 } });
   const rows = visibleRows(pickerRows([first, other], [], 0), undefined, '', false);
   assert.deepEqual(rows.map((row) => row.model), [first.model, other.model]);
 });
@@ -84,8 +84,27 @@ test('reopening with a paid sibling first keeps the exact plan hint even if the 
   }
 });
 
-test('only catalog newer links move rows into More models, including selected and searched older choices', () => {
-  const list = [copy('a', 'old', { newer: 'a:current' }), copy('a', 'current'), copy('a', 'other-old', { newer: 'a:current' }), copy('a', 'unknown-1')];
+test('same namespace and a forward link cannot establish a shared family', () => {
+  const comet = copy('a', 'studio/comet-2', { release: { family: 'comet', order: 2 } });
+  const atlas = copy('a', 'studio/atlas-1', { newer: comet.id, release: { family: 'atlas', order: 1 } });
+  for (const list of [[atlas, comet], [{ ...atlas, release: undefined }, { ...comet, release: undefined }]]) {
+    assert.deepEqual(visibleRows(pickerRows(list, [], 0), undefined, '', false).map((r) => r.model), [atlas.model, comet.model]);
+  }
+});
+
+test('same family needs a strictly later release, even when both choices run', () => {
+  const prior = copy('a', 'sample-99', { newer: 'a:sample-1', release: { family: 'sample', order: 99 } });
+  for (const release of [undefined, { family: 'sample', order: 1 }, { family: 'sample', order: 99 }]) {
+    const target = copy('a', 'sample-1', { release });
+    const rows = pickerRows([prior, target], [], 0);
+    assert.deepEqual(visibleRows(rows, undefined, '', false).map((r) => r.model), ['sample-99', 'sample-1']);
+  }
+});
+
+test('explicit forward releases fold under More models and remain selectable and searchable', () => {
+  const earlier = { newer: 'a:current', release: { family: 'example', order: 1 } };
+  const list = [copy('a', 'old', earlier), copy('a', 'current', { release: { family: 'example', order: 2 } }),
+    copy('a', 'other-old', earlier), copy('a', 'unknown-1')];
   const rows = pickerRows(list, [], 0);
   const names = (key?: string, q = '', more = false) => visibleRows(rows, key, q, more).map((r) => r.model);
   assert.deepEqual(names(), ['current', 'unknown-1']);
@@ -94,15 +113,15 @@ test('only catalog newer links move rows into More models, including selected an
   assert.deepEqual(names(undefined, '', true), ['current', 'unknown-1', 'old', 'other-old']);
 });
 test('a missing, unavailable or paid-only newest link never hides the available choice', () => {
-  const latest = copy('seat-1', 'sample-1');
-  const prior = copy('seat-0', 'sample-99', { newer: latest.id });
+  const latest = copy('seat-1', 'sample-2', { release: { family: 'sample', order: 2 } });
+  const prior = copy('seat-0', 'sample-1', { newer: latest.id, release: { family: 'sample', order: 1 } });
   for (const list of [[prior], [prior, { ...latest, available: false }], [prior, latest]]) {
     const rows = visibleRows(pickerRows(list, seats, 0), undefined, '', false);
     assert.ok(rows.some((row) => row.model === prior.model && !row.wait));
   }
   const available = { ...latest, accounts: ['seat-0'] };
   const rows = visibleRows(pickerRows([prior, available], seats, 0), undefined, '', false);
-  assert.deepEqual(rows.map((row) => row.model), ['sample-1']);
+  assert.deepEqual(rows.map((row) => row.model), ['sample-2']);
 });
 
 test('exact id wins over a colon-bearing bare id and a reserved hint cannot clear the choice', () => {
