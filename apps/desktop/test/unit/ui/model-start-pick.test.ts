@@ -38,7 +38,7 @@ test('1: the composer chip names the agent\'s start model while no model is sugg
 
 test('MUST 1: Auto is pickable for an agent with a start model – the radio and the check follow the suggestion, never the start model', () => {
   const chip = read('chat/composer/ModelChip.tsx');
-  assert.match(chip, /const picked = suggested \? pickedModel\(suggested\) : undefined;/, 'the start model checks no model row');
+  assert.match(chip, /const picked = suggested \? pickedModel\(suggested, models\.value\) : undefined;/, 'the start model checks no model row');
   assert.match(chip, /aria-checked=\{!suggested\} onClick=\{\(\) => pick\('auto'\)\}/, 'Auto is checked while nothing is suggested');
   assert.match(chip, /\{!suggested && <Icon name="check"/);
   assert.doesNotMatch(chip, /aria-checked=\{!chosen\}|\{!chosen && <Icon/, 'the old rule: the pin kept Auto unchecked');
