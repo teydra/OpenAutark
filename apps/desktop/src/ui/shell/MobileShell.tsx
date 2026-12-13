@@ -1,6 +1,6 @@
 // Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line
 // over the body's top, the body, the bottom tabs – all from shell/views.ts phoneView. Tabs in the rail's
-// order (the person's, rail-order.ts navOrder; by default Tasks – with the For-you badge – · Chats · Calls · Team); a chat, an agent or a person
+// order (the person's, rail-order.ts navOrder; by default Tasks – with the For-you badge – · Chats · Calls); a chat, an agent or a person
 // is pushed on top (Back, no tab bar) – and a to-do's or quest's detail on the Tasks page, which takes the
 // list's place (its Close leads back), and Settings (the list and a section,
 // Back in the frame's row) have no tab bar either: every screen with Back looks the same (C3 D-3). The top
@@ -71,7 +71,6 @@ const TABS: Readonly<Record<RailKey, Tab>> = {
   tasks: { key: 'tasks', icon: 'list-checks', route: { view: 'tasks' }, match: (r) => r.view === 'tasks' },
   chats: { key: 'chats', icon: 'chat-circle', route: { view: 'chats' }, match: (r) => r.view === 'chats' || r.view === 'chat' },
   calls: { key: 'calls', icon: 'phone', route: { view: 'calls' }, match: (r) => r.view === 'calls' || r.view === 'meeting' }, // Calls rebuilt 07.12.2026 (DESIGN §2.2)
-  team: { key: 'team', icon: 'users-three', route: { view: 'team' }, match: (r) => r.view === 'team' },
 };
 
 const UPDATE: HeaderCell = { id: 'update', slot: <UpdateButton compact /> };
