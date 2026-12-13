@@ -6,6 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.59
+The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 The Codex worker now waits for account and model checks to finish before shutting down due to inactivity.
 
 ## 0.3.58
