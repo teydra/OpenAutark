@@ -25,7 +25,7 @@ export interface MeaningDoc {
 export interface RankInput {
   query: string;
   /** The word search's hits, best first, scores 0..1 relative to the best. */
-  words: ReadonlyArray<{ key: string; score: number; /** This text holds every word of the query (the word guard 'strong' reads it). */ full?: true }>;
+  words: ReadonlyArray<{ key: string; score: number }>;
   /** Every text the search could return within the caller's reach: what the words missed may come by meaning. */
   docs: readonly MeaningDoc[];
   limit: number;
