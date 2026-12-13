@@ -81,6 +81,9 @@
 .menu-item.unavailable { color: var(--muted); }
 .menu-search.input { width: calc(100% - 8px); margin: 2px 4px 6px; padding: 7px 10px; border-radius: 8px; font-size: calc(13px * var(--ui-text, 1)); }
 .model-list { max-height: min(300px, 45vh); overflow-y: auto; overscroll-behavior: contain; }
+.model-entry details { padding: 0 10px 6px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
+.model-entry summary { cursor: pointer; }
+.model-entry small, .model-entry details { overflow-wrap: anywhere; }
 .effort-row { display: flex; gap: 4px; margin-top: 4px; padding: 6px 4px 2px; border-top: 1px solid var(--line); }
 .effort {
   flex: 1 1 0; min-width: 0; min-height: 30px; padding: 4px 6px; border-radius: 8px;
