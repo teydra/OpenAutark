@@ -200,14 +200,15 @@ final class NativePort {
     /** The page answers a ring from another PC: the phone pins it there (PhoneConnection.pageTo) and the page hears
      *  {t:'call.pc', pc, on} once it rides that PC (on: true), or after MOVE_MS without (on: false – this phone has no channel
      *  to it: the page answers where it is). A page with live voice stays where it is. */
-    private void movePage(String pc, String callId, long until) {
+    private void movePage(WebMessagePort owner, String pc, String callId, long until) {
+        if (owner == null || port != owner) return;
         PhoneConnection current = connection.get();
         boolean there = current != null && !voice && current.pageTo(pc, callId);
         if (current == null || voice || there || !current.knows(pc) || SystemClock.uptimeMillis() >= until) {
             try { send(new JSONObject().put("t", "call.pc").put("pc", pc).put("on", there)); } catch (JSONException ignored) { /* never for these values */ }
             return;
         }
-        main.postDelayed(() -> movePage(pc, callId, until), 100);
+        main.postDelayed(() -> movePage(owner, pc, callId, until), 100);
     }
 
     /** 28.11.2026: the phone's "Include phone audio" switch and its words to the page (Settings › General), in English like the page. */
@@ -430,7 +431,11 @@ final class NativePort {
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
             case "call.accepted": sendAccepted(); break;
-            case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, text(in, "callId"), SystemClock.uptimeMillis() + MOVE_MS); break; }
+            case "call.pc": {
+                Object pc = in.opt("pc");
+                if (pc instanceof String) movePage(port, (String) pc, CallRingPlan.callId(in.opt("callId")), SystemClock.uptimeMillis() + MOVE_MS);
+                break;
+            }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
             case "mix.start": mixStart(text(in, "id")); break;
@@ -493,7 +498,10 @@ final class NativePort {
         if (current != null) {
             List<String> ids = new ArrayList<>();
             if (on && "call".equals(kind) && callIds != null) {
-                for (int i = 0; i < callIds.length(); i++) if (callIds.opt(i) instanceof String) ids.add(callIds.optString(i));
+                for (int i = 0; i < callIds.length(); i++) {
+                    String id = CallRingPlan.callId(callIds.opt(i));
+                    if (id != null) ids.add(id);
+                }
             }
             current.callLive(ids);
         }

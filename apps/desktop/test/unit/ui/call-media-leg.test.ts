@@ -15,7 +15,7 @@ import { MOUTH, OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts'
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
-import { LiveFailed, legConnecting, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { LiveFailed, legConnecting, realtimeCallId, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { phaseOf, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
 import { titleLine } from '../../../src/ui/calls/in-call-model.ts';
 
@@ -257,6 +257,24 @@ test('startLive: the call card shows the live call, End ends it; a voice that ca
   assert.equal(realtimeChat.peek(), null);
   assert.ok(!failing.calls.some((one) => one.method === 'calls.end'), 'the fallback takes the call, it does not end');
   assert.equal(failing.mics[0].stream.tracks[0].stopped, true);
+});
+
+test('a replacement clears the stopped call immediately and its late rejection leaves the next session alone', async () => {
+  const first = harness();
+  const pending = Promise.withResolvers<never>();
+  try {
+    await startLive(CHAT, () => undefined, null, undefined, first.deps);
+    assert.equal(realtimeCallId.peek(), CALL);
+    const replacement = startLive(CHAT, () => undefined, null, undefined, { ...harness().deps, call: () => pending.promise });
+    assert.deepEqual(first.calls.at(-1), { method: 'calls.end', params: { callId: CALL } });
+    assert.equal(realtimeChat.peek(), null);
+    assert.equal(realtimeCallId.peek(), null);
+    await startLive('ch_next', () => undefined, null, undefined, harness().deps);
+    pending.reject(new Error('start refused'));
+    await assert.rejects(replacement, /start refused/);
+    assert.equal(realtimeChat.peek(), 'ch_next');
+    assert.equal(realtimeCallId.peek(), CALL);
+  } finally { stopRealtime(); }
 });
 
 test('startLive: the card and the call bar say Connecting… until the connection is up, then Listening; a connect that fails ends the leg with why', async () => {

@@ -24,6 +24,7 @@
 // Never: opens or closes a channel itself (PhoneConnection does), or knows what a channel is beyond "closed".
 package com.teydralab.autark.android.relay;
 
+import com.teydralab.autark.android.CallRingPlan;
 import com.teydralab.autark.android.phoneuse.Again;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -164,7 +165,7 @@ final class PcLinks<C> {
     synchronized void want(String fp, long until, String callId) {
         wanted = fp;
         wantedUntil = until;
-        wantedCall = callId;
+        wantedCall = CallRingPlan.callId(callId); // Missing or malformed IDs get only the timed pin.
         calling = held = false;
     }
 

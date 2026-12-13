@@ -303,8 +303,7 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
  * LiveFailed (with the call it opened) when the voice cannot connect.
  */
 export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
-  current?.stop();
-  current = null;
+  if (current) stopRealtime(); // Unpublish the stopped call before calls.start can fail or another session can start.
   const started = await deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
   const failed = (message: string) => new LiveFailed(message, started.callId);
   if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');

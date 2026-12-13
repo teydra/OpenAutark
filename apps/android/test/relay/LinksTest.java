@@ -28,6 +28,7 @@ public final class LinksTest {
         firstStays();
         wanted();
         heldByTheCall();
+        timedPinsOnly();
         backToBackCalls(61_000); // expired while held
         backToBackCalls(59_000); // expires between calls
         overlappingCalls(59_000);
@@ -174,6 +175,21 @@ public final class LinksTest {
         late.put("server", sv, 0, 4);
         check(late.pick(order, 30_000) == nb, "the ringing PC comes up mid-call: the page stays with the call");
         check(late.pick(order, 7_200_000) == nb, "and keeps staying while the voice runs");
+    }
+
+    private static void timedPinsOnly() {
+        List<String> order = List.of("new", "old");
+        for (String id : Arrays.asList(null, "", " ", " first", "first ", "call/1", "x".repeat(201))) {
+            PcLinks<Fake> links = links();
+            Fake newer = new Fake("new"), older = new Fake("old");
+            links.put("new", newer, 0, 4);
+            links.put("old", older, 0, 3);
+            links.want("old", 60_000, id);
+            check(links.pick(order, 1_000) == older, "legacy moves still pin temporarily");
+            links.callLive(List.of(id == null ? "other" : id, "first"), 2_000);
+            check(links.pick(order, 3_000) == older, "the timed pin still applies");
+            check(links.pick(order, 60_000) == newer, "invalid IDs cannot hold the pin past expiry");
+        }
     }
 
     private static void overlappingCalls(long firstEnd) {

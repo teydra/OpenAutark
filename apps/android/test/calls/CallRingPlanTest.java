@@ -48,6 +48,12 @@ public final class CallRingPlanTest {
 
     public static void main(String[] args) throws Exception {
         restored();
+        for (Object raw : List.of(123, true, List.of("ring"), Map.of("id", "ring"), "", "\t", "ring?", "x".repeat(201))) {
+            check(CallRingPlan.callId(raw) == null, "no hold from a malformed or coerced ID");
+        }
+        for (String id : List.of("123", "true", "a._~-9", "x".repeat(200))) {
+            check(id.equals(CallRingPlan.callId(id)), "literal ring IDs survive unchanged");
+        }
         parsing();
         plans();
         routeAndLine();
