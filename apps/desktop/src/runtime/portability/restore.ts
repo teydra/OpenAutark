@@ -13,7 +13,7 @@
 // Owns: the marker, the swap and the result file. Never: runs while the database is open, or retries a failed
 // restore at every start (a failed marker is renamed to restore-failed.json).
 
-import { persistChanges } from '../../host/replacement-durability.ts';
+import { persistChanges, persistCompletion } from '../../host/replacement-durability.ts';
 import { replaceDatabase } from '../db/replacement.ts';
 import { companyOwnership, privateFile, REPLACING, RESTORE_MARKER, requireReplacement } from '../../host/company-ownership.ts';
 import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
@@ -71,7 +71,11 @@ export function stagedRestore(dataDir: string): { path: string; stagedAt: number
 export function restoreStatusOf(dataDir: string, canRestart: boolean): RestoreStatus {
   const staged = stagedRestore(dataDir);
   let last: Result | undefined;
-  try { last = JSON.parse(readFileSync(path.join(dataDir, RESULT_FILE), 'utf8')) as Result; } catch { last = undefined; }
+  try {
+    // A prepared result is not visible until the live intent is gone.
+    using lease = companyOwnership(dataDir, 'shared');
+    last = JSON.parse(readFileSync(path.join(lease.dir, RESULT_FILE), 'utf8')) as Result;
+  } catch { last = undefined; }
   return {
     ...(staged ? { staged } : {}),
     ...(last && typeof last.at === 'number' ? { last: { ok: last.ok === true, at: last.at, from: String(last.from ?? ''), ...(last.backupAt ? { backupAt: last.backupAt } : {}), ...(last.error ? { error: last.error } : {}) } } : {}),
@@ -154,7 +158,8 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
   const skills = options.workspace ? path.join(options.workspace, 'skills') : undefined;
   const agents = options.workspace ? path.join(options.workspace, 'agents') : undefined;
   const carried = path.join(folder, AGENT_SKILLS);
-  replaceDatabase(ownership, fallback, path.join(folder, DB_FILE), 'restore', () => {
+  const publish = () => persistCompletion(path.join(dataDir, RESULT_FILE), { ok: true, at: now, from: folder, backupAt });
+  replaceDatabase(ownership, fallback, path.join(folder, DB_FILE), 'restore', publish, () => {
     const copies: string[] = [];
     const directories: string[] = [];
     function copy(from: string, to: string, preserveTimestamps = false): void {
@@ -199,7 +204,6 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
     }
     persistChanges(copies, directories);
   });
-  writeResult(dataDir, { ok: true, at: now, from: folder, backupAt });
   log.info('staged restore applied', { from: folder, previous: fallback });
   return true;
 }

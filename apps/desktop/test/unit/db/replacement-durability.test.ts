@@ -67,7 +67,7 @@ for (const boundary of ['saved file', 'saved directory', 'main', 'sidecar', 'dat
     injectSyncFailure(t, file => file === target && (finished || boundary.startsWith('saved')));
     {
       using owner = companyOwnership(data, 'exclusive');
-      assert.throws(() => replaceDatabase(owner, kept, source, 'repair', () => {
+      assert.throws(() => replaceDatabase(owner, kept, source, 'repair', () => assert.fail('unexpected publication'), () => {
         fs.writeFileSync(live + '-wal', 'synthetic final sidecar');
         finished = true;
       }), { code: 'conflict' });
@@ -126,6 +126,7 @@ for (const boundary of ['carry over', 'forget bound', 'partial copy', 'agent cop
     blocked(path.join(data, fs.readdirSync(data).find(name => name.startsWith('before-restore-'))!));
     assert.equal(fs.existsSync(marker), boundary !== 'staging unlink');
     assert.equal(restoreStatusOf(data, false).last, undefined);
+    assert.equal(fs.existsSync(path.join(data, 'restore-result.json')), false);
     if (boundary === 'agent copy') {
       assert.equal(fs.readFileSync(skill, 'utf8'), 'full text');
       assert.ok(fs.existsSync(own) && !fs.existsSync(path.join(own, 'note.md')));

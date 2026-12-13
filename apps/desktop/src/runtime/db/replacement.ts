@@ -11,7 +11,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 const main = 'workforce.db';
 
 export function replaceDatabase(owner: CompanyOwnership, kept: string, source: string,
-  ...[kind, finish]: ['repair', (() => void)?] | ['restore', () => void]): void {
+  ...[kind, publish, finish]: ['repair', () => void, (() => void)?] | ['restore', () => void, () => void]): void {
   requireReplacement();
   const data = owner.dir;
   if (!owner.covers(data) || !owner.exclusive) throw new WorkforceError('conflict', 'Exclusive company ownership required.');
@@ -48,6 +48,8 @@ export function replaceDatabase(owner: CompanyOwnership, kept: string, source: s
       persistChanges([], [data]);
     }
     saved();
+    // Even if the final unlink loses its directory sync, readers must see complete metadata.
+    publish();
     complete();
   } catch (cause) {
     throw new WorkforceError('conflict', 'Replacement interrupted. Preserve the data folder and safety copies for recovery.', { cause });

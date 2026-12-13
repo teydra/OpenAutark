@@ -32,7 +32,23 @@ regular files, then sync changed directories from children to parents. Persist t
 originals before reusing their names. After SQLite closes, sync the final database and
 remaining sidecars, safety tree, copied data, workspace changes and affected parents before
 clearing either intent. Restore removes the staged request and syncs its directory before
-releasing the safety folder. The live intent goes last. Report success only after cleanup.
+releasing the safety folder.
+
+With the live intent still in place, restore and import write the complete
+`restore-result.json`. Repair writes a stopped `boot.json` with zero attempts and
+no repair flag. Each flushes a new private temporary file, renames it over the
+record and syncs the data directory. Any failure stops replacement. Only after
+that sync can replacement unlink the live intent and sync its parent. Success
+logging, return and repair restart wait for that final sync. Ordinary boot
+journal updates and Retry remain best effort.
+
+A live intent always takes precedence over a prepared record. Status requires
+a shared lease to expose the last result. Preserve any `.replacing` temporary
+file along with the intents for offline recovery. If the last directory sync
+fails after unlink, the caller still gets an error. A restart that sees no
+intent has the complete data and metadata. If the intent survives, startup and
+cross-company login cleanup remain blocked.
+
 Whole-profile swaps sync the recovery note, its directory and the common rename parent
 before clearing intents. They assume the existing profile contents were already durable.
 
@@ -80,23 +96,26 @@ intent outside the directory being renamed.
 From `apps/desktop`, run `node test/unit/db/replacement-boundaries.test.ts` with
 Node 26.14.0. Each scenario records a control trace, then uses a new temporary
 fixture for every SIGKILL after a traced operation and every EIO before a directory
-fsync. Repeated syncs of one path count separately. The test checks the trace prefix
-and pins the event counts. Node changes to the implementation of flushed writes
+fsync. Restore, import and both repair scenarios also inject EIO before the
+completion file flush, its rename and the live intent unlink. Repeated syncs
+of one path count separately. The test checks the trace prefix and pins the
+event counts. Node changes to the implementation of flushed writes
 or recursive copies can require reviewing those counts.
 
 | Synthetic path | SIGKILL | Directory EIO |
 | --- | ---: | ---: |
-| Restore with shared and agent skills | 52 | 18 |
-| Restore into an empty company | 36 | 16 |
-| Repair with original WAL and SHM | 29 | 9 |
-| Repair with original persistent rollback journal | 26 | 9 |
+| Restore with shared and agent skills | 55 | 19 |
+| Restore into an empty company | 39 | 17 |
+| Repair with original WAL and SHM | 31 | 10 |
+| Repair with original persistent rollback journal | 28 | 10 |
 | Automatic displacement / failed rename | 14 / 7 | 4 / 2 |
 | Fresh start / second rename fails | 13 / 13 | 4 / 3 |
 | Bring back / second rename fails | 21 / 22 | 6 / 7 |
 
-On Linux with Node 26.14.0 at base `ca07c7db5`, all 233 kills and 78 directory
-faults passed. Excluding the ten controls, 35 restarts saw the original state,
-31 saw the new state and 245 refused without cleanup or success.
+All 243 kills, 82 directory sync errors, 12 additional completion and unlink
+errors and ten controls passed on Linux with Node 26.14.0. Excluding controls,
+35 restarts saw the original state, 25 saw the new state and 277 refused
+without cleanup or visible success.
 
 A new Node process checks startup ownership and runs login cleanup from another
 company. A committed WAL row protects one synthetic login. An unused login tests
@@ -111,11 +130,13 @@ both databases during identity transfer. The committed rows must survive. A fres
 profile or automatic displacement must have the recovery note and intact saved
 profile before the intentionally empty live folder is accepted.
 
-The final live intent unlink leaves a real reporting gap. A crash or directory
-sync error there can leave the complete new state accessible without a restore
-result, or with the repair flag still set. A fresh process sees the current kernel
-view. It cannot say whether an unflushed unlink would survive a power failure.
-Refusal can also leave a partially copied workspace that needs manual recovery.
+At `045868f5f`, an error syncing the final live intent removal left restore
+without a result or repair with its problem still pinned. The replay now checks
+the entire result (including source and both timestamps), the raw journal and
+the repair problem read by the next process. It also checks that a prepared
+result stays hidden while marked. A fresh process sees the current kernel
+view and cannot establish whether an unflushed unlink survives power loss.
+Refusal can still leave a partially copied workspace that needs manual recovery.
 
 Coverage starts after staging. It covers the JavaScript filesystem calls on these
 paths, including intent flushes, moves, copies, data and directory syncs, note

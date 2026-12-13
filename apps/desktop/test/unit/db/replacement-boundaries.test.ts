@@ -9,13 +9,15 @@ import { spawnSync } from '../../../src/host/child-process.ts';
 const child = fileURLToPath(new URL('./replacement-boundary-child.mjs', import.meta.url));
 // Pin counts so a missing flush or move cannot quietly shrink the matrix.
 const scenarios = {
-  restore: [52, 18], import: [36, 16], repair: [29, 9], journal: [26, 9],
+  restore: [55, 19], import: [39, 17], repair: [31, 10], journal: [28, 10],
   aside: [14, 4], fresh: [13, 4], bring: [21, 6],
   'aside-rollback': [7, 2], 'fresh-rollback': [13, 3], 'bring-rollback': [22, 7],
 };
 
 for (const [action, expected] of Object.entries(scenarios)) {
   test(action + ' restarts after each replacement boundary', { skip: process.platform !== 'linux' }, t => {
+    const record = ['restore', 'import'].includes(action) ? 'first/restore-result.json'
+      : ['repair', 'journal'].includes(action) ? 'first/boot.json' : undefined;
     const outcomes = { old: 0, new: 0, refused: 0 };
     function attempt(mode: string, prefix: string[] = []) {
       const { bavail, bsize } = fs.statfsSync(os.tmpdir());
@@ -38,10 +40,12 @@ for (const [action, expected] of Object.entries(scenarios)) {
         const events = run(mode).split('\n');
         if (mode !== 'trace') assert.deepEqual(events.slice(0, prefix.length), prefix);
         const intent = ' .first.workforce-replacing';
-        const started = events.includes('file' + intent);
-        const cleared = events.includes('unlinkSync' + intent);
+        // Faults occur before the attempted operation, kills after it.
+        const done = mode === 'error' ? events.slice(0, -1) : events;
+        const started = done.includes('file' + intent);
+        const cleared = done.includes('unlinkSync' + intent);
         const outcome = started && !cleared ? 'refused' : cleared && !action.endsWith('-rollback') ? 'new' : 'old';
-        const published = events.includes('writeFileSync first/restore-result.json');
+        const published = done.includes('renameSync ' + record);
         run('restart-' + mode, outcome, published ? 'published' : 'pending');
         outcomes[outcome]++;
         return events;
@@ -53,11 +57,19 @@ for (const [action, expected] of Object.entries(scenarios)) {
     const events = attempt('trace');
     const directory = (event: string) => event.startsWith('directory ');
     assert.deepEqual([events.length, events.filter(directory).length], expected);
+    if (record) assert.deepEqual(events.slice(-6), [
+      'file ' + record + '.replacing', 'writeFileSync ' + record + '.replacing',
+      'renameSync ' + record, 'directory first', 'unlinkSync .first.workforce-replacing', 'directory .',
+    ]);
+    let errors = 0;
     for (const [i, event] of events.entries()) {
       const prefix = events.slice(0, i + 1);
       attempt('kill', prefix);
-      if (directory(event)) attempt('error', prefix);
+      if (directory(event) || (record && ['file ' + record + '.replacing', 'renameSync ' + record, 'unlinkSync .first.workforce-replacing'].includes(event))) {
+        attempt('error', prefix);
+        errors++;
+      }
     }
-    t.diagnostic(JSON.stringify({ crashes: events.length, errors: events.filter(directory).length, ...outcomes }));
+    t.diagnostic(JSON.stringify({ crashes: events.length, errors, ...outcomes }));
   });
 }

@@ -29,6 +29,8 @@ const workspace = path.join(dataDir, 'workspace');
 const skills = ['skills/shared', 'agents/a/skills/own'];
 const restore = action === 'restore' || action === 'import';
 const repair = action === 'repair' || action === 'journal';
+const problem = { code: 'migration_failed', version: 'test', at: 1 };
+const pinned = { version: 'test', attempts: 1, phase: 'repair', at: 1, repair: problem };
 const profile = { dataDir, version: 'test', now: () => 1000 };
 if (rollback) {
   // Exercise the existing unchanged/rollback branches, including the parent
@@ -96,7 +98,7 @@ function setup() {
     const dir = path.join(dataDir, 'backups/pre-upgrade');
     seed(path.join(dir, 'copy.db'), 'new', 'DELETE');
     put(path.join(dir, 'copy.json'), JSON.stringify({ id: 'copy', appVersion: 'test', schema: 113, createdAt: 1 }));
-    put(path.join(dataDir, 'boot.json'), '{"repair":{"code":"migration_failed"}}');
+    put(path.join(dataDir, 'boot.json'), JSON.stringify(pinned));
   } else if (action === 'fresh') return stageFreshStart(dataDir, 'test', 113);
 }
 
@@ -108,9 +110,9 @@ function boundary(op, file) {
   fs.writeSync(1, op + ' ' + (name || '.') + '\n');
   if (++count !== Number(index)) return;
   if (mode === 'kill') process.kill(process.pid, 'SIGKILL');
-  assert.equal(op, 'directory');
+  assert.equal(mode, 'error');
   injected = true;
-  throw Object.assign(new Error('directory sync fault'), { code: 'EIO' });
+  throw Object.assign(new Error('replacement fault'), { code: 'EIO' });
 }
 
 function instrument() {
@@ -123,16 +125,19 @@ function instrument() {
   };
   fs.fsyncSync = fd => {
     const op = fs.fstatSync(fd).isDirectory() ? 'directory' : 'file';
-    if (mode === 'error' && op === 'directory') boundary(op, paths.get(fd));
+    if (mode === 'error') boundary(op, paths.get(fd));
     fsyncSync(fd);
-    if (mode !== 'error' || op !== 'directory') boundary(op, paths.get(fd));
+    if (mode !== 'error') boundary(op, paths.get(fd));
   };
   // Include flushed intent writes, each move/copy, note publication and unlinks.
   for (const key of ['writeFileSync', 'renameSync', 'copyFileSync', 'cpSync', 'unlinkSync', 'mkdirSync', 'mkdtempSync', 'rmdirSync']) {
     const original = fs[key];
     fs[key] = (...args) => {
-      const result = original(...args);
       const target = key === 'renameSync' || key === 'copyFileSync' || key === 'cpSync' ? args[1] : args[0];
+      if (mode === 'error' && count + 1 === Number(index) && ['renameSync', 'unlinkSync'].includes(key)) {
+        boundary(key, target);
+      }
+      const result = original(...args);
       boundary(key, target);
       return result;
     };
@@ -151,8 +156,7 @@ async function run() {
     if (restore) success = applyPendingRestore(dataDir, log, { workspace, now: 1000 });
     else if (repair) {
       const service = new RepairService({
-        ...profile, journal: new BootJournal({ dataDir }), log,
-        problem: { code: 'migration_failed', version: 'test', at: 1 },
+        ...profile, journal: new BootJournal(profile), log, problem,
         host: { restart: async () => { restarted = true; } },
       });
       const result = await service.restore('copy');
@@ -264,11 +268,21 @@ async function restart() {
       }
     }
   }
-  if (restore) {
-    const published = state === 'new' && (mode === 'restart-trace' || publication === 'published');
-    assert.equal(result.last?.ok, published ? true : undefined);
+  const published = publication === 'published';
+  if (restore || repair) {
+    if (state === 'new') assert.ok(published);
+    const record = path.join(dataDir, 'restore-result.json');
+    const expected = { ok: true, at: 1000, from: incoming, backupAt: 1 };
+    assert.equal(fs.existsSync(record), restore && published);
+    if (restore && published) assert.deepEqual(JSON.parse(read(record)), expected);
+    assert.deepEqual(result.last, restore && state === 'new' ? expected : undefined);
+    if (repair) {
+      const journal = new BootJournal(profile);
+      const cleared = { version: 'test', attempts: 0, phase: 'stopped', at: 1000 };
+      assert.deepEqual(JSON.parse(read(journal.file)), published ? cleared : pinned);
+      assert.deepEqual(journal.problem('test'), published ? undefined : problem);
+    }
   }
-  if (repair && (marked || mode === 'restart-error')) assert.ok(JSON.parse(read(path.join(dataDir, 'boot.json'))).repair);
   const app = { companies: { first: dataDir, dir: more }, dataDir: path.join(more, 'company-2') };
   for (const id of ['used', 'unused']) {
     using leases = new DisposableStack();
