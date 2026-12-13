@@ -7,6 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.59
 Phone use also controls ADB steps. Autark only takes ADB screenshots on phones it can identify as unmanaged.
+On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
 The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 
 ## 0.3.58
