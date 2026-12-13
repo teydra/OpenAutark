@@ -159,7 +159,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   let streamed = '';
   // D5: reasoning blocks are journaled live, one run item each, between the steps (reasoning-log.ts).
   const thoughts = new ReasoningLog({
-    open: (summary) => services.runs.item(request.runId, { kind: 'reasoning', data: { summary, live: true }, effectStatus: 'none' })?.id,
+    open: (summary, live) => services.runs.item(request.runId, { kind: 'reasoning', data: { summary, live }, effectStatus: 'none' })?.id,
     update: (itemId, data) => services.runs.updateItem(itemId, { data }),
     redact: (text) => hideLinks(services.secrets.redact(text)),
     status, now: () => services.clock.now(),
