@@ -21,6 +21,12 @@ test('Profile authorization fails closed without an authenticated session and ne
   assert.equal(mayEditCompanyProfile(person as never), false);
   const guest: Person = { ...person, id: 'guest', owner: false, role: 'member', status: 'invited' };
   assert.equal(mayEditCompanyProfile(guest as never), false);
+  assert.equal(mayEditCompanyProfile({ kind: 'person', secure: true, allowedMethods: ['settings.update'] }), false,
+    'an authenticated colleague looking at a stale owner row is still not the owner');
+  assert.equal(mayEditCompanyProfile({ kind: 'owner', secure: true, allowedMethods: [] }), true);
+  assert.equal(mayEditCompanyProfile({ kind: 'device', secure: false, allowedMethods: ['settings.update'] }), false);
+  assert.equal(mayEditCompanyProfile({ kind: 'device', secure: true, allowedMethods: [] }), false);
+  assert.equal(mayEditCompanyProfile({ kind: 'device', secure: true, allowedMethods: ['settings.update'] }), true);
   assert.ok(profileDeviceRows(person, true, true).phoneKey);
   assert.equal(profileDeviceRows(person, true, true).phoneKey?.update, undefined);
   assert.ok(profileDeviceRows(guest, false, true).link);

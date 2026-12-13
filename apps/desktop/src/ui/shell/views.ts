@@ -106,7 +106,7 @@ function teamBody(current: Extract<Route, { view: 'team' }>): { key: string; bod
   if (current.personId) return { key: `person:${current.personId}`, body: h(PersonView, { key: current.personId, personId: current.personId }) };
   if (current.agentId && current.splitId) return { key: `split:${current.splitId}`, body: h(SplitView, { key: current.splitId, agentId: current.agentId, splitId: current.splitId }) };
   if (current.agentId && current.work) return { key: `work:${current.agentId}`, body: h(AgentWork, { key: current.agentId, agentId: current.agentId }) };
-  if (current.agentId) return { key: `agent:${current.agentId}`, body: h(AgentView, { key: current.agentId, agentId: current.agentId }) };
+  if (current.agentId) return { key: `agent:${current.agentId}`, body: h(AgentView, { key: current.agentId, agentId: current.agentId, focusTexts: current.prompt }) };
   return { key: 'team', body: h(TeamView, null) };
 }
 

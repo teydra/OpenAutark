@@ -14,7 +14,7 @@ import { taskTitle } from '../lib/chat-naming.ts';
 import { ownRun, presenceOfAgent } from '../lib/working.ts';
 import { useDevices } from '../lib/devices.ts';
 import { useLoad } from '../lib/use-load.ts';
-import { can, canEditOwnerSettings, session } from '../lib/session.ts';
+import { can, session } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { directReachable, openDirect } from '../chat/direct.ts';
@@ -57,7 +57,7 @@ function useInstructions(agentId: string | undefined, readable: boolean) {
   };
 }
 
-export function Profile(props: { member: Member; conversationId?: string; onClose?: () => void }) {
+export function Profile(props: { member: Member; conversationId?: string; onClose?: () => void; focusTexts?: boolean }) {
   const words = profileWords();
   const agent = props.member.kind === 'agent' ? props.member.agent : undefined;
   const id = props.member.kind === 'agent' ? props.member.agent.id : props.member.id;
@@ -121,7 +121,7 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
     setOpening(true);
     try { await openDirect(id); } finally { setOpening(false); }
   };
-  const ownEditable = id === HUMAN_ID && canEditOwnerSettings();
+  const ownEditable = id === HUMAN_ID && companyEditor;
   const edit = !editing && !search && (editable || ownEditable) && <IconButton icon="pencil-simple" label={words.edit} size="small" iconSize={phone ? 20 : 16}
     disabled={!ownEditable && instructions.text === undefined} onClick={() => ownEditable ? go.settings('general') : setEditing(true)} />;
   return (
@@ -149,7 +149,7 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
               {!phone && edit}
             </div>}
           </div>
-          {editing && agent && instructions.text !== undefined ? (
+          {editing && editable && instructions.text !== undefined ? (
             <AgentEditor agent={agent} instructions={instructions.text} onDone={(saved) => {
               if (saved !== undefined) instructions.saved(saved);
               setEditing(false);
@@ -188,7 +188,8 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
                 {expanded ? words.less : words.more}<Icon name={expanded ? 'caret-up' : 'caret-down'} size={12} />
               </button>}
             </div>}
-            {agent && !archived && can('agents.prompt') && can('agents.setText') && <ProfileTextBlocks agentId={id} name={name} />}
+            {agent && !archived && session.value !== null && can('agents.prompt') && can('agents.setText') &&
+              <ProfileTextBlocks agentId={id} name={name} focus={props.focusTexts} />}
             {agent && modelLabel && <div class="profile-divider">
               {archived || !companyEditor || !can('models.setPolicy') ? <span class="profile-row">{modelLabel}</span> :
                 <AgentModelPicker agent={agent} label={modelLabel} title={modelLabel} className="profile-row profile-model" row policyOnly />}

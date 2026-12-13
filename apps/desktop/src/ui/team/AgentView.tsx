@@ -39,7 +39,7 @@ function phoneBack(): HeaderCell | undefined {
   return isMobile.value ? backCell(back) : undefined;
 }
 
-export function AgentView(props: { agentId: string }) {
+export function AgentView(props: { agentId: string; focusTexts?: boolean }) {
   const { agent, missing } = useAgent(props.agentId);
   const menu = useContextMenu(() => (agent ? agentMenu(agent) : [])); // a right click on the page opens the agent menu (not over the browser view)
   useEffect(() => { ensureSpaces(); }, []);
@@ -58,10 +58,10 @@ export function AgentView(props: { agentId: string }) {
   return (
     <div class="agent-view">
       <Header zone="main" class="agent-header" lead={phoneBack()} title={<TitleMenu name={agent.name} sections={() => agentMenu(agent)} />} cells={phoneFeedbackCells()} />
-      {agentBrowser.value === agent.id ? <AgentBrowser agentId={agent.id} /> : <div class="agent-scroll" {...keptPage}>
+      {!props.focusTexts && agentBrowser.value === agent.id ? <AgentBrowser agentId={agent.id} /> : <div class="agent-scroll" {...keptPage}>
         <div class="agent-column" {...menu}>
           {archived && <p class="agent-archived">Archived</p>}
-          <Profile key={agent.id} member={{ kind: 'agent', agent }} />
+          <Profile key={agent.id} member={{ kind: 'agent', agent }} focusTexts={props.focusTexts} />
         </div>
       </div>}
     </div>

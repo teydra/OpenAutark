@@ -1,12 +1,14 @@
 // Existing per-agent text overrides; the runtime determines which blocks may be changed.
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PromptView as Prompt, TextBlock } from '../../shared/api/methods-texts.ts';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
-import { EmptyState, Spinner } from '../lib/ui.tsx';
+import { EmptyState, Icon, Spinner } from '../lib/ui.tsx';
 import { act, useAsync } from '../settings/controls.tsx';
 import { TextEditor } from '../settings/ai-text-edit.tsx';
 import { levelBadge, settingsPageOf, standardSource } from '../settings/ai-texts.ts';
+import { profileWords } from './profile-words.ts';
 function BlockCard(props: { agentId: string; name: string; block: TextBlock; onSaved: () => Promise<void> }) {
   const { block, name } = props;
   const mayCopy = block.levels.includes('agent') && can('agents.setText');
@@ -38,11 +40,30 @@ function BlockCard(props: { agentId: string; name: string; block: TextBlock; onS
 }
 
 
-export function ProfileTextBlocks(props: { agentId: string; name: string }) {
+export function ProfileTextBlocks(props: { agentId: string; name: string; focus?: boolean }) {
+  const [open, setOpen] = useState(!!props.focus);
+  useEffect(() => { if (props.focus) setOpen(true); }, [props.focus, props.agentId]);
+  return <div class="profile-divider">
+    <button class="profile-row" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <span>{profileWords().textOverrides}</span>
+      <Icon name={open ? 'caret-up' : 'caret-down'} size={14} class="profile-end" />
+    </button>
+    {open && <TextBlocks {...props} />}
+  </div>;
+}
+
+function TextBlocks(props: { agentId: string; name: string; focus?: boolean }) {
   const prompt = useAsync<Prompt>(() => rpc.call('agents.prompt', { agentId: props.agentId }), [props.agentId]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const loaded = !!prompt.data;
+  useEffect(() => {
+    if (!props.focus || !loaded || !heading.current) return;
+    heading.current.focus({ preventScroll: true });
+    heading.current.scrollIntoView({ block: 'start' });
+  }, [props.focus, props.agentId, loaded]);
   if (!prompt.data) return prompt.error ? <EmptyState>{prompt.error}</EmptyState> : <Spinner />;
   return <section class="agent-section" aria-label="Texts you can change">
-    <h3 class="agent-section-title">{`Texts you can change for ${props.name}`}</h3>
+    <h3 class="agent-section-title" ref={heading} tabIndex={-1}>{`Texts you can change for ${props.name}`}</h3>
     {prompt.data.blocks.map((block) => <BlockCard key={block.id} agentId={props.agentId} name={props.name} block={block} onSaved={prompt.reload} />)}
   </section>;
 }
