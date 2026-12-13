@@ -5,8 +5,8 @@
    "doc": "projects/autark-feedback-7/databases/(default)/documents/libshare/0a321b96-67d3-435f-88d3-022c1d42d620"
   },
   "libsig": {
-   "at": "2026-12-10T16:12:23.949Z",
-   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/6b7f1469-add0-45e5-98e8-70b9790fed04"
+   "at": "2026-12-13T04:11:31.444Z",
+   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/007eb3ca-211d-427c-8081-cca71d020a51"
   }
  },
  "ratings": {
@@ -19,8 +19,14 @@
   }
  },
  "uses": {
+  "api-documentation-generator--davila7": [
+   "bc4cc20a7e2650f6"
+  ],
   "check-live-security-rules-before-you-change-them": [
    "6040927832034b44"
+  ],
+  "code-reviewer--jeffallan": [
+   "bc4cc20a7e2650f6"
   ],
   "firebase--davila7": [
    "bc4cc20a7e2650f6"
@@ -28,11 +34,23 @@
   "openmotion-retro-print-poster": [
    "192bfae5fbf07abc"
   ],
+  "release-and-deployment": [
+   "bc4cc20a7e2650f6"
+  ],
+  "ui-from-screenshot": [
+   "bc4cc20a7e2650f6"
+  ],
+  "usability-test-plan": [
+   "bc4cc20a7e2650f6"
+  ],
   "using-git-worktrees--ganyuanran": [
    "6040927832034b44"
   ],
   "write-video-ad-script": [
    "6040927832034b44"
+  ],
+  "writing-clearly-and-concisely": [
+   "bc4cc20a7e2650f6"
   ]
  },
  "hidden": {},
