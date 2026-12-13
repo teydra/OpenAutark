@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { embeddingChoice } from '../../../src/runtime/models/embeddings.ts';
 import { embeddingsUrl, HttpEmbedder } from '../../../src/runtime/vectors/embedders.ts';
-import { UnigramTokenizer } from '../../../src/runtime/vectors/tokenizer.ts';
 
 type Services = Parameters<typeof embeddingChoice>[0];
 
@@ -24,10 +23,13 @@ const ollama = account('a_ollama', 'ollama', { auth: 'local', baseUrl: 'http://1
 const openai = account('a_openai', 'openai', { baseUrl: 'https://api.openai.com/v1' });
 const codex = account('a_codex', 'codex', { auth: 'cli' });
 
-test('auto (nothing chosen) embeds with nothing – not this PC\'s model, a local server or an API key: finding goes by words', () => {
+test('auto (nothing chosen) takes this PC\'s own model by its RAM – never a local server or an API key; where this PC cannot run one: words alone', () => {
   const all = services('auto', [codex, openai, ollama], [model('ollama', 'bge-m3:latest', ['a_ollama']), model('ollama', 'llama3', ['a_ollama'])]);
-  assert.equal(embeddingChoice(all, true), undefined, 'this PC could run MiniLM: it is not loaded unless chosen');
-  assert.equal(embeddingChoice(all, false), undefined);
+  assert.deepEqual(embeddingChoice(all, true, 16_000), { kind: 'local', model: 'standard' }, '16 GB: Standard');
+  assert.deepEqual(embeddingChoice(all, true, 7_400), { kind: 'local', model: 'standard' }, 'an 8 GB PC reports about 7.4 GB: Standard');
+  assert.deepEqual(embeddingChoice(all, true, 6_000), { kind: 'local', model: 'small' }, 'a 6 GB PC: Small');
+  assert.deepEqual(embeddingChoice(all, true, 4_000), { kind: 'local', model: 'small' });
+  assert.equal(embeddingChoice(all, false, 16_000), undefined, 'no runtime: words alone');
   assert.equal(embeddingChoice(services('auto', [codex, openai]), false), undefined);
   const listed = embeddingChoice(services('ollama:bge-m3:latest', [codex, openai, ollama], [model('ollama', 'bge-m3:latest', ['a_ollama'])]), true);
   assert.equal(listed?.kind === 'http' && listed.model, 'bge-m3:latest', 'a chosen server model');
@@ -39,8 +41,11 @@ test('off is off; a named model is that model or nothing, never another', () => 
   const named = embeddingChoice(services('openai:text-embedding-3-large', [ollama, openai]), true);
   assert.equal(named?.kind === 'http' && named.model, 'text-embedding-3-large');
   assert.equal(embeddingChoice(services('openai:text-embedding-3-large', [ollama]), true), undefined);
-  assert.deepEqual(embeddingChoice(services('local', []), true), { kind: 'local' });
-  assert.equal(embeddingChoice(services('local', []), false), undefined);
+  assert.deepEqual(embeddingChoice(services('small', []), true, 32_000), { kind: 'local', model: 'small' }, 'a named model of this PC is that model, whatever the RAM');
+  assert.deepEqual(embeddingChoice(services('standard', []), true, 4_000), { kind: 'local', model: 'standard' });
+  assert.equal(embeddingChoice(services('minilm', []), true), undefined, 'the older MiniLM is gone: its name is no choice any more');
+  assert.deepEqual(embeddingChoice(services('local', []), true, 16_000), { kind: 'local', model: 'standard' }, 'an older settings file\'s "local" is auto');
+  assert.equal(embeddingChoice(services('small', []), false), undefined);
 });
 
 test('the HTTP client: address, no redirects, order by index, unit vectors, shorter vectors where the model allows', async () => {
@@ -68,12 +73,3 @@ test('the HTTP client: address, no redirects, order by index, unit vectors, shor
   await assert.rejects(down.embed(['a'], 'query'), /could not be reached/);
 });
 
-test('the tokenizer takes the best-scoring pieces, marks word starts and keeps the length limit', () => {
-  const vocab: Array<[string, number]> = [['<s>', 0], ['<pad>', 0], ['</s>', 0], ['<unk>', 0], ['▁Rech', -5], ['nung', -5], ['▁Rechnung', -6], ['▁an', -4], ['▁', -9], ['a', -9]];
-  const tokenizer = new UnigramTokenizer({ model: { type: 'Unigram', unk_id: 3, vocab } });
-  assert.deepEqual(tokenizer.encode('Rechnung  an'), [0, 6, 7, 2]);
-  assert.deepEqual(tokenizer.encode('Rechnung\nan', 3), [0, 6, 2]);
-  assert.deepEqual(tokenizer.encode('   '), [0, 2]);
-  assert.deepEqual(tokenizer.encode('a€'), [0, 8, 9, 3, 2]);
-  assert.throws(() => new UnigramTokenizer({ model: { type: 'BPE', vocab: [] } }));
-});

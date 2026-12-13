@@ -15,7 +15,7 @@ import { localSubs, ownKey, pushTo } from '../../pwa/held.ts';
 import { pushTarget, type PushFetch } from '../../pwa/push.ts';
 import '../../contracts/people.ts'; // services.people (module augmentation)
 import { chatWakeKey } from '../../chat/delivery.ts';
-import type { Rings } from '../ring.ts';
+import { busyNote, type Rings } from '../ring.ts';
 import { mayJoin } from './calls-chat.ts';
 import { callHub } from './hub-of.ts';
 import { deviceAlert, planRing, isNight, type RingWorld } from './ring-policy.ts';
@@ -30,6 +30,9 @@ export interface RingPersonRequest {
   agents?: string[];
   devices: 'auto' | string[];
   alert: RingAlert;
+  /** chat.call volume (0–100) and vibrate; not a decision of RingPolicy – passed on to the ring. */
+  volume?: number;
+  vibrate?: boolean;
   urgent: boolean;
 }
 
@@ -116,9 +119,9 @@ export async function ringPerson(services: RuntimeServices, rings: Rings, reques
       const call = hub?.state(plan.callId!);
       if (call?.agents.some((one) => one.agentId === request.agentId && one.role === 'in')) return { callId: '', state: 'refused', ...base, note: 'I am in their call already; I say it there.' };
       // a knock nobody can let in (a 1:1 stays two) would be a dead button: say so instead
-      if (call && mayJoin(services, call, request.agentId, `agent:${request.agentId}`, 'knocking')) return { callId: '', state: 'refused', ...base, note: 'They are in a private call right now. I write in the chat instead.' };
+      if (call && mayJoin(services, call, request.agentId, `agent:${request.agentId}`, 'knocking')) return { callId: '', state: 'refused', ...base, note: busyNote('private') };
       hub?.setRole(plan.callId!, request.agentId, 'knocking', `agent:${request.agentId}`, request.why);
-      return { callId: plan.callId!, state: 'knocked', ...base, note: plan.why ?? '' };
+      return { callId: plan.callId!, state: 'knocked', ...base, note: busyNote('knocked') };
     }
     case 'join-ring': {
       // joining a ring brings me into that call: only where I may come in, else my own ring follows that one
@@ -136,7 +139,7 @@ export async function ringPerson(services: RuntimeServices, rings: Rings, reques
     case 'ring': {
       const rung = await rings.ring({
         conversationId: request.conversationId, agentId: request.agentId, why: request.why, ...(request.say ? { say: request.say } : {}),
-        ...(request.agents ? { agents: request.agents } : {}), devices: plan.devices, alert: request.alert, urgent: request.urgent, everyPhone: request.devices === 'auto',
+        ...(request.agents ? { agents: request.agents } : {}), devices: plan.devices, alert: request.alert, ...(request.volume !== undefined ? { volume: request.volume } : {}), ...(request.vibrate !== undefined ? { vibrate: request.vibrate } : {}), urgent: request.urgent, everyPhone: request.devices === 'auto',
       });
       return { callId: rung.callId, state: 'ringing', ...base, until: rung.until, note: '' };
     }

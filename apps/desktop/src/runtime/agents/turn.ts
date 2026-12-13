@@ -58,7 +58,7 @@ import { accountOutage, errorOutcome, finishTurn, saveRepairNotes, takeRepairNot
 import { ChatOutbox, chatBlocks } from './chat-out.ts';
 import { noteSeen } from './pre-send.ts';
 import { SessionStore } from './sessions.ts';
-import { accountFailure, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
+import { accountFailure, failureWhy, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
 import { capText, failoverText, switchText } from './switch-line.ts';
 import { declinedLine, guarded, likeModel, refusalText } from './declined.ts';
 import { defaultNeeds } from '../security/needs.ts';
@@ -268,7 +268,7 @@ export class TurnExecutor {
       } else failedAccounts.push(failed.account.id);
       const limited = accountFailure(attempt.result) === 'limit';
       const switchedOff = attempt.result.error?.details?.switchedOff === true; // 25.11.2026: the person switched the plan off while the turn ran on it
-      const reason = attempt.result.error?.message ?? (limited ? 'Usage limit reached.' : 'The model was unavailable.');
+      const reason = failureWhy(attempt.result.error) || (limited ? 'Usage limit reached.' : 'The model was unavailable.'); // #620: with the provider's own words when it refused the request
       try {
         const alternative = turnRoute(plan, declined ? await this.otherModel(services, plan, failed.model, failedAccounts) : await services.router.route(routeRequest(plan, [...failedAccounts])));
         if (failedAccounts.includes(alternative.accountId)) break; // routing has no other account

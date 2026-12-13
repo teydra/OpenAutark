@@ -72,10 +72,17 @@ test('Decisions without a decision model: the chat model that stands in, one ste
 
 test('Embeddings on this PC are named by their model', async () => {
   const { h, read } = await setupUses();
-  h.settings.update({ routing: { embeddings: 'local' } });
-  const local = await read('embeddings');
-  if (local.kind === 'this-pc') assert.deepEqual([local.modelId, local.name, local.state], ['local', 'MiniLM-L12 multilingual', 'ready']);
-  else assert.equal(local.kind, 'none', 'a PC that cannot run the model (no ONNX runtime) has none');
+  const auto = await read('embeddings'); // nothing chosen: this PC's own model that fits its RAM
+  if (auto.kind === 'this-pc') {
+    assert.equal(auto.modelId, 'auto');
+    assert.match(auto.name ?? '', /^Auto: (Standard|Small) \(bekko-/);
+    assert.equal(auto.state, 'ready');
+    assert.match(auto.note ?? '', /downloading/);
+  } else assert.equal(auto.kind, 'off', 'a PC that cannot run a model (no ONNX runtime) has none');
+  h.settings.update({ routing: { embeddings: 'small' } });
+  const small = await read('embeddings');
+  if (small.kind === 'this-pc') assert.deepEqual([small.modelId, small.name], ['small', 'Small (bekko-static-embedding-v1)']);
+  else assert.equal(small.kind, 'off');
 });
 
 test('a use turned off is off; a media use nothing serves is None', async () => {

@@ -157,7 +157,7 @@ export class Registry implements ToolRegistry {
   }
 
   /** B-049 F4: the engine's direct offer – the mode's core set, `learned` and the meta tools, out of specsFor (same order). */
-  offerFor(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }, learned: readonly string[] = []): ToolSpec[] {
+  offerFor(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native'; lean?: boolean }, learned: readonly string[] = []): ToolSpec[] {
     const direct = coreNames(mode, engine);
     for (const name of learned) direct.add(name);
     return this.specsFor(agent, mode, engine).filter((spec) => direct.has(spec.name));

@@ -8,10 +8,24 @@
 // Owns: these rules. Never: reads stores or the clock (callers pass `now`), renders.
 
 import { callLength } from '../../shared/model/call.ts';
+import type { Message } from '../../shared/model/chat.ts';
 import type { CallShareKind } from '../../shared/model/call-share.ts';
 import { VOICE_NAME } from '../../shared/model/voice-line.ts';
 import type { CallAgentState, CallCaptionLine, CallLiveState, CallVoiceState } from '../../shared/model/call-live.ts';
 import { time } from '../lib/format.ts';
+
+/**
+ * 3.4.69: the card's note that no model can answer because paid use is off (runtime/calls/no-lane.ts sayNoLane writes it with
+ * details.allow 'paid'): its words, shown under the title with [Allow] while paid use still is off; undefined once it is on.
+ */
+export function paidOffNote(messages: readonly Pick<Message, 'kind' | 'meta'>[], callId: string, paidOn: boolean): string | undefined {
+  if (paidOn) return undefined;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const status = messages[index].kind === 'status' ? messages[index].meta.status : undefined;
+    if (status?.details?.callId === callId && status.details.allow === 'paid') return status.text;
+  }
+  return undefined;
+}
 
 /** The agents the voice speaks for: the lead first, then in the order they came in. */
 export function inAgents(state: Pick<CallLiveState, 'agents' | 'lead'>): CallAgentState[] {

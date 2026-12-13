@@ -44,12 +44,20 @@ export interface QuickTaskResult {
 }
 
 /**
+ * The longest line a person sends in one go – the Tasks page's line, the floating to-do button, the Android bubble (its task
+ * and its line to a run that holds the phone): the one home of this limit; every door and the phone read it here (the phone
+ * keeps no cap of its own and shows a refusal with the words back in its field). 12.12.2026: a 16-minute dictated prompt
+ * (about 42,000 characters) is a real use – 8000 cut it.
+ */
+export const LINE_TEXT_MAX = 100_000;
+
+/**
  * `tasks.addLine` (Einfach-Runde 29.11.2026: one task door): whatever a person sends as a task – the Tasks page's line, the
  * floating to-do button, the Android bubble – as raw text. The runtime runs the line rule (shared/model/task-line.ts): one
  * to-do per non-empty line, a used time phrase leaves the title and gives the time.
  */
 export interface AddLineParams {
-  /** The raw text, as typed or said (up to 8000 characters); each non-empty line becomes a to-do. */
+  /** The raw text, as typed or said (up to LINE_TEXT_MAX characters); each non-empty line becomes a to-do. */
   text: string;
   /** Idempotency key of this send: line n stands under `${clientId}:${n}`, so a retried send makes nothing twice (up to 100 characters). */
   clientId: string;

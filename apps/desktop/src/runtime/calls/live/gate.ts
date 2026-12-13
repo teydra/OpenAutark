@@ -31,6 +31,8 @@ import type { AudioSource, CallAgentState, CallLiveHub, CallLiveState, RosterCar
 import { FLOOR_ABOUT_CHARS, LISTENER_MAX_BIDS, type ListenerAnswer } from '../../../shared/model/call-floor.ts';
 import type { Clock } from '../../contracts.ts';
 import type { Timers } from '../../../shared/flow/timers.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
+import { PAID_FALLBACK_OFF } from '../../accounts/paid-lock.ts';
 import type { GateInput } from './gate-prompt.ts';
 import { addressesEveryone, namedAgents } from './names.ts';
 import { personSource } from './stop-detector.ts';
@@ -88,6 +90,8 @@ export interface GateDeps {
   mayJoin: (state: CallLiveState, agentId: string) => string | undefined;
   /** A call with a floor: the pass's bids and the person's newest final it read (CallFloor.bids). Without it, no floor path. */
   bids?: (callId: string, bids: Bid[], heard: number) => void;
+  /** The gate has no model to ask for this call (none usable, or paid use off): the call goes on without its floor (CallFloor.release). */
+  down?: (callId: string) => void;
   clock: Pick<Clock, 'now'>;
   timers: Timers;
   log: GateLog;
@@ -135,6 +139,8 @@ export class Gate {
   private readonly running = new Map<string, AbortController>();
   /** The calls whose end the Gate heard: no model is asked for them – a conversation opened then would never be closed. */
   private readonly over = new Set<string>();
+  /** The calls whose gate found no model to ask: no more asks for them, one log line, and their floor is let go. */
+  private readonly noModel = new Set<string>();
 
   /** Each call's newest moment and newest sentence, by one running number. */
   private readonly newest = new Map<string, { moment: number; sentence: number }>();
@@ -161,6 +167,7 @@ export class Gate {
   /** The call opened here (again). */
   start(callId: string): void {
     this.over.delete(callId);
+    this.noModel.delete(callId);
   }
 
   /** The call ended here, or left this PC, and has not opened again. */
@@ -171,6 +178,7 @@ export class Gate {
   /** The call ended: the ask that runs stops and its Luna conversation goes. */
   end(callId: string): void {
     this.over.add(callId);
+    this.noModel.delete(callId);
     this.running.get(callId)?.abort();
     this.running.delete(callId);
     this.asks.delete(callId);
@@ -252,6 +260,7 @@ export class Gate {
     const sentence = moment.answered === undefined;
     // the person's last words reach the hub after the end (the voice drains them): the name rule has run, no model is asked
     if (this.over.has(callId)) return this.unasked(callId, number, 'not asked');
+    if (this.noModel.has(callId)) return undefined; // said once (modelGone); the lead keeps the voice, as with no floor
     hub.setGate(callId, { pending: true });
     const lead = state.agents.find((agent) => agent.agentId === state.lead);
     const input: GateInput = { ...moment, lead: { agentId: state.lead, name: lead?.name ?? state.lead }, cards: candidates.map((agent) => this.deps.card(state, agent.agentId)) };
@@ -290,11 +299,27 @@ export class Gate {
     try {
       let ask = this.asks.get(callId);
       if (!ask) { ask = this.deps.ask(callId); this.asks.set(callId, ask); }
-      const asked = ask(input, cut.signal).then((answer) => ({ answer }), (error: unknown) => { if (!cut.signal.aborted) this.deps.log.info('gate: luna failed', { callId, error: String(error) }); return {}; });
+      const asked = ask(input, cut.signal).then((answer) => ({ answer }), (error: unknown) => { if (!cut.signal.aborted && !this.modelGone(callId, error)) this.deps.log.info('gate: luna failed', { callId, error: String(error) }); return {}; });
       return await Promise.race([asked, timeout]);
     } finally {
       this.deps.timers.clear(timer);
     }
+  }
+
+  /**
+   * An ask that failed because no model can answer it ('unavailable': no usable account, or paid use off – Sara's F3 run,
+   * 11.12.2026: every ask failed in 25 ms and the call card said nothing). The first time in a call: one log line and the
+   * call's floor is let go – today's floor-off call, where the lead keeps speaking and a name said still brings its agent in.
+   * True for that failure, so the caller does not log it again. A plain 'unavailable' (a provider blip) is not it: the floor
+   * stays and the next ask tries again (Vera on #680).
+   */
+  private modelGone(callId: string, error: unknown): boolean {
+    if (!noModel(error)) return false;
+    if (this.noModel.has(callId)) return true;
+    this.noModel.add(callId);
+    this.deps.log.info('gate: no model for the gate – this call goes on without the floor', { callId, error: String(error) });
+    try { this.deps.down?.(callId); } catch { /* the call goes on with the floor it has */ }
+    return true;
   }
 
   /** A moment that gets no decision, for the log. */
@@ -325,4 +350,10 @@ export class Gate {
     if (!last || now - last.at > MISS_WINDOW_MS || named.every((agentId) => last.pick.includes(agentId))) return;
     this.deps.log.info('gate miss', { callId, picked: last.pick, named, afterMs: now - last.at });
   }
+}
+
+/** No model can answer the gate until the setup changes: paid use is off (the cost lock) or no model fits (details.setup). */
+function noModel(error: unknown): boolean {
+  if (!(error instanceof WorkforceError) || error.code !== 'unavailable') return false;
+  return error.details?.reason === PAID_FALLBACK_OFF || error.details?.setup === true;
 }

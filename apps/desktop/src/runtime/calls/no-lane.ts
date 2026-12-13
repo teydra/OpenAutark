@@ -25,6 +25,8 @@ export const PAID_LINE = {
   en: "I can't answer yet: paid use is off. Press Allow in Autark to turn it on.",
   de: 'Ich kann noch nicht antworten: Bezahlte Nutzung ist aus. Tippe in Autark auf Erlauben, um sie einzuschalten.',
 } as const;
+/** The card's note for the same case; its details.allow = 'paid' makes the in-call screen offer [Allow] while paid use stays off (ui/calls/in-call-model.ts paidOffNote) – 3.4.69. */
+export const PAID_NOTE = 'Paid use is off, so no model can answer in this call.';
 /** A call voice whose model has written nothing by its slow mark: the ask waits on, and the call hears this once per ask. */
 export const SLOW_LINE = { en: 'This is taking a little longer – one moment, please.', de: 'Das dauert gerade etwas länger – einen Moment bitte.' } as const;
 /** A call voice's ask cut at its limit or failed: the person's line goes on to the agent, who answers in the chat. */
@@ -43,14 +45,19 @@ export function noLane(error: unknown): boolean {
 /** The rows of the call looked at to see whether it has already heard the line. */
 const ROWS = 40;
 
-/** The line for `failed` in the call `callId` of the chat, read aloud by the device – once since the person's latest line, delivered to nobody (never throws). */
+/**
+ * The line for `failed` in the call `callId` of the chat, read aloud by the device – once since the person's latest line, delivered to nobody (never throws).
+ * Paid use off (3.4.69): the card's note comes with it, once the same way – the one place, so the voice and every other caller say it alike
+ * (a call whose gate found no model goes on without its floor, gate.ts modelGone, and its voice's own ask ends here).
+ */
 export function sayNoLane(s: Pick<RuntimeServices, 'chats' | 'settings' | 'log'>, conversationId: string, callId: string | undefined, failed: unknown): void {
-  sayInCall(s, conversationId, callId, failed instanceof WorkforceError && isPaidLock(failed) ? PAID_LINE : NO_LANE_LINE, true);
+  const paid = failed instanceof WorkforceError && isPaidLock(failed);
+  if (sayInCall(s, conversationId, callId, paid ? PAID_LINE : NO_LANE_LINE, true) && paid) noteOnCard(s, { conversationId, callId }, PAID_NOTE, { allow: 'paid' });
 }
 
-/** The program's line `words` in the call, in the profile's language, read aloud by the device and delivered to nobody; `once`: not when it already stands after the person's latest line in this call (never throws). */
-export function sayInCall(s: Pick<RuntimeServices, 'chats' | 'settings' | 'log'>, conversationId: string, callId: string | undefined, words: { en: string; de: string }, once = false): void {
-  if (!callId) return;
+/** The program's line `words` in the call, in the profile's language, read aloud by the device and delivered to nobody; `once`: not when it already stands after the person's latest line in this call (never throws). True when it was written now. */
+export function sayInCall(s: Pick<RuntimeServices, 'chats' | 'settings' | 'log'>, conversationId: string, callId: string | undefined, words: { en: string; de: string }, once = false): boolean {
+  if (!callId) return false;
   let language = '';
   try { language = s.settings.get().profile?.language?.trim().toLowerCase() ?? ''; } catch { language = ''; }
   const body = language.startsWith('de') ? words.de : words.en;
@@ -59,17 +66,19 @@ export function sayInCall(s: Pick<RuntimeServices, 'chats' | 'settings' | 'log'>
     const rows = s.chats.messages(conversationId, { limit: ROWS });
     for (let i = rows.length - 1; i >= 0 && !said && rows[i].authorKind !== 'human'; i -= 1) said = rows[i].authorKind === 'system' && rows[i].kind === 'text' && rows[i].meta.call?.id === callId && rows[i].body === body;
   } catch { said = false; }
-  if (said) return; // no word of the person since: a further line that finds no lane says nothing more
+  if (said) return false; // no word of the person since: a further line that finds no lane says nothing more
   try {
     s.chats.send({ conversationId, body, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { call: { id: callId, participant: 'system', name: 'Autark' } }, deliver: false });
+    return true;
   } catch (error) {
     s.log.warn('program call line not stored', { conversationId, error: String(error) });
+    return false;
   }
 }
 
-/** One short English line on the call's card about its voice (as shared/model/voice-line.ts), from the voice's agent when one is named (never throws). */
-export function noteOnCard(s: Pick<RuntimeServices, 'chats'>, at: { conversationId: string; callId?: string; agentId?: string }, text: string): void {
-  try { s.chats.status(at.conversationId, { type: 'note', text, ...(at.callId ? { details: { callId: at.callId } } : {}) }, at.agentId ? { authorId: at.agentId } : {}); } catch { /* the chat is gone */ }
+/** One short English line on the call's card about its voice (as shared/model/voice-line.ts), from the voice's agent when one is named; `more`: further details of the note (never throws). */
+export function noteOnCard(s: Pick<RuntimeServices, 'chats'>, at: { conversationId: string; callId?: string; agentId?: string }, text: string, more: Record<string, unknown> = {}): void {
+  try { s.chats.status(at.conversationId, { type: 'note', text, ...(at.callId ? { details: { callId: at.callId, ...more } } : {}) }, at.agentId ? { authorId: at.agentId } : {}); } catch { /* the chat is gone */ }
 }
 
 /** The program's line `words` in the call and its `note` on the card, at the call's place `at` (never throws). */

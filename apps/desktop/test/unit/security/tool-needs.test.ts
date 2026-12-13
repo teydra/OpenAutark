@@ -30,6 +30,8 @@ const CALLS: Array<[string, Record<string, unknown>, string | undefined, string,
   ['files.read', { path: inWorkspace }, undefined, 'read:open', 'read:open'],
   ['files.read', { path: outside }, undefined, 'read:open', 'read:ask'],
   ['files.write', { path: outside }, undefined, 'write:open', 'write:ask'],
+  ['computer.screenshot', { window: 3, saveTo: outside }, 'excel', 'computer:open write:open', 'computer:ask write:ask'], // saveTo: the same write need as files.write's path
+  ['computer.screenshot', { window: 3 }, 'excel', 'computer:open', 'computer:ask'],
   ['shell.exec', { command: 'npm i', cwd: path.join(root, 'Workforce') }, undefined, 'commands:open write:open', 'commands:ask write:open'],
   ['web.fetch', { url: 'https://example.com/a' }, undefined, 'web:open', 'web:ask'],
   ['web.search', { query: 'x' }, undefined, 'web:open', 'web:open'],

@@ -48,6 +48,8 @@ export interface HeaderProps {
   /** Typography and test hooks: side 17 px/600, phone 20 px/600, main and pane 14 px/500. */
   zone?: HeaderZone;
   class?: string;
+  /** Keep a covered header mounted but out of the focus order. */
+  inert?: boolean;
 }
 
 export function Header(props: HeaderProps) {
@@ -59,7 +61,7 @@ export function Header(props: HeaderProps) {
   const segmented = props.near !== undefined || props.panel !== undefined;
   const lead = props.lead ?? (zone === 'phone' ? bubbleLead() : undefined);
   return (
-    <header class={headerClass({ zone, lead: !!lead, twoLine: props.twoLine, segmented, class: props.class })} data-zone={zone}>
+    <header class={headerClass({ zone, lead: !!lead, twoLine: props.twoLine, segmented, class: props.class })} data-zone={zone} inert={props.inert}>
       {lead && <Cell cell={lead} lead />}
       <div class="frame-header-title">
         {props.search?.open ? <HeaderSearch {...props.search} /> : (

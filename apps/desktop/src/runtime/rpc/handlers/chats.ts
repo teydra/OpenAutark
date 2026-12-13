@@ -35,7 +35,7 @@ export { attachmentsOf } from './messages.ts'; // people/rpc-tasks.ts (the tasks
 
 const MAX_BODY = 100_000;
 /** Chat settings a client may send. Never 'system': only the runtime marks app-owned chats (C1). */
-const SETTINGS_KEYS = ['notifications', 'sound', 'models', 'efforts', 'mode', 'image', 'hiddenFromList', 'modelHints', 'temperatures', 'history', 'parentId'] as const; // modelHints: SG soft model suggestion; temperatures (B-083): the person's temperature suggestion per agent; history (F-52): what people who join later see
+const SETTINGS_KEYS = ['notifications', 'sound', 'models', 'efforts', 'mode', 'image', 'hiddenFromList', 'modelHints', 'temperatures', 'parentId'] as const; // modelHints: SG soft model suggestion; temperatures (B-083): the person's temperature suggestion per agent. No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
 
 /** Chat settings a phone/browser may change: all but hiding a chat from the list (the owner's window changes all). */
 function checkDeviceSettings(ctx: HandlerContext, settings: Partial<ConversationSettings> | undefined): void {
@@ -57,7 +57,6 @@ function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
   if (out.hiddenFromList !== undefined) optBool(out, 'hiddenFromList');
   delete out.mode; // the mode is the agent's own (agents.update), never a chat's
   if (out.image !== undefined) text(out, 'image', { max: 120 });
-  if (out.history !== undefined) optOneOf(out, 'history', ['join', 'full']);
   if (out.parentId !== undefined) id(out, 'parentId');
   for (const key of ['models', 'efforts', 'modelHints'] as const) {
     if (out[key] === undefined) continue;
