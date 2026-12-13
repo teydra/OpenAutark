@@ -209,6 +209,16 @@ test('talking over the reading marks the next line `cut`, only that one; a follo
   assert.deepEqual(t.sent.map((line) => [line.body, line.cut]), [['a', undefined], ['b', true], ['c', undefined]]);
 });
 
+test('listen-only starts without an ID wait for attachment, including a second tap', async () => {
+  const t = setup([], { noCalls: true });
+  const start = () => t.voice.start('ch_a', undefined, { requireCall: true });
+  await Promise.all([assert.rejects(start(), /forbidden/), assert.rejects(start(), /forbidden/)]);
+  assert.deepEqual(t.starts, [{ conversationId: 'ch_a' }]);
+  assert.equal(t.voice.active, false);
+  assert.ok(!t.states.some(({ mic }) => mic?.status === 'listening'));
+  assert.deepEqual(t.ended, []);
+});
+
 test('a page that cannot start calls talks without one', async () => {
   const t = setup(['hallo'], { noCalls: true });
   const view = await t.voice.start('ch_a');

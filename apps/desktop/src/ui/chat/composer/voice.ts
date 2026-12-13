@@ -27,7 +27,7 @@ import { effect, signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
 import { localSpeechModel } from '../../../shared/model/local-speech-models.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
-import { voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
+import { realtimeChat, voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
 import { conversationMap, loaded, settings, shownConversationId } from '../../lib/store.ts';
 import { chatTitle } from '../../lib/chat-naming.ts';
 import { can } from '../../lib/session.ts';
@@ -97,7 +97,10 @@ export async function startVoice(conversationId: string, callId?: string): Promi
   if (iosStoreTextOnly()) return false;
   primeSpeech();
   if (dictating.peek() || dictationStarting.peek()) await cancelDictation(); // one microphone at a time
-  if (!voiceSessions.peek().length) { setCallMuted(false); cannotSpeak.value = false; } // B-085: a new call starts unmuted, however the last one ended; 3.1.96: and without the last one's "can't speak"
+  if (!voiceSessions.peek().length) {
+    if (!realtimeChat.peek()) setCallMuted(false);
+    cannotSpeak.value = false;
+  }
   try {
     await conversation().start(conversationId, callId);
     return true;

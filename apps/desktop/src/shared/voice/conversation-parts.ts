@@ -63,7 +63,8 @@ export interface TalkingChat {
   id: string;
   conversationId: string;
   title: string;
-  starting: boolean;
+  /** A second tap can wait for the same call attachment. */
+  starting?: Promise<VoiceSessionView>;
   sentSeq: number | null;
   awaiting: boolean;
   sending: boolean;

@@ -126,8 +126,9 @@ export class PageConversation {
     if (stops !== this.stops) throw new ConversationCancelled();
     const capture = this.capture;
     try {
-      const view = await this.sessions.start(conversationId, callId);
-      if (capture && this.capture === capture && !capture.stream) this.deps.listenOnly?.(true);
+      const listenOnly = capture?.stream === null;
+      const view = await this.sessions.start(conversationId, callId, { requireCall: listenOnly });
+      if (listenOnly && this.capture === capture) this.deps.listenOnly?.(true);
       if (first) this.deps.speech.warm?.(); // the first answer does not wait for the voice to load
       return view;
     } catch (error) {

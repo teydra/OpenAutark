@@ -157,7 +157,7 @@ export function register(table: HandlerTable): void {
         const state = hub?.state(callId);
         if (state) await ringColleague(ctx.services, state, state.lead, person, 'The person calls you into a call', { byPerson: true }).catch(() => undefined);
       }
-      return answer(callId, undefined, live);
+      return { ...answer(callId, undefined, live), opened: true as const };
     }
     // call-log.ts attachKind decides: answer a ring, take the person's own call (their other device stays in, quiet), or join
     // beside another person's devices.

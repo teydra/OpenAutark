@@ -28,7 +28,7 @@ import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { meterLevel, Pcm16Encoder, rms } from '../../lib/pcm.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
 import { rpc } from '../../lib/rpc.ts';
-import { voiceSessions } from '../../lib/shell-state.ts';
+import { realtimeChat, voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
 import { micMeter, playMeter } from './levels.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, type LegPeer, type MediaLegDeps } from './media-leg.ts';
@@ -37,8 +37,7 @@ import { openVoiceOut, type VoiceOut } from './voice-out.ts';
 
 const CHUNK_BYTES = 4800; // 100 ms of 24 kHz PCM16
 
-/** The chat whose realtime session runs on this device (null: none). */
-export const realtimeChat = signal<string | null>(null);
+export { realtimeChat };
 /** Peer connections clone the live input only after capture succeeds. */
 export const realtimeInput = signal<MediaStream | undefined>(undefined);
 /** B-085: where this device's realtime session stands (the call card's status). */
@@ -203,11 +202,16 @@ const browserDeps: RealtimeDeps = {
 
 let current: { stop(): void } | null = null;
 
+/** Mute is shared with any voice conversations still using the page's microphone. */
+function setRealtimeChat(chat: string | null): void {
+  realtimeChat.value = chat;
+  if (!voiceSessions.peek().length) setCallMuted(false);
+}
+
 function clearCurrent(): void {
   current = null;
   realtimeInput.value = undefined;
-  realtimeChat.value = null;
-  setCallMuted(false);
+  setRealtimeChat(null);
 }
 
 /** The answer audio's output, made and resumed synchronously inside the tap; null where audio cannot play. */
@@ -231,8 +235,7 @@ export async function startRealtime(conversationId: string, onEnd: (reason?: str
   const call = new RealtimeCall(conversationId, deps, output, callId, there);
   current = call;
   realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
-  realtimeChat.value = conversationId;
-  setCallMuted(false);
+  setRealtimeChat(conversationId);
   const ended = (reason?: string) => { if (current === call) clearCurrent(); onEnd(reason); };
   try {
     await call.start(ended);
@@ -310,30 +313,35 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
  * LiveFailed (with the call it opened) when the voice cannot connect.
  */
 export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
-  if (current) { current.stop(); clearCurrent(); }
+  if (current) stopRealtime();
   const started = await deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
   const failed = (message: string) => new LiveFailed(message, started.callId);
   if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
   if (started.joined) throw failed('This device is in the call beside another one.');
   let ended = false;
   let relay: VoiceOut | null = null;
-  const session = { stop: () => { if (ended) return; ended = true; stopMedia(); relay?.close(); discardRealtimeOutput(output); void deps.call('calls.end', { callId: started.callId }).catch(() => undefined); } };
+  const release = (endCall = false) => {
+    if (ended) return;
+    ended = true;
+    relay?.close();
+    if (current === session) clearCurrent();
+    if (endCall) void deps.call('calls.end', { callId: started.callId }).catch(() => undefined);
+  };
+  const session = { stop: () => { if (ended) return; stopMedia(); discardRealtimeOutput(output); release(true); } };
   current = session;
   realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
-  realtimeChat.value = conversationId;
-  setCallMuted(false);
-  const release = () => { relay?.close(); if (current === session) clearCurrent(); };
+  setRealtimeChat(conversationId);
   relay = openVoiceOut(conversationId, output ?? null);
   const mix = relay;
   try {
     await startMedia(started.callId, started.holder, mix ? { ...deps, relay: (stream) => mix.tap(stream) } : deps, {
       input: (stream) => { if (current === session) realtimeInput.value = stream; },
       phase: (phase) => { if (current === session) realtimePhase.value = phase; },
-      ended: (reason) => { ended = true; release(); discardRealtimeOutput(output); onEnd(reason); },
+      ended: (reason) => { release(); discardRealtimeOutput(output); onEnd(reason); },
     });
   } catch (error) {
-    ended = true;
-    release();
+    // Capture errors abort the start. A missing microphone or a connection failure keeps the call for fallback.
+    release(error instanceof MicrophoneFailure && started.opened);
     if (error instanceof MicrophoneFailure) throw error;
     throw failed((error as Error)?.message || 'The live voice did not connect.');
   }

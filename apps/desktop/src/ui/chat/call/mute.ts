@@ -7,6 +7,7 @@
 // Owns: the muted flag, that listening-only state and the silence a muted block becomes. Never: opens or closes a microphone.
 
 import { signal } from '@preact/signals';
+import { realtimeChat } from '../../lib/shell-state.ts';
 import { NOTICE_ONLY_MS, pushToast } from '../../lib/toasts.ts';
 
 /** This device's call microphone is muted. */
@@ -23,9 +24,9 @@ const sayListenOnly = () => pushToast({ title: LISTEN_ONLY_LINE, tone: 'info' },
 
 /** This device's call has no microphone to open (`on`), or that call is over. */
 export function setListenOnly(on: boolean): void {
-  if (on === listenOnly) return;
+  if (on && listenOnly) return; // final teardown also clears a manual mute while the join was pending
   listenOnly = on;
-  callMuted.value = on;
+  if (on || !realtimeChat.peek()) callMuted.value = on;
   if (on) sayListenOnly();
 }
 

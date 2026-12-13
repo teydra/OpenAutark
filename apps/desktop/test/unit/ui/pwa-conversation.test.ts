@@ -21,6 +21,7 @@ import type { PageConversationDeps } from '../../../src/ui/chat/composer/pwa-con
 import { conversationAvailable } from '../../../src/ui/chat/composer/voice.ts';
 import { callMuted, LISTEN_ONLY_LINE, setCallMuted, setListenOnly } from '../../../src/ui/chat/call/mute.ts';
 import { toasts } from '../../../src/ui/lib/toasts.ts';
+import { realtimeChat } from '../../../src/ui/lib/shell-state.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 
 const tick = async (rounds = 6) => { for (let i = 0; i < rounds; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
@@ -366,10 +367,16 @@ for (const chat of ['ch_room', 'ch_direct']) {
 
   test(`${chat}: failed join, listen-only retry, and a later working microphone share no stale mute`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const options = { missing: true, joinError: 'Call ended', listenOnly: setListenOnly };
+    const options = { missing: true, holdChat: true, joinError: 'Call ended', listenOnly: setListenOnly };
     const f = setup(options);
     t.after(() => { f.conversation.stopAll(); t.mock.timers.runAll(); });
-    await assert.rejects(f.conversation.start(chat, 'call_gone'), /Call ended/);
+    const joining = f.conversation.start(chat, 'call_gone');
+    await tick();
+    assert.equal(f.views.at(-1)?.status, 'starting');
+    setCallMuted(true);
+    options.holdChat = false;
+    f.releaseChat();
+    await assert.rejects(joining, /Call ended/);
     assert.equal(f.conversation.active, false);
     assert.equal(callMuted.value, false);
     assert.ok(!toasts.value.some((toast) => toast.title === LISTEN_ONLY_LINE));
@@ -394,4 +401,40 @@ for (const chat of ['ch_room', 'ch_direct']) {
     await tick();
     assert.equal(uploads(f.log), 1);
   });
+
+  test(`${chat}: a refused start without an ID never announces listen-only or keeps the chat open`, async () => {
+    const f = setup({ missing: true, joinError: 'Call refused' });
+    await assert.rejects(f.conversation.start(chat), /Call refused/);
+    assert.equal(f.conversation.active, false);
+    assert.deepEqual(f.conversation.chats(), []);
+    assert.ok(!f.log.includes('listen only true'));
+    assert.ok(!f.views.some((view) => view?.status === 'listening'));
+    assert.ok(f.log.includes(`release chat:${chat}`));
+    assert.ok(f.log.includes('wake lock released'));
+    assert.ok(!f.log.includes('calls.end'));
+  });
 }
+
+test('a failed second join leaves the active call muted until its own teardown', async (t) => {
+  const options = { joinError: '', listenOnly: setListenOnly };
+  const f = setup(options);
+  t.after(() => { f.conversation.stopAll(); setCallMuted(false); });
+  await f.conversation.start('ch_direct', 'call_running');
+  setCallMuted(true);
+  options.joinError = 'Call ended';
+  await assert.rejects(f.conversation.start('ch_room', 'call_gone'), /Call ended/);
+  assert.deepEqual(f.conversation.chats().map((entry) => entry.conversationId), ['ch_direct']);
+  assert.equal(callMuted.peek(), true);
+  assert.ok(!f.log.includes('microphone closed'));
+  f.conversation.stop();
+  assert.equal(callMuted.peek(), false);
+});
+
+test('a failed page join preserves mute on a running realtime call', async (t) => {
+  const f = setup({ missing: true, joinError: 'Call refused', listenOnly: setListenOnly });
+  t.after(() => { realtimeChat.value = null; f.conversation.stopAll(); setCallMuted(false); });
+  realtimeChat.value = 'ch_direct';
+  setCallMuted(true);
+  await assert.rejects(f.conversation.start('ch_room'), /Call refused/);
+  assert.equal(callMuted.peek(), true);
+});

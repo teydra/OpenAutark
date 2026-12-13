@@ -17,6 +17,7 @@ import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDe
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { LiveFailed, legConnecting, realtimeChat, realtimeInput, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { MicrophoneFailure } from '../../../src/ui/lib/microphone.ts';
+import { voiceSessions } from '../../../src/ui/lib/shell-state.ts';
 import { phaseOf, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
 import { titleLine } from '../../../src/ui/calls/in-call-model.ts';
 
@@ -55,7 +56,7 @@ class FakePeer implements LegPeer {
 }
 class FakeAudio implements LegAudio { srcObject: MediaStream | null = null; muted = false; autoplay = false; played = 0; paused = false; sink?: string; async play() { this.played++; } pause() { this.paused = true; } async setSinkId(id: string) { this.sink = id; } }
 
-function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket' } = {}) {
+function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket'; opened?: true } = {}) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const listeners = new Map<string, (data: unknown) => void>();
   const peer = new FakePeer();
@@ -69,7 +70,7 @@ function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?:
   const deps: MediaLegDeps = {
     call: (async (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
-      if (method === 'calls.start') return { callId: CALL, holder: ME, voice: { engine: 'codex-live', transport: options.transport ?? 'webrtc', offer:{ id: 'codex-live', model: 'gpt-realtime', label: 'ChatGPT Live · your plan', paid: 'plan', available: true } } };
+      if (method === 'calls.start') return { callId: CALL, holder: ME, opened: options.opened, voice: { engine: 'codex-live', transport: options.transport ?? 'webrtc', offer:{ id: 'codex-live', model: 'gpt-realtime', label: 'ChatGPT Live · your plan', paid: 'plan', available: true } } };
       if (method === 'calls.voiceOffer') return options.answer ? options.answer() : { sdp: 'v=0\r\no=- answer' };
       return { ok: true };
     }) as MediaLegDeps['call'],
@@ -229,7 +230,7 @@ test('media leg: a failed connection ends it with why; a call that moved or ende
   }
 });
 
-test('startLive: denied or busy input resets mute and never tries a different microphone or ends the call', async (t) => {
+test('startLive: denied or busy input resets mute without retrying or ending a named call', async (t) => {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   t.after(() => { if (before) Object.defineProperty(globalThis, 'localStorage', before); else Reflect.deleteProperty(globalThis, 'localStorage'); });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => '{"input":"mic-2"}' } });
@@ -245,6 +246,35 @@ test('startLive: denied or busy input resets mute and never tries a different mi
     assert.equal(realtimeInput.peek(), undefined);
     assert.equal(callMuted.peek(), false);
   }
+});
+
+test('startLive: failed capture without a requested ID ends only a newly opened call', async () => {
+  for (const opened of [true, undefined] as const) {
+    const h = harness({ opened });
+    const cause = new DOMException('Cannot open input', 'NotAllowedError');
+    h.deps.mic = async () => { throw cause; };
+    await assert.rejects(startLive(CHAT, () => {}, null, undefined, h.deps), (error) => error instanceof MicrophoneFailure && error.cause === cause);
+    assert.equal(realtimeChat.peek(), null);
+    stopRealtime();
+    assert.deepEqual(h.calls.slice(1), opened ? [{ method: 'calls.end', params: { callId: CALL } }] : []);
+  }
+});
+
+test('startLive: a newly opened call stays available for listen-only fallback', async () => {
+  const h = harness({ opened: true });
+  h.deps.mic = async () => null;
+  await assert.rejects(startLive(CHAT, () => {}, null, undefined, h.deps), (error) => error instanceof LiveFailed && error.callId === CALL);
+  assert.deepEqual(h.calls.map((call) => call.method), ['calls.start']);
+});
+
+test('startLive: failed capture leaves an active voice conversation muted', async (t) => {
+  const h = harness({ opened: true });
+  t.after(() => { voiceSessions.value = []; stopRealtime(); });
+  voiceSessions.value = [{ id: 'existing', conversationId: 'ch_other', phase: 'listening' }];
+  setCallMuted(true);
+  h.deps.mic = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+  await assert.rejects(startLive(CHAT, () => {}, null, undefined, h.deps), MicrophoneFailure);
+  assert.equal(callMuted.peek(), true);
 });
 
 test('startLive: the call card shows the live call, End ends it; a voice that cannot connect carries its call', async () => {

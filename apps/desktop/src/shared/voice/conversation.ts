@@ -84,17 +84,28 @@ export class VoiceSessions {
     });
   }
 
-  /** Talk in `conversationId`: a new chat that listens, or the one already talking there listens now; `callId` takes that call. */
-  async start(conversationId: string, callId?: string): Promise<VoiceSessionView> {
+  /** `callId` takes that call. Listen-only needs a call up front because no spoken line can open one later. */
+  async start(conversationId: string, callId?: string, { requireCall = false }: { requireCall?: boolean } = {}): Promise<VoiceSessionView> {
     const running = this.chats.find((chat) => chat.conversationId === conversationId);
-    if (running) { this.focus(running); return this.current(); }
+    if (running) {
+      if (requireCall && running.starting) await running.starting;
+      if (requireCall && (!running.callId || !this.chats.includes(running))) throw new Error('Could not join the call.');
+      this.focus(running);
+      return this.current();
+    }
     if (this.chats.length >= MAX_VOICE_SESSIONS) throw new Error(SESSIONS_FULL);
     // A call it takes: every new agent line is read from now on, the opening line first (it comes as an event).
-    const chat: Chat = { id: this.deps.newId(), conversationId, title: '', starting: true, sentSeq: callId ? 0 : null, awaiting: false, sending: false, pending: '', spoken: new Set() };
+    const chat: Chat = { id: this.deps.newId(), conversationId, title: '', sentSeq: callId ? 0 : null, awaiting: false, sending: false, pending: '', spoken: new Set() };
     this.chats.unshift(chat);
     this.micId ??= this.deps.newId();
     this.hint = undefined;
+    chat.starting = this.attach(chat, callId, requireCall);
     this.publish();
+    return chat.starting;
+  }
+
+  private async attach(chat: Chat, callId: string | undefined, requireCall: boolean): Promise<VoiceSessionView> {
+    const { conversationId } = chat;
     try {
       const summary = await this.deps.rpc.call('chats.get', { id: conversationId }); // not_found for an unknown chat
       chat.title = summary.title ?? '';
@@ -102,12 +113,13 @@ export class VoiceSessions {
       if (!this.chats.includes(chat)) { release(); throw new Error('Voice conversation was cancelled.'); }
       chat.release = release;
       const taking = callId ? { conversationId, callId } : { conversationId };
-      const call = await this.deps.rpc.call('calls.start', taking).catch((error: unknown) => { if (callId) throw error; return undefined; }); // a person's page talks without a call row
+      const call = await this.deps.rpc.call('calls.start', taking).catch((error: unknown) => { if (callId || requireCall) throw error; return undefined; });
       if (!this.chats.includes(chat)) { this.endCall(call?.callId); throw new Error('Voice conversation was cancelled.'); }
+      if (requireCall && !call?.callId) throw new Error('Could not join the call.');
       chat.callId = call?.callId;
       chat.holder = call?.holder;
       chat.joined = call?.joined === true;
-      chat.starting = false;
+      chat.starting = undefined;
       this.publish();
       return this.current();
     } catch (error) {
