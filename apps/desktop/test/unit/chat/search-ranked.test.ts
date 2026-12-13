@@ -1,4 +1,4 @@
-// Real SQLite/FTS search: access filtering happens before the result limit and ranking precedes recency.
+// Real SQLite/FTS search: only authorized matches affect the order and limit.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -109,26 +109,35 @@ for (const rankedSearch of [false, true]) {
     }
     for (const memberId of [undefined, '', '   ']) assert.deepEqual(h.chats.search('orchid', { memberId }), []);
   });
+
+  test(`chat.search (ranked=${rankedSearch}) keeps the same winner when nonmember matches are added`, async () => {
+    const { visible, hidden, post, search, enable } = setup();
+    if (rankedSearch) enable();
+    const query = rankedSearch ? 'orchid harbor quartz' : 'orch harb';
+    // Coverage wins over recency when ranked. In prefix mode, longer hidden rows used to
+    // raise the index's average length enough for the older repeated terms to win on BM25.
+    post(visible.id, 'orchid harbor tulip', rankedSearch ? 1 : 2);
+    post(visible.id, rankedSearch ? 'quartz iris' : 'orchid harbor orchid harbor iris beside the quiet pond', rankedSearch ? 2 : 1);
+    const winner = await search('tulip', 1);
+    assert.match(JSON.stringify(winner), /Moon garden.*orchid harbor tulip/);
+    async function checkResults() {
+      for (const chatId of [undefined, visible.id]) {
+        assert.deepEqual(await search(query, 1, chatId), winner);
+        assert.match(JSON.stringify(await search(query, 2, chatId)), /tulip.*iris/);
+      }
+    }
+    await checkResults();
+    for (let i = 0; i < 16; i++) post(hidden.id, 'orchid harbor along the river under a bright sky with many boats near the bridge', 100 + i);
+    await checkResults();
+  });
+
+  test(`member search (ranked=${rankedSearch}) orders equal matches by newest first, then by message id`, () => {
+    const { h, visible, post, enable } = setup();
+    if (rankedSearch) enable();
+    const older = post(visible.id, 'orchid', 1);
+    for (const clientId of ['msg_bbbbbbbb', 'msg_aaaaaaaa']) {
+      h.chats.send({ conversationId: visible.id, authorId: HUMAN_ID, body: 'orchid', clientId });
+    }
+    assert.deepEqual(h.chats.search('orchid', { memberId: 'ag_ada' }).map(hit => hit.message.id), ['msg_aaaaaaaa', 'msg_bbbbbbbb', older]);
+  });
 }
-
-test('nonmember term frequencies cannot change which authorized match wins', async () => {
-  const { visible, hidden, post, search, enable } = setup();
-  enable();
-  post(visible.id, 'orchid harbor', 1);
-  post(visible.id, 'quartz', 2);
-  const top = () => search('orchid harbor quartz', 1);
-  const before = await top();
-  assert.match(JSON.stringify(before), /orchid harbor/);
-  for (let i = 0; i < 16; i++) post(hidden.id, 'orchid harbor', 100 + i);
-  assert.deepEqual(await top(), before);
-});
-
-test('equal coverage sorts by newest first, then by message id', () => {
-  const { h, visible, post, enable } = setup();
-  enable();
-  const older = post(visible.id, 'orchid', 1);
-  for (const clientId of ['msg_bbbbbbbb', 'msg_aaaaaaaa']) {
-    h.chats.send({ conversationId: visible.id, authorId: HUMAN_ID, body: 'orchid', clientId });
-  }
-  assert.deepEqual(h.chats.search('orchid', { memberId: 'ag_ada' }).map(hit => hit.message.id), ['msg_aaaaaaaa', 'msg_bbbbbbbb', older]);
-});

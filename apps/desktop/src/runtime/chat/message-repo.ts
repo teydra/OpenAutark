@@ -189,6 +189,9 @@ export class MessageRepo {
     if (options.excludeConversations?.length) { where.push('m.conversation_id NOT IN (SELECT value FROM json_each(?))'); params.push(JSON.stringify(options.excludeConversations)); } // F-52: chats out of a turn's reach
     params.push(Math.min(Math.max(options.limit ?? 20, 1), 200));
 
+    // BM25 uses statistics from every chat. Only unscoped searches may use it.
+    const memberOrder = 'm.created_at DESC, m.id';
+    const prefixOrder = memberId ? memberOrder : 'bm25(messages_fts) ASC, m.created_at DESC';
     // One index lookup per distinct term (at most 12). Each eligible row contributes once per
     // matched term, regardless of repetitions or the frequency of that term in other chats.
     const sql = ranked
@@ -198,9 +201,9 @@ export class MessageRepo {
            WHERE ${where.join(' AND ')} GROUP BY m.rowid
          )
          SELECT m.* FROM hits JOIN messages m ON m.rowid = hits.rid
-         ORDER BY hits.coverage DESC, m.created_at DESC, m.id LIMIT ?`
+         ORDER BY hits.coverage DESC, ${memberOrder} LIMIT ?`
       : `SELECT m.* FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid
-         WHERE ${where.join(' AND ')} ORDER BY bm25(messages_fts) ASC, m.created_at DESC LIMIT ?`;
+         WHERE ${where.join(' AND ')} ORDER BY ${prefixOrder} LIMIT ?`;
     return this.db.all<Row>(sql, params).map(toMessage);
   }
 }
