@@ -93,6 +93,18 @@ export interface TalkingChat {
 /** A reply waiting to be read: its chat, its words and the speaker's name when it changed. */
 export interface Reading { chat: TalkingChat; text: string; name?: string; /** The message it is read from. */ row?: string }
 
+/** Only the first chat listens, but any chat can be speaking or have replies queued. */
+export function sessionEntries(chats: readonly TalkingChat[], current: Reading | null, transcribing: boolean, queue: readonly Reading[]): VoiceSessionEntry[] {
+  return chats.map((chat, index) => {
+    const status: VoiceSessionView['status'] = chat.starting ? 'starting'
+      : current?.chat === chat ? 'speaking'
+        : index === 0 && transcribing ? 'transcribing'
+          : chat.awaiting || chat.sending ? 'responding' : 'listening';
+    const queued = queue.filter((reading) => reading.chat === chat).length;
+    return { id: chat.id, conversationId: chat.conversationId, status, listening: index === 0, ...(queued ? { queued } : {}) };
+  });
+}
+
 /** A reading as it is said: another chat's title and a new speaker's name in front (`chats`: the listening one first). */
 export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): string {
   const other = chats.length > 1 && chats[0] !== reading.chat;

@@ -39,7 +39,7 @@ import { HUMAN_ID } from '../ids.ts';
 import { callRecord } from '../model/call.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, sentencesDone, speakable, unread } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, sentencesDone, sessionEntries, speakable, unread } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -74,14 +74,7 @@ export class VoiceSessions {
 
   /** Every talking chat, the listening one first. */
   sessions(): VoiceSessionEntry[] {
-    return this.chats.map((chat, index) => {
-      const status: VoiceSessionView['status'] = chat.starting ? 'starting'
-        : this.reading?.chat === chat ? 'speaking'
-          : index === 0 && this.transcribing ? 'transcribing'
-            : chat.awaiting || chat.sending ? 'responding' : 'listening';
-      const queued = this.queue.filter((reading) => reading.chat === chat).length;
-      return { id: chat.id, conversationId: chat.conversationId, status, listening: index === 0, ...(queued ? { queued } : {}) };
-    });
+    return sessionEntries(this.chats, this.reading, this.transcribing, this.queue);
   }
 
   /** `callId` takes that call. Listen-only needs a call up front because no spoken line can open one later. */
