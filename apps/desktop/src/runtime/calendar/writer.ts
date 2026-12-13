@@ -1,8 +1,8 @@
 // The one rule for who may change a person's Google Calendar (task 24.4.85): `canWrite(source)` answers {ok} on the one PC
 // the owner's PCs confirmed – and only there – else {ok:false, reason} in one plain line. Every Google mutation goes
 // through it: GoogleApi enters it before each POST, PUT, PATCH and DELETE and leaves it after (sources/google-api.ts; a PC
-// does not ack a new writer while a change of its own is still in flight), the mirror and the AI's writes ask it for the
-// sentence (google-mirror.ts, google.ts cannotWrite). Reading never asks.
+// does not ack a new writer while a change of its own is still in flight), and the direct writer uses its reason
+// (google.ts cannotWrite). Reading never asks.
 // The record behind it (writer-record.ts, synced between the owner's PCs as kind 'calendar-writer'): confirmed on this PC =
 // one proposal nobody cleared, acked by every linked PC of the owner. Unknown, unconfirmed, two proposals, or this PC not
 // the writer: read only. No PC takes over, designates itself offline or counts as writer for being home, first online or
