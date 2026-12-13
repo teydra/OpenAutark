@@ -80,7 +80,7 @@ function CalendarPage() {
   );
 }
 
-function TeamSettingsPage() { return <TeamNav query={settingsSearch.value} />; }
+function TeamSettingsPage() { return <TeamNav query={settingsSearch.value} showAdd />; }
 
 const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   general: GeneralPage,
