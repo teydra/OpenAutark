@@ -5,12 +5,14 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.59
+Calls: on a computer without a microphone, Join now joins listening only and says so in one line ("No microphone found – you're listening only."); you hear the call, Mute stays on, and Unmute says the same line. Before, the join failed with at most a short technical message ("Requested device not found"). Connect a microphone and join again to talk. Nothing from an older version has to be repaired.
+
 ## 0.3.58
 Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
 A one-to-one chat now appears when you first open it or write in it, not when an agent is hired; chats you already have stay.
 A question from an agent stays in its message, with a chip for its task; the extra bar above the input line is gone.
 Chats no longer have the setting “People added later see”.
-Calls: on a computer without a microphone, Join now joins listening only and says so in one line ("No microphone found – you're listening only."); you hear the call, Mute stays on, and Unmute says the same line. Before, the join failed with at most a short technical message ("Requested device not found"). Connect a microphone and join again to talk. Nothing from an older version has to be repaired.
 
 Calls: a chat without a name of its own now keeps showing who is in it – the first sentence said in a call no longer becomes its name. The call screens also no longer say "Luna" (the line under an agent's face now gives just the reason), because another model, or none, may be the one deciding who comes in. A chat an earlier version renamed this way keeps that name until you rename it.
 
