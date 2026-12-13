@@ -53,7 +53,7 @@ import { LATE_LINE, SLOW_LINE, lateNote, noLane, sayNoLane, slowNote, tellCall }
 import { VOICE_CUT_OFF, voiceAskAgain, voiceAloudNote, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
 import { readVoice, sayableSoFar, sentencesDone } from './voice-text.ts';
 import { VoiceRow } from './voice-row.ts';
-import { floorDone, floorOwes, floorTurn } from './talker-floor.ts';
+import { floorAbsorbed, floorDone, floorOwes, floorTurn } from './talker-floor.ts';
 import { passOn } from './talker-pass.ts';
 import { agentsOf, speakerOf, voiceOf } from './voice-speaker.ts';
 export { voiceSystem, type TalkTeam } from './talker-prompt.ts';
@@ -141,6 +141,7 @@ export class CallTalker {
     const unanswered = entry.lines.length > 0;
     entry.lines.push(message);
     entry.again = false;
+    if (entry.controller && !entry.row) return; // still waiting for the gate: this batch belongs to the same ask
     if (entry.controller && entry.row?.message && !message.meta.speech?.cut) return; // its words are out and nobody talked over them: it ends, then this line is answered
     if (entry.controller && unanswered) entry.cutOff = !entry.row?.message; // "nothing reached them" only while no word is out
     entry.controller?.abort(); // a newer line: asked again with every unanswered one
@@ -217,12 +218,19 @@ export class CallTalker {
   private async answer(entry: Live, run: number): Promise<void> {
     const controller = new AbortController();
     entry.controller = controller;
+    // On relay the gate hears this row later in the same dispatch. Let it pick a non-lead before we claim the floor.
+    if (entry.lines.at(-1)?.meta.call?.relay && liveOf(this.s)?.hub.state(entry.callId)?.floor) {
+      entry.row = undefined;
+      await Promise.resolve();
+      if (controller.signal.aborted) return;
+    }
     const lines = [...entry.lines];
     const notes = [...entry.notes];
     const aloud = [...entry.aloud];
     const limitMs = this.deps.timeoutMs ?? TALKER_TIMEOUT_MS, slowMs = this.deps.slowMs ?? TALKER_SLOW_MS; // chat.say's deadline is the ask's one limit
     const floor = floorTurn(this.s, entry, lines.length, limitMs, (id) => this.nameOf(id));
     const forced = (entry.speaker = floor.speaker);
+    const startedAt = lines.length && forced ? liveOf(this.s)?.hub.nowMs() : undefined;
     if (lines.length || floor.granted) floor.claim(); // a note alone takes the floor only with its first words
     const speaker = (text: string) => (forced ? { known: true, id: forced } : speakerOf(entry, text));
     const row = new VoiceRow(this.deps.services, { conversationId: entry.conversationId, callId: entry.callId, agentId: entry.agentId, name: this.nameOf(entry.agentId) });
@@ -277,7 +285,7 @@ export class CallTalker {
     const last = lines.at(-1);
     if (handOn) {
       this.keep(row, '', true);
-      this.turnOver(entry, row, forced);
+      this.turnOver(entry, row, forced, startedAt);
       if (last) this.deliver(last, entry.team ? entry.agentId : undefined);
       return;
     }
@@ -285,7 +293,7 @@ export class CallTalker {
       if (noLane(failed)) sayNoLane(this.s, entry.conversationId, entry.callId || undefined, failed); // no model can run: the call hears it at once
       else if (last) tellCall(this.s, entry, LATE_LINE, lateNote(cut.aborted ? limitMs : undefined)); // cut at the limit, mid-sentence too, or failed: never silent
       this.keep(row, spoken, true);
-      this.turnOver(entry, row, forced);
+      this.turnOver(entry, row, forced, startedAt);
       if (last) this.deliver(last, entry.team ? entry.agentId : undefined);
       return;
     }
@@ -294,7 +302,7 @@ export class CallTalker {
     const answer = readVoice(text);
     if (!who.id) { // nobody speaks: the lines stay quiet in the chat, the agents read them next turn – and what the voice passes on goes on
       this.keep(row, spoken, true);
-      this.turnOver(entry, row, forced);
+      this.turnOver(entry, row, forced, startedAt);
       if (answer.now || answer.next) await passOn(this.s, entry, lines, { ...answer, say: '' }, entry.agentId, this.deliver);
       return;
     }
@@ -302,7 +310,7 @@ export class CallTalker {
     row.speaks(who.id, this.nameOf(who.id));
     // FIXES-3 E1 (review R1): silence written out before its tag – the row goes; what the reader already read cannot be taken back
     const stored = this.keep(row, answer.silent ? '' : answer.say || spoken, true, said.by);
-    this.turnOver(entry, row, forced);
+    this.turnOver(entry, row, forced, startedAt);
     if (answer.say && !stored) { if (last) this.deliver(last, entry.team ? entry.agentId : undefined); return; }
     await passOn(this.s, entry, lines, answer, who.id, this.deliver);
   }
@@ -311,8 +319,9 @@ export class CallTalker {
    * An answer ended. The floor hears how – words out are read aloud until the device says so, none ends the turn – and then
    * what came while the voice wrote is next: a line, a note, or a turn the floor gave meanwhile.
    */
-  private turnOver(entry: Live, row: VoiceRow, agentId: string | undefined): void {
+  private turnOver(entry: Live, row: VoiceRow, agentId: string | undefined, startedAt: number | undefined): void {
     floorDone(this.s, entry.callId, agentId, row.message);
+    if (agentId && startedAt !== undefined && !entry.lines.length && !entry.notes.length) floorAbsorbed(this.s, entry.callId, agentId, startedAt);
     this.due(entry);
   }
 

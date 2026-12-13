@@ -45,5 +45,12 @@ export function floorDone(s: RuntimeServices, callId: string, speaker: string | 
   else floor.voiceEnds(callId, speaker!);
 }
 
+/** On relay the gate can name the speaker after the voice has already taken this sentence. */
+export function floorAbsorbed(s: RuntimeServices, callId: string, speaker: string, since: number): void {
+  const floor = liveOf(s)?.hub.floor;
+  const next = floor?.state(callId)?.next;
+  if (next?.agentId === speaker && next.why === 'named' && next.at >= since) floor?.tap(callId, 'dismiss', speaker);
+}
+
 /** Whether the floor gave a turn that no answer has taken yet. */
 export const floorOwes = (s: RuntimeServices, call: FloorCall): boolean => Boolean(call.team && liveOf(s)?.hub.state(call.callId)?.floor?.next);

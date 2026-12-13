@@ -79,7 +79,9 @@ function named(state: FloorState, agentIds: readonly string[], view: FloorView, 
   // who speaks now is named already – but not one the free voice still writes: it answers this sentence anew
   const said = [...new Set(agentIds)].filter((id) => id !== view.speaking || state.until !== undefined);
   if (!said.length) return state;
-  const turn = state.next?.agentId === said[0] ? 0 : 1;
+  // A late name for the answer being written already counted at start. A new final resets the chain first.
+  const writing = view.speaking === said[0] && !state.read && state.aiChain > 0;
+  const turn = state.next?.agentId === said[0] || writing ? 0 : 1;
   const before = withdraw(state, at);
   const called: FloorBid[] = said.map((agentId) => ({ agentId, about: '', at, expiresAt: at + FLOOR_BID_TTL_MS, named: true }));
   const queue = [...called, ...before.queue.filter((bid) => !said.includes(bid.agentId))];
