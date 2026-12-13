@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -89,4 +89,46 @@ test('repair restore clears initiating account metadata on the installed copy on
   const original = new Db(path.join(backupDir(dir), copy.id + '.db'));
   try { assert.equal(original.get("SELECT initiator_person_id FROM runs WHERE id = 'synthetic-run'")?.initiator_person_id, 'per_fixture'); }
   finally { original.close(); }
+});
+
+test('repair rejects snapshot sidecars and keeps the previous database with all its own sidecars', async (t) => {
+  const dir = tempData(t);
+  upgraded(dir);
+  const restarts = { n: 0 };
+  const id = '0.9.0-s113';
+  const live = path.join(dir, 'workforce.db');
+  const original = readFileSync(live);
+  const suffixes = ['-journal', '-wal', '-shm'];
+  for (const suffix of suffixes) writeFileSync(live + suffix, suffix);
+  for (const suffix of suffixes) {
+    const file = path.join(backupDir(dir), id + '.db' + suffix);
+    writeFileSync(file, 'synthetic sidecar');
+    await assert.rejects(service(dir, restarts).restore(id), { code: 'conflict' });
+    assert.deepEqual(readFileSync(live), original);
+    assert.equal(restarts.n, 0);
+    rmSync(file);
+  }
+  const { kept } = await service(dir, restarts).restore(id);
+  assert.deepEqual(readFileSync(path.join(kept, 'workforce.db')), original);
+  for (const suffix of suffixes) {
+    assert.equal(existsSync(live + suffix), false);
+    assert.equal(readFileSync(path.join(kept, 'workforce.db' + suffix), 'utf8'), suffix);
+  }
+  assert.equal(restarts.n, 1);
+});
+
+test('repair rolls back earlier sidecar moves if the rollback journal cannot be set aside', async (t) => {
+  const dir = tempData(t);
+  upgraded(dir);
+  const restarts = { n: 0 };
+  const live = path.join(dir, 'workforce.db');
+  const original = readFileSync(live);
+  writeFileSync(live + '-wal', 'previous WAL');
+  writeFileSync(live + '-shm', 'previous SHM');
+  mkdirSync(live + '-journal');
+  await assert.rejects(service(dir, restarts).restore('0.9.0-s113'), { code: 'conflict' });
+  assert.deepEqual(readFileSync(live), original);
+  assert.equal(readFileSync(live + '-wal', 'utf8'), 'previous WAL');
+  assert.equal(readFileSync(live + '-shm', 'utf8'), 'previous SHM');
+  assert.equal(restarts.n, 0);
 });

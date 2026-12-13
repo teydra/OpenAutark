@@ -223,3 +223,42 @@ test('process exit before promotion leaves the previous database live and the st
     finally { db.close(); }
   } finally { f.cleanup(); }
 });
+
+test('restore rejects snapshot sidecars before touching the active database', async () => {
+  const f = portabilityFixture({ fileDb: true });
+  try {
+    const backup = await f.portability.backup();
+    f.db.close();
+    const live = path.join(f.paths.data, DB_FILE);
+    const original = readFileSync(live);
+    for (const suffix of ['-journal', '-wal', '-shm']) {
+      const file = path.join(backup.path, DB_FILE + suffix);
+      stageRestore(f.paths.data, backup.path, Date.now());
+      writeFileSync(file, 'synthetic sidecar');
+      assert.equal(applyPendingRestore(f.paths.data, f.log), false, suffix);
+      assert.equal(restorePending(f.paths.data), false);
+      assert.deepEqual(readFileSync(live), original);
+      assert.equal(existsSync(live + suffix), false);
+      rmSync(file);
+    }
+  } finally { f.cleanup(); }
+});
+
+test('restore sets orphan SQLite sidecars aside even without a previous main file', async () => {
+  const f = portabilityFixture({ fileDb: true });
+  try {
+    const backup = await f.portability.backup();
+    f.db.close();
+    const data = path.join(f.root, 'import');
+    mkdirSync(data);
+    const suffixes = ['-journal', '-wal', '-shm'];
+    for (const suffix of suffixes) writeFileSync(path.join(data, DB_FILE + suffix), suffix);
+    stageRestore(data, backup.path, Date.now());
+    assert.equal(applyPendingRestore(data, f.log), true);
+    const kept = readdirSync(data).find((name) => name.startsWith('before-restore-'))!;
+    for (const suffix of suffixes) {
+      assert.equal(existsSync(path.join(data, DB_FILE + suffix)), false);
+      assert.equal(readFileSync(path.join(data, kept, DB_FILE + suffix), 'utf8'), suffix);
+    }
+  } finally { f.cleanup(); }
+});

@@ -21,7 +21,7 @@ import type { RestoreStatus } from '../../shared/model/restore.ts';
 import type { Logger } from '../contracts.ts';
 import { AGENT_SKILLS, DB_FILE, EXPORT_SECRETS, MACHINE_KEY_FILE, MANIFEST_FILE, WORKSPACE_SKILLS, checkBackup, stamp } from './backup.ts';
 import { carryOver, forgetBound } from './machine-bound.ts';
-import { clearRestoredRunInitiators } from '../db/restore-copy.ts';
+import { clearRestoredRunInitiators, isSnapshotSidecar, promoteSnapshot } from '../db/restore-copy.ts';
 
 export const RESTORE_MARKER = 'restore-from.json';
 const RESTORE_FAILED = 'restore-failed.json';
@@ -112,8 +112,6 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
   }
 
   const fallback = path.join(dataDir, `before-restore-${stamp(now, true)}`);
-  const entries = readdirSync(folder).filter((name) => !NOT_DATA.has(name) && name !== DB_FILE && name !== `${DB_FILE}-wal` && name !== `${DB_FILE}-shm`);
-  const replaced = [...new Set([...ALWAYS, ...entries])];
   const moved: string[] = [];
   const copied: string[] = [];
   let stageDir: string | undefined;
@@ -125,9 +123,11 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
   const ownCopied: string[] = [];
   try {
     // A snapshot is self-contained. Never attach untrusted SQLite sidecars to it.
-    if (existsSync(path.join(folder, `${DB_FILE}-wal`)) || existsSync(path.join(folder, `${DB_FILE}-shm`))) {
+    const entries = readdirSync(folder).filter((name) => !NOT_DATA.has(name) && name.toLowerCase() !== DB_FILE);
+    if (entries.some((name) => isSnapshotSidecar(name, DB_FILE))) {
       throw new WorkforceError('bad_request', 'The backup contains SQLite sidecars.');
     }
+    const replaced = [...new Set([...ALWAYS, ...entries])];
     stageDir = mkdtempSync(path.join(dataDir, '.restore-stage-'));
     const stagedDb = path.join(stageDir, DB_FILE);
     cpSync(path.join(folder, DB_FILE), stagedDb);
@@ -143,7 +143,7 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
     } finally { prepared.close(); }
     // Scrub and verify after all preparation writes, immediately before the swap.
     clearRestoredRunInitiators(stagedDb);
-    mkdirSync(fallback, { recursive: true, mode: 0o700 });
+    mkdirSync(fallback, { mode: 0o700 });
     const liveDb = path.join(dataDir, DB_FILE);
     if (existsSync(liveDb)) {
       const live = new DatabaseSync(liveDb);
@@ -151,10 +151,6 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
         const checkpoint = live.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
         if (checkpoint && Number(checkpoint.busy) !== 0) throw new Error('Live database checkpoint is busy');
       } finally { live.close(); }
-      cpSync(liveDb, path.join(fallback, DB_FILE));
-      // Checkpoint makes the old main file complete. Sidecars must not be paired with the new file.
-      rmSync(`${liveDb}-wal`, { force: true });
-      rmSync(`${liveDb}-shm`, { force: true });
     }
     for (const name of replaced) {
       if (!existsSync(path.join(dataDir, name))) continue;
@@ -181,7 +177,7 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
         cpSync(path.join(carried, slug), path.join(agents, slug, 'skills'), { recursive: true, verbatimSymlinks: true });
       }
     }
-    renameSync(stagedDb, liveDb); // only the already-scrubbed, checked database can become live
+    promoteSnapshot(stagedDb, liveDb, path.join(fallback, DB_FILE));
   } catch (error) {
     for (const name of copied) { try { rmSync(path.join(dataDir, name), { recursive: true, force: true }); } catch { /* keep going */ } }
     for (const name of moved) { try { renameSync(path.join(fallback, name), path.join(dataDir, name)); } catch (moveError) { log.error('restore rollback failed', { name, fallback, error: String(moveError) }); } }
