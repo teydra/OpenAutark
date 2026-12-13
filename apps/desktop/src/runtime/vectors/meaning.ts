@@ -6,9 +6,7 @@
 // the rest – so a text the words missed comes by its meaning. The rule (Stanislaus 11.12.2026, "never worse than word search alone"; decided
 // 11.12.2026 18:30): every note the words rank in their top 5 is still in the list the agent gets (the first 8) – it may move down a
 // few places, it never disappears; the words' first hit is not pinned, a strong meaning hit may take first place. It finds everything the words find, plus the connections.
-// Measured 11.12.2026 (126 questions over 1,178 real memory notes, right note first / in the top 5): words alone 41/54, the old raw
-// sum of word score and cosine with MiniLM 46/64, min-max fusion with bekko-embedding-v1-a8m 62-66/87-91 (the raw sum and rank fusion
-// throw most of that gain away; score/best fusion: see the bench note in docs/ARCHITECTURE.md). Without a model nothing here runs and the words stand alone.
+// Without a model nothing here runs and the words stand alone.
 // A text gets its vector when a search could return it and has none of the chosen model (need): one queue, one batch at a time,
 // in the background – a ranking never waits for a document, a word hit not embedded yet counts the average meaning. A failing
 // model pauses the queue for RETRY_MS; a model change finds every text without a vector of the new one and queues it again.
@@ -27,7 +25,7 @@ const QUERY_WAIT_MS = 5_000;
 /** After a query that waited in vain: no second wait for this long. */
 const QUERY_PAUSE_MS = 60_000;
 const BATCH_WAIT_MS = 60_000;
-/** The share of meaning in the fused score; the words keep the rest. Bench (126 queries, 1,178 notes) for Standard: 0.7 = 62/89 with 3 first places lost to the words, 0.85 = 64/91 with 4 (min-max fusion; the final bench of score/best fusion decides); a model can name its own (Small: 0.5). */
+/** Default share of meaning in the fused score. A model can supply its own weight. */
 export const MEANING_WEIGHT = 0.7;
 /** Each side counts its best texts only (50), each as its share of the side's best. */
 export const FUSE_TOP = 50;
@@ -62,26 +60,13 @@ function relative(list: ReadonlyArray<readonly [string, number]>): Map<string, n
   return new Map(top.map(([key, value]) => [key, best > 0 ? Math.max(0, value) / best : 0]));
 }
 
-/** The words' best KEEP_WORDS hits always stay among the first KEEP_WITHIN results (the clamp in fuse – the rule of this file, applied under every WordGuard). */
+/** The words' best KEEP_WORDS hits always stay among the first KEEP_WITHIN results (the clamp in fuse). */
 export const KEEP_WORDS = 5;
 export const KEEP_WITHIN = 8;
-
-/**
- * Whether a text the words missed may rank above the words' first hit. 'none' (the default, decided 11.12.2026 18:30): meaning may
- * take the first place – the clamp (KEEP_WORDS in KEEP_WITHIN) is what keeps the words' finds; 'always' (rejected: it gains nothing at
- * first place) never; 'strong' not when that first hit is clearly the answer (it holds every query word, or its score is at least
- * STRONG_LEAD times the second's).
- */
-export type WordGuard = 'always' | 'strong' | 'none';
-/** The guard of this version – one line to change after the bench (docs/ARCHITECTURE.md, "Search by words and meaning"). */
-export const WORD_GUARD: WordGuard = 'none';
-/** 'strong': the words' first hit is clearly ahead when its score is this many times the second's. */
-export const STRONG_LEAD = 1.5;
 
 export interface FuseOptions {
   /** The share of meaning (default MEANING_WEIGHT; a model brings its own, local-catalog.ts). */
   weight?: number;
-  guard?: WordGuard;
 }
 
 /**
@@ -105,24 +90,18 @@ function clamp<T>(all: ReadonlyArray<readonly [string, T]>, wordKeys: readonly s
   return [...inside, ...fallen, ...displaced, ...rest].slice(0, limit).map(([key, value]) => [key, value]);
 }
 
-/** Is the words' first hit clearly the answer? `sorted`: the word hits, best first. */
-function strongFirst(sorted: RankInput['words']): boolean {
-  const [first, second] = sorted;
-  if (!first) return false;
-  return first.full === true || !second || (second.score > 0 ? first.score >= STRONG_LEAD * second.score : first.score > 0);
-}
-
 /**
  * Words and meaning fused: a text's score is (1 - weight) × its word score + weight × its cosine, each as its share of its side's
  * best among the best FUSE_TOP texts (score / best – no min-max, so tiny differences stay tiny: two word hits at 1.00 and 0.99 stay
- * level, a cosine of 0.38 beside 0.45 is 0.84 and not 0); a text the words missed comes by its cosine alone; a word hit without a vector
- * yet counts the average meaning of the word hits that have one (0 while none has). The clamp then keeps the words' top KEEP_WORDS
+ * level, a cosine of 0.38 beside 0.45 is 0.84 and not 0); a text the words missed comes by its cosine alone; a known vector below the cutoff
+ * counts as zero, including in the average for word hits without vectors (zero if none are known).
+ * The clamp then keeps the words' top KEEP_WORDS
  * (5) within the first KEEP_WITHIN (8) results – and within `limit` when that is smaller: one that fell lower moves up to the last
- * place of that window (the words' own order among those moved), the notes it displaces move right behind the window. The word guard
- * (WordGuard) is optional on top. Scores relative to the best, never rising down the list.
+ * place of that window (the words' own order among those moved), the notes it displaces move right behind the window.
+ * Scores relative to the best, never rising down the list.
  */
 export function fuse(words: RankInput['words'], meaning: ReadonlyMap<string, number>, limit: number, options: FuseOptions | number = {}): RankedHit[] {
-  const { weight = MEANING_WEIGHT, guard = WORD_GUARD } = typeof options === 'number' ? { weight: options } : options;
+  const { weight = MEANING_WEIGHT } = typeof options === 'number' ? { weight: options } : options;
   const sorted = [...words].sort((a, b) => b.score - a.score).slice(0, FUSE_TOP);
   const byWords = relative(sorted.map((hit) => [hit.key, hit.score] as const));
   const byMeaning = relative([...meaning].sort((a, b) => b[1] - a[1]));
@@ -130,9 +109,7 @@ export function fuse(words: RankInput['words'], meaning: ReadonlyMap<string, num
   const neutral = known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : 0;
   const scores = new Map<string, { score: number; byMeaning?: true }>();
   for (const [key, value] of byWords) scores.set(key, { score: (1 - weight) * value + weight * (meaning.has(key) ? byMeaning.get(key) ?? 0 : neutral) });
-  const guarded = sorted.length > 0 && (guard === 'always' || (guard === 'strong' && strongFirst(sorted)));
-  const ceiling = guarded ? scores.get(sorted[0].key)!.score - 1e-9 : Infinity; // just below the words' first hit
-  for (const [key, value] of byMeaning) if (!scores.has(key)) scores.set(key, { score: Math.min(weight * value, ceiling), byMeaning: true });
+  for (const [key, value] of byMeaning) if (!scores.has(key)) scores.set(key, { score: weight * value, byMeaning: true });
   const all = [...scores].sort((a, b) => b[1].score - a[1].score || (a[0] < b[0] ? -1 : 1));
   const ranked = clamp(all, sorted.map((hit) => hit.key), Math.max(1, limit));
   // a moved note keeps its place but not a higher score than the one before it (the list stays best first)
