@@ -228,7 +228,7 @@ public final class UseLink {
         if (stopped || !link.linked()) return;
         link.appCall("events.subscribe", Json.map("topics", Collections.singletonList("system")), null);
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-        call("phoneUse.attach", Json.map("model", model(), "ready", UseService.current() != null && UseConsent.agreed(context),
+        call("phoneUse.attach", Json.map("model", model(), "ready", UseConsent.ready(context),
                 "screen", Json.map("width", metrics.widthPixels, "height", metrics.heightPixels)), new Answer() {
             @Override public void result(Object result) {
                 synchronized (lock) {

@@ -46,6 +46,8 @@ import { deviceList } from '../lib/devices.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { act, ActionButton, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
 import { forgetThisPhone, inHostedApp, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
+import { bubbleState } from '../pwa/bubble-handle.tsx';
+import { sendNative } from '../pwa/native-port.ts';
 import { IOS_PHONE_USE } from '../pwa/hosted.ts';
 import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, linkHint, phoneDot, pushHint, unseenText } from './connect-text.ts';
 import { unseenDevices } from '../../shared/model/device-stale.ts';
@@ -148,6 +150,7 @@ function BrowserRows() {
   const [busy, run] = useBusy();
   const nativeApp = inNativeApp(); // notifications belong to the native app, not its WebView
   const androidApp = isAndroidApp();
+  const phoneUse = androidApp ? bubbleState.value.phoneUse : undefined;
   const status = useAsync(() => (nativeApp ? Promise.resolve(undefined) : pushStatus()), []);
   const change = (on: boolean) => void run(async () => {
     const result = await (on ? enablePush() : disablePush());
@@ -168,6 +171,11 @@ function BrowserRows() {
         {current === 'on' && <Toggle label="Notifications" checked disabled={busy} onChange={() => change(false)} />}
         {(current === 'off' || current === 'blocked') && <button type="button" class="button ghost small" disabled={busy} onClick={() => change(true)}>Turn on</button>}
       </Row>
+      {phoneUse !== undefined && (
+        <Row label="Phone use" hint={phoneUse ? 'On' : 'Off'}>
+          {!phoneUse && <button type="button" class="button ghost small" onClick={() => sendNative({ t: 'phoneUse.review' })}>Review</button>}
+        </Row>
+      )}
       {inHostedApp() && <Row label="Phone use" hint={IOS_PHONE_USE} />}
       {/\bAutarkSharedFiles\/1\b/.test(navigator.userAgent) && (
         <Row label="Shared files" hint="Allow or stop file access and see recent requests on this phone">

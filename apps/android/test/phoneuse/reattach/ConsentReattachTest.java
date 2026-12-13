@@ -24,6 +24,7 @@ public final class ConsentReattachTest {
         try {
             link.start();
             expectAttach(false);
+            check(!UseConsent.ready(disclosure), "old agreement must show Off", prefs);
             Map<String, Object> refused = status(1);
             check(refused.get("error") instanceof Map<?, ?> error && "off".equals(error.get("code")),
                     "old agreement must refuse status", refused);
@@ -31,6 +32,8 @@ public final class ConsentReattachTest {
 
             disclosure.clickAgree();
             expectAttach(true);
+            check(UseConsent.ready(disclosure), "Agree must show On", prefs);
+            check(!UseConsent.ready(new UseDisclosure()), "another phone must remain Off", prefs);
             check(prefs.getInt("disclosureAgreed", 0) == ConsentRule.VERSION, "wrong saved version", prefs);
             Map<String, Object> allowed = status(2);
             check("synthetic status".equals(allowed.get("result")) && UseService.steps == 1,
@@ -38,6 +41,8 @@ public final class ConsentReattachTest {
         } finally {
             link.stop();
         }
+        UseService.connected = false;
+        check(!UseConsent.ready(disclosure), "disconnected service must show Off", prefs);
     }
 
     private void expectAttach(boolean ready) throws InterruptedException {

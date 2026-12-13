@@ -77,3 +77,30 @@ test('wiring: the phone row without a lead gets the icon; the port replays the s
   const port = readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/NativePort.java', import.meta.url), 'utf8');
   for (const type of ['bubble.pull', 'bubble.move', 'bubble.drop', 'bubble.park', 'bubble.home', 'bubble.state']) assert.ok(port.includes(`"${type}"`), `the app knows ${type}`);
 });
+
+test('Settings reads local phone use independently of bubble visibility and hides unsupported states', () => {
+  for (const out of [true, false]) {
+    for (const phoneUse of [true, false]) {
+      assert.equal(bubbleStateOf({ available: true, out, phoneUse }).phoneUse, phoneUse);
+    }
+  }
+  assert.equal(bubbleStateOf({ available: false, phoneUse: false }).phoneUse, undefined);
+  assert.equal(bubbleStateOf({ available: true, phoneUse: 'on' }).phoneUse, undefined);
+  assert.equal(bubbleStateOf({ available: true }).phoneUse, undefined);
+});
+
+test('Android Devices offers one Review tap only when off and routes it to the existing disclosure', () => {
+  const ui = source('src/ui/settings/DevicesGroup.tsx');
+  assert.match(ui, /androidApp \? bubbleState.value.phoneUse : undefined/);
+  assert.match(ui, /phoneUse !== undefined && \(\s*<Row label="Phone use" hint=\{phoneUse \? 'On' : 'Off'\}>/);
+  assert.equal(ui.split('phoneUse.review').length, 2);
+  assert.match(ui, /!phoneUse && <button .*onClick=\{\(\) => sendNative\(\{ t: 'phoneUse.review' \}\)\}>Review</);
+  const android = '../android/app/src/main/java/com/teydralab/autark/android/';
+  const port = source(android + 'NativePort.java');
+  assert.ok(port.includes('.put("phoneUse", phoneUse)'));
+  assert.match(port, /case "phoneUse.review":\s*if \(listener.inFront\(\) && UseConsent.available\(activity\) && !UseConsent.ready\(activity\)\) BubblePull.enable\(activity\);\s*break;/);
+  const pull = source(android + 'phoneuse/BubblePull.java');
+  assert.ok(pull.includes('state.changed(UseConsent.available(context), out(), UseConsent.ready(context))'));
+  assert.ok(pull.includes('new Intent(activity, UseDisclosure.class)'));
+  assert.doesNotMatch(port + pull, /UseConsent\.agree\(/);
+});

@@ -86,7 +86,8 @@ stubs = {
         static final long ASK_MS = 1000;
         static volatile int steps;
         private static final UseService current = new UseService();
-        static UseService current() { return current; }
+        static boolean connected = true;
+        static UseService current() { return connected ? current : null; }
         private static volatile Runnable changed;
         """ + listeners + """
         void link(Object owner, boolean up) {}
