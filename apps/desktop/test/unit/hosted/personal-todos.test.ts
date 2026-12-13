@@ -1,47 +1,34 @@
 // The hosted sign-in and member RPC path with invented users, an in-memory relay and a memory DB.
 // Only this harness connects the projection to the shell. No app entrypoint, persistent keys or network.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { TaskServiceImpl } from '../../../src/runtime/tasks/service.ts';
+import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 import { isCall } from '../../../src/shared/link/index.ts';
 import { pairByCode, Pairing } from '../../../src/ui/hosted/pair.ts';
 import type { Saved } from '../../../src/ui/hosted/store.ts';
-import { readLocal } from '../../../src/ui/lib/local-store.ts';
-import { session } from '../../../src/ui/lib/session.ts';
-import { cachedAt, loaded } from '../../../src/ui/lib/store.ts';
-import { dropTask, taskViews } from '../../../src/ui/lib/task-map.ts';
-import { COPY_VERSION, restoreDeviceCopy, type CopyStore } from '../../../src/ui/pwa/device-copy.ts';
-import { LocalPage } from '../../../src/ui/pwa/local-page.ts';
-import { PhoneUnits, type UnitBackend } from '../../../src/ui/pwa/units.ts';
-import { mountPersonalTodos } from '../../fixtures/personal-todos/main.ts';
+import type { CopyStore } from '../../../src/ui/pwa/device-copy.ts';
+import type { UnitBackend } from '../../../src/ui/pwa/units.ts';
 import { testPhone } from '../../fixtures/personal-todos/phone.ts';
 import { memoryRelay } from '../../fixtures/personal-todos/relay.ts';
 import { desk, pcUi } from './desk.ts';
+import { renderList } from './personal-todo-view.ts';
 import { until } from './rig.ts';
 
-function renderList() {
-  const renders: string[][] = [];
-  const list = {
-    ownerDocument: { createElement: (tag: string) => { assert.equal(tag, 'li'); return { textContent: '' }; } },
-    replaceChildren(...items: { textContent: string }[]) { renders.push(items.map((item) => item.textContent)); },
-  };
-  const view = mountPersonalTodos(list as unknown as HTMLUListElement);
-  assert.deepEqual(renders, [[]], 'first render clears the list before any read');
-  return { view, renders, shown: () => renders.at(-1) };
-}
-
-test('hosted pairing, offline restore, account switch, same-member replacement and disconnect', async (t) => {
+async function pairedDesk(t: TestContext) {
   const relay = await memoryRelay();
   t.after(() => relay.close());
   const members: { id: string; user: number; title: string }[] = [];
+  let tasks!: TaskServiceImpl;
   const pc = await desk(() => relay.url, await pcUi(), 'Test bench', {
     socket: relay.pcSocket,
     memberHandlers(services, numbers) {
       const people = new PeopleService({ ...services, services: () => services });
       services.people = people;
-      const tasks = new TaskServiceImpl(services);
+      services.wakes = new WakeQueueImpl(services);
+      tasks = new TaskServiceImpl(services);
       services.tasks = tasks;
       t.after(() => tasks.dispose());
       for (const [name, title] of [['Lumi Test', 'Label a prism'], ['Pavo Test', 'Fold a kite']]) {
@@ -91,6 +78,44 @@ test('hosted pairing, offline restore, account switch, same-member replacement a
   }
 
   const [first, second] = members;
+  return { first, second, pair, signIn, tasks, pc, shell };
+}
+
+test('paired member checks off their own row through the existing person handler', async (t) => {
+  const { first, second, pair, signIn, tasks } = await pairedDesk(t);
+  const { handle, methods } = await signIn(await pair(first.user));
+  const page = renderList();
+  await page.view.load(handle);
+  assert.deepEqual(page.shown(), [first.title]);
+  await page.control().check();
+  assert.deepEqual(methods, ['session.info', 'todos.list', 'tasks.finish']);
+  assert.deepEqual(page.shown(), []);
+  const done = tasks.repo.get('task_sample' + first.user)!;
+  assert.equal(done.status, 'done');
+  assert.equal(done.ledger.changes?.at(-1)?.by, first.id);
+  assert.equal(tasks.repo.get('task_sample' + second.user)?.status, 'open');
+  await page.view.load(handle);
+  assert.deepEqual(page.shown(), []);
+});
+
+test('the member handler refuses a row reassigned after the list loaded', async (t) => {
+  const { first, second, pair, signIn, tasks } = await pairedDesk(t);
+  const { handle } = await signIn(await pair(first.user));
+  const page = renderList();
+  await page.view.load(handle);
+  const { id } = page.view.rows()[0];
+  tasks.mutate(id, (task) => { task.assigneeId = second.id; });
+  const { check, box, error } = page.control();
+  await check();
+  assert.equal(tasks.repo.get(id)?.status, 'open');
+  assert.equal(box.checked, false);
+  assert.match(error.textContent, /Try again/);
+  await page.view.load(handle);
+  assert.deepEqual(page.shown(), []);
+});
+
+test('hosted pairing, offline restore, account switch, same-member replacement and disconnect', async (t) => {
+  const { first, second, pair, signIn, pc, shell } = await pairedDesk(t);
   const page = renderList();
   const a = await signIn(await pair(first.user));
   const pending = page.view.load(a.handle);
@@ -112,6 +137,13 @@ test('hosted pairing, offline restore, account switch, same-member replacement a
   assert.equal(await shell.paired(), false);
 
   // The phone's offline snapshot retains the last session. Tasks come separately via LocalPage.
+  const { readLocal } = await import('../../../src/ui/lib/local-store.ts');
+  const { session } = await import('../../../src/ui/lib/session.ts');
+  const { cachedAt, loaded } = await import('../../../src/ui/lib/store.ts');
+  const { dropTask, taskViews } = await import('../../../src/ui/lib/task-map.ts');
+  const { COPY_VERSION, restoreDeviceCopy } = await import('../../../src/ui/pwa/device-copy.ts');
+  const { LocalPage } = await import('../../../src/ui/pwa/local-page.ts');
+  const { PhoneUnits } = await import('../../../src/ui/pwa/units.ts');
   const cold = renderList();
   const data = new Map<string, unknown>();
   const backend: UnitBackend = {

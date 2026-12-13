@@ -8,9 +8,15 @@ import { HostedLink } from '../../../src/ui/hosted/link.ts';
 import { personalTodoSession } from '../../../src/ui/hosted/personal-todo-session.ts';
 import { createPersonalTodoProjection } from '../../../src/ui/lib/personal-todo-projection.ts';
 import { TODO_LIMIT } from '../../../src/ui/lib/load.ts';
+import { renderList } from './personal-todo-view.ts';
 import { pcIdentity, phoneDial, phoneKey, tunnelPair, until } from './rig.ts';
 
 const member = { kind: 'person', person: { id: 'per_sampleone' }, allowedMethods: ['todos.list'] };
+
+const writable = { ...member, allowedMethods: ['todos.list', 'tasks.finish'] };
+const todo = (title: string, id = 'task_sailboat') => ({
+  id, title, kind: 'todo', assigneeKind: 'human', status: 'open', steps: [], ledger: {},
+});
 
 async function channelPair(t: TestContext) {
   const pc = await pcIdentity();
@@ -65,7 +71,7 @@ test('server refusal after session.info leaves no previous rows', async (t) => {
   const list = createPersonalTodoProjection(() => {});
   const load = list.load(handle);
   await answer('session.info', member);
-  assert.deepEqual(await answer('todos.list', [{ title: 'Paper sail' }]), { limit: TODO_LIMIT });
+  assert.deepEqual(await answer('todos.list', [todo('Paper sail')]), { limit: TODO_LIMIT });
   await load;
   assert.equal(list.rows().length, 1);
   const again = list.load(handle);
@@ -108,11 +114,11 @@ test('previous login cannot publish or send again, even for the same person and 
   await after.answer('session.info', member);
   const fresh = await after.next('todos.list');
   assert.equal(old.id, fresh.id);
-  await after.desk.send({ id: fresh.id, result: [{ title: 'Current' }] });
+  await after.desk.send({ id: fresh.id, result: [todo('Current')] });
   await second;
   const heard: unknown[] = [];
   before.channel.onMessage((frame) => heard.push(frame));
-  await before.desk.send({ id: old.id, result: [{ title: 'Stale' }] });
+  await before.desk.send({ id: old.id, result: [todo('Stale')] });
   await before.desk.send({ id: info.id, result: member });
   await until(() => heard.length, (n) => n === 2, 'late replies');
   assert.deepEqual(before.sent, []);
@@ -133,7 +139,7 @@ for (const [account, replacement] of [
       const list = createPersonalTodoProjection(() => { renders++; });
       const first = list.load(before.handle);
       await before.answer('session.info', member);
-      await before.answer('todos.list', [{ title: 'Old' }]);
+      await before.answer('todos.list', [todo('Old')]);
       await first;
 
       const queued = async () => {
@@ -146,7 +152,7 @@ for (const [account, replacement] of [
       const info = await after.next('session.info');
       if (timing === 'pending identity') await queued();
       await after.desk.send({ id: info.id, result: replacement });
-      await after.answer('todos.list', [{ title: 'Current' }]);
+      await after.answer('todos.list', [todo('Current')]);
       await loading;
       if (timing === 'visible rows') await queued();
       assert.deepEqual(list.rows().map((row) => row.title), ['Current']);
@@ -161,7 +167,7 @@ test('loading null clears visible rows immediately on sign-out', async (t) => {
   const list = createPersonalTodoProjection(() => {});
   const loading = list.load(handle);
   await answer('session.info', member);
-  await answer('todos.list', [{ title: 'Current' }]);
+  await answer('todos.list', [todo('Current')]);
   await loading;
   assert.equal(list.rows().length, 1);
   const signedOut = list.load(null);
@@ -177,9 +183,140 @@ test('two loads on one channel can finish in reverse order', async (t) => {
   const call = await next('todos.list');
   const current = list.load(handle);
   await answer('session.info', member);
-  await answer('todos.list', [{ title: 'New' }]);
+  await answer('todos.list', [todo('New')]);
   await current;
-  await desk.send({ id: call.id, result: [{ title: 'Old' }] });
+  await desk.send({ id: call.id, result: [todo('Old')] });
   await old;
   assert.deepEqual(list.rows().map((row) => row.title), ['New']);
 });
+
+async function show(page: ReturnType<typeof renderList>, channel: Awaited<ReturnType<typeof channelPair>>,
+  rows: unknown[], info = writable) {
+  const load = page.view.load(channel.handle);
+  await channel.answer('session.info', info);
+  await channel.answer('todos.list', rows);
+  await load;
+}
+
+test('only plain open personal rows render, with short labels and no unadvertised completion', async (t) => {
+  const channel = await channelPair(t);
+  const page = renderList();
+  const hidden = todo('Hidden');
+  const excluded = [
+    { status: 'done' }, { status: 'waiting' }, { status: 'dropped' }, { kind: 'quest' },
+    { assigneeKind: 'team' }, { assigneeKind: 'agent' }, { assigneeId: 'per_sampletwo' },
+    { parentId: 'task_windmill' }, { steps: [hidden] }, { ledger: { plan: ['Fold'] } },
+    { ledger: { checklist: [{ text: 'Fold' }] } }, { ledger: { item: { of: 'task_windmill', id: 'p1' } } },
+    { widget: { type: 'checklist' } }, { widget: { type: 'form' } }, { at: Date.now() + 3 * 86_400_000 },
+    { id: '' }, { title: '  ' },
+  ];
+  await show(page, channel, [
+    ...excluded.map((change) => ({ ...hidden, ...change })),
+    { ...todo('  Fold\n  ' + 'x'.repeat(100)), notes: 'Never displayed' },
+  ], member);
+  assert.deepEqual(page.shown(), ['Fold ' + 'x'.repeat(74) + '…']);
+  assert.ok(page.control().box.disabled);
+  await page.control().check();
+  await page.view.finish(page.view.rows()[0]);
+  await assert.rejects(channel.handle.call('tasks.finish' as never), /Unexpected read/);
+  const barrier = channel.handle.call('session.info');
+  await channel.answer('session.info', member);
+  await barrier;
+});
+
+test('one check sends only done on the reading channel and removes just that row after confirmation', async (t) => {
+  const channel = await channelPair(t);
+  const page = renderList();
+  const first = todo('Fold the sail');
+  await show(page, channel, [first, first, todo('Paint the mast', 'task_paintpot')]);
+  const { box, check } = page.control();
+  assert.equal(box.disabled, false);
+  assert.equal(box.checked, false);
+  const row = page.view.rows()[0];
+  await page.view.finish({ ...row, id: 'task_unlisted' });
+  const pending = check();
+  assert.ok(box.disabled);
+  await check();
+  await page.view.finish(row);
+  assert.deepEqual(page.shown(), ['Fold the sail', 'Paint the mast']);
+  assert.deepEqual(await channel.answer('tasks.finish', { ...first, status: 'done' }), { id: first.id, status: 'done' });
+  await pending;
+  assert.deepEqual(page.shown(), ['Paint the mast']);
+  await page.view.finish(row);
+  const barrier = channel.handle.call('session.info');
+  await channel.answer('session.info', writable);
+  await barrier;
+});
+
+test('refusal and mismatched confirmations restore the checkbox for retry', async (t) => {
+  const channel = await channelPair(t);
+  const page = renderList();
+  const task = todo('Paint the mast');
+  await show(page, channel, [task]);
+  const { box, error, check } = page.control();
+  for (const reply of [
+    { error: { code: 'forbidden', message: 'Hidden server detail' } },
+    { result: { ...task, id: 'task_unlisted', status: 'done' } },
+    { result: task },
+  ]) {
+    const pending = check();
+    const frame = await channel.next('tasks.finish');
+    await channel.desk.send({ id: frame.id, ...reply });
+    await pending;
+    assert.deepEqual(page.shown(), [task.title]);
+    assert.equal(box.disabled, false);
+    assert.equal(box.checked, false);
+    assert.match(error.textContent, /Try again/);
+    assert.doesNotMatch(error.textContent, /Hidden/);
+  }
+  const retry = check();
+  assert.equal(error.textContent, '');
+  await channel.answer('tasks.finish', { ...task, status: 'done' });
+  await retry;
+  assert.deepEqual(page.shown(), []);
+});
+
+test('a late refusal cannot reset the next check on a reloaded list', async (t) => {
+  const channel = await channelPair(t);
+  const page = renderList();
+  const task = todo('Fold the sail');
+  await show(page, channel, [task]);
+  const old = page.control().check();
+  const call = await channel.next('tasks.finish');
+  await show(page, channel, [task]);
+  const { check, box, error } = page.control();
+  const current = check();
+  await channel.desk.send({ id: call.id, error: { code: 'forbidden', message: 'Refused' } });
+  await old;
+  assert.ok(box.disabled);
+  assert.equal(error.textContent, '');
+  await channel.answer('tasks.finish', { ...task, status: 'done' });
+  await current;
+  assert.deepEqual(page.shown(), []);
+});
+
+for (const same of [true, false]) {
+  test('late completion cannot change a replacement login ' + (same ? 'for the same person' : 'for another person'), async (t) => {
+    const before = await channelPair(t);
+    const after = await channelPair(t);
+    const page = renderList();
+    const task = todo('Old sail');
+    await show(page, before, [task]);
+    const old = page.view.rows()[0];
+    const pending = page.control().check();
+    const call = await before.next('tasks.finish');
+    before.credential.abort();
+    assert.deepEqual(page.shown(), []);
+    await show(page, after, [todo('New sail')], same ? writable : { ...writable, person: { id: 'per_sampletwo' } });
+    await page.view.finish(old);
+    let heard = false;
+    before.channel.onMessage(() => { heard = true; });
+    await before.desk.send({ id: call.id, result: { ...task, status: 'done' } });
+    await Promise.all([pending, until(() => heard, Boolean, 'late completion')]);
+    assert.deepEqual(page.shown(), ['New sail']);
+    assert.equal(page.control().box.disabled, false);
+    assert.equal(page.control().error.textContent, '');
+    assert.deepEqual(after.sent, []);
+    assert.deepEqual(before.sent, []);
+  });
+}
