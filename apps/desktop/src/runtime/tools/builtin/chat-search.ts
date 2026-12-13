@@ -1,3 +1,4 @@
+// Owns: the chat.search tool for one chat or all of the agent's chats.
 // Both search modes use the same local turn and active membership checks.
 import { WorkforceError } from '../../../shared/errors.ts';
 import { localAgentId, text } from '../types.ts';
