@@ -164,7 +164,15 @@ final class PcLinks<C> {
 
     /** The page's call voice is live, or ended. A page without a call never holds a pin past its time, and neither does a
      *  call that is live on another PC than the pinned one. */
-    synchronized void callLive(boolean live) { calling = live; if (!live) held = false; }
+    synchronized void callLive(boolean live) { callLive(live, now()); }
+
+    synchronized void callLive(boolean live, long now) {
+        if (calling == live) return;
+        calling = live;
+        held = false;
+        // There may be no pick between calls. The pin can also expire in the gap.
+        if (now >= wantedUntil) wanted = null;
+    }
 
     /** Settles the page's PC (see the header) and returns its channel, or null when none is up. */
     synchronized C pick(List<String> order) { return pick(order, now()); }

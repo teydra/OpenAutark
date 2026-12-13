@@ -28,6 +28,8 @@ public final class LinksTest {
         firstStays();
         wanted();
         heldByTheCall();
+        backToBackCalls(61_000); // expired while held
+        backToBackCalls(59_000); // expires between calls
         monotonicPin();
         failover();
         refusals();
@@ -125,17 +127,18 @@ public final class LinksTest {
         check(links.pick(order, 0) == notebook, "the rank has the page on the PC that is up to date");
         links.want("server", 60_000);
         check(links.pick(order, 1_000) == server, "the ring pins it to the PC that rang");
-        links.callLive(true);
+        links.callLive(true, 1_000);
         check(links.pick(order, 61_000) == server, "the call is live there when the minute is up: the page stays");
+        links.callLive(true, 62_000); // another live notification for the same call
         check(links.pick(order, 3_600_000) == server, "for as long as the call runs");
         server.closed = true;
         check(links.pick(order, 3_601_000) == notebook, "a flap in the call: the page rides another PC meanwhile");
         Fake back = new Fake("server");
         links.put("server", back, 0, 3);
         check(links.pick(order, 3_602_000) == back, "and returns: the call waits on that PC");
-        links.callLive(false);
+        links.callLive(false, 3_603_000);
         check(links.pick(order, 3_603_000) == notebook, "the voice ended: the rank rules again");
-        links.callLive(true);
+        links.callLive(true, 3_604_000);
         check(links.pick(order, 3_604_000) == notebook, "a later call holds no pin that ran out");
 
         PcLinks<Fake> early = links();
@@ -144,8 +147,8 @@ public final class LinksTest {
         early.put("server", s, 0, 3);
         early.want("server", 60_000);
         early.pick(order, 1_000);
-        early.callLive(true);
-        early.callLive(false);
+        early.callLive(true, 1_000);
+        early.callLive(false, 2_000);
         check(early.pick(order, 2_000) == s, "a voice that ends within the minute leaves the pin its time");
         check(early.pick(order, 60_000) == n, "and the pin ends with the minute");
 
@@ -154,7 +157,7 @@ public final class LinksTest {
         elsewhere.put("notebook", here, 0, 4);
         elsewhere.pick(order, 0);
         elsewhere.want("server", 60_000);
-        elsewhere.callLive(true); // answered where the page is: the PC that rang had no channel
+        elsewhere.callLive(true, 1_000); // answered where the page is: the PC that rang had no channel
         check(elsewhere.pick(order, 61_000) == here, "a call live on another PC holds nothing");
         elsewhere.put("server", new Fake("server"), 0, 4);
         check(elsewhere.pick(order, 62_000) == here, "and the page is not pulled off it later");
@@ -164,11 +167,26 @@ public final class LinksTest {
         late.put("notebook", nb, 0, 4);
         late.want("server", 60_000);
         check(late.pick(order, 0) == nb, "the PC that rang has no channel: the page is on the other PC");
-        late.callLive(true);
+        late.callLive(true, 1_000);
         late.pick(order, 1_000);
         late.put("server", sv, 0, 4);
         check(late.pick(order, 30_000) == nb, "the ringing PC comes up mid-call: the page stays with the call");
         check(late.pick(order, 7_200_000) == nb, "and keeps staying while the voice runs");
+    }
+
+    private static void backToBackCalls(long firstEnd) {
+        List<String> order = Arrays.asList("notebook", "server");
+        PcLinks<Fake> links = links();
+        Fake notebook = new Fake("notebook"), server = new Fake("server");
+        links.put("notebook", notebook, 0, 4);
+        links.put("server", server, 0, 3);
+        links.want("server", 60_000);
+        check(links.pick(order, 1_000) == server, "the ring selects the older PC");
+        links.callLive(true, 1_000);
+        check(links.pick(order, firstEnd) == server, "the first call keeps its pin until it ends");
+        links.callLive(false, firstEnd);
+        links.callLive(true, 61_000); // no pick between calls to clear the expired pin
+        check(links.pick(order, 62_000) == notebook, "the second call cannot revive the first call's expired pin");
     }
 
     /** The pin's time runs on the monotonic clock: a wall clock that is set neither ends nor stretches it. */
