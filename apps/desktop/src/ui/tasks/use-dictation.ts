@@ -48,7 +48,7 @@ export function useFieldDictation(key: string, append: (said: string) => void): 
     starting: dictationStarting.value === key,
     transcribing: transcribing.value.has(key),
     toggle: async () => {
-      if (dictating.peek() !== key) { await startDictation(key, undefined, { attach: false }); return; }
+      if (dictating.peek() !== key) { await startDictation(key, undefined, { attach: false, onLost: () => void fieldTake(key, stop(), append) }); return; }
       await fieldTake(key, stop(), append);
     },
     settle: () => (dictating.peek() === key ? stop() : takeFieldWords(key)), // a Stop's take or a toast's retry still on its way

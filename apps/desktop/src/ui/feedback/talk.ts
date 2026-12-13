@@ -23,7 +23,7 @@ let opening: Promise<void> = Promise.resolve();
 
 /** The hold began: the microphone opens for the feedback field. */
 export function beginTalk(): void {
-  opening = startDictation(FEEDBACK_MIC, undefined, { attach: false });
+  opening = startDictation(FEEDBACK_MIC, undefined, { attach: false, onLost: () => void fieldTake(FEEDBACK_MIC, words(), appendDraftText) });
 }
 
 /** The take's words ('' when none); a piece not heard is offered again in the status line. */
