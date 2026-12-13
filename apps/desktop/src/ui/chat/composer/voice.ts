@@ -25,9 +25,10 @@
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
+import type { CallStart } from '../../../shared/model/call.ts';
 import { localSpeechModel } from '../../../shared/model/local-speech-models.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
-import { voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
+import { realtimeChat, voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
 import { conversationMap, loaded, settings, shownConversationId } from '../../lib/store.ts';
 import { chatTitle } from '../../lib/chat-naming.ts';
 import { can } from '../../lib/session.ts';
@@ -72,6 +73,12 @@ function endedTitle(before: readonly VoiceChat[], after: readonly VoiceChat[]): 
 
 let page: PageConversation | null = null;
 
+/** Peer audio can clone this chat's open input. Null is listen-only, undefined is a different voice path. */
+export function conversationMicrophone(conversationId: string): MediaStream | null | undefined {
+  if (voiceSessions.value.some((chat) => chat.conversationId === conversationId && chat.phase !== 'starting')) return page?.microphone;
+  return undefined;
+}
+
 /** The page conversation, made on first use; from then on opening a talking chat makes it the listening one. */
 function conversation(): PageConversation {
   if (page) return page;
@@ -86,14 +93,17 @@ function conversation(): PageConversation {
 }
 
 /** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast; always in the iPhone
- *  Store build, which has no voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device). */
-export async function startVoice(conversationId: string, callId?: string): Promise<boolean> {
+ *  Store build, which has no voice). Only a ring has an answerId. Join supplies its completed start. */
+export async function startVoice(conversationId: string, answerId?: string, started?: CallStart): Promise<boolean> {
   if (iosStoreTextOnly()) return false;
   primeSpeech();
   if (dictating.peek() || dictationStarting.peek()) await cancelDictation(); // one microphone at a time
-  if (!voiceSessions.peek().length) { setCallMuted(false); cannotSpeak.value = false; } // B-085: a new call starts unmuted, however the last one ended; 3.1.96: and without the last one's "can't speak"
+  if (!voiceSessions.peek().length) {
+    if (!realtimeChat.peek()) setCallMuted(false);
+    cannotSpeak.value = false;
+  }
   try {
-    await conversation().start(conversationId, callId);
+    await conversation().start(conversationId, answerId, started);
     return true;
   } catch (error) {
     if (!(error instanceof ConversationCancelled)) toastError(error, 'Conversation could not start');

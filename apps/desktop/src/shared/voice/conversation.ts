@@ -18,7 +18,7 @@
 // echo guard) and a person talking stops the reading, so a take that arrives here during one is the person's own words. Talking
 // never stops agent work. Besides the agents' lines, a system line of the chat's own call is read (runtime/calls/no-lane.ts).
 // A line of the call itself (its voice, that system line) is read before the person's first line too (23.1.102).
-// B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
+// B-081: answering an agent's ring starts reading immediately. From then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
 // quietly, without calls.end; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
@@ -39,8 +39,8 @@ import { HUMAN_ID } from '../ids.ts';
 import { callRecord } from '../model/call.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, sentencesDone, speakable, unread } from './conversation-parts.ts';
-import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
+import { CALL_LOST, ConversationCancelled, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, attachCall, echoOf, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, sentencesDone, sessionEntries, speakable, unread } from './conversation-parts.ts';
+import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps, VoiceStart } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
 
@@ -74,40 +74,44 @@ export class VoiceSessions {
 
   /** Every talking chat, the listening one first. */
   sessions(): VoiceSessionEntry[] {
-    return this.chats.map((chat, index) => {
-      const status: VoiceSessionView['status'] = chat.starting ? 'starting'
-        : this.reading?.chat === chat ? 'speaking'
-          : index === 0 && this.transcribing ? 'transcribing'
-            : chat.awaiting || chat.sending ? 'responding' : 'listening';
-      const queued = this.queue.filter((reading) => reading.chat === chat).length;
-      return { id: chat.id, conversationId: chat.conversationId, status, listening: index === 0, ...(queued ? { queued } : {}) };
-    });
+    return sessionEntries(this.chats, this.reading, this.transcribing, this.queue);
   }
 
-  /** Talk in `conversationId`: a new chat that listens, or the one already talking there listens now; `callId` takes that call. */
-  async start(conversationId: string, callId?: string): Promise<VoiceSessionView> {
+  /** Only a direct answer starts reading immediately. An ordinary Join brings its existing attachment. */
+  async start(conversationId: string, answerId?: string, options: VoiceStart = {}): Promise<VoiceSessionView> {
     const running = this.chats.find((chat) => chat.conversationId === conversationId);
-    if (running) { this.focus(running); return this.current(); }
+    if (running) {
+      if (running.starting) await running.starting;
+      if (!this.chats.includes(running) || (options.requireCall && !running.callId) || (options.started && running.callId !== options.started.callId)) throw new Error('Could not join the call.');
+      this.focus(running);
+      return this.current();
+    }
     if (this.chats.length >= MAX_VOICE_SESSIONS) throw new Error(SESSIONS_FULL);
-    // A call it takes: every new agent line is read from now on, the opening line first (it comes as an event).
-    const chat: Chat = { id: this.deps.newId(), conversationId, title: '', starting: true, sentSeq: callId ? 0 : null, awaiting: false, sending: false, pending: '', spoken: new Set() };
+    const chat: Chat = { id: this.deps.newId(), conversationId, title: '', sentSeq: answerId && !options.started?.joined ? 0 : null, awaiting: false, sending: false, pending: '', spoken: new Set() };
     this.chats.unshift(chat);
     this.micId ??= this.deps.newId();
     this.hint = undefined;
+    chat.starting = this.attach(chat, answerId, options);
     this.publish();
+    return chat.starting;
+  }
+
+  private async attach(chat: Chat, answerId: string | undefined, options: VoiceStart): Promise<VoiceSessionView> {
+    const { conversationId } = chat;
     try {
       const summary = await this.deps.rpc.call('chats.get', { id: conversationId }); // not_found for an unknown chat
       chat.title = summary.title ?? '';
       const release = await this.deps.rpc.subscribe(`chat:${conversationId}`);
-      if (!this.chats.includes(chat)) { release(); throw new Error('Voice conversation was cancelled.'); }
+      if (!this.chats.includes(chat)) { release(); throw new ConversationCancelled(); }
       chat.release = release;
-      const taking = callId ? { conversationId, callId } : { conversationId };
-      const call = await this.deps.rpc.call('calls.start', taking).catch((error: unknown) => { if (callId) throw error; return undefined; }); // a person's page talks without a call row
-      if (!this.chats.includes(chat)) { this.endCall(call?.callId); throw new Error('Voice conversation was cancelled.'); }
+      const call = await attachCall(this.deps.rpc, conversationId, answerId, options);
+      if (!this.chats.includes(chat)) { if (!options.started) this.endCall(call?.callId); throw new ConversationCancelled(); }
+      if (options.requireCall && !call?.callId) throw new Error('Could not join the call.');
       chat.callId = call?.callId;
       chat.holder = call?.holder;
       chat.joined = call?.joined === true;
-      chat.starting = false;
+      if (chat.joined) chat.sentSeq = null;
+      chat.starting = undefined;
       this.publish();
       return this.current();
     } catch (error) {

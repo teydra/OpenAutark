@@ -19,7 +19,7 @@
 
 import type { VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { uploadRef } from '../../lib/files.ts';
-import { openMicrophone } from '../../lib/microphone.ts';
+import { openCallMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { PCM_RATE, Pcm16Encoder, rms } from '../../lib/pcm.ts';
 import { pcm16Samples, pcm16Wav } from '../../../shared/voice/wav.ts';
@@ -48,7 +48,8 @@ export interface CaptureSink {
 }
 
 export interface CaptureDeps {
-  openMicrophone(onSamples: SampleListener): Promise<Microphone>;
+  /** Null only when the device request confirmed there is no microphone. */
+  openMicrophone(onSamples: SampleListener): Promise<Microphone | null>;
   upload(blob: Blob, name: string): Promise<{ id: string }>;
   now(): number;
   /** This device reads something aloud now (or just stopped): the microphone may hear it (echo guard). */
@@ -59,7 +60,7 @@ export interface CaptureDeps {
 
 export const browserCapture: CaptureDeps = {
   // 85 ms blocks, as before PCM: the barge-in levels are tuned to them (a 32 ms block dips between syllables); the turn detector frames itself.
-  openMicrophone: (onSamples) => openMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: 85 }),
+  openMicrophone: (onSamples) => openCallMicrophone(onSamples, { sampleRate: PCM_RATE, blockMs: 85 }),
   upload: (blob, name) => uploadRef(blob, name),
   now: () => Date.now(),
   speaking: () => deviceSpeech.speaking(ECHO_TAIL_MS),
@@ -97,11 +98,13 @@ export class ConversationCapture {
   }
 
   get sessionId(): string | null { return this.micId; }
+  get stream(): MediaStream | null { return this.mic?.stream ?? null; }
 
   /** Opens the microphone (blocks before the first `follow` are dropped). */
   async open(): Promise<void> {
     this.deps.turnModels?.().then((models) => { if (!this.closed) this.models = models; }, modelsLost);
     const mic = await this.deps.openMicrophone((samples, rate) => this.samples(samples, rate));
+    if (!mic) return;
     if (this.closed) { mic.close(); return; } // stopped while the microphone opened
     this.mic = mic;
     this.aec = echoCancelled(mic.stream);

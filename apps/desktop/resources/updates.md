@@ -9,6 +9,8 @@ here before it ships (the release check looks for it).
 On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
 The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 
+Calls: on a computer without a microphone, Join now joins listening only and says so in one line ("No microphone found – you're listening only."); you hear the call, Mute stays on, and Unmute says the same line. Before, the join failed with at most a short technical message ("Requested device not found"). Connect a microphone and join again to talk. Nothing from an older version has to be repaired.
+
 ## 0.3.58
 Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
 A one-to-one chat now appears when you first open it or write in it, not when an agent is hired; chats you already have stay.

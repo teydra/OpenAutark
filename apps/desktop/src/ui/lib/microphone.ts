@@ -44,9 +44,8 @@ export function microphoneConstraints(plain: boolean | undefined): MediaTrackCon
   return constraints(plain);
 }
 
-/** Opens the microphone (armed first on the desktop). `onSamples` adds the processing graph; without it only the stream is opened. */
-export async function openMicrophone(onSamples?: SampleListener, options: MicrophoneOptions = {}): Promise<Microphone> {
-  const capture = await openCapture({
+function captureOptions(onSamples?: SampleListener, options: MicrophoneOptions = {}) {
+  return {
     ...(onSamples ? { onSamples } : {}),
     ...(options.sampleRate ? { sampleRate: options.sampleRate } : {}),
     ...(options.blockMs ? { blockMs: options.blockMs } : {}),
@@ -55,6 +54,32 @@ export async function openMicrophone(onSamples?: SampleListener, options: Microp
     arm: () => bridge?.armMedia(['audio']),
     constraints: constraints(options.plain, options.constraints as Record<string, unknown> | undefined),
     worklet: { module: PCM_TAP_MODULE, name: PCM_TAP },
-  });
+  };
+}
+
+/** Opens the microphone (armed first on the desktop). `onSamples` adds the processing graph; without it only the stream is opened. */
+export async function openMicrophone(onSamples?: SampleListener, options?: MicrophoneOptions): Promise<Microphone> {
+  const capture = await openCapture(captureOptions(onSamples, options));
   return { stream: capture.stream as MediaStream, close: () => capture.close() };
+}
+
+/** Only the absence of a default microphone permits a call to start without sending audio. */
+export async function openCallMicrophone(onSamples?: SampleListener, options?: Pick<MicrophoneOptions, 'sampleRate' | 'blockMs' | 'constraints'>): Promise<Microphone | null> {
+  const capture = await openCapture({ ...captureOptions(onSamples, options), allowMissing: true });
+  if (!capture) return null;
+  const stream = capture.stream as MediaStream;
+  const track = stream.getAudioTracks()[0];
+  if (!track || track.readyState === 'ended') {
+    capture.close();
+    throw new Error('The microphone did not start.');
+  }
+  return { stream, close: () => capture.close() };
+}
+
+/** A failed input must reach the caller instead of triggering another voice engine's microphone request. */
+export class MicrophoneFailure extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error && cause.message || 'The microphone did not start.', { cause });
+    this.name = 'MicrophoneFailure';
+  }
 }

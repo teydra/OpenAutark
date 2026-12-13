@@ -55,8 +55,9 @@ export interface PeerLike extends SlotPeer {
 
 export interface PeopleAudioDeps {
   peer(): PeerLike;
-  /** The microphone (opened once, with echo cancellation, noise suppression, auto gain); a rejection: receive only. */
-  mic(): Promise<MediaStream>;
+  /** One stream per call. Only a confirmed missing microphone supplies null. */
+  mic(): Promise<MediaStream | null>;
+  micFailed(error: unknown): void;
   /** Plays a peer's audio (null: stops it). */
   play(peerId: string, stream: MediaStream | null): void;
   /** What a peer sends beside its microphone, on every change (null: its connection is gone). */
@@ -95,7 +96,7 @@ export class PeopleAudio {
   private me = '';
   private peers = new Set<string>();
   private readonly links = new Map<string, Link>();
-  private stream?: Promise<MediaStream | undefined>;
+  private stream?: Promise<MediaStream | null | undefined>;
   private muted = false;
   private sending: Outgoing = { voice: null, video: null };
   private closed = false;
@@ -163,8 +164,20 @@ export class PeopleAudio {
     else void this.deps.send(id, { op: 'hello' }).catch(() => false);
   }
 
-  private microphone(): Promise<MediaStream | undefined> {
-    this.stream ??= this.deps.mic().then((stream) => { for (const track of stream.getAudioTracks()) track.enabled = !this.muted; return stream; }, () => undefined);
+  private microphone(): Promise<MediaStream | null | undefined> {
+    this.stream ??= this.deps.mic().then((stream) => {
+      if (stream === null) return null;
+      const tracks = stream.getAudioTracks();
+      if (!tracks.length || tracks[0].readyState === 'ended') {
+        for (const track of stream.getTracks()) track.stop();
+        throw new Error('The microphone did not start.');
+      }
+      for (const track of tracks) track.enabled = !this.muted;
+      return stream;
+    }).catch((error: unknown) => {
+      if (!this.closed) this.deps.micFailed(error);
+      return undefined;
+    });
     return this.stream;
   }
 
@@ -214,12 +227,12 @@ export class PeopleAudio {
     };
     const stream = await this.microphone();
     if (this.links.get(id) !== link) return undefined;
-    const track = stream?.getAudioTracks()[0];
-    if (!track || !stream) {
+    if (stream === undefined) { this.drop(id); return undefined; }
+    if (stream === null) {
       // The incoming offer already creates the answerer's receive-only mic slot. Adding another leaves an unnegotiated one.
       if (offerer) pc.addTransceiver('audio', { direction: 'recvonly' });
     } else {
-      const sender = pc.addTrack(track, stream);
+      const sender = pc.addTrack(stream.getAudioTracks()[0], stream);
       const parameters = sender.getParameters?.();
       if (parameters && sender.setParameters) {
         const encodings = parameters.encodings?.length ? parameters.encodings : [{}];

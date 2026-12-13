@@ -85,6 +85,9 @@ export interface VoiceChat {
 /** Every live voice conversation, the listening one first; they survive navigation. */
 export const voiceSessions = signal<readonly VoiceChat[]>([]);
 
+/** The chat whose realtime session runs on this device (null: none). */
+export const realtimeChat = signal<string | null>(null);
+
 /** The page conversation's state (the microphone and every chat) as the shell shows it; [] when none runs. */
 export function voiceChats(mic: VoiceSessionView | null, sessions?: readonly VoiceSessionEntry[]): VoiceChat[] {
   if (!mic) return [];

@@ -7,7 +7,7 @@
 import type { EventMap } from '../api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
-import { callMember, type CallRecord } from '../model/call.ts';
+import { callHolder, type CallRecord, type CallStart } from '../model/call.ts';
 import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
 import { linkWords } from '../text/clean.ts';
 
@@ -32,6 +32,28 @@ export interface ConversationRpc {
   on<E extends 'message.created' | 'message.updated'>(event: E, listener: (data: EventMap[E]) => void): () => void;
   /** Holds the topic until the returned release is called. */
   subscribe(topic: Topic): Promise<() => void>;
+}
+
+/** A stop or another device taking the sound while the conversation opens ends it quietly. */
+export class ConversationCancelled extends Error {
+  constructor() { super('Voice conversation was cancelled.'); this.name = 'ConversationCancelled'; }
+}
+
+export interface VoiceStart {
+  requireCall?: boolean;
+  started?: CallStart;
+}
+
+/** Once joined, check the current row after capture and subscription. A second start would move the sound back. */
+export async function attachCall(rpc: ConversationRpc, conversationId: string, answerId: string | undefined, { started, requireCall }: VoiceStart): Promise<CallStart | undefined> {
+  if (started) {
+    const { calls } = await rpc.call('calls.live');
+    const current = calls.find((call) => call.callId === started.callId && call.conversationId === conversationId);
+    if (!current || current.state !== 'running' || (!started.joined && current.holder !== started.holder)) throw new ConversationCancelled();
+    return started;
+  }
+  const taking = answerId ? { conversationId, callId: answerId } : { conversationId };
+  return rpc.call('calls.start', taking).catch((error: unknown) => { if (answerId || requireCall) throw error; return undefined; });
 }
 
 export interface VoiceSessionsDeps {
@@ -63,7 +85,8 @@ export interface TalkingChat {
   id: string;
   conversationId: string;
   title: string;
-  starting: boolean;
+  /** A second tap can wait for the same call attachment. */
+  starting?: Promise<VoiceSessionView>;
   sentSeq: number | null;
   awaiting: boolean;
   sending: boolean;
@@ -92,6 +115,18 @@ export interface TalkingChat {
 /** A reply waiting to be read: its chat, its words and the speaker's name when it changed. */
 export interface Reading { chat: TalkingChat; text: string; name?: string; /** The message it is read from. */ row?: string }
 
+/** Only the first chat listens, but any chat can be speaking or have replies queued. */
+export function sessionEntries(chats: readonly TalkingChat[], current: Reading | null, transcribing: boolean, queue: readonly Reading[]): VoiceSessionEntry[] {
+  return chats.map((chat, index) => {
+    const status: VoiceSessionView['status'] = chat.starting ? 'starting'
+      : current?.chat === chat ? 'speaking'
+        : index === 0 && transcribing ? 'transcribing'
+          : chat.awaiting || chat.sending ? 'responding' : 'listening';
+    const queued = queue.filter((reading) => reading.chat === chat).length;
+    return { id: chat.id, conversationId: chat.conversationId, status, listening: index === 0, ...(queued ? { queued } : {}) };
+  });
+}
+
 /** A reading as it is said: another chat's title and a new speaker's name in front (`chats`: the listening one first). */
 export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): string {
   const other = chats.length > 1 && chats[0] !== reading.chat;
@@ -101,7 +136,7 @@ export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): s
 
 /** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). */
 export function outOf(chat: TalkingChat, record: CallRecord): boolean {
-  return chat.joined ? record.endedAt !== undefined : !callMember(record, chat.holder!);
+  return chat.joined ? record.endedAt !== undefined : record.holderOut === true || callHolder(record) !== chat.holder;
 }
 
 /** Owner 19.11.2026: another device of the call reads the replies – it heard the person's newest line (or this one joined and heard none yet). */
