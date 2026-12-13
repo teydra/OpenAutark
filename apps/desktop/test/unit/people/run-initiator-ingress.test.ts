@@ -29,7 +29,7 @@ test('fresh authenticated member sends reach only the immediate wake with runtim
   assert.equal(msg.authorId, 'human', 'the caller sees their own view, not the canonical member id');
   assert.equal(chats.message(msg.id)?.authorId, anna.person.id);
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0][1], { memberId: anna.person.id });
+  assert.deepEqual(calls[0][1], { memberId: anna.person.id, messageId: msg.id, messageSeq: chats.message(msg.id)?.seq });
   for (const value of [msg, chats.message(msg.id), of('message.created').find(m => m.id === msg.id), calls[0][0]]) {
     assert.ok(value);
     assert.ok(!JSON.stringify(value).includes('"memberId"'), 'no evidence field in persisted or public shapes');
@@ -41,11 +41,11 @@ test('fresh authenticated member sends reach only the immediate wake with runtim
 test('group immediate wakes carry evidence, but an unanswered group nudge does not', async (t) => {
   const { anna, calls, chats } = await setup(t);
   const group = chats.create({ agentIds: ['ag_manager', 'ag_research'], people: [anna.person.id], createdBy: 'human' });
-  await anna.client.call('messages.send', { conversationId: group.id, body: 'Please check the release notes.' });
+  const msg = await anna.client.call<Message>('messages.send', { conversationId: group.id, body: 'Please check the release notes.' });
   assert.ok(calls.some(([wake]) => wake.reason === 'message'));
   assert.ok(calls.some(([wake]) => wake.reason === 'review'));
   for (const [wake, evidence] of calls) {
-    assert.deepEqual(evidence, wake.reason === 'message' ? { memberId: anna.person.id } : undefined);
+    assert.deepEqual(evidence, wake.reason === 'message' ? { memberId: anna.person.id, messageId: msg.id, messageSeq: chats.message(msg.id)?.seq } : undefined);
   }
   calls.length = 0;
   await anna.client.call('messages.send', {

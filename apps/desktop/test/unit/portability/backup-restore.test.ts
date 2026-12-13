@@ -4,6 +4,7 @@
 // agent, its folder's texts and its notes (secrets redacted).
 
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -165,5 +166,60 @@ test('Export writes one redacted JSON file (Duplicate is the skill agent-duplica
     assert.equal(doc.agent.role, 'Video editor');
     assert.ok(!JSON.stringify(doc).includes(SECRET_VALUE), 'secret values are redacted');
     assert.deepEqual(doc.knowledge.map((note: { title: string }) => note.title), ['Format']);
+  } finally { f.cleanup(); }
+});
+
+test('a damaged incoming database fails before replacing the live database', async () => {
+  const f = portabilityFixture({ fileDb: true });
+  try {
+    const backup = await f.portability.backup();
+    f.db.run(`INSERT INTO runs (id, agent_id, trigger, status) VALUES ('live-only', ?, 'message', 'done')`, [f.manager.id]);
+    f.db.close();
+    stageRestore(f.paths.data, backup.path, Date.now());
+    writeFileSync(path.join(backup.path, DB_FILE), 'not a sqlite database');
+    assert.equal(applyPendingRestore(f.paths.data, f.log), false);
+    const live = new DatabaseSync(path.join(f.paths.data, DB_FILE), { readOnly: true });
+    try { assert.ok(live.prepare("SELECT id FROM runs WHERE id = 'live-only'").get()); }
+    finally { live.close(); }
+    assert.equal(readdirSync(f.paths.data).some((n) => n.startsWith('.restore-stage-')), false);
+  } finally { f.cleanup(); }
+});
+
+test('process exit before promotion leaves the previous database live and the staged copy scrubbed', async () => {
+  const f = portabilityFixture({ fileDb: true });
+  try {
+    f.db.run(`INSERT INTO runs (id, agent_id, trigger, status, initiator_person_id)
+      VALUES ('before-backup', ?, 'message', 'done', 'per_fixture')`, [f.manager.id]);
+    const backup = await f.portability.backup();
+    f.db.run(`INSERT INTO runs (id, agent_id, trigger, status) VALUES ('live-only', ?, 'message', 'done')`, [f.manager.id]);
+    f.db.close();
+    const data = f.paths.data;
+    const livePath = path.join(data, DB_FILE);
+    stageRestore(data, backup.path, Date.now());
+    const moduleUrl = new URL('../../../src/runtime/portability/restore.ts', import.meta.url).href;
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import fs from 'node:fs';
+      import path from 'node:path';
+      import { syncBuiltinESMExports } from 'node:module';
+      const [moduleUrl, data, livePath] = process.argv.slice(1);
+      const rename = fs.renameSync;
+      fs.renameSync = (src, dst) => {
+        if (dst === livePath && path.basename(path.dirname(src)).startsWith('.restore-stage-')) process.exit(79);
+        return rename(src, dst);
+      };
+      syncBuiltinESMExports();
+      const { applyPendingRestore } = await import(moduleUrl);
+      const log = { debug() {}, info() {}, warn() {}, error: console.error };
+      applyPendingRestore(data, log);
+    `, moduleUrl, data, livePath], { encoding: 'utf8', timeout: 15_000 });
+    assert.equal(result.status, 79, result.error?.message ?? result.stderr);
+    const live = new DatabaseSync(livePath, { readOnly: true });
+    try { assert.ok(live.prepare("SELECT id FROM runs WHERE id = 'live-only'").get()); }
+    finally { live.close(); }
+    const staged = readdirSync(data).find((name) => name.startsWith('.restore-stage-'));
+    assert.ok(staged);
+    const db = new DatabaseSync(path.join(data, staged, DB_FILE), { readOnly: true });
+    try { assert.equal(db.prepare("SELECT initiator_person_id FROM runs WHERE id = 'before-backup'").get()?.initiator_person_id, null); }
+    finally { db.close(); }
   } finally { f.cleanup(); }
 });

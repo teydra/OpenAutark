@@ -8,8 +8,10 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 
 const clock = { now: () => 100 };
-const a = { memberId: 'member-a' };
-const b = { memberId: 'member-b' };
+const a = { memberId: 'member-a', messageId: 'message-a', messageSeq: 1 };
+const b = { memberId: 'member-b', messageId: 'message-b', messageSeq: 2 };
+const sameAuthor = { ...a, messageId: 'another-message', messageSeq: 3 };
+const verify = (item: typeof a) => item.messageId === a.messageId;
 const line = { agentId: 'agent', conversationId: 'chat', reason: 'message' as const };
 const claimed = (queue: WakeQueueImpl) => queue.claim(line.agentId).map(wake => wake.id);
 
@@ -20,41 +22,58 @@ function setup(t: TestContext) {
   return { db, queue: new WakeQueueImpl({ db, clock }) };
 }
 
-test('same-member coalescing succeeds once; mixed or missing evidence stays unknown', t => {
+test('exact-message coalescing succeeds once; different messages or missing evidence stay unknown', t => {
   const { queue } = setup(t);
   for (const [evidence, expected] of [
-    [[a, a], a.memberId], [[a, b, a], undefined], [[null, a], undefined], [[a, null, a], undefined],
+    [[a, a], a.memberId], [[a, b, a], undefined], [[a, sameAuthor, a], undefined], [[a, { ...a, messageSeq: 4 }], undefined], [[null, a], undefined], [[a, null, a], undefined],
   ] as const) {
     for (const item of evidence) queue.wake(line, item ?? undefined);
     const ids = claimed(queue);
     assert.equal(ids.length, 1);
-    assert.equal(queue.takeRunInitiator(ids), expected);
-    assert.equal(queue.takeRunInitiator(ids), undefined);
+    assert.equal(queue.takeRunInitiator(ids, verify), expected);
+    assert.equal(queue.takeRunInitiator(ids, verify), undefined);
     queue.done(ids);
   }
 });
 
-test('release without dispatch can preserve evidence, but attempted and recovered wakes cannot', t => {
+test('only explicit local deferral preserves evidence; transfers, attempts and recovery do not', t => {
   const { queue } = setup(t);
   queue.wake(line, a);
-  queue.release(claimed(queue), undefined, true);
+  queue.release(claimed(queue), undefined, true, undefined, { localDeferral: true });
   let ids = claimed(queue);
-  assert.equal(queue.takeRunInitiator(ids), a.memberId);
+  assert.equal(queue.takeRunInitiator(ids, verify), a.memberId);
   queue.release(ids, undefined, true); // An unsuccessful rider is released as not-run.
   ids = claimed(queue);
-  assert.equal(queue.takeRunInitiator(ids), undefined);
+  assert.equal(queue.takeRunInitiator(ids, verify), undefined);
+  queue.done(ids);
+
+  queue.wake(line, a);
+  queue.release(claimed(queue), undefined, true); // Failed transfer / takeover.
+  ids = claimed(queue);
+  assert.equal(queue.takeRunInitiator(ids, verify), undefined);
   queue.done(ids);
 
   queue.wake(line, a);
   queue.release(claimed(queue)); // Aborted or forced release.
   ids = claimed(queue);
-  assert.equal(queue.takeRunInitiator(ids), undefined);
+  assert.equal(queue.takeRunInitiator(ids, verify), undefined);
   queue.done(ids);
 
   queue.wake(line, a);
   assert.equal(claimed(queue).length, 1);
   assert.equal(queue.reconcile(), 1);
-  assert.equal(queue.takeRunInitiator(claimed(queue)), undefined);
+  assert.equal(queue.takeRunInitiator(claimed(queue), verify), undefined);
+});
+
+test('failed verification still consumes the exact source once', t => {
+  const { queue } = setup(t);
+  queue.wake(line, a);
+  const ids = claimed(queue);
+  assert.equal(queue.takeRunInitiator(ids, source => {
+    assert.deepEqual({ ...source }, a);
+    return false;
+  }), undefined);
+  assert.equal(queue.takeRunInitiator(ids, verify), undefined);
 });
 
 test('queue mutation and evidence roll back together; cancel does not transfer evidence', t => {
@@ -65,13 +84,13 @@ test('queue mutation and evidence roll back together; cancel does not transfer e
     throw new Error('test rollback');
   }), /test rollback/);
   const ids = claimed(queue);
-  assert.equal(queue.takeRunInitiator(ids), a.memberId);
+  assert.equal(queue.takeRunInitiator(ids, verify), a.memberId);
   queue.done(ids);
 
   queue.wake(line, a);
   queue.cancel(line.agentId);
   queue.wake(line);
-  assert.equal(queue.takeRunInitiator(claimed(queue)), undefined);
+  assert.equal(queue.takeRunInitiator(claimed(queue), verify), undefined);
 });
 
 test('opening the same database loses evidence but keeps the original durable wake', t => {
@@ -91,6 +110,6 @@ test('opening the same database loses evidence but keeps the original durable wa
     const queue = new WakeQueueImpl({ db, clock });
     const ids = claimed(queue);
     assert.equal(ids.length, 1);
-    assert.equal(queue.takeRunInitiator(ids), undefined);
+    assert.equal(queue.takeRunInitiator(ids, verify), undefined);
   } finally { db.close(); }
 });

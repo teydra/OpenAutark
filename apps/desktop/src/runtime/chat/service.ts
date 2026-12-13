@@ -47,6 +47,7 @@ import type {
 import { reclaimerOf } from '../files/cleanup.ts';
 import { ConversationRepo } from './conversation-repo.ts';
 import { createConversation } from './create.ts';
+import { plainInitiatorMessage } from './delivery-initiator.ts';
 import { childrenOf } from './children.ts';
 import {
   archiveConversation, publish, reconcileStreaming, removeConversation, unarchiveConversation, watchHumanTodos, type ChatCore, type ChatDeps as CoreDeps,
@@ -251,10 +252,8 @@ export class ChatServiceImpl implements ChatService {
     });
     // Only the fresh commit reaches here after an idempotent retry has returned.
     // Keep evidence outside the message/event/DB; publishing passes it only to immediate delivery.
-    const plainMemberLine = evidence?.memberId === message.authorId && isPersonId(message.authorId)
-      && authorKind === 'human' && message.kind === 'text' && !message.silent && message.priority === 'normal'
-      && !message.attachments.length && !message.taskId && !message.runId && !message.replyTo && !input.speech
-      && !message.meta.via && !input.meta && !conversation.settings.system
+    const plainMemberLine = evidence && plainInitiatorMessage(message, evidence.memberId)
+      && !input.speech && !input.meta && !conversation.settings.system
       && members.some(m => m.kind === 'human' && m.memberId === message.authorId && m.leftAt === undefined);
     publish(this.core(), message, 'message.created', {
       deliver: input.deliver !== false, ...(plainMemberLine ? { evidence } : {}),

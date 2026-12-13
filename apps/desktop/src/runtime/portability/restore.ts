@@ -13,7 +13,7 @@
 // Owns: the marker, the swap and the result file. Never: runs while the database is open, or retries a failed
 // restore at every start (a failed marker is renamed to restore-failed.json).
 
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -28,10 +28,10 @@ const RESTORE_FAILED = 'restore-failed.json';
 const RESULT_FILE = 'restore-result.json';
 const MARKER_FORMAT = 'workforce-restore';
 /**
- * Always moved aside: the database files, the settings, the look, the agent folders and the memory tree (the backup's copies
+ * Always moved aside: the settings, the look, the agent folders and the memory tree (the backup's copies
  * come back; a backup from before the folders gets them written from its database at the start).
  */
-const ALWAYS = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, 'settings.json', 'theme.css', 'agents', 'memory'];
+const ALWAYS = ['settings.json', 'theme.css', 'agents', 'memory'];
 /** Backup entries that are not data-folder entries (the manifest, the workspace's and its agents' skills, a v2 backup's own skills
  *  layout) or never put back (another PC's runtime.key, in a backup made before it was left out; an export's readable secrets). */
 const NOT_DATA = new Set([MANIFEST_FILE, WORKSPACE_SKILLS, AGENT_SKILLS, 'skills', MACHINE_KEY_FILE, EXPORT_SECRETS]);
@@ -112,10 +112,11 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
   }
 
   const fallback = path.join(dataDir, `before-restore-${stamp(now, true)}`);
-  const entries = readdirSync(folder).filter((name) => !NOT_DATA.has(name));
+  const entries = readdirSync(folder).filter((name) => !NOT_DATA.has(name) && name !== DB_FILE && name !== `${DB_FILE}-wal` && name !== `${DB_FILE}-shm`);
   const replaced = [...new Set([...ALWAYS, ...entries])];
   const moved: string[] = [];
   const copied: string[] = [];
+  let stageDir: string | undefined;
   let skillsMoved = false;
   const skills = options.workspace ? path.join(options.workspace, 'skills') : undefined;
   const agents = options.workspace ? path.join(options.workspace, 'agents') : undefined;
@@ -123,7 +124,38 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
   const ownMoved: string[] = [];
   const ownCopied: string[] = [];
   try {
+    // A snapshot is self-contained. Never attach untrusted SQLite sidecars to it.
+    if (existsSync(path.join(folder, `${DB_FILE}-wal`)) || existsSync(path.join(folder, `${DB_FILE}-shm`))) {
+      throw new WorkforceError('bad_request', 'The backup contains SQLite sidecars.');
+    }
+    stageDir = mkdtempSync(path.join(dataDir, '.restore-stage-'));
+    const stagedDb = path.join(stageDir, DB_FILE);
+    cpSync(path.join(folder, DB_FILE), stagedDb);
+    if (!lstatSync(stagedDb).isFile()) throw new WorkforceError('bad_request', 'The backup database is not a regular file.');
+    const prepared = new DatabaseSync(stagedDb);
+    try {
+      const integrity = prepared.prepare('PRAGMA integrity_check').all();
+      if (integrity.length !== 1 || Object.values(integrity[0])[0] !== 'ok') throw new WorkforceError('bad_request', 'The restored database failed integrity check.');
+      if (existsSync(path.join(dataDir, DB_FILE))) carryOver(prepared, path.join(dataDir, DB_FILE));
+      else forgetBound(prepared);
+      // Make the prepared database self-contained before its atomic promotion.
+      prepared.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE');
+    } finally { prepared.close(); }
+    // Scrub and verify after all preparation writes, immediately before the swap.
+    clearRestoredRunInitiators(stagedDb);
     mkdirSync(fallback, { recursive: true, mode: 0o700 });
+    const liveDb = path.join(dataDir, DB_FILE);
+    if (existsSync(liveDb)) {
+      const live = new DatabaseSync(liveDb);
+      try {
+        const checkpoint = live.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+        if (checkpoint && Number(checkpoint.busy) !== 0) throw new Error('Live database checkpoint is busy');
+      } finally { live.close(); }
+      cpSync(liveDb, path.join(fallback, DB_FILE));
+      // Checkpoint makes the old main file complete. Sidecars must not be paired with the new file.
+      rmSync(`${liveDb}-wal`, { force: true });
+      rmSync(`${liveDb}-shm`, { force: true });
+    }
     for (const name of replaced) {
       if (!existsSync(path.join(dataDir, name))) continue;
       renameSync(path.join(dataDir, name), path.join(fallback, name));
@@ -133,8 +165,6 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
       copied.push(name);
       cpSync(path.join(folder, name), path.join(dataDir, name), { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
     }
-    // This also covers a company import. Failure rolls back the swap; never leave unverified attribution live.
-    clearRestoredRunInitiators(path.join(dataDir, DB_FILE));
     if (skills && existsSync(path.join(folder, WORKSPACE_SKILLS))) {
       if (existsSync(skills)) { renameSync(skills, path.join(fallback, WORKSPACE_SKILLS)); skillsMoved = true; }
       cpSync(path.join(folder, WORKSPACE_SKILLS), skills, { recursive: true, verbatimSymlinks: true });
@@ -151,6 +181,7 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
         cpSync(path.join(carried, slug), path.join(agents, slug, 'skills'), { recursive: true, verbatimSymlinks: true });
       }
     }
+    renameSync(stagedDb, liveDb); // only the already-scrubbed, checked database can become live
   } catch (error) {
     for (const name of copied) { try { rmSync(path.join(dataDir, name), { recursive: true, force: true }); } catch { /* keep going */ } }
     for (const name of moved) { try { renameSync(path.join(fallback, name), path.join(dataDir, name)); } catch (moveError) { log.error('restore rollback failed', { name, fallback, error: String(moveError) }); } }
@@ -158,23 +189,11 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
     for (const slug of ownCopied) { try { rmSync(path.join(agents!, slug, 'skills'), { recursive: true, force: true }); } catch { /* keep going */ } }
     for (const slug of ownMoved) { try { renameSync(path.join(fallback, AGENT_SKILLS, slug), path.join(agents!, slug, 'skills')); } catch { /* the fallback keeps them */ } }
     try { if (!readdirSync(fallback).length) rmdirSync(fallback); } catch { /* keep the folder */ }
+    if (stageDir) { try { rmSync(stageDir, { recursive: true, force: true }); } catch { /* harmless staged leftovers */ } }
     return fail(dataDir, log, error, now, folder);
   }
 
-  // This PC's identity and keys come from the database that was live until now (failure only costs re-entry); with none
-  // live (a new folder) the backup's go and this start makes new ones.
-  if (existsSync(path.join(dataDir, DB_FILE))) {
-    let restored: DatabaseSync | undefined;
-    try {
-      restored = new DatabaseSync(path.join(dataDir, DB_FILE));
-      if (moved.includes(DB_FILE)) carryOver(restored, path.join(fallback, DB_FILE));
-      else forgetBound(restored);
-    } catch (error) {
-      log.warn('restore: keys of this PC not carried over', { error: String(error) });
-    } finally {
-      try { restored?.close(); } catch { /* ignore */ }
-    }
-  }
+  if (stageDir) { try { rmSync(stageDir, { recursive: true, force: true }); } catch { /* harmless staged leftovers */ } }
   writeResult(dataDir, { ok: true, at: now, from: folder, backupAt });
   try { rmSync(markerFile, { force: true }); } catch { /* a leftover marker is checked again next start */ }
   log.info('staged restore applied', { from: folder, previous: fallback });

@@ -203,7 +203,8 @@ export class DeliveryRouter {
   private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean; own?: boolean; evidence?: RunInitiatorEvidence } = {}): void {
     const thread = taskRoomState(this.s, message.conversationId); // task-room wakes carry the task (P4)
     // The existing router may still deliver on a task lookup failure; attribution must not.
-    const evidence = options.evidence?.memberId === message.authorId && thread === false ? options.evidence : undefined;
+    const evidence = options.evidence?.memberId === message.authorId && thread === false
+      ? { memberId: options.evidence.memberId, messageId: message.id, messageSeq: message.seq } : undefined;
     const running = evidence && this.runningAgents();
     for (const agentId of agentIds) {
       const waiting = message.authorId !== agentId ? this.waitingTask(message.conversationId, agentId, message.authorId) : undefined;
