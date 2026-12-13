@@ -77,10 +77,6 @@ const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state'
 
 const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
 
-export class UnsupportedScreenshot extends WorkforceError {
-  constructor() { super('unavailable', 'Screenshots in the app need Android 11 or newer.'); }
-}
-
 /** Appended where the PC refuses before anything left for the phone. */
 const NOT_SENT = 'The step was not sent.';
 
@@ -92,6 +88,12 @@ const KNOWN: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'forbidd
 
 export class AppPhones implements PhoneDriver {
   private readonly deps: AppPhonesDeps;
+  private revision = 0;
+  private readonly disconnected = new Map<string, string | undefined>();
+  /** A dropped socket does not make its phone unmanaged for screenshots. */
+  get attachmentRevision(): number { return this.revision; }
+  disconnectedModels(): Iterable<string | undefined> { return this.disconnected.values(); }
+
   private readonly attached = new Map<string, Attached>();
   /** The steps waiting for their phone (shared/flow/pending.ts); a step that ends lets its run's phone hear 'done' soon. */
   private readonly steps: PendingCalls<Step>;
@@ -152,8 +154,6 @@ export class AppPhones implements PhoneDriver {
   async screenshot(serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> {
     const device = this.pick(serial);
     const shot = await this.ask(device, 'screenshot', step?.bubble ? { bubble: true } : {}, step) as { data?: unknown; mime?: unknown; width?: unknown; height?: unknown; screen?: { width?: unknown; height?: unknown }; bubble?: unknown };
-    if (shot && typeof shot === 'object' && 'unsupported' in shot && shot.unsupported === 'screenshot_before_android_11'
-      && Object.keys(shot).length === 1) throw new UnsupportedScreenshot();
     if (typeof shot?.data !== 'string' || !shot.data) throw new WorkforceError('unavailable', 'The phone sent no screenshot.');
     if (step?.bubble && shot.bubble !== true) throw new WorkforceError('unavailable', NEEDS_BUBBLE_APP);
     const width = num(shot.width);
@@ -376,16 +376,19 @@ export class AppPhones implements PhoneDriver {
   }
 
   private attach(event: PhoneUseAttach & { deviceId: string; on: boolean }): void {
+    this.revision++;
     const current = this.attached.get(event.deviceId);
     if (!event.on) {
       if (!current) return;
       current.sockets--;
       this.drops.set(event.deviceId, (this.drops.get(event.deviceId) ?? 0) + 1); // a waiting step's timeout names the drop
       if (current.sockets > 0) return;
+      this.disconnected.set(event.deviceId, current.model);
       this.attached.delete(event.deviceId);
       this.steps.close((step) => new WorkforceError('unavailable', phoneGone(step.acts)), (step) => step.deviceId === event.deviceId && !step.files);
       return;
     }
+    this.disconnected.delete(event.deviceId);
     this.attached.set(event.deviceId, {
       model: event.model ?? current?.model, screen: event.screen ?? current?.screen, ready: event.ready ?? current?.ready ?? false, sockets: (current?.sockets ?? 0) + 1,
     });

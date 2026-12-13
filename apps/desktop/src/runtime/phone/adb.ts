@@ -134,11 +134,11 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   /** Phones announcing wireless debugging nearby (adb mdns services). */
   discover(): Promise<NearbyPhone[]> { return discoverPhones(this.runner); }
 
-  async screenshot(serial?: string, step?: PhoneStepOptions, fallback?: { transport: string; check(): Promise<void> }): Promise<PhoneShot> {
-    const device = await this.pick(serial);
+  async screenshot(serial?: string, step?: PhoneStepOptions, selected?: { transport: string; check(): void }): Promise<PhoneShot> {
+    const device = selected && serial ? serial : await this.pick(serial);
     await this.admit(device, step, 'look');
-    const target = fallback ? ['-t', fallback.transport] : ['-s', device];
-    const result = await this.run([...target, 'exec-out', 'screencap', '-p'], { timeoutMs: 30_000, maxBytes: 64 * 1024 * 1024 }, fallback?.check);
+    const target = selected ? ['-t', selected.transport] : ['-s', device];
+    const result = await this.run([...target, 'exec-out', 'screencap', '-p'], { timeoutMs: 30_000, maxBytes: 64 * 1024 * 1024 }, selected?.check);
     if (!isPng(result.stdout)) throw new WorkforceError('unavailable', 'The phone returned no screenshot (screen off, locked, or a protected app is open – those show black by design).');
     const size = pngSize(result.stdout)!;
     this.sizes.set(device, { ...size, exact: true });
@@ -282,17 +282,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     // A probe lists the phones, then describes each ready one: no second `adb devices` per phone.
     const known = serial && this.recent && this.now() - this.recent.at < REUSE_MS ? this.recent.devices.find((d) => d.serial === serial && d.state === 'device') : undefined;
     if (known) return known.serial;
-    const devices = await this.devices();
-    if (serial) {
-      const device = devices.find((candidate) => candidate.serial === serial);
-      if (!device) throw new WorkforceError('not_found', `Phone ${serial} is not connected. Connected: ${devices.map((d) => d.serial).join(', ') || 'none'}.`);
-      return ready(device);
-    }
-    const usable = devices.filter((device) => device.state === 'device');
-    if (usable.length === 1) return usable[0].serial;
-    if (usable.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${usable.map((d) => `${d.serial}${d.model ? ` ${d.model}` : ''}`).join(', ')}); pass serial.`);
-    if (devices.length) return ready(devices[0]);
-    throw new WorkforceError('unavailable', 'No Android phone is connected over ADB. Pair one with wireless debugging (phone.pair, skill phone-adb), or connect it by USB with USB debugging on.');
+    return pickAdbDevice(await this.devices(), serial).serial;
   }
 
   /** Bounds validation: finite whole pixels on the phone's current screen. */
@@ -318,10 +308,10 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     return this.run(['-s', device, 'shell', ...args], { timeoutMs: 20_000 });
   }
 
-  private async run(args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean }, check?: () => Promise<void>): Promise<ExecResult> {
+  private async run(args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean }, check?: () => void): Promise<ExecResult> {
     const adb = await this.locate();
     if (!adb) throw new WorkforceError('unavailable', 'adb (Android platform tools) is not installed on this PC. Install "Android SDK Platform-Tools" (winget install Google.PlatformTools – skill phone-adb) and put adb on the PATH.');
-    if (check) await check();
+    check?.();
     const result = await this.exec(adb, args, { timeoutMs: options.timeoutMs, maxBytes: options.maxBytes ?? 4 * 1024 * 1024 });
     if (result.code !== 0 && !(options.allowFailure && result.code !== null)) {
       const stderr = result.stderr.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 300);
@@ -349,8 +339,21 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   }
 }
 
-function ready(device: PhoneDevice): string {
-  if (device.state === 'device') return device.serial;
+export function pickAdbDevice(devices: PhoneDevice[], serial?: string): PhoneDevice {
+  if (serial) {
+    const device = devices.find((candidate) => candidate.serial === serial);
+    if (!device) throw new WorkforceError('not_found', `Phone ${serial} is not connected. Connected: ${devices.map((d) => d.serial).join(', ') || 'none'}.`);
+    return ready(device);
+  }
+  const usable = devices.filter((device) => device.state === 'device');
+  if (usable.length === 1) return usable[0];
+  if (usable.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${usable.map((d) => `${d.serial}${d.model ? ` ${d.model}` : ''}`).join(', ')}); pass serial.`);
+  if (devices.length) return ready(devices[0]);
+  throw new WorkforceError('unavailable', 'No Android phone is connected over ADB. Pair one with wireless debugging (phone.pair, skill phone-adb), or connect it by USB with USB debugging on.');
+}
+
+function ready(device: PhoneDevice): PhoneDevice {
+  if (device.state === 'device') return device;
   if (device.state === 'unauthorized') throw new WorkforceError('unavailable', `Phone ${device.serial} has not allowed this PC yet: unlock it and accept the debugging prompt.`);
   throw new WorkforceError('unavailable', `Phone ${device.serial} is ${device.state}. Reconnect it (wireless debugging ports change after a restart).`);
 }

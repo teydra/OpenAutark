@@ -7,7 +7,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import { AdbPhone } from '../../../src/runtime/phone/adb.ts';
 import { encodePng } from '../../../src/runtime/computer/png.ts';
@@ -25,7 +24,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 interface Phone { id: string; model: string; ready: boolean }
 
-function rig(phones: Phone[], adbDevices: Array<{ serial: string; model?: string }>) {
+function rig(phones: Phone[], adbDevices: Array<{ serial: string; model?: string; state?: string; transport?: string }>) {
   const { bus } = recordingBus();
   const app = new AppPhones({ bus, devices: () => [] });
   const requests: PhoneUseRequest[] = [];
@@ -184,40 +183,99 @@ test('the older entry of a re-paired phone is no longer connected: it decides no
   assert.deepEqual(rigged.adbCalls, [`status ${ADB_S9}`]);
 });
 
+// A reply from the previous Android patch is still a failed screenshot.
 const unsupported = { unsupported: 'screenshot_before_android_11' };
 
-test('only the explicit Android result permits a second check and a pinned ADB screenshot', async () => {
+test('Pause and End refuse screenshots even while desktop readiness stays on', async () => {
+  const { merged, bus, requests, adbCalls } = rig([S9_APP], ONE_S9);
+  for (const code of ['paused', 'ended']) {
+    const shot = merged.screenshot(ADB_S9);
+    await tick();
+    bus.emit('phoneUse.reply', { deviceId: S9, id: requests.at(-1)!.id, error: { code, message: code } });
+    await assert.rejects(shot, new RegExp(code));
+  }
+  assert.deepEqual(adbCalls, []);
+});
+
+test('a lost reply and a socket drop during selection never grant ADB access', async () => {
+  for (const pending of [true, false]) {
+    const { merged, bus, adbCalls, requests } = rig([S9_APP], ONE_S9);
+    const shot = merged.screenshot(ADB_S9);
+    if (pending) await tick();
+    bus.emit('phoneUse.attached', { deviceId: S9, on: false });
+    await assert.rejects(shot, pending ? /went offline/ : /Could not match/);
+    assert.equal(requests.length, pending ? 1 : 0);
+    await assert.rejects(merged.screenshot(), /Could not match/);
+    assert.deepEqual(adbCalls, []);
+  }
+});
+
+test('reconnecting the same ready app during selection invalidates the pending screenshot', async () => {
+  const { merged, bus, requests, adbCalls } = rig([S9_APP], ONE_S9);
+  const shot = merged.screenshot(ADB_S9);
+  bus.emit('phoneUse.attached', { deviceId: S9, on: false });
+  bus.emit('phoneUse.attached', { deviceId: S9, on: true, model: S9_APP.model, ready: true });
+  await assert.rejects(shot, /Could not match/);
+  assert.deepEqual([requests, adbCalls], [[], []]);
+});
+
+test('ambiguous models, duplicate serials and missing targets cannot select ADB screenshots', async () => {
+  for (const { merged, adbCalls, requests } of [
+    rig([S9_APP, { ...S9_APP, id: S9_SECOND }], ONE_S9),
+    rig([{ ...S9_APP, model: '' }], ONE_S9),
+    rig([S9_APP], [...ONE_S9, { ...ONE_S9[0], serial: 'second', transport: '8' }]),
+    rig([], [...ONE_S9, { ...ONE_S9[0], transport: '8' }]),
+    rig([], [{ serial: ADB_S9, model: 'SM G960U' }]),
+    rig([], [...ONE_S9, { ...ONE_S9[0], serial: 'duplicate-transport' }]),
+    rig([S9_APP], []),
+    rig([S9_APP], [{ ...ONE_S9[0], state: 'offline' }]),
+  ]) {
+    await assert.rejects(merged.screenshot(ADB_S9), /Could not match|not connected|offline/);
+    assert.deepEqual([requests, adbCalls], [[], []]);
+  }
+});
+
+test('unmanaged capture pins the sole selected transport and never reselects after reconnect', async () => {
   const { bus } = recordingBus();
   const app = new AppPhones({ bus, devices: () => [] });
-  bus.emit('phoneUse.attached', { deviceId: S9, on: true, model: S9_APP.model, ready: true });
-  bus.on('phoneUse.request', ({ id }) => bus.emit('phoneUse.reply', { deviceId: S9, id, result: unsupported }));
   const calls: string[][] = [];
+  let listing = 'emulator-5554 device model:sdk transport_id:7';
   const adb = new AdbPhone({
     log: new MemoryLogger(), env: {}, home: '/test', platform: 'linux', exists: (file) => file === '/usr/bin/adb',
     exec: async (_command, args) => {
       calls.push(args);
-      const stdout = args[0] === 'devices' ? Buffer.from(`List of devices attached\n${ADB_S9}\tdevice model:SM_G960U transport_id:7\n`)
+      const stdout = args[0] === 'devices' ? Buffer.from(`List of devices attached\n${listing}\n`)
         : encodePng({ width: 1, height: 1, channels: 3, pixels: new Uint8Array(3) });
       return { code: 0, stdout, stderr: '' };
     },
   });
-  assert.equal((await mergedPhones(adb, app).screenshot(ADB_S9)).serial, ADB_S9);
-  assert.deepEqual(calls, [['devices', '-l'], ['devices', '-l'], ['-t', '7', 'exec-out', 'screencap', '-p']]);
-
-  // Revoke after the route has been revalidated, inside the ADB driver boundary.
-  calls.length = 0;
+  const merged = mergedPhones(adb, app);
   const screenshot = adb.screenshot.bind(adb);
   adb.screenshot = (...args) => {
-    bus.emit('phoneUse.attached', { deviceId: S9, on: true, ready: false });
+    listing = 'replacement device model:SM_G960U transport_id:8';
     return screenshot(...args);
   };
-  await assert.rejects(mergedPhones(adb, app).screenshot(ADB_S9), OFF);
+  assert.equal((await merged.screenshot()).serial, 'emulator-5554');
+  assert.deepEqual(calls, [['devices', '-l'], ['-t', '7', 'exec-out', 'screencap', '-p']]);
+  calls.length = 0;
+  await assert.rejects(merged.screenshot('emulator-5554'), /not connected/);
+  adb.screenshot = (...args) => {
+    bus.emit('phoneUse.attached', { deviceId: S9, on: true, model: S9_APP.model, ready: true });
+    return screenshot(...args);
+  };
+  await assert.rejects(merged.screenshot('replacement'), /Could not match/);
   assert.deepEqual(calls, [['devices', '-l'], ['devices', '-l']]);
+});
+
+test('a distinct unmanaged model remains available beside an app with Phone use off', async () => {
+  const { merged, adbCalls } = rig([BOTH[1]], [{ serial: ADB_S23, model: 'SM S918B', transport: '9' }]);
+  await merged.screenshot(ADB_S23);
+  assert.deepEqual(adbCalls, [`screenshot ${ADB_S23}`]);
 });
 
 test('missing or mixed results, text errors and direct app requests never fall back', async () => {
   const { merged, requests, reply, adbCalls, bus } = rig([S9_APP], ONE_S9);
-  for (const result of [{}, null, { ...unsupported, error: 'off' }, { unsupported: true }]) {
+  for (const result of [unsupported, {}, null, { ...unsupported, error: 'off' }, { unsupported: true }]) {
     const shot = merged.screenshot(ADB_S9);
     await tick();
     reply(S9, requests.at(-1)!.id, result);
@@ -232,36 +290,12 @@ test('missing or mixed results, text errors and direct app requests never fall b
   const direct = merged.screenshot(S9);
   await tick();
   reply(S9, requests.at(-1)!.id, unsupported);
-  await assert.rejects(direct, /Android 11/);
+  await assert.rejects(direct, /no screenshot/);
   assert.deepEqual(adbCalls, []);
 });
 
-test('a changed switch, device, transport or ambiguous selection stops fallback', async () => {
-  for (const change of ['off', 'gone', 'transport', 'ambiguous', 'detach']) {
-    const devices = ONE_S9.map((device) => ({ ...device }));
-    const { merged, requests, reply, adbCalls, bus } = rig([S9_APP], devices);
-    const shot = merged.screenshot(ADB_S9);
-    await tick();
-    reply(S9, requests[0].id, unsupported);
-    if (change === 'off') bus.emit('phoneUse.attached', { deviceId: S9, on: true, ready: false });
-    if (change === 'detach') bus.emit('phoneUse.attached', { deviceId: S9, on: false });
-    if (change === 'gone') devices.pop();
-    if (change === 'transport') devices[0].transport = '8';
-    if (change === 'ambiguous') devices.push({ ...devices[0], serial: 'second', transport: '9' });
-    await assert.rejects(shot, change === 'off' ? OFF : /Could not match/);
-    assert.deepEqual(adbCalls, []);
-  }
-});
-
-test('Android reports unsupported screenshots only after its recording check', () => {
-  const java = readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java', import.meta.url), 'utf8');
-  const recording = java.indexOf('RecordRule.whileRecording(recordClicks != null, "screenshots")');
-  const result = java.indexOf(`if (Build.VERSION.SDK_INT < 30) return Json.map("unsupported", "${unsupported.unsupported}");`);
-  assert.ok(recording >= 0 && result > recording);
-});
-
 test('no app phone at all (an emulator, a phone without the app): ADB as before', async () => {
-  const { merged, requests, adbCalls } = rig([], [{ serial: 'emulator-5554', model: 'sdk_gphone64_x86_64' }]);
+  const { merged, requests, adbCalls } = rig([], [{ serial: 'emulator-5554', model: 'sdk_gphone64_x86_64', transport: '3' }]);
   await merged.tap('emulator-5554', 1, 1);
   await merged.screenshot('emulator-5554');
   await status(merged, 'emulator-5554');

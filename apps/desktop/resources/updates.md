@@ -6,7 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.59
-Phone use now also controls ADB steps, and Autark checks it again before taking a screenshot through ADB on older phones.
+Phone use also controls ADB steps. Autark only takes ADB screenshots on phones it can identify as unmanaged.
 
 ## 0.3.58
 Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
