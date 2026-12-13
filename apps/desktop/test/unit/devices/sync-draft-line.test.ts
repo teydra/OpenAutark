@@ -179,11 +179,17 @@ test('a piece attached through C before the row synced leaves the words written 
 test('the same words with other pieces written through A and through C: every piece on both, one task at Send', async () => {
   const { net, a, b: c } = await apartPair();
   const first = { draft: true, clientId: 'g6', taskId: pid('g6'), text: 'order the flyers', seq: 3 } as const;
-  const id = (await write(a, { ...first, attachments: [piece(1)] })).tasks[0].id;
+  const id = (await write(a, { ...first, attachments: [piece(3), piece(1)] })).tasks[0].id;
   await write(c, { ...first, attachments: [piece(2)] });
   await meet(net, a, c);
-  const all = [piece(1).fileId, piece(2).fileId].sort();
+  const all = [1, 2, 3].map((n) => piece(n).fileId);
   for (const pc of [a, c]) assert.deepEqual(wordsOf(pc), [{ id, status: 'draft', notes: 'order the flyers', files: all }], pc.id);
+  const ordered = (pc: Pc) => JSON.parse(pc.h.db.get<{ files: string }>('SELECT files FROM tasks WHERE id = ?', [id])!.files).map((file: { fileId: string }) => file.fileId);
+  for (const pc of [a, c]) assert.deepEqual(ordered(pc), all, pc.id);
+  const versions = [a, c].map((pc) => pc.sync.engine.units.get('tasks', id)?.v);
+  net.part(a, c);
+  await meet(net, a, c);
+  assert.deepEqual([a, c].map((pc) => pc.sync.engine.units.get('tasks', id)?.v), versions, 'no repeat merge on the next link-up');
   await write(c, { clientId: 'g6', taskId: id, text: 'order the flyers' });
   await settle();
   for (const pc of [a, c]) assert.deepEqual(ids(pc), [{ id, status: 'open', files: all }], pc.id);

@@ -239,9 +239,11 @@ const filesOfWire = (row: Wire): Attachment[] => {
 
 /**
  * A draft's files merge from every incoming row (draft.ts: pieces and shots come from the phone through whichever PC it reaches),
- * never won by the newer row: `take` adds the files of an incoming row to the one here – each fileId once, what is here first.
+ * never won by the newer row: `take` adds the files of an incoming row to the one here – each fileId once, sorted by id.
  * It runs for every incoming row of a draft or of a line that was a draft (the tasks write below), so no piece is dropped by the
- * order of two states; the union is a change here, so it goes back to the PC that sent the row ('kept').
+ * order of two states; when the union changes the accepted row, it goes back ('kept').
+ * Picker chips can be removed only while they are local. If a synced file ever becomes removable before Send, add
+ * removed-file-id tombstones to this same take, or the union will bring it back.
  */
 const draftFiles: NonNullable<Table['merged']> = {
   take: (row, { s }) => {
@@ -249,7 +251,7 @@ const draftFiles: NonNullable<Table['merged']> = {
     const current = repo.get(String(row.id));
     if (!current) return false;
     const files = mergeFiles(current.files, filesOfWire(row));
-    if (files.length === (current.files?.length ?? 0)) return false;
+    if (files.length === (current.files?.length ?? 0) && files.every((file, i) => file.fileId === current.files?.[i]?.fileId)) return false;
     return repo.save({ ...current, files, rev: current.rev + 1 }, current.rev);
   },
 };
@@ -270,7 +272,7 @@ const tasks: Table = {
     // beats a draft, whatever the versions or revs – the draft row of a Send made through another PC arrives after it –, two
     // drafts go by the phone's text version, the same rank is the version order's (it let this one in). What is here and
     // outranks it goes back; a draft's files of either side join the line (draftFiles above), nothing is dropped.
-    const draftish = task.status === 'draft' || current.status === 'draft';
+    const draftish = Boolean(task.ledger.draft || current.ledger.draft);
     if (compareRank(task, current) < 0) { if (draftish) draftFiles.take(row, ctx); return 'kept'; }
     repo.save(task, current.rev);
     return draftish && draftFiles.take({ id: current.id, files: JSON.stringify(current.files ?? []) }, ctx) ? 'kept' : Boolean(chat || parent);

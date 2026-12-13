@@ -36,11 +36,11 @@ export interface DraftWrite {
   origin?: Origin;
 }
 
-/** `old` and `more` as one list: each fileId once, the old ones first (the order the pieces came in). */
+/** `old` and `more` as one list: each fileId once, in the same order on every PC. */
 export function mergeFiles(old: readonly Attachment[] | undefined, more: readonly Attachment[] | undefined): Attachment[] {
   const out = [...(old ?? [])];
   for (const file of more ?? []) if (!out.some((have) => have.fileId === file.fileId)) out.push(file);
-  return out;
+  return out.sort((a, b) => a.fileId < b.fileId ? -1 : a.fileId > b.fileId ? 1 : 0);
 }
 
 /** The draft id a call names, checked: only the shape a phone makes (a 400 for any other). */

@@ -22,6 +22,7 @@ import type { Attachment } from '../../../src/shared/model/chat.ts';
 import type { FileRef } from '../../../src/shared/model/system.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { tempDir } from '../store/helpers.ts';
+import { pid } from '../tasks/draft-id.ts';
 
 const F = '```';
 
@@ -275,7 +276,7 @@ test('a take on a draft line stays: queued for deletion (as a transcribed take i
   try {
     const take = await s.put('a dictated piece', 'piece-1.wav');
     const services = s.h.services as Parameters<typeof addLine>[0];
-    const sent = await addLine(services, { draft: true, clientId: 'd1', text: 'a thought', attachments: [s.toAttachment(take)] }, 'human');
+    const sent = await addLine(services, { draft: true, clientId: 'd1', taskId: pid('d1'), text: 'a thought', attachments: [s.toAttachment(take)] }, 'human');
     s.age();
     s.blobs.reclaim([take.id]); // what voice/transcribe.ts does with a heard take
     await s.settle();

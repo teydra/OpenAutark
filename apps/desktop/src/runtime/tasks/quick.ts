@@ -69,7 +69,7 @@ export function quickCreateNow(s: Deps, input: QuickInput, by: string): QuickTas
 function prepareQuick(s: Deps, input: QuickInput, by: string): { finish(): QuickTaskResult } {
   const text = input.text.trim();
   const draft = input.takeDraft; // this send is a draft line's Send (tasks/draft.ts): its row becomes the task, its files stay on it
-  const attachments = draft ? mergeFiles(draft.files, input.attachments) : input.attachments ?? [];
+  const attachments = draft || input.named ? mergeFiles(draft?.files, input.attachments) : input.attachments ?? [];
   if (!text && !attachments.length) throw new WorkforceError('bad_request', 'Type what should be done.');
   if (text.length > LINE_TEXT_MAX) throw new WorkforceError('bad_request', 'That is too long for one task.');
   const clientId = input.clientId ? `qt:${by}:${input.clientId}` : undefined;
