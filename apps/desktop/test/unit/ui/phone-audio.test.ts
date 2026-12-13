@@ -6,7 +6,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openPhoneMix, pcmSamples, type MixPort } from '../../../src/ui/lib/phone-audio.ts';
+import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
+import { AndroidPieces } from '../../../src/ui/lib/android-pieces.ts';
+import { openPhoneMix, pcmSamples, withPhoneAudio, type MixPort } from '../../../src/ui/lib/phone-audio.ts';
 import { Dictation, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
 
 function fakePort(answers = true) {
@@ -117,4 +119,106 @@ test('a dictation take records from the mixed source like from a microphone', as
   dictation.cancel();
   assert.equal(closed, 1);
   assert.deepEqual(app.sent.at(-1), { t: 'mix.stop', id });
+});
+
+test('ordinary Android mic fails closed and cancellation stops a pending permission request', async () => {
+  const app = fakePort();
+  const opening = openPhoneMix(() => assert.fail(), undefined, app.port);
+  assert.equal(app.sent[0].t, 'mic.start');
+  app.deliver({ t: 'mix.failed', id: app.sent[0].id });
+  await assert.rejects(opening, /permission/);
+  assert.equal(app.listeners(), 0);
+  await assert.rejects(openPhoneMix(() => assert.fail(), undefined, fakePort(false).port), /microphone/);
+
+  const cancel = new AbortController();
+  const second = openPhoneMix(() => assert.fail(), undefined, app.port, cancel.signal);
+  cancel.abort();
+  await assert.rejects(second, /cancelled/);
+  assert.deepEqual(app.sent.at(-1), { t: 'mix.stop', id: app.sent[1].id });
+  assert.equal(app.listeners(), 0);
+});
+
+test('native dictation preserves PCM16 and internal pauses, pads voice by 500 ms and skips silence', async () => {
+  const app = fakePort();
+  const files: Blob[] = [];
+  let id: unknown;
+  const take = new Dictation({
+    problem: () => undefined, now: () => 0,
+    openMicrophone: (samples, signal) => {
+      const opening = openPhoneMix(samples, undefined, app.port, signal);
+      id = app.sent.at(-1)!.id;
+      app.deliver({ t: 'mix.started', id, phone: false });
+      return opening;
+    },
+    direct: { ready: () => true, hear: async (blob, language) => {
+      assert.equal(language, 'de-AT');
+      files.push(blob);
+      return '';
+    } },
+    upload: async () => assert.fail(), transcribe: async () => assert.fail(),
+  });
+  const quiet = pcm(Array(512).fill(0));
+  const loud = pcm(Array.from({ length: 512 }, (_, i) => i % 2 ? 30000 : -30000));
+  const blocks = (count: number, data: string) => {
+    for (let i = 0; i < count; i++) app.deliver({ t: 'mix.pcm', id, data });
+  };
+  await take.start(undefined, { language: 'de-AT' });
+  blocks(40, quiet);
+  blocks(10, loud);
+  blocks(60, quiet);
+  blocks(10, loud);
+  blocks(40, quiet);
+  await take.finish();
+  assert.equal(files.length, 1);
+  const wav = Buffer.from(await files[0].arrayBuffer());
+  assert.equal(wav.readUInt32LE(24), 16000);
+  // Java SpokenAudio.voicedSpan returns [12480, 69952). The filter tail adds one frame.
+  assert.equal(wav.length, 44 + 2 * (69952 - 12480));
+  assert.equal(wav.readInt16LE(44 + 8000 * 2), -30000);
+  assert.equal(wav.readInt16LE(44 + (8000 + 70 * 512 + 1) * 2), 30000);
+  await take.start();
+  blocks(40, quiet);
+  await take.finish();
+  assert.equal(files.length, 1);
+  assert.equal(app.listeners(), 0);
+});
+
+test('Android cuts on overflow at the quietest 50 ms in the last eight seconds and keeps the remainder', () => {
+  const cutter = new AndroidPieces();
+  const loud = new Uint8Array(1024).fill(17);
+  for (let frame = 0; frame < 1875; frame++) {
+    const block = frame >= 1750 && frame < 1760 ? new Uint8Array(1024) : loud;
+    assert.equal(cutter.push(block), null);
+  }
+  assert.equal(cutter.push(loud)?.ms, 56025);
+  assert.equal(cutter.flush()?.ms, 4007);
+  assert.equal(cutter.flush(), null);
+});
+
+test('only the Android app requests mic.start, with no second microphone on denial', async () => {
+  const calls: string[] = [];
+  const browser = async () => { calls.push('web'); return { close() {} }; };
+  const open = () => withPhoneAudio(() => assert.fail(), browser, new AbortController().signal);
+  const port = {
+    onmessage: (_event: { data: unknown }) => {},
+    postMessage(data: string) {
+      const { t, id } = JSON.parse(data);
+      calls.push(t);
+      if (t === 'mic.start') port.onmessage({ data: { t: 'mix.failed', id } });
+    },
+    close() {},
+  };
+  const original = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+  try {
+    adoptPort(port as unknown as MessagePort);
+    port.onmessage({ data: { t: 'status', dictationMic: true } });
+    await open();
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'AutarkAndroid/1' });
+    await assert.rejects(open(), /permission/);
+    assert.deepEqual(calls, ['web', 'phoneAudio', 'mic.start']);
+  } finally {
+    resetNativePort();
+    if (original) Object.defineProperty(navigator, 'userAgent', original);
+    else Reflect.deleteProperty(navigator, 'userAgent');
+  }
 });

@@ -1,14 +1,13 @@
-// Dictation, one path on the desktop and the phone: the microphone (microphone.ts, 16 kHz through the
-// worklet tap) → pieces of the take as 16 kHz mono WAVs → files.upload → voice.transcribe → editable text. The
+// Dictation uses native Mic blocks on Android (phone-audio.ts, android-pieces.ts) and the Web Audio
+// tap elsewhere (microphone.ts, take-pieces.ts). Both produce 16 kHz mono WAVs for editable text. The
 // runtime decides who hears it: the Codex plan, this PC's speech model, a transcription service or a listening
 // model (runtime/voice/transcribe.ts). While this PC's speech model still downloads and nothing else can
 // hear, dictationNote() says "Speech model downloading NN %" (the mic shows it). STIMME 21.11.2026: in the Android app a
 // piece is first heard by the phone itself at the person's plan (dictation-direct.ts; counts as the plan's), uploaded only after.
-// Einfach-Runde 29.11.2026: one recording path (lib/microphone.ts → shared/voice/wav.ts), WAV only, silence checked once.
 // Every piece goes up as a 16 kHz mono PCM16 WAV – the one format every hearing stage reads (the plan, this PC's model, a
 // service, a listening model, the phone), none needs a decoder, a device without a window hears it too. (The compact Ogg Opus
 // pieces of 10.11.2026, switched by a remembered flag, are gone.) Whether a piece holds voice is asked once, when it is
-// cut (shared/voice/voiced.ts pcmHasVoice), before anything is uploaded or heard.
+// cut (shared/voice/voiced.ts), before anything is uploaded or heard.
 // B-082: a long take is cut at pauses while it is recorded (take-pieces.ts); each piece is uploaded at once and heard
 // right away, one after the other, with the text heard before as context – after Stop only the last piece is left.
 // finish() joins the pieces' texts (marks moved along). Nothing is lost: a piece whose hearing failed comes back in
@@ -41,17 +40,18 @@ import { languageHint } from '../../shared/voice/conversation.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { MarkedText, TextMarks } from '../../shared/voice/marks.ts';
 import type { SpokenPiece, TakeSound } from '../../shared/voice/stamps.ts';
-import { pcmHasVoice } from '../../shared/voice/voiced.ts';
+import { androidVoiceSpan, pcmHasVoice } from '../../shared/voice/voiced.ts';
 import { pcm16Wav, WAV_HEADER_BYTES } from '../../shared/voice/wav.ts';
 import { pullPercent, running } from '../settings/speech-models-text.ts';
 import { speechPulls, watchSpeechPulls } from '../settings/speech-models.ts';
+import { AndroidPieces } from './android-pieces.ts';
 import { directHearing, type DirectHearing } from './dictation-direct.ts';
 import { MAX_FILE_BYTES, uploadRef } from './files.ts';
 import { liveMicrophone } from './live-microphone.ts';
 import { openMicrophone } from './microphone.ts';
-import type { Microphone, SampleListener } from './microphone.ts';
+import type { Microphone } from './microphone.ts';
 import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts';
-import { withPhoneAudio } from './phone-audio.ts';
+import { nativeDictationMic, withPhoneAudio, type DictationSamples } from './phone-audio.ts';
 import { RpcError, rpc } from './rpc.ts';
 import { blockedNote } from './session.ts';
 import { accounts, models, settings } from './store.ts';
@@ -104,7 +104,7 @@ export class DictationCancelled extends Error {
 export interface DictationDeps {
   /** Why this page cannot record (no microphone API, plain http), or undefined. */
   problem(): string | undefined;
-  openMicrophone(onSamples: SampleListener): Promise<Pick<Microphone, 'close'>>; // 28.11.2026: or the app's mix (phone-audio.ts)
+  openMicrophone(onSamples: DictationSamples, signal: AbortSignal): Promise<Pick<Microphone, 'close'>>; // 28.11.2026: or the app's mix (phone-audio.ts)
   upload(blob: Blob, name: string): Promise<FileRef>;
   transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string }): Promise<ResultOf<'voice.transcribe'>>;
   now(): number;
@@ -163,6 +163,7 @@ interface Take {
   mic: Pick<Microphone, 'close'> | null;
   encoder: Pcm16Encoder | null;
   cutter: Cutter;
+  abort: AbortController;
   pieces: TakePiece[];
   chain: Promise<void>;
   options: HearOptions;
@@ -202,15 +203,16 @@ export class Dictation {
     const ticket = ++this.starts;
     const problem = this.deps.problem();
     if (problem) throw new Error(problem);
-    const take: Take = { mic: null, encoder: null, cutter: this.deps.cutter?.() ?? new PieceCutter(), pieces: [], chain: Promise.resolve(), options: { ...options }, cancelled: false, startedAt: this.deps.now(), onEnded };
+    const take: Take = { mic: null, abort: new AbortController(), encoder: null, cutter: this.deps.cutter?.() ?? new PieceCutter(), pieces: [], chain: Promise.resolve(), options: { ...options }, cancelled: false, startedAt: this.deps.now(), onEnded };
     this.own(take);
     this.heardTake = take;
     this.heardPieces.value = [];
     dictationLevels.clear();
     let mic: Pick<Microphone, 'close'>;
     try {
-      mic = await this.deps.openMicrophone((samples, rate) => this.heard(take, samples, rate));
+      mic = await this.deps.openMicrophone((samples, rate, pcm) => this.heard(take, samples, rate, pcm), take.abort.signal);
     } catch (error) {
+      if (take.abort.signal.aborted) throw new DictationCancelled();
       if (this.take === take) this.own(null);
       throw error;
     }
@@ -277,22 +279,35 @@ export class Dictation {
     this.own(null);
     if (!take) return;
     take.cancelled = true;
-    take.mic?.close();
+    if (take.mic) take.mic.close();
+    else take.abort.abort();
     for (const piece of take.pieces) void piece.stored?.then((stored) => { if ('held' in stored) this.deps.drop?.(stored.held.key); });
   }
 
-  private heard(take: Take, samples: Float32Array, rate: number): void {
+  private heard(take: Take, samples: Float32Array, rate: number, nativePcm?: Uint8Array): void {
     if (this.take !== take) return;
     dictationLevels.push(meterLevel(rms(samples)));
-    take.encoder ??= new Pcm16Encoder(rate, PCM_RATE, { lowPass: true }); // at 16 kHz already: no resampling
-    const piece = take.cutter.push(take.encoder.push(samples));
+    let pcm: Uint8Array;
+    if (nativePcm) {
+      if (!(take.cutter instanceof AndroidPieces)) take.cutter = new AndroidPieces();
+      pcm = nativePcm;
+    } else {
+      take.encoder ??= new Pcm16Encoder(rate, PCM_RATE, { lowPass: true });
+      pcm = take.encoder.push(samples);
+    }
+    const piece = take.cutter.push(pcm);
     if (piece) this.addPiece(take, piece, take.options.hear !== false);
   }
 
   private addPiece(take: Take, piece: Piece, hear: boolean): void {
-    const file = this.fileOf(piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
-    // The one silence check of a piece (voiced.ts), before anything is uploaded or heard.
-    const entry: TakePiece = { file, lengthMs: piece.ms, sound: piece.sound, owner: take.options.owner, tried: false, ...(pcmHasVoice(piece.pcm) ? {} : { voiceless: true as const }) };
+    // The one silence check of a piece (voiced.ts), before anything is uploaded or heard. The app's native pieces
+    // (AndroidPieces) go up trimmed to their voice like the Bubble's, unless word stamps need the piece's own timeline.
+    const native = take.cutter instanceof AndroidPieces && take.options.hear !== false;
+    const span = native ? androidVoiceSpan(piece.pcm[0]) : null;
+    const voiced = native ? span !== null : pcmHasVoice(piece.pcm);
+    const trim = span && !piece.sound ? span : null;
+    const file = this.fileOf(trim ? [trim] : piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
+    const entry: TakePiece = { file, lengthMs: trim ? trim.length / 32 : piece.ms, sound: piece.sound, owner: take.options.owner, tried: false, ...(voiced ? {} : { voiceless: true as const }) };
     if (!this.deps.direct?.ready() && !entry.voiceless) void this.storedOf(entry); // keep() still stores a voiceless piece
     take.pieces.push(entry);
     if (hear) this.queue(take, entry);
@@ -384,7 +399,8 @@ export class Dictation {
     const take = this.take;
     this.own(null);
     if (!take) return null;
-    take.mic?.close();
+    if (take.mic) take.mic.close();
+    else take.abort.abort();
     const tail = take.encoder ? take.cutter.push(take.encoder.flush()) : null; // the resampler's delayed tail
     if (tail) this.addPiece(take, tail, false);
     const last = take.cutter.flush();
@@ -424,13 +440,18 @@ function downloadNote(): string | undefined {
 
 /** Why the mic gives no text on this page right now (reactive), or undefined when it can dictate. */
 export function dictationNote(): string | undefined {
-  return blockedNote('voice.transcribe') ?? blockedNote('files.upload') ?? recordingProblem() ?? downloadNote();
+  return blockedNote('voice.transcribe') ?? blockedNote('files.upload') ?? dictationProblem() ?? downloadNote();
 }
 
-/** This page's dictation: the browser's microphone (kept live: live-microphone.ts), the app's rpc, held pieces in this page's IndexedDB. */
+// Native mic-only dictation does not require Web Audio. Calls and recorders still do.
+function dictationProblem(): string | undefined {
+  return nativeDictationMic() ? undefined : recordingProblem();
+}
+
+/** This page's dictation: the browser's microphone (kept live: live-microphone.ts) or the app's native one (phone-audio.ts), the app's rpc, held pieces in this page's IndexedDB. */
 export const dictation = new Dictation({
-  problem: recordingProblem,
-  openMicrophone: (onSamples) => withPhoneAudio(onSamples, () => liveMicrophone(onSamples, (blocks) => openMicrophone(blocks, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true, watched: true }))),
+  problem: dictationProblem,
+  openMicrophone: (onSamples, signal) => withPhoneAudio(onSamples, () => liveMicrophone(onSamples, (blocks) => openMicrophone(blocks, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true, watched: true })), signal),
   upload: (blob, name) => uploadRef(blob, name),
   transcribe: (params) => rpc.call('voice.transcribe', params),
   now: () => Date.now(),

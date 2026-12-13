@@ -181,6 +181,11 @@ public final class PhoneMixTest {
         String port = source(java + "NativePort.java");
         check(port.contains("case \"mix.start\": mixStart(text(in, \"id\")); break;") && port.contains("if (PhoneAudio.on(activity)) PhoneAudioAsk.ask("), "the app's page asks at the take's start too");
         check(port.contains("if (id != null && !id.equals(mixId)) return;") && port.contains("mixStop(null);\n        if (port != null)"), "an older take's stop leaves the newer one; a page that goes ends it");
+        String mic = port.substring(port.indexOf("private void micStart("), port.indexOf("private void mixStart("));
+        check(mic.contains("foregroundPage()") && mic.contains("permissionRound") && mic.contains("round != mixRound")
+                && mic.contains("RECORD_AUDIO"), "native dictation waits for the foreground page and its permission");
+        check(mic.contains(".got(null, null)") && !mic.contains("PhoneAudioAsk.ask(") && !mic.contains("PhoneAudio.on("),
+                "ordinary dictation never requests playback, even if the switch changes");
         String audio = source(java + "phoneuse/PhoneAudio.java");
         check(audio.contains("getBoolean(KEY, false)") && !audio.contains("requestAudioFocus") && !audio.contains("MODE_IN_COMMUNICATION"), "off by default; no focus, no call mode");
         check(audio.contains("if (PhoneAudioAsk.newest(projection)) KeepAlive.phoneAudio(context, null);") && ask.contains("newest = projection;"), "a take that a newer take or shared screen ended leaves the type to that one");
