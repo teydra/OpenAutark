@@ -26,7 +26,21 @@ the original directory, destination and original file names. The main file moves
 then any WAL, SHM and rollback journal. Only after all moves does promotion begin.
 The new files are copied without overwriting anything, checked for completeness and
 opened for SQLite quick_check. Restore also handles workspace data and machine identity.
-The safety folder is released first and the live intent is removed last.
+
+All replacement paths use the same rule in `host/replacement-durability.ts`. Sync changed
+regular files, then sync changed directories from children to parents. Persist the moved
+originals before reusing their names. After SQLite closes, sync the final database and
+remaining sidecars, safety tree, copied data, workspace changes and affected parents before
+clearing either intent. Restore removes the staged request and syncs its directory before
+releasing the safety folder. The live intent goes last. Report success only after cleanup.
+Whole-profile swaps sync the recovery note, its directory and the common rename parent
+before clearing intents. They assume the existing profile contents were already durable.
+
+Identity transfer or removal errors abort the restore. A missing workspace for backed-up
+skills, a copy error, or a detected missing or truncated entry also prevents success.
+Verification checks entry types, lengths and link targets against the source at copy time.
+It cannot detect equal-length corruption or omissions already present in the source.
+A partially changed workspace may require manual recovery even when startup is blocked.
 
 A killed process releases SQLite locks. The intents survive. Even an empty or malformed
 intent blocks startup before key generation, path initialization, browser temporary-file
@@ -50,17 +64,28 @@ intent outside the directory being renamed.
    recent committed rows including WAL-only changes. Keep the originals and intents intact
    pending an independently reviewed recovery. There is no automated rollback or unlock.
 
+## What the synthetic tests establish
+
+- `replacement-durability.test.ts` injects sync errors against temporary files and
+  directories. It checks refusal and intent retention before cleanup, plus transfer and
+  partial-copy failures. A directory sync can also fail **after** an unlink. The error
+  propagates, but that marker may already be absent. Its persistence is uncertain.
+- `company-ownership.test.ts` kills child processes during moves and promotion and checks
+  restart refusal and recovery from scratch copies. The kernel and its caches stay alive.
+- Neither exercise proves power-loss durability. That requires separate crash testing of
+  the filesystem and storage stack, including whether the device honors flush requests.
+
 ## Release blockers
 
 - Older clients and independent SQLite handles ignore the sibling lease. Even an active raw
   reader can coexist with exclusive ownership. A rollout barrier or enforced exclusion covering
   every opener is required before enabling replacement.
 - Windows needs native tests for sharing modes, open handles, junctions, case and short-name
-  aliases, process death, rename failures and durable directory updates. Node directory fsync
-  is skipped there. Linux synthetic results cannot establish Windows behavior.
+  aliases, process death, rename failures and durable directory updates. Replacement stays
+  blocked there. Linux synthetic results cannot establish Windows behavior.
 - These tests cover process termination on a local filesystem. Power loss, network filesystems,
   bind mounts, hostile path retargeting and simultaneous changes by outside tools remain
-  unverified. Intent flushing alone cannot guarantee durability of every copied file or rename.
+  unverified.
 - A complete offline recovery tool, atomic recovery of workspace changes, and validation in
   packaged Electron processes remain outstanding. SQLite quick_check alone cannot establish
   correct application contents or prove that a missing WAL never existed.

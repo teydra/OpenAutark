@@ -147,7 +147,8 @@ export class RepairService {
       throw new WorkforceError('conflict', 'This copy is from a newer version of Autark and cannot be opened here. Install that version to use it.', { details: { id, schema: copy.schema, appSchema: SCHEMA_VERSION } });
     }
     const kept = path.join(this.deps.dataDir, `${REPLACED_PREFIX}${stamp(this.now(), true)}`);
-    replaceDatabase(ownership, kept, source, 'repair', () => this.deps.journal.clearRepair());
+    replaceDatabase(ownership, kept, source, 'repair');
+    this.deps.journal.clearRepair();
     const pruned = pruneReplaced(this.deps.dataDir, kept);
     this.deps.log?.info('repair: copy restored', { id, kept: path.basename(kept), pruned });
     return kept;

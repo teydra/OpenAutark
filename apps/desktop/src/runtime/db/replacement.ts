@@ -1,16 +1,17 @@
 // Owns: moving the previous database set and promoting a verified copy under both leases.
 // Both callers hold the live exclusive lease through validation and commit.
-// A thrown error or process exit leaves the intent(s) for offline recovery.
-import { constants, copyFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
+// Keep both intents through the last data sync. An unlink can precede a failed directory sync.
+import { persistChanges } from '../../host/replacement-durability.ts';
+import { constants, copyFileSync, mkdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { companyOwnership, privateFile, requireReplacement, SIDECARS, type CompanyOwnership } from '../../host/company-ownership.ts';
+import { companyOwnership, privateFile, requireReplacement, RESTORE_MARKER, SIDECARS, type CompanyOwnership } from '../../host/company-ownership.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 
 const main = 'workforce.db';
 
 export function replaceDatabase(owner: CompanyOwnership, kept: string, source: string,
-  kind: 'repair' | 'restore', finish: () => void): void {
+  ...[kind, finish]: ['repair', (() => void)?] | ['restore', () => void]): void {
   requireReplacement();
   const data = owner.dir;
   if (!owner.covers(data) || !owner.exclusive) throw new WorkforceError('conflict', 'Exclusive company ownership required.');
@@ -25,6 +26,8 @@ export function replaceDatabase(owner: CompanyOwnership, kept: string, source: s
   const saved = previous.beginReplacement(data);
   try {
     for (const name of owner.files) renameSync(path.join(data, name), path.join(kept, name));
+    // Make the original set recoverable before reusing its names.
+    persistChanges([kept], [data]);
     const live = path.join(data, main);
     for (const suffix of ['', ...suffixes]) copyFileSync(source + suffix, live + suffix, constants.COPYFILE_EXCL);
     // Never let a writable SQLite open create a missing main or consume a partial set.
@@ -35,7 +38,15 @@ export function replaceDatabase(owner: CompanyOwnership, kept: string, source: s
       using db = new DatabaseSync(live, { readOnly: true });
       if (db.prepare('PRAGMA quick_check(1)').get()?.quick_check !== 'ok') throw new Error('Invalid database copy');
     }
-    finish();
+    finish?.();
+    // SQLite may have changed either set (including sidecars) during finish.
+    if (!privateFile(live)) throw new Error('Missing promoted database');
+    const files = [live, ...SIDECARS.map(suffix => live + suffix).filter(privateFile)];
+    persistChanges([...files, kept], [data, path.dirname(data)]);
+    if (kind === 'restore') {
+      unlinkSync(path.join(data, RESTORE_MARKER));
+      persistChanges([], [data]);
+    }
     saved();
     complete();
   } catch (cause) {

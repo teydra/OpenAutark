@@ -1,7 +1,8 @@
 // Owns: company leases, replacement policy and persistent interruption markers.
 // SQLite drops process locks on exit. The separate intent file survives both exit
 // and renaming the entire profile. Never unlink the lock database on release.
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { persistChanges } from './replacement-durability.ts';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WorkforceError } from '../shared/errors.ts';
@@ -38,12 +39,6 @@ function canonical(folder: string): string {
   return lstatSync(absolute, { throwIfNoEntry: false })
     ? realpathSync.native(absolute)
     : path.join(realpathSync.native(path.dirname(absolute)), path.basename(absolute));
-}
-
-function syncParent(file: string): void {
-  if (process.platform === 'win32') return; // Node cannot fsync a directory on Windows.
-  const fd = openSync(path.dirname(file), 'r');
-  try { fsyncSync(fd); } finally { closeSync(fd); }
 }
 
 // A first run may need the parent, but must take ownership before creating
@@ -89,11 +84,11 @@ export function companyOwnership(dataDir: string, mode: 'shared' | 'exclusive') 
         requireReplacement();
         if (mode !== 'exclusive' || !held.isTransaction) throw new Error('Exclusive company ownership required');
         writeFileSync(marker, JSON.stringify({ dir, destination: canonical(destination), files }), { flag: 'wx', mode: 0o600, flush: true });
-        syncParent(marker);
+        persistChanges([], [path.dirname(marker)]);
         return () => {
           if (!held.isTransaction) throw new Error('Company ownership lost');
           unlinkSync(marker);
-          syncParent(marker);
+          persistChanges([], [path.dirname(marker)]);
         };
       },
       close: () => held[Symbol.dispose](),

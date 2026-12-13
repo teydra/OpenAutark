@@ -18,6 +18,7 @@
 // Never: deletes, copies or changes the old data (a rename that failed leaves one line in its logs, as the repair start
 // after it does), overwrites a folder, or touches another company's folder.
 
+import { persistChanges } from '../host/replacement-durability.ts';
 import { companyOwnership, requireReplacement, type CompanyOwnership } from '../host/company-ownership.ts';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -155,6 +156,7 @@ function writeNote(dataDir: string, note: OldProfileNote): boolean {
     const file = path.join(dataDir, OLD_PROFILE_FILE);
     writeFileSync(`${file}.part`, `${JSON.stringify(note, null, 2)}\n`, { mode: 0o600 });
     renameSync(`${file}.part`, file);
+    persistChanges([file], [path.dirname(dataDir)]);
     return true;
   } catch { return false; }
 }
@@ -283,10 +285,18 @@ function bringBackOld(input: MoveAsideInput, dataDir: string, now: number, appSc
   const complete = owner.beginReplacement(aside);
   const consumed = incoming.beginReplacement(dataDir);
   const swapped = swapIn(dataDir, aside, old, input);
-  if (swapped !== 'stranded') { consumed(); complete(); }
-  if (swapped === 'unchanged') return refuse('Your old data could not be brought back: its folder is in use. Close other Autark windows or apps using it, then try again. Nothing was moved.');
+  if (swapped === 'unchanged') {
+    persistChanges([], [path.dirname(dataDir)]);
+    consumed();
+    complete();
+    return refuse('Your old data could not be brought back: its folder is in use. Close other Autark windows or apps using it, then try again. Nothing was moved.');
+  }
   if (swapped === 'stranded') return { kind: 'failed', restore: true, message: `Autark could not bring back your old data. Your newer data is safe in ${aside}. Nothing was deleted.` };
-  if (!writeNote(dataDir, note)) logLine(dataDir, `old profile brought back; its note could not be written – the newer data is in ${path.basename(aside)}`, now);
+  if (!writeNote(dataDir, note)) {
+    return { kind: 'failed', restore: true, message: `Profile recovery incomplete. Preserve both folders, including ${aside}.` };
+  }
+  consumed();
+  complete();
   logLine(dataDir, `old profile brought back (schema ${readSchema(path.join(dataDir, DATABASE), owner) ?? '?'}); the newer one set aside: ${path.basename(aside)} – nothing deleted`, now);
   return { kind: 'moved', note, aside };
 }
@@ -322,6 +332,7 @@ export function applyFreshStart(input: MoveAsideInput, token: string): FreshStar
     ...(typeof schema === 'number' && schema > 0 ? { schema } : {}),
   };
   let staged: string | undefined;
+  let started = false;
   try {
     // Prepare the new folder and marker first, so lack of write permission or space
     // cannot move the old folder without also making a fresh folder ready.
@@ -329,13 +340,18 @@ export function applyFreshStart(input: MoveAsideInput, token: string): FreshStar
     writeFileSync(path.join(staged, OLD_PROFILE_FILE), JSON.stringify(note, null, 2), { flag: 'wx', mode: 0o600 });
     using outgoing = companyOwnership(aside, 'exclusive');
     const complete = owner.beginReplacement(aside);
+    started = true;
     const swapped = swapIn(dataDir, aside, staged, input);
-    if (swapped !== 'stranded') complete();
+    if (swapped !== 'stranded') {
+      persistChanges(swapped === 'swapped' ? [path.join(dataDir, OLD_PROFILE_FILE)] : [], [path.dirname(dataDir)]);
+      complete();
+    }
     if (swapped === 'unchanged') return unchanged;
     if (swapped === 'stranded') return { kind: 'failed', message: `Autark could not finish starting fresh. Your data is safe in ${aside}. Nothing was deleted.` };
     return { kind: 'moved', note, aside };
-  } catch { return unchanged; }
-  finally {
+  } catch {
+    return started ? { kind: 'failed', message: `Fresh start incomplete. Preserve both folders, including ${aside}.` } : unchanged;
+  } finally {
     if (staged) {
       // Only remove the marker and temp directory we created, never any profile.
       try { unlinkSync(path.join(staged, OLD_PROFILE_FILE)); } catch { /* moved or not written */ }

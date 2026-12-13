@@ -13,9 +13,10 @@
 // Owns: the marker, the swap and the result file. Never: runs while the database is open, or retries a failed
 // restore at every start (a failed marker is renamed to restore-failed.json).
 
+import { persistChanges } from '../../host/replacement-durability.ts';
 import { replaceDatabase } from '../db/replacement.ts';
 import { companyOwnership, privateFile, REPLACING, RESTORE_MARKER, requireReplacement } from '../../host/company-ownership.ts';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -97,6 +98,20 @@ export interface ApplyOptions {
   workspace?: string;
 }
 
+function present(file: string): boolean {
+  return !!lstatSync(file, { throwIfNoEntry: false });
+}
+
+// Refuse a partial copy even if the copier returned without an error.
+function verifyCopy(source: string, target: string): void {
+  const from = lstatSync(source);
+  const to = lstatSync(target);
+  if (from.isDirectory() && to.isDirectory()) {
+    for (const name of readdirSync(source)) verifyCopy(path.join(source, name), path.join(target, name));
+  } else if (from.isSymbolicLink() && to.isSymbolicLink() && readlinkSync(source) === readlinkSync(target)) return;
+  else if (!from.isFile() || !to.isFile() || from.size !== to.size) throw new Error('Incomplete restore copy');
+}
+
 /** True when a staged restore was applied (the caller then opens the restored database). */
 export function applyPendingRestore(dataDir: string, log: Logger, options: ApplyOptions = {}): boolean {
   const now = options.now ?? Date.now();
@@ -124,7 +139,13 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
   }
 
   const fallback = path.join(dataDir, `before-restore-${stamp(now, true)}`);
-  const entries = readdirSync(folder).filter(name => !NOT_DATA.has(name) && !source.files.includes(name));
+  const contents = readdirSync(folder);
+  const sharedSkills = contents.includes(WORKSPACE_SKILLS);
+  const agentSkills = contents.includes(AGENT_SKILLS);
+  if (!options.workspace && (sharedSkills || agentSkills)) {
+    throw new WorkforceError('conflict', 'Restore requires a workspace for the backed-up skills.');
+  }
+  const entries = contents.filter(name => !NOT_DATA.has(name) && !source.files.includes(name));
   if (entries.some(name => name.endsWith('.workforce-lock') || name.endsWith(REPLACING) ||
       name.startsWith('before-') || [RESTORE_MARKER, RESULT_FILE, 'backups'].includes(name))) {
     throw new WorkforceError('conflict', 'Backup contains reserved recovery entries.');
@@ -134,41 +155,51 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
   const agents = options.workspace ? path.join(options.workspace, 'agents') : undefined;
   const carried = path.join(folder, AGENT_SKILLS);
   replaceDatabase(ownership, fallback, path.join(folder, DB_FILE), 'restore', () => {
+    const copies: string[] = [];
+    const directories: string[] = [];
+    function copy(from: string, to: string, preserveTimestamps = false): void {
+      // cpSync may create several missing ancestors in an imported workspace.
+      let parent = path.dirname(path.resolve(to));
+      while (!lstatSync(parent, { throwIfNoEntry: false })) {
+        parent = path.dirname(parent);
+        directories.push(parent);
+      }
+      cpSync(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps });
+      verifyCopy(from, to);
+      copies.push(to);
+    }
     for (const name of replaced) {
-      if (!existsSync(path.join(dataDir, name))) continue;
+      if (!present(path.join(dataDir, name))) continue;
       renameSync(path.join(dataDir, name), path.join(fallback, name));
     }
     for (const name of entries) {
-      cpSync(path.join(folder, name), path.join(dataDir, name), { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
+      copy(path.join(folder, name), path.join(dataDir, name), true);
     }
-    if (skills && existsSync(path.join(folder, WORKSPACE_SKILLS))) {
-      if (existsSync(skills)) renameSync(skills, path.join(fallback, WORKSPACE_SKILLS));
-      cpSync(path.join(folder, WORKSPACE_SKILLS), skills, { recursive: true, verbatimSymlinks: true });
+    if (skills && sharedSkills) {
+      if (present(skills)) renameSync(skills, path.join(fallback, WORKSPACE_SKILLS));
+      copy(path.join(folder, WORKSPACE_SKILLS), skills);
     }
-    if (agents && existsSync(carried)) {
-      for (const slug of existsSync(agents) ? readdirSync(agents) : []) {
-        if (!existsSync(path.join(agents, slug, 'skills'))) continue;
+    if (agents && agentSkills) {
+      for (const slug of present(agents) ? readdirSync(agents) : []) {
+        if (!present(path.join(agents, slug, 'skills'))) continue;
         mkdirSync(path.join(fallback, AGENT_SKILLS), { recursive: true });
+        directories.push(path.join(agents, slug));
         renameSync(path.join(agents, slug, 'skills'), path.join(fallback, AGENT_SKILLS, slug));
       }
       for (const slug of readdirSync(carried)) {
-        cpSync(path.join(carried, slug), path.join(agents, slug, 'skills'), { recursive: true, verbatimSymlinks: true });
+        copy(path.join(carried, slug), path.join(agents, slug, 'skills'));
       }
     }
 
     {
       using restored = new DatabaseSync(path.join(dataDir, DB_FILE));
       restored.exec('SELECT count(*) FROM sqlite_schema');
-      try {
-        if (ownership.files.length) carryOver(restored, path.join(fallback, DB_FILE));
-        else forgetBound(restored);
-      } catch (error) {
-        log.warn('restore: keys of this PC not carried over', { error: String(error) });
-      }
+      if (ownership.files.length) carryOver(restored, path.join(fallback, DB_FILE));
+      else forgetBound(restored);
     }
-    writeResult(dataDir, { ok: true, at: now, from: folder, backupAt });
-    unlinkSync(markerFile);
+    persistChanges(copies, directories);
   });
+  writeResult(dataDir, { ok: true, at: now, from: folder, backupAt });
   log.info('staged restore applied', { from: folder, previous: fallback });
   return true;
 }
