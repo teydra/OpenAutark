@@ -10,7 +10,7 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { parseCsv, parseExport } from '../../../src/runtime/secrets/import-parse.ts';
-import { importParsed } from '../../../src/runtime/secrets/import.ts';
+import { importParsed, importSecrets } from '../../../src/runtime/secrets/import.ts';
 import { reasonLines } from '../../../src/ui/settings/browser-import.ts';
 
 const host = {
@@ -25,6 +25,26 @@ function vault(): SecretVault {
 }
 
 const HEADER = 'name,url,username,password,note\r\n';
+
+test('CSV counts saved logins through the last record, ignoring empty lines, broken rows and quoted line breaks', async () => {
+  const record = 'x.example,https://x.example/,u,fine-pass-1,"a ""note""\r\non two lines"';
+  const csv = (count: number) => '\uFEFF' + HEADER + '\r\nx.example,,u,,\r\nx.example,,u,bad"quote,\r\n'
+    + (record + '\r\n').repeat(count - 1) + record;
+  for (const count of [9_999, 10_000]) {
+    const parsed = parseExport(csv(count));
+    assert.deepEqual([parsed.items.length, parsed.skipped], [count, 2]);
+  }
+  const mine = vault();
+  for (const count of [10_001, 12_345]) {
+    await assert.rejects(importSecrets(mine, csv(count), { now: 0 }), (error: Error) => {
+      assert.ok(error.message.includes(`${count.toLocaleString('en-US')} saved logins`));
+      assert.match(error.message, /Nothing was imported.*unchanged.*Split.*10,000 saved logins/);
+      assert.doesNotMatch(error.message, /fine-pass|x\.example/);
+      return true;
+    });
+    assert.deepEqual([mine.list().length, mine.groups().length], [0, 0]);
+  }
+});
 
 test('a row with broken quotes is skipped with its reason, the good rows stay', () => {
   const good = 'good.example,https://good.example/,alex@example.test,fine-pass-1,\r\n';

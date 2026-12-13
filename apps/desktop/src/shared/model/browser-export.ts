@@ -88,7 +88,7 @@ export interface BrowserSource {
 }
 
 /** What the guided export came to (secrets.browserExport): the import's results, or why none. */
-export type GuidedOutcome = 'imported' | 'cancelled' | 'timeout';
+export type GuidedOutcome = 'imported' | 'unreadable' | 'cancelled' | 'timeout';
 
 /** A folder that is copied to a cloud (runtime/secrets/cloud-folder.ts): a file deleted there stays in the cloud's bin. */
 export type CloudName = 'OneDrive' | 'iCloud';
@@ -109,8 +109,19 @@ export interface ExportedFile { path: string; kept: boolean; cloud?: CloudName }
 /** The words for an exported file that could not be deleted. */
 export const keptLine = (file: string, cloud?: CloudName): string => `The exported file is still at ${file} – delete it, it holds passwords as plain text.${cloud ? ` ${keptCloudLine(cloud)}` : ''}`;
 
+/** A refused CSV stays in place. For a known count, guide the person to split the original safely. */
+export function unreadLine(file: string, cloud?: CloudName, limit?: string): string {
+  const reason = limit
+    ? `${limit} The file at ${file} contains plain-text passwords. Keep it private.`
+    : `Autark could not read the password file ${file} (damaged or over 5 MB), so nothing was imported from it. It is still on this PC and anyone can read it – delete it yourself.`;
+  return cloud ? `${reason} ${keptCloudLine(cloud)}` : reason;
+}
+
+/** A password file that was not imported and why (`line`: the whole sentence, path included); it is still there. */
+export interface RefusedFile { path: string; line: string }
+
 /** The answer of secrets.browserExport: how it ended, the import's summary and the file it came from, and – when no import happened – the password CSVs still in Downloads, Documents or the Desktop (their paths; `cloud`: one is in a cloud folder). */
-export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; file?: ExportedFile; left?: string[]; cloud?: CloudName }
+export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; file?: ExportedFile; refused?: RefusedFile[]; left?: string[]; cloud?: CloudName }
 
 /** The answer of secrets.browserLeft: the password export files an export that did not end cleanly left behind, and the cloud folder one is in. */
 export interface LeftFiles { left: string[]; cloud?: CloudName }

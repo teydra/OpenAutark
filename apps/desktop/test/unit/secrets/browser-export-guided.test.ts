@@ -13,11 +13,11 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
-import { deleteLeftExports, launchCommand, leftExports, runGuidedExport } from '../../../src/runtime/secrets/browser-export-guided.ts';
+import { deleteLeftExports, launchCommand, leftExports, runGuidedExport, takeExportedFile } from '../../../src/runtime/secrets/browser-export-guided.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { registerBrowserImport } from '../../../src/runtime/rpc/handlers/browser-import.ts';
 import { exportAddress, exportInstruction, type BrowserKind } from '../../../src/shared/model/browser-export.ts';
-import { MAX_IMPORT_CHARS, type ParsedExport } from '../../../src/runtime/secrets/import-parse.ts';
+import { CsvLimitError, MAX_IMPORT_CHARS, type ParsedExport } from '../../../src/runtime/secrets/import-parse.ts';
 
 const CSV = (user: string, pass: string) => `name,url,username,password,note\nexample.test,https://example.test/,${user},${pass},\n`;
 
@@ -28,6 +28,29 @@ function folder() {
   return { base, downloads, done: () => rmSync(base, { recursive: true, force: true }) };
 }
 const ago = (file: string, ms: number) => utimesSync(file, new Date(Date.now() - ms), new Date(Date.now() - ms));
+
+test('only an accepted CSV reaches the import and cleanup callbacks at the 10,000-login boundary', async () => {
+  const t = folder();
+  try {
+    const file = path.join(t.downloads, 'export.csv');
+    const row = 'example.test,https://example.test/,u,test-pass,\n';
+    const full = CSV('u', 'test-pass') + row.repeat(9_999);
+    const events: string[] = [];
+    const take = () => takeExportedFile(file,
+      async ({ items }) => { events.push(`import ${items.length}`); },
+      ({ kept }) => { events.push(kept ? 'kept' : 'deleted'); });
+    writeFileSync(file, full);
+    assert.equal(await take(), 'taken');
+    assert.deepEqual(events, ['import 10000', 'deleted']);
+    assert.ok(!existsSync(file));
+
+    events.length = 0;
+    writeFileSync(file, full + row);
+    assert.ok(await take() instanceof CsvLimitError);
+    assert.deepEqual(events, []);
+    assert.equal(readFileSync(file, 'utf8'), full + row);
+  } finally { t.done(); }
+});
 
 test('only the CSV written after the click is taken, imported and deleted; the older one and other files stay', async () => {
   const t = folder();
@@ -143,7 +166,7 @@ test('a file over the size limit is left alone; a file put in the taken one\'s p
   const t = folder();
   try {
     const big = path.join(t.downloads, 'Chrome Passwords big.csv');
-    assert.deepEqual(await wait(t.downloads, 'chrome', () => writeFileSync(big, CSV('u', 'x'.repeat(MAX_IMPORT_CHARS)))), { outcome: 'timeout', taken: [] });
+    assert.deepEqual(await wait(t.downloads, 'chrome', () => writeFileSync(big, CSV('u', 'x'.repeat(MAX_IMPORT_CHARS)))), { outcome: 'unreadable', taken: [] });
     assert.ok(existsSync(big));
     rmSync(big);
     const file = path.join(t.downloads, 'Chrome Passwords.csv');

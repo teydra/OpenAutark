@@ -90,7 +90,7 @@ test('after the import the panel says where the exported file was – or that it
   assert.equal(fileLine({ path: 'C:\\Users\\probe\\Desktop\\Passwords.csv', kept: false }), 'The exported file was C:\\Users\\probe\\Desktop\\Passwords.csv – Autark imported and deleted it.');
   assert.equal(fileLine({ path: 'a.csv', kept: true }), 'The exported file is still at a.csv – delete it, it holds passwords as plain text.');
   const panel = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'BrowserImportPanel.tsx'), 'utf8');
-  assert.match(panel, /const \{ outcome, result, file, left, cloud \}[\s\S]*importLine\(result, 'browser', check\)[\s\S]*fileLine\(file\)/);
+  assert.match(panel, /const \{ outcome, result, file, refused, left, cloud \}[\s\S]*importLine\(result, 'browser', check\)[\s\S]*fileLine\(file\)/);
 });
 
 test('a file that was in a cloud folder: every line about it says to empty it there too', () => {
@@ -114,6 +114,14 @@ test('after two minutes without a file the panel says so and offers the file pic
   assert.deepEqual(taken.map((line) => line.tone), ['ok', 'muted', 'error']);
   assert.equal(taken[1].text, 'The exported file was D:\\Music\\export.csv – Autark imported and deleted it.');
   assert.match(taken[2].text, /^A password file is still on this PC, and anyone can read it/);
+});
+
+test('a refused file is named once, with why; the other left files keep their line', () => {
+  const refused = [{ path: 'big.csv', line: 'Autark could not read big.csv.' }];
+  const one = takenFileLines({ results: [summary({ added: 1 })], files: [{ path: 'good.csv', kept: false }], refused, left: ['big.csv'] });
+  assert.deepEqual([one.map((line) => line.tone), one[2].text], [['ok', 'muted', 'error'], 'Autark could not read big.csv.']);
+  const two = takenFileLines({ results: [], files: [], refused, left: ['big.csv', 'other.csv'] });
+  assert.ok(two[1].text.includes('other.csv') && !two[1].text.includes('big.csv'));
 });
 
 test('after Delete it the panel says it is gone, or names what is still there', () => {

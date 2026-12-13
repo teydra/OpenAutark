@@ -17,7 +17,7 @@ import { exportInstruction, opensExportPage, type BrowserSource } from '../../sh
 import { bridge } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
-import { deletedLine, directSources, fileLine, leftLine, QUIET_LINE, QUIET_MS, reasonLines, sourceText, startTicks, takeIds, takenFileLines, takenLines, timeoutLine } from './browser-import.ts';
+import { deletedLine, directSources, fileLine, leftLine, otherLeft, QUIET_LINE, QUIET_MS, reasonLines, sourceText, startTicks, takeIds, takenFileLines, takenLines, timeoutLine } from './browser-import.ts';
 import { importLine } from './secret-groups.ts';
 
 interface Line { text: string; tone: 'muted' | 'error' | 'ok' }
@@ -100,9 +100,9 @@ export function BrowserImportPanel(props: {
     // navigator.language is Autark's language, not the browser's: German here means the line gives the German words with the English ones in brackets (WORDS)
     setLines([{ text: exportInstruction(source.browser, copied, /^de\b/i.test(navigator.language)), tone: 'muted' }]);
     try {
-      const { outcome, result, file, left, cloud } = await rpc.call('secrets.browserExport', { id: source.id, check });
-      const stray = leftLine(left, cloud);
-      const others = leftLine(left?.filter((one) => one !== file?.path), cloud);
+      const { outcome, result, file, refused, left, cloud } = await rpc.call('secrets.browserExport', { id: source.id, check });
+      const stray = leftLine(otherLeft({ left, refused }).filter((one) => one !== file?.path), cloud);
+      const errors = (refused ?? []).map(({ line }) => ({ text: line, tone: 'error' as const }));
       setStrays(left?.length ?? 0);
       if (outcome === 'imported' && result) {
         chosen.current = undefined;
@@ -111,7 +111,8 @@ export function BrowserImportPanel(props: {
           { text: importLine(result, 'browser', check), tone: 'ok' },
           ...reasonLines([result]).map((text) => ({ text, tone: 'muted' as const })), // why a row was skipped
           ...(file ? [{ text: fileLine(file), tone: file.kept ? 'error' as const : 'muted' as const }] : []),
-          ...(others ? [{ text: others, tone: 'error' as const }] : []), // a second export file that is still there (the kept one has its own line)
+          ...errors,
+          ...(stray ? [{ text: stray, tone: 'error' as const }] : []),
         ]);
         props.onImported();
       } else if (chosen.current) {
@@ -122,6 +123,7 @@ export function BrowserImportPanel(props: {
         return;
       } else {
         setLines([
+          ...errors,
           ...(outcome === 'timeout' ? [{ text: timeoutLine(source.label, Boolean(stray)), tone: 'error' as const }] : []),
           ...(stray ? [{ text: stray, tone: 'error' as const }] : []),
         ]);

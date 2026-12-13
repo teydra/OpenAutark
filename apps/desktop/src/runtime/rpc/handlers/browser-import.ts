@@ -17,14 +17,15 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { deletedCloudLine, keptLine, type BrowserSource, type DeletedLeft, type ExportedFile, type GuidedResult } from '../../../shared/model/browser-export.ts';
+import { deletedCloudLine, keptLine, unreadLine, type BrowserSource, type DeletedLeft, type ExportedFile, type GuidedResult, type RefusedFile } from '../../../shared/model/browser-export.ts';
 import type { SecretImportSummary } from '../../../shared/model/security.ts';
 import { browserTmpDir } from '../../secrets/browser-copy.ts';
 import { deleteLeftExports, launchBrowser, leftExports, runGuidedExport, takeExportedFile, type LeftExport } from '../../secrets/browser-export-guided.ts';
 import { findSource, listBrowserSources, readSource, thisPc, type BrowserImportEnv } from '../../secrets/browser-import.ts';
 import { scanBrowsers } from '../../secrets/browser-scan.ts';
-import { clearExportMarker, exportStartedAt, markExportStarted } from '../../secrets/export-marker.ts';
+import { clearExportMarker, exportOfferedUntil, exportStartedAt, markExportStarted } from '../../secrets/export-marker.ts';
 import { cloudFolder } from '../../secrets/cloud-folder.ts';
+import type { CsvLimitError } from '../../secrets/import-parse.ts';
 import { importParsed, startReview } from '../../secrets/import.ts';
 import { bad, id, ids, input, optText } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -55,11 +56,21 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
   /** The guided export that waits now (one at a time; a new one ends the older). */
   let waiting: AbortController | undefined;
   /** The export files the last export named as left behind: the only ones "Delete it" may delete. */
-  let named: { folders: string[]; since: number; files: LeftExport[] } | undefined;
+  let named: { folders: string[]; since: number; until: number; files: LeftExport[] } | undefined;
   /** The browser covers Autark's window while the person exports: after the import it comes to the front, so the result is seen. */
   const front = (ctx: HandlerContext): void => { void ctx.services.host.showWindow?.().catch(() => undefined); };
   const cloudOf = (env: BrowserRpcEnv, file: string) => cloudFolder(file, { platform: env.platform, home: env.home, env: env.env, exists: existsSync });
   const cloudAmong = (env: BrowserRpcEnv, files: readonly string[]) => files.map((file) => cloudOf(env, file)).find(Boolean);
+  /** Count refusals name the original in their own message, outside the bulk cleanup list. */
+  const refusals = (env: BrowserRpcEnv) => {
+    const refused: RefusedFile[] = [];
+    const originals = new Set<string>();
+    const unread = (file: string, limit?: CsvLimitError) => {
+      if (limit) originals.add(file);
+      refused.push({ path: file, line: unreadLine(file, cloudOf(env, file), limit?.message) });
+    };
+    return { refused, unread, originals };
+  };
 
   table.add('secrets.browserSources', { agent: 'person', secure: true, params: {
     type: 'object', description: 'the browsers and profiles on this PC the person can take saved passwords from (direct: read here, with a login count; guided: the browser exports a file). Never a value.', properties: {}, additionalProperties: false,
@@ -98,6 +109,7 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     ctx.signal.addEventListener('abort', hangup, { once: true });
     let result: SecretImportSummary | undefined;
     let file: ExportedFile | undefined;
+    const { refused, unread, originals } = refusals(env);
     let kept: LeftExport | undefined; // the file Autark took and could not delete: "Delete it" takes it by device and inode
     const folders = await exportFolders(ctx, env);
     const since = Date.now();
@@ -106,18 +118,21 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
       const outcome = await runGuidedExport({
         folders, browser: source.browser, since, signal: mine.signal,
         taken: (one, same) => { const cloud = cloudOf(env, one.path); file = { ...one, ...(cloud ? { cloud } : {}) }; kept = one.kept ? same : undefined; },
+        unread,
         launch: () => (env.launch ?? ((one) => launchBrowser(one, env.platform)))(source),
         take: async (parsed, fileName) => { result = startReview(ctx.services, await importParsed(ctx.services.secrets, parsed, { fileName, now: ctx.services.clock.now(), fromBrowser: true }), check); },
       });
-      if (outcome === 'imported') front(ctx);
+      if (outcome === 'imported' || outcome === 'unreadable') front(ctx);
       // every plaintext CSV that is still there, after any outcome – one that arrived and was not imported, a second export, the
       // file that could not be deleted (it may no longer pass the header check after the wipe): the panel names them
-      const files = [...(kept ? [kept] : []), ...leftExports(folders, since).filter((one) => one.path !== kept?.path)];
-      if (files.length && waiting === mine) named = { folders, since, files };
+      const from = exportStartedAt(ctx.services.paths.temp) ?? since; // the flow's first click: a file saved for an older wait is named too
+      const until = exportOfferedUntil(ctx.services.paths.temp);
+      const files = [...(kept ? [kept] : []), ...leftExports(folders, from, until).filter((one) => one.path !== kept?.path && !originals.has(one.path))];
+      if (files.length && waiting === mine) named = { folders, since: from, until, files };
       else if (waiting === mine) clearExportMarker(ctx.services.paths.temp); // nothing is left: no crash can leave anything now
       const left = files.map((one) => one.path);
       const cloud = cloudAmong(env, left);
-      return { outcome, ...(result ? { result } : {}), ...(file ? { file } : {}), ...(left.length ? { left } : {}), ...(cloud ? { cloud } : {}) } satisfies GuidedResult<SecretImportSummary>;
+      return { outcome, ...(result ? { result } : {}), ...(file ? { file } : {}), ...(refused.length ? { refused } : {}), ...(left.length ? { left } : {}), ...(cloud ? { cloud } : {}) } satisfies GuidedResult<SecretImportSummary>;
     } catch (error) {
       if (error instanceof WorkforceError) throw error;
       // the import failed: say that the plain-text file is still there, or that the cloud still holds a copy
@@ -136,7 +151,7 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
 
   table.add('secrets.browserDeleteLeft', { agent: 'person', secure: true, params: { type: 'object', description: 'deletes the password export files the last cancelled or timed-out export named as left behind (each only while it is still that file and still an export). Returns paths, never content.', properties: {}, additionalProperties: false } }, (_params, ctx): DeletedLeft => {
     if (!named) return { deleted: [], left: [] };
-    const done = deleteLeftExports(named.folders, named.since, named.files);
+    const done = deleteLeftExports(named.folders, named.since, named.files, named.until);
     const cloud = cloudAmong(envOf(ctx), [...done.deleted, ...done.left]);
     if (!done.left.length) { named = undefined; clearExportMarker(ctx.services.paths.temp); }
     return { ...done, ...(cloud ? { cloud } : {}) };
@@ -147,9 +162,10 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     if (since === undefined || waiting) return { left: [] }; // no marker, or an export is waiting right now and will say what it finds
     const env = envOf(ctx);
     const folders = await exportFolders(ctx, env);
-    const files = leftExports(folders, since);
+    const until = exportOfferedUntil(ctx.services.paths.temp);
+    const files = leftExports(folders, since, until);
     if (!files.length) { clearExportMarker(ctx.services.paths.temp); return { left: [] }; }
-    named = { folders, since, files };
+    named = { folders, since, until, files };
     const left = files.map((one) => one.path);
     const cloud = cloudAmong(env, left);
     return { left, ...(cloud ? { cloud } : {}) };
@@ -164,26 +180,32 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     const chosen = optText(input(params), 'path', { max: 1024 });
     if (chosen !== undefined && (!path.isAbsolute(chosen) || chosen.includes('\0'))) bad('path', 'the full path of a file on this PC');
     // the named files only while each is still the file that was named (device and inode, header)
-    const still = named ? leftExports(named.folders, named.since) : [];
+    const still = named ? leftExports(named.folders, named.since, named.until) : [];
     const wanted = chosen !== undefined ? [chosen] : (named?.files ?? []).filter((one) => still.some((now) => now.path === one.path && now.dev === one.dev && now.ino === one.ino)).map((one) => one.path);
     const results: SecretImportSummary[] = [];
     const files: ExportedFile[] = [];
+    const { refused, unread, originals } = refusals(env);
     for (const file of wanted) {
       let kept: ExportedFile | undefined;
       try {
         const taken = await takeExportedFile(file,
           async (parsed, fileName) => { results.push(startReview(ctx.services, await importParsed(ctx.services.secrets, parsed, { fileName, now: ctx.services.clock.now(), fromBrowser: true }), check)); },
           (one) => { const cloud = cloudOf(env, one.path); kept = { ...one, ...(cloud ? { cloud } : {}) }; files.push(kept); });
-        if (!taken) throw new WorkforceError('bad_request', 'That file is not a password export from a browser, so Autark left it alone.');
+        if (taken === 'other') refused.push({ path: file, line: 'That file is not a password export from a browser, so Autark left it alone.' });
+        else if (taken !== 'taken') unread(file, taken === 'unreadable' ? undefined : taken);
       } catch (error) {
         if (error instanceof WorkforceError || !kept) throw error;
         throw new WorkforceError('bad_request', `${(error as Error).message}${kept.kept ? ` ${keptLine(kept.path, kept.cloud)}` : ''}`);
       }
     }
     if (files.length) front(ctx);
-    const left = named ? leftExports(named.folders, named.since) : [];
-    if (left.length && named) named = { ...named, files: left }; else { named = undefined; if (!left.length) clearExportMarker(ctx.services.paths.temp); }
-    return { results, files, ...(left.length ? { left: left.map((one) => one.path) } : {}) };
+    const left = named ? leftExports(named.folders, named.since, named.until).filter((one) => !originals.has(one.path)) : [];
+    if (named) {
+      if (left.length) named = { ...named, files: left };
+      else { named = undefined; clearExportMarker(ctx.services.paths.temp); }
+    }
+    if (!files.length && refused.length && (chosen || !originals.size)) throw new WorkforceError('bad_request', refused.map((one) => one.line).join(' '));
+    return { results, files, ...(refused.length ? { refused } : {}), ...(left.length ? { left: left.map((one) => one.path) } : {}) };
   });
 }
 
