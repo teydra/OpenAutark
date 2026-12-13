@@ -7,6 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.59
 Calls on your phone: a call you answered for another PC now stays on that PC for as long as you talk, also when that PC runs an older Autark – before, the phone could move to another PC after a minute, in the middle of the call (needs the updated Android app). And when the live voice cannot start after you accept, the free voice takes over a few seconds sooner. Nothing from an older version has to be repaired.
+The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 
 ## 0.3.58
 Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
