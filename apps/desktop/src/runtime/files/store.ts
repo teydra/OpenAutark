@@ -95,7 +95,26 @@ export class Blobs implements FileStore, Reclaimer {
     return SHA256.test(id) ? this.repo.get(id) : undefined;
   }
 
-  async put(data: Uint8Array, name: string, mime?: string): Promise<FileRef> {
+  put(data: Uint8Array, name: string, mime?: string): Promise<FileRef> {
+    return this.putBytes(data, name, mime);
+  }
+
+  async putTemporary(data: Uint8Array, name: string, mime: string, holdMs: number) {
+    const ref = await this.putBytes(data, name, mime, holdMs);
+    // The normal removal guard also protects overlapping recognizers of the same bytes.
+    this.hold(ref.id);
+    let held = true;
+    const release = () => {
+      if (!held) return;
+      held = false;
+      this.release(ref.id);
+      try { this.cleanup.finishTemporary(ref.id, this.deps.clock.now() + holdMs); }
+      catch (error) { this.deps.log.warn('temporary file hold not extended', { id: ref.id, error: String(error) }); }
+    };
+    return { ref, release };
+  }
+
+  private async putBytes(data: Uint8Array, name: string, mime?: string, holdMs?: number): Promise<FileRef> {
     const limit = this.deps.maxPutBytes ?? MAX_PUT_BYTES;
     if (!(data instanceof Uint8Array) || data.byteLength === 0) throw new WorkforceError('bad_request', 'The file is empty.');
     if (data.byteLength > limit) throw new WorkforceError('bad_request', `Choose a file smaller than ${Math.floor(limit / 1024 / 1024)} MB.`);
@@ -114,7 +133,9 @@ export class Blobs implements FileStore, Reclaimer {
           await rm(temp, { force: true });
         }
       }
-      return this.register(id, cleanFileName(name), data.byteLength, data.subarray(0, SNIFF_BYTES), mime);
+      const register = () => this.register(id, cleanFileName(name), data.byteLength, data.subarray(0, SNIFF_BYTES), mime, holdMs);
+      // Decide ownership and persist the temporary cleanup entry in the same transaction.
+      return holdMs === undefined ? register() : this.deps.db.tx(register);
     } finally {
       this.release(id);
     }
@@ -247,10 +268,14 @@ export class Blobs implements FileStore, Reclaimer {
     return text.trim() ? text : '';
   }
 
-  private register(id: string, name: string, size: number, head: Uint8Array, hint?: string): FileRef {
+  private register(id: string, name: string, size: number, head: Uint8Array, hint?: string, holdMs?: number): FileRef {
     const mime = detectMime(head, name, hint);
     const dims = mime.startsWith('image/') ? imageSize(head, mime) : undefined;
-    const ref = this.repo.insert({ id, name, mime, size, createdAt: this.deps.clock.now(), ...(dims ?? {}) });
+    const existing = this.repo.get(id);
+    if (holdMs !== undefined && existing) return existing;
+    const ref = existing ?? this.repo.insert({ id, name, mime, size, createdAt: this.deps.clock.now(), ...(dims ?? {}) });
+    if (holdMs !== undefined) this.cleanup.trackTemporary(id, ref.createdAt + holdMs);
+    else if (existing) this.cleanup.finishTemporary(id);
     this.noteStored(id);
     return ref;
   }

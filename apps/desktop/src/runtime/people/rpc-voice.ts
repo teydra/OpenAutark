@@ -155,13 +155,14 @@ export function registerPersonVoice(table: HandlerTable): void {
     const o = input(params);
     // B-082: `before` (the take's earlier words, the person's own) and `live` (a call line) as for the owner; a
     // `chatId` is taken and left unused – a chat's context stays the owner's.
-    onlyKeys(o, ['fileId', 'language', 'chatId', 'before', 'live']);
+    onlyKeys(o, ['fileId', 'language', 'chatId', 'before', 'voicedWindow', 'live']);
     const fileId = text(o, 'fileId', { max: 64 });
     if (!FILE_ID.test(fileId)) bad('fileId', 'the id of a recorded utterance');
     const language = optText(o, 'language', { max: 16 });
     if (language !== undefined && !LANGUAGE.test(language)) bad('language', 'a language code like "de" or "en-US"');
     optText(o, 'chatId', { max: 64 });
     const before = optText(o, 'before', { max: 2_000, multiline: true, allowEmpty: true });
+    if (o.voicedWindow !== undefined && o.voicedWindow !== true) bad('voicedWindow', 'true or left out');
     if (o.live !== undefined && o.live !== true) bad('live', 'true or left out');
     const list = recentOf(ctx.services);
     const own = fileId.toLowerCase();
@@ -171,7 +172,10 @@ export function registerPersonVoice(table: HandlerTable): void {
     if (list.busy(person.id)) throw new WorkforceError('conflict', 'Your last recording is still being transcribed. Try again in a moment.');
     const takenAt = ctx.services.clock.now();
     list.take(person.id, own, takenAt);
-    return list.hear(person.id, () => ctx.extras.voice.transcribe({ fileId: own, language, ...(before ? { before } : {}), ...(o.live === true ? { live: true as const } : {}) }))
+    return list.hear(person.id, () => ctx.extras.voice.transcribe({
+      fileId: own, language, ...(before ? { before } : {}),
+      ...(o.voicedWindow === true ? { voicedWindow: true } : {}), ...(o.live === true ? { live: true } : {}),
+    }))
       .catch((error: unknown) => { list.note(person.id, own, takenAt); throw error; }); // B-082: not heard – "Transcribe again" can ask once more
   });
   table.addPerson('models.list', (_params, ctx) => {

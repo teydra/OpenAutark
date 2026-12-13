@@ -36,15 +36,17 @@ export function methodsFor(table: HandlerTable, scope: ClientScope, also: (metho
 
 /** The session as `scope` sees it on this table; `person`: the person of the organisation it belongs to (see the header). */
 export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Person): SessionInfo {
+  const methods = methodsFor(table, scope, (method) => !person || method !== 'chats.create' || person.scopes.startChats);
+  const voice = methods.allowedMethods.includes('voice.transcribe') ? { voicedWindow: true as const } : {};
   if (person) {
     return {
       kind: 'person', secure: scope.kind === 'person' && scope.secure === true, capabilities: OLD_CAPABILITIES.person,
-      ...methodsFor(table, scope, (method) => method !== 'chats.create' || person.scopes.startChats),
+      ...methods, ...voice,
       person: { id: person.id, name: person.name, title: person.title, scopes: person.scopes, role: person.role === 'ceo' ? 'ceo' : 'member' },
     };
   }
   const kind = scope.kind === 'owner' ? 'owner' : 'device';
-  return { kind, secure: secureScope(scope), ...methodsFor(table, scope), capabilities: OLD_CAPABILITIES[kind] };
+  return { kind, secure: secureScope(scope), ...methods, ...voice, capabilities: OLD_CAPABILITIES[kind] };
 }
 
 export function register(table: HandlerTable): void {

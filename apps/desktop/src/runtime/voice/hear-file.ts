@@ -36,6 +36,8 @@ export interface HearOptions {
   chatId?: string;
   /** Dictation: a spoken conversation line – never marked. */
   live?: boolean;
+  /** Use the padded voice span of a dictation WAV for recognition only. */
+  voicedWindow?: boolean;
 }
 
 /** The text, plain, with whatever else the way that heard it gave. Keys are present only when they have a value. */

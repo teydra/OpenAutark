@@ -164,3 +164,24 @@ test('the composer sends through settleTake; the model chip shows no stuck hover
   assert.doesNotMatch(composer, /if \(preparingSend\.current \|\| record\.held \|\| transcribing/, 'no early return while a take is transcribed');
   assert.match(read('src/ui/styles/composer.css'), /@media \(hover: none\) \{\s*\.composer-actions \.chip:hover:not\(\[aria-expanded=true\]\)/);
 });
+
+test('microphone loss stops the composer indicator and finishes into the original draft once', async () => {
+  const chat = 'ch_lost';
+  const start = fake.start;
+  let lost: (() => void) | undefined;
+  fake.start = async (_ended: unknown, _options: unknown, onLost: () => void) => { lost = onLost; };
+  try {
+    await voice.startDictation(chat);
+    assert.equal(voice.dictating.peek(), chat);
+    lost?.();
+    assert.equal(voice.dictating.peek(), null);
+    assert.ok(voice.transcribing.peek().has(chat));
+    const settled = voice.settleTake(chat);
+    await hear('Still here');
+    assert.equal(await settled, true);
+    assert.equal(draftFor(chat).peek().text, 'Still here');
+  } finally {
+    fake.start = start;
+    await voice.cancelDictation();
+  }
+});

@@ -1,6 +1,6 @@
 // Owns: the words of "Include phone audio" (owner 24.11.2026, task_ce8270pp), one place for the app's Settings (the page
 // asks for them through NativePort, in English like the rest of the page) and the bubble's quick area (the phone's
-// language, UiLang): the switch, the sentence under it – calls are heard only over the speaker, and the other side is
+// language, UiLang): the switch, the sentence under it – calls have no direct audio feed, and the other side is
 // recorded only with their consent (Konrad 26.11.2026: recording a conversation without it is a crime in Germany) – and
 // the one line a take says when it hears the microphone alone (the reasons PhoneAudioAsk and MixedMic name). Pure Java.
 // Never: logic.
@@ -18,14 +18,13 @@ public final class PhoneAudioText {
 
     /** Under the switch: what it does, that Android asks at each start, and calls. */
     public static String sentence(boolean german) {
-        return german
-                ? "Das Diktat nimmt auch den Ton anderer Apps auf, z. B. ein Video – auch wenn du die App wechselst. Android fragt bei jedem Start. Telefonate: Die Gegenseite ist nur mit Lautsprecher an zu hören – nimm sie nur mit ihrer Zustimmung auf."
-                : "Dictation also records the sound of other apps, e.g. a video – also when you switch apps. Android asks each time a take starts. Calls: the other side is only heard with the speaker on – record them only with their consent.";
+        return "Mic only by default. Adds permitted media from other apps. Android asks each time. "
+                + "No direct call audio. The mic may miss callers even on speaker. Record callers only with their consent.";
     }
 
     /** Where Android cannot capture other apps' sound. */
     public static String unavailable(boolean german) {
-        return german ? "Geht erst ab Android " + MIN_ANDROID + "." : "Needs Android " + MIN_ANDROID + " or newer.";
+        return "Needs Android " + MIN_ANDROID + " or newer.";
     }
 
     /** The bubble's quick-area row. */
@@ -35,9 +34,9 @@ public final class PhoneAudioText {
 
     /** The one line of a take that hears the microphone alone; null for an unknown reason. */
     public static String line(String why, boolean german) {
-        if (REFUSED.equals(why)) return german ? "Ton des Handys nicht erlaubt – nur das Mikrofon nimmt auf." : "Phone audio not allowed – recording the microphone only.";
-        if (FAILED.equals(why)) return german ? "Der Ton des Handys ging nicht an – nur das Mikrofon nimmt auf." : "Phone audio did not start – recording the microphone only.";
-        if (STOPPED.equals(why)) return german ? "Der Ton des Handys wurde beendet – das Mikrofon nimmt weiter auf." : "Phone audio stopped – the microphone records on.";
+        if (REFUSED.equals(why)) return "Phone audio denied. Mic only.";
+        if (FAILED.equals(why)) return "Phone audio failed to start. Mic only.";
+        if (STOPPED.equals(why)) return "Phone audio stopped. Mic still recording.";
         if (UNAVAILABLE.equals(why)) return unavailable(german);
         return null;
     }

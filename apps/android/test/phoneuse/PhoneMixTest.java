@@ -2,7 +2,7 @@
 // no phone sound is taken, the phone's sound comes in after PRIME_MS in order and without gaps at PHONE_GAIN, waits at most
 // BACKLOG_MS (the oldest go), starts over after running dry, and the limiter never lets a sample past LIMIT and lets go
 // within RELEASE_MS; PhoneAudioText – the switch's words with the calls' speaker and consent half-sentence, the reasons'
-// lines in both languages; and the wiring read from the sources (the manifest's mediaProjection type and permission, the
+// English lines in both language modes; and the wiring read from the sources (the manifest's mediaProjection type and permission, the
 // question asked at a take's start and never at the switch, the whole screen on Android 14+, no audio focus for a dictation,
 // the fallback to the microphone alone). Never: a device test (the capture, the question and KeepAlive run on a phone).
 package com.teydralab.autark.android.phoneuse;
@@ -144,13 +144,16 @@ public final class PhoneMixTest {
     private static void words() {
         for (boolean german : new boolean[] { false, true }) {
             String sentence = PhoneAudioText.sentence(german);
-            check(sentence.contains(german ? "Lautsprecher an" : "speaker on"), "the calls' hint names the speaker (" + german + ")");
-            check(sentence.contains(german ? "nur mit ihrer Zustimmung" : "only with their consent"), "and the other side's consent (" + german + ")");
-            check(sentence.contains(german ? "bei jedem Start" : "each time a take starts"), "Android asks at each take, not at the switch (" + german + ")");
+            check(sentence.equals(PhoneAudioText.sentence(false)) && sentence.length() <= 200, "short English hint in either mode");
+            check(sentence.contains("Mic only by default") && sentence.contains("permitted media from other apps")
+                    && sentence.contains("Android asks each time"), "optional app audio needs approval each time");
+            check(sentence.contains("No direct call audio") && sentence.contains("even on speaker")
+                    && sentence.contains("may miss callers"), "speakerphone is no guarantee");
+            check(sentence.contains("only with their consent"), "keep the consent warning");
             for (String why : new String[] { PhoneAudioText.REFUSED, PhoneAudioText.FAILED, PhoneAudioText.STOPPED, PhoneAudioText.UNAVAILABLE }) {
                 String line = PhoneAudioText.line(why, german);
-                check(line != null && !line.isEmpty(), "a line for " + why);
-                if (!PhoneAudioText.UNAVAILABLE.equals(why)) check(line.contains(german ? "Mikrofon" : "microphone"), "the take goes on with the microphone: " + why);
+                check(line != null && !line.isEmpty() && line.length() <= 50 && line.equals(PhoneAudioText.line(why, false)), "short English line for " + why);
+                if (!PhoneAudioText.UNAVAILABLE.equals(why)) check(line.contains("Mic"), "the take goes on with the microphone: " + why);
             }
             check(PhoneAudioText.line(null, german) == null && PhoneAudioText.line("other", german) == null, "no line without a reason");
             check(PhoneAudioText.unavailable(german).contains("Android " + PhoneAudioText.MIN_ANDROID), "where it is unavailable it names the Android version");
@@ -183,6 +186,11 @@ public final class PhoneMixTest {
         String port = source(java + "NativePort.java");
         check(port.contains("case \"mix.start\": mixStart(text(in, \"id\")); break;") && port.contains("if (PhoneAudio.on(activity)) PhoneAudioAsk.ask("), "the app's page asks at the take's start too");
         check(port.contains("if (id != null && !id.equals(mixId)) return;") && port.contains("mixStop(null);\n        if (port != null)"), "an older take's stop leaves the newer one; a page that goes ends it");
+        String mic = port.substring(port.indexOf("private void micStart("), port.indexOf("private void mixStart("));
+        check(mic.contains("foregroundPage()") && mic.contains("permissionRound") && mic.contains("round != mixRound")
+                && mic.contains("RECORD_AUDIO"), "native dictation waits for the foreground page and its permission");
+        check(mic.contains(".got(null, null)") && !mic.contains("PhoneAudioAsk.ask(") && !mic.contains("PhoneAudio.on("),
+                "ordinary dictation never requests playback, even if the switch changes");
         String audio = source(java + "phoneuse/PhoneAudio.java");
         check(audio.contains("getBoolean(KEY, false)") && !audio.contains("requestAudioFocus") && !audio.contains("MODE_IN_COMMUNICATION"), "off by default; no focus, no call mode");
         String mixed = source(java + "phoneuse/MixedMic.java");
