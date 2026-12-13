@@ -104,7 +104,7 @@ export class DictationCancelled extends Error {
 export interface DictationDeps {
   /** Why this page cannot record (no microphone API, plain http), or undefined. */
   problem(): string | undefined;
-  openMicrophone(onSamples: DictationSamples, signal: AbortSignal): Promise<Pick<Microphone, 'close'>>; // 28.11.2026: or the app's mix (phone-audio.ts)
+  openMicrophone(onSamples: DictationSamples, signal: AbortSignal, onLost: () => void): Promise<Pick<Microphone, 'close'>>; // 28.11.2026: or the app's mix (phone-audio.ts)
   upload(blob: Blob, name: string): Promise<FileRef>;
   transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string }): Promise<ResultOf<'voice.transcribe'>>;
   now(): number;
@@ -157,7 +157,7 @@ type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 export interface TakeFile { blob: Blob; name: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). */
-interface TakePiece { file: TakeFile; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
+interface TakePiece { file: TakeFile; recognition?: Blob; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
 
 interface Take {
   mic: Pick<Microphone, 'close'> | null;
@@ -167,6 +167,7 @@ interface Take {
   pieces: TakePiece[];
   chain: Promise<void>;
   options: HearOptions;
+  lost?: boolean;
   cancelled: boolean;
   startedAt: number;
   onEnded?: () => void;
@@ -191,10 +192,10 @@ export class Dictation {
 
   get heardSource(): Readonly<HearOptions> | undefined { return this.heardTake?.options; }
   /** A take holds the microphone. */
-  get active(): boolean { return this.take !== null; }
+  get active(): boolean { return this.take !== null && !this.take.lost; }
 
-  /** Opens the microphone and records. `onEnded` fires when a newer start takes the microphone. */
-  async start(onEnded?: () => void, options: HearOptions = {}): Promise<void> {
+  /** Opens the microphone and records. `onEnded` fires when a newer start takes the microphone. On loss, onLost can finish or keep the take. */
+  async start(onEnded?: () => void, options: HearOptions = {}, onLost?: () => void): Promise<void> {
     const previous = this.take;
     if (previous) {
       this.cancel(); // one microphone at a time: the other caller is told its take ended
@@ -210,7 +211,13 @@ export class Dictation {
     dictationLevels.clear();
     let mic: Pick<Microphone, 'close'>;
     try {
-      mic = await this.deps.openMicrophone((samples, rate, pcm) => this.heard(take, samples, rate, pcm), take.abort.signal);
+      mic = await this.deps.openMicrophone((samples, rate, pcm) => this.heard(take, samples, rate, pcm), take.abort.signal, () => {
+        if (this.take !== take || take.lost) return;
+        // Release the live indicator, but let the owner finish or keep the buffered audio.
+        take.lost = true;
+        this.own(take);
+        onLost?.();
+      });
     } catch (error) {
       if (take.abort.signal.aborted) throw new DictationCancelled();
       if (this.take === take) this.own(null);
@@ -285,7 +292,7 @@ export class Dictation {
   }
 
   private heard(take: Take, samples: Float32Array, rate: number, nativePcm?: Uint8Array): void {
-    if (this.take !== take) return;
+    if (this.take !== take || take.lost) return;
     dictationLevels.push(meterLevel(rms(samples)));
     let pcm: Uint8Array;
     if (nativePcm) {
@@ -305,9 +312,12 @@ export class Dictation {
     const native = take.cutter instanceof AndroidPieces && take.options.hear !== false;
     const span = native ? androidVoiceSpan(piece.pcm[0]) : null;
     const voiced = native ? span !== null : pcmHasVoice(piece.pcm);
-    const trim = span && !piece.sound ? span : null;
-    const file = this.fileOf(trim ? [trim] : piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
-    const entry: TakePiece = { file, lengthMs: trim ? trim.length / 32 : piece.ms, sound: piece.sound, owner: take.options.owner, tried: false, ...(voiced ? {} : { voiceless: true as const }) };
+    // The stored WAV doubles as the retry attachment. Only trim the direct recognition copy.
+    const file = this.fileOf(piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
+    const entry: TakePiece = { file, lengthMs: piece.ms, sound: piece.sound, owner: take.options.owner, tried: false, ...(voiced ? {} : { voiceless: true as const }) };
+    if (span && span.length < piece.pcm[0].length && this.deps.direct) {
+      entry.recognition = new Blob([pcm16Wav([span], PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' });
+    }
     if (!this.deps.direct?.ready() && !entry.voiceless) void this.storedOf(entry); // keep() still stores a voiceless piece
     take.pieces.push(entry);
     if (hear) this.queue(take, entry);
@@ -343,8 +353,10 @@ export class Dictation {
     piece.tried = true;
     if (piece.voiceless) { piece.heard = { text: '' }; this.tell(take, { ms: piece.lengthMs, text: '' }); return; } // 24.11.2026: no recognizer hears a piece without voice (voiced.ts)
     const language = languageHint(take.options.language);
+    const recognition = piece.recognition ?? piece.file.blob;
+    delete piece.recognition;
     if (this.deps.direct?.ready()) {
-      const said = await this.deps.direct.hear(piece.file.blob, language).catch(() => undefined);
+      const said = await this.deps.direct.hear(recognition, language).catch(() => undefined);
       if (take.cancelled) return;
       if (said !== undefined) {
         const text = isOnlyAccountName(said, accountTerms(accounts.value)) ? '' : said; // 08.12.2026: the plan's made-up login name (hint.ts)
@@ -384,7 +396,7 @@ export class Dictation {
   /** The take holding the microphone (or none) – and `dictationLive` with it. */
   private own(take: Take | null): void {
     this.take = take;
-    if (take) holding.add(this);
+    if (take && !take.lost) holding.add(this);
     else holding.delete(this);
     dictationLive.value = holding.size > 0;
   }
@@ -451,7 +463,7 @@ function dictationProblem(): string | undefined {
 /** This page's dictation: the browser's microphone (kept live: live-microphone.ts) or the app's native one (phone-audio.ts), the app's rpc, held pieces in this page's IndexedDB. */
 export const dictation = new Dictation({
   problem: dictationProblem,
-  openMicrophone: (onSamples, signal) => withPhoneAudio(onSamples, () => liveMicrophone(onSamples, (blocks) => openMicrophone(blocks, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true, watched: true })), signal),
+  openMicrophone: (onSamples, signal, onLost) => withPhoneAudio(onSamples, () => liveMicrophone(onSamples, (blocks) => openMicrophone(blocks, { sampleRate: PCM_RATE, blockMs: BLOCK_MS, plain: true, watched: true })), signal, onLost),
   upload: (blob, name) => uploadRef(blob, name),
   transcribe: (params) => rpc.call('voice.transcribe', params),
   now: () => Date.now(),

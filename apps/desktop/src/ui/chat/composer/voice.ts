@@ -124,7 +124,7 @@ let startTicket: symbol | null = null;
  * (a field without chips): a piece held while the link is down is offered as a toast once uploaded, not as a chip; a field whose
  * line keeps recordings (field-words.ts keepOf) owns its held pieces, so they find it after a restart.
  */
-export async function startDictation(conversationId: string, at?: DictationTarget, options: StopDictationOptions = {}): Promise<void> {
+export async function startDictation(conversationId: string, at?: DictationTarget, options: StopDictationOptions & { onLost?: () => void } = {}): Promise<void> {
   // A take of this chat still being transcribed comes first: its text lands in the draft before a new one (the iPhone Store build has no dictation).
   if (iosStoreTextOnly() || dictating.value || dictationStarting.value || transcribing.value.has(conversationId)) return;
   const mine = Symbol(conversationId); // this start: a cancelled one's late end touches neither the spinner nor the next start's target
@@ -142,14 +142,22 @@ export async function startDictation(conversationId: string, at?: DictationTarge
       take = null;
       targets.delete(conversationId);
     };
+    let lostEarly = false;
+    const lost = () => {
+      if (!started) { lostEarly = true; return; }
+      if (dictating.peek() !== conversationId) return;
+      if (options.onLost) options.onLost();
+      else void dictateIntoDraft();
+    };
     const kind = dictationNote() ? 'recording' : 'take';
     targets.set(conversationId, { before: draftFor(conversationId).peek().text, at: at ?? null });
     // B-082: pieces are heard while recording (the language and chat as hints), held ones belong to this draft.
-    await dictation.start(ended, { language: navigator.language, chatId: conversationId, hear: kind === 'take', ...(options.attach === false && !keepOf(conversationId) ? {} : { owner: conversationId }) });
+    await dictation.start(ended, { language: navigator.language, chatId: conversationId, hear: kind === 'take', ...(options.attach === false && !keepOf(conversationId) ? {} : { owner: conversationId }) }, lost);
     started = true;
     if (endedEarly) { targets.delete(conversationId); return; }
     take = kind;
     dictating.value = conversationId;
+    if (lostEarly) lost();
   } catch (error) {
     if (startTicket === mine && dictating.peek() !== conversationId) targets.delete(conversationId);
     if (startTicket === mine && !(error instanceof DictationCancelled)) toastError(error, 'Microphone unavailable');

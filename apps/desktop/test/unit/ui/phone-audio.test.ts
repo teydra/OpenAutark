@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { PieceCutter } from '../../../src/ui/lib/take-pieces.ts';
 import { AndroidPieces } from '../../../src/ui/lib/android-pieces.ts';
-import { openPhoneMix, pcmSamples, withPhoneAudio, type MixPort } from '../../../src/ui/lib/phone-audio.ts';
-import { Dictation, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
+import { phoneAudio, openPhoneMix, pcmSamples, withPhoneAudio, type MixPort } from '../../../src/ui/lib/phone-audio.ts';
+import { Dictation, dictationLive, TakeNotTranscribed, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
 
 function fakePort(answers = true) {
   const sent: Array<Record<string, unknown>> = [];
@@ -254,4 +254,108 @@ test('older Android shells use the web mic, newer shells use mic.start and neith
     if (original) Object.defineProperty(navigator, 'userAgent', original);
     else Reflect.deleteProperty(navigator, 'userAgent');
   }
+});
+
+test('cancelling pending Include phone audio stops its id and a late failure cannot open the web mic', async () => {
+  const sent: Array<{ t: string; id: string }> = [];
+  const port = {
+    onmessage: (_event: { data: unknown }) => {},
+    postMessage(data: string) { sent.push(JSON.parse(data)); },
+    close() {},
+  };
+  const original = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+  const cancel = new AbortController();
+  let web = 0;
+  try {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'AutarkAndroid/1' });
+    adoptPort(port as unknown as MessagePort);
+    phoneAudio.value = { on: true, available: true, title: '', text: '' };
+    const opening = withPhoneAudio(() => assert.fail(), async () => { web++; return { close() {} }; }, cancel.signal);
+    const { t, id } = sent.at(-1)!;
+    assert.equal(t, 'mix.start');
+    cancel.abort();
+    port.onmessage({ data: { t: 'mix.failed', id } });
+    assert.deepEqual(sent.at(-1), { t: 'mix.stop', id });
+    assert.equal(web, 0);
+    await assert.rejects(opening, /cancelled/);
+  } finally {
+    phoneAudio.value = null;
+    resetNativePort();
+    if (original) Object.defineProperty(navigator, 'userAgent', original);
+    else Reflect.deleteProperty(navigator, 'userAgent');
+  }
+});
+
+async function nativeTake(overrides: Partial<DictationDeps> = {}) {
+  const app = fakePort();
+  const files: Blob[] = [];
+  const take = new Dictation({
+    problem: () => undefined, now: () => 0,
+    openMicrophone: (samples, signal, lost) => openPhoneMix(samples, undefined, app.port, signal, lost),
+    upload: async (blob, name) => {
+      files.push(blob);
+      return { id: 'a'.repeat(64), name, mime: blob.type, size: blob.size, createdAt: 0 };
+    },
+    transcribe: async () => { throw new Error('failed'); },
+    ...overrides,
+  });
+  let losses = 0;
+  const opening = take.start(undefined, { owner: 'draft' }, () => { losses++; });
+  const id = app.sent[0].id;
+  app.deliver({ t: 'mix.started', id });
+  await opening;
+  // 18 native reads at 16 kHz. Only the first 384 ms contain voice.
+  const loud = pcm(Array.from({ length: 1024 }, (_, i) => i % 2 ? 30000 : -30000));
+  const quiet = pcm(Array(1024).fill(0));
+  for (let i = 0; i < 18; i++) app.deliver({ t: 'mix.pcm', id, data: i < 6 ? loud : quiet });
+  return { app, id, take, files, losses: () => losses };
+}
+
+test('offline recovery keeps the full 1152 ms even when native recognition trims below one second', async () => {
+  let held: Blob | undefined;
+  let recognition = 0;
+  const { take } = await nativeTake({
+    direct: { ready: () => true, hear: async blob => { recognition = blob.size; throw new Error('offline'); } },
+    offline: () => true,
+    hold: async (blob, name, owner) => {
+      held = blob;
+      return { key: 'held', name, owner, size: blob.size, at: 0 };
+    },
+  });
+  await assert.rejects(take.finish(), (error) => {
+    assert.ok(error instanceof TakeNotTranscribed);
+    assert.ok(recognition > 44 && recognition < 44 + 32000);
+    assert.equal(error.kept[0]?.held?.owner, 'draft');
+    assert.equal(error.kept[0].lengthMs, 1152);
+    assert.equal(held?.size, 44 + 18 * 2048);
+    return true;
+  });
+});
+
+test('a lost transcription reply leaves the native recording retrievable and retries storage', async () => {
+  const { take, files } = await nativeTake({ lost: () => true });
+  await assert.rejects(take.finish(), (error) => {
+    assert.ok(error instanceof TakeNotTranscribed);
+    assert.equal(error.recording?.size, 44 + 18 * 2048);
+    assert.equal(files.length, 2);
+    assert.equal(files[1].size, error.recording.size);
+    return true;
+  });
+});
+
+test('native microphone loss clears live state, ignores late blocks and leaves the take available once', async () => {
+  const { app, take, id, losses } = await nativeTake();
+  try {
+    app.deliver({ t: 'mix.lost', id: 'other' });
+    assert.ok(take.active && dictationLive.peek());
+    app.deliver({ t: 'mix.lost', id });
+    app.deliver({ t: 'mix.pcm', id, data: pcm(Array(1024).fill(0)) });
+    app.deliver({ t: 'mix.lost', id });
+    assert.equal(losses(), 1);
+    assert.equal(take.active, false);
+    assert.equal(dictationLive.peek(), false);
+    assert.equal(app.listeners(), 0);
+    assert.equal((await take.keep())[0]?.ref?.size, 44 + 18 * 2048);
+    assert.deepEqual(await take.keep(), []);
+  } finally { take.cancel(); }
 });

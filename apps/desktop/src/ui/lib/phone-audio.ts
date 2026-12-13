@@ -57,11 +57,12 @@ export function nativeDictationMic(): boolean {
 
 export type DictationSamples = (samples: Float32Array, rate: number, nativePcm?: Uint8Array) => void;
 
-export function withPhoneAudio(onSamples: DictationSamples, own: () => Promise<Pick<Microphone, 'close'>>, signal: AbortSignal): Promise<Pick<Microphone, 'close'>> {
-  if (phoneAudioWanted()) return openPhoneMix(onSamples, own);
+export function withPhoneAudio(onSamples: DictationSamples, own: () => Promise<Pick<Microphone, 'close'>>, signal: AbortSignal, onLost?: () => void): Promise<Pick<Microphone, 'close'>> {
+  if (signal.aborted) return Promise.reject(new Error('Dictation was cancelled.'));
+  if (phoneAudioWanted()) return openPhoneMix(onSamples, own, appPort, signal, onLost);
   // Older shells can load this UI without supporting mic.start. Choose once, before asking permission.
   if (!nativeDictationMic()) return own();
-  return openPhoneMix(onSamples, undefined, appPort, signal);
+  return openPhoneMix(onSamples, undefined, appPort, signal, onLost);
 }
 
 /** The app's port as the source uses it (tests: a fake). */
@@ -92,7 +93,7 @@ function decodeBlock(data: string): Uint8Array {
 }
 
 /** The app's mixed source for one take; `own` opens this page's microphone where the app's could not open. */
-export function openPhoneMix(onSamples: DictationSamples, own: (() => Promise<Pick<Microphone, 'close'>>) | undefined, port: MixPort = appPort, signal?: AbortSignal): Promise<Pick<Microphone, 'close'>> {
+export function openPhoneMix(onSamples: DictationSamples, own: (() => Promise<Pick<Microphone, 'close'>>) | undefined, port: MixPort = appPort, signal?: AbortSignal, onLost?: () => void): Promise<Pick<Microphone, 'close'>> {
   const id = `mix-${Date.now().toString(36)}-${++ids}`;
   return new Promise((resolve, reject) => {
     let answered = false;
@@ -134,7 +135,8 @@ export function openPhoneMix(onSamples: DictationSamples, own: (() => Promise<Pi
       if (!answered) { failed(); return; }
       open = false;
       quiet();
-      if (!own) port.notice('Microphone stopped. Finish dictation to keep what was heard.');
+      onLost?.();
+      port.notice('Microphone stopped.');
     });
     signal?.addEventListener('abort', abort);
     if (!port.send({ t: own ? 'mix.start' : 'mic.start', id })) failed();
