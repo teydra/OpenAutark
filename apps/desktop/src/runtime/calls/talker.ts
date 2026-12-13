@@ -44,16 +44,16 @@
 
 import type { CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import type { Run } from '../../shared/model/runs.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { ChatOpener, KeptChat } from '../decision/engine-runner.ts';
 import { CALL_END_MS, callBlock, endVerdict } from './call-end.ts';
 import { liveOf } from './live/live-wiring.ts';
 import { LATE_LINE, SLOW_LINE, lateNote, noLane, sayNoLane, slowNote, tellCall } from './no-lane.ts';
-import { VOICE_CUT_OFF, voiceAskAgain, voiceAloudNote, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
+import { VOICE_CUT_OFF, voiceAskAgain, voiceLine, voiceSystem, type TalkTeam } from './talker-prompt.ts';
 import { readVoice, sayableSoFar, sentencesDone } from './voice-text.ts';
 import { VoiceRow } from './voice-row.ts';
 import { floorAbsorbed, floorDone, floorOwes, floorTurn } from './talker-floor.ts';
+import { workNotes, type WorkCall } from './talker-notes.ts';
 import { passOn } from './talker-pass.ts';
 import { agentsOf, speakerOf, voiceOf } from './voice-speaker.ts';
 export { voiceSystem, type TalkTeam } from './talker-prompt.ts';
@@ -83,19 +83,12 @@ export interface CallTalkerDeps {
 }
 
 /** One call's voice: its session, who it speaks as and the lines it has not answered yet. */
-interface Live {
-  conversationId: string;
+interface Live extends WorkCall {
   callId: string;
-  agentId: string;
-  team?: TalkTeam;
   chat: KeptChat;
   lines: Message[];
   /** What the voice takes in besides the person's lines – a run of the agent that ended, a quiet line of its work – until it answered them. */
   notes: string[];
-  /** What the agents' work said aloud in the call's chat: it comes with the voice's next input and starts no answer itself. */
-  aloud: string[];
-  /** The runs and lines already told (a run is announced more than once as it settles; a run whose answer was read aloud is told). */
-  told: Set<string>;
   /** The latest note of each key that note() took (a status replaces its older self). */
   keys: Map<string, string>;
   seq: number;
@@ -119,8 +112,9 @@ export class CallTalker {
   constructor(deps: CallTalkerDeps) {
     this.deps = deps;
     const bus = quiet(() => this.s.bus, undefined);
+    const { runEnded, ownLine } = workNotes(this.calls, () => this.stopped, () => this.s, (entry, note) => this.take(entry, note));
     this.listening = bus
-      ? [bus.on('run.upserted', (run) => this.runEnded(run)), bus.on('message.created', (message) => { this.ownLine(message); this.relayed(message); }), bus.on('message.updated', (message) => this.ownLine(message))]
+      ? [bus.on('run.upserted', runEnded), bus.on('message.created', (message) => { ownLine(message); this.relayed(message); }), bus.on('message.updated', ownLine)]
       : [];
   }
 
@@ -367,47 +361,6 @@ export class CallTalker {
       this.s.log.warn('call voice: delivery failed', { conversationId: line.conversationId, error: String(error) });
     }
   };
-
-  /**
-   * A run of the agent that ended while the call runs: one short input for the voice (decision 7.2). A run that ended
-   * without words tells it nothing (real run 18.11.2026: the voice filled such a note with an answer the person had heard).
-   * A run in this call chat may end with private closing text: it remains in the run log, not an input to the voice.
-   */
-  private runEnded(run: Run): void {
-    if (this.stopped || run.endedAt === undefined || run.splitId || !run.summary?.trim()) return;
-    for (const entry of [...this.calls.values()]) {
-      if (entry.told.has(run.id) || run.conversationId === entry.conversationId || !this.speaksFor(entry, run.agentId)) continue;
-      entry.told.add(run.id);
-      this.take(entry, voiceRunNote(this.s, run.agentId, run.summary));
-    }
-  }
-
-  /**
-   * A finished line of an agent's own work in the call's chat (not the voice's). A quiet one is the voice's next input, said in
-   * its own words when it fits (decision 8.2). One the device reads aloud comes with the voice's next input, so the voice
-   * knows what the person heard and says nothing twice; the run that wrote it gives no run note. A call turn's answer carries
-   * the call in its meta and is such a line; only the voice's own rows (meta.call.voice) are not.
-   */
-  private ownLine(message: Message): void {
-    if (this.stopped || message.authorKind !== 'agent' || message.kind !== 'text' || message.state !== 'final' || message.meta.call?.voice !== undefined || !message.body.trim()) return;
-    const entry = this.calls.get(message.conversationId);
-    if (!entry || entry.told.has(message.id)) return;
-    if (!message.silent) {
-      entry.told.add(message.id);
-      if (message.runId) entry.told.add(message.runId);
-      entry.aloud.push(voiceAloudNote(this.s, message.authorId, message.body));
-      return;
-    }
-    if (!this.speaksFor(entry, message.authorId)) return;
-    entry.told.add(message.id);
-    if (message.runId) entry.told.add(message.runId);
-    this.take(entry, voiceQuietNote(this.s, message.authorId, message.body));
-  }
-
-  /** Whether the call's voice speaks for that agent. */
-  private speaksFor(entry: Live, agentId: string): boolean {
-    return entry.team ? entry.team.inCall.some((agent) => agent.id === agentId) : entry.agentId === agentId;
-  }
 
   /** A note from the rest of the system (voice/talker-voice.ts) for the voice's next input; `say` answers it at once, `key` replaces its older note; false: no such call here. */
   note(conversationId: string, callId: string, text: string, how: { say?: boolean; key?: string } = {}): boolean {
