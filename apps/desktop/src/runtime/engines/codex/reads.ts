@@ -37,6 +37,7 @@ export async function codexHearsAudioNow(rpc: Pick<RpcClient, 'request'>, model:
 }
 
 const MODEL_LIMIT = 200;
+const MODEL_PAGE_LIMIT = 20; // Empty pages with fresh cursors never reach the row limit.
 
 type ModelRow = {
   model: string;
@@ -70,7 +71,7 @@ export async function listCodexModels(rpc: Pick<RpcClient, 'request'>, efforts: 
   const rows: ModelRow[] = [];
   const cursors = new Set<string>();
   let cursor: string | null = null;
-  while (true) {
+  for (let pageNumber = 1; ; pageNumber++) {
     const page: unknown = await rpc.request('model/list', { limit: 100, includeHidden: false, cursor });
     if (!isRecord(page) || !Array.isArray(page.data)) throw new Error('Invalid Codex model/list page');
     if (rows.length + page.data.length > MODEL_LIMIT) throw new Error('Codex model/list exceeds row limit');
@@ -82,6 +83,7 @@ export async function listCodexModels(rpc: Pick<RpcClient, 'request'>, efforts: 
     if (next === null || !('nextCursor' in page)) break;
     if (!nonBlank(next) || cursors.has(next)) throw new Error('Invalid Codex model/list cursor');
     if (rows.length === MODEL_LIMIT) throw new Error('Incomplete Codex model/list at row limit');
+    if (pageNumber === MODEL_PAGE_LIMIT) throw new Error('Incomplete Codex model/list at page limit');
     cursors.add(next);
     cursor = next;
   }

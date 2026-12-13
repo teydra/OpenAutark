@@ -10,6 +10,9 @@ import { codexHearsAudio, codexHearsAudioNow, listCodexModels } from '../../../s
 import { Catalog } from '../../../src/runtime/models/catalog.ts';
 import { resolvePin, routeOrder } from '../../../src/runtime/routing/pins.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { chosenModel } from '../../../src/shared/model/model-guide.ts';
+import { pickedModel } from '../../../src/ui/lib/model-picker.ts';
 import { account, setup, standardSetup } from './harness.ts';
 
 const PRIORS = Priors.parse({
@@ -98,8 +101,37 @@ test('a started catalog lists every account again on its own', async () => {
   }
 });
 
-test('quick restart discovers a newly visible Codex model on the same plan inside the full refresh throttle', async (t) => {
+test('by default a quick restart keeps the saved selection without an eager read, then refreshes when due', async (t) => {
+  const h = await standardSetup();
+  const codex = h.engine('codex');
+  const saved = 'codex:gpt-6-luna';
+  h.addChat('chat', ['agent'], { modelHints: { agent: saved } });
+  const lastFull = h.catalog.status().refreshedAt;
+  const restarted = new Catalog({ services: () => h.services, priors: PRIORS, priceFeed: false });
+  restarted.start();
+  t.after(() => restarted.stop());
+  h.clock.advance(60_000);
+  await restarted.refresh({ startup: true });
+  await restarted.flush();
+  assert.deepEqual(codex.calls, ['acc_codex']);
+  assert.deepEqual(h.engine('claude').calls, ['acc_claude']);
+  assert.equal(h.settings.get().preferences.relistCodexOnQuickRestart, false);
+  assert.equal(restarted.status().refreshedAt, lastFull);
+  const selection = () => pickedModel(chosenModel(h.conversations.get('chat')!.settings, 'agent')!, restarted.list());
+  assert.equal(selection()?.id, saved);
+
+  h.clock.advance(9 * 60_000);
+  await restarted.refresh({ startup: true });
+  assert.deepEqual(codex.calls, ['acc_codex', 'acc_codex']);
+  assert.deepEqual(h.engine('claude').calls, ['acc_claude', 'acc_claude']);
+  assert.equal(restarted.status().refreshedAt, h.clock.now());
+  assert.equal(selection()?.id, saved);
+  assert.deepEqual(h.secretUses, []);
+});
+
+test('opted-in quick restart discovers a newly visible Codex model on the same plan inside the full refresh throttle', async (t) => {
   const h = setup();
+  h.settings.update({ preferences: { relistCodexOnQuickRestart: true } });
   const plan = account('acc_plan', 'codex');
   h.accounts.upsert(plan, false);
   h.accounts.upsert(account('acc_signed_out', 'codex', { state: 'needs_login' }), false);
@@ -140,6 +172,8 @@ test('quick restart discovers a newly visible Codex model on the same plan insid
   assert.equal(restarted.status().refreshedAt, lastFull);
   const model = restarted.get(pin)!;
   assert.equal(resolvePin(restarted.list(), pin, routeOrder(h.services)), model);
+  assert.equal(pickedModel('codex:original', restarted.list())?.id, 'codex:original');
+  assert.equal(pickedModel(`openai:${later}`, restarted.list())?.id, `openai:${later}`);
   assert.equal(model.model, later);
   assert.equal(model.name, 'Quartz Orbit');
   assert.equal(model.engine, 'codex');
@@ -153,6 +187,7 @@ test('quick restart discovers a newly visible Codex model on the same plan insid
 
 test('startup merges pending Codex account changes and keeps the last listing on a read failure', async (t) => {
   const h = await standardSetup();
+  h.settings.update({ preferences: { relistCodexOnQuickRestart: true } });
   h.catalog.start();
   t.after(() => h.catalog.stop());
   const codex = h.engine('codex');
@@ -168,6 +203,7 @@ test('startup merges pending Codex account changes and keeps the last listing on
 
 test('a malformed Codex page keeps that account’s listing while a valid empty list clears its peer', async () => {
   const h = setup();
+  h.settings.update({ preferences: { relistCodexOnQuickRestart: true } });
   for (const id of ['acc_keep', 'acc_clear']) h.accounts.upsert(account(id, 'codex'), false);
   const codex = h.engine('codex');
   codex.lists.set('codex', [{ model: 'original', name: 'Original', efforts: [] }]);
@@ -213,6 +249,7 @@ test('a repeated Codex cursor fails before partial results change remembered eff
 
 test('Codex commits 200 rows only when the last page is terminal', async () => {
   const h = setup();
+  h.settings.update({ preferences: { relistCodexOnQuickRestart: true } });
   h.accounts.upsert(account('acc_bound', 'codex'), false);
   const codex = h.engine('codex');
   codex.lists.set('codex', [{ model: 'previous', name: 'Previous', efforts: [] }]);
@@ -246,6 +283,48 @@ test('Codex commits 200 rows only when the last page is terminal', async () => {
   await assert.rejects(listCodexModels({
     async request<T>() { return { data: [...rows, { model: 'extra' }] } as T; },
   }, efforts), /model\/list/);
+});
+
+test('distinct empty continuation pages stop at the page limit without replacing the last good Codex listing', async () => {
+  const h = setup();
+  h.accounts.upsert(account('acc_pages', 'codex'), false);
+  const efforts = new Map<string, string[]>();
+  const codex = h.engine('codex');
+  codex.listModels = () => listCodexModels({
+    async request<T>() {
+      return { data: [{ model: 'saved', inputModalities: ['audio'], supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }] } as T;
+    },
+  }, efforts);
+  await h.catalog.refresh();
+  const kv = new KvRepo(h.db);
+  const stored = () => kv.get('catalog', 'listing:acc_pages');
+  const previous = stored();
+  assert.ok(previous);
+
+  let calls = 0;
+  const read = (terminal: number) => listCodexModels({
+    async request<T>() {
+      calls++;
+      const data = calls === 1 ? [{ model: 'saved', inputModalities: ['text'] }, { model: 'unfinished' }] : [];
+      return { data, nextCursor: calls < terminal ? `cursor-${calls}` : null } as T;
+    },
+  }, efforts);
+  codex.listModels = () => read(21);
+  await h.catalog.refresh({ force: true });
+  assert.equal(calls, 20);
+  assert.match(String(h.warnings.find((w) => w.message === 'model list failed')?.data?.error), /page limit/);
+  assert.deepEqual(stored(), previous);
+  assert.deepEqual(h.catalog.get('codex:saved')?.accounts, ['acc_pages']);
+  assert.equal(h.catalog.get('codex:unfinished'), undefined);
+  assert.deepEqual(efforts, new Map([['saved', ['high']]]));
+  assert.equal(codexHearsAudio('saved'), true);
+  assert.equal(await codexHearsAudioNow({
+    async request<T>() { return { data: [{ model: 'unfinished', inputModalities: ['audio'] }] } as T; },
+  }, 'unfinished'), true, 'the partial listing did not mark a new model as listed');
+
+  calls = 0;
+  assert.equal((await read(20)).length, 2, 'a terminal page at the limit is complete');
+  assert.equal(calls, 20);
 });
 
 test('Codex rejects blank cursors and cycles through distinct pages', async () => {
