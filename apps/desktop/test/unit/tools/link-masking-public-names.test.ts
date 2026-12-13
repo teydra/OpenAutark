@@ -1,40 +1,38 @@
-// 12.12.2026 (Google's public scope URLs came back as ".../auth/hidden" in fetched page text): the link mask hides the token behind a
-// sign-in path word ("/auth/<token>"), and a public name of lowercase words joined by dots or dashes is not a token.
-//  - public names after /auth/, /login/ … ("calendar.events.readonly", "calendar.calendarlist.readonly", "create-events-for-users") pass byte for byte;
-//  - a real opaque token behind the same words (digit or capital, or one long lowercase run) is still hidden;
-//  - a "Bearer <token>" line and a secret query value are still hidden.
-// Owns: these assertions. Never: a real address or a real credential – invented values only.
-
+// Owns: the exact Calendar read scope and nearby sign-in values. All secret fixtures are synthetic.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { maskLinksInText } from '../../../src/shared/secrets/secret-names.ts';
+import { maskAppLinksInText, maskLinksInText } from '../../../src/shared/secrets/secret-names.ts';
 
-const PUBLIC = [
-  'https://www.googleapis.com/auth/calendar.events',
-  'https://www.googleapis.com/auth/calendar.events.readonly',
-  'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
-  'https://www.googleapis.com/auth/calendar.settings.readonly',
-  'https://example.invalid/auth/create-events-for-users',
-  'https://example.invalid/docs/workspace/calendar/api/guides/overview-of-everything-here',
-];
+const origin = 'https://www.googleapis.com';
+const scope = 'calendar.events.readonly';
+const publicScope = `${origin}/auth/${scope}`;
+const synthetic = 'synthetic.auth-test_value';
 
-test('public scope names and long docs paths pass through unchanged', () => {
-  for (const url of PUBLIC) {
-    assert.equal(maskLinksInText(url), url, url);
-    assert.equal(maskLinksInText(`Scopes: ${url}, and more.`), `Scopes: ${url}, and more.`, url);
+test('the Calendar read scope stays readable while its query and fragment are masked', () => {
+  for (const mask of [maskLinksInText, maskAppLinksInText]) {
+    assert.equal(mask(publicScope), publicScope);
+    assert.equal(mask(`Scopes: ${publicScope}, and more.`), `Scopes: ${publicScope}, and more.`);
+    assert.equal(mask(`${publicScope}?access_token=${synthetic}&x=1#${synthetic}`), `${publicScope}?access_token=hidden&x=1#hidden`);
+    assert.equal(mask(`${publicScope}?code=${synthetic}#/auth/${scope}`), `${publicScope}?code=hidden#/auth/hidden`);
   }
 });
 
-test('an opaque token behind a sign-in path word is still hidden', () => {
-  for (const token of ['Qm4xT8vLk2ZrN7wBc5Hd', 'abcdefghijklmnopqrstuvwxyz', 'a1b2c3d4e5f6a7b8c9d0']) {
-    const out = maskLinksInText(`https://example.invalid/auth/${token}`);
-    assert.equal(out, 'https://example.invalid/auth/hidden', token);
-    assert.ok(!out.includes(token));
+test('neither a familiar host nor ordinary words make an auth value public', () => {
+  for (const mask of [maskLinksInText, maskAppLinksInText]) {
+    for (const value of [synthetic, 'create-events-for-users', 'calendar.synthetic.readonly', 'syntheticopaquevalue', 'SyntheticOpaque1234']) {
+      assert.equal(mask(`${origin}/auth/${value}`), `${origin}/auth/hidden`);
+      assert.equal(mask(`https://example.invalid/login/${value}`), 'https://example.invalid/login/hidden');
+    }
+    for (const prefix of ['https://example.invalid/auth/', 'http://www.googleapis.com/auth/', `${origin}/login/`, `${origin}/extra/auth/`, `${origin}/auth#`]) {
+      assert.equal(mask(prefix + scope), prefix + 'hidden');
+    }
+    assert.equal(mask(`${publicScope}/extra`), `${origin}/auth/hidden/extra`);
+    assert.equal(mask(`${origin}/magic-link/fake`), `${origin}/magic-link/hidden`);
+    assert.equal(mask(`${origin}/magic-link#${synthetic}`), `${origin}/magic-link#hidden`);
   }
-  assert.equal(maskLinksInText('https://example.invalid/magic-link#Qm4xT8vLk2ZrN7wBc5Hd'), 'https://example.invalid/magic-link#hidden');
 });
 
-test('a secret query value is still hidden next to a public scope name', () => {
-  const out = maskLinksInText('https://example.invalid/auth/calendar.events?access_token=Qm4xT8vLk2ZrN7wBc5Hd&x=1');
-  assert.equal(out, 'https://example.invalid/auth/calendar.events?access_token=hidden&x=1');
+test('ordinary documentation paths stay readable', () => {
+  const docs = 'https://example.invalid/docs/workspace/calendar/api/guides/overview-of-everything-here';
+  assert.equal(maskLinksInText(docs), docs);
 });

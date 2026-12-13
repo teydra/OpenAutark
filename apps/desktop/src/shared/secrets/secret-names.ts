@@ -94,9 +94,8 @@ const MAGIC_SEGMENTS = new Set(['magiclink', 'magiclogin', 'loginlink', 'signinl
 const magicSegment = (segment: string): boolean => MAGIC_SEGMENTS.has(segment.toLowerCase().replace(/[^a-z0-9]/g, ''));
 const OPAQUE_SEGMENT = /^[A-Za-z0-9._~%-]+$/;
 const TOKEN_CHARS = /^[A-Za-z0-9._~%-]{16,}$/;
-/** Lowercase words joined by dots or dashes and nothing else ("calendar.events.readonly", "create-events"): a public name – a generated token has a digit or a capital in 16+ characters (12.12.2026: Google scope URLs). */
-const PLAIN_WORDS = /^[a-z]{2,}(?:[._-][a-z]{2,})+$/;
-const tokenSegment = (segment: string): boolean => TOKEN_CHARS.test(segment) && !PLAIN_WORDS.test(segment);
+// Exact SCOPE_READ from runtime/calendar/sources/google.ts. Only the displayed base is public.
+const PUBLIC_CALENDAR_READ_SCOPE = 'https://www.googleapis.com/auth/calendar.events.readonly';
 const LINK_IN_TEXT = /\b(?:https?|wss?):\/\/[^\s"'`<>\\]+/gi;
 const LINK_TAIL = /[.,;:!?)\]}]+$/;
 const PARAM_SEPARATOR = /(&amp;|&)/;
@@ -161,14 +160,14 @@ function maskLink(link: string, narrow = false): string {
     if (!signIn) hide = isSignInParam;
   }
 
-  let out = `${base.slice(0, scheme)}${authority}${segments.join('/')}`;
+  let out = base === PUBLIC_CALENDAR_READ_SCOPE ? base : `${base.slice(0, scheme)}${authority}${segments.join('/')}`;
   if (query !== undefined) out += `?${maskParams(query, hide)}`;
   if (fragment !== undefined) {
     const mark = fragment.indexOf('?');
     if (mark >= 0) out += `#${maskRoute(fragment.slice(0, mark))}?${maskParams(fragment.slice(mark + 1), hide)}`; // "#/login?token=…", "#/magic-link/<token>?lang=de" (a page route)
     else if (/[=&]/.test(fragment)) out += `#${maskParams(fragment, hide)}`; // "#access_token=…"
     else if (fragment.startsWith('/')) out += `#${maskRoute(fragment)}`; // "#/magic-link/<token>" – a hash route is a path too
-    else out += named && (magic ? OPAQUE_SEGMENT.test(fragment) : tokenSegment(fragment)) && fragment !== HIDDEN ? `#${HIDDEN}` : `#${fragment}`; // "/magic-link#opaque" (an anchor like "#top" stays)
+    else out += named && (magic ? OPAQUE_SEGMENT.test(fragment) : TOKEN_CHARS.test(fragment)) && fragment !== HIDDEN ? `#${HIDDEN}` : `#${fragment}`; // "/magic-link#opaque" (an anchor like "#top" stays)
   }
   return out;
 }
@@ -186,7 +185,7 @@ function maskSegments(segments: string[]): { named: boolean; magic: boolean } {
       const exact = magicSegment(segments[i]);
       magic ||= exact;
       const next = segments[i + 1];
-      if (next !== undefined && !linkSegment(next) && (exact ? OPAQUE_SEGMENT.test(next) : tokenSegment(next))) segments[i + 1] = HIDDEN;
+      if (next !== undefined && !linkSegment(next) && (exact ? OPAQUE_SEGMENT.test(next) : TOKEN_CHARS.test(next))) segments[i + 1] = HIDDEN;
     }
   }
   return { named, magic };
