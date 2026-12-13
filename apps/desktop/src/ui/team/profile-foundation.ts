@@ -3,6 +3,7 @@
 // scope column or value of its own. Until A's module lands, every reader here fails CLOSED: Profile and Work show only
 // "Working · for <name>" and never a run's detail. When A lands, only the bodies below change.
 // Owns: what of another part's data a profile may show (runs, edit right, device rows). Never: decides it from a role for viewing.
+import type { SessionInfo } from '../../shared/api/methods.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 
@@ -16,9 +17,9 @@ export function profileRunAccess(_run: AgentActivity): ProfileRunAccess {
   return {};
 }
 
-/** Company edits also need the write RPC's permission. A replaces this directory-role read with its signed rule. */
-export function mayEditCompanyProfile(viewer: Person | undefined): boolean {
-  return viewer?.status === 'active' && viewer.role === 'ceo';
+/** Use the authenticated connection, never the displayed directory row. Unknown fails closed. */
+export function mayEditCompanyProfile(viewer: SessionInfo | null): boolean {
+  return viewer?.kind === 'owner' || (viewer?.kind === 'device' && viewer.secure && viewer.allowedMethods.includes('settings.update'));
 }
 
 export interface ProfileDeviceRows {

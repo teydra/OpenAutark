@@ -12,14 +12,15 @@ test('a live record alone never authorizes reading its task, device or model', (
   assert.equal(hasScopedWorkReader(), false, 'no authorized Work reader before A');
 });
 
-test('the Profile uses the existing CEO directory role for writes and offers no pairing secret without A', () => {
+test('Profile authorization fails closed without an authenticated session and never trusts directory rows', () => {
   const person: Person = {
     id: 'human', owner: true, role: 'ceo', name: 'Owner', title: '', avatar: { kind: 'emoji', value: 'O' },
     status: 'active', scopes: { spaces: [], startChats: true, assignAgents: false }, createdAt: 0, updatedAt: 0,
   };
-  assert.equal(mayEditCompanyProfile(person), true);
+  assert.equal(mayEditCompanyProfile(null), false);
+  assert.equal(mayEditCompanyProfile(person as never), false);
   const guest: Person = { ...person, id: 'guest', owner: false, role: 'member', status: 'invited' };
-  assert.equal(mayEditCompanyProfile(guest), false);
+  assert.equal(mayEditCompanyProfile(guest as never), false);
   assert.ok(profileDeviceRows(person, true, true).phoneKey);
   assert.equal(profileDeviceRows(person, true, true).phoneKey?.update, undefined);
   assert.ok(profileDeviceRows(guest, false, true).link);

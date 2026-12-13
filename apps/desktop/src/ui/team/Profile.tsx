@@ -1,6 +1,6 @@
 // One profile body for chat and Team. It reads identity, instructions and live work from their existing sources.
 // Owns: Shared profile controls and SYSTEM.md reads. Never: chooses a chat scope or key.
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import '../../shared/model/agent-core.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -8,16 +8,18 @@ import { AgentAvatar, Icon, IconButton } from '../lib/ui.tsx';
 import { agentMap, agentName, agents, conversations, isMobile } from '../lib/store.ts';
 import { isPersonSession, people, peopleMap } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
+import { addBackLayer } from '../lib/back-layers.ts';
 import { durationText } from '../../shared/text/run-notes.ts';
 import { taskTitle } from '../lib/chat-naming.ts';
 import { ownRun, presenceOfAgent } from '../lib/working.ts';
 import { useDevices } from '../lib/devices.ts';
 import { useLoad } from '../lib/use-load.ts';
-import { can, canEditOwnerSettings } from '../lib/session.ts';
+import { can, canEditOwnerSettings, session } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { directReachable, openDirect } from '../chat/direct.ts';
 import { Markdown } from '../blocks/markdown.tsx';
+import { ProfileTextBlocks } from './ProfileTextBlocks.tsx';
 import { AgentEditor } from './AgentEditor.tsx';
 import { AgentModelPicker } from './AgentModelPicker.tsx';
 import { modelShortName } from '../lib/model-name.ts';
@@ -74,7 +76,7 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
   const running = agent ? ownRun(id) : undefined;
   const access = running && profileRunAccess(running);
   const live = access?.opened;
-  const companyEditor = mayEditCompanyProfile(peopleMap.value.get(HUMAN_ID));
+  const companyEditor = mayEditCompanyProfile(session.value);
   const deviceRows = profileDeviceRows(person, id === HUMAN_ID, companyEditor);
   const presence = agent ? presenceOfAgent(agent) : undefined;
   useDevices(!!agent);
@@ -106,6 +108,10 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
   ].filter(Boolean).join(' · ');
   const phone = isMobile.value && !!props.conversationId;
   const closeSearch = () => { setSearch(false); setQuery(''); };
+  useEffect(() => {
+    if (!phone || !search) return;
+    return addBackLayer({ open: () => true, close: closeSearch });
+  }, [phone, search]);
   const action = view.action;
   const openChat = async () => {
     if (opening || !action) return;
@@ -182,6 +188,7 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
                 {expanded ? words.less : words.more}<Icon name={expanded ? 'caret-up' : 'caret-down'} size={12} />
               </button>}
             </div>}
+            {agent && !archived && can('agents.prompt') && can('agents.setText') && <ProfileTextBlocks agentId={id} name={name} />}
             {agent && modelLabel && <div class="profile-divider">
               {archived || !companyEditor || !can('models.setPolicy') ? <span class="profile-row">{modelLabel}</span> :
                 <AgentModelPicker agent={agent} label={modelLabel} title={modelLabel} className="profile-row profile-model" row policyOnly />}
