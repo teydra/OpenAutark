@@ -1,6 +1,6 @@
 // One chat: the chat header (ChatHeader.tsx) as one row over the whole view, under it the chat column
-// (the chat's area when open – ChatArea.tsx, its tabs –, message list, the important-question strip – AskStrip.tsx,
-// B-078 –, the live bar of who works for the chat – LiveBar.tsx –, under it the card of a step held for the person's
+// (the chat's area when open – ChatArea.tsx, its tabs –, message list,
+// the live bar of who works for the chat – LiveBar.tsx –, under it the card of a step held for the person's
 // "Allow once" – HeldStep.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
 // (lib/store.ts – in a phone app its local store, pwa/local-page.ts), loads the newest page on open (not in a phone app) and marks the chat read
@@ -15,7 +15,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
-import { conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
+import { conversationMap, ensureConversation, isMobile, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
 import { fullView } from '../workspace/full-view.ts';
@@ -26,10 +26,11 @@ import { toastError } from '../lib/toasts.ts';
 import { ChatHeader, chatLead } from './ChatHeader.tsx';
 import { MessageList } from './MessageList.tsx';
 import { Composer } from './Composer.tsx';
-import { AskStrip } from './AskStrip.tsx';
 import { LiveBar } from './LiveBar.tsx';
 import { HeldStep } from './HeldStep.tsx';
 import { ChatArea } from './ChatArea.tsx';
+import { ChatProfile } from './ChatProfile.tsx';
+import { profilePartner } from '../team/profile-model.ts';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
 import { MeetingBar } from '../meeting/MeetingBar.tsx';
 import { captureStart, type CatchUpStart } from './catch-up.ts';
@@ -98,21 +99,29 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
   if (!chat && embedded) return <div class="chat-missing">{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</div>;
   if (!chat) return <ChatPlaceholder lead={chatLead()}>{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</ChatPlaceholder>;
 
+  const partner = profilePartner(chat);
+  const details = panel === 'details' && !partner;
+  const profile = panel === 'profile' && partner;
+  const phoneProfile = !!profile && isMobile.value;
+  const closePanel = () => setChatPanel(conversationId, null);
+  const profilePage = profile && <ChatProfile key={profile.memberId} partner={profile} conversationId={conversationId} onClose={closePanel} />;
+
   return (
-    <div class={`chat-view${panel ? ' with-panel' : ''}`}>
-      {!embedded && <ChatHeader chat={chat} />}
-      <div class="chat-body">
+    <div class={`chat-view${details ? ' with-panel' : ''}${phoneProfile ? ' profile-pushed' : ''}`}>
+      {!embedded && <ChatHeader chat={chat} inert={phoneProfile} />}
+      <div class="chat-body" inert={phoneProfile}>
         <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
           {area && <ChatArea chat={chat} />}
           {!embedded && <MeetingBar conversationId={conversationId} />}
           <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
-          <AskStrip conversationId={conversationId} />
           <LiveBar chat={chat} />
           <HeldStep conversationId={conversationId} />
           <Composer chat={chat} />
         </section>
-        {panel && <ChatSidePanel chat={chat} panel={panel} onClose={() => setChatPanel(conversationId, null)} />}
+        {details && <ChatSidePanel chat={chat} onClose={closePanel} />}
+        {!phoneProfile && profilePage}
       </div>
+      {phoneProfile && profilePage}
     </div>
   );
 }

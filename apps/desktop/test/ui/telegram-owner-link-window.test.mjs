@@ -54,7 +54,8 @@ test('Link my Telegram: code with hint, cancel, linked account and unlink', { ti
 
   current = await launch(profile);
   const agents = await current.rpc.call('agents.list');
-  const chat = await current.rpc.call('chats.create', { title: 'Telegram link', agentIds: [agents[0].id] });
+  const observer = await current.rpc.call('agents.create', { name: 'Observer', role: 'Observe group details' });
+  const chat = await current.rpc.call('chats.create', { title: 'Telegram link', agentIds: [agents[0].id, observer.id] });
   current.rpc.close?.();
   await current.app.close();
   current = undefined;

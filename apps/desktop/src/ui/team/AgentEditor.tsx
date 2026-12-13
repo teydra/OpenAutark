@@ -13,6 +13,7 @@ import { Button } from '../lib/ui.tsx';
 import { allAgents, upsertById } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
+import { profileWords } from './profile-words.ts';
 import { AvatarPicker } from './AvatarPicker.tsx';
 import { VoiceRow } from './VoiceRow.tsx';
 import { draftOf, editorPatch, hasChanges } from './editor-model.ts';
@@ -37,6 +38,7 @@ const text = (event: Event) => (event.currentTarget as HTMLInputElement | HTMLTe
  */
 export function AgentEditor(props: { agent: Agent; instructions: string; onDone: (saved?: string) => void }) {
   const { agent } = props;
+  const words = profileWords();
   const [started] = useState(props.instructions);
   const [draft, setDraft] = useState<EditorDraft>(() => draftOf(agent, started));
   const [busy, setBusy] = useState(false);
@@ -60,24 +62,24 @@ export function AgentEditor(props: { agent: Agent; instructions: string; onDone:
   };
 
   return (
-    <form class="agent-editor" aria-label={`Edit ${agent.name}`} onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form class="agent-editor" aria-label={`${words.edit} ${agent.name}`} onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <AvatarPicker agentId={agent.id} name={draft.name} value={draft.avatar} onChange={(avatar) => set('avatar', avatar)} />
       <div class="agent-editor-grid">
-        <Field id={`${ids}-name`} label="Name">
+        <Field id={`${ids}-name`} label={words.name}>
           <input id={`${ids}-name`} class="input" type="text" value={draft.name} maxLength={80} required onInput={(event) => set('name', text(event))} />
         </Field>
-        <Field id={`${ids}-role`} label="Role">
+        <Field id={`${ids}-role`} label={words.role}>
           <input id={`${ids}-role`} class="input" type="text" value={draft.role} maxLength={80} onInput={(event) => set('role', text(event))} />
         </Field>
       </div>
       <VoiceRow id={ids} value={draft.voice} onChange={(name) => set('voice', name)} />
-      <Field id={`${ids}-instructions`} label="Instructions" hint="Saved in SYSTEM.md in its agent folder.">
+      <Field id={`${ids}-instructions`} label={words.instructions} hint={words.instructionsHint}>
         <textarea id={`${ids}-instructions`} class="input agent-instructions-input" rows={8} value={draft.instructions} maxLength={MAX_SYSTEM_MD}
           onInput={(event) => set('instructions', text(event))} />
       </Field>
       <div class="agent-editor-actions">
-        <Button variant="ghost" onClick={() => props.onDone()}>Cancel</Button>
-        <Button variant="primary" type="submit" busy={busy} disabled={!valid || !hasChanges(patch)}>Save</Button>
+        <Button variant="ghost" onClick={() => props.onDone()}>{words.cancel}</Button>
+        <Button variant="primary" type="submit" busy={busy} disabled={!valid || !hasChanges(patch)}>{words.save}</Button>
       </div>
     </form>
   );
