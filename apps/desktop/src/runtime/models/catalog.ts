@@ -7,7 +7,7 @@
 // its models "<id>:<model>" and what the file says joins its listing (catalog-named.ts); an older "<provider>:<model>" still finds them.
 // B-078 (D16): a started catalog's full refresh also asks for the daily keyless price list (price-feed.ts) – it prices only
 // models the curated priors leave unpriced – and, since 14.11., for the daily global model rating (priors-feed.ts).
-// Every 30 min a started catalog lists all accounts again (cooling ones too), so a model a provider adds while the app
+// Every 6 h a started catalog lists all accounts again (cooling ones too), so a model a provider adds while the app
 // runs is in the catalog, the menu and the routing without a restart.
 // Never: proves entitlement (only a completed turn does) or throws from refresh (per-account errors are logged).
 
@@ -33,7 +33,7 @@ export interface CatalogDeps {
   priors: Priors;
   /** Debounce for account events (default 1500 ms). */
   debounceMs?: number;
-  /** How often a started catalog lists every account again (default 30 min). */
+  /** How often a started catalog lists every account again (default 6 h). */
   relistMs?: number;
   /** B-078: the daily keyless price list (price-feed.ts) of a started catalog – false: never (tests; nor the global model rating, priors-feed.ts); a function: its GET. */
   priceFeed?: false | FeedDeps['fetch'];
@@ -141,11 +141,19 @@ export class Catalog implements ModelCatalog {
   // ---------------------------------------------------------------- refresh
 
   /** Re-lists every listable account (unforced: at most every 10 min) and rebuilds. */
-  refresh(options: { force?: boolean } = {}): Promise<void> {
+  refresh(options: { force?: boolean; startup?: boolean } = {}): Promise<void> {
     if (this.inflight && this.inflightFull) return this.inflight; // coalesce with the running full refresh
     if (!options.force) {
       const last = this.kv().get<number>(NS, 'refreshed_at') ?? 0;
-      if (this.s.clock.now() - last < REFRESH_INTERVAL_MS) return this.inflight ?? Promise.resolve();
+      if (this.s.clock.now() - last < REFRESH_INTERVAL_MS) {
+        if (!options.startup) return this.inflight ?? Promise.resolve();
+        // A plan can gain models without changing the account fingerprint. On a quick restart,
+        // merge Codex reads with pending detection events and leave the full refresh timestamp alone.
+        for (const account of this.s.accounts.list()) {
+          if (account.provider === 'codex' && isListable(account)) this.pendingAccounts.add(account.id);
+        }
+        return this.flush();
+      }
     }
     this.pendingFull = true;
     return this.drain();

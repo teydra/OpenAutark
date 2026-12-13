@@ -6,6 +6,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { listCodexModels } from '../../../src/runtime/engines/codex/reads.ts';
+import { Catalog } from '../../../src/runtime/models/catalog.ts';
+import { resolvePin, routeOrder } from '../../../src/runtime/routing/pins.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { account, setup, standardSetup } from './harness.ts';
 
@@ -77,7 +80,6 @@ test('a started catalog lists every account again on its own', async () => {
   const h = setup();
   h.accounts.upsert(account('acc_codex', 'codex'), false);
   h.engine('codex').lists.set('codex', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['medium'] }]);
-  const { Catalog } = await import('../../../src/runtime/models/catalog.ts');
   const catalog = new Catalog({ services: () => h.services, priors: PRIORS, debounceMs: 0, priceFeed: false, relistMs: 20 });
   await catalog.refresh({ force: true });
   catalog.start();
@@ -94,4 +96,72 @@ test('a started catalog lists every account again on its own', async () => {
   } finally {
     catalog.stop();
   }
+});
+
+test('quick restart discovers a newly visible Codex model on the same plan inside the full refresh throttle', async (t) => {
+  const h = setup();
+  const plan = account('acc_plan', 'codex');
+  h.accounts.upsert(plan, false);
+  h.accounts.upsert(account('acc_signed_out', 'codex', { state: 'needs_login' }), false);
+  const later = 'quartz-orbit-42';
+  h.accounts.upsert(account('acc_key', 'openai'), false);
+  h.engine('openai').lists.set('openai', [{ model: later, name: 'Quartz Orbit', efforts: [] }]);
+  let enabled = false;
+  const calls: string[] = [];
+  h.engine('codex').listModels = async (owner) => {
+    calls.push(owner.id);
+    return listCodexModels({
+      async request<T>(method: string, params?: unknown) {
+        assert.equal(method, 'model/list');
+        assert.deepEqual(params, { limit: 100, includeHidden: false, cursor: null });
+        return { data: [
+          { model: 'original' },
+          { model: later, displayName: 'Quartz Orbit', hidden: !enabled, supportedReasoningEfforts: [{ reasoningEffort: 'high' }] },
+          { model: 'private', hidden: true },
+        ] } as T;
+      },
+    }, new Map());
+  };
+  await h.catalog.refresh();
+  const pin = `codex:${later}`;
+  assert.ok(h.catalog.get('codex:original'));
+  assert.ok(h.catalog.get(`openai:${later}`));
+  assert.equal(resolvePin(h.catalog.list(), pin, routeOrder(h.services)), undefined);
+  const lastFull = h.catalog.status().refreshedAt;
+  enabled = true;
+  h.clock.advance(60_000);
+  const restarted = new Catalog({ services: () => h.services, priors: PRIORS, priceFeed: false });
+  restarted.start();
+  t.after(() => restarted.stop());
+  await restarted.refresh({ startup: true });
+  await restarted.refresh();
+  assert.deepEqual(calls, [plan.id, plan.id]);
+  assert.deepEqual(h.engine('openai').calls, ['acc_key']);
+  assert.equal(restarted.status().refreshedAt, lastFull);
+  const model = restarted.get(pin)!;
+  assert.equal(resolvePin(restarted.list(), pin, routeOrder(h.services)), model);
+  assert.equal(model.model, later);
+  assert.equal(model.name, 'Quartz Orbit');
+  assert.equal(model.engine, 'codex');
+  assert.deepEqual(model.accounts, [plan.id]);
+  assert.deepEqual(model.efforts, ['high']);
+  assert.equal(model.available, true);
+  assert.equal(restarted.get('codex:private'), undefined);
+  assert.ok(h.of('models.updated').at(-1)?.some((m) => m.id === model.id));
+  assert.deepEqual(h.secretUses, []);
+});
+
+test('startup merges pending Codex account changes and keeps the last listing on a read failure', async (t) => {
+  const h = await standardSetup();
+  h.catalog.start();
+  t.after(() => h.catalog.stop());
+  const codex = h.engine('codex');
+  codex.lists.set('acc_codex', new Error('offline'));
+  h.accounts.upsert({ ...h.accounts.get('acc_codex')!, plan: 'updated' });
+  await h.catalog.refresh({ startup: true });
+  await h.catalog.flush();
+  assert.deepEqual(codex.calls, ['acc_codex', 'acc_codex']);
+  assert.ok(h.warnings.some((w) => w.message === 'model list failed'));
+  assert.deepEqual(h.catalog.get('codex:gpt-6.1-sol')?.accounts, ['acc_codex']);
+  assert.deepEqual(h.engine('claude').calls, ['acc_claude']);
 });
