@@ -296,8 +296,7 @@ const capital = (words: string): string => words.charAt(0).toUpperCase() + words
 
 /** The allowed values of `def` in words. */
 function allowedText(def: KeyDef): string | undefined {
-  if (def.type === 'number') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
-  if (def.type === 'integer') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
+  if (def.type === 'number' || def.type === 'integer') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
   if (def.options && def.type === 'array') return `Any of: ${def.options.join(', ')}`;
   if (def.options) return `Options: ${def.options.map(shown).join(' | ')}`;
   return def.allowed ? capital(def.allowed) : undefined;
