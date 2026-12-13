@@ -1,3 +1,6 @@
+// Text for the phone's speech bubble (phone.say).
+// Owns: folding whitespace, shortening the line and labels, and deduplicating and limiting buttons. Never: talks to the phone.
+
 import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
 
 /** The bubble's one line: whitespace folded, at most PHONE_SAY_MAX characters (cut with an ellipsis). */
