@@ -2,7 +2,7 @@
 // no phone sound is taken, the phone's sound comes in after PRIME_MS in order and without gaps at PHONE_GAIN, waits at most
 // BACKLOG_MS (the oldest go), starts over after running dry, and the limiter never lets a sample past LIMIT and lets go
 // within RELEASE_MS; PhoneAudioText – the switch's words with the calls' speaker and consent half-sentence, the reasons'
-// lines in both languages; and the wiring read from the sources (the manifest's mediaProjection type and permission, the
+// English lines in both language modes; and the wiring read from the sources (the manifest's mediaProjection type and permission, the
 // question asked at a take's start and never at the switch, the whole screen on Android 14+, no audio focus for a dictation,
 // the fallback to the microphone alone). Never: a device test (the capture, the question and KeepAlive run on a phone).
 package com.teydralab.autark.android.phoneuse;

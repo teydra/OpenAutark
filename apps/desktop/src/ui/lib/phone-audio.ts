@@ -59,8 +59,8 @@ export type DictationSamples = (samples: Float32Array, rate: number, nativePcm?:
 
 export function withPhoneAudio(onSamples: DictationSamples, own: () => Promise<Pick<Microphone, 'close'>>, signal: AbortSignal): Promise<Pick<Microphone, 'close'>> {
   if (phoneAudioWanted()) return openPhoneMix(onSamples, own);
-  if (!isAndroidApp()) return own();
-  if (!nativeDictationMic()) return Promise.reject(new Error('Android dictation needs an updated, connected app.'));
+  // Older shells can load this UI without supporting mic.start. Choose once, before asking permission.
+  if (!nativeDictationMic()) return own();
   return openPhoneMix(onSamples, undefined, appPort, signal);
 }
 
