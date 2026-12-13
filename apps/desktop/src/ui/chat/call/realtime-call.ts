@@ -206,6 +206,9 @@ const browserDeps: RealtimeDeps = {
 
 let current: { stop(): void } | null = null;
 let pendingLive: { conversationId: string; callId?: string } | null = null;
+// Each outstanding calls.start remembers calls claimed by a newer winner, including
+// the gap between LiveFailed and the voice conversation publishing its session.
+const liveStartClaims = new Set<Set<string>>();
 
 /** The answer audio's output, made and resumed synchronously inside the tap; null where audio cannot play. */
 export function prepareRealtimeOutput(): AudioContext | null {
@@ -309,17 +312,23 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   if (current) stopRealtime(); // Unpublish the stopped call before calls.start can fail or another session can start.
   const attempt = { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) };
   pendingLive = attempt;
+  const newerClaims = new Set<string>();
+  liveStartClaims.add(newerClaims);
   let started: ResultOf<'calls.start'>;
   try {
     started = await deps.call('calls.start', attempt);
   } catch (error) {
     if (pendingLive === attempt) pendingLive = null;
     throw error;
+  } finally {
+    liveStartClaims.delete(newerClaims);
   }
   if (pendingLive !== attempt) {
     discardRealtimeOutput(output);
     // Both attempts can get the same open call, even if the newer one fell back to voice.
-    if (voiceSessions.peek().some((session) => session.callId === started.callId)) return;
+    if (newerClaims.has(started.callId)) return;
+    if (voiceSessions.peek().some((session) => session.callId === started.callId
+      || (!session.callId && session.conversationId === conversationId))) return;
     const activeId = pendingLive?.callId ?? realtimeCallId.peek();
     const activeChat = pendingLive?.conversationId ?? realtimeChat.peek();
     if (activeId ? activeId !== started.callId : activeChat !== conversationId) {
@@ -328,6 +337,7 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
     return;
   }
   pendingLive = null;
+  for (const claims of liveStartClaims) claims.add(started.callId);
   const failed = (message: string) => new LiveFailed(message, started.callId);
   if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
   if (started.joined) throw failed('This device is in the call beside another one.');
