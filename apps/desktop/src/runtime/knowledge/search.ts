@@ -55,7 +55,7 @@ export async function noteHits(vectors: MemoryVectors | undefined, index: WordIn
   try {
     found = await vectors.rank({
       query: text, limit: Math.max(1, limit - exact.length), // the exact hits stand first, so the words' top five must fit in the places left
-      words: ranked.map(({ item, score }) => ({ key: noteKey(item), score, ...(holdsAll(item, tokens) ? { full: true as const } : {}) })),
+      words: ranked.map(({ item, score }) => ({ key: noteKey(item), score })),
       docs: [...byKey].map(([key, item]) => meaningDoc(key, key, meaningText({ title: item.title, description: item.description, body: item.body }))),
     });
   } catch { return wordHits(index, corpus, items, text, limit, now, zone); } // the words stand alone
@@ -64,13 +64,6 @@ export async function noteHits(vectors: MemoryVectors | undefined, index: WordIn
     return item ? [{ item, score: hit.score, why: hit.byMeaning ? vectorWhy(item, now, zone) : wordWhy(item, tokens, now, zone) }] : [];
   });
   return [...exact.map((item) => ({ item, score: 1, why: wordWhy(item, tokens, now, zone) })), ...meant].slice(0, limit);
-}
-
-/** Does the note hold every word of the query? */
-function holdsAll(item: KnowledgeItem, tokens: readonly string[]): boolean {
-  if (!tokens.length) return false;
-  const haystack = foldText(`${item.title} ${item.description ?? ''} ${item.body}`);
-  return tokens.every((token) => haystack.includes(token));
 }
 
 function wordWhy(item: KnowledgeItem, tokens: readonly string[], now: number, zone: string | undefined): string {
