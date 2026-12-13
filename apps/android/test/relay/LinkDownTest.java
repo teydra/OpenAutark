@@ -9,6 +9,7 @@
 // (6) Felix' review of 6e72e779: A's end, being reported while B is taken over, never sets B offline afterwards (the report and the
 // choice of the page's channel are one step – the page's state call is held mid-report, B's takeover waits behind it or the report
 // ends first, never B's "up" followed by A's late "down"); (7) stop() while ensureLink() is still running stays silent when it then fails.
+// And one move the page is told of (21.1.69): (8) a ring rung on PC B is answered there – pageTo(B) moves the page from A.
 // Never: a network test against the real meeting server, or a claim about how Android's sockets end (a phone does that).
 package com.teydralab.autark.android.relay;
 
@@ -119,6 +120,7 @@ public final class LinkDownTest {
         stoppedConnectionStaysSilent(handshake);
         lateEndOfAIsNotBsDown(handshake);
         stopDuringEnsureLinkStaysSilentWhenItFails(handshake);
+        thePageMovesToThePcThatRang(handshake);
         System.out.println(assertions + " link-down assertions passed.");
     }
 
@@ -240,6 +242,31 @@ public final class LinkDownTest {
             check(rig.down.get() == 0, "a stopped connection's failed link reports nothing down: " + rig.down.get());
             check(rig.page.last().equals("true:PC A"), "and leaves the page's state alone: " + rig.page.states);
         }
+    }
+
+    /** (8): the page rides PC A, a ring rang on PC B: the page moves to B and hears so; a PC this phone has no pin of moves nothing. */
+    private static void thePageMovesToThePcThatRang(Map<String, Object> h) throws Exception {
+        Rig rig = new Rig(h, "ws://127.0.0.1:1/relay");
+        rig.channelA(true);
+        rig.connection.settleNow();
+        check(rig.connection.pageTo("dev_a"), "the page is on that PC already");
+        check(!rig.connection.knows("dev_unknown") && !rig.connection.pageTo("dev_unknown"), "no such PC on this phone: nothing to move to, it answers where it is");
+        check(rig.connection.knows("dev_b") && !rig.connection.pageTo("dev_b"), "PC B has no channel yet: not there");
+        rig.connection.settleNow();
+        check(rig.page.last().equals("true:PC A"), "a pin never blocks the page: it stays on A while B has no channel: " + rig.page.states);
+        rig.channelB();
+        rig.connection.settleNow();
+        check(rig.connection.pageTo("dev_b"), "B's channel opened within the pin: the page is on PC B");
+        List<String> states = rig.page.states;
+        check(states.subList(states.size() - 2, states.size()).equals(Arrays.asList("false:null", "true:PC B")), "the page hears a new session on PC B: " + states);
+        check(rig.down.get() == 0, "a move is no drop");
+        // the link flaps on the ringing PC's channel: the page rides A meanwhile and returns when B's channel is back (not stuck on A)
+        rig.pipes.get(1).drop();
+        rig.connection.settleNow();
+        check(rig.page.last().equals("true:PC A") && !rig.connection.pageTo("dev_b"), "B's channel dropped: the page rides A meanwhile: " + rig.page.states);
+        rig.channelB();
+        rig.connection.settleNow();
+        check(rig.connection.pageTo("dev_b") && rig.page.last().equals("true:PC B"), "B's channel is back within the pin: the page returns to PC B: " + rig.page.states);
     }
 
     private static Thread workerOf() {

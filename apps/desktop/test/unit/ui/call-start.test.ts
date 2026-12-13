@@ -24,6 +24,8 @@ function deps(over: Partial<TalkDeps> = {}, started: { joined?: true; voice?: { 
     voice: async (_conversationId, callId) => { done.push(`voice ${callId ?? ''}`.trim()); return true; },
     miss: (_conversationId, miss, callId) => { done.push(`miss ${miss.why} ${callId}`); },
     error: () => undefined,
+    move: async () => true,
+    pause: async () => undefined,
     ...over,
   };
   return { done, all };

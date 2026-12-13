@@ -43,7 +43,7 @@ export function createConversation(deps: CreateDeps, input: Parameters<ChatServi
   const conversation: Conversation = {
     id: input.id ?? syncedId(deps.db, 'ch', now, input.createdBy), // identity-sync P4: a new chat's id is a stamp
     // B-050 K2: without a given title a chat stays untitled – each viewer sees the other members' names
-    // (shared/text/chat-names.ts displayTitle) until a first human message names it (chat/service.ts deriveTitle).
+    // (shared/text/chat-names.ts displayTitle) until a first human message names it (chat/service.ts deriveTitle; a line said in a call never does).
     // A given id is a task's thread (tasks/thread.ts): named by its task (chat/titles.ts), never by a first line.
     title,
     titleNamed: Boolean(title) || input.id !== undefined,

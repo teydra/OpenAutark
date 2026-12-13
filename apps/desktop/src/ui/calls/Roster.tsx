@@ -2,7 +2,7 @@
 // who is in the call, on the in-call screen. The agents the voice speaks for as big faces (a ring on who speaks now) with
 // their Digest line under each ("running tests · 2m", "on hold (was: …)", "idle" – tap: their live work page); a long
 // press or right click on a face: Send to background, Remove, Show work. The agents in the background as one line
-// ("Listening: Cleo, Dan +8 ›") that opens their list with Bring in; Luna's quiet line under it; people in the call or
+// ("Listening: Cleo, Dan +8 ›") that opens their list with Bring in; the Gate's quiet line under it; people in the call or
 // ringing as a line of names. With a call floor the face of the agent who speaks next has a dashed ring.
 // Owns: the roster's markup and its menus. Never: changes roles itself (call-live-store.ts setRole).
 
@@ -16,7 +16,7 @@ import { go } from '../lib/router.ts';
 import { knownAgentMap } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { setRole } from './call-live-store.ts';
-import { digestLine, gateLine, inAgents, listeningAgents, listeningLine } from './in-call-model.ts';
+import { digestLine, gateLine, inAgents, listeningAgents, listeningLine, whyLine } from './in-call-model.ts';
 
 /** An agent's face: its own picture when this device knows it, else its initials. */
 export function Face(props: { agentId: string; name: string; size: number; working?: boolean }) {
@@ -32,18 +32,19 @@ function InFace(props: { state: CallLiveState; agent: CallAgentState; size: numb
     { label: 'Show work', icon: 'terminal-window', onSelect: () => go.work(agent.agentId) },
   ] }, { items: [{ label: 'Remove from call', icon: 'x', danger: true, onSelect: () => setRole(state.callId, agent.agentId, 'out') }] }]);
   const line = digestLine(agent, state.stop?.doing[agent.agentId]);
+  const why = whyLine(agent);
   const next = !agent.speaking && state.floor?.next?.agentId === agent.agentId; // the call floor: brought in to speak next (FloorQueue.tsx)
   return (
     <li class={`call-in${agent.speaking ? ' speaking' : ''}${next ? ' next' : ''}${agent.held ? ' held' : ''}`} data-agent={agent.agentId} {...menu}>
       <span class="call-in-face"><Face agentId={agent.agentId} name={agent.name} size={props.size} working={agent.working} /></span>
       <span class="call-in-name">{agent.name}{agent.agentId === state.lead && <span class="call-lead" title="Picks up first"> · lead</span>}</span>
       <button type="button" class="call-in-doing" title={`What ${agent.name} does now – open the work`} onClick={() => go.work(agent.agentId)}>{line}</button>
-      {agent.why && agent.by !== 'start' && <span class="call-in-why">{agent.by === 'gate' ? 'Luna' : agent.by.startsWith('agent:') ? 'brought in' : 'added'} – {agent.why}</span>}
+      {why && <span class="call-in-why">{why}</span>}
     </li>
   );
 }
 
-/** The faces of the agents in, their lines, the listening line, Luna's line and the people. */
+/** The faces of the agents in, their lines, the listening line, the Gate's line and the people. */
 export function Roster(props: { state: CallLiveState; now: number; compact?: boolean }) {
   const { state } = props;
   const faces = inAgents(state);

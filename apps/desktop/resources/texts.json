@@ -37,8 +37,8 @@
    "minApp": "0.3.34"
   },
   "prompts/standard.md": {
-   "v": 40,
-   "sha256": "11c44ce13693d3d5d1513585549610be76d6f7710a58d1377f03e1ff5eac00fa",
+   "v": 47,
+   "sha256": "71a8714eea600dcf72b08a68a1e54f609a67f0f35e3196064f18e7331982e134",
    "minApp": "0.3.53"
   },
   "prompts/subconscious.md": {
@@ -152,8 +152,8 @@
    "minApp": "0.3.48"
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 5,
-   "sha256": "ea20def9bf51e0e31749a8ba226f5b97beae1031596d51bcb2fa2b141a65e95c",
+   "v": 6,
+   "sha256": "f3982a35c25cdae0daf56d441f6e085c59c6022f9d9dcfbedfa640d7ba728bab",
    "minApp": "0.3.48"
   },
   "skills/answer-my-phone/SKILL.md": {
@@ -217,9 +217,9 @@
    "minApp": "0.3.27"
   },
   "skills/chats/SKILL.md": {
-   "v": 6,
-   "sha256": "e1cc7a5ad2f6974fd0b73aa30199169acf0f2e9dafc4bec3b423be8d6f2e1995",
-   "minApp": "0.3.46"
+   "v": 8,
+   "sha256": "138ff248f5703370910f1629a4ea9442b74f0f6253f580b509afbd5319218c61",
+   "minApp": "0.3.53"
   },
   "skills/competing-attempts/SKILL.md": {
    "v": 2,
@@ -387,9 +387,9 @@
    "minApp": "0.3.27"
   },
   "skills/team-coordination/SKILL.md": {
-   "v": 4,
-   "sha256": "53714c1f76673b4d0dc3682dfeee125966611c28eff290e43c12e0b90bf1eb17",
-   "minApp": "0.3.35"
+   "v": 5,
+   "sha256": "2b40958b54acc04f3ba0d57aeb8bb37f8ba521ad1a6696d492c3198808e0f3fe",
+   "minApp": "0.3.54"
   },
   "skills/telegram-setup/SKILL.md": {
    "v": 1,

@@ -38,11 +38,16 @@ export interface InstallDeps {
   unpack?: (archive: string, into: string) => Promise<void>;
   /** Free bytes on the disk of `dir` (default: statfs; undefined = unknown, not checked). */
   freeDisk?: (dir: string) => Promise<number | undefined>;
+  /** Disk space that must stay free after this install, besides the model's own files (default none). */
+  keepFree?: number;
+  /** Ends the download (the .part file stays for a later try); the install then rejects with code 'cancelled'. */
+  signal?: AbortSignal;
   idleMs?: number;
   now?: () => number;
 }
 
 const fail = (message: string) => new WorkforceError('unavailable', message);
+const stopped = (model: LocalSpeechModel) => new WorkforceError('cancelled', `The download of ${model.label} was stopped.`);
 
 /** The system tar: %SystemRoot%\System32\tar.exe on Windows (never a tar of some other PATH entry), else tar. */
 export function systemTar(): string {
@@ -87,13 +92,14 @@ async function installNow(model: LocalSpeechModel, deps: InstallDeps): Promise<v
   const root = speechRoot(deps.dataDir);
   await mkdir(root, { recursive: true });
   if (isInstalled(deps.dataDir, model)) return;
+  if (deps.signal?.aborted) throw stopped(model);
   const part = partFile(deps.dataDir, model);
   const total = model.download.bytes;
   let have = await sizeOf(part);
   if (have > total) { await rm(part, { force: true }); have = 0; }
   const free = await (deps.freeDisk ?? diskFree)(root);
-  const needed = total - have + model.sizeMb * 1_000_000 + DISK_MARGIN;
-  if (free !== undefined && free < needed) throw fail(`Not enough disk space for ${model.label}: it needs about ${Math.ceil(needed / 1_000_000)} MB, ${Math.floor(free / 1_000_000)} MB are free.`);
+  const needed = total - have + model.sizeMb * 1_000_000 + DISK_MARGIN + (deps.keepFree ?? 0);
+  if (free !== undefined && free < needed) throw new WorkforceError('unavailable', `Not enough disk space for ${model.label}: it needs about ${Math.ceil(needed / 1_000_000)} MB, ${Math.floor(free / 1_000_000)} MB are free.`, { details: { disk: true } });
 
   let hash = createHash('sha256');
   if (have > 0) await hashInto(part, hash);
@@ -141,6 +147,8 @@ async function fetchInto(model: LocalSpeechModel, part: string, have: number, ha
     (timer as { unref?: () => void }).unref?.();
   };
   const now = deps.now ?? Date.now;
+  const onStop = () => controller.abort();
+  if (deps.signal?.aborted) controller.abort(); else deps.signal?.addEventListener('abort', onStop, { once: true });
   alive();
   let output: ReturnType<typeof createWriteStream> | undefined;
   let oversize = false; // the server's file is not the catalog's: the part goes, the next try starts clean
@@ -182,12 +190,14 @@ async function fetchInto(model: LocalSpeechModel, part: string, have: number, ha
     deps.progress?.('downloading', done, total);
     return hash;
   } catch (error) {
+    if (deps.signal?.aborted) throw stopped(model);
     if (error instanceof WorkforceError) throw error;
     throw fail(controller.signal.aborted
       ? `The download of ${model.label} stalled. Try again – it continues where it stopped.`
       : `Could not download ${model.label}. Check the connection and try again – it continues where it stopped.`);
   } finally {
     if (timer) clearTimeout(timer);
+    deps.signal?.removeEventListener('abort', onStop);
     if (output) await new Promise<void>((resolve) => output!.end(() => resolve()));
     if (oversize) await rm(part, { force: true });
   }

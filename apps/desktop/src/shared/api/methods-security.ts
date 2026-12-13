@@ -1,7 +1,7 @@
 // RPC contract part: money (spend journal) and secrets. Handlers: runtime/rpc/handlers/security.ts.
 // Merged into Methods by module augmentation. Owns: these method shapes. Never: behaviour.
 
-import type { BrowserSource, DeletedLeft, GuidedResult } from '../model/browser-export.ts';
+import type { BrowserSource, DeletedLeft, ExportedFile, GuidedResult, LeftFiles } from '../model/browser-export.ts';
 import type { SecretExportSummary, SecretFolder, SecretImportSummary, SecretInfo, SecretInputLog, SpendEntry } from '../model/security.ts';
 
 declare module '../api/methods.ts' {
@@ -26,6 +26,10 @@ declare module '../api/methods.ts' {
     'secrets.browserCancel': { params: void; result: { ok: true } };
     /** The person's "Delete it": deletes the export files the last cancelled or timed-out export named in `left`. */
     'secrets.browserDeleteLeft': { params: void; result: DeletedLeft };
+    /** After an export that did not end cleanly (Autark was closed while it waited): the password export files still in the person's folders – paths only. */
+    'secrets.browserLeft': { params: void; result: LeftFiles };
+    /** The person's "Import and delete": the file they chose (`path`) or the export files just named – imported when a browser's password export header is its first line, then deleted. */
+    'secrets.browserTake': { params: { path?: string; check?: boolean }; result: { results: SecretImportSummary[]; files: ExportedFile[]; left?: string[] } };
     /** B-044, 'permissions': the metadata files without a stored value ("value missing") and the files' quiet notices. */
     'secrets.folder': { params: void; result: SecretFolder };
     /** owner 06.12.2026: an input recording's status and who recorded or replayed it when, on which device, with what result. */

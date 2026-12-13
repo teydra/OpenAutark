@@ -22,7 +22,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Bus } from '../bus.ts';
 import type { Device } from '../../shared/model/devices.ts';
-import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX, type PhoneUseAttach, type PhoneUseOp, type PhoneUseReply } from '../../shared/api/methods-phone.ts';
+import { PHONE_BUTTON_MAX, type PhoneUseAttach, type PhoneUseOp, type PhoneUseReply } from '../../shared/api/methods-phone.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
@@ -31,7 +31,10 @@ import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, 
 import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
+import { sayButtons, sayLine } from './bubble-text.ts';
 import { phoneGone, phoneLate } from './late.ts';
+
+export { sayButtons, sayLine };
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
@@ -385,24 +388,6 @@ export class AppPhones implements PhoneDriver {
       model: event.model ?? current?.model, screen: event.screen ?? current?.screen, ready: event.ready ?? current?.ready ?? false, sockets: (current?.sockets ?? 0) + 1,
     });
   }
-}
-
-/** The bubble's one line: whitespace folded, at most PHONE_SAY_MAX characters (cut with an ellipsis). */
-export function sayLine(value: string): string {
-  const line = String(value ?? '').replace(/\s+/g, ' ').trim();
-  return line.length > PHONE_SAY_MAX ? `${line.slice(0, PHONE_SAY_MAX - 1)}…` : line;
-}
-
-/** The question's buttons: whitespace folded, cut to PHONE_BUTTON_MAX, distinct, at most PHONE_SAY_BUTTONS_MAX; empty
- *  ones dropped. An empty list still asks (✕ alone; the app adds ✓ for ask). */
-export function sayButtons(values: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    let label = String(value ?? '').replace(/\s+/g, ' ').trim();
-    if ([...label].length > PHONE_BUTTON_MAX) label = `${[...label].slice(0, PHONE_BUTTON_MAX - 1).join('')}…`;
-    if (label && !out.includes(label) && out.length < PHONE_SAY_BUTTONS_MAX) out.push(label);
-  }
-  return out;
 }
 
 const str = (value: unknown, max = 300) => (typeof value === 'string' && value ? value.slice(0, max) : undefined);

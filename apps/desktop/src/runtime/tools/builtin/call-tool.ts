@@ -23,10 +23,15 @@ const WHY_MAX = 200;
 const SAY_MAX = 600;
 const WITH_MAX = 5;
 
+type RingFeel = { volume?: number; vibrate?: boolean };
+
 /** My note in the result: what happens now (an option, in my words). */
-export const CALL_NOTE = `It rings for ${RING_MS / 1000} s on the devices in ringing. When they pick up, my live voice opens with my first sentence (say, else why) and carries the talk; their words reach me as their lines in this chat. A decline or no answer comes back to me as a turn.`;
+export const CALL_NOTE = `It rings for ${RING_MS / 1000} s on the devices in ringing. When they pick up, my live voice opens with my first sentence (say, else why) and carries the talk; their words reach me as their lines in this chat. If nobody picks up, it stops by itself. A decline ("Declined") or no answer ("Not answered") comes back to me as a turn, and when they are in a call my result says "Busy" – then I write in the chat or call again later.`;
 /** Calls rebuilt: the ringing note names the devices and how loud ("Pixel (sound), Office PC (display only)"). */
-export const ringingNote = (devices: readonly RingDevice[]) => `${CALL_NOTE} Ringing: ${devices.map((one) => `${one.name} (${one.alert === 'sound' ? 'sound' : 'display only'})`).join(', ')}.`;
+export const ringingNote = (devices: readonly RingDevice[], feel: RingFeel = {}) => {
+  const how = (one: RingDevice) => one.alert === 'sound' ? ['sound', ...(feel.volume !== undefined ? [`volume ${feel.volume}`] : []), ...(feel.vibrate === false ? ['no vibration'] : [])].join(', ') : 'display only';
+  return `${CALL_NOTE} Ringing: ${devices.map((one) => `${one.name} (${how(one)})`).join(', ')}.`;
+};
 export const RINGING_NOTE = 'My call already rings in this chat; when they pick up, my live voice opens with my first sentence. What I write there in a <chat> block now they read in the chat.';
 /** Added when the call rings in my 1:1 although another chat was meant: the person is not a member there. */
 export const MOVED_NOTE = 'It rings in my 1:1 with them, as they are not in that chat.';
@@ -57,7 +62,13 @@ function brought(ctx: ToolContext, conversationId: string, names: readonly strin
   return out;
 }
 
-const callPerson = defineTool<{ why?: string; say?: string; with?: string[]; chatId?: string; to?: string; room?: string; devices?: 'auto' | string[]; alert?: 'sound' | 'display'; urgent?: boolean }>({
+/** The agent's volume (rounded, kept in 0–100) and vibrate choice; what it left out stays out, so an older phone and a default ring behave as before. */
+function ringFeel(args: { volume?: unknown; vibrate?: unknown }): RingFeel {
+  const volume = typeof args.volume === 'number' && Number.isFinite(args.volume) ? Math.min(100, Math.max(0, Math.round(args.volume))) : undefined;
+  return { ...(volume !== undefined ? { volume } : {}), ...(typeof args.vibrate === 'boolean' ? { vibrate: args.vibrate } : {}) };
+}
+
+const callPerson = defineTool<{ why?: string; say?: string; with?: string[]; chatId?: string; to?: string; room?: string; devices?: 'auto' | string[]; alert?: 'sound' | 'display'; volume?: number; vibrate?: boolean; urgent?: boolean }>({
   name: 'chat.call',
   description: 'Ring the person, or join a room\'s call. to: "human" (or their name) rings them in my 1:1 with them, on their devices for 45 s; my live voice opens with say, else why. room: a room\'s or group chat\'s id – I join the call running there without ringing anyone; when nobody is in it I get "Nobody is in … now" and no call starts. chatId names the chat the same way: a group or room joins, a 1:1 rings there. With none of them: this chat – a 1:1 rings, a group or room joins. to goes alone, without room or chatId. Agents I bring into a running call with call.invite; colleagues cannot be rung directly yet.',
   inputSchema: {
@@ -70,7 +81,9 @@ const callPerson = defineTool<{ why?: string; say?: string; with?: string[]; cha
       with: { type: 'array', items: { type: 'string' }, maxItems: WITH_MAX, description: 'Agents of the chat in the call from the start.' },
       chatId: { type: 'string', description: 'A chat instead of this one: a group or room joins, a 1:1 rings there (my 1:1 with them when they are not in it).' },
       devices: { anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'array', items: { type: 'string', maxLength: 120 }, minItems: 1, maxItems: 8 }], description: "'auto' (default): their phones and a PC they use now. Or device ids, names or numbers from devices.list – e.g. only the phone at night." },
-      alert: { type: 'string', enum: ['sound', 'display'], description: "sound (default) rings; display shows the call without any sound or vibration. At night every ring is display only unless they allowed urgent phone rings." },
+      alert: { type: 'string', enum: ['sound', 'display'], description: "My choice for this call: sound rings (default); display only shows the call, with no sound and no vibration. The person's own 'Display only' setting for a device and the night quiet hours win over a sound ring (unless urgent and they allowed urgent phone rings)." },
+      volume: { type: 'integer', minimum: 0, maximum: 100, description: "How loud a sound ring is, 0–100 of the phone's own ring volume (default 100; the phone's volume setting and silent mode still apply, and its system volume stays as it was). Gentle for a friendly call, high for something that matters." },
+      vibrate: { type: 'boolean', description: "Whether a sound ring also vibrates the phone (default true). false: sound only." },
       urgent: { type: 'boolean', description: 'It cannot wait: at night a phone may sound if they allowed it.' },
     },
     additionalProperties: false,
@@ -125,12 +138,13 @@ const callPerson = defineTool<{ why?: string; say?: string; with?: string[]; cha
     }
     const say = args.say?.replace(/\s+/g, ' ').trim();
     const devices = Array.isArray(args.devices) ? args.devices.map(String).filter((one) => one.trim()) : 'auto';
+    const feel = ringFeel(args);
     const result = await ringPerson(ctx.services, rings, {
       conversationId, agentId: ctx.agent.id, why: why.slice(0, WHY_MAX), ...(say ? { say: say.slice(0, SAY_MAX) } : {}), agents,
-      devices: Array.isArray(devices) && devices.length === 0 ? 'auto' : devices, alert: args.alert === 'display' ? 'display' : 'sound', urgent: args.urgent === true,
+      devices: Array.isArray(devices) && devices.length === 0 ? 'auto' : devices, alert: args.alert === 'display' ? 'display' : 'sound', ...feel, urgent: args.urgent === true,
     });
     if (result.state === 'refused') return json({ ok: false, ...result, chatId: conversationId });
-    const note = result.state === 'ringing' ? ringingNote(result.ringing) : result.note;
+    const note = result.state === 'ringing' ? ringingNote(result.ringing, feel) : result.note;
     return json({ ok: true, ...result, chatId: conversationId, ...(result.until ? { untilIso: iso(result.until) } : {}), note: moved ? `${note} ${MOVED_NOTE}` : note });
   },
 });

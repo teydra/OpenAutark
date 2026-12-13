@@ -15,7 +15,7 @@ import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
-import { LATE_LINE, NO_LANE_LINE, PAID_LINE, sayNoLane } from '../../../src/runtime/calls/no-lane.ts';
+import { LATE_LINE, NO_LANE_LINE, PAID_LINE, PAID_NOTE, sayNoLane } from '../../../src/runtime/calls/no-lane.ts';
 import { CallTalker } from '../../../src/runtime/calls/talker.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeVoice, type FakeSaid } from './voice-fake.ts';
@@ -140,6 +140,24 @@ test('the line is said again after the person\'s next line, and only once while 
   assert.equal(programRows(h).length, 2, 'the person spoke again: heard again');
   sayNoLane(services, h.chat.id, h.callId, paidOff());
   assert.equal(programRows(h).length, 2, 'and once more not');
+});
+
+// 3.4.69 (c), Sara's F3 run: paid use off – besides the line, the call card gets one note that carries the Allow (the in-call screen reads details.allow), once like the line.
+test('paid use off: one card note with allow "paid" beside the line – several failing asks add no second; a plain "unavailable" adds none (3.4.69)', async () => {
+  const notes = (h: ReturnType<typeof setup>) => h.rows().filter((m) => m.kind === 'status' && m.meta.status?.details?.allow === 'paid');
+  const h = setup(() => paidOff());
+  const services = h.services as RuntimeServices;
+  sayNoLane(services, h.chat.id, h.callId, paidOff());
+  sayNoLane(services, h.chat.id, h.callId, paidOff());
+  assert.deepEqual(notes(h).map((m) => [m.meta.status?.type, m.meta.status?.text, m.meta.status?.details?.callId]), [['note', PAID_NOTE, h.callId]]);
+  h.say('Hallo?'); // through the talker: its ask fails on the lock, the person's next line is answered by the line and the note again
+  await settled();
+  assert.equal(notes(h).length, 2);
+  assert.equal(programRows(h).length, 2);
+
+  const plain = setup(() => '');
+  sayNoLane(plain.services as RuntimeServices, plain.chat.id, plain.callId, new WorkforceError('unavailable', 'No model can run now.'));
+  assert.equal(notes(plain).length, 0);
 });
 
 // Fix after the review: the voice spoke as a paused lead, whose wakes the dispatcher holds, while the active agents listened.

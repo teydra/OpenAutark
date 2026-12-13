@@ -14,7 +14,10 @@ interface Box { left: number; right: number; top: number; bottom: number; width:
 type Bounds = { x: number; y: number; width: number; height: number };
 
 const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui/workspace/native-surface.ts');
-const load = async () => (await import(pathToFileURL(file).href)) as { pageBounds: (rect: Box, grips: readonly Box[]) => Bounds };
+const load = async () => (await import(pathToFileURL(file).href)) as {
+  pageBounds: (rect: Box, grips: readonly Box[]) => Bounds;
+  clearOf: (bounds: Bounds, boxes: readonly Box[]) => Bounds | null;
+};
 const box = (left: number, right: number, top = 40, bottom = 800): Box => ({ left, right, top, bottom, width: right - left });
 
 test('a grip on the slot\'s left edge: the page begins where the grip ends', async () => {
@@ -34,4 +37,26 @@ test('whole pixels inside the slot; a hidden grip, one elsewhere or one above th
   assert.deepEqual(pageBounds(box(100, 500), [{ ...box(96, 96), width: 0 }]), { x: 100, y: 40, width: 400, height: 760 }, 'full view\'s grip has no width');
   assert.deepEqual(pageBounds(box(100, 500), [box(284, 292)]), { x: 100, y: 40, width: 400, height: 760 }, 'the sidebar\'s grip lies elsewhere');
   assert.deepEqual(pageBounds(box(100, 500, 40, 800), [box(96, 104, 0, 40)]), { x: 100, y: 40, width: 400, height: 760 }, 'a grip that ends above the slot');
+});
+
+// 3.1.240 (the call bar lies over a pane's page; the page's native view painted over its card): clearOf gives it room.
+const page: Bounds = { x: 900, y: 90, width: 380, height: 700 };
+const bar = (left: number, right: number, top: number, bottom: number): Box => box(left, right, top, bottom);
+
+test('clearOf: the small pill pushes the page\'s top edge below it, 8 px clear', async () => {
+  const { clearOf } = await load();
+  assert.deepEqual(clearOf(page, [bar(1100, 1264, 100, 140)]), { x: 900, y: 148, width: 380, height: 642 });
+});
+
+test('clearOf: the open panel (over half the page) hides the page – null', async () => {
+  const { clearOf } = await load();
+  assert.equal(clearOf(page, [bar(884, 1264, 100, 660)]), null);
+});
+
+test('clearOf: a bar beside the page, under it, or only on its 1 px edge changes nothing', async () => {
+  const { clearOf } = await load();
+  assert.deepEqual(clearOf(page, [bar(500, 880, 100, 660)]), page, 'beside it (left of the pane)');
+  assert.deepEqual(clearOf(page, [bar(1000, 1200, 790, 830)]), page, 'below it');
+  assert.deepEqual(clearOf(page, [bar(1279, 1400, 100, 200)]), page, 'only 1 px of overlap');
+  assert.deepEqual(clearOf(page, []), page, 'no bar');
 });

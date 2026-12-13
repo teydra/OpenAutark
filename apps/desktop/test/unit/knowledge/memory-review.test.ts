@@ -81,11 +81,11 @@ test('a note the words miss is found by its meaning once the queue embedded it; 
   assert.deepEqual(await store.search({ text: 'soup' }), []);
 });
 
-test('a note written again or edited by hand gets its new meaning when a search next asks, not before', async (t) => {
+test('a note written again or edited by hand gets its new meaning in the background queue, without a search asking', async (t) => {
   const { root, store, vectors, embedder, watcher, clock } = world(t);
   const { path: file } = store.memoryWrite({ folder: 'company', title: 'Server', text: 'The server stands in Graz.' });
-  await store.search({ text: 'server' });
   await vectors.settled();
+  assert.ok(embedder.documents.some((text) => text.includes('Graz')), 'a write queues its note');
   const documents = embedder.documents.length;
   clock.advance(1000);
   store.memoryWrite({ path: file, title: 'Server', text: 'The server stands in Linz.' });
@@ -93,9 +93,7 @@ test('a note written again or edited by hand gets its new meaning when a search 
   watcher.nudge('memory', ['company', 'hand.md']);
   watcher.flush('memory');
   await vectors.settled();
-  assert.equal(embedder.documents.length, documents, 'a write or an edit embeds nothing by itself');
-  await store.search({ text: 'server' });
-  await vectors.settled();
+  assert.ok(embedder.documents.length > documents, 'a write or an edit queues the changed note');
   assert.ok(embedder.documents.some((text) => text.includes('Linz')) && embedder.documents.some((text) => text.includes('moved to Wien')));
 });
 

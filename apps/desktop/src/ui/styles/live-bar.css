@@ -1,7 +1,7 @@
 /* The chat's live bar above the composer (ui/chat/LiveBar.tsx): one 28 px line per agent or part at work – dot, name,
    what it does (ellipsis), the time, and (F21) the agent's Stop in a fixed 92 px slot at the row's end, wide enough for
    "Stopping…", so the line never changes width; a split part's slot stays empty. Same axis and width as the composer and the question
-   strip (ask-strip.css); at most four lines show, more scroll inside the bar (a stable gutter), so the messages above
+   strip; at most four lines show, more scroll inside the bar (a stable gutter), so the messages above
    keep their room. Hover only colours the line. Tokens only – light and dark – and phone width.
    Owner 19.11.2026: a 24 px ▾ cell starts each line (LiveBar.tsx); an open line adds its box under it
    (LiveBarMore.tsx) – the recent steps in a short box that scrolls on its own, then "Watch live" – and the bar may

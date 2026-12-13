@@ -13,6 +13,9 @@
 // the app leaving the screen end it too; it shows over the lock screen like the bubble. Text the bubble puts in its field
 // (dictated words) comes in through set(), with the caret where it belongs. A start Android blocked ends after START_MS. ended() comes once. Phone use
 // never sees this window: UseService skips it and reads the app under it, and its field is not for accessibility.
+// Every caret set here is clamped to the field's own length (12.12.2026, S23: a 42,442-character dictated draft hit an 8000
+// LengthFilter, setText kept 8000, setSelection(42442) threw and the app died with the draft); the field has no length cap –
+// the PC's one limit (LINE_TEXT_MAX) refuses a too long send, and the refusal comes back with the words in the field.
 // Never: shows anything itself, keeps the text, or stays after typing ended.
 package com.teydralab.autark.android.phoneuse;
 
@@ -28,7 +31,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.Editable;
-import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -87,7 +89,7 @@ public final class BubbleTyping extends Activity {
     static void set(String now, int at) {
         String next = now == null ? "" : now;
         BubbleTyping typing = open;
-        if (typing != null && typing.input != null) { typing.input.setText(next); typing.input.setSelection(BubbleCaret.at(at, next.length())); }
+        if (typing != null && typing.input != null) { typing.input.setText(next); typing.input.setSelection(BubbleCaret.at(at, typing.input.length())); }
         else if (waiting != null) { text = next; caret = BubbleCaret.at(at, next.length()); }
     }
 
@@ -153,10 +155,9 @@ public final class BubbleTyping extends Activity {
                 return true;
             });
         }
-        input.setFilters(new InputFilter[] { new InputFilter.LengthFilter(BubbleChat.TEXT_MAX) }); // the line's cap, not a silent cut
         input.setAlpha(0f);
         input.setText(text);
-        input.setSelection(caret);
+        input.setSelection(BubbleCaret.at(caret, input.length())); // the field's own length, never the asked one
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }

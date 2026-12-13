@@ -11,6 +11,8 @@ declare module '../contracts/models.ts' {
     memoryRead(path: string): MemoryFile | undefined;
     /** Creates or updates a file (same folder and title = that file); findable at once (and embedded where an embedding model is chosen, services.vectors). */
     memoryWrite(input: MemoryWriteInput & { by?: string }): MemoryWriteResult;
+    /** Queues the meaning of every note for the embedding model now on (no wait); how many wait. */
+    indexMeaning?(): Promise<number>;
     /** Deletes a file with its vectors and old versions. */
     memoryForget(path: string): { removed: boolean };
   }

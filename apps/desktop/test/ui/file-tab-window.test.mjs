@@ -390,16 +390,11 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await page.waitForFunction(() => /Fridays/.test(document.querySelector('.pane-file .file-read')?.textContent ?? ''));
   await shot('14-memory-open-light');
 
-  // ---- an agent's page: SYSTEM.md and last-prompt.md open the same way
+  // The shared profile no longer links internal prompt and agent folder files.
   const agents = await rpc.call('agents.list');
   await page.evaluate((id) => { location.hash = `#/team/${id}`; }, agents[0].id);
-  const systemRow = page.locator('.agent-row', { hasText: 'SYSTEM.md' });
-  await systemRow.getByRole('button', { name: 'Open' }).click();
-  await page.waitForFunction(() => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === 'SYSTEM.md');
-  await readPage.waitFor();
-  await shot('15-agent-system-light');
-  await page.locator('.agent-row', { hasText: 'last-prompt.md' }).getByRole('button', { name: 'Open' }).click();
-  await page.waitForFunction(() => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === 'last-prompt.md');
+  await page.locator('.agent-view .profile').waitFor();
+  assert.equal(await page.locator('.agent-view .agent-row', { hasText: /SYSTEM\.md|last-prompt\.md/ }).count(), 0);
 
   // The chat's area at phone width (its Files row above the composer) is a narrow-layout check of the mobile shell,
   // which B-084 is rebuilding; it belongs with that shell's own window test. The Files feature itself (the not-found
@@ -409,7 +404,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
 
   // ---- 08.12.2026: the same HTML file as a chat attachment opens in the pane as its page (last: it leaves the workspace route)
   const stored = await rpc.call('files.upload', { name: 'letter.html', mime: 'text/html', dataBase64: Buffer.from(html).toString('base64') });
-  const [chat] = await rpc.call('chats.list');
+  const chat = await rpc.call('chats.direct', { memberId: agents[0].id });
   await rpc.call('messages.send', { conversationId: chat.id, body: 'Your letter', attachments: [{ fileId: stored.id, name: 'letter.html', mime: 'text/html', size: html.length }] });
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
   await page.locator('.attachments .file-chip-open[title="letter.html"]').first().click();

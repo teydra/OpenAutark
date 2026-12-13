@@ -103,7 +103,7 @@ const fromPc = (name: keyof PcDefaults) => (pc: PcDefaults) => pc[name];
 const useKey = (use: ModelUse): KeyDef => {
   const names = use === 'decision' || use === 'embeddings' ? 'Settings › Models and the tool app.status name that model' : 'Settings › Models and wf call models.uses name that model';
   const auto = use === 'speech' ? '"auto" (speaks with what Text to speech takes)' : `"auto" (the app takes what is connected; ${names})`;
-  const local = use === 'voice' ? ', or "local" (calls on this PC\'s speech)' : use === 'tts' || use === 'speech' || use === 'embeddings' ? ', or "local" (this PC)' : '';
+  const local = use === 'voice' ? ', or "local" (calls on this PC\'s speech)' : use === 'embeddings' ? ', or "standard" / "small" (this PC\'s own model; "auto" takes Standard from about 8 GB of RAM, else Small)' : use === 'tts' || use === 'speech' ? ', or "local" (this PC)' : '';
   return text(use, `${USE_LABELS[use]} – ${USE_ABOUT[use].charAt(0).toLowerCase()}${USE_ABOUT[use].slice(1)}`,
     use === 'work'
       ? `"auto" (the app takes what your plans, API keys and local servers offer; ${names}), a model "<connection>:<model>" (a connection of the section providers, also with a name its server does not list; wf call models.list lists the rest), or a plan such as "codex" (its best model for each turn)`

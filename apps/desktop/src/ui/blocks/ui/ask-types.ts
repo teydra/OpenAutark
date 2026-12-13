@@ -1,6 +1,7 @@
 // Props every ask widget receives from AskBlock (the calm shell around it).
 // Owns: the widget ↔ shell contract. Never: widget logic.
 
+import type { ComponentChildren } from 'preact';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
 
 export interface AskWidgetProps {
@@ -15,4 +16,6 @@ export interface AskWidgetProps {
   /** Who asked (the to-do's creator): a PC file it names opens on that agent's home PC first. In a chat the message's
    *  `data-author` says it. */
   authorId?: string;
+  /** The shell's own control that stands behind a choice's "More" with its options there (a permission ask's "Switch to Trust AI"). */
+  more?: ComponentChildren;
 }

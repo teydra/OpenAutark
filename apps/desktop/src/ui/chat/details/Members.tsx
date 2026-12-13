@@ -7,7 +7,7 @@
 // session.can; not in system or archived chats) asks for a name and shows the agent's token once,
 // with Copy, until Done – together with the `/ws` address(es) it can use (the PC: pwa.state through
 // shared externalSocketUrls, read again after every reconnect – lib/use-load.ts; a phone: the address it reached the PC on).
-// F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries, history rule).
+// F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries).
 // B-078 D7: a 1:1 stays two – it has no "Add"; "Start a group with them" opens New chat with its members chosen.
 // Owns: member rows, the picker and the connect form. Never: deletes agents (only membership),
 // hides historical authors (their messages stay in the chat) or keeps a token after Done.
@@ -31,7 +31,7 @@ import { pushToast, toastError } from '../../lib/toasts.ts';
 import { AgentAvatar, Button, confirm, Icon, Popover } from '../../lib/ui.tsx';
 import { useLoad } from '../../lib/use-load.ts';
 import type { MenuItem } from '../../lib/ui.tsx';
-import { HistoryRow, PersonMemberRow, peopleCandidates, personMembers } from './PeopleMembers.tsx';
+import { PersonMemberRow, peopleCandidates, personMembers } from './PeopleMembers.tsx';
 
 async function changeMembers(chatId: string, change: { add?: string[]; remove?: string[]; lead?: string }, failTitle: string): Promise<void> {
   try { await rpc.call('chats.members', { id: chatId, ...change }); } catch (error) { toastError(error, failTitle); }
@@ -250,7 +250,6 @@ export function Members(props: { chat: ConversationSummary }) {
         {external.map((member) => <ExternalRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
         {humans.map((member) => <PersonMemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
       </ul>
-      {(humans.length > 0 || canEdit) && <HistoryRow chat={chat} />}
     </section>
   );
 }

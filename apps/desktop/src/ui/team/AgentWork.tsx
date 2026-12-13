@@ -14,7 +14,7 @@ import { EmptyState, Spinner } from '../lib/ui.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { keptPage } from '../lib/kept-page.ts';
-import { activity, isMobile } from '../lib/store.ts';
+import { activity, agentName, isMobile } from '../lib/store.ts';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
 import { go } from '../lib/router.ts';
 import { AgentLog, useAgentLog } from './AgentLog.tsx';
@@ -23,8 +23,36 @@ import { TitleMenu } from './TitleMenu.tsx';
 import { agentMenu } from './menus.ts';
 import { WorkNow, WorkTasks } from './WorkNow.tsx';
 import { atEnd, lastEnded, nowCards } from './agent-work.ts';
+import { hasScopedWorkReader, profileRunAccess } from './profile-foundation.ts';
+import { profileWords } from './profile-words.ts';
+import { nextProfileWake } from './profile-next.ts';
+import { time } from '../lib/format.ts';
+import { isWorking, ownRun } from '../lib/working.ts';
+
+/** The agent's next wake-up (nextWake, C's watcher); no line while nothing is set. */
+function NextWake(props: { agentId: string }) {
+  const at = nextProfileWake(props.agentId);
+  return at === undefined ? null : <p class="agent-next">{profileWords().next}: {time(at)}</p>;
+}
 
 export function AgentWork(props: { agentId: string }) {
+  if (hasScopedWorkReader()) return <ScopedAgentWork {...props} />;
+  const words = profileWords();
+  const run = ownRun(props.agentId);
+  const forName = run && profileRunAccess(run).forName;
+  return (
+    <div class="agent-view agent-work">
+      <Header zone="main" class="agent-header" lead={backCell(() => go.agent(props.agentId))}
+        title={agentName(props.agentId)} cells={phoneFeedbackCells()} />
+      <div class="agent-scroll"><div class="agent-column">
+        {isWorking(props.agentId) ? <p>{words.working}{forName && ` · ${words.forPrincipal} ${forName}`}</p> : <p>{words.workUnavailable}</p>}
+        <NextWake agentId={props.agentId} />
+      </div></div>
+    </div>
+  );
+}
+
+function ScopedAgentWork(props: { agentId: string }) {
   const { agentId } = props;
   const { agent, missing } = useAgent(agentId);
   const state = useAgentLog(agentId);
@@ -75,6 +103,7 @@ export function AgentWork(props: { agentId: string }) {
         <div class="agent-column" {...menu}>
           <WorkNow agentId={agentId} cards={cards} last={state.log ? lastEnded(state.log.runs) : undefined} onJump={jumpToRun} />
           <WorkTasks agentId={agentId} />
+          <NextWake agentId={agentId} />
           <section class="agent-log" aria-label="Activity log">
             <h3 class="agent-section-title">Activity log</h3>
             <AgentLog state={state} answersOpen={!isMobile.value} />

@@ -33,7 +33,7 @@ export function wireRepair(dataDir: string, company: string | null, testData: st
     repairDownloads: () => testData ? path.resolve(`${testData}-downloads`) : app.getPath('downloads'),
     userFolders: () => testData
       ? { downloads: path.resolve(`${testData}-downloads`), documents: path.resolve(`${testData}-documents`), desktop: path.resolve(`${testData}-desktop`) }
-      : { downloads: app.getPath('downloads'), documents: app.getPath('documents'), desktop: app.getPath('desktop') },
+      : { downloads: app.getPath('downloads'), documents: app.getPath('documents'), desktop: app.getPath('desktop'), more: (['music', 'pictures', 'videos', 'home'] as const).map(name => app.getPath(name)) },
     repairFresh: schema => {
       assertFree();
       try {

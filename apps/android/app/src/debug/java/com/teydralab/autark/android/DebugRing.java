@@ -3,7 +3,8 @@
 // feeds a fake 'notify' event of kind 'call' into the same code path the PC's event takes (AppNotices.event → CallNotice.show).
 // Extras (all optional): id (default dbg1), ms (the ring lasts this long from now, default 45000; 0 = the time-up event, the notice goes),
 // alert ('sound' | 'display'; absent = absent in the event, like an older PC), title (Konrad · Autark), why, with (comma list), conv (chat id,
-// default ch_demo), devices (a JSON array text as the PC's `devices`). Never: exists in a release build, or reaches a PC.
+// default ch_demo), devices (a JSON array text as the PC's `devices`), volume (0–100) and vibrate (true|false) as the agent chose them in chat.call.
+// The same from a link (phones without adb for agents): DebugRingLink, http://ring-test.invalid/ring?alert=sound&volume=30&vibrate=false&ms=20000&id=x. Never: exists in a release build, or reaches a PC.
 package com.teydralab.autark.android;
 
 import android.content.BroadcastReceiver;
@@ -18,6 +19,8 @@ public final class DebugRing extends BroadcastReceiver {
         long ms = intent.getLongExtra("ms", 45_000);
         Map<String, Object> call = Json.map("id", orElse(intent.getStringExtra("id"), "dbg1"), "until", (double) (ms == 0 ? 0 : System.currentTimeMillis() + ms));
         if (intent.hasExtra("alert")) call.put("alert", intent.getStringExtra("alert"));
+        if (intent.hasExtra("volume")) call.put("volume", Double.parseDouble(intent.getStringExtra("volume"))); // --es volume 40
+        if (intent.hasExtra("vibrate")) call.put("vibrate", Boolean.parseBoolean(intent.getStringExtra("vibrate"))); // --es vibrate false
         String with = intent.getStringExtra("with");
         if (with != null) { ArrayList<Object> names = new ArrayList<>(); for (String name : with.split(",")) names.add(name.trim()); call.put("with", names); }
         String devices = intent.getStringExtra("devices");

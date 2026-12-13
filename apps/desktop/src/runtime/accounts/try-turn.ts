@@ -18,7 +18,7 @@ import { PROVIDER_NAMES, type Account, type Effort, type EngineId, type ModelInf
 import type { AccountService, Clock, EngineRegistry, ModelCatalog, NotificationService, Paths } from '../contracts.ts';
 import type { EngineEvent, EngineModel, EngineTurnResult } from '../engines/types.ts';
 import type { AccountTry } from '../../shared/api/methods-providers.ts';
-import { accountFailure, recordAccountFailure, recordAccountSuccess } from './failure.ts';
+import { accountFailure, providerQuote, recordAccountFailure, recordAccountSuccess } from './failure.ts';
 import { engineFor } from './candidates.ts';
 import { CLAUDE_FREE_PLAN } from './cli.ts';
 import { HELPER_DIR } from '../decision/engine-runner.ts';
@@ -158,8 +158,8 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
 function explain(deps: TryDeps, account: Account, label: string, model: string, result: EngineTurnResult): AccountTry {
   const kind = accountFailure(result);
   const message = firstLine(result.error?.message);
-  const said = result.error?.details?.providerSaid;
-  const quoted = typeof said === 'string' ? ` The provider said: “${said}”` : '';
+  const quote = providerQuote(result.error?.details);
+  const quoted = quote ? ` ${quote}` : '';
   if ((kind === undefined || kind === 'overload') && PLAN_TEXT.test(message) && !/\blimit/i.test(message) && !VERSION_TEXT.test(message)) {
     try { deps.accounts.markUnavailable(account.id, 'error'); } catch { /* bookkeeping only */ }
     return fail('plan', account.provider === 'claude' ? CLAUDE_FREE_PLAN : message);

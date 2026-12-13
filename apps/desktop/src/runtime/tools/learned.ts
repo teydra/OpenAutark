@@ -55,7 +55,7 @@ export function promoteLearned(services: Pick<RuntimeServices, 'db' | 'clock'>, 
 }
 
 /** What an engine is offered directly: the mode's core set, the learned tools and the meta tools (registry offerFor). */
-export function engineOffer(services: RuntimeServices, agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[] {
+export function engineOffer(services: RuntimeServices, agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native'; lean?: boolean }): ToolSpec[] {
   const tools = services.tools;
   if (!tools.offerFor) return tools.specsFor(agent, mode, engine);
   let learned: string[] = [];
