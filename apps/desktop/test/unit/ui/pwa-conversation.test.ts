@@ -19,6 +19,7 @@ import { browserSpeech } from '../../../src/ui/chat/composer/device-speech.ts';
 import { PageConversation } from '../../../src/ui/chat/composer/pwa-conversation.ts';
 import type { PageConversationDeps } from '../../../src/ui/chat/composer/pwa-conversation.ts';
 import { conversationAvailable } from '../../../src/ui/chat/composer/voice.ts';
+import { joinCall } from '../../../src/ui/chat/call/call-start.ts';
 import { callMuted, LISTEN_ONLY_LINE, setCallMuted, setListenOnly } from '../../../src/ui/chat/call/mute.ts';
 import { toasts } from '../../../src/ui/lib/toasts.ts';
 import { realtimeChat } from '../../../src/ui/lib/shell-state.ts';
@@ -42,6 +43,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
   const hide: Array<() => void> = [];
   let feed: ((samples: Float32Array, rate: number) => void) | null = null;
   const heldMics: Array<() => void> = [];
+  const live: Array<{ callId: string; conversationId: string; state: 'running'; holder: string }> = [];
   const heldChats: Array<() => void> = [];
   let clock = 1000;
   let seq = 0;
@@ -55,10 +57,10 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
         if (method === 'chats.get') { if (options.noChat) throw new Error('Chat not found.'); return { id: params?.id, title: `Chat ${String(params?.id)}` }; }
         if (method === 'voice.transcribe') return { text: 'Call Teydra tomorrow' };
         if (method === 'calls.start' && options.joinError) throw new Error(options.joinError);
-        if (method === 'calls.start') return { callId: `call_${String(params?.conversationId)}` };
+        if (method === 'calls.start') return { callId: params?.callId ?? `call_${String(params?.conversationId)}`, holder: '/device:pc' };
         if (method === 'messages.send' && options.sendError) throw new Error(options.sendError);
         if (method === 'messages.send') return { id: `msg_${++seq}`, seq, conversationId: params?.conversationId, meta: {} };
-        if (method === 'calls.live') return { calls: [] };
+        if (method === 'calls.live') return { calls: live };
         return { ok: true };
       }) as PageConversationDeps['rpc']['call'],
       on: ((_event: string, listener: (message: Message) => void) => { observers.push(listener); return () => {}; }) as PageConversationDeps['rpc']['on'],
@@ -69,8 +71,8 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
       openMicrophone: async (onSamples) => {
         log.push('microphone');
         if (options.micError) throw new DOMException('Capture failed', options.micError);
-        if (options.missing) return null;
         if (options.holdMic) await new Promise<void>((resolve) => { heldMics.push(resolve); });
+        if (options.missing) return null;
         feed = onSamples;
         return { stream: {} as MediaStream, close: () => log.push('microphone closed') };
       },
@@ -101,8 +103,37 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
   const sends = () => calls.filter((call) => call.method === 'messages.send').map((call) => call.params);
   const release = (held: Array<() => void>) => () => { for (const resolve of held.splice(0)) resolve(); };
   const reconnect = () => { for (const listener of opened) listener(); };
-  return { conversation, reconnect, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, releaseMic: release(heldMics), releaseChat: release(heldChats), now: () => clock };
+  return { conversation, rpc: deps.rpc, live, reconnect, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, releaseMic: release(heldMics), releaseChat: release(heldChats), now: () => clock };
 }
+
+test('Join cannot reclaim the sound from a phone that took over while capture was pending', async () => {
+  for (const missing of [true, false]) {
+    const f = setup({ holdMic: true, missing });
+    const call = { conversationId: 'ch_room', callId: 'call_running', holder: '/device:pc', state: 'running' as const };
+    f.live.push(call);
+    const unexpected = () => assert.fail('No engine switch on a device-speech join');
+    const joining = joinCall(call.conversationId, call.callId, {
+      call: f.rpc.call, prepare: () => null, discard: () => {},
+      engine: unexpected, live: unexpected, realtime: unexpected, realtimeOn: unexpected,
+      miss: unexpected, error: unexpected, move: unexpected, pause: unexpected,
+      voice: async (chat, answerId, started) => {
+        await assert.rejects(f.conversation.start(chat, answerId, started), { name: 'ConversationCancelled' });
+        return false;
+      },
+    });
+    await tick();
+    assert.deepEqual(f.log, ['calls.start', 'microphone']);
+    call.holder = '/device:phone';
+    f.releaseMic();
+    await joining;
+    assert.deepEqual(f.calls.map(({ method }) => method), ['calls.start', 'chats.get', 'calls.live']);
+    assert.equal(f.conversation.active, false);
+    assert.ok(!f.log.includes('listen only true'));
+    assert.ok(!f.views.some((view) => view?.status === 'listening'));
+    assert.ok(f.log.includes('release chat:ch_room'));
+    if (!missing) assert.ok(f.log.includes('microphone closed'));
+  }
+});
 
 test('one utterance: microphone first, then record → upload → voice.transcribe (profile language) → messages.send marked spoken live', async () => {
   const f = setup({ language: 'de-DE' });

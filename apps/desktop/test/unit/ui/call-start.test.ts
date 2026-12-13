@@ -5,9 +5,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { joinCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
-import { LiveFailed } from '../../../src/ui/chat/call/realtime-call.ts';
+import { joinCall, startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
+import { LiveFailed, startLive } from '../../../src/ui/chat/call/realtime-call.ts';
+import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { MicrophoneFailure } from '../../../src/ui/lib/microphone.ts';
+import { TAKEN_OVER } from '../../../src/shared/model/call.ts';
+import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
 
 function deps(over: Partial<TalkDeps> = {}, started: { joined?: true; voice?: { engine: string; transport: string; offer: { id: string } } } = {}) {
   const done: string[] = [];
@@ -19,10 +22,10 @@ function deps(over: Partial<TalkDeps> = {}, started: { joined?: true; voice?: { 
     prepare: () => { done.push('output'); return null; },
     discard: () => undefined,
     engine: async () => ({ engine: 'codex-live' }),
-    live: async (_conversationId, _onEnd, _output, callId) => { done.push(`live ${callId}`); },
-    realtime: async (_conversationId, _onEnd, _output, callId) => { done.push(`realtime ${callId}`); },
+    live: async (_conversationId, _onEnd, _output, target) => { assert.ok(typeof target === 'object'); done.push(`live ${target.callId}`); },
+    realtime: async (_conversationId, _onEnd, _output, target) => { assert.ok(typeof target === 'object'); done.push(`realtime ${target.callId}`); },
     realtimeOn: () => true,
-    voice: async (_conversationId, callId) => { done.push(`voice ${callId ?? ''}`.trim()); return true; },
+    voice: async (_conversationId, answerId, attached) => { assert.equal(answerId, undefined); done.push(`voice ${attached?.callId}`); return true; },
     miss: (_conversationId, miss, callId) => { done.push(`miss ${miss.why} ${callId}`); },
     error: () => undefined,
     move: async () => true,
@@ -32,7 +35,10 @@ function deps(over: Partial<TalkDeps> = {}, started: { joined?: true; voice?: { 
   return { done, all };
 }
 
-const noMic = async () => { throw new LiveFailed('No microphone found.', 'call_x'); };
+const noMic: TalkDeps['live'] = async (_chat, _end, _output, target) => {
+  assert.ok(typeof target === 'object');
+  throw new LiveFailed('No microphone found.', target);
+};
 const CODEX_LIVE = { engine: 'codex-live', transport: 'webrtc', offer: { id: 'codex-live' } };
 const REALTIME = { engine: 'gpt-realtime', transport: 'socket', offer: { id: 'gpt-realtime' } };
 
@@ -46,6 +52,15 @@ test('joining with a realtime voice takes the same call', async () => {
   const { done, all } = deps({ engine: async () => null }, { voice: REALTIME });
   await joinCall('ch_a', 'call_x', all);
   assert.deepEqual(done, ['output', 'calls.start', 'realtime call_x']);
+});
+
+test('a late realtime join refused after takeover does not request another microphone or start fallback', async () => {
+  const { done, all } = deps({
+    engine: async () => null,
+    realtime: async () => { throw new RpcError({ code: 'conflict', message: TAKEN_OVER }); },
+  }, { voice: REALTIME });
+  await joinCall('ch_a', 'call_x', all);
+  assert.deepEqual(done, ['output', 'calls.start']);
 });
 
 for (const chat of ['ch_room', 'ch_direct']) {
@@ -102,7 +117,37 @@ test('join in a group: beside another device\'s voice, or with the free voice na
 });
 
 test('join in a group: a live leg that cannot connect says why and falls to the voice conversation, never silently', async () => {
-  const miss = deps({ live: async () => { throw new LiveFailed('Voice offline', 'call_x'); } }, { voice: CODEX_LIVE });
+  const miss = deps({ live: async () => { throw new Error('Voice offline'); } }, { voice: CODEX_LIVE });
   await joinCall('ch_group_of_five', 'call_x', miss.all);
   assert.deepEqual(miss.done, ['output', 'calls.start', 'miss Voice offline call_x', 'voice call_x']);
+});
+
+test('a live start without an ID releases only its own new call when final fallback fails', async () => {
+  for (const opened of [true, undefined] as const) {
+    for (const result of [false, 'reject', true] as const) {
+      const started = { callId: 'call_x', holder: '/device:pc', opened };
+      const requests: unknown[] = [];
+      const call = (async (method: string, params: unknown) => { requests.push([method, params]); return started; }) as TalkDeps['call'];
+      const unexpected = () => assert.fail('No media leg without a microphone');
+      const media: MediaLegDeps = {
+        call, mic: async () => null, on: unexpected, peer: unexpected, audio: unexpected, meter: unexpected,
+        calls: unexpected, watchCalls: unexpected, now: unexpected, every: unexpected, wait: unexpected,
+      };
+      const { all } = deps({
+        call,
+        live: (chat, end, output, target) => startLive(chat, end, output, target, media),
+        voice: async (_chat, answerId, attachment) => {
+          assert.equal(answerId, undefined);
+          assert.equal(attachment, started);
+          if (result === 'reject') throw new Error('Fallback failed');
+          return result;
+        },
+      });
+      const starting = startCall('ch_a', undefined, all);
+      if (result === 'reject') await assert.rejects(starting, /Fallback failed/);
+      else await starting;
+      assert.deepEqual(requests, [['calls.start', { conversationId: 'ch_a' }],
+        ...(opened && result !== true ? [['calls.end', { callId: 'call_x' }]] : [])]);
+    }
+  }
 });

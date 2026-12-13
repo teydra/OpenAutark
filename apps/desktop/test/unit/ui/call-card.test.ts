@@ -162,6 +162,14 @@ function fakeDeps() {
   return { deps, sent, pulls, feed: (samples: Float32Array) => onSamples!(samples, 24_000) };
 }
 
+test('realtime after Join opens on the existing holder without requesting another handoff', async () => {
+  const { deps } = fakeDeps();
+  const requests: unknown[] = [];
+  deps.call = (async (method: string, params: unknown) => { requests.push([method, params]); throw new Error('Moved'); }) as RealtimeDeps['call'];
+  await assert.rejects(startRealtime('ch_a', () => {}, deps, null, { callId: 'call_a', holder: '/device:pc' }), /Moved/);
+  assert.deepEqual(requests, [['calls.realtimeOpen', { conversationId: 'ch_a', callId: 'call_a', handoff: false }]]);
+});
+
 test('realtime: failed capture clears mute without opening or closing the running call', async () => {
   for (const name of ['NotAllowedError', 'NotReadableError', null]) {
     const { deps } = fakeDeps();

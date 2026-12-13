@@ -50,7 +50,7 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
       if (method === 'calls.end') { ended.push(params.callId as string); return { ok: true }; }
       if (method === 'calls.live') {
         if (options.live === 'unknown') throw new Error('The connection dropped.');
-        return { calls: (options.live ?? []).map((callId) => ({ callId })) };
+        return { calls: (options.live ?? []).map((callId) => ({ callId, conversationId: 'ch_a', state: 'running', holder: '/device:pc' })) };
       }
       if (method === 'messages.send') {
         if (sendError) throw sendError;
@@ -514,6 +514,41 @@ test('23.1.102: the call\'s own voice speaks before the person said anything; an
 });
 
 // ------------------------------------------------------------------ owner 19.11.2026: several devices in one call
+
+test('ordinary Join starts quiet, including beside the holder, and reads after a local line', async () => {
+  for (const joined of [true, undefined] as const) {
+    const t = setup(['My question'], { live: ['call_a'] });
+    const started = { callId: 'call_a', holder: joined ? '/device:phone' : '/device:pc', joined };
+    const view = await t.voice.start('ch_a', undefined, { started });
+    assert.deepEqual(t.starts, []);
+    t.reply('ch_a', 'Unrelated chat reply');
+    assert.deepEqual(t.spoken, []);
+    t.emit('message.created', { id: 'm_call', conversationId: 'ch_a', seq: 12, authorKind: 'agent', kind: 'text', state: 'final', body: 'Call voice', meta: { call: { id: 'call_a' } } } as Message);
+    assert.deepEqual(t.spoken, joined ? [] : ['Call voice']);
+    if (!joined) t.voice.spokenDone(view.id);
+    await t.voice.utterance(view.id, 'f1');
+    assert.equal(t.sent[0].call, 'call_a');
+    t.reply('ch_a', 'Answer here');
+    assert.deepEqual(t.spoken, joined ? ['Answer here'] : ['Call voice', 'Answer here']);
+  }
+});
+
+test('an explicit ID that joins beside the holder stays quiet, a direct answer still reads the opening', async () => {
+  const beside = setup([], { joined: true });
+  await beside.voice.start('ch_a', 'call_a');
+  beside.reply('ch_a', 'For the holder');
+  assert.deepEqual(beside.spoken, []);
+  const answer = setup([], { live: ['call_a'] });
+  await answer.voice.start('ch_a', 'call_a', { started: { callId: 'call_a', holder: '/device:pc' } });
+  answer.reply('ch_a', 'Opening line');
+  assert.deepEqual(answer.spoken, ['Opening line']);
+  assert.deepEqual(answer.starts, []);
+  answer.emit('message.updated', { conversationId: 'ch_a', kind: 'status', meta: { call: {
+    id: 'call_a', participant: 'device:phone', name: 'Phone', startedAt: 1, lines: [], joined: [{ participant: 'device:pc', name: 'PC' }],
+  } } } as unknown as Message);
+  assert.equal(answer.voice.active, false, 'the previous holder stops reading even when kept as a quiet leg');
+  assert.deepEqual(answer.ended, []);
+});
 
 test('owner 19.11.2026: a device joined beside the holder reads nothing until it hears a line; then the device that heard the newest line reads', async () => {
   const t = setup(['Und wie sieht es aus?'], { joined: true });

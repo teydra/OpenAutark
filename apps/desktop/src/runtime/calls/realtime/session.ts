@@ -114,7 +114,7 @@ export class RealtimeCalls {
   }
 
   /** `there` (21.1.69, calls.realtimeOpen): a ring is answered only on the PC that rang – another PC refuses before anything opens. */
-  async open(conversationId: string, device: CallDevice, signal?: AbortSignal, take?: string, there = false): Promise<{ sessionId: string; model: string; agentId: string }> {
+  async open(conversationId: string, device: CallDevice, signal?: AbortSignal, take?: string, there = false, handoff = true): Promise<{ sessionId: string; model: string; agentId: string }> {
     if (!this.s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
     admit(this.s, conversationId); // the door (call-door.ts), before the chat's history goes to a provider
     const record = take ? this.deps.log.record(conversationId, take) : undefined;
@@ -126,11 +126,12 @@ export class RealtimeCalls {
     const running = [...this.sessions.values()].find((session) => session.conversationId === conversationId);
     // the one rule (call-log.ts attachKind): only an answer or the person's own take may end the session running in this chat
     const kind = take && record ? attachOrRefuse(record, callState(record, this.s.clock.now()), device, take) : undefined;
-    const takes = kind === 'answer' || kind === 'take';
-    const holds = take !== undefined && this.deps.log.holder(take) === this.deps.log.who(device.key); // it took the call here already (calls.start)
-    const replaces = Boolean(running && take && running.callId === take && (running.device.key === device.key || takes || holds));
+    const takes = handoff && (kind === 'answer' || kind === 'take');
+    const holds = () => take !== undefined && this.deps.log.holder(take) === this.deps.log.who(device.key);
+    if (!handoff && !holds()) throw new WorkforceError('conflict', TAKEN_OVER);
+    const replaces = Boolean(running && take && running.callId === take && (running.device.key === device.key || takes || holds()));
     // A join is in the call whatever becomes of its voice: a refused one leaves it there, beside the voice that runs.
-    if (kind === 'join') this.deps.log.attach(conversationId, take!, device, signal ? { signal } : {});
+    if (handoff && kind === 'join') this.deps.log.attach(conversationId, take!, device, signal ? { signal } : {});
     if (running && !replaces) {
       throw new WorkforceError('conflict', take && running.callId === take ? VOICE_ELSEWHERE : 'Realtime voice already runs in this chat.');
     }
@@ -180,7 +181,12 @@ export class RealtimeCalls {
       throw new WorkforceError('unavailable', (error as Error).message || 'The realtime model could not be reached.');
     }
     if (session.closed) { try { session.handle?.close(); } catch { /* already closed */ } throw new WorkforceError('unavailable', session.closed); }
-    const taken = take ? this.taken(session, take, signal) : undefined;
+    // Join already moved the sound. A late provider must never move it back.
+    if (!handoff) {
+      if (!holds()) { this.end(session, TAKEN_OVER); throw new WorkforceError('conflict', TAKEN_OVER); }
+      session.holder = this.deps.log.who(device.key);
+    }
+    const taken = take && handoff ? this.taken(session, take, signal) : undefined;
     if (running && (replaces || running.device.key === device.key)) this.end(running, TAKEN_OVER); // B-081: the call came to this device, or this device opened again
     const ring = taken?.answered ? taken.record.ring : undefined; // B-081: I rang them – I open with my line
     if (ring) session.engine?.tell(ring.say || ring.why); // I rang them about this and they picked up: the voice opens with it

@@ -260,10 +260,18 @@ test('startLive: failed capture without a requested ID ends only a newly opened 
   }
 });
 
+test('startLive reuses Join through missing capture without a second handoff', async () => {
+  const h = harness();
+  const joined = { callId: CALL, holder: ME };
+  h.deps.mic = async () => null;
+  await assert.rejects(startLive(CHAT, () => {}, null, joined, h.deps), (error) => error instanceof LiveFailed && error.started === joined);
+  assert.deepEqual(h.calls, []);
+});
+
 test('startLive: a newly opened call stays available for listen-only fallback', async () => {
   const h = harness({ opened: true });
   h.deps.mic = async () => null;
-  await assert.rejects(startLive(CHAT, () => {}, null, undefined, h.deps), (error) => error instanceof LiveFailed && error.callId === CALL);
+  await assert.rejects(startLive(CHAT, () => {}, null, undefined, h.deps), (error) => error instanceof LiveFailed && error.started.callId === CALL && error.started.opened === true);
   assert.deepEqual(h.calls.map((call) => call.method), ['calls.start']);
 });
 
@@ -300,7 +308,7 @@ test('startLive: the call card shows the live call, End ends it; a voice that ca
   const failing = harness({ answer: async () => { throw new Error('No live voice engine can take this call now.'); } });
   await assert.rejects(startLive(CHAT, () => undefined, null, 'call_ring', failing.deps), (error: unknown) => {
     assert.ok(error instanceof LiveFailed);
-    assert.equal(error.callId, CALL);
+    assert.equal(error.started.callId, CALL);
     assert.equal(error.message, 'No live voice engine can take this call now.');
     return true;
   });

@@ -18,7 +18,7 @@
 // echo guard) and a person talking stops the reading, so a take that arrives here during one is the person's own words. Talking
 // never stops agent work. Besides the agents' lines, a system line of the chat's own call is read (runtime/calls/no-lane.ts).
 // A line of the call itself (its voice, that system line) is read before the person's first line too (23.1.102).
-// B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
+// B-081: answering an agent's ring starts reading immediately. From then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
 // quietly, without calls.end; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
@@ -39,8 +39,8 @@ import { HUMAN_ID } from '../ids.ts';
 import { callRecord } from '../model/call.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, sentencesDone, sessionEntries, speakable, unread } from './conversation-parts.ts';
-import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
+import { CALL_LOST, ConversationCancelled, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, attachCall, echoOf, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, sentencesDone, sessionEntries, speakable, unread } from './conversation-parts.ts';
+import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps, VoiceStart } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
 
@@ -77,41 +77,40 @@ export class VoiceSessions {
     return sessionEntries(this.chats, this.reading, this.transcribing, this.queue);
   }
 
-  /** `callId` takes that call. Listen-only needs a call up front because no spoken line can open one later. */
-  async start(conversationId: string, callId?: string, { requireCall = false }: { requireCall?: boolean } = {}): Promise<VoiceSessionView> {
+  /** Only a direct answer starts reading immediately. An ordinary Join brings its existing attachment. */
+  async start(conversationId: string, answerId?: string, options: VoiceStart = {}): Promise<VoiceSessionView> {
     const running = this.chats.find((chat) => chat.conversationId === conversationId);
     if (running) {
-      if (requireCall && running.starting) await running.starting;
-      if (requireCall && (!running.callId || !this.chats.includes(running))) throw new Error('Could not join the call.');
+      if (running.starting) await running.starting;
+      if (!this.chats.includes(running) || (options.requireCall && !running.callId) || (options.started && running.callId !== options.started.callId)) throw new Error('Could not join the call.');
       this.focus(running);
       return this.current();
     }
     if (this.chats.length >= MAX_VOICE_SESSIONS) throw new Error(SESSIONS_FULL);
-    // A call it takes: every new agent line is read from now on, the opening line first (it comes as an event).
-    const chat: Chat = { id: this.deps.newId(), conversationId, title: '', sentSeq: callId ? 0 : null, awaiting: false, sending: false, pending: '', spoken: new Set() };
+    const chat: Chat = { id: this.deps.newId(), conversationId, title: '', sentSeq: answerId && !options.started?.joined ? 0 : null, awaiting: false, sending: false, pending: '', spoken: new Set() };
     this.chats.unshift(chat);
     this.micId ??= this.deps.newId();
     this.hint = undefined;
-    chat.starting = this.attach(chat, callId, requireCall);
+    chat.starting = this.attach(chat, answerId, options);
     this.publish();
     return chat.starting;
   }
 
-  private async attach(chat: Chat, callId: string | undefined, requireCall: boolean): Promise<VoiceSessionView> {
+  private async attach(chat: Chat, answerId: string | undefined, options: VoiceStart): Promise<VoiceSessionView> {
     const { conversationId } = chat;
     try {
       const summary = await this.deps.rpc.call('chats.get', { id: conversationId }); // not_found for an unknown chat
       chat.title = summary.title ?? '';
       const release = await this.deps.rpc.subscribe(`chat:${conversationId}`);
-      if (!this.chats.includes(chat)) { release(); throw new Error('Voice conversation was cancelled.'); }
+      if (!this.chats.includes(chat)) { release(); throw new ConversationCancelled(); }
       chat.release = release;
-      const taking = callId ? { conversationId, callId } : { conversationId };
-      const call = await this.deps.rpc.call('calls.start', taking).catch((error: unknown) => { if (callId || requireCall) throw error; return undefined; });
-      if (!this.chats.includes(chat)) { this.endCall(call?.callId); throw new Error('Voice conversation was cancelled.'); }
-      if (requireCall && !call?.callId) throw new Error('Could not join the call.');
+      const call = await attachCall(this.deps.rpc, conversationId, answerId, options);
+      if (!this.chats.includes(chat)) { if (!options.started) this.endCall(call?.callId); throw new ConversationCancelled(); }
+      if (options.requireCall && !call?.callId) throw new Error('Could not join the call.');
       chat.callId = call?.callId;
       chat.holder = call?.holder;
       chat.joined = call?.joined === true;
+      if (chat.joined) chat.sentSeq = null;
       chat.starting = undefined;
       this.publish();
       return this.current();

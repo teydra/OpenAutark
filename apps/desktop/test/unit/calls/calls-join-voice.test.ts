@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { callRecord } from '../../../src/shared/model/call.ts';
+import { callRecord, TAKEN_OVER } from '../../../src/shared/model/call.ts';
 import { writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import type { LiveVoiceEngine, LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -96,10 +96,11 @@ test('another person\'s realtime voice with the callId alone brings the device i
 });
 
 test('3.1.182: the same person\'s join replaces the voice – the earlier device stays in, quiet', async (t) => {
-  const { phone, chat, rows, sessions, start } = setup(t);
+  const { owner, phone, chat, rows, sessions, start } = setup(t);
   const callId = await start();
   await phone.call('calls.start', { conversationId: chat.id, callId });
   await phone.call('calls.voiceOffer', { callId, sdp: OFFER });
+  await assert.rejects(owner.call('calls.realtimeOpen', { conversationId: chat.id, callId, handoff: false }), new RegExp(TAKEN_OVER));
   assert.equal(sessions[0].closed, true, 'the window\'s voice ended');
   assert.equal(sessions[1].closed, false, 'the phone\'s runs');
   assert.equal(rows().length, 1);

@@ -9,14 +9,15 @@
 // in the background, so there every conversation ends when the page is hidden (app switched, screen locked).
 // 3.4.59: a computer with no microphone at all still joins – it listens only (nothing is captured; replies are read and
 // call/people-call.ts uses the same microphone decision).
-// B-081: start with a callId takes that call (an agent's ring or a call on another device); agents' names for the
+// B-081: a ring is answered directly. Join passes its existing attachment. Agents' names for the
 // reading voice come from the org store. Each call turn's times go out once as calls.turn (ui/chat/call/turn-meter.ts).
 // Owns: the page side (capture, speaking, wake lock, hide, the chat topics it holds). Never: audio processing beyond
 // the capture, API keys (the runtime transcribes), or messages the loop did not send.
 
 import { newId } from '../../../shared/ids.ts';
 import type { Topic } from '../../../shared/api/protocol.ts';
-import { CALL_LOST, VoiceSessions } from '../../../shared/voice/conversation.ts';
+import { CALL_LOST, ConversationCancelled, VoiceSessions } from '../../../shared/voice/conversation.ts';
+import type { CallStart } from '../../../shared/model/call.ts';
 import type { ConversationRpc, VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { recordingProblem } from '../../lib/dictation.ts';
 import { platform } from '../../lib/platform.ts';
@@ -64,10 +65,7 @@ export interface PageConversationDeps {
   newId(): string;
 }
 
-/** The conversation was ended while it was starting – nothing to report. */
-export class ConversationCancelled extends Error {
-  constructor() { super('Voice conversation was cancelled.'); this.name = 'ConversationCancelled'; }
-}
+export { ConversationCancelled };
 
 export class PageConversation {
   private readonly deps: PageConversationDeps;
@@ -117,8 +115,8 @@ export class PageConversation {
   /** The chats talking now, the listening one first. */
   chats(): VoiceSessionEntry[] { return this.sessions.sessions(); }
 
-  /** Talks in `conversationId` (call from the tap: the first chat opens the microphone); a running chat listens now; `callId` takes that call. */
-  async start(conversationId: string, callId?: string): Promise<VoiceSessionView> {
+  /** Open the shared microphone, then use the attachment from Join or answer the ring. */
+  async start(conversationId: string, answerId?: string, started?: CallStart): Promise<VoiceSessionView> {
     const stops = this.stops;
     const first = !this.capture;
     if (first) this.opening = this.openCapture().finally(() => { this.opening = null; });
@@ -127,7 +125,7 @@ export class PageConversation {
     const capture = this.capture;
     try {
       const listenOnly = capture?.stream === null;
-      const view = await this.sessions.start(conversationId, callId, { requireCall: listenOnly });
+      const view = await this.sessions.start(conversationId, answerId, { requireCall: listenOnly, started });
       if (listenOnly && this.capture === capture) this.deps.listenOnly?.(true);
       if (first) this.deps.speech.warm?.(); // the first answer does not wait for the voice to load
       return view;

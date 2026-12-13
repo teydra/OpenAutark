@@ -113,10 +113,23 @@ test('a take by calls.start first, then the voice: the new holder opens it, and 
   const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
   h.log.attach(h.chat.id, 'call_ring', phone, { handoff: true }); // the call button's Join
   assert.equal((await h.realtime.pull(first.sessionId, 'pc', 0)).closed, TAKEN_OVER);
-  const second = await h.realtime.open(h.chat.id, phone, undefined, 'call_ring');
+  const second = await h.realtime.open(h.chat.id, phone, undefined, 'call_ring', false, false);
   assert.equal(h.opened[1].closed, false);
   h.log.attach(h.chat.id, 'call_ring', PC, { handoff: true });
   assert.equal((await h.realtime.pull(second.sessionId, 'dev_phone', 0)).closed, TAKEN_OVER, 'it does not run on beside the new holder');
+});
+
+test('a realtime leg after Join cannot take sound back after capture or provider setup', async () => {
+  for (const duringOpen of [false, true]) {
+    const take = () => h.log.attach(h.chat.id, 'call_ring', { ...PC, key: 'dev_phone' }, { handoff: true });
+    const h = setup({ beforeOpen: duringOpen ? take : undefined });
+    h.log.attach(h.chat.id, 'call_ring', PC, { handoff: true });
+    if (!duringOpen) take();
+    await assert.rejects(h.realtime.open(h.chat.id, PC, undefined, 'call_ring', false, false), { message: TAKEN_OVER });
+    assert.equal(h.record().participant, 'device:dev_phone');
+    assert.equal(h.record().endedAt, undefined);
+    assert.deepEqual(h.opened.map((session) => session.closed), duringOpen ? [true] : []);
+  }
 });
 
 // Calls rebuilt (07.12.2026): this test asserted the old refusal ("several agents" – the voice conversation took such a ring).

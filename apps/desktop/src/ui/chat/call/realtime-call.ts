@@ -19,7 +19,7 @@
 // or the chat.
 
 import { effect, signal } from '@preact/signals';
-import type { RealtimeOut } from '../../../shared/model/call.ts';
+import type { CallStart, RealtimeOut } from '../../../shared/model/call.ts';
 import { REALTIME_RATE } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
@@ -80,16 +80,16 @@ export class RealtimeCall {
   private closed = false;
 
   private readonly prepared: AudioContext | null;
-  private readonly callId?: string;
+  private readonly target?: string | CallStart;
   /** 21.1.69: the ring is answered only on the PC that rang (calls.realtimeOpen `there`). */
   private readonly there: boolean;
 
-  /** `output`: the audio output made in the tap (else one is made when the session opened); `callId`: the call it takes. */
-  constructor(conversationId: string, deps: RealtimeDeps, output?: AudioContext | null, callId?: string, there = false) {
+  /** A string takes the call. A completed Join may only use the sound it already holds. */
+  constructor(conversationId: string, deps: RealtimeDeps, output?: AudioContext | null, target?: string | CallStart, there = false) {
     this.conversationId = conversationId;
     this.deps = deps;
     this.prepared = output ?? null;
-    this.callId = callId;
+    this.target = target;
     this.there = there;
   }
 
@@ -103,7 +103,9 @@ export class RealtimeCall {
     } catch (error) { throw new MicrophoneFailure(error); }
     if (this.closed) { this.mic?.close(); this.mic = null; return; }
     if (!this.mic) throw new Error('No microphone found.'); // the voice conversation can listen instead
-    const opened = await this.deps.call('calls.realtimeOpen', { conversationId: this.conversationId, ...(this.callId ? { callId: this.callId } : {}), ...(this.callId && this.there ? { there: true } : {}) });
+    const target = typeof this.target === 'string' ? { callId: this.target, ...(this.there ? { there: true } : {}) }
+      : this.target ? { callId: this.target.callId, handoff: false } : {};
+    const opened = await this.deps.call('calls.realtimeOpen', { conversationId: this.conversationId, ...target });
     if (this.closed) { void this.deps.call('calls.realtimeClose', { sessionId: opened.sessionId }).catch(() => undefined); return; }
     this.sessionId = opened.sessionId;
     this.output = this.prepared ?? this.deps.newOutput();
@@ -228,11 +230,11 @@ export function discardRealtimeOutput(output: unknown): void {
   if (output && typeof (output as AudioContext).close === 'function') void (output as AudioContext).close().catch(() => undefined);
 }
 
-/** Starts realtime voice in `conversationId` on this device (from a tap); `onEnd` runs once it stops by itself; `callId`: the call it takes. */
-export async function startRealtime(conversationId: string, onEnd: (reason?: string) => void, deps: RealtimeDeps = browserDeps, output?: AudioContext | null, callId?: string, there = false): Promise<void> {
+/** Starts realtime voice in `conversationId` on this device (from a tap); `onEnd` runs once it stops by itself. */
+export async function startRealtime(conversationId: string, onEnd: (reason?: string) => void, deps: RealtimeDeps = browserDeps, output?: AudioContext | null, target?: string | CallStart, there = false): Promise<void> {
   current?.stop();
   realtimeInput.value = undefined;
-  const call = new RealtimeCall(conversationId, deps, output, callId, there);
+  const call = new RealtimeCall(conversationId, deps, output, target, there);
   current = call;
   realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
   setRealtimeChat(conversationId);
@@ -250,13 +252,13 @@ export async function startRealtime(conversationId: string, onEnd: (reason?: str
 /** The engines whose voice a device carries over WebRTC (shared/model/call-live.ts TRANSPORT 'webrtc'). */
 const WEBRTC: readonly VoiceEngineId[] = ['codex-live', 'gpt-live'];
 
-/** A WebRTC start that did not connect; `callId`: the call it opened (the fallback takes it). */
+/** The fallback inherits the original attachment, including whether this attempt created the call. */
 export class LiveFailed extends Error {
-  readonly callId: string;
-  constructor(message: string, callId: string) {
+  readonly started: CallStart;
+  constructor(message: string, started: CallStart) {
     super(message);
     this.name = 'LiveFailed';
-    this.callId = callId;
+    this.started = started;
   }
 }
 
@@ -312,10 +314,10 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
  * `onEnd` runs once the leg stops by itself (no reason: the call ended; TAKEN_OVER: another device took it). Throws
  * LiveFailed (with the call it opened) when the voice cannot connect.
  */
-export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
+export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, target?: string | CallStart, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
   if (current) stopRealtime();
-  const started = await deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
-  const failed = (message: string) => new LiveFailed(message, started.callId);
+  const started = typeof target === 'object' ? target : await deps.call('calls.start', { conversationId, ...(target ? { callId: target } : {}), ...(target && there ? { there: true } : {}) });
+  const failed = (message: string) => new LiveFailed(message, started);
   if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
   if (started.joined) throw failed('This device is in the call beside another one.');
   let ended = false;

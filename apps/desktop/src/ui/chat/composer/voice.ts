@@ -25,6 +25,7 @@
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
+import type { CallStart } from '../../../shared/model/call.ts';
 import { localSpeechModel } from '../../../shared/model/local-speech-models.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { realtimeChat, voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
@@ -92,8 +93,8 @@ function conversation(): PageConversation {
 }
 
 /** Starts (or focuses) the conversation in `conversationId`; false when it could not start (shown as a toast; always in the iPhone
- *  Store build, which has no voice). Call from the tap. B-081: `callId` takes that call (an agent's ring, or a call on another device). */
-export async function startVoice(conversationId: string, callId?: string): Promise<boolean> {
+ *  Store build, which has no voice). Only a ring has an answerId. Join supplies its completed start. */
+export async function startVoice(conversationId: string, answerId?: string, started?: CallStart): Promise<boolean> {
   if (iosStoreTextOnly()) return false;
   primeSpeech();
   if (dictating.peek() || dictationStarting.peek()) await cancelDictation(); // one microphone at a time
@@ -102,7 +103,7 @@ export async function startVoice(conversationId: string, callId?: string): Promi
     cannotSpeak.value = false;
   }
   try {
-    await conversation().start(conversationId, callId);
+    await conversation().start(conversationId, answerId, started);
     return true;
   } catch (error) {
     if (!(error instanceof ConversationCancelled)) toastError(error, 'Conversation could not start');
