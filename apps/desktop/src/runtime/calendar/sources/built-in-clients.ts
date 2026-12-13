@@ -2,7 +2,8 @@
 // The tagged release builds inject Google's Desktop app values (only into the local Node runtimes).
 // Source builds without the Google values use the person's own app instead. Microsoft's Entra registration
 // is a multi-tenant public client (including personal accounts), so its public ID can live here with no secret.
-// Settings and environment overrides take precedence; WORKFORCE_OAUTH_BUILT_IN=off disables the defaults.
+// Human sync clients can be overridden. Calendar MCP agents use only their injected client.
+// WORKFORCE_OAUTH_BUILT_IN=off disables the defaults.
 // Owns: these defaults and builtInClients(). Never: a user token.
 
 declare const __AUTARK_GOOGLE_OAUTH__: { clientId: string; clientSecret: string } | null | undefined;

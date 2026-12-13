@@ -44,7 +44,7 @@ export interface AgentVault {
   delete(key: string): Promise<void>;
 }
 
-export type GrantServices = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'log' | 'secrets' | 'settings'> & Partial<Pick<RuntimeServices, 'host'>>;
+export type GrantServices = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'log' | 'secrets'> & Partial<Pick<RuntimeServices, 'host'>>;
 export interface GrantOptions {
   env?: Readonly<Record<string, string | undefined>>;
   fetch?: typeof fetch;
@@ -116,45 +116,30 @@ export class AgentGrants {
     this.consent = undefined;
   }
 
-  /** The agents' Google client id: the person's own app (settings, then the environment), else Autark's built-in one –
-   *  the same order as the client of the person's view (sources/google.ts), with keys of its own. */
-  clientId(): string | undefined {
-    const env = this.env();
-    return this.ownClient().id ?? (env.WORKFORCE_GOOGLE_AGENTS_CLIENT_ID?.trim() || undefined) ?? builtInClients(env).googleAgentsClientId;
+  /** The release-built agent client is the only credential source, never the human sync client. */
+  clientId(): string | undefined { return this.client()?.clientId; }
+
+  private client(): OAuthClient | undefined {
+    const { googleClientId, googleAgentsClientId, googleAgentsClientSecret } = builtInClients(this.options.env ?? process.env);
+    if (!googleAgentsClientId || !googleAgentsClientSecret || googleAgentsClientId === googleClientId) return undefined;
+    return { clientId: googleAgentsClientId, clientSecret: googleAgentsClientSecret };
   }
 
-  private async client(): Promise<OAuthClient | undefined> {
-    const clientId = this.clientId();
-    if (!clientId) return undefined;
-    const env = this.env();
-    const builtIn = builtInClients(env);
-    if (clientId === builtIn.googleAgentsClientId) return { clientId, clientSecret: builtIn.googleAgentsClientSecret };
-    const own = this.ownClient();
-    if (own.id === clientId && own.secretId) {
-      try { return { clientId, clientSecret: await this.s.secrets.use(own.secretId, SYSTEM_ID, GOOGLE_TOKEN_HOST) }; } catch { /* removed from the vault: try the environment */ }
-    }
-    const secret = env.WORKFORCE_GOOGLE_AGENTS_CLIENT_SECRET?.trim();
-    const envId = env.WORKFORCE_GOOGLE_AGENTS_CLIENT_ID?.trim();
-    return { clientId, ...(secret && (!envId || envId === clientId) ? { clientSecret: secret } : {}) };
+  private matchingGrant(sourceId: string, clientId: string): boolean {
+    return this.kv.get<{ clientId?: string }>(GRANTS, sourceId)?.clientId === clientId;
   }
 
-  private env(): Readonly<Record<string, string | undefined>> { return this.options.env ?? process.env; }
-
-  private ownClient(): { id?: string; secretId?: string } {
-    try {
-      const calendar = this.s.settings.get().calendar;
-      return { id: calendar?.googleAgentsClientId?.trim() || undefined, secretId: calendar?.googleAgentsSecretId };
-    } catch { return {}; }
+  /** A grant from an older client (or without a client binding) needs a new sign-in. */
+  signedIn(sourceId: string): boolean {
+    const id = this.clientId();
+    return id !== undefined && this.matchingGrant(sourceId, id);
   }
-
-  /** The person signed the agents in to this calendar. */
-  signedIn(sourceId: string): boolean { return this.kv.has(GRANTS, sourceId); }
 
   /** Opens the agents' consent in the browser; the link is the person's to confirm. */
   async connect(sourceId: string): Promise<{ authUrl: string }> {
     const source = this.google(sourceId);
     if (!source) throw new WorkforceError('not_found', 'No connected Google calendar with this id (calendar.connect list shows them).');
-    const client = await this.client();
+    const client = this.client();
     if (!client) throw new WorkforceError('unavailable', 'This build has no Google sign-in for agents.');
     this.consent?.close();
     this.lastError = undefined;
@@ -172,11 +157,13 @@ export class AgentGrants {
 
   /** An access token of the agents' grant (`fresh`: renew even when one is held). */
   token(sourceId: string, fresh = false): Promise<string> {
+    const client = this.client();
+    if (!client || !this.matchingGrant(sourceId, client.clientId)) return Promise.reject(new WorkforceError('unavailable', NOT_SIGNED_IN));
     const held = this.access.get(sourceId);
     if (!fresh && held && held.expiresAt - EARLY_MS > this.s.clock.now()) return Promise.resolve(held.token);
     let running = this.pending.get(sourceId);
     if (!running) {
-      running = this.renew(sourceId).finally(() => this.pending.delete(sourceId));
+      running = this.renew(sourceId, client).finally(() => this.pending.delete(sourceId));
       this.pending.set(sourceId, running);
     }
     return running;
@@ -193,10 +180,9 @@ export class AgentGrants {
     return source?.kind === 'google' ? source : undefined;
   }
 
-  private async renew(sourceId: string): Promise<string> {
+  private async renew(sourceId: string, client: OAuthClient): Promise<string> {
     const stored = await this.vault.get(sourceId);
-    const client = await this.client();
-    if (!stored || !client || !this.signedIn(sourceId)) throw new WorkforceError('unavailable', NOT_SIGNED_IN);
+    if (!stored || !this.matchingGrant(sourceId, client.clientId)) throw new WorkforceError('unavailable', NOT_SIGNED_IN);
     let answer;
     try { answer = await refreshAccess(this.fetchFn(), PRESET, client, stored.value, this.s.clock.now()); } catch (error) {
       if (!(error instanceof ReconnectNeeded)) throw error;
@@ -219,7 +205,7 @@ export class AgentGrants {
     }
     await this.vault.put(sourceId, granted.refreshToken, (await this.vault.get(sourceId))?.version ?? 0);
     this.access.set(sourceId, { token: granted.accessToken, expiresAt: granted.expiresAt });
-    this.kv.set(GRANTS, sourceId, { since: this.s.clock.now() }, this.s.clock.now());
+    this.kv.set(GRANTS, sourceId, { since: this.s.clock.now(), clientId: client.clientId }, this.s.clock.now());
     this.s.log.info('calendar agents signed in', { sourceId });
     this.s.bus.emit('calendar.sources', { ownerId: source.ownerId });
   }

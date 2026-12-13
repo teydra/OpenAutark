@@ -5,7 +5,7 @@
 // MCP server; every event here is synthetic.
 // Owns: these checks. Never: a real account, network or secret vault.
 
-import { test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { CalendarSource } from '../../../src/shared/model/calendar.ts';
@@ -21,6 +21,21 @@ import { fakeLoopback } from '../calendar-sources/fixture.ts';
 import { at, DAY, tick, world } from './fixture.ts';
 
 const CLIENT = '99-agents.apps.googleusercontent.com';
+const CLIENT_SECRET = 'synthetic-secret';
+const HUMAN_CLIENT = '100-sync.apps.googleusercontent.com';
+type BuiltInClient = { clientId: string; clientSecret: string };
+const globals = globalThis as typeof globalThis & {
+  __AUTARK_GOOGLE_OAUTH__?: BuiltInClient;
+  __AUTARK_GOOGLE_AGENTS_OAUTH__?: BuiltInClient;
+};
+beforeEach(() => {
+  globals.__AUTARK_GOOGLE_OAUTH__ = { clientId: HUMAN_CLIENT, clientSecret: 'synthetic-human-secret' };
+  globals.__AUTARK_GOOGLE_AGENTS_OAUTH__ = { clientId: CLIENT, clientSecret: CLIENT_SECRET };
+});
+afterEach(() => {
+  delete globals.__AUTARK_GOOGLE_OAUTH__;
+  delete globals.__AUTARK_GOOGLE_AGENTS_OAUTH__;
+});
 const GOOGLE: CalendarSource = { id: 'cal_g', ownerId: HUMAN_ID, kind: 'google', label: 'robin@example.com', visible: true, writable: true, status: 'ok', meetingKinds: ['meet'] };
 
 const dentist = {
@@ -103,7 +118,9 @@ async function setup(options: { signIn?: boolean; consent?: boolean; rules?: Pro
     list: (ownerId: string) => (ownerId === HUMAN_ID ? sources : []), freshen: async () => undefined, row: (id: string) => w.calendar.repo.get(id), google: () => ({ configured: true, connected: true }), microsoft: () => ({ configured: false, connected: false }),
     writer: () => ({ source: GOOGLE }), putMeeting: human, removeMeeting: human, replyMeeting: human, refreshForWrite: human, sync: human,
   } as unknown as CalendarSources;
-  const door = new GoogleAgentDoor(w.s, { fetch: google.fetch, vault, loopback: loopback.factory, env: { WORKFORCE_GOOGLE_AGENTS_CLIENT_ID: CLIENT, WORKFORCE_GOOGLE_AGENTS_CLIENT_SECRET: 'synthetic-secret', WORKFORCE_OAUTH_BUILT_IN: 'off' }, ...(options.rules ? { rules: options.rules } : {}) });
+  const settings = w.s.settings.get();
+  w.s.settings.get = () => ({ ...settings, calendar: { googleAgentsClientId: '101-legacy.apps.googleusercontent.com', googleAgentsSecretId: 'legacy-ref' } });
+  const door = new GoogleAgentDoor(w.s, { fetch: google.fetch, vault, loopback: loopback.factory, env: { WORKFORCE_GOOGLE_AGENTS_CLIENT_ID: '102-env.apps.googleusercontent.com', WORKFORCE_GOOGLE_AGENTS_CLIENT_SECRET: 'legacy-env-secret' }, ...(options.rules ? { rules: options.rules } : {}) });
   w.s.calendarAgents = door;
   door.start();
   if (options.consent !== false) setCalendarConsent(w.s, HUMAN_ID, 'claude');
@@ -146,8 +163,28 @@ test('agents sign in under their own client, with the two calendar scopes; the r
   assert.deepEqual(url.searchParams.get('scope')!.split(' '), [...AGENT_SCOPES]);
   assert.equal(AGENT_SCOPES.length, 3);
   assert.ok(url.searchParams.get('code_challenge'), 'PKCE');
-  assert.equal(w.google.tokens[0].get('client_secret'), 'synthetic-secret');
+  assert.equal(w.google.tokens[0].get('client_id'), CLIENT);
+  assert.equal(w.google.tokens[0].get('client_secret'), CLIENT_SECRET);
   assert.equal(w.vault.held.get('cal_g')!.value, 'rt-synthetic');
+});
+
+test('no built-in agent client means no sign-in, even with old overrides and a built-in sync client', async () => {
+  delete globals.__AUTARK_GOOGLE_AGENTS_OAUTH__;
+  const w = await setup({ signIn: false });
+  assert.equal(w.door.status(['cal_g']).configured, false);
+  await assert.rejects(w.signIn, /This build has no Google sign-in for agents/);
+  assert.equal(w.google.tokens.length, 0);
+  assert.equal(w.google.requests, 0);
+});
+
+test('rejects reusing a sync registration or a grant from a different agent client', async () => {
+  const w = await setup();
+  globals.__AUTARK_GOOGLE_AGENTS_OAUTH__ = { ...globals.__AUTARK_GOOGLE_OAUTH__! };
+  assert.equal(w.door.status(['cal_g']).configured, false);
+  globals.__AUTARK_GOOGLE_AGENTS_OAUTH__ = { clientId: '103-new-agent.apps.googleusercontent.com', clientSecret: 'synthetic-new-secret' };
+  assert.equal(w.door.signedIn('cal_g'), false);
+  await assert.rejects(w.door.grants.token('cal_g'), /Agents are not signed in/);
+  assert.equal(w.google.tokens.length, 1, 'no attempt to refresh a grant belonging to another client');
 });
 
 test('calendar.list reads Google live through the server, with the origin, and never the synced copy', async () => {
