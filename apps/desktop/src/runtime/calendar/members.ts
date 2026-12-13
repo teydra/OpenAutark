@@ -44,9 +44,12 @@ export interface Availability {
   rows?: CalendarEvent[];
   /** What a linked PC sent for 'list' (masked there already). */
   entries?: PeerEntry[];
+  /** An agent's read: where the busy times that came live from Google are from, and what could not be read. */
+  origins?: string[];
+  notes?: string[];
 }
 
-export type MemberServices = Pick<RuntimeServices, 'db' | 'settings' | 'devices'> & Partial<Pick<RuntimeServices, 'calendar' | 'calendarSources' | 'people' | 'log'>>;
+export type MemberServices = Pick<RuntimeServices, 'db' | 'settings' | 'devices'> & Partial<Pick<RuntimeServices, 'calendar' | 'calendarSources' | 'calendarAgents' | 'people' | 'log'>>;
 
 /** An e-mail address as written, lowercased; undefined when it is none. */
 export function addressOf(value: unknown): string | undefined {
@@ -150,7 +153,8 @@ async function addressAvailability(s: MemberServices, address: string, from: num
 }
 
 /** A member's availability for [from, to) – asked on their PC when it is there (offline/unreachable: throws 'unavailable').
- *  `op`: 'busy' is what agents plan with; 'list' is the person's page only (calendar.person, refused to agents). */
+ *  `op`: 'busy' is what agents plan with; 'list' is the person's page only (calendar.person, refused to agents).
+ *  Linked busy reads are unavailable until the peer route can guarantee a Google-free reply. */
 export async function availability(s: MemberServices, member: Member, from: number, to: number, op: 'busy' | 'list', signal?: AbortSignal): Promise<Availability> {
   if (member.where === 'none') throw new WorkforceError('not_found', member.reason);
   if (member.where === 'here') return localAvailability(s, member.ownerId, from, to, member.room === true, op === 'list');

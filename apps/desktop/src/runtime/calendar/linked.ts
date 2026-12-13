@@ -55,6 +55,7 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
   const link = linkOf(record);
   if (!link || !record) throw new WorkforceError('forbidden', 'Calendar requests come only from linked PCs.');
   const p = plain(params) ? params : {};
+  if (p.agent !== undefined) throw new WorkforceError('unavailable', 'Agent calendar requests to linked PCs are disabled.');
   const calendar = s.calendar;
   if (!calendar) throw new WorkforceError('unavailable', 'The calendar is not available on this PC yet.');
   if (p.op === 'add') {
@@ -68,7 +69,8 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
   if (p.op !== 'busy' && p.op !== 'list') throw new WorkforceError('bad_request', 'Unknown calendar request.');
   if (!time(p.from) || !time(p.to) || p.to <= p.from || p.to - p.from > MAX_WINDOW) throw new WorkforceError('bad_request', 'Give from and to (at most 31 days).');
   const stale = await s.calendarSources?.freshen([HUMAN_ID]); // the asking PC plans with this answer
-  const local = localAvailability(s, HUMAN_ID, p.from, p.to); // Google-free for both ops: no request proves the person asks
+  // A link does not attest who will read the reply. Never include the local Google cache.
+  const local = localAvailability(s, HUMAN_ID, p.from, p.to);
   const answer = { ...facts(s, p.from, p.to, local), ...(stale ? { stale } : {}) };
   if (p.op === 'busy' || link.kind === 'employee') return answer; // an employee's PC sees the company's free/busy only
   const entries: PeerEntry[] = (local.rows ?? []).slice(0, MAX_ENTRIES).map((row) => {

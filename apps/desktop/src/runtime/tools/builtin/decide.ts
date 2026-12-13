@@ -127,6 +127,8 @@ async function readSource(ctx: ToolContext, source: Checked): Promise<{ name: st
   const { services, ...base } = ctx;
   const output = await services.tools.call(source.name, source.args, base, `decide-${randomUUID()}`);
   if (output.isError) return { error: `The source ${source.name} gave no output for the decision: ${clip(outputText(output), 300)}` };
+  // The decision model is another AI: Google Calendar entries go to none but the turn's own (calendar/consent.ts).
+  if (output.origins?.some((origin) => origin.startsWith('google-calendar:'))) return { error: `${source.name} holds Google Calendar entries, which no other model may get: I read it myself.` };
   return { name: source.name, text: outputText(output) };
 }
 

@@ -91,6 +91,8 @@ jobs:
         with:
           google-client-id: ${{ vars.AUTARK_GOOGLE_CLIENT_ID }}
           google-client-secret: ${{ secrets.AUTARK_GOOGLE_CLIENT_SECRET }}
+          google-agents-client-id: ${{ vars.AUTARK_GOOGLE_AGENTS_CLIENT_ID }}
+          google-agents-client-secret: ${{ secrets.AUTARK_GOOGLE_AGENTS_CLIENT_SECRET }}
       - name: Package the compiled application
         run: node scripts/package-desktop.mjs --publish never ${{ runner.os == 'macOS' && '--mac --universal' || '--linux --x64' }}
         env:

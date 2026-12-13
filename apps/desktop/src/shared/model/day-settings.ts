@@ -38,6 +38,9 @@ export const DEFAULT_DAY_SETTINGS: Readonly<DaySettings> = Object.freeze({
 export interface CalendarSettings {
   googleClientId?: string;
   googleSecretId?: string; // vault id of the client secret – never the secret itself
+  /** Legacy draft keys, accepted so old settings still load and their secret stays protected. Never used for OAuth. */
+  googleAgentsClientId?: string;
+  googleAgentsSecretId?: string;
   /** 29.11.2026: the application (client) id of the person's own Microsoft Entra app (Outlook, Microsoft 365, Teams). */
   microsoftClientId?: string;
 }

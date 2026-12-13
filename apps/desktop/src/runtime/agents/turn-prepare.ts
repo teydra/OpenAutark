@@ -250,6 +250,9 @@ export function withoutImages(plan: TurnPlan): TurnPlan {
   return { ...plan, needsVision: false, imagesHidden: true };
 }
 
+/** What a tool call may know of the turn's account: who receives its results, never its key or label. */
+export const accountOf = ({ account }: Pick<RoutedTurn, 'account'>) => ({ provider: account.provider, auth: account.auth, ...(account.plan ? { plan: account.plan } : {}) });
+
 /** Told to the agent instead of the images (they stay listed by name and stored path). */
 export const IMAGES_HIDDEN_NOTE = 'I cannot see the images in this chat right now: no connected model can read images. They are listed by name and stored path. I use a saved description (media.search) when there is one, and say so when I would need to see an image.';
 
