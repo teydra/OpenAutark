@@ -1,0 +1,87 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createPersonalTodos } from '../fixtures/personal-todos/personal-todos.mjs';
+
+// A deliberately tiny DOM: render and change events are exercised without app state or dependencies.
+class Element {
+  constructor(tag, doc) { this.tag = tag; this.ownerDocument = doc; this.children = []; this.textContent = ''; this.listeners = {}; this.attributes = {}; }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  addEventListener(name, fn) { this.listeners[name] = fn; }
+  fire(name) { this.listeners[name]?.(); }
+}
+function setup() {
+  const doc = { createElement: tag => new Element(tag, doc) };
+  const root = new Element('main', doc), actions = [];
+  return { root, actions, view: createPersonalTodos(root, action => actions.push(action)) };
+}
+function elements(node) { return [node, ...node.children.flatMap(elements)]; }
+function text(root) { return elements(root).map(e => e.textContent).join(' '); }
+const aRows = [{ kind: 'todo', id: 'a', title: 'Amber kite', done: false }];
+const bRows = [{ kind: 'todo', id: 'b', title: 'Blue lantern', done: true }];
+
+test('synthetic to-dos render as labelled native checkboxes; callback is explicit', () => {
+  const { root, view, actions } = setup();
+  const a = view.switchSession('A');
+  assert.equal(view.accept({ ...a, rows: aRows }), true);
+  assert.match(text(root), /Amber kite/);
+  const label = elements(root).find(e => e.tag === 'label');
+  const box = label.children[0];
+  assert.equal(box.type, 'checkbox');
+  assert.equal(box.checked, false);
+  box.checked = true; box.fire('change');
+  assert.deepEqual(actions, [{ id: 'a', done: true }]);
+  assert.doesNotMatch(text(root), /Your asks/);
+});
+
+test('switch clears A synchronously, offline never falls back, late A cannot refill or clear B', () => {
+  const { root, view, actions } = setup();
+  const a = view.switchSession('A');
+  view.accept({ ...a, rows: aRows });
+  const oldBox = elements(root).find(e => e.tag === 'input');
+  const b = view.switchSession('B');
+  assert.doesNotMatch(text(root), /Amber kite/);
+  view.offline(b, { ...a, rows: aRows });
+  assert.match(text(root), /Offline/);
+  assert.doesNotMatch(text(root), /Amber kite/);
+  assert.equal(view.accept({ ...a, rows: aRows }), false);
+  view.accept({ ...b, rows: bRows });
+  view.offline(a, { ...a, rows: aRows });
+  view.fail(a);
+  assert.match(text(root), /Blue lantern/);
+  assert.doesNotMatch(text(root), /Amber kite/);
+  oldBox.checked = true; oldBox.fire('change');
+  assert.deepEqual(actions, []);
+});
+
+test('missing or unknown cache owner and stale epoch show none, including same-principal re-login', () => {
+  const { root, view } = setup();
+  const a = view.switchSession('A');
+  for (const cache of [{ epoch: a.epoch, rows: aRows }, { sourcePrincipal: 'unknown', epoch: a.epoch, rows: aRows }, { sourcePrincipal: 'A', rows: aRows }]) {
+    view.offline(a, cache);
+    assert.match(text(root), /Offline/);
+    assert.doesNotMatch(text(root), /Amber kite/);
+  }
+  view.offline(a, { ...a, rows: aRows });
+  assert.match(text(root), /Amber kite/);
+  const again = view.switchSession('A');
+  view.offline(again, { ...a, rows: aRows });
+  assert.doesNotMatch(text(root), /Amber kite/);
+  assert.equal(view.accept({ ...a, rows: aRows }), false);
+});
+
+test('only explicit to-do fields render; empty, error, and signed-out states', () => {
+  const { root, view } = setup();
+  assert.match(text(root), /Sign in/);
+  const b = view.switchSession('B');
+  view.accept({ ...b, rows: [{ kind: 'ask', id: 'x', title: 'Secret ask', done: false }, { ...bRows[0], privateMetadata: 'foreign metadata' }] });
+  assert.match(text(root), /Blue lantern/);
+  assert.doesNotMatch(text(root), /Secret ask|foreign metadata|Your asks/);
+  view.accept({ ...b, rows: [] });
+  assert.match(text(root), /No to-dos yet/);
+  view.fail(b);
+  assert.match(text(root), /Could not load/);
+  view.switchSession(null);
+  assert.match(text(root), /Sign in/);
+});
