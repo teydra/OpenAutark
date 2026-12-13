@@ -110,8 +110,8 @@ function InvitedGroup(props: { activeId?: string }) {
   );
 }
 
-export function TeamNav() {
-  const query = search.value.query;
+export function TeamNav(props: { query?: string } = {}) {
+  const query = props.query ?? search.value.query;
   const [stored, setStored] = useState<string[]>(readExpanded);
   useEffect(() => { ensureSpaces(); }, []);
   useEffect(() => () => { search.value = { open: false, query: '' }; }, []); // shown again: no search
