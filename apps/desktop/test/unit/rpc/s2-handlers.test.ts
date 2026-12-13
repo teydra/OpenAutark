@@ -309,6 +309,8 @@ test('app: no feedback report relay, onboarding, import, voice', async () => {
   await call('voice.transcribe', { fileId: 'c'.repeat(64), before: '' });
   assert.deepEqual(named('voice.transcribe').at(-1)![1], { fileId: 'c'.repeat(64), language: undefined }, 'an empty before is none');
   await rejectsCode(call('voice.transcribe', { fileId: 'c'.repeat(64), before: 'x'.repeat(2_001) }), 'bad_request');
+  await call('voice.transcribe', { fileId: 'c'.repeat(64), voicedWindow: true });
+  assert.deepEqual(named('voice.transcribe').at(-1)![1], { fileId: 'c'.repeat(64), language: undefined, voicedWindow: true });
   await rejectsCode(call('voice.transcribe', { fileId: 'c'.repeat(64), live: false }), 'bad_request');
 });
 

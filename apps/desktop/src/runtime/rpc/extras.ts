@@ -96,7 +96,7 @@ export interface ComputerPreviewApi {
 
 export interface VoiceApi {
   /** The plain text with its unsure places as spans (B-082; a local model also gives segment and word times). `before`: context, `live`: a conversation line. */
-  transcribe(input: { fileId: string; language?: string; chatId?: string; before?: string; live?: boolean }): Promise<{ text: string; marks?: SpanMark[]; segments?: HeardSegment[]; words?: HeardWord[] }>;
+  transcribe(input: { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: boolean; live?: boolean }): Promise<{ text: string; marks?: SpanMark[]; segments?: HeardSegment[]; words?: HeardWord[] }>;
   /** Local speech (voice/local/service.ts through the Transcriber). */
   localModels(): LocalSpeechModels;
   pullLocal(id: string): Promise<{ ok: true }>;

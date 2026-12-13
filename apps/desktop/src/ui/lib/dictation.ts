@@ -1,28 +1,11 @@
-// Dictation uses native Mic blocks on Android (phone-audio.ts, android-pieces.ts) and the Web Audio
-// tap elsewhere (microphone.ts, take-pieces.ts). Both produce 16 kHz mono WAVs for editable text. The
-// runtime decides who hears it: the Codex plan, this PC's speech model, a transcription service or a listening
-// model (runtime/voice/transcribe.ts). While this PC's speech model still downloads and nothing else can
-// hear, dictationNote() says "Speech model downloading NN %" (the mic shows it). STIMME 21.11.2026: in the Android app a
-// piece is first heard by the phone itself at the person's plan (dictation-direct.ts; counts as the plan's), uploaded only after.
-// Every piece goes up as a 16 kHz mono PCM16 WAV – the one format every hearing stage reads (the plan, this PC's model, a
-// service, a listening model, the phone), none needs a decoder, a device without a window hears it too. (The compact Ogg Opus
-// pieces of 10.11.2026, switched by a remembered flag, are gone.) Whether a piece holds voice is asked once, when it is
-// cut (shared/voice/voiced.ts), before anything is uploaded or heard.
-// B-082: a long take is cut at pauses while it is recorded (take-pieces.ts); each piece is uploaded at once and heard
-// right away, one after the other, with the text heard before as context – after Stop only the last piece is left.
-// finish() joins the pieces' texts (marks moved along). Nothing is lost: a piece whose hearing failed comes back in
-// `kept` with its upload (from KEEP_TAKE_MS on), a piece whose upload failed waits in this page (take-store.ts) and
-// uploads itself once the link is back; a take that gave no text at all throws TakeNotTranscribed with its kept
-// pieces. An answer lost with the connection may still have been heard (and the file released), so that piece is
-// stored again in the background (same bytes, same id). keep() only stores the pieces (audio where nothing hears).
-// One take at a time: a newer start tells the older caller its take ended, a start overtaken while the
-// microphone opens throws DictationCancelled. F27 (16.11.2026, "ein inkonsistentes System"): when the ChatGPT plan's
-// dictation was asked first and gave no text (voice.transcribe planMissed) and another way heard the take, finish() says
-// so once per take in the status line (fallbackNote) – marked words then come from that way. The same line says when only
-// the PC's small model could hear a take that nobody chose it for (voice.transcribe `fallback`, SMALL_MODEL_NOTE). F23: `heardPieces` gives the
-// latest take's pieces as each is heard (its words or why not) – the live words while recording (blocks/ui/live-words.ts,
-// a Dictation of its own on the recorder's stream, with its short `cutter`). Owner 19.11.2026: `dictationLive` says whether any
-// take of this page holds the microphone – part of the page's "voice live" (boot/voice-live.ts), so it goes on hidden. 28.11.2026: with "Include phone audio" the Android app's mix of microphone and other apps' sound is the take's one source (phone-audio.ts).
+// Native Android microphone blocks and Web Audio both produce 16 kHz mono PCM16 WAV pieces.
+// Android can try direct hearing first (dictation-direct.ts). The runtime chooses the PC listener.
+// Recognition may use a padded voice window. Storage, offline holds and recovery use the full piece.
+// Long takes are cut at pauses and heard in order with the previous words as context. finish() joins
+// text and marks, returning unheard pieces worth keeping or throwing TakeNotTranscribed with them.
+// A lost reply can mean the runtime released the file, so upload it again with the same bytes and id.
+// keep() only stores the pieces. Cancelling a pending start rejects it with DictationCancelled.
+// heardPieces feeds live words. dictationLive tracks all takes on the page, including live words.
 // Owns: the take's microphone lifetime, its pieces and their format, the "can this page dictate" note and the take's
 // fallback notice. Never: API keys or provider calls, audio sent anywhere but the runtime's blob store, the Android
 // app's port (dictation-direct.ts) or this page's held pieces, a mic left open after finish/keep/cancel, a voiceless piece to a recognizer.
@@ -100,7 +83,7 @@ export interface DictationDeps {
   problem(): string | undefined;
   openMicrophone(onSamples: DictationSamples, signal: AbortSignal, onLost: () => void): Promise<Pick<Microphone, 'close'>>; // 28.11.2026: or the app's mix (phone-audio.ts)
   upload(blob: Blob, name: string): Promise<FileRef>;
-  transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string }): Promise<ResultOf<'voice.transcribe'>>;
+  transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: true }): Promise<ResultOf<'voice.transcribe'>>;
   now(): number;
   /** The transcription call was lost with the connection, not answered (absent: never). */
   lost?(error: unknown): boolean;
@@ -148,7 +131,7 @@ type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 interface TakeFile { blob: Blob; name: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). */
-interface TakePiece { file: TakeFile; recognition?: Blob; lengthMs: number; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
+interface TakePiece { file: TakeFile; recognition?: Uint8Array; lengthMs: number; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
 
 interface Take {
   mic: Pick<Microphone, 'close'> | null;
@@ -254,7 +237,7 @@ export class Dictation {
   /** Hears one stored file again ("Transcribe again" on a kept piece). */
   async hear(fileId: string, options: { language?: string; chatId?: string } = {}): Promise<MarkedText> {
     const language = languageHint(options.language);
-    const heard = await this.deps.transcribe({ fileId, ...(language ? { language } : {}), ...(options.chatId ? { chatId: options.chatId } : {}) });
+    const heard = await this.deps.transcribe({ fileId, voicedWindow: true, ...(language ? { language } : {}), ...(options.chatId ? { chatId: options.chatId } : {}) });
     return markedOf(heard);
   }
 
@@ -289,11 +272,11 @@ export class Dictation {
     const native = take.cutter instanceof AndroidPieces && take.options.hear !== false;
     const span = native ? androidVoiceSpan(piece.pcm[0]) : null;
     const voiced = native ? span !== null : pcmHasVoice(piece.pcm);
-    // The stored WAV doubles as the retry attachment. Only trim the direct recognition copy.
+    // Keep the full WAV for recovery. The PC derives the same window from that WAV.
     const file = this.fileOf(piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
     const entry: TakePiece = { file, lengthMs: piece.ms, owner: take.options.owner, tried: false, ...(voiced ? {} : { voiceless: true as const }) };
-    if (span && span.length < piece.pcm[0].length && this.deps.direct) {
-      entry.recognition = new Blob([pcm16Wav([span], PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' });
+    if (span && span.length < piece.pcm[0].length) {
+      entry.recognition = span;
     }
     if (!this.deps.direct?.ready() && !entry.voiceless) void this.storedOf(entry); // keep() still stores a voiceless piece
     take.pieces.push(entry);
@@ -330,9 +313,10 @@ export class Dictation {
     piece.tried = true;
     if (piece.voiceless) { piece.heard = { text: '' }; this.tell(take, { ms: piece.lengthMs, text: '' }); return; } // 24.11.2026: no recognizer hears a piece without voice (voiced.ts)
     const language = languageHint(take.options.language);
-    const recognition = piece.recognition ?? piece.file.blob;
+    const span = piece.recognition;
     delete piece.recognition;
     if (this.deps.direct?.ready()) {
+      const recognition = span ? new Blob([pcm16Wav([span], PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' }) : piece.file.blob;
       const said = await this.deps.direct.hear(recognition, language).catch(() => undefined);
       if (take.cancelled) return;
       if (said !== undefined) {
@@ -352,7 +336,7 @@ export class Dictation {
     const before = joinPieces(earlier).text.slice(-BEFORE_CHARS);
     const chatId = take.options.chatId;
     try {
-      const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
+      const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(span ? { voicedWindow: true } : {}), ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
       piece.heard = markedOf(heard);
       if (heard?.planMissed && heard.by && heard.by !== 'plan') piece.missedBy = heard.by;
       if (heard?.fallback) piece.fallback = true;

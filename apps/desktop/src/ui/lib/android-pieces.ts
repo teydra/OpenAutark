@@ -1,5 +1,6 @@
 // Native Mic blocks are already PCM16. Match Bubble Dictation.heard and SpokenAudio.quietCut
 // without compressing pauses or requantizing the samples. Only recognition trims the edges.
+// Owns: buffering and cutting native PCM. Never: trimming or storing the recording.
 import { pcmLevel, type Piece } from './take-pieces.ts';
 
 const BYTES_MS = 32;

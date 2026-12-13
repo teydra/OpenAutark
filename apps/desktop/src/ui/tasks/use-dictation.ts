@@ -7,7 +7,7 @@
 // records or is transcribed takes its words with it (settle – feedback FCMWNZ0H 20.11.2026, the composer's Send alike).
 // Owns: the hook. Never: picks the dictation path or touches the microphone itself.
 
-import { useEffect } from 'preact/hooks';
+import { useLayoutEffect } from 'preact/hooks';
 import { dictationNote } from '../lib/dictation.ts';
 import { cancelDictation, cancelTranscribing, dictating, dictationStarting, offerRetry, startDictation, stopDictation, takeCancel, transcribing } from '../chat/composer/voice.ts';
 import { fieldTake, takeFieldWords } from '../chat/composer/field-words.ts';
@@ -32,8 +32,8 @@ export interface FieldDictation {
 
 export function useFieldDictation(key: string, append: (said: string) => void): FieldDictation {
   const active = dictating.value === key;
-  useEffect(() => () => {
-    if (dictating.peek() === key) void cancelDictation();
+  useLayoutEffect(() => () => {
+    if (dictationStarting.peek() === key || dictating.peek() === key) void cancelDictation();
     if (transcribing.peek().has(key)) cancelTranscribing(key); // its words would have no field to go to
   }, [key]);
   const stop = async (): Promise<string> => {

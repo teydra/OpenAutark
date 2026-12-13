@@ -45,7 +45,8 @@ import { NO_TRANSCRIPTION, type Account } from '../../shared/model/providers.ts'
 import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { vocabularyPrompt } from '../../shared/voice/vocabulary.ts';
-import { wavHasVoice } from '../../shared/voice/voiced.ts';
+import { pcm16Wav } from '../../shared/voice/wav.ts';
+import { androidVoiceSpan, wavHasVoice } from '../../shared/voice/voiced.ts';
 import { accountTerms, isOnlyAccountName, withoutAccounts } from '../../shared/voice/hint.ts';
 import { markUncertainWords } from '../../shared/voice/marks.ts';
 import { endpointFor } from '../engines/http/common.ts';
@@ -83,6 +84,15 @@ export const FRESH_TAKE_MS = 5 * 60_000;
 /** … and its heard take waits this long for the clean-up (a client whose connection dropped attaches it meanwhile). */
 export const HEARD_TAKE_HOLD_MS = 10 * 60_000;
 
+// A retry can also name an older or imported recording. Only slice the exact header written by pcm16Wav.
+const dictationHeader = pcm16Wav([]);
+function isDictationWav(bytes: Uint8Array): boolean {
+  if (bytes.length < 44 || bytes.length % 2) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return view.getUint32(4, true) === bytes.length - 8 && view.getUint32(40, true) === bytes.length - 44
+    && dictationHeader.every((value, i) => (i >= 4 && i < 8) || i >= 40 || bytes[i] === value);
+}
+
 export interface TranscriberDeps {
   services: () => RuntimeServices;
   fetch?: FetchFn;
@@ -100,7 +110,7 @@ export interface TranscriberDeps {
 }
 
 /** voice.transcribe's input (B-082: `before` – text heard earlier in this take, context; `live` – a spoken conversation line). */
-export interface TranscribeInput { fileId: string; language?: string; chatId?: string; before?: string; live?: boolean }
+export interface TranscribeInput { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: boolean; live?: boolean }
 
 export class Transcriber implements VoiceApi, SpeechToText {
   private readonly deps: TranscriberDeps;
@@ -150,19 +160,21 @@ export class Transcriber implements VoiceApi, SpeechToText {
    */
   async transcribe(input: TranscribeInput): Promise<Hearing> {
     const heard = await this.hearFile(input.fileId, {
-      purpose: 'dictation', language: input.language, chatId: input.chatId, before: input.before, ...(input.live ? { live: true } : {}),
+      purpose: 'dictation', language: input.language, chatId: input.chatId, before: input.before, voicedWindow: input.voicedWindow, ...(input.live ? { live: true } : {}),
     });
-    try { this.release(input.fileId); } catch { /* the clean-up logs its own failures */ }
+    this.release(input.fileId);
     return heard;
   }
 
   /** Queues the caller's fresh take for the blob clean-up, due after HEARD_TAKE_HOLD_MS (see transcribe). */
   private release(fileId: string): void {
     const s = this.deps.services();
-    const now = s.clock.now();
-    const take = s.files.get(fileId);
-    if (!take || now - take.createdAt > FRESH_TAKE_MS) return;
-    reclaimerOf(s.files)?.reclaim([fileId], { notBefore: now + HEARD_TAKE_HOLD_MS });
+    try {
+      const now = s.clock.now();
+      const take = s.files.get(fileId);
+      if (!take || now - take.createdAt > FRESH_TAKE_MS) return;
+      reclaimerOf(s.files)?.reclaim([fileId], { notBefore: now + HEARD_TAKE_HOLD_MS });
+    } catch { /* the clean-up logs its own failures */ }
   }
 
   private job(fileId: string, options: HearOptions): Promise<Hearing> {
@@ -186,8 +198,15 @@ export class Transcriber implements VoiceApi, SpeechToText {
     const ref = s.files.get(fileId);
     if (!ref) throw new WorkforceError('not_found', 'The recording was not found. Record again.');
     if (!ref.size) throw new WorkforceError('bad_request', 'The recording is empty. Record again.');
-    if (await this.voiceless(ref)) return { text: '' }; // heard by nobody: no `by`
-    const heard = await this.chain(ref, options);
+    const audio = await this.recognitionFile(ref, options);
+    if (!audio) return { text: '' };
+    let heard: Hearing;
+    try {
+      heard = await this.chain(audio, options);
+    } finally {
+      // Only the derived copy is disposable on failure. Cache and release by the original id.
+      if (audio.id !== fileId) this.release(audio.id);
+    }
     let text = heard.text;
     if (isOnlyAccountName(text, this.accountTerms(s))) { // 08.12.2026: a recognizer's made-up login name is no speech
       s.log?.info?.('transcript was only an account name', { by: heard.by }); // never the words
@@ -199,22 +218,26 @@ export class Transcriber implements VoiceApi, SpeechToText {
     return raw;
   }
 
-  /**
-   * 24.11.2026: a WAV take without voice (shared/voice/voiced.ts – the pause before Stop, a tap, room noise) goes to no
-   * recognizer: one wrote the ChatGPT login's name ("Muster Werkstatt") for such a piece. False when it holds voice,
-   * is no WAV (a compressed piece: the page checked it before encoding) or cannot be read – then it is heard as before.
-   * Einfach-Runde 29.11.2026: the one place this is checked, at the start of hearFile.
-   */
-  private async voiceless(ref: FileRef): Promise<boolean> {
-    try {
-      const s = this.deps.services();
-      if (!ref.size || ref.size > VOICE_CHECK_MAX_BYTES || audioExtension(ref.mime, ref.name) !== 'wav') return false;
-      const quiet = wavHasVoice(await s.files.read(ref.id)) === false;
-      if (quiet) s.log?.info?.('recording without voice', { bytes: ref.size }); // never the audio
-      return quiet;
-    } catch {
-      return false;
+  /** Check silence once. All listeners (including those requiring a local path) share the same recognition file. */
+  private async recognitionFile(ref: FileRef, options: HearOptions): Promise<FileRef | null> {
+    if (ref.size > VOICE_CHECK_MAX_BYTES || audioExtension(ref.mime, ref.name) !== 'wav') return ref;
+    const s = this.deps.services();
+    const windowed = options.voicedWindow && options.purpose === 'dictation' && !options.live;
+    let bytes: Uint8Array;
+    try { bytes = await s.files.read(ref.id); } catch (error) {
+      if (windowed) throw error; // Keep the take for retry instead of sending untrimmed audio.
+      return ref;
     }
+    if (windowed && isDictationWav(bytes)) {
+      const pcm = bytes.subarray(44);
+      const span = androidVoiceSpan(pcm);
+      if (!span) return null;
+      if (span.length === pcm.length) return ref;
+      return s.files.put(pcm16Wav([span]), ref.name, ref.mime);
+    }
+    if (wavHasVoice(bytes) !== false) return ref;
+    s.log?.info?.('recording without voice', { bytes: ref.size });
+    return null;
   }
 
   private async chain(ref: FileRef, options: HearOptions): Promise<Hearing & { by: HeardBy }> {

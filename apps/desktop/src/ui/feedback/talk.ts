@@ -19,11 +19,9 @@ export function talkAvailable(): boolean {
   return !dictationNote();
 }
 
-let opening: Promise<void> = Promise.resolve();
-
 /** The hold began: the microphone opens for the feedback field. */
 export function beginTalk(): void {
-  opening = startDictation(FEEDBACK_MIC, undefined, { attach: false, onLost: () => void fieldTake(FEEDBACK_MIC, words(), appendDraftText) });
+  void startDictation(FEEDBACK_MIC, undefined, { attach: false, onLost: () => void fieldTake(FEEDBACK_MIC, words(), appendDraftText) });
 }
 
 /** The take's words ('' when none); a piece not heard is offered again in the status line. */
@@ -36,14 +34,13 @@ async function words(): Promise<string> {
 
 /** The hold ended: the take stops and its words go into the text field (a release while the microphone still opens hears nothing). */
 export async function endTalk(): Promise<void> {
-  await opening;
+  if (dictationStarting.peek() === FEEDBACK_MIC) return cancelDictation();
   if (dictating.peek() === FEEDBACK_MIC) await fieldTake(FEEDBACK_MIC, words(), appendDraftText);
 }
 
 /** The hold was cancelled (Escape, the press ended elsewhere): the take is dropped, its words never reach the field. */
 export async function dropTalk(): Promise<void> {
-  await opening;
-  if (dictating.peek() === FEEDBACK_MIC) await cancelDictation();
+  if (dictationStarting.peek() === FEEDBACK_MIC || dictating.peek() === FEEDBACK_MIC) await cancelDictation();
   if (transcribing.peek().has(FEEDBACK_MIC)) cancelTranscribing(FEEDBACK_MIC);
 }
 
