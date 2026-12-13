@@ -63,10 +63,10 @@ export function mainButtonLabel(input: MainButtonInput): string {
   return input.direct ? `Call ${input.direct}` : 'Call everyone here';
 }
 
-/** "Luna listens and brings in who's needed" when the call would reach more than one agent without a pick. */
+/** "Brings in who's needed as you talk" when the call would reach more than one agent without a pick. */
 export function lunaLine(input: { agents: number; wholeSystem: boolean; picked: number }): string | undefined {
   if (input.picked > 0) return undefined;
-  return input.wholeSystem || input.agents > 1 ? "Luna listens and brings in who's needed" : undefined;
+  return input.wholeSystem || input.agents > 1 ? "Brings in who's needed as you talk" : undefined;
 }
 
 /** "Ava · Ben · Cleo" – the faces' caption, at most `max` names then "+N". */
