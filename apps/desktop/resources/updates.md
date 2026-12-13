@@ -6,6 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.59
+The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 Autark keeps the last good model list for a Codex account if a refresh returns incomplete or malformed data. To check for new Codex models even on a quick restart, set `preferences.relistCodexOnQuickRestart` to `true` in settings.json on this PC. This extra check is off by default. Normal refreshes continue as before.
 
 ## 0.3.58
