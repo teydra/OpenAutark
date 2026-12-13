@@ -40,6 +40,7 @@ export type IdPrefix =
   | 'cal' // connected calendar source: ICS link or Google (B-041, runtime/calendar/sources)
   | 'sgr' // split group: one agents.split call (B-057, runtime/splits)
   | 'spl' // split: one part of a split group (B-057, runtime/splits)
+  | 'ep' // a tagged range of the history (runtime/ranges): an agent names it to open it
   | 'req'; // UI request/session nonce (also in opaque frames and plain-HTTP phone pages)
 
 const ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz'; // Crockford base32, lowercase
@@ -63,7 +64,7 @@ function randomPart(length: number): string {
 }
 
 /** Prefixes of what agents and people name – these ids are short. */
-const SHORT: ReadonlySet<IdPrefix> = new Set<IdPrefix>(['sp', 'ag', 'ch', 'task', 'sch', 'kn', 'acc', 'sec', 'br', 'src', 'area', 'per', 'cev', 'cal', 'call', 'sgr', 'spl']);
+const SHORT: ReadonlySet<IdPrefix> = new Set<IdPrefix>(['sp', 'ag', 'ch', 'task', 'sch', 'kn', 'acc', 'sec', 'br', 'src', 'area', 'per', 'cev', 'cal', 'call', 'sgr', 'spl', 'ep']);
 
 /** Creates a new id: `ch_7f3kq9xm` for what agents name, else time-sortable `msg_01jab3k9z7mx2c4q`. */
 export function newId(prefix: IdPrefix, now: number = Date.now()): string {
