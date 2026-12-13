@@ -1,6 +1,6 @@
 // identity-sync P5: the one pairing flow between simulated devices – a Company ID join and a My ID join, a third device
 // accepted by the second and taken by the first through its signed row, the request shown on every device that may
-// accept (first answer wins), and a grant that only the session key opens.
+// show it (Accept stays on the holder), and a grant that only the session key opens.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -101,7 +101,7 @@ test('a third device accepted by the second is taken by the first through the ro
   assert.equal(a.numbers.deviceByKey(c.company.selfKey)?.n, c.numbers.self()!.device, 'with the number Beta gave it');
 });
 
-test('a request shows on every device that may accept; the first answer wins and the other device hears it is gone', async () => {
+test('mirrored requests cannot be accepted by a peer; accepting on the holder removes the mirror', async () => {
   const { world, a } = await companyOf();
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false });
   await world.ask(b, a.company.ids().myId ?? (await settle(), a.company.ids().myId!));
@@ -117,11 +117,27 @@ test('a request shows on every device that may accept; the first answer wins and
   const onB = b.remote.state().incoming.find((row) => row.id === onA.id);
   assert.ok(onB?.via, 'Beta shows Alpha\'s request');
   assert.equal(onB!.code, onA.code);
-  await b.remote.decide(onB!.id, true, { newPerson: { name: 'Cid C.' } });
+  const decision = { id: onB!.id, accept: true, newPerson: { name: 'Cid C.' } };
+  await assert.rejects(async () => b.remote.decide(decision.id, decision.accept, { newPerson: decision.newPerson }), /device holding it/);
+  await assert.rejects(b.mesh.call(a.identity.deviceId, 'remote.decide', decision), /device holding it/);
+  assert.equal(a.remote.state().incoming[0]?.id, onA.id, 'acceptance is still waiting on the holder');
+  assert.equal(a.numbers.users().some((user) => user.name === 'Cid C.'), false);
+  assert.equal(c.company.keys.has(), false, 'no key was delivered');
+  await a.remote.decide(onA.id, true, { newPerson: decision.newPerson });
   await settle(20);
   assert.equal(c.remote.state().outgoing?.status, 'accepted');
-  assert.equal(a.numbers.users().some((user) => user.name === 'Cid C.'), true, 'the holder made the person Beta named');
+  assert.equal(a.numbers.users().some((user) => user.name === 'Cid C.'), true, 'the holder created the chosen person');
   assert.throws(() => a.remote.decide(onA.id, false), /no longer open/);
+  assert.equal(b.remote.state().incoming.some((row) => row.id === onA.id), false);
+
+  const d = await world.add('Delta', 'http://10.0.0.4:47812', { setUp: false });
+  await world.ask(d, a.company.ids().companyId!, 'Dee');
+  const decline = a.remote.state().incoming[0];
+  assert.ok(b.remote.state().incoming.some((row) => row.id === decline.id && row.via));
+  await b.remote.decide(decline.id, false);
+  await settle(20);
+  assert.equal(d.remote.state().outgoing?.status, 'declined', 'Decline may still travel from an authorized peer');
+  assert.equal(a.remote.state().incoming.some((row) => row.id === decline.id), false);
 });
 
 test('a grant opens only with the request\'s session key, and a device in a company refuses to join another', async () => {

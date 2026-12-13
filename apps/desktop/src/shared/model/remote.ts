@@ -133,7 +133,7 @@ declare module '../api/methods.ts' {
     /** Owner: cancels this device's open request, or closes its last outcome. */
     'remote.cancel': { params: void; result: { ok: true } };
     /**
-     * Owner: accept or decline a request waiting here or on another device (`via`). Accept names the device (`name`); a
+     * Accept here, or decline here or on the holder (`via`). Accept names the device (`name`); a
      * Company ID join names the person – an existing one (`personId` here, or `user`, their number) or a new one
      * (`newPerson`, with their manager).
      */

@@ -2038,10 +2038,10 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   company (this network by LAN hello, then the meeting server – `find.ts`; the lookup waits once for the server's `connected`
   state, up to 45 s for a free host's cold start, `rendezvous/service.ts`, and "not found" names the cause first: no such device
   online, server off or not reachable) and checks that its certificate proves the code, runs the numeric-comparison exchange
-  (`shared/link/sas.ts`, a 4-digit code both people compare), and holds one long request. Every online device that may accept
-  shows the request (`shown.ts`, rules `mayShow`: a Company ID join – every device of the company; a My ID join – that person's
-  devices and every CEO user's): the holder sends each online linked device its list on every change and at link-up, Accept or
-  Decline there is peer `remote.decide` on the holder (first answer wins; a later one hears the request is no longer open).
+  (`shared/link/sas.ts`, a 4-digit code both people compare), and holds one long request. The holder sends eligible linked
+  devices the request list on change and at link-up (`shown.ts`, `mayShow`: Company ID – company devices; My ID – that person's
+  devices and CEO devices). Accept stays on the holder and requires a secure person session. Only Decline may be forwarded,
+  subject to the holder's authority check. The holder must be upgraded to enforce the server-side rule in a mixed fleet.
   Requests live 5 minutes, at most 3 open, 5 per address in 10 minutes (`requests.ts` – the endpoint faces the internet).
   Accept (`accept.ts`): the accepting device makes the user (if new, once, `people.save`) and the device number, signs the
   certificate and hands the company key and the devices list in a sealed answer that opens with the session key only

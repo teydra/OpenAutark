@@ -3,10 +3,9 @@
 // ID join: every device of the company; a My ID join: that person's devices and every CEO's – company/rules.ts mayShow)
 // whenever its list changes and once when such a link comes up; a receiver keeps each holder's last list until the next
 // one, until that link goes, or until a request's time is up (the holder's remaining time, so the two clocks may differ).
-// Accept or Decline on such a row is 'remote.decide' on the holder, which runs its own decide with the deciding device's
-// key – the authority rule (requests.ts) applies there; the first answer wins, a later one hears that the request is no
-// longer open, and the holder's next list removes the row everywhere. readDecide is the one check of decide params (also
-// the RPC's, rpc/handlers/remote.ts).
+// Only Decline travels. The holder checks the declining device's authority (requests.ts); its next list
+// removes the row everywhere. A peer proves its device identity, not a person's approval. readDecide is
+// the one check of decide params (also the RPC's, rpc/handlers/remote.ts).
 // Owns: the shown rows, the two peer methods and readDecide. Never: decides a request itself, passes on rows it got (only
 // this device's own), or sends a row to a device that may not show it.
 
@@ -137,8 +136,9 @@ export class ShownRequests {
     return undefined;
   }
 
-  /** Accept or Decline of a shown row: the holder decides; the row leaves here at once (the holder's list confirms). */
+  /** Decline of a shown row: the holder decides; the row leaves here at once (the holder's list confirms). */
   async decide(decision: Decision): Promise<void> {
+    if (decision.accept) throw new WorkforceError('forbidden', 'Accept this request on the device holding it.');
     const holder = this.holderOf(decision.id);
     if (!holder) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     try {

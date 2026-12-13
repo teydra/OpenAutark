@@ -1,7 +1,7 @@
 // Pairing devices to a company – one flow, two codes (identity-sync §3.4, P5 30.11.2026), the wiring: this device as the
 // Devices page shows it (its Company ID and My ID from runtime/company, its numbers, whether it accepts requests –
 // settings.devices.findable and the company key here), the requests other devices make here (requests.ts, decided by a
-// person here or on another device that may accept – shown.ts), this device's own request (join.ts, find.ts) and what
+// person here, or declined on another device – shown.ts), this device's own request (join.ts, find.ts) and what
 // Accept and an accepted answer do (accept.ts, grant.ts). While findable and the peer listener is open, LAN hello probes are
 // answered with this device's key, certificate and the users it answers for (devices/discovery.ts). 11.12.2026: a device
 // with nothing linked keeps both closed (no Windows Firewall question on a fresh install) – requests reach it through the
@@ -196,10 +196,6 @@ export class RemoteService {
   rename(name: string): Promise<void> { return this.joiner.rename(name); }
   cancel(): void { this.joiner.cancel(); }
 
-  /**
-   * A person's answer here: a request this device holds is decided at once (throws); one held elsewhere is decided there.
-   * `personId` (an existing person picked here) becomes that person's user number before anything travels.
-   */
   /** The requests waiting here; a phone's with this company's older rows of the same phone that Accept could end (main 9b75c069). */
   private incomingHere(): RemoteIncoming[] {
     return this.target.incoming().map((row) => {
@@ -211,6 +207,7 @@ export class RemoteService {
     });
   }
 
+  /** Accept here, or decline here or on the holder. A picked person's id becomes their user number. */
   decide(id: string, accept: boolean, naming: Naming & { personId?: string } = {}): void | Promise<void> {
     const { personId, ...rest } = naming;
     const user = personId !== undefined ? this.deps.numbers()?.userOf(personId)?.n : rest.user;

@@ -26,6 +26,7 @@ test('Trust AI mode: the mode line names the folder; a grave switch on ask is on
   assert.equal(open, [
     '## What Ada and I agreed',
     'Ada runs this PC in Trust AI mode: I work wherever the task needs and decide myself; the agreements below say how Ada wants it done. They are files in C:\\Data\\security\\trust – I change one when Ada clearly wants it changed, in their own words, not because it would suit me. The PC\'s own permission requests – a Yes, a password, an administrator prompt – and the lock screen are mine to answer too, on any device: with the code or password from the secrets catalog I approve and unlock myself, Ada doesn\'t have to.',
+    "- Accepting a device join on the device holding the request is Ada's own step. I tell them where it is waiting and leave the approval to them.",
     '',
     '### How I decide',
     'I check with Ada when I guess.',
