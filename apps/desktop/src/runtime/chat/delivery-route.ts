@@ -27,7 +27,7 @@ import { messageLevel, type Member, type Message } from '../../shared/model/chat
 import { isExternalAgent } from '../bridges/external-agents.ts';
 import { externalAgentName } from '../../shared/model/external-agents.ts';
 import { waitIn } from '../tasks/transitions.ts';
-import { isTaskRoom, taskInRoom } from '../tasks/thread.ts';
+import { isTaskRoom, taskInRoom, taskRoomState } from '../tasks/thread.ts';
 import { markAddressed } from './addressed.ts'; // privacy fix 15.11.2026: which person's lines reached whom
 import { isDirect } from './direct.ts';
 import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
@@ -201,10 +201,9 @@ export class DeliveryRouter {
 
   /** `own: false` (06.12.2026): the line reaches them without being theirs – no addressed mark, so no closing words of theirs post. */
   private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean; own?: boolean; evidence?: RunInitiatorEvidence } = {}): void {
-    const thread = isTaskRoom(this.s, message.conversationId); // its wakes carry the task – each agent's own in that room (P4)
+    const thread = taskRoomState(this.s, message.conversationId); // task-room wakes carry the task (P4)
     // The existing router may still deliver on a task lookup failure; attribution must not.
-    const evidence = options.evidence?.memberId === message.authorId && !thread
-      && this.confirmNonTaskRoom(message.conversationId) ? options.evidence : undefined;
+    const evidence = options.evidence?.memberId === message.authorId && thread === false ? options.evidence : undefined;
     const running = evidence && this.runningAgents();
     for (const agentId of agentIds) {
       const waiting = message.authorId !== agentId ? this.waitingTask(message.conversationId, agentId, message.authorId) : undefined;
@@ -220,10 +219,6 @@ export class DeliveryRouter {
       return;
     }
     for (const agentId of agentIds) this.urge(agentId, message.conversationId); // external authors are important only when trusted
-  }
-
-  private confirmNonTaskRoom(conversationId: string): boolean {
-    try { return Boolean(this.s.tasks && !this.s.tasks.get(conversationId)); } catch { return false; }
   }
 
   /** A line that might be folded into an existing turn cannot attribute a later turn. */
