@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pcm16Wav } from '../../../src/shared/voice/wav.ts';
+import { androidVoiceSpan } from '../../../src/shared/voice/voiced.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -131,7 +132,7 @@ test('an older library recording that a chat device has transcribed is never que
   } finally { s.temp.cleanup(); }
 });
 
-test('failed recognition releases only the voice window and a later retry can read the original', async () => {
+test('slow failed recognition releases only the voice window and a later retry can read the original', async () => {
   const s = setup();
   try {
     const pcm = new Uint8Array(18 * 2048);
@@ -142,7 +143,7 @@ test('failed recognition releases only the voice window and a later retry can re
     let slice!: FileRef;
     const failed = new Transcriber({
       services: () => s.stt,
-      plan: async (_, ref) => { slice = ref; throw new Error('offline'); },
+      plan: async (_, ref) => { s.h.clock.advance(FRESH_TAKE_MS + 1); slice = ref; throw new Error('offline'); },
       fetch: async () => { throw new Error('offline'); },
     });
     await assert.rejects(failed.transcribe(input));
@@ -156,5 +157,79 @@ test('failed recognition releases only the voice window and a later retry can re
     assert.deepEqual(new Uint8Array(await s.stt.files.read(file.id)), full);
     assert.equal((await s.transcriber.transcribe(input)).text, 'Call Anna back.');
     await s.settle();
+  } finally { s.temp.cleanup(); }
+});
+
+test('a fresh library file identical to the voice window is never claimed on failure', async () => {
+  const s = setup();
+  try {
+    const pcm = new Uint8Array(18 * 2048);
+    pcm.fill(64, 0, 6 * 2048);
+    const shared = await s.stt.files.put(pcm16Wav([androidVoiceSpan(pcm)!]), 'Library.wav', 'audio/wav');
+    const file = await s.stt.files.put(pcm16Wav([pcm]), 'Dictation.wav', 'audio/wav');
+    let heardId = '';
+    const failed = new Transcriber({
+      services: () => s.stt,
+      plan: async (_, ref) => { heardId = ref.id; throw new Error('offline'); },
+      fetch: async () => { throw new Error('offline'); },
+    });
+    await assert.rejects(failed.transcribe({ fileId: file.id, voicedWindow: true }));
+    await s.settle();
+    assert.equal(heardId, shared.id);
+    assert.equal(s.blobs.cleanup.queued(), 0);
+    assert.ok(s.kept(shared.id) && s.kept(file.id));
+  } finally { s.temp.cleanup(); }
+});
+
+test('slow success keeps the window through recognition and starts its hold at completion', async () => {
+  const s = setup();
+  try {
+    const pcm = new Uint8Array(18 * 2048);
+    pcm.fill(64, 0, 6 * 2048);
+    const file = await s.stt.files.put(pcm16Wav([pcm]), 'Dictation.wav', 'audio/wav');
+    let windowId = '';
+    const slow = new Transcriber({
+      services: () => s.stt,
+      plan: async (_, ref) => {
+        windowId = ref.id;
+        await s.settle();
+        s.h.clock.advance(HEARD_TAKE_HOLD_MS + 1);
+        s.timers.fire();
+        await s.settle();
+        await s.stt.files.read(windowId);
+        return { text: 'heard' };
+      },
+    });
+    const result = await slow.transcribe({ fileId: file.id, voicedWindow: true });
+    assert.equal(result.text, 'heard');
+    assert.notEqual(windowId, file.id);
+    await s.settle();
+    assert.deepEqual(s.timers.armed.map(timer => timer.ms), [HEARD_TAKE_HOLD_MS]);
+    s.h.clock.advance(HEARD_TAKE_HOLD_MS);
+    s.timers.fire();
+    await s.settle();
+    assert.ok(s.gone(windowId));
+    assert.ok(s.kept(file.id), 'the original is outside the freshness window');
+  } finally { s.temp.cleanup(); }
+});
+
+test('a normal upload claims temporary bytes even after cleanup has backed off', async () => {
+  const s = setup();
+  try {
+    const data = pcm16Wav([new Uint8Array(2048).fill(64)]);
+    const first = await s.blobs.putTemporary(data, 'Window.wav', 'audio/wav', HEARD_TAKE_HOLD_MS);
+    const second = await s.blobs.putTemporary(data, 'Window.wav', 'audio/wav', HEARD_TAKE_HOLD_MS);
+    first.release();
+    await s.settle();
+    s.h.clock.advance(HEARD_TAKE_HOLD_MS);
+    s.timers.fire();
+    await s.settle();
+    assert.ok(s.blobs.get(second.ref.id));
+    const uploaded = await s.stt.files.put(data, 'Recording.wav', 'audio/wav');
+    second.release();
+    await s.settle();
+    assert.equal(uploaded.id, first.ref.id);
+    assert.equal(s.blobs.cleanup.queued(), 0);
+    assert.ok(s.kept(uploaded.id));
   } finally { s.temp.cleanup(); }
 });

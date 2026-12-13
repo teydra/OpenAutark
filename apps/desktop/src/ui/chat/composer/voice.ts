@@ -105,8 +105,6 @@ export async function stopVoice(conversationId = voiceSession.peek()?.conversati
 export const dictating = signal<string | null>(null);
 /** D13: the chat whose dictation is starting (tap → microphone open): its mic button shows it at once; a second tap starts nothing. */
 export const dictationStarting = signal<string | null>(null);
-// The same field can reopen before an earlier permission request settles.
-let startTicket = 0;
 /** D13: where the caret goes after a take was inserted (the composer applies it, `seq` makes each one new). */
 export const dictationCaret = signal<{ conversationId: string; caret: number; seq: number } | null>(null);
 /** How the running take ends: transcribed, or kept as a recording (nothing can hear it right now). */

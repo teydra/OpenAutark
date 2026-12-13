@@ -114,6 +114,21 @@ export class BlobCleanup {
     return ids.length;
   }
 
+  /** A temporary blob is queued at creation (also covers a crash). A normal put of those bytes takes ownership. */
+  trackTemporary(id: string, due: number): void {
+    this.deps.db.run(`INSERT OR REPLACE INTO kv (ns, key, value, updated_at) VALUES (?, ?, '{"temporary":true}', ?)`, [RECLAIM_NS, id, due]);
+    this.schedule();
+  }
+
+  finishTemporary(id: string, due?: number): void {
+    const { db } = this.deps;
+    const where = "ns = ? AND key = ? AND json_extract(value, '$.temporary') = 1";
+    const result = due === undefined
+      ? db.run(`DELETE FROM kv WHERE ${where}`, [RECLAIM_NS, id])
+      : db.run(`UPDATE kv SET value = '{"temporary":true}', updated_at = ? WHERE ${where}`, [due, RECLAIM_NS, id]);
+    if (result.changes) this.schedule();
+  }
+
   /** Start-up reconcile (bounded, see the header); never throws. */
   reconcile(): void {
     if (this.disposed) return;
@@ -183,6 +198,8 @@ export class BlobCleanup {
       for (const { key } of due) {
         if (this.disposed) return;
         seen.add(key);
+        // A regular upload may have claimed this temporary file during the previous removal.
+        if (!this.deps.db.get('SELECT 1 FROM kv WHERE ns = ? AND key = ? AND updated_at <= ?', [RECLAIM_NS, key, this.deps.clock.now()])) continue;
         try {
           await this.process(key);
         } catch (error) {
@@ -240,10 +257,11 @@ export class BlobCleanup {
   private backoff(id: string): void {
     const row = this.deps.db.get<{ value: string }>('SELECT value FROM kv WHERE ns = ? AND key = ?', [RECLAIM_NS, id]);
     if (!row) return;
-    const tries = Math.min(20, Math.max(0, Number(json<{ tries?: number }>(row.value, {}).tries) || 0) + 1);
+    const state = json<{ tries?: number; temporary?: boolean }>(row.value, {});
+    const tries = Math.min(20, Math.max(0, Number(state.tries) || 0) + 1);
     const delay = againIn(tries, this.pace);
     this.deps.db.run('UPDATE kv SET value = ?, updated_at = ? WHERE ns = ? AND key = ?',
-      [JSON.stringify({ tries }), this.deps.clock.now() + delay, RECLAIM_NS, id]);
+      [JSON.stringify({ ...state, tries }), this.deps.clock.now() + delay, RECLAIM_NS, id]);
   }
 
   // ------------------------------------------------------------------ the timer

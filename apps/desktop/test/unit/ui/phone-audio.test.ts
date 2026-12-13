@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
+import { loadSession, session } from '../../../src/ui/lib/session.ts';
 import { PieceCutter } from '../../../src/ui/lib/take-pieces.ts';
 import { AndroidPieces } from '../../../src/ui/lib/android-pieces.ts';
 import { phoneAudio, openPhoneMix, pcmSamples, withPhoneAudio, type MixPort } from '../../../src/ui/lib/phone-audio.ts';
@@ -361,6 +362,9 @@ test('native microphone loss clears live state, ignores late blocks and leaves t
 });
 
 test('native PC fallback and both stored retries use the same WAV as direct hearing', async (t) => {
+  const previous = session.peek();
+  t.after(() => { session.value = previous; });
+  await loadSession(async () => ({ kind: 'owner', secure: true, allowedMethods: ['voice.transcribe'], voicedWindow: true }));
   t.mock.timers.enable({ apis: ['setTimeout'] }); // failed retry toast
   const { Transcriber } = await import('../../../src/runtime/voice/transcribe.ts');
   const { dictation } = await import('../../../src/ui/lib/dictation.ts');
@@ -409,4 +413,43 @@ test('native PC fallback and both stored retries use the same WAV as direct hear
   assert.deepEqual(inputs.map(bytes => bytes.length), Array(3).fill(direct.length));
   for (const bytes of inputs) assert.deepEqual(bytes, direct);
   assert.deepEqual(blobs.get(fileId), original);
+});
+
+test('native dictation and explicit recovery use only the current session’s negotiated parameters once', async () => {
+  const previous = session.peek();
+  try {
+    for (const supported of [true, false]) {
+      await loadSession(async () => ({ kind: 'person', secure: true, allowedMethods: ['voice.transcribe'], ...(supported ? { voicedWindow: true as const } : {}) }));
+      const calls: unknown[] = [];
+      const { take, files } = await nativeTake({ transcribe: async params => {
+        calls.push(params);
+        if (!supported && 'voicedWindow' in params) throw new Error('unknown parameter');
+        return { text: 'heard' };
+      } });
+      assert.equal((await take.finish()).text, 'heard');
+      const fileId = 'a'.repeat(64);
+      assert.equal((await take.hear(fileId)).text, 'heard');
+      const expected = { fileId, ...(supported ? { voicedWindow: true } : {}) };
+      assert.deepEqual(calls, [expected, expected]);
+      assert.deepEqual(files.map(file => file.size), [44 + 18 * 2048]);
+    }
+  } finally { session.value = previous; }
+});
+
+test('a transcription rejection keeps the full recording without resubmitting', async t => {
+  const previous = session.peek();
+  t.after(() => { session.value = previous; });
+  await loadSession(async () => ({ kind: 'device', secure: true, allowedMethods: ['voice.transcribe'], voicedWindow: true }));
+  const calls: unknown[] = [];
+  const { take, files } = await nativeTake({ transcribe: async params => {
+    calls.push(params);
+    throw new Error('bad_request');
+  } });
+  await assert.rejects(take.finish(), error => {
+    assert.ok(error instanceof TakeNotTranscribed);
+    assert.equal(error.recording?.size, 44 + 18 * 2048);
+    return true;
+  });
+  assert.deepEqual(calls, [{ fileId: 'a'.repeat(64), voicedWindow: true }]);
+  assert.equal(files.length, 1);
 });
