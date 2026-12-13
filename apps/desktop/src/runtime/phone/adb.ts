@@ -134,10 +134,11 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   /** Phones announcing wireless debugging nearby (adb mdns services). */
   discover(): Promise<NearbyPhone[]> { return discoverPhones(this.runner); }
 
-  async screenshot(serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> {
+  async screenshot(serial?: string, step?: PhoneStepOptions, fallback?: { transport: string; check(): Promise<void> }): Promise<PhoneShot> {
     const device = await this.pick(serial);
     await this.admit(device, step, 'look');
-    const result = await this.run(['-s', device, 'exec-out', 'screencap', '-p'], { timeoutMs: 30_000, maxBytes: 64 * 1024 * 1024 });
+    const target = fallback ? ['-t', fallback.transport] : ['-s', device];
+    const result = await this.run([...target, 'exec-out', 'screencap', '-p'], { timeoutMs: 30_000, maxBytes: 64 * 1024 * 1024 }, fallback?.check);
     if (!isPng(result.stdout)) throw new WorkforceError('unavailable', 'The phone returned no screenshot (screen off, locked, or a protected app is open – those show black by design).');
     const size = pngSize(result.stdout)!;
     this.sizes.set(device, { ...size, exact: true });
@@ -317,9 +318,10 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     return this.run(['-s', device, 'shell', ...args], { timeoutMs: 20_000 });
   }
 
-  private async run(args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean }): Promise<ExecResult> {
+  private async run(args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean }, check?: () => Promise<void>): Promise<ExecResult> {
     const adb = await this.locate();
     if (!adb) throw new WorkforceError('unavailable', 'adb (Android platform tools) is not installed on this PC. Install "Android SDK Platform-Tools" (winget install Google.PlatformTools – skill phone-adb) and put adb on the PATH.');
+    if (check) await check();
     const result = await this.exec(adb, args, { timeoutMs: options.timeoutMs, maxBytes: options.maxBytes ?? 4 * 1024 * 1024 });
     if (result.code !== 0 && !(options.allowFailure && result.code !== null)) {
       const stderr = result.stderr.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 300);

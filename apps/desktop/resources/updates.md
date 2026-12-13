@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.59
+Phone use now also controls ADB steps, and Autark checks it again before taking a screenshot through ADB on older phones.
+
 ## 0.3.58
 Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
 A one-to-one chat now appears when you first open it or write in it, not when an agent is hired; chats you already have stay.
@@ -18,8 +21,6 @@ Dictation: a Gemini key (or another model that hears audio and is billed per use
 
 ## 0.3.56
 Android: the to-do bubble keeps a long dictation. A draft of any length opens and can be typed on – a draft over 8,000 characters no longer crashes the app when you tap into it. The draft is kept on the phone while you write, so a crash, Android closing the app or an update brings the same text back into the bubble, with its cursor; Send or Forget this phone clears it, and a kept draft no longer holds back the app's silent update (only an open bubble, a recording or attached files do). A line from the bubble, the Tasks line or the PC's floating button now goes whole up to 100,000 characters (before: 8,000, and the bubble cut the rest without a word); a longer one is refused and its words come back into the field. Nothing from an older version has to be repaired.
-
-Phone: the Phone use switch now holds for every step an AI takes on a phone it reaches over ADB. Before, reading the screen, opening a link or taking a screenshot could still run while phone.status was refused. If two Autark apps on phones of the same model are connected and one of them has Phone use off, the AI now says so and names the one that has it on. On an Android 10 phone with Phone use on, a screenshot over ADB keeps working. A phone without the Autark app works as before. Nothing from an older version has to be repaired.
 
 ## 0.3.55
 Linux: the one-line install (wget -qO- … | bash) now installs the .deb on Ubuntu, Debian, Mint and their relatives, and the AppImage only on other Linux (AUTARK_FORMAT=appimage asks for the AppImage anywhere). An Autark installed earlier from the AppImage keeps working and stays in place; running the line then installs the .deb next to it, and the app menu starts the package. Nothing from an older version has to be repaired.

@@ -8,7 +8,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { AppPhones, NEEDS_ANDROID_11 } from '../../../src/runtime/phone/app-driver.ts';
+import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
+import { AdbPhone } from '../../../src/runtime/phone/adb.ts';
+import { encodePng } from '../../../src/runtime/computer/png.ts';
+import { MemoryLogger } from '../fakes.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import { waitForPhone } from '../../../src/runtime/phone/wait.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
@@ -124,7 +127,7 @@ const OFF = /Phone use is off for a matching Autark app phone\. Turn on Phone us
 const S9_APP = { id: S9, model: 'samsung SM-G960U', ready: true };
 const S9_OFF = { ...S9_APP, ready: false };
 const S9_SECOND = 'dev_s9000000002';
-const ONE_S9 = [{ serial: ADB_S9, model: 'SM G960U' }];
+const ONE_S9 = [{ serial: ADB_S9, model: 'SM G960U', transport: '7' }];
 
 test('phone use off: every step on that ADB serial is refused with the same words, nothing is sent', async () => {
   await allRefused(rig([S9_OFF], ONE_S9), ADB_S9, OFF);
@@ -151,13 +154,13 @@ test('an app phone without a model may be this phone: with phone use off every s
   await allRefused(rig([{ ...S9_OFF, model: '' }], ONE_S9), ADB_S9, OFF);
 });
 
-test('an app phone without a model with phone use on blocks nothing, and no ADB step is sent to it', async () => {
+test('a ready app with unknown hardware still blocks maintenance, even beside a known match', async () => {
   // Alone it is not certainly this phone, beside the matching one it makes two: ADB both times.
   for (const phones of [[{ id: S23, model: '', ready: true }], [S9_APP, { id: S23, model: '', ready: true }]]) {
     const { merged, requests, adbCalls } = rig(phones, ONE_S9);
     await merged.tap(ADB_S9, 1, 1);
-    await status(merged, ADB_S9);
-    assert.deepEqual(adbCalls, [`tap ${ADB_S9}`, `status ${ADB_S9}`]);
+    await assert.rejects(status(merged, ADB_S9), /Could not match/);
+    assert.deepEqual(adbCalls, [`tap ${ADB_S9}`]);
     assert.deepEqual(requests, []);
   }
 });
@@ -181,27 +184,80 @@ test('the older entry of a re-paired phone is no longer connected: it decides no
   assert.deepEqual(rigged.adbCalls, [`status ${ADB_S9}`]);
 });
 
-// Sara 12.12.2026, S9 (Android 10): the app cannot take a screenshot below Android 11. Phone use is on, so ADB's screencap takes it.
-test('a screenshot the app cannot take on this Android goes over ADB for that ADB serial; nothing else does', async () => {
-  const { merged, requests, adbCalls, bus } = rig([S9_APP], ONE_S9);
-  const refuse = async (step: Promise<unknown>, code: string, message: string) => {
-    await tick();
-    bus.emit('phoneUse.reply', { deviceId: S9, id: requests.at(-1)!.id, error: { code, message } });
-    return step;
+const unsupported = { unsupported: 'screenshot_before_android_11' };
+
+test('only the explicit Android result permits a second check and a pinned ADB screenshot', async () => {
+  const { bus } = recordingBus();
+  const app = new AppPhones({ bus, devices: () => [] });
+  bus.emit('phoneUse.attached', { deviceId: S9, on: true, model: S9_APP.model, ready: true });
+  bus.on('phoneUse.request', ({ id }) => bus.emit('phoneUse.reply', { deviceId: S9, id, result: unsupported }));
+  const calls: string[][] = [];
+  const adb = new AdbPhone({
+    log: new MemoryLogger(), env: {}, home: '/test', platform: 'linux', exists: (file) => file === '/usr/bin/adb',
+    exec: async (_command, args) => {
+      calls.push(args);
+      const stdout = args[0] === 'devices' ? Buffer.from(`List of devices attached\n${ADB_S9}\tdevice model:SM_G960U transport_id:7\n`)
+        : encodePng({ width: 1, height: 1, channels: 3, pixels: new Uint8Array(3) });
+      return { code: 0, stdout, stderr: '' };
+    },
+  });
+  assert.equal((await mergedPhones(adb, app).screenshot(ADB_S9)).serial, ADB_S9);
+  assert.deepEqual(calls, [['devices', '-l'], ['devices', '-l'], ['-t', '7', 'exec-out', 'screencap', '-p']]);
+
+  // Revoke after the route has been revalidated, inside the ADB driver boundary.
+  calls.length = 0;
+  const screenshot = adb.screenshot.bind(adb);
+  adb.screenshot = (...args) => {
+    bus.emit('phoneUse.attached', { deviceId: S9, on: true, ready: false });
+    return screenshot(...args);
   };
-  const old = 'Screenshots need Android 11 or newer; phone.ui_tree reads the screen.';
-  await refuse(merged.screenshot(ADB_S9), 'unavailable', old);
-  assert.deepEqual(adbCalls, [`screenshot ${ADB_S9}`]);
-  // The person's Pause, a recording, any other refusal stands; the app's own serial names no ADB phone.
-  await assert.rejects(refuse(merged.screenshot(ADB_S9), 'conflict', 'Paused on the phone.'), /Paused/);
-  await assert.rejects(refuse(merged.screenshot(S9), 'unavailable', old), /Android 11/);
-  assert.deepEqual(adbCalls, [`screenshot ${ADB_S9}`]);
+  await assert.rejects(mergedPhones(adb, app).screenshot(ADB_S9), OFF);
+  assert.deepEqual(calls, [['devices', '-l'], ['devices', '-l']]);
 });
 
-test('the screenshot fallback knows the words the Android app really says below Android 11', async () => {
+test('missing or mixed results, text errors and direct app requests never fall back', async () => {
+  const { merged, requests, reply, adbCalls, bus } = rig([S9_APP], ONE_S9);
+  for (const result of [{}, null, { ...unsupported, error: 'off' }, { unsupported: true }]) {
+    const shot = merged.screenshot(ADB_S9);
+    await tick();
+    reply(S9, requests.at(-1)!.id, result);
+    await assert.rejects(shot, /no screenshot/);
+  }
+  for (const code of ['off', 'conflict', 'unavailable', 'timeout']) {
+    const shot = merged.screenshot(ADB_S9);
+    await tick();
+    bus.emit('phoneUse.reply', { deviceId: S9, id: requests.at(-1)!.id, error: { code, message: 'Screenshots need Android 11 or newer.' } });
+    await assert.rejects(shot, /Android 11/);
+  }
+  const direct = merged.screenshot(S9);
+  await tick();
+  reply(S9, requests.at(-1)!.id, unsupported);
+  await assert.rejects(direct, /Android 11/);
+  assert.deepEqual(adbCalls, []);
+});
+
+test('a changed switch, device, transport or ambiguous selection stops fallback', async () => {
+  for (const change of ['off', 'gone', 'transport', 'ambiguous', 'detach']) {
+    const devices = ONE_S9.map((device) => ({ ...device }));
+    const { merged, requests, reply, adbCalls, bus } = rig([S9_APP], devices);
+    const shot = merged.screenshot(ADB_S9);
+    await tick();
+    reply(S9, requests[0].id, unsupported);
+    if (change === 'off') bus.emit('phoneUse.attached', { deviceId: S9, on: true, ready: false });
+    if (change === 'detach') bus.emit('phoneUse.attached', { deviceId: S9, on: false });
+    if (change === 'gone') devices.pop();
+    if (change === 'transport') devices[0].transport = '8';
+    if (change === 'ambiguous') devices.push({ ...devices[0], serial: 'second', transport: '9' });
+    await assert.rejects(shot, change === 'off' ? OFF : /Could not match/);
+    assert.deepEqual(adbCalls, []);
+  }
+});
+
+test('Android reports unsupported screenshots only after its recording check', () => {
   const java = readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java', import.meta.url), 'utf8');
-  const said = /SDK_INT < 30\) throw new UseError\("unavailable", "([^"]+)"\)/.exec(java)?.[1];
-  assert.ok(said?.includes(NEEDS_ANDROID_11), `UseService.java says "${said}"; NEEDS_ANDROID_11 (app-driver.ts) must be part of it`);
+  const recording = java.indexOf('RecordRule.whileRecording(recordClicks != null, "screenshots")');
+  const result = java.indexOf(`if (Build.VERSION.SDK_INT < 30) return Json.map("unsupported", "${unsupported.unsupported}");`);
+  assert.ok(recording >= 0 && result > recording);
 });
 
 test('no app phone at all (an emulator, a phone without the app): ADB as before', async () => {

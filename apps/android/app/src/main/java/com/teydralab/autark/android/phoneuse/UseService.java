@@ -454,7 +454,7 @@ public final class UseService extends AccessibilityService {
     private Map<String, Object> screenshot(String job, boolean asSeen) throws UseError {
         String recording = RecordRule.whileRecording(recordClicks != null, "screenshots");
         if (recording != null) throw new UseError("conflict", recording);
-        if (Build.VERSION.SDK_INT < 30) throw new UseError("unavailable", "Screenshots need Android 11 or newer; phone.ui_tree reads the screen.");
+        if (Build.VERSION.SDK_INT < 30) return Json.map("unsupported", "screenshot_before_android_11");
         AccessibilityNodeInfo root = front(); // none on some lock screens: the picture is taken all the same
         if (root != null) look(job, root);
         Bitmap full;
