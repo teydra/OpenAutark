@@ -36,38 +36,67 @@ export async function codexHearsAudioNow(rpc: Pick<RpcClient, 'request'>, model:
   return HEARING.has(model);
 }
 
+const MODEL_LIMIT = 200;
+
+type ModelRow = {
+  model: string;
+  displayName?: string;
+  hidden?: boolean;
+  inputModalities?: string[];
+  defaultReasoningEffort?: string;
+  supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[];
+};
+
+function nonBlank(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+// Older servers may omit metadata. Effort names are open-ended in the protocol.
+function isModelRow(row: unknown): row is ModelRow {
+  if (!isRecord(row) || !nonBlank(row.model) || row.model.length > 200) return false;
+  if ('hidden' in row && typeof row.hidden !== 'boolean') return false;
+  if ('displayName' in row && typeof row.displayName !== 'string') return false;
+  if ('defaultReasoningEffort' in row && !nonBlank(row.defaultReasoningEffort)) return false;
+  if ('inputModalities' in row && (!Array.isArray(row.inputModalities) ||
+    !row.inputModalities.every((m) => m === 'text' || m === 'image' || m === 'audio'))) return false;
+  return !('supportedReasoningEfforts' in row) || (Array.isArray(row.supportedReasoningEfforts) &&
+    row.supportedReasoningEfforts.every((e) => isRecord(e) && nonBlank(e.reasoningEffort) &&
+      (!('description' in e) || typeof e.description === 'string')));
+}
+
 /** The visible models (at most 200 read); `efforts` gets each model's supported reasoning efforts as Codex names them. */
 export async function listCodexModels(rpc: Pick<RpcClient, 'request'>, efforts: Map<string, string[]>): Promise<EngineModel[]> {
   // Validate the entire listing before updating remembered capabilities. A failed page keeps the account's previous catalog.
-  const rows: Array<Record<string, unknown> & { model: string }> = [];
+  const rows: ModelRow[] = [];
   const cursors = new Set<string>();
   let cursor: string | null = null;
-  do {
+  while (true) {
     const page: unknown = await rpc.request('model/list', { limit: 100, includeHidden: false, cursor });
     if (!isRecord(page) || !Array.isArray(page.data)) throw new Error('Invalid Codex model/list page');
+    if (rows.length + page.data.length > MODEL_LIMIT) throw new Error('Codex model/list exceeds row limit');
     for (const raw of page.data) {
-      if (!isRecord(raw) || typeof raw.model !== 'string' || !raw.model.trim() || raw.model.length > 200) {
-        throw new Error('Invalid Codex model/list entry');
-      }
-      rows.push({ ...raw, model: raw.model });
+      if (!isModelRow(raw)) throw new Error('Invalid Codex model/list entry');
+      rows.push(raw);
     }
-    const next = page.nextCursor ?? null;
-    if (next !== null && (typeof next !== 'string' || cursors.has(next))) throw new Error('Invalid Codex model/list cursor');
+    const next = page.nextCursor;
+    if (next === null || !('nextCursor' in page)) break;
+    if (!nonBlank(next) || cursors.has(next)) throw new Error('Invalid Codex model/list cursor');
+    if (rows.length === MODEL_LIMIT) throw new Error('Incomplete Codex model/list at row limit');
+    cursors.add(next);
     cursor = next;
-    if (cursor) cursors.add(cursor);
-  } while (cursor && rows.length < 200);
+  }
 
   const out: EngineModel[] = [];
   for (const raw of rows) {
-    const supported = Array.isArray(raw.supportedReasoningEfforts) ? raw.supportedReasoningEfforts.map((e) => (isRecord(e) ? str(e.reasoningEffort) : undefined)).filter((e): e is string => Boolean(e)) : [];
+    const supported = raw.supportedReasoningEfforts?.map((e) => e.reasoningEffort) ?? [];
     efforts.set(raw.model, supported);
     const normalized = [...new Set(supported.map(normalizeEffort).filter((e) => e !== undefined))];
-    const modalities = Array.isArray(raw.inputModalities) ? raw.inputModalities : undefined;
+    const modalities = raw.inputModalities;
     const audioIn = modalities ? modalities.includes('audio') : undefined;
     if (audioIn) HEARING.add(raw.model); else if (modalities) HEARING.delete(raw.model);
     LISTED.add(raw.model);
     out.push({
-      model: raw.model, name: String(raw.displayName ?? raw.model).slice(0, 200), efforts: normalized,
+      model: raw.model, name: (raw.displayName ?? raw.model).slice(0, 200), efforts: normalized,
       defaultEffort: normalizeEffort(raw.defaultReasoningEffort),
       vision: modalities ? modalities.includes('image') : true,
       ...(audioIn !== undefined ? { audioIn } : {}),

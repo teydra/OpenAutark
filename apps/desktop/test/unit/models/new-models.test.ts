@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listCodexModels } from '../../../src/runtime/engines/codex/reads.ts';
+import { codexHearsAudio, codexHearsAudioNow, listCodexModels } from '../../../src/runtime/engines/codex/reads.ts';
 import { Catalog } from '../../../src/runtime/models/catalog.ts';
 import { resolvePin, routeOrder } from '../../../src/runtime/routing/pins.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
@@ -209,4 +209,75 @@ test('a repeated Codex cursor fails before partial results change remembered eff
   }, efforts), /model\/list/);
   assert.equal(calls, 2);
   assert.deepEqual(efforts.get('original'), ['high']);
+});
+
+test('Codex commits 200 rows only when the last page is terminal', async () => {
+  const h = setup();
+  h.accounts.upsert(account('acc_bound', 'codex'), false);
+  const codex = h.engine('codex');
+  codex.lists.set('codex', [{ model: 'previous', name: 'Previous', efforts: [] }]);
+  await h.catalog.refresh();
+
+  const rows = Array.from({ length: 200 }, (_, i) => ({ model: `bound-${i}`, inputModalities: ['audio'] }));
+  const efforts = new Map([['bound-0', ['high']]]);
+  let calls = 0;
+  const read = (nextCursor: string | null) => listCodexModels({
+    async request<T>(_method: string, params?: unknown) {
+      calls++;
+      const { cursor } = params as { cursor: string | null };
+      if (cursor === null) return { data: rows.slice(0, 100), nextCursor: 'second' } as T;
+      assert.equal(cursor, 'second');
+      return { data: rows.slice(100), nextCursor } as T;
+    },
+  }, efforts);
+  codex.listModels = () => read('third');
+  await h.catalog.refresh({ startup: true });
+  assert.equal(calls, 2);
+  assert.deepEqual(h.catalog.get('codex:previous')?.accounts, ['acc_bound']);
+  assert.equal(h.catalog.get('codex:bound-0'), undefined);
+  assert.deepEqual(efforts, new Map([['bound-0', ['high']]]));
+  assert.equal(codexHearsAudio('bound-0'), false);
+  assert.equal(await codexHearsAudioNow({
+    async request<T>() { return { data: [rows[0]] } as T; },
+  }, 'bound-0'), true, 'the failed listing did not suppress a later capability lookup');
+
+  assert.equal((await read(null)).length, 200);
+  assert.equal(efforts.size, 200);
+  await assert.rejects(listCodexModels({
+    async request<T>() { return { data: [...rows, { model: 'extra' }] } as T; },
+  }, efforts), /model\/list/);
+});
+
+test('Codex rejects blank cursors and cycles through distinct pages', async () => {
+  for (const sequence of [[''], ['   '], ['a', 'b', 'a']]) {
+    let calls = 0;
+    await assert.rejects(listCodexModels({
+      async request<T>() { return { data: [], nextCursor: sequence[calls++] ?? null } as T; },
+    }, new Map()), /model\/list cursor/);
+    assert.equal(calls, sequence.length);
+  }
+});
+
+test('Codex validates supplied metadata before remembering any model in the listing', async () => {
+  const efforts = new Map([['unchanged', ['low']]]);
+  const read = (fields: object) => listCodexModels({
+    async request<T>() {
+      return { data: [{ model: 'unchanged', inputModalities: ['audio'] }, { model: 'candidate', ...fields }] } as T;
+    },
+  }, efforts);
+  for (const fields of [
+    { hidden: 'true' }, { hidden: 0 }, { hidden: null }, { displayName: {} },
+    { inputModalities: 'audio' }, { inputModalities: ['text', false] }, { inputModalities: ['invalid'] },
+    { defaultReasoningEffort: 1 }, { defaultReasoningEffort: '' }, { supportedReasoningEfforts: null },
+    { supportedReasoningEfforts: [null] }, { supportedReasoningEfforts: [{}] },
+    { supportedReasoningEfforts: [{ reasoningEffort: false }] },
+    { supportedReasoningEfforts: [{ reasoningEffort: ' ' }] },
+    { supportedReasoningEfforts: [{ reasoningEffort: 'low', description: 1 }] },
+  ]) {
+    await assert.rejects(read(fields), /model\/list entry/, JSON.stringify(fields));
+    assert.deepEqual(efforts, new Map([['unchanged', ['low']]]));
+    assert.equal(codexHearsAudio('unchanged'), false);
+  }
+  await read({ hidden: false, defaultReasoningEffort: 'future', supportedReasoningEfforts: [{ reasoningEffort: 'future' }] });
+  assert.deepEqual(efforts.get('candidate'), ['future']);
 });
