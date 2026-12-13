@@ -180,7 +180,7 @@ test('F14: the list with archived agents leaves out one that left no trace; a ru
 
 test('F14 / Eine-ID: a company started by connecting with an ID (--start=join) gets no Manager of its own at start; every other start seeds', () => {
   const main = readFileSync(new URL('../../../src/runtime/main.ts', import.meta.url), 'utf8');
-  assert.match(main, /\n {2}if \(options\.host\.app\.start !== 'join'\) s\.org\.ensureSeed\(\);\n/);
+  assert.match(main, /\n {2}const seeded = options\.host\.app\.start !== 'join' \? s\.org\.ensureSeed\(\) : undefined;\n/);
   assert.equal(main.match(/ensureSeed\(\)/g)?.length, 1, 'the one seed call');
 });
 

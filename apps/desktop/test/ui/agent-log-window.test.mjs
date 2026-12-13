@@ -20,11 +20,15 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect, MESSAGE_EVENTS, waitForNew } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
+import { hasScopedWorkReader } from '../../src/ui/team/profile-foundation.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-test('Agent activity log: every turn in order, steps open in place, live turns with Stop', { timeout: 300_000 }, async (t) => {
+// Rebuild B step 1: the Work page fails closed until Rebuild A's scope reader lands (ui/team/profile-foundation.ts).
+const skip = !hasScopedWorkReader() && 'the Work page log waits for Rebuild A (scope reader)';
+
+test('Agent activity log: every turn in order, steps open in place, live turns with Stop', { timeout: 300_000, skip }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-agent-log-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });

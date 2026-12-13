@@ -85,7 +85,7 @@ export function parseRoute(hash: string): Route {
       if (parts[1] === 'person') return parts[2] === 'new' ? { view: 'team', addPerson: true } : parts[2] ? { view: 'team', personId: parts[2] } : { view: 'team' };
       if (parts[1] && parts[2] === 'split' && parts[3]) return { view: 'team', agentId: parts[1], splitId: parts[3] }; // B-057
       if (parts[1] && parts[2] === 'work') return { view: 'team', agentId: parts[1], work: true }; // F11
-      if (parts[1] && parts[2] === 'prompt') return { view: 'team', agentId: parts[1], prompt: true }; // KI-Texte: the agent's whole system prompt
+      if (parts[1] && parts[2] === 'prompt') return { view: 'team', agentId: parts[1], prompt: true }; // old bookmark: focus Profile text overrides
       return parts[1] ? { view: 'team', agentId: parts[1] } : { view: 'team' };
     case 'settings':
       if (parts[1] === 'agents') return { view: 'team' }; // B-044: Settings › Agents went; its agents are on Team
@@ -225,8 +225,6 @@ export const go = {
   split: (agentId: string, splitId: string) => navigate({ view: 'team', agentId, splitId }),
   /** F11: an agent's Work page – what it does now, its active tasks, its activity log. */
   work: (agentId: string) => navigate({ view: 'team', agentId, work: true }),
-  /** An agent's whole system prompt with its editable texts. */
-  prompt: (agentId: string) => navigate({ view: 'team', agentId, prompt: true }),
   /** A person's page in Team (F-52 people: 'per_…'). */
   person: (personId: string) => navigate({ view: 'team', personId }),
   /** F13: Team › Add person, a page. */
