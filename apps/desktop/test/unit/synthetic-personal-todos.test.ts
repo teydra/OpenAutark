@@ -4,20 +4,29 @@ import { createPersonalTodos } from '../fixtures/personal-todos/personal-todos.m
 
 // A deliberately tiny DOM: render and change events are exercised without app state or dependencies.
 class Element {
-  constructor(tag, doc) { this.tag = tag; this.ownerDocument = doc; this.children = []; this.textContent = ''; this.listeners = {}; this.attributes = {}; }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
-  setAttribute(name, value) { this.attributes[name] = value; }
-  addEventListener(name, fn) { this.listeners[name] = fn; }
-  fire(name) { this.listeners[name]?.(); }
+  tag: string;
+  ownerDocument: FakeDocument;
+  children: Element[] = [];
+  textContent = '';
+  listeners: Record<string, () => void> = {};
+  attributes: Record<string, string> = {};
+  type = '';
+  checked = false;
+  constructor(tag: string, doc: FakeDocument) { this.tag = tag; this.ownerDocument = doc; }
+  append(...children: Element[]) { this.children.push(...children); }
+  replaceChildren(...children: Element[]) { this.children = children; }
+  setAttribute(name: string, value: string) { this.attributes[name] = value; }
+  addEventListener(name: string, fn: () => void) { this.listeners[name] = fn; }
+  fire(name: string) { this.listeners[name]?.(); }
 }
+interface FakeDocument { createElement(tag: string): Element }
 function setup() {
-  const doc = { createElement: tag => new Element(tag, doc) };
-  const root = new Element('main', doc), actions = [];
+  const doc: FakeDocument = { createElement: (tag: string) => new Element(tag, doc) };
+  const root = new Element('main', doc), actions: { id: string; done: boolean }[] = [];
   return { root, actions, view: createPersonalTodos(root, action => actions.push(action)) };
 }
-function elements(node) { return [node, ...node.children.flatMap(elements)]; }
-function text(root) { return elements(root).map(e => e.textContent).join(' '); }
+function elements(node: Element): Element[] { return [node, ...node.children.flatMap(elements)]; }
+function text(root: Element) { return elements(root).map(e => e.textContent).join(' '); }
 const aRows = [{ kind: 'todo', id: 'a', title: 'Amber kite', done: false }];
 const bRows = [{ kind: 'todo', id: 'b', title: 'Blue lantern', done: true }];
 
@@ -27,6 +36,7 @@ test('synthetic to-dos render as labelled native checkboxes; callback is explici
   assert.equal(view.accept({ ...a, rows: aRows }), true);
   assert.match(text(root), /Amber kite/);
   const label = elements(root).find(e => e.tag === 'label');
+  assert.ok(label);
   const box = label.children[0];
   assert.equal(box.type, 'checkbox');
   assert.equal(box.checked, false);
@@ -51,6 +61,7 @@ test('switch clears A synchronously, offline never falls back, late A cannot ref
   view.fail(a);
   assert.match(text(root), /Blue lantern/);
   assert.doesNotMatch(text(root), /Amber kite/);
+  assert.ok(oldBox);
   oldBox.checked = true; oldBox.fire('change');
   assert.deepEqual(actions, []);
 });
