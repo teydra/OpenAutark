@@ -16,6 +16,7 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { CHAT_ID_PROPERTY, json, text } from '../types.ts';
 import { noteTurnRead, readThrough } from '../../chat/turn-reads.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
 import { directPair, type Message } from '../../../shared/model/chat.ts';
 import { authorName, clip, defineTool, internal, resolveChat, viewTitle } from './util.ts';
 import { chatUpdateTools } from './chat-update.ts';
@@ -144,8 +145,12 @@ const searchChats = defineTool<{ query: string; chatId?: string; limit?: number 
   needs: {},
   describe: (args) => internal(`Search chats for "${clip(args.query, 60)}"`),
   async run(args, ctx) {
+    const memberId = ctx.agent?.id;
+    if (typeof memberId !== 'string' || !memberId.trim() || ctx.services.org.get(memberId)?.id !== memberId) {
+      throw new WorkforceError('forbidden', 'Chat search requires an identified agent.');
+    }
     if (args.chatId) resolveChat(ctx, args.chatId, { read: true });
-    const hits = ctx.services.chats.search(args.query, { conversationId: args.chatId, memberId: ctx.agent.id, limit: args.limit ?? 10 });
+    const hits = ctx.services.chats.search(args.query, { conversationId: args.chatId, memberId, limit: args.limit ?? 10 });
     if (!hits.length) return text('No matches.');
     return text(hitLines(ctx, hits).join('\n'));
   },

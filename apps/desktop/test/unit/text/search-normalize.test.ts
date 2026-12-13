@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { foldText, ftsQuery, ftsWordQuery, matchesQuery, stem } from '../../../src/shared/text/normalize.ts';
+import { foldText, ftsQuery, ftsWordTerms, matchesQuery, stem } from '../../../src/shared/text/normalize.ts';
 
 test('stem: inflections off, -ieren/-ierung/-ation to their root, at least four letters, ids whole', () => {
   assert.equal(stem('rechnungen'), 'rechnung');
@@ -51,21 +51,12 @@ test('matchesQuery reads the query the same way', () => {
   assert.ok(matchesQuery('anything', '  '));
 });
 
-
-test('word search keeps any meaningful words, neutralizes operators and ranks stronger hits first', () => {
-  assert.equal(ftsWordQuery('where is the green comet and moon'), '"gree"* OR "comet"* OR "moon"*');
-  assert.equal(ftsWordQuery('the und in'), '');
-  assert.equal(ftsWordQuery('NEAR: green* green'), '"near"* OR "gree"*');
-  assert.equal(ftsWordQuery('AI'), '"ai"');
-  const db = new DatabaseSync(':memory:');
-  db.exec("CREATE VIRTUAL TABLE t USING fts5(text, tokenize = 'unicode61 remove_diacritics 2')");
-  db.prepare('INSERT INTO t VALUES (?)').run('green comet moon');
-  db.prepare('INSERT INTO t VALUES (?)').run('green ocean');
-  db.prepare('INSERT INTO t VALUES (?)').run('ai');
-  db.prepare('INSERT INTO t VALUES (?)').run('airplane');
-  assert.deepEqual(db.prepare('SELECT text FROM t WHERE t MATCH ?').all(ftsWordQuery('AI')).map((row) => row.text), ['ai']);
-  const rows = db.prepare('SELECT text FROM t WHERE t MATCH ? ORDER BY bm25(t)').all(ftsWordQuery('green comet moon'));
-  assert.equal(rows[0].text, 'green comet moon');
-  assert.equal(rows.length, 2);
-  db.close();
+test('ranked terms group spellings, deduplicate stems and keep FTS operators literal', () => {
+  assert.deepEqual(ftsWordTerms('where is the green comet and moon'), ['"gree"*', '"comet"*', '"moon"*']);
+  assert.deepEqual(ftsWordTerms('the und in'), []);
+  assert.deepEqual(ftsWordTerms('NEAR: green* green'), ['"near"*', '"gree"*']);
+  assert.deepEqual(ftsWordTerms('Mueller Rechnung Rechnungen'), ['("muell"* OR "mull"*)', '"rechnung"*']);
+  assert.deepEqual(ftsWordTerms('AI'), ['"ai"']);
+  assert.deepEqual(ftsWordTerms('AI', 0), []);
+  assert.equal(ftsWordTerms(Array.from({ length: 20 }, (_, i) => `word${i}`).join(' ')).length, 12);
 });

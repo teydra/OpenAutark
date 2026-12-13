@@ -8,8 +8,7 @@
 
 import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
-import type { Settings } from '../../shared/model/system.ts';
-import { ONBOARDING_STEPS, TEAM_LANGUAGES } from '../../shared/model/system.ts';
+import { ONBOARDING_STEPS, TEAM_LANGUAGES, type Settings } from '../../shared/model/system.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
@@ -125,6 +124,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'apps', title: 'Apps – connected tools', keys: [
     flag('resultProjection', 'Keep only the locally approved fields from MCP connectors that declare a result projection', false),
   ] },
+  { key: 'chat', title: 'Agent chat search', keys: [flag('rankedSearch', 'Let agents find messages matching any meaningful query word and rank by the number of words matched', false)] },
   { key: 'preferences', title: 'Window and app', keys: [
     choice('theme', 'Colour scheme of the window', ['system', 'light', 'dark'], 'system'),
     flag('sidebarOpen', 'The sidebar on the left is open', true),

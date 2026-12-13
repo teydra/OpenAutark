@@ -30,7 +30,8 @@ test('defaults cover the full Settings shape with the confirmed values', () => {
   assert.deepEqual(s.notifications.pushFor, ['todo', 'blocker', 'important']);
   assert.equal(s.preferences.sidebarWidth, 288);
   assert.equal(s.preferences.enterSends, true);
-  assert.deepEqual(Object.keys(s).sort(), ['apps', 'day', 'devices', 'feedback', 'library', 'notifications', 'onboarding', 'preferences', 'profile', 'pwa', 'routing', 'security', 'usage', 'voice']); // day: B-041 working hours; library: B-078; security: 19.11.2026; usage: 25.11.2026; apps: connector result projection
+  assert.equal(s.chat?.rankedSearch, false);
+  assert.deepEqual(Object.keys(s).sort(), ['apps', 'chat', 'day', 'devices', 'feedback', 'library', 'notifications', 'onboarding', 'preferences', 'profile', 'pwa', 'routing', 'security', 'usage', 'voice']);
   assert.deepEqual(s.voice.vocabulary, []);
 });
 
