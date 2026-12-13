@@ -1,9 +1,9 @@
 // Electron window check of the composer's model chip (Umbau Einfachheit: one searchable list, effort; B-083: "Auto"
 // first, a pick is a suggestion, a temperature row) with the demo engine in an isolated test profile:
 //   * with nothing picked the chip says "Auto"; its menu has the search field, "Auto" first (checked, the word alone –
-//     23.1.47), each chat model once (no catalog id, no account), the temperature
+//     23.1.47), each provider/model once with read-only source details, the temperature
 //     row (value "Auto") and the effort row – no routing captions, guide labels or pins;
-//   * picking the demo model stores the model (its provider model id) as the agent's suggestion in this chat (chats.get settings.modelHints), the chip
+//   * picking the demo model stores the agent's suggestion in this chat (chats.get settings.modelHints), the chip
 //     shows its short name in the same box (nothing beside it moves); an effort is stored and named on the chip; Auto
 //     clears both and the chip names the routed model again; a search that matches nothing says "No models";
 //   * at 375 px (phone layout) the menu stays on screen and the page has no horizontal scroll;
@@ -13,7 +13,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,8 +79,8 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
   assert.equal(await auto.getAttribute('aria-checked'), 'true');
   assert.equal((await auto.locator('.menu-label > span').textContent()).trim(), 'Auto', 'the first item is Auto');
   assert.equal(await auto.locator('.menu-hint').count(), 0, '23.1.47: Auto is just Auto – no model beside it');
-  const choices = (await menu.locator('[role="menuitemradio"] .menu-label > span').allTextContents()).map((text) => text.trim());
-  assert.ok(choices.length >= 2, `Auto and at least one model: ${choices.join(', ')}`);
+  const choices = (await menu.locator('.model-identity').allTextContents()).map((text) => text.trim());
+  assert.ok(choices.length >= 1, `at least one model: ${choices.join(', ')}`);
   assert.equal(new Set(choices).size, choices.length, `each model once: ${choices.join(', ')}`);
   const menuText = await menu.textContent();
   for (const model of models) assert.ok(!menuText.includes(model.id), `no catalog id in the menu: ${model.id}`);
@@ -108,7 +108,7 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
     await page.waitForFunction((name) => document.querySelector('.composer-actions .model-chip .chip-label')?.textContent?.startsWith(name), firstName, { timeout: 5_000 });
   });
   const stored = (await settingsOf()).modelHints[manager.id];
-  assert.ok(models.some((model) => model.model === stored), `the model, not one account's copy: ${stored}`);
+  assert.ok(models.some((model) => model.id === stored || model.model === stored), `a catalog id or unambiguous bare model: ${stored}`);
   assert.equal((await settingsOf()).models?.[manager.id], undefined, 'no hard pin');
 
   // An effort for it: stored and named on the chip.
@@ -145,6 +145,88 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
   await page.keyboard.press('Escape');
   await size(1280, 820);
 
+  // Like ollama-not-running-window, replace only catalog readings. Chat persistence stays real.
+  const paidBefore = (await rpc.call('settings.get')).routing.allowPaidFallback;
+  assert.notEqual(paidBefore, true);
+  const saved = 'plan:old';
+  const legacy = 'paid:old';
+  await rpc.call('chats.update', { id: chat.id, settings: { models: { [manager.id]: legacy }, modelHints: { [manager.id]: saved } } });
+  assert.equal((await settingsOf()).modelHints[manager.id], saved);
+  await page.addInitScript(() => {
+    const accounts = ['paid', 'seat2', 'seat3', 'seat4', 'plan'].map((id, priority) => ({
+      id, label: id, provider: 'compatible', auth: priority ? 'cli' : 'api_key',
+      state: 'ok', enabled: true, priority, detected: false, createdAt: 1,
+    }));
+    const models = accounts.map(({ id }) => ({
+      id: id + ':old', source: id, provider: 'compatible', model: 'old', name: id === 'plan' ? 'Plan Old' : 'Paid Old',
+      engine: 'compatible', efforts: [id === 'plan' ? 'high' : 'low'], caps: {}, tier: 'strong',
+      strengths: {}, available: true, accounts: [id],
+    }));
+    models.push(
+      { ...models[4], id: 'plan:other', model: 'other' },
+      { ...models[0], id: 'remote:old', provider: 'openai', accounts: ['remote'] },
+    );
+    accounts.push({ ...accounts[0], id: 'remote', provider: 'openai' });
+    const post = MessagePort.prototype.postMessage;
+    window.pickerWrites = [];
+    MessagePort.prototype.postMessage = function (frame, ...rest) {
+      const method = frame?.method;
+      const result = method === 'accounts.list' ? accounts : method === 'models.list' ? models : undefined;
+      if (result) {
+        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: frame.id, result } })), 0);
+        return;
+      }
+      if (method?.startsWith('accounts.') || method === 'settings.update' || method === 'models.setPolicy') {
+        window.pickerWrites.push(method);
+        throw new Error('Unexpected picker RPC: ' + method);
+      }
+      if (method === 'chats.update') window.pickerWrites.push(method);
+      return post.call(this, frame, ...rest);
+    };
+  });
+  await page.reload();
+  await chip.getByText('Plan Old', { exact: true }).waitFor({ timeout: 10_000 });
+  await page.evaluate(() => { window.pickerWrites.length = 0; });
+  for (const action of ['reselect', 'reopen']) {
+    await chip.click();
+    await menu.waitFor({ timeout: 5_000 });
+    assert.equal(await chip.locator('.chip-label').textContent(), 'Plan Old');
+    assert.deepEqual(await menu.locator('.model-identity').allTextContents(), [
+      'compatible · old', 'compatible · other', 'openai · old',
+    ]);
+    assert.ok(await menu.locator('.model-entry').filter({ hasText: 'openai · old' }).getByRole('menuitemradio').isDisabled());
+    const entry = menu.locator('.model-entry').filter({ hasText: 'compatible · old' });
+    const option = entry.getByRole('menuitemradio');
+    await menu.getByRole('textbox', { name: 'Search models' }).fill('old');
+    assert.equal(await option.locator('.menu-label > span').textContent(), 'Plan Old');
+    assert.equal(await menu.locator('[aria-checked=true]').count(), 1);
+    assert.equal(await option.getAttribute('aria-checked'), 'true');
+    assert.deepEqual(await menu.locator('.effort-row button').allTextContents(), ['High']);
+    await entry.locator('summary').click();
+    assert.deepEqual(await entry.locator('details > div').allTextContents(), [
+      'paid · paid · Billed per use', 'seat2 · seat2 · Plan', 'seat3 · seat3 · Plan', 'seat4 · seat4 · Plan', 'Saved · plan · plan · Plan',
+    ]);
+    assert.equal(await entry.locator('details :is(button,input,select,a)').count(), 0);
+    if (action === 'reselect') await option.click();
+    else await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden', timeout: 5_000 });
+    assert.deepEqual(await page.evaluate(() => window.pickerWrites), []);
+    const settings = await settingsOf();
+    assert.equal(settings.modelHints[manager.id], saved);
+    assert.equal(settings.models?.[manager.id], legacy);
+  }
+
+  // Let the real composer and fake-engine runtime send and persist the line.
+  const body = 'Check the saved suggestion';
+  await page.locator('.composer-input').last().fill(body);
+  await page.locator('.composer .send-button').click();
+  const outgoing = async () => (await rpc.call('messages.list', { conversationId: chat.id }))
+    .find((message) => message.authorKind === 'human' && message.body === body);
+  await until(outgoing, 'human message persisted');
+  assert.deepEqual((await outgoing()).meta.modelHint, { modelId: 'plan:old' });
+  assert.equal((await settingsOf()).models?.[manager.id], undefined);
+  assert.equal((await settingsOf()).modelHints?.[manager.id], undefined);
+  assert.equal((await rpc.call('settings.get')).routing.allowPaidFallback, paidBefore);
   t.diagnostic(`screenshots: ${shots}`);
   const relevant = errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text));
   assert.deepEqual(relevant, [], 'no renderer errors');
