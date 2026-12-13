@@ -165,3 +165,48 @@ test('startup merges pending Codex account changes and keeps the last listing on
   assert.deepEqual(h.catalog.get('codex:gpt-6.1-sol')?.accounts, ['acc_codex']);
   assert.deepEqual(h.engine('claude').calls, ['acc_claude']);
 });
+
+test('a malformed Codex page keeps that account’s listing while a valid empty list clears its peer', async () => {
+  const h = setup();
+  for (const id of ['acc_keep', 'acc_clear']) h.accounts.upsert(account(id, 'codex'), false);
+  const codex = h.engine('codex');
+  codex.lists.set('codex', [{ model: 'original', name: 'Original', efforts: [] }]);
+  await h.catalog.refresh();
+  assert.equal(h.catalog.get('codex:original')?.accounts.length, 2);
+
+  codex.listModels = async (owner) => listCodexModels({
+    async request<T>(_method: string, params?: unknown) {
+      if (owner.id === 'acc_clear') return { data: [] } as T;
+      return ((params as { cursor: string | null }).cursor === null
+        ? { data: [{ model: 'partial' }], nextCursor: 'second' }
+        : { data: null }) as T;
+    },
+  }, new Map());
+  await h.catalog.refresh({ startup: true });
+  assert.deepEqual(h.catalog.get('codex:original')?.accounts, ['acc_keep']);
+  assert.equal(h.catalog.get('codex:partial'), undefined);
+  assert.deepEqual(h.warnings.filter((w) => w.message === 'model list failed').map((w) => w.data?.accountId), ['acc_keep']);
+});
+
+test('Codex rejects malformed model/list replies and accepts empty or hidden-only listings', async () => {
+  const read = (reply: unknown) => listCodexModels({ async request<T>() { return reply as T; } }, new Map());
+  for (const reply of [null, {}, { data: {} }, { data: [null] }, { data: [{ model: ' ' }] },
+    { data: [{ model: 'valid' }, {}] }, { data: [], nextCursor: 42 }]) {
+    await assert.rejects(read(reply), /model\/list/);
+  }
+  assert.deepEqual(await read({ data: [], nextCursor: null }), []);
+  assert.deepEqual(await read({ data: [{ model: 'private', hidden: true }] }), []);
+});
+
+test('a repeated Codex cursor fails before partial results change remembered efforts', async () => {
+  const efforts = new Map([['original', ['high']]]);
+  let calls = 0;
+  await assert.rejects(listCodexModels({
+    async request<T>() {
+      calls++;
+      return { data: [{ model: 'original' }], nextCursor: 'same' } as T;
+    },
+  }, efforts), /model\/list/);
+  assert.equal(calls, 2);
+  assert.deepEqual(efforts.get('original'), ['high']);
+});

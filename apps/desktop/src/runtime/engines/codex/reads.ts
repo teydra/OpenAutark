@@ -38,29 +38,42 @@ export async function codexHearsAudioNow(rpc: Pick<RpcClient, 'request'>, model:
 
 /** The visible models (at most 200 read); `efforts` gets each model's supported reasoning efforts as Codex names them. */
 export async function listCodexModels(rpc: Pick<RpcClient, 'request'>, efforts: Map<string, string[]>): Promise<EngineModel[]> {
-  const out: EngineModel[] = [];
-  let cursor: string | undefined;
+  // Validate the entire listing before updating remembered capabilities. A failed page keeps the account's previous catalog.
+  const rows: Array<Record<string, unknown> & { model: string }> = [];
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
   do {
-    const page = await rpc.request<{ data?: unknown[]; nextCursor?: string | null }>('model/list', { limit: 100, includeHidden: false, cursor: cursor ?? null });
-    for (const raw of Array.isArray(page?.data) ? page.data : []) {
-      if (!isRecord(raw) || typeof raw.model !== 'string' || raw.model.length > 200) continue;
-      const supported = Array.isArray(raw.supportedReasoningEfforts) ? raw.supportedReasoningEfforts.map((e) => (isRecord(e) ? str(e.reasoningEffort) : undefined)).filter((e): e is string => Boolean(e)) : [];
-      efforts.set(raw.model, supported);
-      const normalized = [...new Set(supported.map(normalizeEffort).filter((e) => e !== undefined))];
-      const modalities = Array.isArray(raw.inputModalities) ? raw.inputModalities : undefined;
-      const audioIn = modalities ? modalities.includes('audio') : undefined;
-      if (audioIn) HEARING.add(raw.model); else if (modalities) HEARING.delete(raw.model);
-      LISTED.add(raw.model);
-      out.push({
-        model: raw.model, name: String(raw.displayName ?? raw.model).slice(0, 200), efforts: normalized,
-        defaultEffort: normalizeEffort(raw.defaultReasoningEffort),
-        vision: modalities ? modalities.includes('image') : true,
-        ...(audioIn !== undefined ? { audioIn } : {}),
-        hidden: raw.hidden === true,
-      });
+    const page: unknown = await rpc.request('model/list', { limit: 100, includeHidden: false, cursor });
+    if (!isRecord(page) || !Array.isArray(page.data)) throw new Error('Invalid Codex model/list page');
+    for (const raw of page.data) {
+      if (!isRecord(raw) || typeof raw.model !== 'string' || !raw.model.trim() || raw.model.length > 200) {
+        throw new Error('Invalid Codex model/list entry');
+      }
+      rows.push({ ...raw, model: raw.model });
     }
-    cursor = str(page?.nextCursor) ?? undefined;
-  } while (cursor && out.length < 200);
+    const next = page.nextCursor ?? null;
+    if (next !== null && (typeof next !== 'string' || cursors.has(next))) throw new Error('Invalid Codex model/list cursor');
+    cursor = next;
+    if (cursor) cursors.add(cursor);
+  } while (cursor && rows.length < 200);
+
+  const out: EngineModel[] = [];
+  for (const raw of rows) {
+    const supported = Array.isArray(raw.supportedReasoningEfforts) ? raw.supportedReasoningEfforts.map((e) => (isRecord(e) ? str(e.reasoningEffort) : undefined)).filter((e): e is string => Boolean(e)) : [];
+    efforts.set(raw.model, supported);
+    const normalized = [...new Set(supported.map(normalizeEffort).filter((e) => e !== undefined))];
+    const modalities = Array.isArray(raw.inputModalities) ? raw.inputModalities : undefined;
+    const audioIn = modalities ? modalities.includes('audio') : undefined;
+    if (audioIn) HEARING.add(raw.model); else if (modalities) HEARING.delete(raw.model);
+    LISTED.add(raw.model);
+    out.push({
+      model: raw.model, name: String(raw.displayName ?? raw.model).slice(0, 200), efforts: normalized,
+      defaultEffort: normalizeEffort(raw.defaultReasoningEffort),
+      vision: modalities ? modalities.includes('image') : true,
+      ...(audioIn !== undefined ? { audioIn } : {}),
+      hidden: raw.hidden === true,
+    });
+  }
   return out.filter((m) => !m.hidden);
 }
 
