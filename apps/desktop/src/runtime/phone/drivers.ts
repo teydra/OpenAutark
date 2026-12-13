@@ -125,14 +125,19 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
       if (match === null || listed.filter((item) => item.serial === device.serial).length !== 1) throw new WorkforceError('unavailable', UNMATCHED);
       if (match) return app.screenshot(match, step);
       const key = modelKey(device.model);
-      for (const model of app.disconnectedModels()) {
-        if (mayMatch(modelKey(model), key)) throw new WorkforceError('unavailable', UNMATCHED);
-      }
+      // Pairing can change without an attachment event while ADB waits to run.
+      const checkAdb = () => {
+        check();
+        for (const model of app.disconnectedModels()) {
+          if (mayMatch(modelKey(model), key)) throw new WorkforceError('unavailable', UNMATCHED);
+        }
+      };
+      checkAdb();
       const { transport } = device;
       if (!transport || !/^[1-9]\d*$/.test(transport) || listed.filter((item) => item.transport === transport).length !== 1) {
         throw new WorkforceError('unavailable', UNMATCHED);
       }
-      return adb.screenshot(device.serial, step, { transport, check });
+      return adb.screenshot(device.serial, step, { transport, check: checkAdb });
     },
     state: async (serial, step, aside) => { const to = await route(serial); return to.driver.state(to.serial, step, aside); },
     appFor: async (serial, open, step) => { const to = await route(serial); return to.driver.appFor?.(to.serial, open, step); },

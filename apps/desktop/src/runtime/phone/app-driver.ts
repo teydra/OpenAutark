@@ -56,7 +56,7 @@ const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'interrupted']);
 
 export interface AppPhonesDeps {
   bus: Pick<Bus, 'on' | 'emit'>;
-  /** The device list (names of phones). */
+  /** Durable device inventory, including paired phones before they reconnect. */
   devices(): Device[];
   /** Where a line typed into the bubble goes: the run's turn, else the chat (bubble-input.ts lineDeps); without it no line is taken. */
   lines?: Pick<BubbleInputDeps, 'tell' | 'post'>;
@@ -83,7 +83,6 @@ const NOT_SENT = 'The step was not sent.';
 /** Without a phone step of its run for this long (and none waiting), the phone hears 'done' – the AI is thinking or finished (owner 24.11.2026). */
 export const PHONE_IDLE_MS = 15_000;
 
-
 const KNOWN: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'forbidden', 'conflict', 'unavailable', 'timeout', 'cancelled', 'rate_limited']);
 
 export class AppPhones implements PhoneDriver {
@@ -92,7 +91,14 @@ export class AppPhones implements PhoneDriver {
   private readonly disconnected = new Map<string, string | undefined>();
   /** A dropped socket does not make its phone unmanaged for screenshots. */
   get attachmentRevision(): number { return this.revision; }
-  disconnectedModels(): Iterable<string | undefined> { return this.disconnected.values(); }
+  *disconnectedModels(): Iterable<string | undefined> {
+    yield* this.disconnected.values();
+    // After restart a paired phone has only an editable name, so its hardware model is unknown.
+    for (const { id, kind, self, status, revokedAt } of this.deps.devices()) {
+      if (kind !== 'phone' || self || status === 'revoked' || revokedAt != null) continue;
+      if (!this.attached.has(id) && !this.disconnected.has(id)) yield undefined;
+    }
+  }
 
   private readonly attached = new Map<string, Attached>();
   /** The steps waiting for their phone (shared/flow/pending.ts); a step that ends lets its run's phone hear 'done' soon. */

@@ -14,6 +14,7 @@ import { MemoryLogger } from '../fakes.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import { waitForPhone } from '../../../src/runtime/phone/wait.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
+import type { Device } from '../../../src/shared/model/devices.ts';
 import { recordingBus } from '../devices/fakes.ts';
 
 const S23 = 'dev_s23000000001';
@@ -24,9 +25,9 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 interface Phone { id: string; model: string; ready: boolean }
 
-function rig(phones: Phone[], adbDevices: Array<{ serial: string; model?: string; state?: string; transport?: string }>) {
+function rig(phones: Phone[], adbDevices: Array<{ serial: string; model?: string; state?: string; transport?: string }>, inventory: Device[] = []) {
   const { bus } = recordingBus();
-  const app = new AppPhones({ bus, devices: () => [] });
+  const app = new AppPhones({ bus, devices: () => inventory });
   const requests: PhoneUseRequest[] = [];
   bus.on('phoneUse.request', (request) => requests.push(request));
   const reply = (deviceId: string, id: string, result: unknown = {}) => bus.emit('phoneUse.reply', { deviceId, id, result });
@@ -235,9 +236,31 @@ test('ambiguous models, duplicate serials and missing targets cannot select ADB 
   }
 });
 
+const paired: Device = {
+  id: S9, name: 'Renamed phone', kind: 'phone', role: 'client', fingerprint: 'test',
+  addresses: [], caps: {}, status: 'offline', self: false, pairedAt: 1,
+};
+
+test('a fresh driver refuses ADB screenshots before a paired phone reconnects', async () => {
+  const { merged, bus, requests, adbCalls } = rig([], ONE_S9, [paired]);
+  await assert.rejects(merged.screenshot(ADB_S9), /Could not match/);
+  await assert.rejects(merged.screenshot(), /Could not match/);
+  bus.emit('phoneUse.attached', { deviceId: S9, on: true, model: S9_APP.model, ready: false });
+  await assert.rejects(merged.screenshot(ADB_S9), /Phone use is off/);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(adbCalls, []);
+});
+
+test('an unrelated live app cannot account for another paired phone', async () => {
+  const { merged, adbCalls } = rig([BOTH[0]], ONE_S9, [paired]);
+  await assert.rejects(merged.screenshot(ADB_S9), /Could not match/);
+  assert.deepEqual(adbCalls, []);
+});
+
 test('unmanaged capture pins the sole selected transport and never reselects after reconnect', async () => {
   const { bus } = recordingBus();
-  const app = new AppPhones({ bus, devices: () => [] });
+  const inventory: Device[] = [];
+  const app = new AppPhones({ bus, devices: () => inventory });
   const calls: string[][] = [];
   let listing = 'emulator-5554 device model:sdk transport_id:7';
   const adb = new AdbPhone({
@@ -258,6 +281,14 @@ test('unmanaged capture pins the sole selected transport and never reselects aft
   assert.equal((await merged.screenshot()).serial, 'emulator-5554');
   assert.deepEqual(calls, [['devices', '-l'], ['-t', '7', 'exec-out', 'screencap', '-p']]);
   calls.length = 0;
+  adb.screenshot = (...args) => {
+    inventory.push(paired);
+    return screenshot(...args);
+  };
+  await assert.rejects(merged.screenshot('replacement'), /Could not match/);
+  assert.deepEqual(calls, [['devices', '-l']]);
+  inventory.pop();
+  calls.length = 0;
   await assert.rejects(merged.screenshot('emulator-5554'), /not connected/);
   adb.screenshot = (...args) => {
     bus.emit('phoneUse.attached', { deviceId: S9, on: true, model: S9_APP.model, ready: true });
@@ -268,7 +299,7 @@ test('unmanaged capture pins the sole selected transport and never reselects aft
 });
 
 test('a distinct unmanaged model remains available beside an app with Phone use off', async () => {
-  const { merged, adbCalls } = rig([BOTH[1]], [{ serial: ADB_S23, model: 'SM S918B', transport: '9' }]);
+  const { merged, adbCalls } = rig([BOTH[1]], [{ serial: ADB_S23, model: 'SM S918B', transport: '9' }], [paired]);
   await merged.screenshot(ADB_S23);
   assert.deepEqual(adbCalls, [`screenshot ${ADB_S23}`]);
 });
