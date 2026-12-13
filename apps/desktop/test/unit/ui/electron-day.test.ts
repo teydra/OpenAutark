@@ -17,10 +17,10 @@ class NativePort {
   channel = new MessageChannel();
   asks: { method: string; id: number; params?: unknown }[] = [];
   constructor() {
-    this.channel.port2.onmessage = ({ data: frame }) => {
+    this.channel.port2.on('message', (frame: NativePort['asks'][number]) => {
       if (['session.info', 'settings.get', 'calendar.list', 'calendar.sync', 'calendar.move'].includes(frame.method)) this.asks.push(frame);
       else this.send({ id: frame.id, result: frame.method === 'ui.state' ? { drafts: {} } : [] });
-    };
+    });
   }
   unref() { this.channel.port1.unref(); this.channel.port2.unref(); }
   // Synchronous delivery lets a refresh supersede a resolved answer in the very same turn.
@@ -151,7 +151,7 @@ test('Electron calendar follows the current authentication and each mounted sele
   await moving;
   await settle();
   assert.equal(settings.peek()?.profile?.name, 'B');
-  assert.deepEqual(port.asks, []);
+  assert.deepEqual(port.asks, [] as NativePort['asks']);
   assert.deepEqual(main.ids(), ['B']);
   assert.deepEqual(side.ids(), ['B']);
   assert.ok(seen.flat().every((id) => id === 'B'), 'no transient late A row');
