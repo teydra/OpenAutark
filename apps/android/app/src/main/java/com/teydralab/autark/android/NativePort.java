@@ -136,7 +136,8 @@ final class NativePort {
     private String mixId;
     /** The bubble's state to the page ('bubble.state'). */
     private final BubblePull.State bubble = (available, out, phoneUse) -> {
-        try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out).put("phoneUse", phoneUse)); } catch (JSONException ignored) { /* never for booleans */ }
+        try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out).put("phoneUse", phoneUse)
+                .put("pcConfirmed", phoneUse && UseLink.confirmedFor(attached))); } catch (JSONException ignored) { /* never for booleans */ }
     };
 
     NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener) {

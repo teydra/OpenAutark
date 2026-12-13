@@ -103,6 +103,7 @@ stubs = {
             return () -> "synthetic status";
         }
     """,
+    package + ".phoneuse.BubblePull": "static void postChanged(Object context) {}",
     package + ".phoneuse.SharedFiles": """
         SharedFiles(Object context, String device) {}
         void stop() {}

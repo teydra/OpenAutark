@@ -22,14 +22,21 @@ export const SNAP_RADIUS = 22;
 /** The icon's middle in the page (CSS px), read fresh at every move – the row may scroll or resize under the finger. */
 export type Home = () => { x: number; y: number } | undefined;
 
-export interface BubbleState { available: boolean; out: boolean; phoneUse?: boolean }
+export interface BubbleState { available: boolean; out: boolean; phoneUse?: boolean; pcConfirmed?: boolean }
 
 /** The app's state message as the icon reads it (anything unexpected: no icon). */
 export function bubbleStateOf(msg: Record<string, unknown>): BubbleState {
   const state: BubbleState = { available: msg.available === true, out: msg.out === true };
   // Older apps cannot report readiness or open the disclosure from Settings.
   if (state.available && typeof msg.phoneUse === 'boolean') state.phoneUse = msg.phoneUse;
+  if (state.phoneUse) state.pcConfirmed = msg.pcConfirmed === true;
   return state;
+}
+
+export function phoneUseHint(state: BubbleState): string | undefined {
+  if (state.phoneUse === undefined) return undefined;
+  if (!state.phoneUse) return 'Off on this phone';
+  return state.pcConfirmed ? 'Allowed · PC confirmed' : 'Allowed · PC unconfirmed';
 }
 
 /** One finger on the icon from (x, y): what each move and the lift send to the app. */

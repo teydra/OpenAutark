@@ -39,6 +39,11 @@ public final class BubblePull {
         if (state != null) state.changed(UseConsent.available(context), out(), UseConsent.ready(context));
     }
 
+    /** Link callbacks can arrive off the main thread. Read the current state at delivery. */
+    static void postChanged(Context context) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> changed(context));
+    }
+
     private static boolean out() {
         UseService service = UseService.current();
         TodoButton todo = service == null ? null : service.todo();

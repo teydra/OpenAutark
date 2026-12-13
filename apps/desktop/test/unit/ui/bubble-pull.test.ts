@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ICON_SIZE, PULL_SLOP, SNAP_RADIUS, bubbleStateOf, startPull } from '../../../src/ui/pwa/bubble-pull.ts';
+import { ICON_SIZE, PULL_SLOP, SNAP_RADIUS, bubbleStateOf, phoneUseHint, startPull } from '../../../src/ui/pwa/bubble-pull.ts';
 
 const source = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
 
@@ -89,15 +89,27 @@ test('Settings reads local phone use independently of bubble visibility and hide
   assert.equal(bubbleStateOf({ available: true }).phoneUse, undefined);
 });
 
+test('Settings keeps local permission after a failed attach and shows confirmation only on success', () => {
+  const hint = (fields: Record<string, unknown>) => phoneUseHint(bubbleStateOf({ available: true, phoneUse: true, ...fields }));
+  assert.equal(hint({}), 'Allowed · PC unconfirmed');
+  assert.equal(hint({ out: true, pcConfirmed: 'true' }), 'Allowed · PC unconfirmed');
+  assert.equal(hint({ pcConfirmed: false }), 'Allowed · PC unconfirmed');
+  assert.equal(hint({ pcConfirmed: true }), 'Allowed · PC confirmed');
+  assert.equal(hint({ phoneUse: false, pcConfirmed: true }), 'Off on this phone');
+  assert.equal(hint({ available: false, pcConfirmed: true }), undefined);
+  assert.equal(hint({ phoneUse: undefined, pcConfirmed: true }), undefined);
+});
+
 test('Android Devices offers one Review tap only when off and routes it to the existing disclosure', () => {
   const ui = source('src/ui/settings/DevicesGroup.tsx');
-  assert.match(ui, /androidApp \? bubbleState.value.phoneUse : undefined/);
-  assert.match(ui, /phoneUse !== undefined && \(\s*<Row label="Phone use" hint=\{phoneUse \? 'On' : 'Off'\}>/);
+  assert.match(ui, /androidApp \? bubbleState.value : undefined/);
+  assert.match(ui, /bubble\?\.phoneUse !== undefined && \(\s*<Row label="Phone use" hint=\{phoneUseHint\(bubble\)\}>/);
   assert.equal(ui.split('phoneUse.review').length, 2);
-  assert.match(ui, /!phoneUse && <button .*onClick=\{\(\) => sendNative\(\{ t: 'phoneUse.review' \}\)\}>Review</);
+  assert.match(ui, /!bubble\.phoneUse && <button .*onClick=\{\(\) => sendNative\(\{ t: 'phoneUse.review' \}\)\}>Review</);
   const android = '../android/app/src/main/java/com/teydralab/autark/android/';
   const port = source(android + 'NativePort.java');
   assert.ok(port.includes('.put("phoneUse", phoneUse)'));
+  assert.ok(port.includes('.put("pcConfirmed", phoneUse && UseLink.confirmedFor(attached))'));
   assert.match(port, /case "phoneUse.review":\s*if \(listener.inFront\(\) && UseConsent.available\(activity\) && !UseConsent.ready\(activity\)\) BubblePull.enable\(activity\);\s*break;/);
   const pull = source(android + 'phoneuse/BubblePull.java');
   assert.ok(pull.includes('state.changed(UseConsent.available(context), out(), UseConsent.ready(context))'));

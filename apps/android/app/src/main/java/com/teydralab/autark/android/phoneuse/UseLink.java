@@ -86,6 +86,9 @@ public final class UseLink {
     /** My listener for the service turning on or off (one object, so stop() drops exactly mine). */
     private final Runnable onService = this::changed;
     private volatile boolean stopped;
+    // Guarded by lock. A reply belongs only to the attempt that sent that ready value.
+    private long attachGeneration;
+    private boolean readyConfirmed;
     private volatile Events events;
     /** Who the bubble's status belongs to: this link object (UseService.link / finished / beginStep). */
     private final Object owner = new Object();
@@ -105,6 +108,15 @@ public final class UseLink {
 
     /** The running link of the paired company, or null (not paired, or between two companies). */
     public static UseLink linked() { return linked; }
+
+    /** Only the current page can use the successful reply to its latest ready=true attach. */
+    public static boolean confirmedFor(PageLink page) {
+        UseLink current = linked;
+        if (current == null || current.link != page) return false;
+        synchronized (current.lock) {
+            return current.readyConfirmed && current.reachable();
+        }
+    }
 
     /** `listener` hears (any thread) when linked() changes – the to-do button shows or goes. */
     public static void onLinked(Runnable listener) { linkChanged = listener; }
@@ -129,10 +141,10 @@ public final class UseLink {
         UseService.onChange(onService);
         link.serve("phoneUse.request", this::received); // P8: the device's call on the one link
         link.onLive(this::live);
-        link.onLinked(() -> steps.post(this::attach)); // every link to a device (another one, or back after none): attach there
+        link.onLinked(this::changed); // every link to a device (another one, or back after none): attach there
         link.onUnlinked(this::unlinked);
-        if (link.linked()) steps.post(this::attach);
         linked = this;
+        changed();
         tellLinked();
     }
 
@@ -145,7 +157,7 @@ public final class UseLink {
         sharedFiles.stop();
         UseService service = UseService.current();
         if (service != null) service.link(owner, false);
-        if (linked == this) { linked = null; tellLinked(); }
+        if (linked == this) { linked = null; tellLinked(); BubblePull.postChanged(context); }
     }
 
     /** One request to the PC with this phone's rights (any thread: the write goes out on the link's own); `answer` hears its result or error once. */
@@ -221,20 +233,33 @@ public final class UseLink {
     void unlisten(Events listener) { if (events == listener) events = null; }
 
     /** Phone use turned on or off, or the person agreed (any thread, often the main one): attach again on the step thread. */
-    private void changed() { if (!stopped) steps.post(this::attach); }
+    private void changed() {
+        synchronized (lock) {
+            if (stopped) return;
+            readyConfirmed = false;
+            long generation = ++attachGeneration;
+            if (link.linked()) steps.post(() -> attach(generation));
+        }
+        BubblePull.postChanged(context);
+    }
 
     /** phoneUse.attach (on the step thread), with the 'system' topic for the device's notices. */
-    private void attach() {
+    private void attach(long generation) {
         if (stopped || !link.linked()) return;
         link.appCall("events.subscribe", Json.map("topics", Collections.singletonList("system")), null);
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-        call("phoneUse.attach", Json.map("model", model(), "ready", UseConsent.ready(context),
+        boolean ready = UseConsent.ready(context);
+        call("phoneUse.attach", Json.map("model", model(), "ready", ready,
                 "screen", Json.map("width", metrics.widthPixels, "height", metrics.heightPixels)), new Answer() {
             @Override public void result(Object result) {
                 synchronized (lock) {
+                    if (stopped || generation != attachGeneration) return;
+                    // The attach RPC returns {pcs: [...]}, even when there are no other PCs.
+                    readyConfirmed = ready && result instanceof Map && ((Map<?, ?>) result).get("pcs") instanceof List;
                     UseService service = UseService.current();
-                    if (!stopped && service != null) service.link(owner, true); // back: the AI's bubble drops its "no connection"
+                    if (service != null) service.link(owner, true); // back: the AI's bubble drops its "no connection"
                 }
+                BubblePull.postChanged(context);
                 if (result instanceof Map) {
                     List<PhoneConnection.Pc> list = PhoneConnection.Paired.pcsOf(((Map<?, ?>) result).get("pcs"));
                     if (!list.isEmpty()) pcs.changed(list);
@@ -327,10 +352,13 @@ public final class UseLink {
     /** The link to every device ended: the bubble's call hears it, the bubble's status of this link goes down, waiting steps go. */
     private void unlinked() {
         synchronized (lock) {
+            attachGeneration++;
+            readyConfirmed = false;
             order.clear();
             UseService service = UseService.current();
             if (service != null) service.link(owner, false);
         }
+        BubblePull.postChanged(context);
         Events ear = events;
         if (ear != null) ear.closed();
     }
