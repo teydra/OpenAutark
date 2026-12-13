@@ -21,6 +21,7 @@ public final class ConsentReattachTest {
         var prefs = disclosure.getSharedPreferences("phone-use-disclosure", 0);
         prefs.edit().putInt("disclosureAgreed", ConsentRule.VERSION - 1).apply();
         UseLink link = new UseLink(disclosure, "synthetic", "phone", new byte[32], pcs -> {}, page, () -> {});
+        Map<String, Object> stopped;
         try {
             page.linked(peer, "pc", false);
             link.start();
@@ -40,10 +41,12 @@ public final class ConsentReattachTest {
             check(UseConsent.ready(disclosure), "permission remains on after refusal", prefs);
             check(!UseLink.confirmedFor(page), "refused attach must stay unconfirmed", failed);
 
+            UseService.recoveries.clear();
             page.unlinked();
             page.linked(peer, "pc", false);
             var retry = expectAttach(true);
             check(!UseLink.confirmedFor(page), "reconnecting is not confirmation", retry);
+            check(UseService.recoveries.isEmpty(), "reconnecting alone cannot recover the bar", retry);
             succeed(retry);
             check(UseLink.confirmedFor(page), "successful ready=true retry must confirm", retry);
             check(!UseLink.confirmedFor(new PageLink(() -> peer, Runnable::run)), "confirmation belongs to this page", retry);
@@ -52,6 +55,10 @@ public final class ConsentReattachTest {
             Map<String, Object> allowed = status(2);
             check("synthetic status".equals(allowed.get("result")) && UseService.steps == 1,
                     "Phone use must serve status after Agree", allowed);
+            Object owner = UseService.stepOwner;
+            check(owner != null && UseService.recoveries.equals(java.util.List.of(owner)),
+                    "retry recovers the step owner's bar once", retry);
+            UseService.recoveries.clear();
 
             PeerChannel a = peer;
             PeerChannel b = new PeerChannel();
@@ -62,8 +69,11 @@ public final class ConsentReattachTest {
             succeed(a, pendingB);
             check(!UseLink.confirmedFor(page), "A cannot confirm B's request", pendingB);
             page.fromPc(a, Json.map("id", pendingB.get("id"), "error", Json.map("message", "wrong PC")));
+            check(UseService.recoveries.isEmpty(), "A cannot recover the bar for B", pendingB);
             succeed(b, pendingB);
             check(UseLink.confirmedFor(page), "B's request must still be pending", pendingB);
+            check(UseService.recoveries.equals(java.util.List.of(owner)), "B recovers the owning bar once", pendingB);
+            UseService.recoveries.clear();
 
             UseService.notifyChanged();
             var lateB = expectAttach(true);
@@ -81,6 +91,7 @@ public final class ConsentReattachTest {
             var pendingA = expectAttach(true);
             succeed(b, lateB);
             check(!UseLink.confirmedFor(page), "late B success cannot confirm A", lateB);
+            check(UseService.recoveries.isEmpty(), "superseded B cannot recover the bar", lateB);
             succeed(a, original);
             succeed(a, closing);
             check(answers.isEmpty(), "current route cannot claim B's calls", answers);
@@ -130,12 +141,20 @@ public final class ConsentReattachTest {
 
             UseService.notifyChanged();
             var stale = expectAttach(true);
+            UseService.recoveries.clear();
             page.unlinked();
             succeed(stale);
             check(!UseLink.confirmedFor(page), "late success after unlink must be ignored", stale);
+            check(UseService.recoveries.isEmpty(), "late success after unlink cannot recover the bar", stale);
+
+            page.linked(peer, "A", false);
+            stopped = expectAttach(true);
         } finally {
             link.stop();
         }
+        succeed(stopped);
+        check(UseService.recoveries.isEmpty() && !UseLink.confirmedFor(page),
+                "stopped link cannot recover the bar or confirm", stopped);
         UseService.connected = false;
         check(!UseConsent.ready(disclosure), "disconnected service must show Off", prefs);
     }
