@@ -7,6 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.59
 Search by meaning: Large runs on your PC. Auto chooses it when Autark detects at least 28,000 MB of RAM. It searches the same local notes without sending them to a new service. You can still choose Standard, Small or Off.
+On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
 The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 
 ## 0.3.58
