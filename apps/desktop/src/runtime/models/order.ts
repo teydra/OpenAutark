@@ -6,7 +6,7 @@
 // Never: I/O, mutating its input, or reordering the specialists among themselves (media, decision and embedding models
 // stay at the end in provider/name order – the chat menu never shows them).
 
-import type { ModelInfo } from '../../shared/model/providers.ts';
+import { catalogNamespace, type ModelInfo } from '../../shared/model/providers.ts';
 import { byProviderName } from './catalog-merge.ts';
 import { compareVersions, familyOf, type Family } from './family.ts';
 
@@ -37,7 +37,10 @@ function withNewer(model: ModelInfo, newer?: string): ModelInfo {
  */
 export function catalogOrder(models: readonly ModelInfo[]): ModelInfo[] {
   const chat = models.filter((model) => !isSpecialist(model));
-  const parsed = new Map(chat.map((model) => [model, familyOf(model.model)]));
+  const parsed = new Map(chat.map((model) => {
+    const { family, version } = familyOf(model.model);
+    return [model, { family: `${catalogNamespace(model)}/${family}`, version }] as const;
+  }));
   const of = (model: ModelInfo): Family => parsed.get(model)!;
   const key = (model: ModelInfo): string => `${of(model).family} ${of(model).version.join('.')}`;
   const top = new Map<string, number[]>();

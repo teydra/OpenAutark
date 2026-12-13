@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
+import { chosenModel } from '../../../src/shared/model/model-guide.ts';
 import { pickedModel, pickerRows, rowHint, visibleRows } from '../../../src/ui/lib/model-picker.ts';
 
 const copy = (source: string, model = 'sample', extra: Partial<ModelInfo> = {}): ModelInfo => ({
@@ -51,6 +52,38 @@ test('prior exact pick survives reorder and unavailable plan with a paid sibling
   assert.equal(pickerRows(list, seats, 0, false)[0].wait, 'Paid use is off');
 });
 
+test('rerender and reselection preserve the qualified suggestion over a paid pin', () => {
+  const settings = { modelHints: { agent: 'plan:old' }, models: { agent: 'paid:old' } };
+  const list = [copy('paid', 'old', { name: 'Paid Old' }), copy('plan', 'old', { name: 'Plan Old' })];
+  for (const catalog of [list, [...list].reverse()]) {
+    const selected = pickedModel(chosenModel(settings, 'agent')!, catalog);
+    assert.deepEqual(selected?.copies, [list[1]]);
+    const [row] = pickerRows(catalog, [], 0, false, selected);
+    assert.equal(row.name, 'Plan Old');
+    assert.equal(rowHint(row, selected, catalog), 'plan:old');
+  }
+});
+
+test('a stale newer link across publisher paths cannot hide either model', () => {
+  const other = copy('plan', 'studio-b/atlas-2');
+  const first = copy('plan', 'studio-a/atlas-1', { newer: other.id });
+  const rows = visibleRows(pickerRows([first, other], [], 0), undefined, '', false);
+  assert.deepEqual(rows.map((row) => row.model), [first.model, other.model]);
+});
+
+test('reopening with a paid sibling first keeps the exact plan hint even if the plan goes offline', () => {
+  const hint = catalog[0].id;
+  for (const available of [true, false]) {
+    const list = [catalog[1], { ...catalog[0], available }];
+    const selected = pickedModel(hint, list);
+    const rows = pickerRows(list, seats, 0, false, selected);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].wait, available ? undefined : 'Unavailable');
+    assert.equal(rowHint(rows[0], selected, list), hint);
+    assert.deepEqual(rows[0].details, ['seat-1 · Test 1 · Billed per use', 'Saved · seat-0 · Test 0 · Plan']);
+  }
+});
+
 test('only catalog newer links move rows into More models, including selected and searched older choices', () => {
   const list = [copy('a', 'old', { newer: 'a:current' }), copy('a', 'current'), copy('a', 'other-old', { newer: 'a:current' }), copy('a', 'unknown-1')];
   const rows = pickerRows(list, [], 0);
@@ -60,6 +93,18 @@ test('only catalog newer links move rows into More models, including selected an
   assert.deepEqual(names(undefined, 'other-old'), ['other-old']);
   assert.deepEqual(names(undefined, '', true), ['current', 'unknown-1', 'old', 'other-old']);
 });
+test('a missing, unavailable or paid-only newest link never hides the available choice', () => {
+  const latest = copy('seat-1', 'sample-1');
+  const prior = copy('seat-0', 'sample-99', { newer: latest.id });
+  for (const list of [[prior], [prior, { ...latest, available: false }], [prior, latest]]) {
+    const rows = visibleRows(pickerRows(list, seats, 0), undefined, '', false);
+    assert.ok(rows.some((row) => row.model === prior.model && !row.wait));
+  }
+  const available = { ...latest, accounts: ['seat-0'] };
+  const rows = visibleRows(pickerRows([prior, available], seats, 0), undefined, '', false);
+  assert.deepEqual(rows.map((row) => row.model), ['sample-1']);
+});
+
 test('exact id wins over a colon-bearing bare id and a reserved hint cannot clear the choice', () => {
   const exact = copy('source', 'choice');
   const list = [copy('a', exact.id), copy('b', exact.id), exact, copy('bad source')];

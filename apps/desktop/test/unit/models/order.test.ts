@@ -77,6 +77,11 @@ test('family and version come from the model id: dates, vendor prefixes and size
   assert.equal(compareVersions([3, 8], [3, 8]), 0);
 });
 
+test('matching version stems under different publishers do not establish a family', () => {
+  const list = catalogOrder([row('vercel-free:studio-a/atlas-1'), row('vercel-free:studio-b/atlas-2')]);
+  assert.deepEqual(ids(list.filter((model) => !model.newer)), ['vercel-free:studio-a/atlas-1', 'vercel-free:studio-b/atlas-2']);
+});
+
 test('the live list: newest of each family on top, current weaker models with them, older versions below with newer', () => {
   const list = catalogOrder(LIVE);
   assert.deepEqual(ids(list), [

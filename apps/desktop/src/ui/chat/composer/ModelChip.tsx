@@ -16,6 +16,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
+import { chosenModel } from '../../../shared/model/model-guide.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { Icon, Popover } from '../../lib/ui.tsx';
 import { accounts, agentMap, models, settings as appSettings } from '../../lib/store.ts';
@@ -49,12 +50,6 @@ function without<T>(record: Record<string, T> | undefined, key: string): Record<
   const next = { ...(record ?? {}) };
   delete next[key];
   return next;
-}
-
-/** The model the person suggested for the agent in this chat (an older chat may still hold it in `models`). */
-export function chosenModel(settings: ConversationSettings, agentId: string): string | undefined {
-  const id = settings.modelHints?.[agentId] ?? settings.models?.[agentId];
-  return id && id !== 'auto' ? id : undefined;
 }
 
 /**

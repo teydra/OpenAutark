@@ -1,6 +1,6 @@
 // Owns: composer rows, saved hint matching and read-only account details from the existing catalog.
 // Never: infer aliases from labels, choose a route or authorize paid use.
-import { PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model/providers.ts';
+import { catalogNamespace, PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { HINT_ID } from '../../shared/model/model-guide.ts';
 import { blockedUntil, inOverage } from '../../shared/model/account-order.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
@@ -60,7 +60,6 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
       seen.set(key, row);
     }
     row.copies.push(info);
-    row.newer ||= Boolean(info.newer);
   }
   const rows = [...seen.values()];
   const byId = new Map(accounts.map((account) => [account.id, account]));
@@ -78,6 +77,7 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
     };
     // A sibling's availability must never stand in for the saved connection.
     const exact = selected?.key === row.key ? row.copies.find((copy) => copy.id === selected.id) : undefined;
+    if (exact) row.name = shortModelName(exact.name ?? '') || exact.model;
     let able = false;
     for (const info of row.copies) {
       const source = (info === exact ? 'Saved · ' : '') + (info.source || PROVIDER_NAMES[info.provider] || info.provider);
@@ -97,6 +97,11 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
     }
     if (!able) row.wait = back !== undefined ? `Used up until ${resetClock(back, now)}` : signedOut ? 'Not signed in' : paidOff ? 'Paid use is off' : 'Unavailable';
   }
+  // A newer catalog entry may be missing, unavailable or paid-only. Keep alternatives
+  // visible unless the catalog points to a usable current row. Never rank their names.
+  const current = new Map(rows.filter((row) => !row.wait && !row.copies.some((copy) => copy.newer))
+    .flatMap((row) => row.copies.filter((copy) => copy.available).map((copy) => [copy.id, catalogNamespace(copy)] as const)));
+  for (const row of rows) row.newer = row.copies.every((copy) => !!copy.newer && current.get(copy.newer) === catalogNamespace(copy));
   return rows.sort((a, b) => Number(a.newer) - Number(b.newer));
 }
 

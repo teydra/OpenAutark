@@ -13,7 +13,7 @@
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -145,6 +145,86 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
   await page.keyboard.press('Escape');
   await size(1280, 820);
 
+  // Like ollama-not-running-window, replace only catalog readings. Chat persistence stays real.
+  const paidBefore = (await rpc.call('settings.get')).routing.allowPaidFallback;
+  assert.notEqual(paidBefore, true);
+  const saved = 'plan:old';
+  const legacy = 'paid:old';
+  await rpc.call('chats.update', { id: chat.id, settings: { models: { [manager.id]: legacy }, modelHints: { [manager.id]: saved } } });
+  assert.equal((await settingsOf()).modelHints[manager.id], saved);
+  await page.addInitScript(() => {
+    const accounts = ['paid', 'plan'].map((id, priority) => ({
+      id, label: id, provider: 'compatible', auth: priority ? 'cli' : 'api_key',
+      state: 'ok', enabled: true, priority, detected: false, createdAt: 1,
+    }));
+    const models = accounts.map(({ id }) => ({
+      id: id + ':old', source: id, provider: 'compatible', model: 'old', name: id === 'plan' ? 'Plan Old' : 'Paid Old',
+      engine: 'compatible', efforts: [id === 'plan' ? 'high' : 'low'], caps: {}, tier: 'strong',
+      strengths: {}, available: true, accounts: [id], newer: 'plan:current',
+    }));
+    models.push({ ...models[1], id: 'plan:current', model: 'current', name: 'Current', newer: undefined });
+    // An older catalog may link unrelated publishers by the version in the final segment.
+    for (const model of ['studio-a/atlas-1', 'studio-b/atlas-2']) {
+      models.push({ ...models[1], id: 'plan:' + model, model, name: model,
+        newer: model === 'studio-a/atlas-1' ? 'plan:studio-b/atlas-2' : undefined });
+    }
+    const post = MessagePort.prototype.postMessage;
+    window.pickerWrites = [];
+    MessagePort.prototype.postMessage = function (frame, ...rest) {
+      const method = frame?.method;
+      const result = method === 'accounts.list' ? accounts : method === 'models.list' ? models : undefined;
+      if (result) {
+        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id: frame.id, result } })), 0);
+        return;
+      }
+      if (method?.startsWith('accounts.') || method === 'settings.update' || method === 'models.setPolicy') {
+        window.pickerWrites.push(method);
+        throw new Error('Unexpected picker RPC: ' + method);
+      }
+      if (method === 'chats.update') window.pickerWrites.push(method);
+      return post.call(this, frame, ...rest);
+    };
+  });
+  await page.reload();
+  await chip.getByText('Plan Old', { exact: true }).waitFor({ timeout: 10_000 });
+  await page.evaluate(() => { window.pickerWrites.length = 0; });
+  for (const action of ['reselect', 'reopen']) {
+    await chip.click();
+    await menu.waitFor({ timeout: 5_000 });
+    assert.equal(await chip.locator('.chip-label').textContent(), 'Plan Old');
+    assert.deepEqual(await menu.locator('.model-identity').allTextContents(), [
+      'compatible · current', 'compatible · studio-a/atlas-1', 'compatible · studio-b/atlas-2', 'compatible · old',
+    ]);
+    const entry = menu.locator('.model-entry').filter({ hasText: 'compatible · old' });
+    const option = entry.getByRole('menuitemradio');
+    await menu.getByRole('textbox', { name: 'Search models' }).fill('old');
+    assert.equal(await option.locator('.menu-label > span').textContent(), 'Plan Old');
+    assert.equal(await menu.locator('[aria-checked=true]').count(), 1);
+    assert.equal(await option.getAttribute('aria-checked'), 'true');
+    assert.deepEqual(await menu.locator('.effort-row button').allTextContents(), ['High']);
+    await entry.locator('summary').click();
+    assert.deepEqual(await entry.locator('details > div').allTextContents(), ['paid · paid · Billed per use', 'Saved · plan · plan · Plan']);
+    assert.equal(await entry.locator('details :is(button,input,select,a)').count(), 0);
+    if (action === 'reselect') await option.click();
+    else await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden', timeout: 5_000 });
+    assert.deepEqual(await page.evaluate(() => window.pickerWrites), []);
+    const settings = await settingsOf();
+    assert.equal(settings.modelHints[manager.id], saved);
+    assert.equal(settings.models?.[manager.id], legacy);
+  }
+
+  // Let the real composer and fake-engine runtime send and persist the line.
+  const body = 'Check the saved suggestion';
+  await page.locator('.composer-input').last().fill(body);
+  await page.locator('.composer .send-button').click();
+  const outgoing = async () => (await rpc.call('messages.list', { conversationId: chat.id }))
+    .find((message) => message.authorKind === 'human' && message.body === body);
+  await until(outgoing, 'human message persisted');
+  assert.deepEqual((await outgoing()).meta.modelHint, { modelId: 'plan:old' });
+  assert.equal((await settingsOf()).models?.[manager.id], undefined);
+  assert.equal((await settingsOf()).modelHints?.[manager.id], undefined);
+  assert.equal((await rpc.call('settings.get')).routing.allowPaidFallback, paidBefore);
   t.diagnostic(`screenshots: ${shots}`);
   const relevant = errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text));
   assert.deepEqual(relevant, [], 'no renderer errors');

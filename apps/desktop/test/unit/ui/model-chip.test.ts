@@ -26,7 +26,7 @@ test('23.1.47: Auto is a visible choice – first row, the word alone (no routed
 });
 
 test('a pick is a suggestion: modelHints, the old hard pin goes; Auto clears model, effort and a stored temperature', () => {
-  assert.match(chip, /const id = settings\.modelHints\?\.\[agentId\] \?\? settings\.models\?\.\[agentId\];/, 'the suggestion first, an older chat\'s models entry still reads');
+  assert.match(chip, /import \{ chosenModel \} from '.*shared\/model\/model-guide\.ts'/);
   assert.match(chip, /if \(modelId !== 'auto'\) return \{ models: rest, modelHints: \{ \.\.\.\(settings\.modelHints \?\? \{\}\), \[agentId\]: modelId \} \};/);
   assert.match(chip, /const rest = without\(settings\.models, agentId\);/);
   assert.doesNotMatch(chip, /models: \{ \.\.\.[^}]*\}, \[agentId\]: modelId/, 'never a hard pin');

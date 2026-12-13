@@ -210,6 +210,16 @@ export interface ModelPrice {
   source: 'priors' | 'feed';
 }
 
+/**
+ * Keep the full publisher path for catalog version comparisons, including on gateways.
+ * Native Claude and Codex ids use their publishers' namespaces.
+ */
+export function catalogNamespace({ provider, model }: Pick<ModelInfo, 'provider' | 'model'>): string {
+  const slash = model.lastIndexOf('/');
+  if (slash >= 0) return model.slice(0, slash);
+  return provider === 'claude' ? 'anthropic' : provider === 'codex' ? 'openai' : provider;
+}
+
 export interface ModelInfo {
   id: string; // `${provider}:${model}` e.g. "codex:gpt-6.1-sol", "claude:claude-opus-5-5"; a connection of settings.json: `${its id}:${model}`
   provider: ProviderId;
