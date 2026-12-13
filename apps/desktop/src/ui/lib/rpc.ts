@@ -45,8 +45,8 @@ import { PACE, againIn } from '../../shared/flow/again.ts';
 import { OPEN_LIMIT_MS, PROTOCOL_VERSION, SILENT_MS, TOPICS_PER_CALL, isEvent, isResponse } from '../../shared/api/protocol.ts';
 import type { Hello, RpcRequest, Topic } from '../../shared/api/protocol.ts';
 import type { SystemInfo } from '../../shared/model/system.ts';
-import { phoneSocket } from '../pwa/phone-link.ts';
-import { isCall, type CallFrame } from '../../shared/link/frames.ts';
+import { phoneSocket, serve, serveCall } from '../pwa/phone-link.ts';
+import { isCall } from '../../shared/link/frames.ts';
 import { onNative } from '../pwa/native-port.ts';
 import { pcFits } from './pc-floor.ts';
 import { bridge, electronWindow, platform } from './platform.ts';
@@ -395,23 +395,6 @@ function on<E extends EventName>(event: E, fn: (data: EventMap[E]) => void): () 
   const wrapped = fn as (data: unknown) => void;
   set.add(wrapped);
   return () => { set.delete(wrapped); };
-}
-
-/** identity-sync P8: what this phone answers when a device of the company calls it on the link (ui/pwa/units.ts: the sync's window). */
-const served = new Map<string, (params: unknown) => Promise<unknown>>();
-
-/** Answers `method` when a device calls this phone on its link; returns the off switch. */
-function serve(method: string, handler: (params: unknown) => Promise<unknown>): () => void {
-  served.set(method, handler);
-  return () => { if (served.get(method) === handler) served.delete(method); };
-}
-
-/** One call from the device: its handler's answer, or an error frame (never thrown). */
-function serveCall(call: CallFrame, write: (frame: unknown) => void): void {
-  const handler = served.get(call.method);
-  const fail = (code: string, message: string) => { try { write({ id: call.id, error: { code, message } }); } catch { /* closed */ } };
-  if (!handler) { fail('not_found', `Unknown method ${call.method}.`); return; }
-  handler(call.params).then((result) => { try { write({ id: call.id, result: result ?? null }); } catch { /* closed */ } }, (error: unknown) => fail('conflict', String((error as Error)?.message ?? error).slice(0, 300)));
 }
 
 /** Called after every (re)connect – used by the store to reload snapshots. */
