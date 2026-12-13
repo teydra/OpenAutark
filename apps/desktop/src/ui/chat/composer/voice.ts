@@ -105,6 +105,8 @@ export async function stopVoice(conversationId = voiceSession.peek()?.conversati
 export const dictating = signal<string | null>(null);
 /** D13: the chat whose dictation is starting (tap → microphone open): its mic button shows it at once; a second tap starts nothing. */
 export const dictationStarting = signal<string | null>(null);
+// The same field can reopen before an earlier permission request settles.
+let startTicket = 0;
 /** D13: where the caret goes after a take was inserted (the composer applies it, `seq` makes each one new). */
 export const dictationCaret = signal<{ conversationId: string; caret: number; seq: number } | null>(null);
 /** How the running take ends: transcribed, or kept as a recording (nothing can hear it right now). */
@@ -153,6 +155,7 @@ export async function startDictation(conversationId: string, at?: DictationTarge
     targets.set(conversationId, { before: draftFor(conversationId).peek().text, at: at ?? null });
     // B-082: pieces are heard while recording (the language and chat as hints), held ones belong to this draft.
     await dictation.start(ended, { language: navigator.language, chatId: conversationId, hear: kind === 'take', ...(options.attach === false && !keepOf(conversationId) ? {} : { owner: conversationId }) }, lost);
+    if (startTicket !== mine) return; // cancelled while the microphone opened
     started = true;
     if (endedEarly) { targets.delete(conversationId); return; }
     take = kind;
@@ -314,9 +317,9 @@ export function takeCancel(key: string): TakeCancel | undefined {
 
 /** Discards the running (or starting) take. */
 export async function cancelDictation(): Promise<void> {
-  const conversationId = dictating.value;
-  if (!conversationId && !dictationStarting.value) return;
-  if (conversationId) targets.delete(conversationId);
+  const conversationId = dictating.value ?? dictationStarting.value;
+  if (!conversationId) return;
+  targets.delete(conversationId);
   dictating.value = null;
   take = null;
   startTicket = null;

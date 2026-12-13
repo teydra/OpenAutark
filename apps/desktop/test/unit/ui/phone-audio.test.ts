@@ -359,3 +359,54 @@ test('native microphone loss clears live state, ignores late blocks and leaves t
     assert.deepEqual(await take.keep(), []);
   } finally { take.cancel(); }
 });
+
+test('native PC fallback and both stored retries use the same WAV as direct hearing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); // failed retry toast
+  const { Transcriber } = await import('../../../src/runtime/voice/transcribe.ts');
+  const { dictation } = await import('../../../src/ui/lib/dictation.ts');
+  const { retryTake, offerRetry } = await import('../../../src/ui/chat/composer/voice.ts');
+  const { toasts } = await import('../../../src/ui/lib/toasts.ts');
+  const { takeFieldWords } = await import('../../../src/ui/chat/composer/field-words.ts');
+  const blobs = new Map<string, Uint8Array>();
+  const put = async (data: Uint8Array, name: string, mime: string) => {
+    const id = (data.length === 36908 ? 'a' : 'b').repeat(64);
+    blobs.set(id, data);
+    return { id, size: data.length, name, mime, createdAt: 0 };
+  };
+  const services = {
+    files: { put, get: (id: string) => ({ id, size: blobs.get(id)!.length, mime: 'audio/wav', name: 'take.wav' }), read: async (id: string) => blobs.get(id)! },
+    settings: { get: () => ({ routing: {}, voice: {} }) },
+    accounts: { candidates: () => [] }, catalog: { list: () => [] }, log: { info() {}, debug() {} },
+  } as unknown as import('../../../src/runtime/contracts.ts').RuntimeServices;
+  const inputs: Uint8Array[] = [];
+  const pc = new Transcriber({
+    services: () => services,
+    plan: async (s, ref) => {
+      inputs.push(await s.files.read(ref.id));
+      if (inputs.length < 3) throw new Error('unavailable');
+      return { text: 'Recovered' };
+    },
+  });
+  let direct!: Uint8Array;
+  const { app, id, take } = await nativeTake({
+    direct: { ready: () => true, hear: async blob => { direct = new Uint8Array(await blob.arrayBuffer()); return undefined; } },
+    upload: async (blob, name) => put(new Uint8Array(await blob.arrayBuffer()), name, blob.type),
+    transcribe: params => pc.transcribe(params),
+  });
+  app.deliver({ t: 'mix.lost', id });
+  const failure = await take.finish().catch(error => error);
+  assert.ok(failure instanceof TakeNotTranscribed && failure.recording);
+  const { id: fileId, name, mime, size } = failure.recording;
+  assert.equal(size, 36908);
+  const original = blobs.get(fileId)!.slice();
+  const attachment = { fileId, name, mime, size };
+  t.mock.method(dictation, 'hear', take.hear.bind(take));
+  await retryTake('draft', attachment);
+  offerRetry(attachment, () => {}, undefined, 'field');
+  toasts.peek().at(-1)!.action!.run();
+  assert.equal(await takeFieldWords('field'), 'Recovered');
+  assert.equal(direct.length, 29356);
+  assert.deepEqual(inputs.map(bytes => bytes.length), Array(3).fill(direct.length));
+  for (const bytes of inputs) assert.deepEqual(bytes, direct);
+  assert.deepEqual(blobs.get(fileId), original);
+});

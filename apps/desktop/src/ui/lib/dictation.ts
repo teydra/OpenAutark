@@ -106,7 +106,7 @@ export interface DictationDeps {
   problem(): string | undefined;
   openMicrophone(onSamples: DictationSamples, signal: AbortSignal, onLost: () => void): Promise<Pick<Microphone, 'close'>>; // 28.11.2026: or the app's mix (phone-audio.ts)
   upload(blob: Blob, name: string): Promise<FileRef>;
-  transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string }): Promise<ResultOf<'voice.transcribe'>>;
+  transcribe(params: { fileId: string; language?: string; chatId?: string; before?: string; voicedWindow?: true }): Promise<ResultOf<'voice.transcribe'>>;
   now(): number;
   /** The transcription call was lost with the connection, not answered (absent: never). */
   lost?(error: unknown): boolean;
@@ -157,7 +157,7 @@ type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 export interface TakeFile { blob: Blob; name: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). */
-interface TakePiece { file: TakeFile; recognition?: Blob; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
+interface TakePiece { file: TakeFile; recognition?: Uint8Array; lengthMs: number; sound?: TakeSound; words?: SpokenPiece['words']; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
 
 interface Take {
   mic: Pick<Microphone, 'close'> | null;
@@ -275,7 +275,7 @@ export class Dictation {
   /** Hears one stored file again ("Transcribe again" on a kept piece). */
   async hear(fileId: string, options: { language?: string; chatId?: string } = {}): Promise<MarkedText> {
     const language = languageHint(options.language);
-    const heard = await this.deps.transcribe({ fileId, ...(language ? { language } : {}), ...(options.chatId ? { chatId: options.chatId } : {}) });
+    const heard = await this.deps.transcribe({ fileId, voicedWindow: true, ...(language ? { language } : {}), ...(options.chatId ? { chatId: options.chatId } : {}) });
     return markedOf(heard);
   }
 
@@ -312,11 +312,11 @@ export class Dictation {
     const native = take.cutter instanceof AndroidPieces && take.options.hear !== false;
     const span = native ? androidVoiceSpan(piece.pcm[0]) : null;
     const voiced = native ? span !== null : pcmHasVoice(piece.pcm);
-    // The stored WAV doubles as the retry attachment. Only trim the direct recognition copy.
+    // Keep the full WAV for recovery. The PC derives the same window from that WAV.
     const file = this.fileOf(piece.pcm, new Date(take.startedAt), take.pieces.length + 1);
     const entry: TakePiece = { file, lengthMs: piece.ms, sound: piece.sound, owner: take.options.owner, tried: false, ...(voiced ? {} : { voiceless: true as const }) };
-    if (span && span.length < piece.pcm[0].length && this.deps.direct) {
-      entry.recognition = new Blob([pcm16Wav([span], PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' });
+    if (span && span.length < piece.pcm[0].length) {
+      entry.recognition = span;
     }
     if (!this.deps.direct?.ready() && !entry.voiceless) void this.storedOf(entry); // keep() still stores a voiceless piece
     take.pieces.push(entry);
@@ -353,9 +353,10 @@ export class Dictation {
     piece.tried = true;
     if (piece.voiceless) { piece.heard = { text: '' }; this.tell(take, { ms: piece.lengthMs, text: '' }); return; } // 24.11.2026: no recognizer hears a piece without voice (voiced.ts)
     const language = languageHint(take.options.language);
-    const recognition = piece.recognition ?? piece.file.blob;
+    const span = piece.recognition;
     delete piece.recognition;
     if (this.deps.direct?.ready()) {
+      const recognition = span ? new Blob([pcm16Wav([span], PCM_RATE).buffer as ArrayBuffer], { type: 'audio/wav' }) : piece.file.blob;
       const said = await this.deps.direct.hear(recognition, language).catch(() => undefined);
       if (take.cancelled) return;
       if (said !== undefined) {
@@ -376,7 +377,7 @@ export class Dictation {
     const before = joinPieces(earlier).text.slice(-BEFORE_CHARS);
     const chatId = take.options.chatId;
     try {
-      const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
+      const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(span ? { voicedWindow: true } : {}), ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
       piece.heard = markedOf(heard);
       if (heard?.words?.length) piece.words = heard.words;
       if (heard?.planMissed && heard.by && heard.by !== 'plan') piece.missedBy = heard.by;
