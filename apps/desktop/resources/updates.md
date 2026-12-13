@@ -6,6 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.59
+The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 Google Calendar’s read-only scope address (calendar.events.readonly) now stays readable in page text. Sign-in secrets stay hidden. Nothing from an older version needs repair.
 
 ## 0.3.58
