@@ -120,6 +120,19 @@ test('title: unnamed chat takes the first human message as title once; mentions 
   assert.equal(h.chats.messages(chat.id).at(-1)!.kind, 'status');
 });
 
+test('a line said in a call never names an untitled chat (3.4.61): the call room keeps its members\' names', () => {
+  const h = setup();
+  const room = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], createdBy: 'human' });
+  const call = { id: 'call_1', participant: 'device:desk', name: 'Desk' };
+  // as the call's voice stores the person's words, and as a device sends them (messages.send)
+  h.chats.send({ conversationId: room.id, body: 'Im Garten sitzt eine kleine Amsel.', authorId: 'human', silent: true, meta: { call: { ...call, voice: 'realtime' } } });
+  h.chats.send({ conversationId: room.id, body: 'Und sie singt.', authorId: 'human', meta: { call } });
+  assert.equal(h.chats.get(room.id)!.title, '');
+  assert.equal(chatTitleFor(h.services, room.id, 'human'), 'Mara, Tom');
+  h.chats.send({ conversationId: room.id, body: 'typed after the call', authorId: 'human' });
+  assert.equal(h.chats.get(room.id)!.title, '', 'and a later line does not rename it either');
+});
+
 test('members: add/remove posts quiet status lines; lead is reassigned when removed', () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
