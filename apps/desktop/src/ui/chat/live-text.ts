@@ -21,6 +21,8 @@ import { workNote } from '../lib/format.ts';
 import { partLabel } from '../splits/split-text.ts';
 import { askFor, heldIn, waitsForYou } from '../tasks/asks.ts';
 import { settings } from '../lib/store.ts';
+import { shortModelName } from '../lib/model-fit.ts';
+export { shortModelName };
 
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
 export type LiveEntry = { agentId: string; chats?: readonly string[]; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string; split?: { groupId: string; of: number } };
@@ -123,12 +125,6 @@ export function liveNames(solo: string | undefined, runs: ReadonlyArray<LiveEntr
 export const EFFORT_LABEL: Record<Effort, string> = { none: 'None', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' };
 
 const isEffort = (value: unknown): value is Effort => typeof value === 'string' && Object.prototype.hasOwnProperty.call(EFFORT_LABEL, value);
-const VENDOR = /^(?:Claude|Anthropic|OpenAI|Google)\s+(?=\S)/i;
-
-/** A model's short name: its display name without the vendor word ("Claude Opus 5.5" → "Opus 5.5"). */
-export function shortModelName(name: string): string {
-  return name.trim().replace(VENDOR, '');
-}
 
 /** "claude:claude-opus-5-5" → "claude-opus-5-5" (only when the run reports no display name). */
 const bareId = (id: string) => id.slice(id.indexOf(':') + 1);
