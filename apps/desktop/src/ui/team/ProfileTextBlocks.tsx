@@ -1,4 +1,5 @@
 // Existing per-agent text overrides; the runtime determines which blocks may be changed.
+// Owns: Profile text override and reset controls. Never: decides which writes the runtime authorizes.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PromptView as Prompt, TextBlock } from '../../shared/api/methods-texts.ts';
 import { rpc } from '../lib/rpc.ts';
