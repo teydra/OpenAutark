@@ -1,0 +1,70 @@
+name: Draft 748 Android ring proof
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, converted_to_draft]
+    paths:
+      - .github/workflows/android-ring-748.yml
+      - apps/android/test/calls/emulator/**
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  ring:
+    if: >-
+      github.repository == 'teydra/OpenAutark' &&
+      github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'sara/ring-748-emulator'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /apps/android/test/calls/emulator/
+
+      - name: Fetch only the pinned run's full unsigned APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/16697563480"
+          gh api "$artifact" | jq -e '
+            .id == 16697563480 and .name == "android-unsigned" and .expired == false and
+            .workflow_run.id == 49165314851 and
+            .workflow_run.head_repository_id == .workflow_run.repository_id and
+            .workflow_run.head_sha == "6f8ac08cb758a153763e3a2a576c61efecf635c6"'
+          gh api "$artifact/zip" > unsigned.zip
+          unzip -p unsigned.zip autark-android-unsigned.apk > full.apk
+          echo 'b0a494a1317d6f6b93661c2491cfc774987ced3a480277a0f137bb3f7585c33f  full.apk' | sha256sum --check --strict
+
+      - name: Require KVM
+        run: |
+          sudo chown "$(id -u)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      - name: Install and verify the proof's Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "platforms;android-33"
+          for tool in d8 aapt2 zipalign apksigner; do
+            test -x "$ANDROID_HOME/build-tools/37.0.0/$tool"
+          done
+          test -s "$ANDROID_HOME/platforms/android-33/android.jar"
+
+      - name: Observe the installed local ringer on a fresh AOSP emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 33
+          arch: x86_64
+          target: default
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 300
+          emulator-options: -accel on -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio
+          script: bash apps/android/test/calls/emulator/run.sh
