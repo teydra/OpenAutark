@@ -21,7 +21,7 @@ import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draf
 import { attachingIn } from '../chat/composer/record-take.ts';
 import { heldTakes } from '../blocks/ui/media-devices.ts';
 import { cancelDictation, dictateIntoDraft, dictating, dictationStarting, stopVoice, transcribing } from '../chat/composer/voice.ts';
-import { realtimeChat, realtimePhase, stopRealtime } from '../chat/call/realtime-call.ts';
+import { realtimeCallId, realtimeChat, realtimePhase, stopRealtime } from '../chat/call/realtime-call.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 import { watchUsageCount } from '../pwa/usage-sync.ts';
 import { recordingLive, stopRecordings } from '../blocks/ui/recorder.ts';
@@ -114,7 +114,7 @@ export function stopAllVoice(): void {
 /** Wires the desktop bridge listeners; in the PWA only "voice live" for the Android app (and its voice.stop). */
 export function startDesktopBridge(): void {
   const voice = voiceSignals({
-    dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, // a take: dictated or recorded
+    dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, realtimeCallId, phase: realtimePhase, // a take: dictated or recorded
     title: (id) => { const chat = conversationMap.value.get(id); return chat ? chatTitle(chat) : 'Call'; },
   });
   if (platform === 'pwa') {
@@ -123,7 +123,7 @@ export function startDesktopBridge(): void {
       document.addEventListener('visibilitychange', shown);
       return () => document.removeEventListener('visibilitychange', shown);
     };
-    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected);
+    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected, voice.callIds);
     onNative('voice.stop', stopAllVoice);
     watchUsageCount(); // the Android app's copy of "Count my use anonymously" follows the PC's one value
     // Answer the current native install check with fresh state, not the last voice/draft event it happened to see.

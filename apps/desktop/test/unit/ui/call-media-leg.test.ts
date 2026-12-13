@@ -15,9 +15,11 @@ import { MOUTH, OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts'
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
-import { LiveFailed, legConnecting, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { LiveFailed, legConnecting, realtimeCallId, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { phaseOf, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
 import { titleLine } from '../../../src/ui/calls/in-call-model.ts';
+import { VoiceSessions, type ConversationRpc } from '../../../src/shared/voice/conversation.ts';
+import { voiceChats, voiceSessions } from '../../../src/ui/lib/shell-state.ts';
 
 const CHAT = 'ch_medialeg001';
 const CALL = 'call_leg_1';
@@ -54,7 +56,7 @@ class FakePeer implements LegPeer {
 }
 class FakeAudio implements LegAudio { srcObject: MediaStream | null = null; muted = false; autoplay = false; played = 0; paused = false; sink?: string; async play() { this.played++; } pause() { this.paused = true; } async setSinkId(id: string) { this.sink = id; } }
 
-function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket' } = {}) {
+function harness(options: { start?: Promise<{ callId: string; holder: string }>; answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket' } = {}) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const listeners = new Map<string, (data: unknown) => void>();
   const peer = new FakePeer();
@@ -68,6 +70,7 @@ function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?:
   const deps: MediaLegDeps = {
     call: (async (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
+      if (method === 'calls.start' && options.start) return options.start;
       if (method === 'calls.start') return { callId: CALL, holder: ME, voice: { engine: 'codex-live', transport: options.transport ?? 'webrtc', offer:{ id: 'codex-live', model: 'gpt-realtime', label: 'ChatGPT Live · your plan', paid: 'plan', available: true } } };
       if (method === 'calls.voiceOffer') return options.answer ? options.answer() : { sdp: 'v=0\r\no=- answer' };
       return { ok: true };
@@ -258,6 +261,137 @@ test('startLive: the call card shows the live call, End ends it; a voice that ca
   assert.ok(!failing.calls.some((one) => one.method === 'calls.end'), 'the fallback takes the call, it does not end');
   assert.equal(failing.mics[0].stream.tracks[0].stopped, true);
 });
+
+test('a replacement clears the stopped call immediately and its late rejection leaves the next session alone', async () => {
+  const first = harness();
+  const pending = Promise.withResolvers<never>();
+  try {
+    await startLive(CHAT, () => undefined, null, undefined, first.deps);
+    assert.equal(realtimeCallId.peek(), CALL);
+    const replacement = startLive(CHAT, () => undefined, null, undefined, { ...harness().deps, call: () => pending.promise });
+    assert.deepEqual(first.calls.at(-1), { method: 'calls.end', params: { callId: CALL } });
+    assert.equal(realtimeChat.peek(), null);
+    assert.equal(realtimeCallId.peek(), null);
+    await startLive('ch_next', () => undefined, null, undefined, harness().deps);
+    pending.reject(new Error('start refused'));
+    await assert.rejects(replacement, /start refused/);
+    assert.equal(realtimeChat.peek(), 'ch_next');
+    assert.equal(realtimeCallId.peek(), CALL);
+  } finally { stopRealtime(); }
+});
+
+for (const lateId of ['call_old', CALL]) {
+  test(`a late calls.start success for ${lateId} leaves the newer live session running`, async () => {
+    const pending = Promise.withResolvers<{ callId: string; holder: string }>();
+    const late = harness({ start: pending.promise });
+    const next = harness();
+    let closed = 0;
+    const output = { close: async () => { closed++; } } as AudioContext;
+    try {
+      const replacement = startLive(lateId === CALL ? 'ch_next' : CHAT, () => assert.fail('stale end'), output, undefined, late.deps);
+      await startLive('ch_next', () => assert.fail('unexpected end'), null, undefined, next.deps);
+      next.peer.state('connected');
+      setCallMuted(true);
+      pending.resolve({ callId: lateId, holder: ME });
+      await replacement;
+      assert.equal(realtimeChat.peek(), 'ch_next');
+      assert.equal(realtimeCallId.peek(), CALL);
+      assert.equal(realtimePhase.peek(), 'listening');
+      assert.equal(callMuted.peek(), true);
+      assert.equal(next.peer.closed, false);
+      assert.equal(next.running(), true);
+      assert.equal(late.mics.length, 0);
+      assert.equal(closed, 1);
+      assert.deepEqual(late.calls.slice(1), lateId === CALL ? [] : [{ method: 'calls.end', params: { callId: lateId } }]);
+      assert.ok(!next.calls.some(({ method }) => method === 'calls.end'));
+      stopRealtime();
+      assert.deepEqual(next.calls.at(-1), { method: 'calls.end', params: { callId: CALL } });
+    } finally { stopRealtime(); }
+  });
+}
+
+test('a late calls.start success leaves a reused call ID with the newer voice-only fallback', async () => {
+  const pending = Promise.withResolvers<{ callId: string; holder: string }>();
+  const late = harness({ start: pending.promise });
+  const next = harness({ transport: 'socket' });
+  const previous = voiceSessions.peek();
+  let closed = 0;
+  const output = { close: async () => { closed++; } } as AudioContext;
+  try {
+    const replacement = startLive(CHAT, () => assert.fail('stale end'), output, undefined, late.deps);
+    await assert.rejects(startLive(CHAT, () => assert.fail('unexpected end'), null, undefined, next.deps),
+      (error: unknown) => error instanceof LiveFailed && error.callId === CALL);
+    voiceSessions.value = [{ id: 'fallback', conversationId: CHAT, callId: CALL }];
+    pending.resolve({ callId: CALL, holder: ME });
+    await replacement;
+    assert.equal(closed, 1);
+    assert.equal(late.mics.length, 0);
+    assert.deepEqual(late.calls.slice(1), []);
+    assert.ok(!next.calls.some(({ method }) => method === 'calls.end'));
+    assert.equal(voiceSessions.peek()[0]?.callId, CALL);
+  } finally {
+    voiceSessions.value = previous;
+    stopRealtime();
+  }
+});
+
+for (const stage of ['handoff', 'starting', 'starting after refusal']) {
+  test(`a late calls.start leaves the newer voice fallback alone during ${stage}`, async () => {
+    const pending = Promise.withResolvers<{ callId: string; holder: string }>();
+    const late = harness({ start: pending.promise });
+    const refused = stage === 'starting after refusal';
+    const refusal = new Error('start refused');
+    const next = harness(refused ? { start: Promise.reject(refusal) } : { transport: 'socket' });
+    const taking = Promise.withResolvers<void>();
+    const taken = Promise.withResolvers<{ callId: string; holder: string }>();
+    const previous = voiceSessions.peek();
+    const voice = new VoiceSessions({
+      rpc: {
+        call: (async (method: string, params: unknown) => {
+          if (method === 'chats.get') return { id: CHAT };
+          assert.equal(method, 'calls.start');
+          assert.deepEqual(params, refused ? { conversationId: CHAT } : { conversationId: CHAT, callId: CALL });
+          taking.resolve();
+          return taken.promise;
+        }) as ConversationRpc['call'],
+        on: () => () => undefined, subscribe: async () => () => undefined,
+      },
+      publish: (mic, _error, chats) => { voiceSessions.value = voiceChats(mic, chats); },
+      newId: () => 'fallback', speak: () => undefined, silence: () => undefined, after: () => () => undefined,
+    });
+    try {
+      const stale = startLive(CHAT, () => assert.fail('stale end'), null, undefined, late.deps);
+      const failure = await startLive(CHAT, () => assert.fail('unexpected end'), null, undefined, next.deps)
+        .catch((error: unknown) => error);
+      if (refused) assert.equal(failure, refusal);
+      else {
+        assert.ok(failure instanceof LiveFailed);
+        assert.equal(failure.callId, CALL);
+      }
+      if (stage === 'handoff') {
+        pending.resolve({ callId: CALL, holder: ME });
+        await stale;
+      }
+      const fallback = voice.start(CHAT, failure instanceof LiveFailed ? failure.callId : undefined);
+      await taking.promise;
+      assert.equal(voiceSessions.peek()[0]?.phase, 'starting');
+      assert.equal(voiceSessions.peek()[0]?.callId, undefined);
+      if (stage !== 'handoff') {
+        pending.resolve({ callId: CALL, holder: ME });
+        await stale;
+      }
+      taken.resolve({ callId: CALL, holder: ME });
+      assert.equal((await fallback).status, 'listening');
+      assert.equal(voiceSessions.peek()[0]?.callId, CALL);
+      assert.deepEqual(late.calls.slice(1), []);
+      assert.equal(late.mics.length, 0);
+      assert.ok(!next.calls.some(({ method }) => method === 'calls.end'));
+    } finally {
+      voiceSessions.value = previous;
+      stopRealtime();
+    }
+  });
+}
 
 test('startLive: the card and the call bar say Connecting… until the connection is up, then Listening; a connect that fails ends the leg with why', async () => {
   const said = () => statusLine(phaseOf(realtimeChat.peek() ? realtimePhase.peek() : undefined, undefined), 1_000, 4_000);

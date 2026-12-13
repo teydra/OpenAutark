@@ -27,6 +27,13 @@ public final class LinksTest {
         allOnlineLinked();
         firstStays();
         wanted();
+        heldByTheCall();
+        timedPinsOnly();
+        backToBackCalls(61_000); // expired while held
+        backToBackCalls(59_000); // expires between calls
+        overlappingCalls(59_000);
+        overlappingCalls(62_000);
+        monotonicPin();
         failover();
         refusals();
         behind();
@@ -79,14 +86,14 @@ public final class LinksTest {
     }
 
     /** 21.1.69: a ring is answered on the PC that rang – the page is pinned to it for a while: onto its channel as soon as one is open
-     *  (also one that comes back after a link flap), and it stays there; once the pin is over the page never jumps again. */
+     *  (also one that comes back after a link flap), and it stays there; once the pin is over, and no call is live, it takes nothing. */
     private static void wanted() {
         PcLinks<Fake> links = links();
         List<String> order = Arrays.asList("notebook", "server");
         Fake notebook = new Fake("notebook"), server = new Fake("server");
         links.put("notebook", notebook);
         check(links.pick(order, 0) == notebook, "the page is on the notebook");
-        links.want("server", 60_000);
+        links.want("server", 60_000, "first");
         check(links.pick(order, 1_000) == notebook, "no channel to the pinned PC: the page stays (a pin never blocks it)");
         links.put("server", server);
         check(links.pick(order, 2_000) == server && "server".equals(links.usedPc()), "its channel opens: the page rides it");
@@ -101,15 +108,130 @@ public final class LinksTest {
         check(links.pick(order, 7_000) == notebook, "dropped again: the page rides another channel");
         Fake late = new Fake("server");
         links.put("server", late);
-        check(links.pick(order, 61_000) == notebook, "after the pin the page never jumps, in the middle of something else");
+        check(links.pick(order, 61_000) == notebook, "after the pin, with no call live, a channel that comes back takes nothing");
 
         PcLinks<Fake> expired = links();
         Fake only = new Fake("notebook");
         expired.put("notebook", only);
         check(expired.pick(order, 0) == only, "the page is on the notebook");
-        expired.want("server", 10_000);
+        expired.want("server", 10_000, "first");
         expired.put("server", new Fake("server"));
         check(expired.pick(order, 10_000) == only, "a pin that ran out takes nothing");
+    }
+
+    /** 21.1.123 (Vera on #583): the PC that rang is behind, so the rank would take the page off it when the pin's minute is up –
+     *  in the middle of the call. A call live on it keeps the pin until its voice ends; a call live elsewhere keeps none. */
+    private static void heldByTheCall() {
+        List<String> order = Arrays.asList("notebook", "server");
+        PcLinks<Fake> links = links();
+        Fake notebook = new Fake("notebook"), server = new Fake("server");
+        links.put("notebook", notebook, 0, 4);
+        links.put("server", server, 0, 3); // the PC that rang is behind
+        check(links.pick(order, 0) == notebook, "the rank has the page on the PC that is up to date");
+        links.want("server", 60_000, "first");
+        check(links.pick(order, 1_000) == server, "the ring pins it to the PC that rang");
+        links.callLive(List.of("first"), 1_000);
+        check(links.pick(order, 61_000) == server, "the call is live there when the minute is up: the page stays");
+        links.callLive(List.of("first"), 62_000); // another live notification for the same call
+        check(links.pick(order, 3_600_000) == server, "for as long as the call runs");
+        server.closed = true;
+        check(links.pick(order, 3_601_000) == notebook, "a flap in the call: the page rides another PC meanwhile");
+        Fake back = new Fake("server");
+        links.put("server", back, 0, 3);
+        check(links.pick(order, 3_602_000) == back, "and returns: the call waits on that PC");
+        links.callLive(List.of(), 3_603_000);
+        check(links.pick(order, 3_603_000) == notebook, "the voice ended: the rank rules again");
+        links.callLive(List.of("second"), 3_604_000);
+        check(links.pick(order, 3_604_000) == notebook, "a later call holds no pin that ran out");
+
+        PcLinks<Fake> early = links();
+        Fake n = new Fake("notebook"), s = new Fake("server");
+        early.put("notebook", n, 0, 4);
+        early.put("server", s, 0, 3);
+        early.want("server", 60_000, "first");
+        early.pick(order, 1_000);
+        early.callLive(List.of("first"), 1_000);
+        early.callLive(List.of(), 2_000);
+        check(early.pick(order, 2_000) == s, "a voice that ends within the minute leaves the pin its time");
+        check(early.pick(order, 60_000) == n, "and the pin ends with the minute");
+
+        PcLinks<Fake> elsewhere = links();
+        Fake here = new Fake("notebook");
+        elsewhere.put("notebook", here, 0, 4);
+        elsewhere.pick(order, 0);
+        elsewhere.want("server", 60_000, "first");
+        elsewhere.callLive(List.of("first"), 1_000); // answered where the page is: the PC that rang had no channel
+        check(elsewhere.pick(order, 61_000) == here, "a call live on another PC holds nothing");
+        elsewhere.put("server", new Fake("server"), 0, 4);
+        check(elsewhere.pick(order, 62_000) == here, "and the page is not pulled off it later");
+
+        PcLinks<Fake> late = links(); // answered on another PC after the ring's tries; the ringing PC comes up inside the minute
+        Fake nb = new Fake("notebook"), sv = new Fake("server");
+        late.put("notebook", nb, 0, 4);
+        late.want("server", 60_000, "first");
+        check(late.pick(order, 0) == nb, "the PC that rang has no channel: the page is on the other PC");
+        late.callLive(List.of("first"), 1_000);
+        late.pick(order, 1_000);
+        late.put("server", sv, 0, 4);
+        check(late.pick(order, 30_000) == nb, "the ringing PC comes up mid-call: the page stays with the call");
+        check(late.pick(order, 7_200_000) == nb, "and keeps staying while the voice runs");
+    }
+
+    private static void timedPinsOnly() {
+        List<String> order = List.of("new", "old");
+        for (String id : Arrays.asList(null, "", " ", " first", "first ", "call/1", "x".repeat(201))) {
+            PcLinks<Fake> links = links();
+            Fake newer = new Fake("new"), older = new Fake("old");
+            links.put("new", newer, 0, 4);
+            links.put("old", older, 0, 3);
+            links.want("old", 60_000, id);
+            check(links.pick(order, 1_000) == older, "legacy moves still pin temporarily");
+            links.callLive(List.of(id == null ? "other" : id, "first"), 2_000);
+            check(links.pick(order, 3_000) == older, "the timed pin still applies");
+            check(links.pick(order, 60_000) == newer, "invalid IDs cannot hold the pin past expiry");
+        }
+    }
+
+    private static void overlappingCalls(long firstEnd) {
+        List<String> order = Arrays.asList("notebook", "server");
+        PcLinks<Fake> links = links();
+        Fake notebook = new Fake("notebook"), server = new Fake("server");
+        links.put("notebook", notebook, 0, 4);
+        links.put("server", server, 0, 3);
+        links.want("server", 60_000, "first");
+        check(links.pick(order, 1_000) == server, "the ring selects the older PC");
+        links.callLive(List.of("first"), 1_000);
+        links.callLive(List.of("second", "first"), 58_000);
+        check(links.pick(order, firstEnd) == server, "the original call still holds the pin even when another takes focus");
+        links.callLive(List.of("second"), firstEnd);
+        check(links.pick(order, 62_000) == notebook, "the remaining call cannot inherit the expired pin");
+    }
+
+    private static void backToBackCalls(long firstEnd) {
+        List<String> order = Arrays.asList("notebook", "server");
+        PcLinks<Fake> links = links();
+        Fake notebook = new Fake("notebook"), server = new Fake("server");
+        links.put("notebook", notebook, 0, 4);
+        links.put("server", server, 0, 3);
+        links.want("server", 60_000, "first");
+        check(links.pick(order, 1_000) == server, "the ring selects the older PC");
+        links.callLive(List.of("first"), 1_000);
+        check(links.pick(order, firstEnd) == server, "the first call keeps its pin until it ends");
+        links.callLive(List.of(), firstEnd);
+        links.callLive(List.of("second"), 61_000); // no pick between calls to clear the expired pin
+        check(links.pick(order, 62_000) == notebook, "the second call cannot revive the first call's expired pin");
+    }
+
+    /** The pin's time runs on the monotonic clock: a wall clock that is set neither ends nor stretches it. */
+    private static void monotonicPin() {
+        List<String> order = Arrays.asList("notebook", "server");
+        PcLinks<Fake> links = links();
+        Fake server = new Fake("server");
+        links.put("notebook", new Fake("notebook"));
+        links.pick(order);
+        links.put("server", server);
+        links.want("server", System.nanoTime() / 1_000_000 + 60_000, "first");
+        check(links.pick(order) == server, "a minute from now on the monotonic clock is not over");
     }
 
     private static void failover() {

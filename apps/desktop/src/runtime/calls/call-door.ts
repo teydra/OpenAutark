@@ -4,7 +4,8 @@
 // calls.realtimeOpen, the Audio Port, a line said live –, so no caller checks or looks up by itself.
 // 21.1.69: and, when the phone asks for it (calls.start `there`), which PC may take a ring: only the one that rang holds the call
 // live – its agent speaks there, its call.say reaches it.
-// Owns: those questions. Never: the rows' writing (call-log.ts) or who may answer or move (call-attach.ts).
+// Owns: those questions. Never: the rows' writing (call-log.ts), or which of the person's devices answers, takes a call over or
+// moves it (call-attach.ts) – about a ring the door says only which PC of theirs takes it.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { callRecord, callState, type CallDevice, type CallRecord, type CallState } from '../../shared/model/call.ts';

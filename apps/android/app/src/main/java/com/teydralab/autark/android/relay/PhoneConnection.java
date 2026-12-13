@@ -192,7 +192,8 @@ public final class PhoneConnection {
         if (links.refuse(links.usedPc())) nudge();
     }
 
-    /** How long the page stays pinned to the PC that rang (PcLinks.want): the answer, a link flap in it and the media leg's set-up. */
+    /** How long the page stays pinned to the PC that rang (PcLinks.want): the answer, a link flap in it and the media leg's set-up;
+     *  a call that is live there keeps the pin for as long as its voice runs (callLive). */
     static final long PIN_MS = 60_000;
 
     /** The fingerprint of the PC with this company device id, or null (this phone does not pin it). */
@@ -209,14 +210,19 @@ public final class PhoneConnection {
      *  pinned to it for PIN_MS: it goes there as soon as that PC's channel is open and returns when that channel comes back
      *  after a flap. True when the page's frames ride that PC's open channel now; false: not yet (or this phone has no such
      *  PC – knows() says), the caller asks again. */
-    public boolean pageTo(String deviceId) {
+    public boolean pageTo(String deviceId) { return pageTo(deviceId, null); }
+
+    public boolean pageTo(String deviceId, String callId) {
         String fp = fingerprintOf(deviceId);
         if (fp == null) return false;
-        links.want(fp, System.currentTimeMillis() + PIN_MS);
+        links.want(fp, PcLinks.now() + PIN_MS, callId);
         synchronized (pageGate) { if (shown != null && !shown.isClosed() && fp.equals(shownPc)) return true; }
         nudge();
         return false;
     }
+
+    /** The page's call voice is live or ended (NativePort 'voice.live', kind 'call'): PcLinks.callLive. */
+    public void callLive(List<String> ids) { links.callLive(ids); }
 
     /** Try now instead of after the pause. */
     public void nudge() {

@@ -72,6 +72,7 @@ export const usageOpen = signal(false);
 
 /** One live voice conversation (SM11: up to three at once over one microphone, one listening). */
 export interface VoiceChat {
+  callId?: string;
   id: string;
   conversationId: string;
   /** What it does: starting, listening, transcribing, responding, speaking. */
@@ -91,6 +92,7 @@ export function voiceChats(mic: VoiceSessionView | null, sessions?: readonly Voi
   const list: readonly VoiceSessionEntry[] = sessions?.length ? sessions : [{ ...mic, listening: true }];
   return list.map((entry) => {
     const chat: VoiceChat = { id: entry.id, conversationId: entry.conversationId, phase: entry.status, listening: entry.listening };
+    if (entry.callId) chat.callId = entry.callId;
     if (entry.queued) chat.queued = entry.queued;
     return chat;
   });

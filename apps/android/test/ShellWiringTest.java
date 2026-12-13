@@ -48,7 +48,15 @@ public final class ShellWiringTest {
         String capture = source("CaptureFiles.java");
         check(capture.contains("name.matches(\"capture-\\\\d+\\\\.(jpg|mp4)\")"), "only capture names, never a path");
         String port = source("NativePort.java");
+        check(port.contains("CallRingPlan.callId(in.opt(\"callId\"))") && port.contains("CallRingPlan.callId(callIds.opt(i))"),
+                "move and live IDs reach validation as raw JSON values");
+        int move = port.indexOf("void movePage(WebMessagePort owner,");
+        int guard = port.indexOf("if (owner == null || port != owner) return;", move);
+        check(move >= 0 && guard > move && guard < port.indexOf("connection.get()", move)
+                && port.contains("movePage(port,") && port.contains("postDelayed(() -> movePage(owner, pc, callId, until)"),
+                "a retry keeps its original port and stops before touching the connection after close or reload");
         check(port.contains("case \"refused\": listener.refused(); break;") && port.contains("case \"shot\": shot(); break;"), "the page's refused and shot");
+        check(port.contains("current.pageTo(pc, callId)") && port.contains("on && \"call\".equals(kind) && callIds != null") && port.contains("current.callLive(ids)"), "a call's voice, not a dictation, keeps a pinned page on the PC that rang");
         check(!port.contains(".put(\"save\", true)") && !port.contains("case \"save\":") && port.contains("case \"download\": downloads.chunk("), "identity-sync P8: the page reads a stored file over the link and hands its bytes over; the app fetches nothing of its own");
         // Review of #67, point 7 (what 0.3.28 left of it): each start removes the cache parts a process left that ended mid-download, off the main thread.
         String opened = source("MainActivity.java"), downloads = source("PhoneDownloads.java");

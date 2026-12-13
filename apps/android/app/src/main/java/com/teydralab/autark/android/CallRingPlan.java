@@ -126,14 +126,19 @@ public final class CallRingPlan {
         }
     }
 
+    /** Ring and page messages must name the same literal string, without JSON coercion. */
+    public static String callId(Object value) {
+        return value instanceof String && ((String) value).matches("[A-Za-z0-9._~-]{1,200}") ? (String) value : null;
+    }
+
     /**
      * The ring of a 'notify' event's `call` object for the phone with `deviceId` (null: not known), or null when it has no usable id.
      * `now` is not needed: the ring's end is its `until`; the caller reads the clock.
      */
     public static Ring parse(Map<String, Object> call, String deviceId) {
         if (call == null) return null;
-        String callId = Json.str(call, "id");
-        if (callId == null || callId.isEmpty() || !callId.matches("[A-Za-z0-9._~-]{1,200}")) return null;
+        String callId = callId(call.get("id"));
+        if (callId == null) return null;
         String alert = alertOf(Json.str(call, "alert"));
         boolean forThisPhone = true;
         Object devices = call.get("devices");

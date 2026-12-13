@@ -126,7 +126,7 @@ public final class DotCallTest {
         check(main.contains("DotCall.PHONE.left()"), "leaving the app forgets the step back");
         check(main.contains("if (web != null) { if (!voiceLive) web.onPause();"), "a live voice keeps the page running behind other apps");
         String port = source(base + "NativePort.java");
-        check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"))"), "the page says when the call is connected");
+        check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"), in.optJSONArray(\"callIds\"))"), "the page says when the call is connected");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("public static void end(Context context)") && keep.contains("public static boolean holdsMicrophone()"), "the service's stop and what it holds");
         System.out.println("DotCallTest: " + assertions + " assertions passed");

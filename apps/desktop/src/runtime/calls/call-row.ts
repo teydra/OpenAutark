@@ -126,6 +126,12 @@ export function lineOf(s: RuntimeServices, call: LineCall, message: Message): Ca
   return text ? { at: message.createdAt, ...speaker(s, call, message), text, messageId: message.id } : undefined;
 }
 
+/** How a call row names a device of this PC (CallRecord.joined). */
+export function deviceEntry(s: RuntimeServices, device: CallDevice): CallJoin {
+  const pc = thisPc(s);
+  return { participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...personHere(s), ...(device.personId ? { personId: device.personId } : {}) };
+}
+
 /** Team-Call: the person on this PC's devices as a call names them (its profile name; none without one). */
 export const personHere = (s: RuntimeServices): { person?: string } => { const name = quiet(() => s.settings.get().profile?.name?.trim().slice(0, 60), undefined); return name ? { person: name } : {}; };
 
