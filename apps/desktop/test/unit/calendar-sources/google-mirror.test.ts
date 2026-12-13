@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { CalendarSourcesImpl } from '../../../src/runtime/calendar/sources/index.ts';
 import { SourcesRepo } from '../../../src/runtime/calendar/sources/repo.ts';
 import { setup, timed } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 import { tick } from './fixture.ts';
 
 // Synthetic Google only: the retired mirror must neither create nor reconcile remote data.
-test('retired mirror leaves legacy data untouched across local work, sync and service restart', async () => {
+test('retired mirror leaves legacy data untouched across local work, sync and service restart', async (ctx) => {
   const { google, w, connect } = await setup();
   const legacy = 'legacy-synthetic';
   const old = timed('old-event', '2026-10-24', '08:00', '08:30', { extendedProperties: { private: { eventId: 'gone', taskId: 'gone', autark: '1' } } });
@@ -14,31 +15,37 @@ test('retired mirror leaves legacy data untouched across local work, sync and se
   google.titles.set(legacy, 'Legacy synthetic');
   google.put(timed('remote-human', '2026-10-24', '13:00', '14:00', { summary: 'Synthetic appointment' }));
   const before = structuredClone([...google.calendars].map(([id, events]) => [id, [...events]]));
-  const preexisting = w.todo('Synthetic preexisting');
-  w.tasks.update(preexisting.id, { at: vienna('2026-10-24', '10:00'), minutes: 30 }, 'human');
+  const agent = 'ag_synthetic';
+  const preexisting = w.todo('Synthetic preexisting', { createdBy: agent, at: vienna('2026-10-24', '10:00'), minutes: 30 });
+  assert.equal(w.calendar.repo.get(preexisting.id)?.setBy, 'agent');
   const { source } = await connect();
   const repo = new SourcesRepo(w.db);
   repo.patch(source.id, { writeCalendarId: legacy });
   const key = repo.mirrorKey(repo.get(source.id)!)!;
   assert.equal(repo.beginMirrorCreate(key, w.clock.now()), true);
-  const task = w.todo('Synthetic local');
-  w.tasks.update(task.id, { at: vienna('2026-10-24', '11:00'), minutes: 30 }, 'human');
+  const task = w.todo('Synthetic local', { createdBy: agent, at: vienna('2026-10-24', '11:00'), minutes: 30 });
   const row = w.calendar.repo.get(task.id)!;
-  w.calendar.move(row.id, vienna('2026-10-24', '12:00'), vienna('2026-10-24', '12:30'), row.rev, 'human');
-  w.tasks.remove(task.id, 'human');
+  w.calendar.move(row.id, vienna('2026-10-24', '12:00'), vienna('2026-10-24', '12:30'), row.rev, agent);
+  w.tasks.remove(task.id, agent);
   for (let i = 0; i < 20; i++) await tick();
   w.clock.advance(60_000);
   assert.equal((await w.sources.sync(source.id))[0].status, 'ok');
   w.sources.stop();
-  w.sources.start();
+  // Same stored source, events, and vault; a new runtime starts with empty in-memory OAuth and read state.
+  assert.equal(repo.get(source.id)?.writeCalendarId, legacy);
+  const restarted = new CalendarSourcesImpl(w.s, { fetch: google.fetch, timers: w.timers, loopback: w.loopback.factory, env: {} });
+  w.s.calendarSources = restarted;
+  ctx.after(() => restarted.stop());
+  restarted.start();
+  google.put(timed('remote-human', '2026-10-24', '14:00', '15:00', { summary: 'Synthetic appointment moved' }));
   w.clock.advance(60_000);
-  assert.equal((await w.sources.sync(source.id))[0].status, 'ok');
+  assert.equal((await restarted.sync(source.id))[0].status, 'ok');
   for (let i = 0; i < 20; i++) await tick();
-  assert.deepEqual(google.apiCalls().filter(call => /^(POST|PUT|PATCH|DELETE) \/calendars/.test(call)), []);
+  assert.deepEqual(google.apiCalls().filter((call) => /^(POST|PUT|PATCH|DELETE) \/calendars/.test(call)), []);
   assert.deepEqual([...google.calendars].map(([id, events]) => [id, [...events]]), before);
   assert.equal(google.titles.get(legacy), 'Legacy synthetic');
   const remote = w.eventRows(source.id).find(row => row.external_id === 'remote-human')!;
-  assert.equal(remote.title, 'Synthetic appointment');
-  assert.equal(remote.start_at, vienna('2026-10-24', '13:00'));
-  assert.equal(remote.end_at, vienna('2026-10-24', '14:00'));
+  assert.equal(remote.title, 'Synthetic appointment moved');
+  assert.equal(remote.start_at, vienna('2026-10-24', '14:00'));
+  assert.equal(remote.end_at, vienna('2026-10-24', '15:00'));
 });

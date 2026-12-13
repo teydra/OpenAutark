@@ -1,8 +1,8 @@
 // Google Calendar as a two-way source (B-041 track G, concept §5; a Provider, sources/provider.ts): consent in the system
 // browser on the loopback listener (sources/oauth-account.ts, the shared OAuth island) with narrow scopes –
 // calendar.events.readonly (read the person's events; this build reads the main calendar), calendar.events.owned (write
-// events into the main calendar: the AI's meetings, invitations, answers) and calendar.app.created (an own "Workforce"
-// calendar the app writes to-do blocks into; google-mirror.ts). The refresh token goes to the vault, the access token
+// explicit event operations in the main calendar) and the legacy calendar.app.created grant (the local task mirror
+// no longer runs; this step does not change signup scopes). The refresh token goes to the vault, the access token
 // stays in memory. Reading is incremental with the sync token; a full read (window −7 … +67 days, recurring events as
 // single instances) replaces the rows when there is no token, Google answers 410 (expired) or the window moved past
 // the stored horizon – read() answers either as a ReadResult, the sources service applies it. The client:
