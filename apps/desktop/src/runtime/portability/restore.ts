@@ -21,7 +21,7 @@ import type { RestoreStatus } from '../../shared/model/restore.ts';
 import type { Logger } from '../contracts.ts';
 import { AGENT_SKILLS, DB_FILE, EXPORT_SECRETS, MACHINE_KEY_FILE, MANIFEST_FILE, WORKSPACE_SKILLS, checkBackup, stamp } from './backup.ts';
 import { carryOver, forgetBound } from './machine-bound.ts';
-import { clearRestoredRunInitiators, isSnapshotSidecar, promoteSnapshot } from '../db/restore-copy.ts';
+import { assertNoLiveSidecars, clearRestoredRunInitiators, isSnapshotSidecar, promoteSnapshot } from '../db/restore-copy.ts';
 
 export const RESTORE_MARKER = 'restore-from.json';
 const RESTORE_FAILED = 'restore-failed.json';
@@ -127,6 +127,8 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
     if (entries.some((name) => isSnapshotSidecar(name, DB_FILE))) {
       throw new WorkforceError('bad_request', 'The backup contains SQLite sidecars.');
     }
+    const liveDb = path.join(dataDir, DB_FILE);
+    assertNoLiveSidecars(liveDb); // carryOver attaches the active database
     const replaced = [...new Set([...ALWAYS, ...entries])];
     stageDir = mkdtempSync(path.join(dataDir, '.restore-stage-'));
     const stagedDb = path.join(stageDir, DB_FILE);
@@ -136,7 +138,7 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
     try {
       const integrity = prepared.prepare('PRAGMA integrity_check').all();
       if (integrity.length !== 1 || Object.values(integrity[0])[0] !== 'ok') throw new WorkforceError('bad_request', 'The restored database failed integrity check.');
-      if (existsSync(path.join(dataDir, DB_FILE))) carryOver(prepared, path.join(dataDir, DB_FILE));
+      if (existsSync(liveDb)) carryOver(prepared, liveDb);
       else forgetBound(prepared);
       // Make the prepared database self-contained before its atomic promotion.
       prepared.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE');
@@ -144,7 +146,6 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
     // Scrub and verify after all preparation writes, immediately before the swap.
     clearRestoredRunInitiators(stagedDb);
     mkdirSync(fallback, { mode: 0o700 });
-    const liveDb = path.join(dataDir, DB_FILE);
     if (existsSync(liveDb)) {
       const live = new DatabaseSync(liveDb);
       try {

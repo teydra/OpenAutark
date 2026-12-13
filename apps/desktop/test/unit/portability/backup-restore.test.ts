@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { copyEntry, DB_FILE, isTempFile } from '../../../src/runtime/portability/backup.ts';
 import { applyPendingRestore, restorePending, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { restoreStatus } from '../../../src/runtime/portability/service.ts';
+import { assertReplacement, interruptWriter } from '../db/interrupted-sqlite.ts';
 import { portabilityFixture, remember, SECRET_VALUE } from './fixture.ts';
 
 test('backup copies the data folder (not logins, logs, chats or old backups) and the workspace skills', async () => {
@@ -244,7 +245,7 @@ test('restore rejects snapshot sidecars before touching the active database', as
   } finally { f.cleanup(); }
 });
 
-test('restore sets orphan SQLite sidecars aside even without a previous main file', async () => {
+test('restore refuses orphan SQLite sidecars even without a previous main file', async () => {
   const f = portabilityFixture({ fileDb: true });
   try {
     const backup = await f.portability.backup();
@@ -254,11 +255,28 @@ test('restore sets orphan SQLite sidecars aside even without a previous main fil
     const suffixes = ['-journal', '-wal', '-shm'];
     for (const suffix of suffixes) writeFileSync(path.join(data, DB_FILE + suffix), suffix);
     stageRestore(data, backup.path, Date.now());
-    assert.equal(applyPendingRestore(data, f.log), true);
-    const kept = readdirSync(data).find((name) => name.startsWith('before-restore-'))!;
-    for (const suffix of suffixes) {
-      assert.equal(existsSync(path.join(data, DB_FILE + suffix)), false);
-      assert.equal(readFileSync(path.join(data, kept, DB_FILE + suffix), 'utf8'), suffix);
-    }
+    assert.equal(applyPendingRestore(data, f.log), false);
+    assert.equal(existsSync(path.join(data, DB_FILE)), false);
+    for (const suffix of suffixes) assert.equal(readFileSync(path.join(data, DB_FILE + suffix), 'utf8'), suffix);
   } finally { f.cleanup(); }
 });
+
+for (const mode of ['DELETE', 'WAL'] as const) {
+  test(`restore preserves interrupted ${mode} recovery and installs a clean copy after recovery`, async () => {
+    const f = portabilityFixture({ fileDb: true });
+    try {
+      const backup = await f.portability.backup();
+      f.db.close();
+      const data = f.paths.data;
+      const live = path.join(data, DB_FILE);
+      const recover = interruptWriter(live, mode);
+      stageRestore(data, backup.path, Date.now());
+      assert.equal(applyPendingRestore(data, f.log), false);
+      assert.equal(restorePending(data), false);
+      recover();
+      stageRestore(data, backup.path, Date.now());
+      assert.equal(applyPendingRestore(data, f.log), true);
+      assertReplacement(live);
+    } finally { f.cleanup(); }
+  });
+}

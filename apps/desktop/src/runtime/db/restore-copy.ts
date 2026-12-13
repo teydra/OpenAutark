@@ -23,32 +23,28 @@ export function isSnapshotSidecar(name: string, database: string): boolean {
   return SIDECARS.some((suffix) => name.toLowerCase() === database.toLowerCase() + suffix);
 }
 
+function hasSidecars(file: string): boolean {
+  return SIDECARS.some((suffix) => lstatSync(file + suffix, { throwIfNoEntry: false }));
+}
+
 export function assertStandaloneSnapshot(file: string): void {
-  if (SIDECARS.some((suffix) => lstatSync(file + suffix, { throwIfNoEntry: false }))) {
+  if (hasSidecars(file)) {
     throw new WorkforceError('bad_request', 'The backup contains SQLite sidecars.');
+  }
+}
+
+// Only SQLite can safely retire recovery state. Moving even one sidecar before
+// the main rename can strand the old database if the process exits.
+export function assertNoLiveSidecars(live: string): void {
+  if (hasSidecars(live)) {
+    throw new WorkforceError('conflict', 'The active database has SQLite sidecars. Open and close it normally before retrying.');
   }
 }
 
 /** With SQLite closed, keep the old main file in place until the atomic replacement succeeds. */
 export function promoteSnapshot(staged: string, live: string, previous: string): void {
   assertStandaloneSnapshot(staged);
+  assertNoLiveSidecars(live);
   if (lstatSync(live, { throwIfNoEntry: false })) copyFileSync(live, previous);
-  const moved: string[] = [];
-  try {
-    for (const suffix of SIDECARS) {
-      const entry = lstatSync(live + suffix, { throwIfNoEntry: false });
-      if (!entry) continue;
-      if (!entry.isFile()) throw new Error('Invalid SQLite sidecar');
-      renameSync(live + suffix, previous + suffix);
-      moved.push(suffix);
-    }
-    renameSync(staged, live);
-  } catch (error) {
-    const failures: unknown[] = [];
-    for (const suffix of moved.reverse()) {
-      try { renameSync(previous + suffix, live + suffix); } catch (failure) { failures.push(failure); }
-    }
-    if (failures.length) throw new AggregateError([error, ...failures], `Could not restore SQLite sidecars from ${previous}`);
-    throw error;
-  }
+  renameSync(staged, live);
 }

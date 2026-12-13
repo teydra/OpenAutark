@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { assertReplacement, interruptWriter } from '../db/interrupted-sqlite.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
 import { backupDir, ensurePreUpgradeBackup, openDatabase } from '../../../src/runtime/db/upgrade.ts';
@@ -91,7 +92,7 @@ test('repair restore clears initiating account metadata on the installed copy on
   finally { original.close(); }
 });
 
-test('repair rejects snapshot sidecars and keeps the previous database with all its own sidecars', async (t) => {
+test('repair refuses snapshot and active sidecars without moving either set', async (t) => {
   const dir = tempData(t);
   upgraded(dir);
   const restarts = { n: 0 };
@@ -108,27 +109,38 @@ test('repair rejects snapshot sidecars and keeps the previous database with all 
     assert.equal(restarts.n, 0);
     rmSync(file);
   }
-  const { kept } = await service(dir, restarts).restore(id);
-  assert.deepEqual(readFileSync(path.join(kept, 'workforce.db')), original);
-  for (const suffix of suffixes) {
-    assert.equal(existsSync(live + suffix), false);
-    assert.equal(readFileSync(path.join(kept, 'workforce.db' + suffix), 'utf8'), suffix);
-  }
-  assert.equal(restarts.n, 1);
+  await assert.rejects(service(dir, restarts).restore(id), { code: 'conflict' });
+  assert.deepEqual(readFileSync(live), original);
+  for (const suffix of suffixes) assert.equal(readFileSync(live + suffix, 'utf8'), suffix);
+  assert.equal(restarts.n, 0);
 });
 
-test('repair rolls back earlier sidecar moves if the rollback journal cannot be set aside', async (t) => {
+test('repair refuses a non-file sidecar', async (t) => {
   const dir = tempData(t);
   upgraded(dir);
   const restarts = { n: 0 };
   const live = path.join(dir, 'workforce.db');
   const original = readFileSync(live);
-  writeFileSync(live + '-wal', 'previous WAL');
-  writeFileSync(live + '-shm', 'previous SHM');
   mkdirSync(live + '-journal');
   await assert.rejects(service(dir, restarts).restore('0.9.0-s113'), { code: 'conflict' });
   assert.deepEqual(readFileSync(live), original);
-  assert.equal(readFileSync(live + '-wal', 'utf8'), 'previous WAL');
-  assert.equal(readFileSync(live + '-shm', 'utf8'), 'previous SHM');
   assert.equal(restarts.n, 0);
 });
+
+for (const mode of ['DELETE', 'WAL'] as const) {
+  test(`repair preserves interrupted ${mode} recovery and installs a clean copy after recovery`, async (t) => {
+    const dir = tempData(t);
+    upgraded(dir);
+    const live = path.join(dir, 'workforce.db');
+    const recover = interruptWriter(live, mode);
+    const restarts = { n: 0 };
+    const repair = service(dir, restarts);
+    await assert.rejects(repair.restore('0.9.0-s113'), { code: 'conflict' });
+    assert.equal(restarts.n, 0);
+    assert.deepEqual(replacedFolders(dir), []);
+    recover();
+    await repair.restore('0.9.0-s113');
+    assert.equal(restarts.n, 1);
+    assertReplacement(live);
+  });
+}

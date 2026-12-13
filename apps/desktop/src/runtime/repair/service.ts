@@ -21,7 +21,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import type { Host } from '../host.ts';
 import { SCHEMA_VERSION } from '../db/migrate.ts';
-import { assertStandaloneSnapshot, clearRestoredRunInitiators, promoteSnapshot } from '../db/restore-copy.ts';
+import { assertNoLiveSidecars, assertStandaloneSnapshot, clearRestoredRunInitiators, promoteSnapshot } from '../db/restore-copy.ts';
 import { listUpgradeBackups, upgradeBackupFile } from '../db/upgrade.ts';
 import { stamp } from '../portability/backup.ts';
 import { writeDiagnostics } from './diagnostics.ts';
@@ -141,16 +141,18 @@ export class RepairService {
       let created = false;
       try {
         assertStandaloneSnapshot(source);
+        const live = path.join(this.deps.dataDir, 'workforce.db');
+        assertNoLiveSidecars(live);
         mkdirSync(kept, { mode: 0o700 });
         created = true;
         copyFileSync(source, incoming);
         clearRestoredRunInitiators(incoming);
-        promoteSnapshot(incoming, path.join(this.deps.dataDir, 'workforce.db'), path.join(kept, 'workforce.db'));
+        promoteSnapshot(incoming, live, path.join(kept, 'workforce.db'));
       } catch (error) {
         if (created) {
           try { rmSync(incoming, { force: true }); } catch { /* leave the staged copy aside */ }
         }
-        if (error instanceof AggregateError) throw new WorkforceError('conflict', error.message, { cause: error });
+        if (error instanceof WorkforceError && error.code === 'conflict') throw error;
         const code = (error as NodeJS.ErrnoException).code;
         throw new WorkforceError('conflict', code === 'EBUSY' || code === 'EPERM' ? 'The data is in use. Close other Autark windows and try again.' : 'The copy could not be put back. Nothing was changed.', { cause: error });
       }
