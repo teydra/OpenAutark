@@ -167,6 +167,10 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
       { ...models[0], id: 'remote:old', provider: 'openai', accounts: ['remote'] },
     );
     accounts.push({ ...accounts[0], id: 'remote', provider: 'openai' });
+    if (sessionStorage.getItem('missingPlan')) {
+      models.splice(models.findIndex((model) => model.id === 'plan:old'), 1);
+      models.push({ ...models[0], id: 'paid:plan:old', model: 'plan:old', name: 'Paid Collision' });
+    }
     const post = MessagePort.prototype.postMessage;
     window.pickerWrites = [];
     MessagePort.prototype.postMessage = function (frame, ...rest) {
@@ -215,6 +219,23 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
     assert.equal(settings.modelHints[manager.id], saved);
     assert.equal(settings.models?.[manager.id], legacy);
   }
+
+  // Refresh with only a bare-id collision. The paid row keeps its own billing and state.
+  await page.evaluate(() => sessionStorage.setItem('missingPlan', '1'));
+  await page.reload();
+  await chip.click();
+  const collision = menu.locator('.model-entry').filter({ hasText: 'compatible · plan:old' });
+  await collision.waitFor({ timeout: 10_000 });
+  assert.equal(await chip.locator('.chip-label').textContent(), 'old');
+  assert.ok(await menu.getByText('Saved suggestion · plan:old · Unavailable', { exact: true }).isVisible());
+  assert.equal(await menu.locator('[aria-checked=true]').count(), 0);
+  assert.equal(await collision.locator('.menu-hint').textContent(), 'Paid use is off');
+  assert.deepEqual(await collision.locator('details > div').allTextContents(), ['paid · paid · Billed per use']);
+  assert.equal(await menu.locator('.model-entry').getByText(/^Saved ·/).count(), 0);
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden', timeout: 5_000 });
+  assert.deepEqual(await page.evaluate(() => window.pickerWrites), []);
+  assert.equal((await settingsOf()).modelHints[manager.id], saved);
 
   // Let the real composer and fake-engine runtime send and persist the line.
   const body = 'Check the saved suggestion';

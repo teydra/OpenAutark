@@ -184,7 +184,7 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
             </button>
           )}
           <p class="menu-title">Model suggestion only. Routing chooses the account{appSettings.value && !paidUse ? '.' : ' and may use a paid API.'}</p>
-          {suggested && !picked && <p class="menu-title">Saved suggestion · {suggested}</p>}
+          {suggested && !picked && <p class="menu-title">Saved suggestion · {suggested} · Unavailable</p>}
           {list.map(renderRow)}
           {q && !list.length && <p class="empty-state">No models</p>}
         </div>

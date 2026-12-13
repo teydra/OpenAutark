@@ -14,7 +14,10 @@ const identity = (info: ModelInfo) => `${info.provider}:${info.model}`;
 /** Exact connection ids win. A legacy bare hint identifies a row only when all matches agree. */
 export function pickedModel(id: string, list: readonly ModelInfo[]) {
   const exact = list.find((info) => info.id === id);
-  const copies = exact ? [exact] : list.filter((info) => info.model === id);
+  if (exact) return { key: identity(exact), copies: [exact], id };
+  // A missing connection id can also be another account's literal model name.
+  if (id.includes(':')) return undefined;
+  const copies = list.filter((info) => info.model === id);
   if (!copies.length) return undefined;
   const key = identity(copies[0]);
   return copies.every((copy) => identity(copy) === key) ? { key, copies, id } : undefined;

@@ -64,6 +64,23 @@ test('rerender and reselection preserve the qualified suggestion over a paid pin
   }
 });
 
+test('a missing qualified choice cannot become another account’s bare model after refresh', () => {
+  const saved = copy('plan', 'old');
+  const collision = copy('seat-1', saved.id);
+  const refreshed = [collision, copy('seat-0', 'old')];
+  assert.deepEqual(pickedModel(saved.id, [...refreshed, saved])?.copies, [saved]);
+  const selected = pickedModel(saved.id, refreshed);
+  assert.equal(selected, undefined);
+  const [row] = pickerRows(refreshed, seats, 0, true, selected);
+  assert.deepEqual(row.details, ['seat-1 · Test 1 · Billed per use']);
+  assert.equal(rowHint(row, selected, refreshed), 'seat-1:plan:old');
+  assert.deepEqual(pickedModel(collision.id, refreshed)?.copies, [collision]);
+  assert.equal(pickedModel('old', refreshed)?.id, 'old');
+
+  const multiple = [collision, copy('seat-2', saved.id)];
+  assert.equal(rowHint(pickerRows(multiple, seats, 0)[0], undefined, multiple), undefined);
+});
+
 test('reopening with a paid sibling first keeps the exact plan hint even if the plan goes offline', () => {
   const hint = catalog[0].id;
   for (const available of [true, false]) {
