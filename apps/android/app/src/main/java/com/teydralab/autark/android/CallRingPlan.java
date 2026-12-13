@@ -31,7 +31,7 @@ public final class CallRingPlan {
     public static final String SOUND = "sound";
     public static final String DISPLAY = "display";
     /** A ring lasts RING_MS (45 s) on the PC; a notice never rings longer than this, whatever the clocks say. */
-    public static final long RING_MAX_MS = 60_000;
+    public static final long RING_MAX_MS = 45_000;
     /** Today's ring volume: the phone's own, unscaled. */
     public static final int VOLUME_FULL = 100;
     /** Vibration of a sound ring: wait, buzz, pause, buzz, then a long pause – repeated from index 0 until the ring ends (ms). */

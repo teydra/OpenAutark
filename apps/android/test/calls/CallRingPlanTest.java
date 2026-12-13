@@ -90,7 +90,7 @@ public final class CallRingPlanTest {
 
         check(CallRingPlan.left(plain, 400) == 600 && CallRingPlan.left(plain, 1000) == 0 && CallRingPlan.left(plain, 2000) < 0, "time left");
         CallRingPlan.Ring far = CallRingPlan.parse(call("{\"id\":\"c\",\"until\":10000000}"), null);
-        check(CallRingPlan.left(far, 0) == CallRingPlan.RING_MAX_MS, "a notice never rings longer than a minute, whatever the clocks say");
+        check(CallRingPlan.left(far, 0) == 45_000, "a phone clock behind the PC cannot extend an unanswered ring beyond 45 seconds");
         check(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":0}"), null).until == 0, "until 0 = the ring is over");
     }
 
