@@ -1,4 +1,4 @@
-// Meaning inside the one word search (vectors/meaning.ts, store.ts): words and meaning fused (min-max scaled, meaning weighted MEANING_WEIGHT), a text the words missed
+// Meaning inside the one word search (vectors/meaning.ts, store.ts): words and meaning fused (score / best, meaning weighted MEANING_WEIGHT), a text the words missed
 // comes by its meaning, a word hit without a vector yet counts the average; without a model the words stand alone with one line;
 // the one queue embeds what a search could return and pauses after a failing model; another model's vectors do not count; a
 // note deleted while the app was closed loses its stored text at the first ranking.
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { unit, type Embedder } from '../../../src/runtime/vectors/embedders.ts';
-import { fuse, meaningDoc, meaningText, KEEP_WITHIN, KEEP_WORDS, MEANING_WEIGHT, NO_MODEL, WORD_GUARD } from '../../../src/runtime/vectors/meaning.ts';
+import { fuse, meaningDoc, meaningText, FUSE_TOP, KEEP_WITHIN, KEEP_WORDS, MEANING_WEIGHT, NO_MODEL } from '../../../src/runtime/vectors/meaning.ts';
 import { vectorSystem } from '../../../src/runtime/vectors/create.ts';
 import { CHUNK_CHARS } from '../../../src/runtime/vectors/chunk.ts';
 import { VectorStore } from '../../../src/runtime/vectors/store.ts';
@@ -76,6 +76,27 @@ test('fuse: a paraphrase gains, an exact word hit keeps its lead, a hit without 
   assert.deepEqual(fuse(words, new Map([['c', 1], ['a', 0.5]]), 3, 1).map((hit) => hit.key), ['c', 'b', 'a'], 'weight 1: the meaning alone; b has no vector and counts the average of the others');
 });
 
+test('fuse: a word hit at meaning rank 51 gets the normalized score of rank 50, including in the average for pending vectors', () => {
+  const meaning = new Map([['outside', 0.399], ['best', 0.8], ['cutoff', 0.4], ['tail', 0.1]]);
+  for (let i = 0; i < FUSE_TOP - 2; i++) meaning.set(`other${i}`, 0.6);
+  const words = [{ key: 'best', score: 1 }, { key: 'outside', score: 0.5 }, { key: 'pending', score: 0.4 }];
+  // 'best' leads both sides, so the final normalization leaves the blend unchanged.
+  const hits = fuse(words, meaning, 8);
+  assert.deepEqual(hits.find((hit) => hit.key === 'outside'), { key: 'outside', score: 0.5 }); // 0.3 × 0.5 + 0.7 × (0.4 / 0.8)
+  assert.equal(hits.find((hit) => hit.key === 'pending')?.score, 0.645); // 0.3 × 0.4 + 0.7 × (1 + 0.5) / 2
+  const semantic = fuse(words, meaning, 60, { weight: 1 });
+  assert.equal(semantic.find((hit) => hit.key === 'cutoff')?.score, 0.5);
+  assert.equal(semantic.find((hit) => hit.key === 'outside')?.score, 0.5);
+  assert.ok(!semantic.some((hit) => hit.key === 'tail'));
+});
+
+test('fuse: empty sides keep the other side relative to its best', () => {
+  assert.deepEqual(fuse([], new Map(), 8), []);
+  const words = [{ key: 'a', score: 1 }, { key: 'b', score: 0.5 }];
+  assert.deepEqual(fuse(words, new Map(), 8), words);
+  assert.deepEqual(fuse([], new Map([['a', 0.8], ['b', 0.4]]), 8), words.map((hit) => ({ ...hit, byMeaning: true })));
+});
+
 /** Cosines of 60 unrelated notes at 0.45 … 0.391 – more than any limit returns. */
 const noise = (): Map<string, number> => new Map(Array.from({ length: 60 }, (_, index) => [`other${String(index).padStart(2, '0')}`, 0.45 - index * 0.001] as [string, number]));
 const keys = (hits: ReadonlyArray<{ key: string }>): string[] => hits.map((hit) => hit.key);
@@ -128,23 +149,16 @@ test('fuse, the clamp: a words\' #5 note that the meaning would push to place 19
   assert.deepEqual(keys(fuse(words.slice(0, 2), new Map([['w1', 0.1], ['w2', 0.1], ['m1', 0.9]]), 8)).sort(), ['m1', 'w1', 'w2']);
 });
 
-test('fuse, guards: a paraphrase may take the first place by default; guard always never lets it; guard strong: only when the words\' first hit is not clearly the answer', () => {
+test('fuse: a paraphrase may take first place by default, and a model can change the weight', () => {
   const words = [{ key: 'weak', score: 1 }];
   const meaning = new Map([['weak', 0.2], ['ship', 0.8], ['z', 0.1]]);
-  const none = fuse(words, meaning, 3, { guard: 'none' });
-  assert.deepEqual(keys(none), ['ship', 'weak', 'z']);
-  assert.equal(none[0].byMeaning, true);
-  assert.equal(none[0].score, 1);
-  assert.deepEqual(keys(fuse(words, meaning, 3, { guard: 'always' })), ['weak', 'ship', 'z']);
-  // strong: a first hit that holds every query word, or leads the second by 1.5×, is guarded; a first hit among near equals is not
-  assert.deepEqual(keys(fuse([{ key: 'weak', score: 1, full: true }], meaning, 3, { guard: 'strong' })), ['weak', 'ship', 'z'], 'the first hit holds every query word');
-  assert.deepEqual(keys(fuse([{ key: 'weak', score: 1 }, { key: 'b', score: 0.6 }], meaning, 3, { guard: 'strong' }))[0], 'weak', 'a lead of 1 / 0.6 ≥ 1.5');
-  assert.equal(keys(fuse([{ key: 'weak', score: 1 }, { key: 'b', score: 0.9 }], meaning, 3, { guard: 'strong' }))[0], 'ship', 'a lead of 1 / 0.9 is no lead: meaning may pass it');
-  assert.deepEqual(keys(fuse(words, meaning, 3, { guard: 'strong' }))[0], 'weak', 'one word hit alone leads');
-});
-
-test('fuse: there is no first-place pin in this version (guard none, the clamp keeps the words\' top 5) and each model brings its own weight', () => {
-  assert.equal(WORD_GUARD, 'none');
+  assert.deepEqual(fuse(words, meaning, 3), [
+    { key: 'ship', score: 1, byMeaning: true },
+    { key: 'weak', score: 0.679 },
+    { key: 'z', score: 0.125, byMeaning: true },
+  ]);
+  assert.deepEqual(keys(fuse(words, meaning, 3, { weight: 0.5 })), ['weak', 'ship', 'z']);
+  assert.equal(FUSE_TOP, 50);
   assert.equal(KEEP_WORDS, 5);
   assert.equal(KEEP_WITHIN, 8);
   assert.equal(MEANING_WEIGHT, 0.7);
