@@ -53,7 +53,8 @@ test('F13: #/team/person/new is the Add person page – never looked up as a per
 });
 
 test('#/settings/agents opens Team; a settings page stays the section', () => {
-  assert.deepEqual(parseRoute('#/settings/agents'), { view: 'team' });
+  assert.deepEqual(parseRoute('#/settings/agents'), { view: 'settings', section: 'team' });
+  assert.deepEqual(parseRoute('#/team'), { view: 'settings', section: 'team' });
   assert.deepEqual(parseRoute('#/settings/models'), { view: 'settings', section: 'models' });
   assert.deepEqual(parseRoute('#/settings'), { view: 'settings' });
 });

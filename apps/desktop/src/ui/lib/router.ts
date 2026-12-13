@@ -86,9 +86,9 @@ export function parseRoute(hash: string): Route {
       if (parts[1] && parts[2] === 'split' && parts[3]) return { view: 'team', agentId: parts[1], splitId: parts[3] }; // B-057
       if (parts[1] && parts[2] === 'work') return { view: 'team', agentId: parts[1], work: true }; // F11
       if (parts[1] && parts[2] === 'prompt') return { view: 'team', agentId: parts[1], prompt: true }; // old bookmark: focus Profile text overrides
-      return parts[1] ? { view: 'team', agentId: parts[1] } : { view: 'team' };
+      return parts[1] ? { view: 'team', agentId: parts[1] } : { view: 'settings', section: 'team' };
     case 'settings':
-      if (parts[1] === 'agents') return { view: 'team' }; // B-044: Settings › Agents went; its agents are on Team
+      if (parts[1] === 'agents') return { view: 'settings', section: 'team' }; // Legacy directory address.
       return settingsRoute(parts[1]);
     default: return { view: 'tasks' };
   }

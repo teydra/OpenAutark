@@ -34,7 +34,7 @@ export function nextBack(current: Route, open: Layers): 'overlay' | 'sheet' | 'p
   if (open.sheet) return 'sheet';
   switch (current.view) {
     case 'chat': return open.panel ? 'panel' : open.area ? 'area' : { view: 'chats' };
-    case 'team': return current.agentId || current.personId || current.splitId ? { view: 'team' } : { view: 'tasks' };
+    case 'team': return current.agentId || current.personId || current.addPerson ? { view: 'settings', section: 'team' } : { view: 'tasks' };
     case 'tasks': return current.task ? 'task' : false; // an open task closes as its header's Back does; the page is the tab root
     case 'settings': return current.section ? { view: 'settings' } : { view: 'tasks' };
     case 'chats': return { view: 'tasks' };

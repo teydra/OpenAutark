@@ -32,10 +32,6 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
   const agent = await rpc.call('agents.create', { name: 'Test Orchard', role: 'Invented team fixture' });
   await rpc.call('agents.create', { name: 'Test Meadow', role: 'Invented team fixture' });
   const go = (hash) => page.evaluate((target) => { location.hash = target; }, hash);
-  const back = async (mobile) => {
-    if (mobile) await page.getByRole('button', { name: 'Back', exact: true }).click();
-    else await page.evaluate(() => history.back());
-  };
   const button = (name) => page.getByRole('button', { name, exact: true });
   const item = (name) => page.getByRole('menuitem', { name, exact: true });
   const profile = page.locator('.agent-view .profile');
@@ -61,6 +57,12 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await row('Test Orchard').waitFor();
     await row('Test Meadow').waitFor();
 
+    for (const legacy of ['#/team', '#/settings/agents']) {
+      await go(legacy);
+      await row('Test Orchard').waitFor();
+      assert.equal(await page.locator('.settings-nav').count(), 1, 'legacy directory opens Settings');
+    }
+
     const add = page.locator('.team-nav .team-add');
     await add.click();
     await item('Set up with AI…').waitFor();
@@ -72,7 +74,7 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await add.click();
     await item('Person').click();
     await page.getByRole('form', { name: 'Add person' }).waitFor();
-    await back(mobile);
+    assert.equal(await page.evaluate(() => window.autarkBack()), true);
     await page.waitForURL(/#\/settings\/team$/);
 
     await button('Search settings').click();
@@ -86,7 +88,7 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await item('Archive').waitFor();
     await page.keyboard.press('Escape');
     await item('Archive').waitFor({ state: 'hidden' });
-    await back(mobile);
+    assert.equal(await page.evaluate(() => window.autarkBack()), true);
     await page.waitForURL(/#\/settings\/team$/);
     await add.waitFor();
 
