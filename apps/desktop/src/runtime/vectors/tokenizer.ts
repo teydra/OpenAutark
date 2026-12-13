@@ -1,15 +1,16 @@
-// The local embedding models' tokenizers, from Hugging Face's tokenizer.json. Two kinds, one per model family:
+// The local embedding models' tokenizers, from Hugging Face's tokenizer.json. One per model family:
+//  - GraniteTokenizer: IBM's Split then ByteLevel BPE, with a CLS and a separator around the text.
 //  - BpeTokenizer: Gemma's byte-fallback BPE (bekko-embedding-v1-a8m, the standard model). Spaces become the Metaspace mark, the text
 //    is cut before each mark, each piece is merged by the file's merge ranks; a character the vocabulary lacks becomes its UTF-8
 //    bytes (<0xHH>); ids are <bos> … <eos>.
 //  - WordPieceTokenizer: BERT's lower-casing, accent-stripping WordPiece (bekko-static-embedding-v1, the small model); no
 //    special tokens (the static model is fed bare ids, as the bench measured it).
-// Each class is self-contained (no helper outside it, no module constant): local-worker.ts embeds its source in the worker thread.
+// local-worker.ts embeds these classes in order in the worker thread. Keep their helpers inside the classes.
 // Owns: loading the vocabulary and turning text into ids. Never: runs the model or reads anything but the file it gets.
 
 export interface BpeFile {
-  model: { type: string; vocab: Record<string, number>; merges: Array<[string, string] | string>; unk_token?: string };
-  added_tokens?: Array<{ id: number; content: string; lstrip?: boolean; rstrip?: boolean }>;
+  model: { type: string; vocab: Record<string, number>; merges: Array<[string, string] | string>; unk_token?: string; ignore_merges?: boolean };
+  added_tokens?: Array<{ id: number; content: string; lstrip?: boolean; rstrip?: boolean; single_word?: boolean }>;
 }
 
 export class BpeTokenizer {
@@ -35,7 +36,11 @@ export class BpeTokenizer {
       this.ranks.set(`${pair[0]}\u0001${pair[1]}`, rank);
     }
     const added = [...(file.added_tokens ?? [])].sort((a, b) => b.content.length - a.content.length);
-    this.found = new RegExp(added.length ? added.map((token) => token.content.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') : '(?!)', 'g');
+    const patterns = added.map((token) => {
+      const literal = token.content.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return token.single_word ? '(?<![\\p{L}\\p{N}\\p{M}_])' + literal + '(?![\\p{L}\\p{N}\\p{M}_])' : literal;
+    });
+    this.found = new RegExp(patterns.join('|') || '(?!)', 'gu');
     this.left = new Set(added.filter((token) => token.lstrip).map((token) => token.content));
     this.right = new Set(added.filter((token) => token.rstrip).map((token) => token.content));
     this.bos = this.ids.get('<bos>') ?? 2;
@@ -56,7 +61,7 @@ export class BpeTokenizer {
    */
   pieces(text: string, limit: number): number[] {
     const out: number[] = [];
-    const found = new RegExp(this.found.source, 'g');
+    const found = new RegExp(this.found);
     let from = 0;
     let before = '';
     for (let match = found.exec(text); out.length < limit; match = found.exec(text)) {
@@ -113,6 +118,54 @@ export class BpeTokenizer {
     }
     return out;
   }
+}
+
+interface GraniteFile extends BpeFile {
+  pre_tokenizer: { pretokenizers: [{ type: string; pattern: { Regex: string } }, { type: string; add_prefix_space: boolean; use_regex: boolean }] };
+  post_processor: { single: Array<{ SpecialToken?: { id: string } }> };
+}
+
+// Pass the base class explicitly so the worker can rebuild the subclass even after bundling renames it.
+export function graniteTokenizer(Base: typeof BpeTokenizer) {
+  return class GraniteTokenizer extends Base {
+    split: RegExp;
+    alphabet: string[] = [];
+    encoder = new TextEncoder();
+
+    constructor(file: GraniteFile) {
+      super(file);
+      const [split, bytes] = file.pre_tokenizer.pretokenizers;
+      if (split.type !== 'Split' || !split.pattern.Regex || bytes.type !== 'ByteLevel' || bytes.add_prefix_space || bytes.use_regex || !file.model.ignore_merges) {
+        throw new Error('Expected the Granite Split and ByteLevel tokenizer');
+      }
+      this.split = new RegExp(split.pattern.Regex, 'gu');
+      // ByteLevel maps printable bytes to themselves and the others, in order, to U+0100 onwards.
+      let next = 256;
+      for (let b = 0; b < 256; b++) {
+        const printable = (b >= 33 && b <= 126) || (b >= 161 && b <= 172) || b >= 174;
+        this.alphabet.push(String.fromCharCode(printable ? b : next++));
+      }
+      const [start, , end] = file.post_processor.single;
+      const cls = this.ids.get(start.SpecialToken?.id ?? '');
+      const sep = this.ids.get(end.SpecialToken?.id ?? '');
+      if (cls !== 179934 || sep !== 179938) throw new Error('Unexpected Granite CLS or SEP token');
+      this.bos = cls;
+      this.eos = sep;
+    }
+
+    /** No normalization or leading space. With ignore_merges a whole vocabulary hit wins before ranked merges. */
+    override stretch(text: string): number[] {
+      const out: number[] = [];
+      for (const [piece] of text.matchAll(this.split)) {
+        let word = '';
+        for (const byte of this.encoder.encode(piece)) word += this.alphabet[byte];
+        const id = this.ids.get(word);
+        if (id !== undefined) out.push(id);
+        else for (const part of this.merge(word)) out.push(part);
+      }
+      return out;
+    }
+  };
 }
 
 export interface WordPieceFile {

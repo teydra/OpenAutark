@@ -6,10 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import path from 'node:path';
 import { LEGACY_MODEL_IDS, removeLegacyModels, SearchModelAuto } from '../../../src/runtime/vectors/auto.ts';
-import { LOCAL_EMBEDDINGS } from '../../../src/runtime/vectors/local-catalog.ts';
+import { LOCAL_EMBEDDINGS, type LocalEmbeddingKey } from '../../../src/runtime/vectors/local-catalog.ts';
 import { LocalEmbedder } from '../../../src/runtime/vectors/local-model.ts';
 import { modelDir, partFile } from '../../../src/runtime/voice/local/store.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -31,13 +31,13 @@ function setup(dir: string, value: string, fetch: DownloadFetch, freeDisk?: () =
     knowledge: { indexMeaning: async () => 0 },
   } as unknown as RuntimeServices;
   const embedders = new Map<string, LocalEmbedder>();
-  const local = (key: 'standard' | 'small') => {
+  const local = (key: LocalEmbeddingKey) => {
     let own = embedders.get(key);
     if (!own) { own = new LocalEmbedder({ dataDir: dir, spec: LOCAL_EMBEDDINGS[key], enabled: true, fetch, ...(freeDisk ? { freeDisk } : {}) }); embedders.set(key, own); }
     return own;
   };
   const auto = new SearchModelAuto({ services: () => services, local, delayMs: 0, enabled: true });
-  return { auto, logs, local, set: (next: string) => { routing = next; for (const fn of [...listeners]) fn(); } };
+  return { auto, logs, local, services, set: (next: string) => { routing = next; for (const fn of [...listeners]) fn(); } };
 }
 
 test('Off ends a running download at once: its part stays, the model is not marked as failed, and the next check does nothing', async (t) => {
@@ -113,6 +113,43 @@ test('a full disk is a log line, not a failure of the model; nothing is fetched'
   assert.ok(w.logs.some(([level, line]) => level === 'info' && line === 'search model not downloaded: disk low'), JSON.stringify(w.logs));
   assert.ok(w.local('standard').possible());
   w.auto.stop();
+});
+
+test('Auto Large checks available RAM and room for both files before the first request', async (t) => {
+  const dir = tempDir();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(os, 'totalmem', () => 28_000 * 1_048_576);
+  let free = 2_295;
+  t.mock.method(os, 'freemem', () => free * 1_048_576);
+  let disk = 2_500_000_000; // the tokenizer fits above the reserve, the model does not
+  const requests: string[] = [];
+  const w = setup(dir, 'auto', async (url) => { requests.push(url); throw new Error('test fetch'); }, async () => disk);
+  for (let i = 0; i < 3; i++) await w.auto.check();
+  assert.ok(w.logs.some(([, line]) => line === 'search model not downloaded: memory low'));
+  free = 4_000;
+  await w.auto.check();
+  assert.ok(w.logs.some(([, line]) => line === 'search model not downloaded: disk low'));
+  assert.deepEqual(requests, []);
+  assert.ok(w.local('large').possible(), 'resource limits do not count as failures');
+  disk = 4_000_000_000;
+  w.services.memoryWaits = () => ({ waiting: 1, waitedMs: 200, freeMiB: free });
+  await w.auto.check();
+  assert.deepEqual(requests, [], 'a waiting turn takes priority');
+  w.services.memoryWaits = () => undefined;
+  await w.auto.check();
+  assert.deepEqual(requests, [LOCAL_EMBEDDINGS.large.tokenizerFile.download.url]);
+});
+
+test('explicit Large still respects the PC memory reserve even with enough free RAM for the weights', async (t) => {
+  const dir = tempDir();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(os, 'totalmem', () => 6_000 * 1_048_576);
+  t.mock.method(os, 'freemem', () => 4_000 * 1_048_576);
+  const requests: string[] = [];
+  const w = setup(dir, 'large', async (url) => { requests.push(url); throw new Error('test fetch'); });
+  await w.auto.check();
+  assert.deepEqual(requests, []);
+  assert.ok(w.logs.some(([, line]) => line === 'search model not downloaded: memory low'));
 });
 
 test('the older MiniLM\'s folders and partial downloads are deleted (and only those)', async (t) => {

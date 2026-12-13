@@ -1,6 +1,6 @@
 // The search by meaning needs no setup (11.12.2026, owner: "standardmäßig ist immer eine intelligente Wortsuche drin … wird auch
-// verwendet"): while routing.embeddings picks one of this PC's own models (by default "auto": Standard from about 8 GB of RAM, else
-// Small – models/embeddings.ts), this fetches its files in the background START_DELAY_MS after the start (and again when the setting
+// verwendet"): while routing.embeddings picks one of this PC's own models (by default "auto" by total RAM – local-catalog.ts),
+// this fetches its files in the background START_DELAY_MS after the start (and again when the setting
 // changes), then queues every memory note for the model (services.knowledge.indexMeaning; the vectors' background queue embeds them,
 // resumable: a note that has its vector is skipped). Until the files are here nothing hands the search an embedder, so it goes by
 // words alone; a model change finds every note without a vector of the new model and embeds it again. A disk that would be left with
@@ -100,6 +100,7 @@ export class SearchModelAuto {
       const embedder = this.deps.local(choice.model);
       if (!embedder.possible()) return;
       if (!embedder.ready()) {
+        if (choice.model === 'large' && s.memoryWaits?.()) return;
         const abort = new AbortController();
         this.download = { model: choice.model, abort };
         s.log.info('search model download', { model: embedder.spec.id });
@@ -114,6 +115,7 @@ export class SearchModelAuto {
     } catch (error) {
       if (error instanceof WorkforceError && error.code === 'cancelled') s.log.info('search model download stopped', { error: error.message });
       else if (error instanceof WorkforceError && error.details?.disk === true) s.log.info('search model not downloaded: disk low', { error: error.message });
+      else if (error instanceof WorkforceError && error.details?.memory === true) s.log.info('search model not downloaded: memory low', { error: error.message });
       else s.log.warn('search model not ready', { error: String(error) });
     }
   }
