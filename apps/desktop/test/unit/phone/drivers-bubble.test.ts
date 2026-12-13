@@ -48,7 +48,7 @@ function rig(phones: Phone[], adbDevices: Array<{ serial: string; model?: string
     },
     pair: async () => ({ address: '' }), connect: async () => ({ address: '', already: false }), disconnect: async () => ({ serial: '', was: false }), discover: async () => [], attached: () => [], installed: () => false,
   };
-  return { merged: mergedPhones(adb as never, app), requests, reply, adbCalls, bus };
+  return { merged: mergedPhones(adb as never, app), app, requests, reply, adbCalls, bus };
 }
 
 const BOTH = [{ id: S23, model: 'samsung SM-S918B', ready: true }, { id: S9, model: 'samsung SM-G960U', ready: false }];
@@ -220,6 +220,30 @@ test('reconnecting the same ready app during selection invalidates the pending s
   assert.deepEqual([requests, adbCalls], [[], []]);
 });
 
+test('a second ADB device with unknown hardware prevents screenshot routing to a matching app', async () => {
+  for (const other of [{ serial: 'second' }, { serial: 'second', model: '---', state: 'offline' }]) {
+    const { merged, bus, reply, requests, adbCalls } = rig([S9_APP], [...ONE_S9, { ...other, transport: '8' }]);
+    bus.on('phoneUse.request', ({ deviceId, id }) => reply(deviceId, id, { data: 'AAAA', width: 1, height: 1 }));
+    await assert.rejects(merged.screenshot(ADB_S9), /Could not match/);
+    assert.deepEqual([requests, adbCalls], [[], []]);
+    assert.equal((await merged.screenshot(S9)).serial, S9);
+    assert.deepEqual(requests.map(({ deviceId, op }) => [deviceId, op]), [[S9, 'screenshot']]);
+    assert.deepEqual(adbCalls, []);
+  }
+});
+
+test('an unknown app attaching while the matching app list resolves cancels screenshot dispatch', async () => {
+  const { merged, app, bus, requests, adbCalls } = rig([S9_APP], ONE_S9);
+  const devices = app.devices.bind(app);
+  app.devices = async () => {
+    const listed = await devices();
+    bus.emit('phoneUse.attached', { deviceId: S9_SECOND, on: true, ready: true });
+    return listed;
+  };
+  await assert.rejects(merged.screenshot(ADB_S9), /Could not match/);
+  assert.deepEqual([requests, adbCalls], [[], []]);
+});
+
 test('ambiguous models, duplicate serials and missing targets cannot select ADB screenshots', async () => {
   for (const { merged, adbCalls, requests } of [
     rig([S9_APP, { ...S9_APP, id: S9_SECOND }], ONE_S9),
@@ -309,9 +333,13 @@ test('unmanaged capture pins the sole selected transport and never reselects aft
 });
 
 test('a distinct unmanaged model remains available beside an app with Phone use off', async () => {
-  const { merged, adbCalls } = rig([BOTH[1]], [{ serial: ADB_S23, model: 'SM S918B', transport: '9' }], [paired]);
+  const { merged, adbCalls, requests } = rig([BOTH[1]], [
+    { serial: ADB_S23, model: 'SM S918B', transport: '9' },
+    { serial: 'unknown', transport: '10' },
+  ], [paired]);
   await merged.screenshot(ADB_S23);
   assert.deepEqual(adbCalls, [`screenshot ${ADB_S23}`]);
+  assert.deepEqual(requests, []);
 });
 
 test('missing or mixed results, text errors and direct app requests never fall back', async () => {

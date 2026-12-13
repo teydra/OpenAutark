@@ -70,13 +70,15 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     return may;
   };
   /** The app phone a step on this ADB serial goes to: only one it certainly is (one app phone and one ADB phone of that model). */
-  const appOf = async (device: PhoneDevice, listed: PhoneDevice[]) => {
+  const appOf = async (device: PhoneDevice, listed: PhoneDevice[], purpose: 'step' | 'screenshot') => {
     const may = await appsFor(device);
     if (!may.length) return undefined;
     const key = modelKey(device.model);
     // null means ambiguous. Only an empty candidate set permits an ADB screenshot.
-    return may.length === 1 && sameModel(may[0].key, key) && listed.filter((item) => sameModel(modelKey(item.model), key)).length === 1
-      ? may[0].phone.serial : null;
+    if (may.length !== 1 || !sameModel(may[0].key, key)) return null;
+    // For screenshots an unidentified ADB entry could be the app phone, even if it isn't ready.
+    const matches = purpose === 'screenshot' ? mayMatch : sameModel;
+    return listed.filter((item) => matches(modelKey(item.model), key)).length === 1 ? may[0].phone.serial : null;
   };
   const viaApp = (serial: string | undefined) => (serial ? app.has(serial) : app.serials().length > 0);
   const route = async (serial: string | undefined): Promise<{ driver: PhoneDriver; serial: string | undefined }> => {
@@ -84,7 +86,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     if (serial && app.serials().length) {
       const listed = await adb.devices();
       const device = listed.find((item) => item.serial === serial);
-      const match = device?.state === 'device' && await appOf(device, listed);
+      const match = device?.state === 'device' && await appOf(device, listed, 'step');
       if (match) return { driver: app, serial: match };
     }
     return { driver: adb, serial };
@@ -116,7 +118,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
       // Select once from a fresh list. Never let a cached serial or a second pick follow a reconnect.
       const listed = await adb.devices();
       const device = { ...pickAdbDevice(listed, serial) };
-      const match = await appOf(device, listed);
+      const match = await appOf(device, listed, 'screenshot');
       const key = modelKey(device.model);
       // Even a single live match may be the wrong phone. Recheck pairing if ADB waits to run.
       const checkTarget = () => {
