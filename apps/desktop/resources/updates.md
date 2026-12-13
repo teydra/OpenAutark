@@ -5,6 +5,12 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.58
+Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
+A one-to-one chat now appears when you first open it or write in it, not when an agent is hired; chats you already have stay.
+A question from an agent stays in its message, with a chip for its task; the extra bar above the input line is gone.
+Chats no longer have the setting “People added later see”.
+
 ## 0.3.57
 Dictation: a Gemini key (or another model that hears audio and is billed per use) now writes your dictation when no free or plan way can and paid use is allowed – before, it was left out and this PC's small model wrote it. A key may be named for speech to text only in settings.json (models with "uses": ["stt"]). When only the small local model could hear you, Autark says so once.
 

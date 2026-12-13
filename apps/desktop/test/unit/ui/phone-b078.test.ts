@@ -5,9 +5,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autarkBack, nextBack } from '../../../src/ui/pwa/back.ts';
+import { autarkBack, nextBack, startBack } from '../../../src/ui/pwa/back.ts';
 import { addBackLayer, backLayerOpen } from '../../../src/ui/lib/back-layers.ts';
-import { route } from '../../../src/ui/lib/store.ts';
+import { conversations, isMobile, route } from '../../../src/ui/lib/store.ts';
+import { chatPanel, setChatPanel } from '../../../src/ui/lib/shell-state.ts';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { isAndroidApp } from '../../../src/ui/pwa/native.ts';
 import { EDGE_PX, OWNS_SIDEWAYS, SWIPED_MESSAGE, chatSwipe, swipeTurn } from '../../../src/ui/workspace/phone-swipe.ts';
 import { readFileSync } from 'node:fs';
@@ -58,6 +60,85 @@ test('on Chats with the profile sheet open one Back closes the sheet and the tab
   assert.deepEqual(route.value, { view: 'chats' }, 'still on Chats');
   assert.equal(backLayerOpen(), false);
   assert.deepEqual(nextBack(route.value, none), { view: 'tasks' }, 'only the next Back leaves Chats (for the Tasks page, the tab root)');
+});
+
+test('browser Back closes Profile search before Profile, including after a visible Back', (t) => {
+  const id = 'ch_back_profile';
+  const chat = { view: 'chat', id } as const;
+  const host = new EventTarget();
+  const states: unknown[] = [null];
+  let at = 0;
+  let queued = 0;
+  const history = {
+    get state() { return states[at]; },
+    pushState(state: unknown) { states.splice(++at, states.length, state); },
+    back() { queued++; },
+  };
+  const globals = { window: host, history, location: { hash: '#/chat/' + id } };
+  const prior = Object.entries(globals).map(([key, value]) => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    return { key, descriptor };
+  });
+  const flush = () => {
+    assert.equal(queued, 1, 'one Back traversal was requested');
+    queued--;
+    assert.ok(at > 0, 'there is an app entry to pop');
+    at--;
+    route.value = { ...chat }; // the router sees popstate before the layer listener
+    host.dispatchEvent(new Event('popstate'));
+  };
+  const old = { chat: route.value, mobile: isMobile.value, conversations: conversations.value };
+  let stop = () => {};
+  t.after(() => {
+    stop();
+    setChatPanel(id, null);
+    route.value = old.chat;
+    isMobile.value = old.mobile;
+    conversations.value = old.conversations;
+    for (const { key, descriptor } of prior) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  });
+  route.value = chat;
+  isMobile.value = true;
+  conversations.value = [{ id, settings: { direct: true }, members: [
+    { memberId: 'human', kind: 'human' }, { memberId: 'ag_one', kind: 'agent' },
+  ] } as ConversationSummary];
+  stop = startBack();
+  let closed = 0;
+  let remove = () => {};
+  const openSearch = () => {
+    remove = addBackLayer({ open: () => true, close: () => { closed++; remove(); }, historyChat: id });
+  };
+
+  setChatPanel(id, 'profile');
+  assert.equal(at, 1);
+  openSearch();
+  assert.equal(at, 2);
+  history.back(); flush();
+  assert.equal(closed, 1);
+  assert.equal(chatPanel.value, 'profile');
+  assert.equal(queued, 0);
+
+  openSearch();
+  remove(); // visible Back: search is already closed when popstate arrives
+  flush();
+  assert.equal(closed, 1);
+  assert.equal(chatPanel.value, 'profile');
+  assert.equal(queued, 0);
+  history.back(); flush();
+  assert.equal(chatPanel.value, null);
+  assert.equal(at, 0);
+
+  setChatPanel(id, 'profile');
+  openSearch();
+  setChatPanel(id, null); // a hit dismisses both
+  remove();
+  flush(); flush();
+  assert.equal(at, 0);
+  assert.equal(closed, 1);
 });
 
 test('a swipe counts only away from the edges, clearly sideways and long enough', () => {

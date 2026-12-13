@@ -1,0 +1,3 @@
+/* Owns: the task chips on an ask’s message (blocks/MessageBody.tsx). Never: layout or styling of the held-step card. */
+.ask-task-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ask-task-row .task-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

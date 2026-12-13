@@ -4,7 +4,7 @@
 // device) – a phone or browser then holds a person-scoped token, never the owner's scope.
 // One org chart: an agent's or a person's manager may be a person or an agent. Chats hold people
 // and agents (a chat without the CEO is possible); a person sees only the chats they belong to,
-// from the time they joined unless the chat shares its whole history (`history: 'full'`). Data
+// from the time they joined unless the chat shows its whole past (runtime/people/history-seam.ts). Data
 // physically stays on the owner's PC (local-first); the owner's views do not show chats the owner
 // is not in, but the owner's PC holds them.
 // Perspective: in a person's session the ids are projected so the shared UI works unchanged –
@@ -123,7 +123,10 @@ export function isHumanActor(value: unknown): boolean {
 
 declare module './chat.ts' {
   interface ConversationSettings {
-    /** What people who join later see: from their join on ('join', default) or the whole chat ('full'). */
+    /**
+     * Runtime only since 12.12.2026 (no screen or RPC sets it; a task's room is made 'full'): the chat shows its whole past to a person who joins later.
+     * Unmarked (the default) a person reads from their join on. Read only through runtime/people/history-seam.ts, which ends with A's key scope.
+     */
     history?: 'join' | 'full';
     /**
      * Runtime only (clients never set it): a chat of people without the owner – set when it is created
