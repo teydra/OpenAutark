@@ -7,6 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.59
 Calls with several AIs: the turns now decide who speaks. An AI that was picked or asked to speak does so when the one before has been heard; AIs you name in one sentence answer one after another, each once; an AI that was not picked, named or waiting does not cut in; a waiting request is not dropped when you speak on – it is checked again; names still work when speech recognition spells them a little differently; and the box that shows who speaks next is no longer cut off in a small window. Nothing from an older version has to be repaired.
+On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
 The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 
 ## 0.3.58
