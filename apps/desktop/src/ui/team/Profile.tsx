@@ -110,8 +110,8 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
   const closeSearch = () => { setSearch(false); setQuery(''); };
   useEffect(() => {
     if (!phone || !search) return;
-    return addBackLayer({ open: () => true, close: closeSearch });
-  }, [phone, search]);
+    return addBackLayer({ open: () => true, close: closeSearch, historyChat: props.conversationId });
+  }, [phone, search, props.conversationId]);
   const action = view.action;
   const openChat = async () => {
     if (opening || !action) return;

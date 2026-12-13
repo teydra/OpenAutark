@@ -5,14 +5,14 @@
 // all settings → Tasks, any other tab → Tasks; on Tasks it is done (false). The Android app's Back calls
 // window.autarkBack() (evaluateJavascript) and puts itself in the background on false – it never closes. In a browser
 // PWA the sheet, the chat's panel (phone layout) and the chat's area get a history entry of their own while open, so
-// the system Back closes them first;
-// pushed screens are history entries already (lib/router.ts navigate).
+// the system Back closes them first. Profile search is one nested entry above the panel.
+// Pushed screens are history entries already (lib/router.ts navigate).
 // Owns: that order and the PWA's layer entries. Never: what a screen shows, or closes the app.
 
 import { effect } from '@preact/signals';
 import type { Route } from '../lib/router.ts';
 import { navigate } from '../lib/router.ts';
-import { backLayerOpen, closeBackLayer } from '../lib/back-layers.ts';
+import { backLayerOpen, chatHistoryLayer, closeBackLayer } from '../lib/back-layers.ts';
 import { chatPanel, feedbackOpen, isChatAreaOpen, newChatOpen, paletteOpen, setChatArea, setChatPanel, usageOpen } from '../lib/shell-state.ts';
 import { isMobile, route } from '../lib/store.ts';
 import { phonePaneOpen } from '../workspace/phone-pane.ts';
@@ -74,22 +74,48 @@ export function autarkBack(): boolean {
 }
 
 const LAYER = 'autark-layer';
+const CHAT_CHILD = 'autark-chat-child';
+const marked = (key: string) => (history.state as Record<string, unknown> | null)?.[key] === true;
 
-/** Starts Back for this page: window.autarkBack, and in a browser PWA the layer entries for the sheet and the chat's area. */
+/** Starts Back for this page: window.autarkBack and, in a browser PWA, layer history. */
 export function startBack(): () => void {
   window.autarkBack = autarkBack;
   if (isAndroidApp()) return () => { delete window.autarkBack; };
   let held = false;
+  let child: typeof chatHistoryLayer.value = null;
+  let droppingChild = false;
+  let parentOpen = false;
   const offEffect = effect(() => {
     const current = route.value;
-    const open = phonePaneOpen.value || (current.view === 'chat' && ((isMobile.value && chatPanel.value !== null) || isChatAreaOpen(current.id)));
-    if (open && !held) { history.pushState({ [LAYER]: true }, '', location.hash); held = true; }
-    else if (!open && held) {
+    const panel = current.view === 'chat' && isMobile.value && chatPanel.value !== null;
+    parentOpen = phonePaneOpen.value || panel || (current.view === 'chat' && isChatAreaOpen(current.id));
+    const requested = chatHistoryLayer.value;
+    const nextChild = panel && current.view === 'chat' && requested?.historyChat === current.id ? requested : null;
+    if (droppingChild) return; // popstate will consume only the child's entry
+    if (child && child !== nextChild) {
+      child = null;
+      if (marked(CHAT_CHILD)) { droppingChild = true; history.back(); return; }
+    }
+    if (parentOpen && !held) { history.pushState({ [LAYER]: true }, '', location.hash); held = true; }
+    else if (!parentOpen && held) {
       held = false;
-      if ((history.state as Record<string, unknown> | null)?.[LAYER]) history.back(); // closed by a click: its entry goes too
+      if (marked(LAYER)) history.back(); // closed by a click: its entry goes too
+    }
+    if (nextChild && !child && !droppingChild) {
+      child = nextChild;
+      history.pushState({ [LAYER]: true, [CHAT_CHILD]: true }, '', location.hash);
     }
   });
   const popped = () => {
+    if (child || droppingChild) {
+      const closing = child;
+      child = null;
+      droppingChild = false;
+      closing?.close();
+      // A search hit can close the panel as well as the search. Discard its now-unused parent entry.
+      if (!parentOpen && held && marked(LAYER)) { held = false; history.back(); }
+      return;
+    }
     if (!held) return;
     held = false; // the browser took the layer's entry
     const current = route.peek();
