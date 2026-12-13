@@ -318,7 +318,8 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   }
   if (pendingLive !== attempt) {
     discardRealtimeOutput(output);
-    // calls.start can return the same open call to both attempts. Leave only a distinct call.
+    // Both attempts can get the same open call, even if the newer one fell back to voice.
+    if (voiceSessions.peek().some((session) => session.callId === started.callId)) return;
     const activeId = pendingLive?.callId ?? realtimeCallId.peek();
     const activeChat = pendingLive?.conversationId ?? realtimeChat.peek();
     if (activeId ? activeId !== started.callId : activeChat !== conversationId) {

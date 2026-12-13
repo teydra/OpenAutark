@@ -18,6 +18,7 @@ import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { LiveFailed, legConnecting, realtimeCallId, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { phaseOf, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
 import { titleLine } from '../../../src/ui/calls/in-call-model.ts';
+import { voiceSessions } from '../../../src/ui/lib/shell-state.ts';
 
 const CHAT = 'ch_medialeg001';
 const CALL = 'call_leg_1';
@@ -307,6 +308,31 @@ for (const lateId of ['call_old', CALL]) {
     } finally { stopRealtime(); }
   });
 }
+
+test('a late calls.start success leaves a reused call ID with the newer voice-only fallback', async () => {
+  const pending = Promise.withResolvers<{ callId: string; holder: string }>();
+  const late = harness({ start: pending.promise });
+  const next = harness({ transport: 'socket' });
+  const previous = voiceSessions.peek();
+  let closed = 0;
+  const output = { close: async () => { closed++; } } as AudioContext;
+  try {
+    const replacement = startLive(CHAT, () => assert.fail('stale end'), output, undefined, late.deps);
+    await assert.rejects(startLive(CHAT, () => assert.fail('unexpected end'), null, undefined, next.deps),
+      (error: unknown) => error instanceof LiveFailed && error.callId === CALL);
+    voiceSessions.value = [{ id: 'fallback', conversationId: CHAT, callId: CALL }];
+    pending.resolve({ callId: CALL, holder: ME });
+    await replacement;
+    assert.equal(closed, 1);
+    assert.equal(late.mics.length, 0);
+    assert.deepEqual(late.calls.slice(1), []);
+    assert.ok(!next.calls.some(({ method }) => method === 'calls.end'));
+    assert.equal(voiceSessions.peek()[0]?.callId, CALL);
+  } finally {
+    voiceSessions.value = previous;
+    stopRealtime();
+  }
+});
 
 test('startLive: the card and the call bar say Connecting… until the connection is up, then Listening; a connect that fails ends the leg with why', async () => {
   const said = () => statusLine(phaseOf(realtimeChat.peek() ? realtimePhase.peek() : undefined, undefined), 1_000, 4_000);
