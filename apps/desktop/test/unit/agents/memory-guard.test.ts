@@ -222,7 +222,11 @@ test('relief: idle engine processes and hidden browser pages, each on its own, i
     log: { info: (_m: string, data: unknown) => logged.push(data), debug() {}, warn() {}, error() {} },
   } as unknown as Parameters<typeof relieveMemory>[0];
   assert.equal(await relieveMemory(s), '2 idle engine processes, 3 hidden browser pages');
-  assert.deepEqual(logged, [{ processes: 2, tabs: 3 }]);
+  assert.deepEqual(logged, [{ processes: 2, tabs: 3, models: 0 }]);
+  const withModel = { ...s, vectors: { relieve: () => 1 } } as unknown as Parameters<typeof relieveMemory>[0];
+  assert.equal(await relieveMemory(withModel), '2 idle engine processes, 3 hidden browser pages, the search model', 'the search model\'s worker (~1 GB) ends in the same pass');
+  const broken = { ...s, vectors: { relieve: () => { throw new Error('x'); } } } as unknown as Parameters<typeof relieveMemory>[0];
+  assert.equal(await relieveMemory(broken), '2 idle engine processes, 3 hidden browser pages', 'a failing worker stop does not stop the rest');
   const none = { ...s, engines: { all: () => [] }, host: {} } as unknown as Parameters<typeof relieveMemory>[0];
   assert.equal(await relieveMemory(none), undefined);
 });

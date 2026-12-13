@@ -9,6 +9,7 @@
 // about which task, the whole question, its context) – a few buttons (a choice, a confirmation, yes/no) answer it in the
 // list, anything richer has "Open", which opens the ask at its line (openTask), as a click on the question does. The answer
 // is the person's line in the ask's room; the row then leaves the list (Done today), so one toast says what they answered.
+// A permission ask answered here opens the chat or task that asked (11.12.2026, task 24.1.16: jump.ts openAskedIn).
 // Owns: the row's markup. Never: the menu's items or the calls.
 
 import type { Task } from '../../shared/model/tasks.ts';
@@ -24,7 +25,7 @@ import { pushToast } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { PlanSummary } from './TaskPlan.tsx';
 import { MoreButton } from './parts.tsx';
-import { openTask } from './jump.ts';
+import { openAskedIn, openTask } from './jump.ts';
 import { tick } from './page-actions.ts';
 import { taskIndex } from './page-data.ts';
 import { questHue } from './page-model.ts';
@@ -58,7 +59,7 @@ export function TodoRow(props: TodoRowProps) {
       <li class={`wcard ask-row${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
         <AskCard view={view} now={now} onOpen={open} meta={<MoreButton build={build} />}
           controls={answersInPlace(view.block) ? undefined : <div class="wcard-actions"><button type="button" class="wcard-btn primary" onClick={open}>Open</button></div>}
-          onAnswered={(summary) => pushToast({ title: youAnswered(summary), body: view.question, taskId: task.id, tone: 'info' }, 4000)} />
+          onAnswered={(summary) => { pushToast({ title: youAnswered(summary), body: view.question, taskId: task.id, tone: 'info' }, 4000); openAskedIn(task.id); }} />
       </li>
     );
   }

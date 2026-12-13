@@ -430,7 +430,9 @@ export function register(table: HandlerTable): void {
       agent: ignorePin && !conversationId ? { ...agent, modelPolicy: unpinned } : agent,
       conversationId,
       mode,
-      text: optText(o, 'text', { max: 20_000, multiline: true, allowEmpty: true }),
+      // 3.1.223 p10: a turn always has a line, so its category comes from it (categories.ts resolveCategory: the manager mode's
+      // 'manager-planner' stays only without text) – a preview that sends none named another model than the turn ran on
+      text: optText(o, 'text', { max: 20_000, multiline: true, allowEmpty: true }) ?? '',
       ...(previous ? { previous } : {}), ...(boundary ? { boundary: boundary.at } : {}),
     });
   });

@@ -111,7 +111,7 @@ test('planRing: knock in the person\'s call; join a running ring; queue behind t
   const own = planRing(ask(), world({ ringing: { callId: 'call_r', agents: ['ag_ava'] } }));
   assert.deepEqual([own.outcome, own.callId, own.devices], ['refused', 'call_r', []], 'my own ring runs: no second ring');
   assert.match(own.why ?? '', /still running; its answer .* comes as my result/);
-  // 09.12.2026 (Stanislaus): no 3-per-hour cap and no 30-minute gap – ring after ring, urgent or not.
+  // No 3-per-hour cap and no 30-minute gap – ring after ring, urgent or not.
   for (let n = 0; n < 6; n += 1) assert.equal(planRing(ask({ urgent: n % 2 === 0 }), world()).outcome, 'ring');
 });
 

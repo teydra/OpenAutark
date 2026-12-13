@@ -16,6 +16,7 @@ import path from 'node:path';
 import type { AccountRepo } from './repo.ts';
 import { homeLoginKey, loginKey, serverKey, whoseKey, type DismissedLogins } from './dismissed.ts';
 import { envKey } from './env-keys.ts';
+import { endpointFor } from '../engines/http/common.ts';
 import { loginUnknown } from './detect.ts';
 import { homeKey, oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
 
@@ -39,10 +40,18 @@ export interface AdoptionDeps {
   /** One check in the account monitor's serial queue. */
   checkOnce(id: string): void;
   scan(): Promise<DetectionReport>;
+  /** Has an installed CLI of this report left or moved since its scan (detect.ts programsChanged – the periodic check's own lookup, no login round trip). */
+  programsChanged(report: DetectionReport): Promise<boolean>;
   env(): NodeJS.ProcessEnv;
   now(): number;
   /** Demo/test mode: an empty report – real logins are never detected. */
   demo?: boolean;
+}
+
+/** 11.12.2026 (review of #676): the same server whether an account saved it as a root (before 0.3.55) or as root + /v1 – both read through endpointFor. */
+export function sameServer(account: Pick<Account, 'provider' | 'baseUrl'>, server: { provider: Account['provider']; baseUrl: string }): boolean {
+  if (account.baseUrl === server.baseUrl) return true;
+  try { return endpointFor(account) === endpointFor(server); } catch { return false; }
 }
 
 export class Adoption {
@@ -60,10 +69,11 @@ export class Adoption {
 
   /**
    * The cached report (a new scan when forced, none yet, or the last one could not tell an installed
-   * CLI's login – detect.ts loginUnknown, e.g. a status command that timed out), dismissed logins and servers marked.
+   * CLI's login – detect.ts loginUnknown, e.g. a status command that timed out – or an installed CLI is gone or moved –
+   * programsChanged), dismissed logins and servers marked.
    */
   async detect(force: boolean): Promise<DetectionReport> {
-    if (this.report && !force && !loginUnknown(this.report)) return this.view(this.report);
+    if (this.report && !force && !loginUnknown(this.report) && !(await this.deps.programsChanged(this.report))) return this.view(this.report); // 11.12.2026: a program removed meanwhile is not shown installed
     if (this.deps.demo) return (this.report = { clis: [], localServers: [], envKeys: [], found: [], checkedAt: this.deps.now() });
     if (!this.detecting) {
       this.detecting = this.deps.scan()
@@ -91,7 +101,7 @@ export class Adoption {
       if (own && signInChanged) this.deps.checkOnce(own.id);
     }
     for (const server of report.localServers) {
-      if (gone.has(serverKey(server.provider, server.baseUrl)) || existing.some((a) => a.provider === server.provider && a.baseUrl === server.baseUrl)) continue;
+      if (gone.has(serverKey(server.provider, server.baseUrl)) || existing.some((a) => a.provider === server.provider && sameServer(a, server))) continue;
       this.deps.save(this.deps.blank(server.provider, { auth: 'local', baseUrl: server.baseUrl, state: 'ok', detected: true }));
     }
     const installed = new Set<string>(report.clis.filter((cli) => cli.path).map((cli) => cli.provider)); // a CLI missing at a failed turn may be back

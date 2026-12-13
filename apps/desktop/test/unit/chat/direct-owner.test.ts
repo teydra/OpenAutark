@@ -1,16 +1,14 @@
-// B-050 K1, Nachtrag Runde 4 ("Standardmäßig soll es mit jedem Agent zum Beispiel einen Chat geben"): the owner's
-// default 1:1 with every active agent exists from the start (runtime/chat/direct.ts keepOwnerDirects, started by
-// main.ts) – a hire gets it as the org announces it (sub-agents and an agent's own hires too), the start-up backfill
-// makes the missing ones in one transaction (an older chat of the two adopted; one query when nothing is missing),
-// an archived agent gets none until it is restored, people keep making theirs on first open; an empty one posts no
-// line, counts nothing unread and wakes nobody; the first run's Manager chat stays the one chat onboarding.start uses.
+// Rebuild B step 1 (12.12.2026, cross-check #13): the default 1:1 is made when it is first used, never at a hire or a
+// start (runtime/chat/direct.ts). Found by (viewer, agent); the first open (rpc chats.direct) or first line makes it,
+// quiet: no line, nothing unread, nobody woken. What stays: the first run's Manager chat (firstDirect), an older untitled
+// chat of the two adopted, chats that exist, and the archive follow (direct-archived.test.ts).
 // Owns: these assertions. Never: the UI's order of such chats (test/unit/ui/chat-list-order.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { harness, tick } from './harness.ts';
-import { ensureOwnerDirects, findDirect, findOrCreateDirect, isDirect, keepOwnerDirects } from '../../../src/runtime/chat/direct.ts';
+import { findDirect, findOrCreateDirect, firstDirect, isDirect, keepArchivedDirects } from '../../../src/runtime/chat/direct.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
@@ -32,138 +30,88 @@ function setup() {
 
 const allChats = (h: ReturnType<typeof setup>) => h.chats.list({ includeHidden: true });
 
-/** The owner's default 1:1 with `agentId` is there, untitled and empty, and asks nothing of anyone. */
-function assertQuietDefault(h: ReturnType<typeof setup>, agentId: string): string {
-  const id = findDirect(h.services, HUMAN_ID, agentId);
-  assert.ok(id, `a default 1:1 with ${agentId}`);
+/** The 1:1 of `viewerId` with `agentId` is there, untitled and empty, and asks nothing of anyone. */
+function assertQuietDefault(h: ReturnType<typeof setup>, viewerId: string, agentId: string): string {
+  const id = findDirect(h.services, viewerId, agentId);
+  assert.ok(id, `a default 1:1 of ${viewerId} with ${agentId}`);
   const chat = h.chats.get(id)!;
   assert.equal(isDirect(chat), true);
   assert.equal(chat.title, '', 'untitled: the list names it after the agent');
-  assert.deepEqual(h.chats.members(id).map((m) => [m.memberId, m.role]), [[HUMAN_ID, 'owner'], [agentId, 'lead']]);
+  assert.deepEqual(h.chats.members(id).map((m) => m.memberId).sort(), [viewerId, agentId].sort());
   assert.equal(h.chats.messages(id).length, 0, 'no line – not even a status line');
   const summary = h.chats.summary(id);
   assert.equal(summary.unread, 0);
-  assert.equal(summary.importantUnread, undefined);
   assert.equal(summary.last, undefined);
-  assert.equal(summary.lastMessageAt, undefined);
   return id;
 }
 
-test('a hire gets the owner\'s default 1:1 at once – a sub-agent and an agent\'s own hire too; empty, unread nothing, wakes nobody', async () => {
+test('a hire makes no 1:1 – a sub-agent and an agent\'s own hire too; nobody is woken, nobody notified', async () => {
   const h = setup();
-  const off = keepOwnerDirects(h.services);
+  const off = keepArchivedDirects(h.services);
   const manager = h.org.ensureSeed()!;
   const mira = h.org.create({ name: 'Mira', role: 'Research', createdBy: HUMAN_ID });
-  const ben = h.org.create({ name: 'Ben', managerId: mira.id, createdBy: HUMAN_ID });
-  const ada = h.org.create({ name: 'Ada', createdBy: manager.id });
-  await Promise.resolve(); // right after the announcement (a microtask) – before any reply to the hire goes out
-  const ids = [manager, mira, ben, ada].map((agent) => assertQuietDefault(h, agent.id));
-  assert.equal(new Set(ids).size, 4);
-  assert.equal(allChats(h).length, 4, 'one chat per agent, nothing else');
-  assert.deepEqual(h.wakeRows(), [], 'no agent is woken');
-  assert.deepEqual(h.urgent, []);
-  assert.deepEqual(h.notified, [], 'nothing notifies the person');
-  // The agent is announced before its chat, so a window knows the name the chat is shown under.
-  const order = h.events.filter((e) => e.event === 'agent.upserted' || e.event === 'conversation.upserted')
-    .map((e) => (e.event === 'agent.upserted' ? `agent:${(e.data as { id: string }).id}` : `chat:${(e.data as { id: string }).id}`));
-  assert.ok(order.indexOf(`agent:${mira.id}`) < order.indexOf(`chat:${ids[1]}`), order.join(' '));
-
-  // Every later announcement of the same agent (a pause, an edit) makes nothing.
-  h.org.update(mira.id, { status: 'paused' });
-  h.org.update(ben.id, { role: 'Video' });
+  h.org.create({ name: 'Ben', managerId: mira.id, createdBy: HUMAN_ID });
+  h.org.create({ name: 'Ada', createdBy: manager.id });
   await tick();
-  assert.equal(allChats(h).length, 4);
-  // A hire inside a transaction that is rolled back (a failed team proposal) leaves no chat behind.
-  assert.throws(() => h.db.tx(() => { h.org.create({ name: 'Ghost', createdBy: HUMAN_ID }); throw new Error('proposal failed'); }), /proposal failed/);
-  await tick();
-  assert.equal(allChats(h).length, 4, 'no chat for an agent that was never hired');
-  h.org.create({ name: 'Lea', createdBy: HUMAN_ID });
+  assert.equal(allChats(h).length, 0, 'no chat is made by a hire or a start');
+  assert.deepEqual(h.wakeRows(), []);
+  assert.deepEqual(h.notified, []);
   off();
-  await tick();
-  assert.equal(allChats(h).length, 4, 'unsubscribed: a hire waits for the next start (or its first use)');
 });
 
-test('start-up backfill: one per active agent in one go, an older chat of the two adopted, none for an archived agent or a person; idempotent', async () => {
+test('first open makes the viewer\'s 1:1 – the owner\'s and a person\'s, each their own; the second open finds it; quiet', () => {
   const h = setup();
-  const manager = h.org.ensureSeed()!;
   const mira = h.org.create({ name: 'Mira', createdBy: HUMAN_ID });
   const tom = h.org.create({ name: 'Tom', createdBy: HUMAN_ID });
-  const old = h.org.create({ name: 'Old', createdBy: HUMAN_ID });
-  h.org.archive(old.id);
-  const before = findOrCreateDirect(h.services, HUMAN_ID, manager.id); // the first run's chat (as before Runde 4)
+  assert.equal(findDirect(h.services, HUMAN_ID, mira.id), undefined, 'not there before the first open');
+
+  const owner = findOrCreateDirect(h.services, HUMAN_ID, mira.id, { createdBy: HUMAN_ID });
+  assertQuietDefault(h, HUMAN_ID, mira.id);
+  assert.equal(findOrCreateDirect(h.services, HUMAN_ID, mira.id), owner, 'found, not doubled');
+
+  // A person who joined later gets one with every agent – also with the ones hired before them – on first use.
+  const anna = findOrCreateDirect(h.services, ANNA, mira.id, { createdBy: ANNA });
+  assert.notEqual(anna, owner, 'Anna\'s 1:1 with Mira is her own chat, not the owner\'s');
+  assertQuietDefault(h, ANNA, mira.id);
+  assert.equal(findDirect(h.services, ANNA, tom.id), undefined, 'one open makes one chat');
+  assert.equal(findDirect(h.services, HUMAN_ID, tom.id), undefined);
+  assert.equal(allChats(h).length, 2);
+  assert.deepEqual(h.wakeRows(), [], 'an empty 1:1 wakes nobody');
+});
+
+test('first open adopts an older untitled chat of the two, never a chat named after a topic', () => {
+  const h = setup();
+  const mira = h.org.create({ name: 'Mira', createdBy: HUMAN_ID });
+  const tom = h.org.create({ name: 'Tom', createdBy: HUMAN_ID });
   const topic = h.chats.create({ title: 'Video editing', agentIds: [mira.id], createdBy: HUMAN_ID });
   h.clock.advance(1000);
   const older = h.chats.create({ agentIds: [tom.id], createdBy: HUMAN_ID });
   h.chats.send({ conversationId: older.id, body: 'Can you check the invoice?', authorId: HUMAN_ID, authorKind: 'human' });
-  const wakesBefore = h.wakeRows().length;
-
-  const made = ensureOwnerDirects(h.services);
-  assert.deepEqual(made.sort(), [mira.id, tom.id].sort(), 'only the agents without one');
-  assert.equal(findDirect(h.services, HUMAN_ID, manager.id), before, 'the Manager keeps its chat');
-  assert.equal(findDirect(h.services, HUMAN_ID, tom.id), older.id, 'an older untitled chat of the two is adopted, not doubled');
-  assertQuietDefault(h, mira.id);
-  assert.notEqual(findDirect(h.services, HUMAN_ID, mira.id), topic.id, 'a chat named after a topic stays a topic chat');
-  assert.equal(findDirect(h.services, HUMAN_ID, old.id), undefined, 'an archived agent gets no new chat');
-  assert.equal(findDirect(h.services, ANNA, mira.id), undefined, 'people keep making theirs on first open');
-  assert.equal(findDirect(h.services, HUMAN_ID, ANNA), undefined);
-  assert.equal(allChats(h).length, 4, 'Manager, topic, Tom (adopted) and the one new chat with Mira');
-  assert.equal(h.wakeRows().length, wakesBefore, 'the backfill wakes nobody');
-
-  // A second start finds every one with a single query over the owner's chats.
-  const statements: string[] = [];
-  const db = h.db as unknown as Record<'all' | 'get' | 'run', (sql: string, params?: unknown[]) => unknown>;
-  const real = { all: db.all.bind(h.db), get: db.get.bind(h.db), run: db.run.bind(h.db) };
-  for (const name of ['all', 'get', 'run'] as const) db[name] = (sql, params) => { statements.push(sql); return real[name](sql, params); };
-  const off = keepOwnerDirects(h.services);
-  for (const name of ['all', 'get', 'run'] as const) db[name] = real[name];
-  assert.equal(statements.filter((sql) => /conversations/.test(sql)).length, 1, statements.join('\n---\n'));
-  assert.equal(allChats(h).length, 4, 'idempotent');
-  assert.deepEqual(ensureOwnerDirects(h.services), []);
-
-  // An archived agent's announcement makes nothing; brought back, it is an active agent again and gets its chat.
-  h.bus.emit('agent.upserted', h.org.get(old.id)!);
-  await tick();
-  assert.equal(findDirect(h.services, HUMAN_ID, old.id), undefined);
-  h.org.restore(old.id);
-  await tick();
-  assertQuietDefault(h, old.id);
-  assert.equal(allChats(h).length, 5);
-  off();
+  assert.equal(findOrCreateDirect(h.services, HUMAN_ID, tom.id), older.id, 'adopted, not doubled');
+  const miraDirect = findOrCreateDirect(h.services, HUMAN_ID, mira.id);
+  assert.notEqual(miraDirect, topic.id, 'a topic chat stays a topic chat');
+  assert.equal(allChats(h).length, 3, 'topic, Tom\'s adopted chat, the one new chat with Mira');
 });
 
-test('the backfill is one transaction: a failure leaves no half-made chats, and the start goes on', () => {
-  const h = setup();
-  h.org.create({ name: 'Mira', createdBy: HUMAN_ID });
-  h.org.create({ name: 'Tom', createdBy: HUMAN_ID });
-  const warnings: string[] = [];
-  const chats = h.services.chats;
-  let made = 0;
-  const failing = { ...h.services, log: { ...h.services.log, warn: (message: string) => warnings.push(message) },
-    chats: Object.assign(Object.create(chats) as typeof chats, { create: (input: Parameters<typeof chats.create>[0]) => {
-      if (++made === 2) throw new Error('disk full');
-      return chats.create(input);
-    } }) } as RuntimeServices;
-  const off = keepOwnerDirects(failing);
-  assert.deepEqual(warnings, ['default chats with the agents not backfilled']);
-  assert.equal(allChats(h).length, 0, 'the first chat went back with the second');
-  off();
-  keepOwnerDirects(h.services)();
-  assert.equal(allChats(h).length, 2, 'the next start makes both');
-});
-
-test('first run: the seeded Manager\'s default 1:1 is the first chat – onboarding.start uses it, no second chat', () => {
+test('first run: firstDirect makes the Manager\'s 1:1 – onboarding.start uses it, no second chat; idempotent; never throws', () => {
   const h = setup();
   const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });
   Object.assign(h.services, {
     settings, accounts: { list: () => [], detect: async () => ({}) },
     prompts: new PromptTemplates(() => path.join(RESOURCES, 'prompts')),
   });
-  const manager = h.org.ensureSeed()!; // main.ts: ensureSeed, then keepOwnerDirects
-  const off = keepOwnerDirects(h.services);
-  const first = assertQuietDefault(h, manager.id);
+  const manager = h.org.ensureSeed()!; // main.ts: ensureSeed, then firstDirect
+  const deps = { ...h.services, org: h.org } as unknown as Parameters<typeof firstDirect>[0];
+  const first = firstDirect(deps, manager.id)!;
+  assertQuietDefault(h, HUMAN_ID, manager.id);
+  assert.equal(firstDirect(deps, manager.id), first, 'idempotent');
   const { conversationId } = new Onboarding({ services: () => h.services }).start();
   assert.equal(conversationId, first);
-  assert.equal(findOrCreateDirect(h.services, HUMAN_ID, manager.id), first);
   assert.equal(allChats(h).length, 1, 'no duplicate first-run chat');
-  off();
+
+  const warnings: string[] = [];
+  const failing = { ...deps, log: { warn: (message: string) => warnings.push(message) },
+    chats: Object.assign(Object.create(h.chats) as typeof h.chats, { create: () => { throw new Error('disk full'); } }) } as unknown as Parameters<typeof firstDirect>[0];
+  assert.equal(firstDirect(failing, 'ag_nobody'), undefined, 'a failure is logged, not thrown');
+  assert.deepEqual(warnings, ['first chat with the Manager not made']);
 });

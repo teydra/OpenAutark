@@ -23,6 +23,7 @@ import { pushToast } from '../lib/toasts.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { fitHeight } from '../lib/field/auto-height.ts';
 import { MicCell } from '../lib/field/MicCell.tsx';
+import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { drop, phraseKey, pick, usedPhrase } from '../../shared/model/task-line.ts';
 import { lineHint } from './input-model.ts';
 import { FileChips, LinePlus } from './LineExtras.tsx';
@@ -107,7 +108,7 @@ export function TaskInput(props: { scope: PageScope }) {
           : <LinePlus line={line} mic={mic} onBusy={(delta) => setUploads((count) => count + delta)} />}
         <div class="task-input-box">
           <Marks text={text} phrases={phrases} used={used} mirror={mirror} />
-          <textarea ref={field} class="task-input-field" rows={1} value={text} maxLength={4000} disabled={busy} placeholder={placeholder}
+          <textarea ref={field} class="task-input-field" rows={1} value={text} maxLength={LINE_TEXT_MAX} disabled={busy} placeholder={placeholder}
             aria-label="New task"
             onInput={(event) => { line.text.value = (event.currentTarget as HTMLTextAreaElement).value; }}
             onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = (event.currentTarget as HTMLTextAreaElement).scrollTop; }}

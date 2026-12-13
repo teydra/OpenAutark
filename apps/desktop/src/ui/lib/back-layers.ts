@@ -3,14 +3,24 @@
 // them) – register here, so the phone's Back (ui/pwa/back.ts) closes them first without importing their markup.
 // Owns: that list. Never: draws anything.
 
-interface BackLayer { open: () => boolean; close: () => void }
+import { signal } from '@preact/signals';
+
+interface BackLayer { open: () => boolean; close: () => void; historyChat?: string }
+
+/** A full-screen child of a chat panel also needs a browser history entry. */
+export const chatHistoryLayer = signal<BackLayer | null>(null);
 
 const layers: BackLayer[] = [];
 
 /** Adds a layer; the returned call takes it away again (a popover closed or gone). */
 export function addBackLayer(layer: BackLayer): () => void {
   layers.push(layer);
-  return () => { const at = layers.indexOf(layer); if (at >= 0) layers.splice(at, 1); };
+  if (layer.historyChat) chatHistoryLayer.value = layer;
+  return () => {
+    const at = layers.indexOf(layer);
+    if (at >= 0) layers.splice(at, 1);
+    if (chatHistoryLayer.peek() === layer) chatHistoryLayer.value = null;
+  };
 }
 
 /** Whether a menu or a confirm is open now. */

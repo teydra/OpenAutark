@@ -23,6 +23,7 @@
 import { randomUUID } from 'node:crypto';
 import { FLOAT_KEYS, type BubbleCall, type NavigateRequest } from '../shared/api/desktop.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../shared/api/methods.ts';
+import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import { DOT, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
 
@@ -266,7 +267,7 @@ export class FloatBar {
         this.keep();
         break;
       }
-      case 'text': this.text = action.text.slice(0, 8000); break;
+      case 'text': this.text = action.text.slice(0, LINE_TEXT_MAX); break;
       case 'hear': await this.hear(action.wav); break;
       case 'unhear': this.hearing++; this.note = undefined; break; // the panel's ×: the words still being heard go nowhere
       case 'send': await this.send(action.text, action.call === true); break;
@@ -405,7 +406,7 @@ export class FloatBar {
 
   private async send(text: string, call: boolean): Promise<void> {
     if (this.busy) return;
-    this.text = text.slice(0, 8000);
+    this.text = text.slice(0, LINE_TEXT_MAX);
     if (!this.text.trim() && !this.shots.length && !this.held.list.length) { this.note = 'Type or say what should be done.'; return; }
     this.busy = true;
     const audio = [...this.held.list]; // what goes along; a recording held while the post runs stays for the next send

@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Message } from '../../../shared/model/chat.ts';
 import { listTime } from '../../lib/format.ts';
-import { errorText, rpc } from '../../lib/rpc.ts';
+import { errorText } from '../../lib/rpc.ts';
+import { findInChat } from './find-in-chat.ts';
 import { focusMessage } from '../../lib/shell-state.ts';
 import { agentName } from '../../lib/store.ts';
 import { Spinner } from '../../lib/ui.tsx';
@@ -13,7 +14,7 @@ import { useLoad } from '../../lib/use-load.ts';
 
 type Hit = { message: Message; snippet: string };
 
-export function MessageSearch(props: { conversationId: string; query: string }) {
+export function MessageSearch(props: { conversationId: string; query: string; onOpen?: () => void }) {
   const text = props.query.trim();
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +23,7 @@ export function MessageSearch(props: { conversationId: string; query: string }) 
     if (text.length < 2) return;
     let alive = true;
     const timer = setTimeout(() => {
-      rpc.call('chats.search', { text, conversationId: props.conversationId, limit: 20 })
+      findInChat(props.conversationId, text)
         .then((list) => { if (alive) { setHits(list.map(({ message, snippet }) => ({ message, snippet }))); setError(null); } })
         .catch((err) => { if (alive) setError(errorText(err)); });
     }, 250);
@@ -39,7 +40,7 @@ export function MessageSearch(props: { conversationId: string; query: string }) 
         <ul class="details-hits">
           {hits.map(({ message, snippet }) => (
             <li key={message.id}>
-              <button type="button" class="details-hit" onClick={() => { focusMessage.value = { conversationId: props.conversationId, messageId: message.id }; }}>
+              <button type="button" class="details-hit" onClick={() => { focusMessage.value = { conversationId: props.conversationId, messageId: message.id }; props.onOpen?.(); }}>
                 <span class="details-hit-head">
                   <span>{message.authorKind === 'human' ? 'You' : agentName(message.authorId)}</span>
                   <time class="tabular">{listTime(message.createdAt)}</time>

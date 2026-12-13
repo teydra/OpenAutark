@@ -136,10 +136,15 @@ test('chat.send: agent-only rooms and task threads post without the look', async
 
 test('chat.send: a leading "ch_" on a real chat id still finds the chat (the tool texts say "ch_…"; a model wrote it for "1.1.2")', async () => {
   const h = setup();
+  const logged: unknown[] = [];
+  h.services.log = { ...h.services.log, info: (msg: string, data?: unknown) => { if (msg.includes('ch_')) logged.push(data); } } as never;
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
   const out = await h.send({ to: `ch_${chat.id}`, text: 'Hello' });
   assert.equal(out.failed, false, out.text);
   assert.equal(out.data.sent![0]!.chatId, chat.id);
   const none = await h.send({ to: 'ch_nonexistent', text: 'Hello' });
   assert.equal(none.failed, true, 'a prefix on an unknown chat is still refused, by the name given');
+  const job = h.tasks.create({ title: 'Upload build 42', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: HUMAN_ID });
+  assert.equal((await h.send({ to: `ch_${job.id}`, text: 'Uploaded.' })).data.ok, true, 'a task id with the prefix reaches its thread');
+  assert.equal(logged.length, 1, `logged once per agent, not per line: ${JSON.stringify(logged)}`);
 });

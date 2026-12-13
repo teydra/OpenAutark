@@ -31,6 +31,8 @@ export interface FloorDeps {
 export class CallFloor {
   private readonly deps: FloorDeps;
   private readonly ticks = new Map<string, { handle: unknown; at: number }>();
+  /** Calls whose gate has no model: they go on without a floor (release). Dropped when the call leaves the hub (forget). */
+  private readonly released = new Set<string>();
 
   constructor(deps: FloorDeps) {
     this.deps = deps;
@@ -44,12 +46,22 @@ export class CallFloor {
   /** The call started or its roles changed: its floor begins or ends. The caller emits the state. */
   sync(entry: LiveEntry): void {
     const { lead, agents } = entry.state;
-    const fits = agents.some((agent) => agent.agentId !== lead && agent.role !== 'out') && this.deps.mode() === 'on';
+    const fits = agents.some((agent) => agent.agentId !== lead && agent.role !== 'out') && this.deps.mode() === 'on' && !this.released.has(entry.state.callId);
     if (fits === (entry.state.floor !== undefined)) return;
     if (fits) { entry.state = { ...entry.state, floor: emptyFloor() }; return; }
     const { floor: _gone, ...rest } = entry.state;
     entry.state = rest;
     this.end(entry);
+  }
+
+  /** The call's gate has no model (it cannot bid): the call goes on as with the floor off, for the rest of this call. */
+  release(callId: string): void {
+    const entry = this.deps.hub.entry(callId);
+    if (!entry || this.released.has(callId)) return;
+    this.released.add(callId);
+    const had = entry.state.floor !== undefined;
+    this.sync(entry);
+    if (had) this.deps.hub.touch(entry, true);
   }
 
   /** One input, applied in arrival order: the new floor goes into the call's state, then its effects. */
@@ -87,6 +99,7 @@ export class CallFloor {
 
   /** The call left the hub (or lost its floor): its timer goes. */
   end(entry: LiveEntry): void {
+    if (this.deps.hub.entry(entry.state.callId) !== entry) this.released.delete(entry.state.callId);
     const tick = this.ticks.get(entry.state.callId);
     if (tick) this.deps.timers.clear(tick.handle);
     this.ticks.delete(entry.state.callId);
