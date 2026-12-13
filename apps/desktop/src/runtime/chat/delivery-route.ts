@@ -22,7 +22,7 @@
 // P4 – one log per task), else the room's –, and a person's line there that @mentions nobody is the task owner's to answer
 // (an agent owner, else the thread's lead).
 
-import type { RuntimeServices } from '../contracts.ts';
+import type { RunInitiatorEvidence, RuntimeServices } from '../contracts.ts';
 import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
 import { isExternalAgent } from '../bridges/external-agents.ts';
 import { externalAgentName } from '../../shared/model/external-agents.ts';
@@ -76,7 +76,7 @@ export class DeliveryRouter {
     return false;
   }
 
-  route(message: Message, members: Member[], important: boolean, external: string[]): void {
+  route(message: Message, members: Member[], important: boolean, external: string[], evidence?: RunInitiatorEvidence): void {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
     if (message.authorKind === 'agent') this.withdrawNudge(message, members); // 06.12.2026: one of us spoke here – the lead's nudge is moot
     const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId).map(m => m.memberId);
@@ -112,28 +112,28 @@ export class DeliveryRouter {
 
     // Rule 2: an important line reaches every agent of the chat, whatever their reply mode.
     if (important) { this.wakeAll(message, agents, { urgent: true }); return; }
-    if (mentioned.length) { this.wakeAll(message, mentioned); return; } // rule 1
+    if (mentioned.length) { this.wakeAll(message, mentioned, { evidence }); return; } // rule 1
     if (message.silent) return; // rule 5: a quiet line wakes only who it @mentions (pickup: chat/quiet-pickup.ts)
     if (isExternalAgent(message.authorId)) return; // an external agent talks mention-only: its words are never consent
     if (agentLike && message.meta.via === 'voice') return; // an agent's spoken line in a call was heard by the call (calls/talker.ts)
-    this.wakeUnaddressed(message, members, agents, !agentLike && isTaskRoom(this.s, message.conversationId));
+    this.wakeUnaddressed(message, members, agents, !agentLike && isTaskRoom(this.s, message.conversationId), evidence);
   }
 
   /** Rules 3 and 4: a normal line that @mentions nobody. */
-  private wakeUnaddressed(message: Message, members: Member[], agents: string[], thread: boolean): void {
+  private wakeUnaddressed(message: Message, members: Member[], agents: string[], thread: boolean, evidence?: RunInitiatorEvidence): void {
     const conversationId = message.conversationId;
     if (thread) { this.wakeAll(message, [this.taskOwner(conversationId, agents) ?? this.fallback(conversationId, agents)]); return; } // a person's line in a task's thread: its owner answers
     const memberAgents = members.filter(m => m.kind === 'agent' && !m.leftAt).map(m => m.memberId);
-    if (memberAgents.length < 2) { this.wakeAll(message, agents); return; }
+    if (memberAgents.length < 2) { this.wakeAll(message, agents, { evidence }); return; }
     // Reply modes (chat/reply-modes.ts): 'all' agents hear it; 'mentions' ones are never woken here.
     const split = replyModeSplit(this.s.chats, conversationId, agents);
     const pickable = split?.pickable ?? agents;
     // 06.12.2026: a line that names no one is nobody's own (own: false) – the closing words of those it wakes stay in their run log.
-    if (split?.always.length) this.wakeAll(message, split.always, { note: GROUP_NOTE, own: false });
+    if (split?.always.length) this.wakeAll(message, split.always, { note: GROUP_NOTE, own: false, evidence });
     // The tops of the chat without the author: a manager's own line reaches the agents right under it.
     const tops = topAgents(this.s.org, memberAgents.filter(id => id !== message.authorId));
     const woken = tops.length ? tops.filter(id => pickable.includes(id)) : pickable.length ? [this.fallback(conversationId, pickable)] : [];
-    this.wakeAll(message, woken, { note: GROUP_NOTE, own: false });
+    this.wakeAll(message, woken, { note: GROUP_NOTE, own: false, evidence });
     if (message.authorKind === 'human') this.nudgeLater(message, memberAgents.filter(id => id !== message.authorId));
   }
 
@@ -200,15 +200,19 @@ export class DeliveryRouter {
   }
 
   /** `own: false` (06.12.2026): the line reaches them without being theirs – no addressed mark, so no closing words of theirs post. */
-  private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean; own?: boolean } = {}): void {
+  private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean; own?: boolean; evidence?: RunInitiatorEvidence } = {}): void {
     const thread = isTaskRoom(this.s, message.conversationId); // its wakes carry the task – each agent's own in that room (P4)
+    // The existing router may still deliver on a task lookup failure; attribution must not.
+    const evidence = options.evidence?.memberId === message.authorId && !thread
+      && this.confirmNonTaskRoom(message.conversationId) ? options.evidence : undefined;
+    const running = evidence && this.runningAgents();
     for (const agentId of agentIds) {
       const waiting = message.authorId !== agentId ? this.waitingTask(message.conversationId, agentId, message.authorId) : undefined;
       const own = thread && !waiting ? this.taskIn(message, agentId) : undefined;
       this.s.wakes.wake({
         agentId, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId),
         ...(waiting ? { taskId: waiting } : { ...(own ? { taskId: own } : {}), ...(options.note ? { note: options.note } : {}) }),
-      });
+      }, waiting === undefined && running && !running.has(agentId) ? evidence : undefined);
     }
     if (options.own !== false) markAddressed(this.s, message, agentIds); // a person's line is the woken agents' own
     if (!options.urgent) {
@@ -216,6 +220,18 @@ export class DeliveryRouter {
       return;
     }
     for (const agentId of agentIds) this.urge(agentId, message.conversationId); // external authors are important only when trusted
+  }
+
+  private confirmNonTaskRoom(conversationId: string): boolean {
+    try { return Boolean(this.s.tasks && !this.s.tasks.get(conversationId)); } catch { return false; }
+  }
+
+  /** A line that might be folded into an existing turn cannot attribute a later turn. */
+  private runningAgents(): Set<string> | undefined {
+    try {
+      const activity = this.s.dispatcher?.activity();
+      return activity && new Set(activity.map(item => item.agentId));
+    } catch { return undefined; }
   }
 
   /** The person's normal message reaches the agent's running turn in this chat at its next step (dispatcher.steer). */
@@ -239,14 +255,14 @@ export class DeliveryRouter {
    * the task and moves it (KI-Runde 17.11.2026: a line that re-opened an umbrella task made its owner park it again;
    * 08.12.2026: a colleague's "later" read as if what the owner waited for had come).
    */
-  private waitingTask(conversationId: string, agentId: string, authorId: string): string | undefined {
+  private waitingTask(conversationId: string, agentId: string, authorId: string): string | null | undefined {
     if (!this.s.tasks) return undefined;
     try {
       const chat = this.s.chats.get(conversationId);
       return waitIn(this.s.tasks, conversationId, agentId, authorId, Boolean(chat && isDirect(chat)))?.id;
     } catch (error) {
       this.s.log?.warn('looking up the waiting task failed', { conversationId, agentId, error: String(error) });
-      return undefined;
+      return null;
     }
   }
 

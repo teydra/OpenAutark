@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate, SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
-import { backupDir, openDatabase } from '../../../src/runtime/db/upgrade.ts';
+import { backupDir, ensurePreUpgradeBackup, openDatabase } from '../../../src/runtime/db/upgrade.ts';
 import { BootJournal } from '../../../src/runtime/repair/journal.ts';
 import { RepairService } from '../../../src/runtime/repair/service.ts';
 import { KEEP_REPLACED, pruneReplaced, replacedFolders } from '../../../src/runtime/repair/safety-copies.ts';
@@ -65,4 +65,28 @@ test('restores keep only the newest set-aside folders (never the one just made)'
   assert.equal(restarts.n, KEEP_REPLACED + 2);
   assert.deepEqual(replacedFolders(dir).map((folder) => folder.path), kept.slice(-KEEP_REPLACED).reverse());
   assert.equal(pruneReplaced(dir, kept.at(-1)!), 0, 'nothing more to prune');
+});
+
+
+test('repair restore clears initiating account metadata on the installed copy only', async (t) => {
+  const dir = tempData(t);
+  const file = path.join(dir, 'workforce.db');
+  const db = new Db(file);
+  migrate(db);
+  db.run(`INSERT INTO runs (id, agent_id, trigger, status, initiator_person_id)
+    VALUES ('synthetic-run', 'agent', 'message', 'done', 'per_fixture')`);
+  const copy = ensurePreUpgradeBackup(db, { from: SCHEMA_VERSION, file, dataDir: dir, version: '0.9.0', freeBytes: () => undefined });
+  db.close();
+
+  const restarts = { n: 0 };
+  await service(dir, restarts).restore(copy.id);
+  const restored = new Db(file);
+  try {
+    assert.equal(restored.get("SELECT initiator_person_id FROM runs WHERE id = 'synthetic-run'")?.initiator_person_id, null);
+    assert.equal(restored.get("SELECT status FROM runs WHERE id = 'synthetic-run'")?.status, 'done');
+    assert.equal(restarts.n, 1);
+  } finally { restored.close(); }
+  const original = new Db(path.join(backupDir(dir), copy.id + '.db'));
+  try { assert.equal(original.get("SELECT initiator_person_id FROM runs WHERE id = 'synthetic-run'")?.initiator_person_id, 'per_fixture'); }
+  finally { original.close(); }
 });

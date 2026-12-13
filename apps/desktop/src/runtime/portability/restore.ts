@@ -21,6 +21,7 @@ import type { RestoreStatus } from '../../shared/model/restore.ts';
 import type { Logger } from '../contracts.ts';
 import { AGENT_SKILLS, DB_FILE, EXPORT_SECRETS, MACHINE_KEY_FILE, MANIFEST_FILE, WORKSPACE_SKILLS, checkBackup, stamp } from './backup.ts';
 import { carryOver, forgetBound } from './machine-bound.ts';
+import { clearRestoredRunInitiators } from '../db/restore-copy.ts';
 
 export const RESTORE_MARKER = 'restore-from.json';
 const RESTORE_FAILED = 'restore-failed.json';
@@ -132,6 +133,8 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
       copied.push(name);
       cpSync(path.join(folder, name), path.join(dataDir, name), { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
     }
+    // This also covers a company import. Failure rolls back the swap; never leave unverified attribution live.
+    clearRestoredRunInitiators(path.join(dataDir, DB_FILE));
     if (skills && existsSync(path.join(folder, WORKSPACE_SKILLS))) {
       if (existsSync(skills)) { renameSync(skills, path.join(fallback, WORKSPACE_SKILLS)); skillsMoved = true; }
       cpSync(path.join(folder, WORKSPACE_SKILLS), skills, { recursive: true, verbatimSymlinks: true });

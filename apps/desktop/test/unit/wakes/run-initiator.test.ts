@@ -1,0 +1,96 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
+import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
+
+const clock = { now: () => 100 };
+const a = { memberId: 'member-a' };
+const b = { memberId: 'member-b' };
+const line = { agentId: 'agent', conversationId: 'chat', reason: 'message' as const };
+const claimed = (queue: WakeQueueImpl) => queue.claim(line.agentId).map(wake => wake.id);
+
+function setup(t: TestContext) {
+  const db = new Db(':memory:');
+  t.after(() => db.close());
+  migrate(db);
+  return { db, queue: new WakeQueueImpl({ db, clock }) };
+}
+
+test('same-member coalescing succeeds once; mixed or missing evidence stays unknown', t => {
+  const { queue } = setup(t);
+  for (const [evidence, expected] of [
+    [[a, a], a.memberId], [[a, b, a], undefined], [[null, a], undefined], [[a, null, a], undefined],
+  ] as const) {
+    for (const item of evidence) queue.wake(line, item ?? undefined);
+    const ids = claimed(queue);
+    assert.equal(ids.length, 1);
+    assert.equal(queue.takeRunInitiator(ids), expected);
+    assert.equal(queue.takeRunInitiator(ids), undefined);
+    queue.done(ids);
+  }
+});
+
+test('release without dispatch can preserve evidence, but attempted and recovered wakes cannot', t => {
+  const { queue } = setup(t);
+  queue.wake(line, a);
+  queue.release(claimed(queue), undefined, true);
+  let ids = claimed(queue);
+  assert.equal(queue.takeRunInitiator(ids), a.memberId);
+  queue.release(ids, undefined, true); // An unsuccessful rider is released as not-run.
+  ids = claimed(queue);
+  assert.equal(queue.takeRunInitiator(ids), undefined);
+  queue.done(ids);
+
+  queue.wake(line, a);
+  queue.release(claimed(queue)); // Aborted or forced release.
+  ids = claimed(queue);
+  assert.equal(queue.takeRunInitiator(ids), undefined);
+  queue.done(ids);
+
+  queue.wake(line, a);
+  assert.equal(claimed(queue).length, 1);
+  assert.equal(queue.reconcile(), 1);
+  assert.equal(queue.takeRunInitiator(claimed(queue)), undefined);
+});
+
+test('queue mutation and evidence roll back together; cancel does not transfer evidence', t => {
+  const { db, queue } = setup(t);
+  queue.wake(line, a);
+  assert.throws(() => db.tx(() => {
+    queue.wake(line, b);
+    throw new Error('test rollback');
+  }), /test rollback/);
+  const ids = claimed(queue);
+  assert.equal(queue.takeRunInitiator(ids), a.memberId);
+  queue.done(ids);
+
+  queue.wake(line, a);
+  queue.cancel(line.agentId);
+  queue.wake(line);
+  assert.equal(queue.takeRunInitiator(claimed(queue)), undefined);
+});
+
+test('opening the same database loses evidence but keeps the original durable wake', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'autark-initiator-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'wakes.sqlite');
+  const first = new Db(file);
+  try {
+    migrate(first);
+    const queue = new WakeQueueImpl({ db: first, clock });
+    queue.wake(line, a);
+    assert.equal(first.get("SELECT name FROM main.sqlite_schema WHERE name = 'wake_initiator'"), undefined);
+    assert.equal(JSON.stringify(queue.list(line.agentId)).includes(a.memberId), false);
+  } finally { first.close(); }
+  const db = new Db(file);
+  try {
+    const queue = new WakeQueueImpl({ db, clock });
+    const ids = claimed(queue);
+    assert.equal(ids.length, 1);
+    assert.equal(queue.takeRunInitiator(ids), undefined);
+  } finally { db.close(); }
+});

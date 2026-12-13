@@ -64,7 +64,6 @@ export interface Paths {
   logs: string;
   temp: string;
 }
-
 // ------------------------------------------------------------------ settings & org
 
 export interface SettingsService {
@@ -100,7 +99,6 @@ export interface OrgService {
   /** First run only: creates the single seed agent "Manager" (template `manager`); no spaces. */
   ensureSeed(): Agent | undefined;
 }
-
 // ------------------------------------------------------------------ chats
 
 export interface ChatService {
@@ -121,7 +119,7 @@ export interface ChatService {
   /** Persists a message (human or agent), updates seq/preview/unread, emits events, triggers delivery. */
   /** `runId` (B-047 D4): the agent run that posts it (a <chat> block, agents/chat-out.ts). `silent`: no unread or notification – mentioned agents are still reached. */
   /** `deliver: false` (runtime only, F07's start line): stored and shown, delivered to nobody – no wake, no notification. */
-  send(input: SendMessageInput & { authorId: string; authorKind?: Message['authorKind']; meta?: MessageMeta; kind?: Message['kind']; taskId?: string; silent?: boolean; runId?: string; deliver?: false }): Message;
+  send(input: SendMessageInput & { authorId: string; authorKind?: Message['authorKind']; meta?: MessageMeta; kind?: Message['kind']; taskId?: string; silent?: boolean; runId?: string; deliver?: false }, evidence?: RunInitiatorEvidence): Message;
   /** Quiet status line ("Mara → Opus 5.5 · high – …"). `runId`: the run it belongs to; `fromRun`: meta.fromRun of a line the runtime writes during a run. */
   status(conversationId: string, line: StatusLine, options?: { authorId?: string; taskId?: string; runId?: string; fromRun?: string }): Message;
   /** `files`: outputs the engine produced (e.g. Codex images) – stored and attached before the message is announced (MM2). */
@@ -150,13 +148,12 @@ export interface ChatService {
 
 /** Decides which agents a new message wakes (1:1, mentions, lead, decision model in groups). */
 export interface DeliveryService {
-  onMessage(message: Message): void;
+  onMessage(message: Message, evidence?: RunInitiatorEvidence): void;
   /** Addition (C3), optional so simple fakes stay valid: startup sweep after wakes.reconcile() – the newest
    *  unanswered human/external message of a chat no agent has seen and nothing will wake for is delivered
    *  again (without notifying the person again). Returns how many messages were delivered. */
   recover?(): number;
 }
-
 // ------------------------------------------------------------------ tasks
 
 export interface TaskService {
@@ -225,8 +222,11 @@ export interface OwnershipService {
   /** On startup: older rows converted, one pass of the watcher, cut-off chat turns woken; returns how many tasks go on. */
   recover(input?: { interruptedRuns?: readonly string[] }): number;
 }
-
 // ------------------------------------------------------------------ schedules & wakes
+
+/** Private runtime evidence for a new wake; the ID is the stable person ID, not a local number.
+ * Never include in a WakeRequest, message, or sync payload. */
+export type RunInitiatorEvidence = Readonly<{ memberId: string }>;
 
 export interface WakeRequest {
   agentId: string;
@@ -256,7 +256,9 @@ export interface Wake {
 }
 
 export interface WakeQueue {
-  wake(request: WakeRequest): void;
+  wake(request: WakeRequest, evidence?: RunInitiatorEvidence): void;
+  /** Consume the evidence for selected claimed wakes, including riders. Missing or mixed evidence is unresolved. */
+  takeRunInitiator?(ids: readonly string[]): string | undefined;
   cancel(agentId: string, filter?: { taskId?: string; conversationId?: string }): void;
   pending(agentId?: string): number;
   // --- additions (A2): the dispatcher's side of the queue
@@ -310,7 +312,6 @@ export interface Scheduler {
   onDueWakes(listener: (agentIds: string[]) => void): () => void;
   get(id: string): Schedule | undefined;
 }
-
 // ------------------------------------------------------------------ agents at work
 
 export interface Dispatcher {

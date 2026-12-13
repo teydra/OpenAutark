@@ -110,6 +110,13 @@ export function registerPersonChats(table: HandlerTable): void {
     if (!member) ctx.services.chats.setMembers(chat.id, { add: [person.id] }, person.id); // F13: a CEO writing in a company chat joins it
     const replyTo = optId(o, 'replyTo');
     const quoted: Message | undefined = replyTo ? ctx.services.chats.message(replyTo) : undefined;
+    // Use only the server-owned, token-backed scope that actorOf checked. Tokenless
+    // paired phones, owner scopes, and CEO auto-joins do not mint evidence in this slice.
+    const scope = ctx.scope;
+    const evidence = member && !person.owner && scope.kind === 'person' && scope.secure === true
+      && scope.tokenId && scope.personId === person.id && who.id === person.id && isPersonId(person.id)
+      && !replyTo && o.speech === undefined
+      ? { memberId: person.id } : undefined;
     const message = ctx.services.chats.send({
       conversationId: chat.id, body, attachments,
       mentions: (optMemberIds(o, 'mentions', 50) ?? []).map(who.real),
@@ -118,7 +125,7 @@ export function registerPersonChats(table: HandlerTable): void {
       speech: o.speech as SendMessageInput['speech'], // validated and capped by the chat service
       marks: o.marks as SendMessageInput['marks'], // B-082: hidden marks, checked against the body there (cleanMarks)
       ...(optBool(o, 'ultra') ? { meta: { ultra: true as const } } : {}), // B-057: Ultra suggested for this message (a hint)
-    });
+    }, evidence);
     return who.message(message);
   });
 }

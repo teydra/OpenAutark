@@ -10,7 +10,7 @@
 // migration changes none of them), runs a restore while the database is open (normal mode
 // refuses), or counts an agent's call as the person's (the methods are owner-only).
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { needsKeyring, type DiagnosticsExport, type RepairState, type StartProblem } from '../../shared/model/repair.ts';
 import { MIN_UPGRADE_SCHEMA, OLD_FOLDER } from '../../shared/model/old-profile.ts';
@@ -21,6 +21,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Logger } from '../contracts.ts';
 import type { Host } from '../host.ts';
 import { SCHEMA_VERSION } from '../db/migrate.ts';
+import { clearRestoredRunInitiators } from '../db/restore-copy.ts';
 import { listUpgradeBackups, upgradeBackupFile } from '../db/upgrade.ts';
 import { stamp } from '../portability/backup.ts';
 import { writeDiagnostics } from './diagnostics.ts';
@@ -139,15 +140,19 @@ export class RepairService {
       const kept = path.join(this.deps.dataDir, `${REPLACED_PREFIX}${stamp(this.now(), true)}`);
       mkdirSync(kept, { recursive: true, mode: 0o700 });
       const moved: string[] = [];
+      const incoming = path.join(kept, '.restoring.db');
       try {
+        copyFileSync(source, incoming);
+        clearRestoredRunInitiators(incoming);
         for (const name of DB_FILES) {
           const file = path.join(this.deps.dataDir, name);
           if (!existsSync(file)) continue;
           renameSync(file, path.join(kept, name));
           moved.push(name);
         }
-        copyFileSync(source, path.join(this.deps.dataDir, 'workforce.db'));
+        renameSync(incoming, path.join(this.deps.dataDir, 'workforce.db'));
       } catch (error) {
+        try { rmSync(incoming, { force: true }); } catch { /* put back the live data first */ }
         // Put back what was moved; the live data stays as it was.
         for (const name of moved) { try { renameSync(path.join(kept, name), path.join(this.deps.dataDir, name)); } catch { /* reported below */ } }
         const code = (error as NodeJS.ErrnoException).code;

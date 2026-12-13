@@ -7,8 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { copyEntry, isTempFile } from '../../../src/runtime/portability/backup.ts';
-import { applyPendingRestore, restorePending } from '../../../src/runtime/portability/restore.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { copyEntry, DB_FILE, isTempFile } from '../../../src/runtime/portability/backup.ts';
+import { applyPendingRestore, restorePending, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { restoreStatus } from '../../../src/runtime/portability/service.ts';
 import { portabilityFixture, remember, SECRET_VALUE } from './fixture.ts';
 
@@ -112,6 +113,30 @@ test('restore is staged, then put back at the next start; the replaced data move
     assert.ok(readdirSync(f.paths.data).some((name) => name.startsWith('before-restore-')), 'the replaced data stays aside');
     assert.equal(restorePending(f.paths.data), false);
     assert.equal(restoreStatus({ paths: f.paths, host: { restart: async () => undefined } } as never).last?.ok, true);
+  } finally { f.cleanup(); }
+});
+
+test('restoring or importing keeps run history but clears initiating account metadata', async () => {
+  const f = portabilityFixture({ fileDb: true });
+  try {
+    f.db.run(`INSERT INTO runs (id, agent_id, trigger, status, initiator_person_id)
+      VALUES ('synthetic-run', ?, 'message', 'done', 'per_fixture')`, [f.manager.id]);
+    const backup = await f.portability.backup();
+    f.db.close();
+    const imported = path.join(f.root, 'new-company');
+    mkdirSync(imported);
+    const readRun = (dir: string) => {
+      const db = new DatabaseSync(path.join(dir, DB_FILE), { readOnly: true });
+      try { return db.prepare("SELECT status, initiator_person_id FROM runs WHERE id = 'synthetic-run'").get(); }
+      finally { db.close(); }
+    };
+    for (const dir of [f.paths.data, imported]) {
+      stageRestore(dir, backup.path, Date.UTC(2026, 9, 31, 12));
+      assert.equal(applyPendingRestore(dir, f.log), true);
+      assert.equal(readRun(dir)?.status, 'done');
+      assert.equal(readRun(dir)?.initiator_person_id, null);
+    }
+    assert.equal(readRun(backup.path)?.initiator_person_id, 'per_fixture', 'the source snapshot is never modified');
   } finally { f.cleanup(); }
 });
 
