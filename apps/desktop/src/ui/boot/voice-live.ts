@@ -13,7 +13,7 @@ import { computed, effect, type ReadonlySignal } from '@preact/signals';
 import type { BubbleCall } from '../../shared/api/desktop.ts';
 
 /** One chat talking on this page (lib/shell-state.ts VoiceChat). */
-export interface TalkingChat { conversationId: string; listening?: boolean }
+export interface TalkingChat { callId?: string; conversationId: string; listening?: boolean }
 
 /** What the page's voice is made of right now (`dictation`: a dictated or recorded take). */
 export interface VoiceFacts { dictation: boolean; chats: readonly TalkingChat[]; realtime: string | null }
@@ -27,6 +27,7 @@ export interface VoiceSources {
   chats: ReadonlySignal<readonly TalkingChat[]>;
   realtime: ReadonlySignal<string | null>;
   phase?: ReadonlySignal<CallPhase>;
+  realtimeCallId?: ReadonlySignal<string | null>;
   title(conversationId: string): string;
 }
 
@@ -53,12 +54,19 @@ export function callChat(facts: VoiceFacts): string | null {
 
 /** "Voice live", what kind, whether a call is connected, and the bubble's call (as JSON, 'null' without one – a string,
  *  so an equal call is no change). */
-export function voiceSignals(sources: VoiceSources): { live: ReadonlySignal<boolean>; kind: ReadonlySignal<'call' | 'dictation' | null>; connected: ReadonlySignal<boolean>; call: ReadonlySignal<string> } {
+export function voiceSignals(sources: VoiceSources): { live: ReadonlySignal<boolean>; kind: ReadonlySignal<'call' | 'dictation' | null>; connected: ReadonlySignal<boolean>; call: ReadonlySignal<string>; callIds: ReadonlySignal<string> } {
   const facts = (): VoiceFacts => ({ dictation: sources.dictation.value, chats: sources.chats.value, realtime: sources.realtime.value });
   return {
     live: computed(() => isVoiceLive(facts())),
     kind: computed(() => voiceKind(facts())),
     connected: computed(() => callConnected(facts(), sources.phase?.value)),
+    // Focus and phase changes leave the same set. A call ending during another must reach the app.
+    callIds: computed(() => {
+      const ids = sources.chats.value.flatMap((chat) => chat.callId ? [chat.callId] : []);
+      const realtime = sources.realtimeCallId?.value;
+      if (realtime) ids.push(realtime);
+      return JSON.stringify(ids.sort());
+    }),
     call: computed(() => {
       const id = callChat(facts());
       return id ? JSON.stringify({ conversationId: id, title: sources.title(id) } satisfies BubbleCall) : 'null';
@@ -75,7 +83,7 @@ export function follow<T>(value: ReadonlySignal<T>, report: (value: T) => void):
 }
 
 /** The app's message: {t:'voice.live', on} with the kind while live, and `connected` for a call whose voice is up. */
-export function liveMessage(kind: 'call' | 'dictation' | null, connected = false): { t: 'voice.live'; on: boolean; kind?: 'call' | 'dictation'; connected?: true } {
+export function liveMessage(kind: 'call' | 'dictation' | null, connected = false): { t: 'voice.live'; on: boolean; kind?: 'call' | 'dictation'; connected?: true; callIds?: string[] } {
   if (!kind) return { t: 'voice.live', on: false };
   return kind === 'call' && connected ? { t: 'voice.live', on: true, kind, connected: true } : { t: 'voice.live', on: true, kind };
 }
@@ -85,14 +93,20 @@ export function reportToApp(
   kind: ReadonlySignal<'call' | 'dictation' | null>,
   native: { send(msg: ReturnType<typeof liveMessage>): boolean; onPort(fn: () => void): () => void; onVisible?(fn: () => void): () => void },
   connected?: ReadonlySignal<boolean>,
+  callIds?: ReadonlySignal<string>,
 ): () => void {
-  const tell = () => { native.send(liveMessage(kind.peek(), connected?.peek())); };
+  const tell = () => {
+    const message = liveMessage(kind.peek(), connected?.peek());
+    if (message.kind === 'call' && callIds) message.callIds = JSON.parse(callIds.peek()) as string[];
+    native.send(message);
+  };
   const off = native.onPort(tell);
   const offVisible = native.onVisible?.(tell) ?? (() => undefined);
   let first = true;
   const stop = effect(() => {
     void kind.value;
     void connected?.value;
+    void callIds?.value;
     if (first) { first = false; return; } // the port's arrival tells the first state
     tell();
   });

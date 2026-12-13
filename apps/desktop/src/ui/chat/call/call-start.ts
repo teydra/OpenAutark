@@ -51,7 +51,7 @@ const DEPS: TalkDeps = {
   voice: startVoice,
   miss: reportMiss,
   error: toastError,
-  move: (pc) => atRingingPc(pc),
+  move: atRingingPc,
   pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
@@ -81,14 +81,14 @@ export function answerRing(conversationId: string, callId: string, deps: TalkDep
  * RING_TRIES it is answered where the page is, as before (a call that is answered still beats one that is not); any other refusal (the call ended …) is the start's
  * own. Without the app – a browser, an older app, the iPhone – nothing is asked `there`.
  */
-async function atTheRingingPc(deps: TalkDeps, asked: { times: number }, start: (there: boolean) => Promise<void>): Promise<void> {
+async function atTheRingingPc(deps: TalkDeps, callId: string, asked: { times: number }, start: (there: boolean) => Promise<void>): Promise<void> {
   while (asked.times < RING_TRIES) {
     asked.times++;
     try { return await start(true); } catch (error) {
       const rang = error instanceof RpcError ? error.data.details?.['rang'] : undefined;
       if (typeof rang !== 'string' && !connectionFailure(error)) throw error;
       if (asked.times >= RING_TRIES) break;
-      if (typeof rang === 'string') await deps.move(rang);
+      if (typeof rang === 'string') await deps.move(rang, callId);
       await deps.pause(RING_RETRY_MS);
     }
   }
@@ -99,7 +99,7 @@ async function atTheRingingPc(deps: TalkDeps, asked: { times: number }, start: (
 async function talk(conversationId: string, callId: string | undefined, deps: TalkDeps, output: AudioContext | null, there = false): Promise<void> {
   liveMiss.value = null;
   const asked = { times: 0 };
-  const ring = (start: (here: boolean) => Promise<void>) => there ? atTheRingingPc(deps, asked, start) : start(false);
+  const ring = (start: (here: boolean) => Promise<void>) => there && callId !== undefined ? atTheRingingPc(deps, callId, asked, start) : start(false);
   // The voice conversation takes the ring itself (without `there`): a ring no start answered yet is asked on the PC that rang first.
   const askRing = async () => {
     if (!there || !callId) return;

@@ -18,7 +18,7 @@
 // Owns: capture, playback and the two loops of one session; which kind of session runs. Never: provider protocol, keys,
 // or the chat.
 
-import { effect, signal } from '@preact/signals';
+import { batch, effect, signal } from '@preact/signals';
 import type { RealtimeOut } from '../../../shared/model/call.ts';
 import { REALTIME_RATE } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
@@ -40,6 +40,15 @@ const CHUNK_BYTES = 4800; // 100 ms of 24 kHz PCM16
 
 /** The chat whose realtime session runs on this device (null: none). */
 export const realtimeChat = signal<string | null>(null);
+export const realtimeCallId = signal<string | null>(null);
+
+function setRealtime(chat: string | null, callId?: string): void {
+  batch(() => {
+    realtimeChat.value = chat;
+    realtimeCallId.value = callId ?? null;
+  });
+}
+
 /** B-085: where this device's realtime session stands (the call card's status). */
 export const realtimePhase = signal<'connecting' | 'listening' | 'speaking'>('connecting');
 
@@ -216,14 +225,14 @@ export async function startRealtime(conversationId: string, onEnd: (reason?: str
   const call = new RealtimeCall(conversationId, deps, output, callId, there);
   current = call;
   realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
-  realtimeChat.value = conversationId;
+  setRealtime(conversationId, callId);
   setCallMuted(false);
-  const ended = (reason?: string) => { if (current === call) { current = null; realtimeChat.value = null; setCallMuted(false); } onEnd(reason); };
+  const ended = (reason?: string) => { if (current === call) { current = null; setRealtime(null); setCallMuted(false); } onEnd(reason); };
   try {
     await call.start(ended);
   } catch (error) {
     call.stop();
-    if (current === call) { current = null; realtimeChat.value = null; setCallMuted(false); }
+    if (current === call) { current = null; setRealtime(null); setCallMuted(false); }
     throw error;
   }
 }
@@ -305,9 +314,9 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   const session = { stop: () => { if (ended) return; ended = true; stopMedia(); relay?.close(); discardRealtimeOutput(output); void deps.call('calls.end', { callId: started.callId }).catch(() => undefined); } };
   current = session;
   realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
-  realtimeChat.value = conversationId;
+  setRealtime(conversationId, started.callId);
   setCallMuted(false);
-  const release = () => { relay?.close(); if (current === session) { current = null; realtimeChat.value = null; setCallMuted(false); } };
+  const release = () => { relay?.close(); if (current === session) { current = null; setRealtime(null); setCallMuted(false); } };
   relay = openVoiceOut(conversationId, output ?? null);
   const mix = relay;
   try {
@@ -325,7 +334,7 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
 export function stopRealtime(): void {
   const call = current;
   current = null;
-  realtimeChat.value = null;
+  setRealtime(null);
   setCallMuted(false);
   call?.stop();
 }

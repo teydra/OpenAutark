@@ -11,7 +11,7 @@
 // 'companies' and 'status' sent again to every new page, a crash report the person chose to send ('crash' {text},
 // CrashReport's Report) once, to the first page that has its port – then the report's file goes –, and 'feedback'
 // {down} (16.11.2026: volume up and down pressed together, MainActivity/VolumePair – the feedback cell's press). Owner
-// 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected} – any voice capture of
+// 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected, callIds} – any voice capture of
 // the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), a page
 // that goes away ends it, and 'voice.stop' asks the page to end its voice (the voice notice's End). Owner 19.11.2026
 // (the way back to the to-do bubble): the page's 'bubble.pull' {x, y}, 'bubble.move' {x, y}, 'bubble.drop' {x, y} and 'bubble.park' {x, y} (dropped on the icon's own place: the bubble goes, as with the ✕)
@@ -38,7 +38,7 @@
 // The page takes that cue only after asking {t:'call.accepted'}, answered {t:'call.accepted', callId} with the ring whose Accept was
 // tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026). App → page
 // 'call.native' {ids}: the rings the app shows itself, to every new page and on every change.
-// 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc}; the app pins the page to that PC for
+// 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc, callId}; the app pins the page to that PC for
 // a minute (PhoneConnection.pageTo – it also returns there after a link flap; a call live on it keeps the pin until its voice
 // ends) and answers {t:'call.pc', pc, on} once the page rides it (on: true) or gives up after MOVE_MS (on: false); 'status'
 // says callPc:true.
@@ -62,6 +62,8 @@ import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
 import android.webkit.WebView;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Supplier;
 import com.teydralab.autark.android.phoneuse.BubblePull;
 import com.teydralab.autark.android.phoneuse.MixedMic;
@@ -198,14 +200,14 @@ final class NativePort {
     /** The page answers a ring from another PC: the phone pins it there (PhoneConnection.pageTo) and the page hears
      *  {t:'call.pc', pc, on} once it rides that PC (on: true), or after MOVE_MS without (on: false – this phone has no channel
      *  to it: the page answers where it is). A page with live voice stays where it is. */
-    private void movePage(String pc, long until) {
+    private void movePage(String pc, String callId, long until) {
         PhoneConnection current = connection.get();
-        boolean there = current != null && !voice && current.pageTo(pc);
+        boolean there = current != null && !voice && current.pageTo(pc, callId);
         if (current == null || voice || there || !current.knows(pc) || SystemClock.uptimeMillis() >= until) {
             try { send(new JSONObject().put("t", "call.pc").put("pc", pc).put("on", there)); } catch (JSONException ignored) { /* never for these values */ }
             return;
         }
-        main.postDelayed(() -> movePage(pc, until), 100);
+        main.postDelayed(() -> movePage(pc, callId, until), 100);
     }
 
     /** 28.11.2026: the phone's "Include phone audio" switch and its words to the page (Settings › General), in English like the page. */
@@ -389,7 +391,7 @@ final class NativePort {
         if (attached != null && sink != null) attached.detach(sink); // P8: its topics go at the device too
         attached = null;
         sink = null;
-        if (voice) voice(false, null, false);
+        if (voice) voice(false, null, false, null);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
         mixStop(null);
@@ -424,11 +426,11 @@ final class NativePort {
             case "clip": { String id = text(in, "id"); if (id != null) ClipPicture.read(activity, id, this::clip); break; }
             case "usage": if (in.has("on") && in.optBoolean("carried")) UsageCount.adopt(activity, in.optBoolean("on")); sendUsage(); break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language")); break;
-            case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected")); break;
+            case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected"), in.optJSONArray("callIds")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
             case "call.accepted": sendAccepted(); break;
-            case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, SystemClock.uptimeMillis() + MOVE_MS); break; }
+            case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, text(in, "callId"), SystemClock.uptimeMillis() + MOVE_MS); break; }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
             case "mix.start": mixStart(text(in, "id")); break;
@@ -485,10 +487,16 @@ final class NativePort {
     private void sendText(WebMessagePort target, String text) {
         main.post(() -> { if (port == target) target.postMessage(new WebMessage(text)); });
     }
-    private void voice(boolean on, String kind, boolean connected) {
+    private void voice(boolean on, String kind, boolean connected, JSONArray callIds) {
         voice = on;
         PhoneConnection current = connection.get();
-        if (current != null) current.callLive(on && "call".equals(kind)); // a pinned page (movePage) stays while its call runs
+        if (current != null) {
+            List<String> ids = new ArrayList<>();
+            if (on && "call".equals(kind) && callIds != null) {
+                for (int i = 0; i < callIds.length(); i++) if (callIds.opt(i) instanceof String) ids.add(callIds.optString(i));
+            }
+            current.callLive(ids);
+        }
         listener.voiceLive(on, kind, connected);
     }
 

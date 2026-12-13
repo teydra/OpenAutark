@@ -103,6 +103,23 @@ test('a call is connected once its voice is up: the app hears that too, a dictat
   stop();
 });
 
+test('the app hears the ringing call leave while another voice stays connected', () => {
+  const chats = signal<readonly TalkingChat[]>([]);
+  const realtime = signal<string | null>('a');
+  const realtimeCallId = signal<string | null>('ring');
+  const voice = voiceSignals({ dictation: signal(false), chats, realtime, realtimeCallId, title: () => 'Call' });
+  const sent: unknown[] = [];
+  const stop = reportToApp(voice.kind, { send: (msg) => { sent.push(msg); return true; }, onPort: () => () => undefined }, voice.connected, voice.callIds);
+  chats.value = [{ conversationId: 'b', callId: 'other' }];
+  realtimeCallId.value = null;
+  realtime.value = null;
+  assert.deepEqual(sent, [
+    { t: 'voice.live', on: true, kind: 'call', connected: true, callIds: ['other', 'ring'] },
+    { t: 'voice.live', on: true, kind: 'call', connected: true, callIds: ['other'] },
+  ]);
+  stop();
+});
+
 test('every Dictation reports its take in dictationLive: start, finish, cancel, and two at once', async () => {
   const deps: DictationDeps = {
     problem: () => undefined,

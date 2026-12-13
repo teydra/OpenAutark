@@ -80,7 +80,7 @@ export class VoiceSessions {
           : index === 0 && this.transcribing ? 'transcribing'
             : chat.awaiting || chat.sending ? 'responding' : 'listening';
       const queued = this.queue.filter((reading) => reading.chat === chat).length;
-      return { id: chat.id, conversationId: chat.conversationId, status, listening: index === 0, ...(queued ? { queued } : {}) };
+      return { id: chat.id, conversationId: chat.conversationId, ...(chat.callId ? { callId: chat.callId } : {}), status, listening: index === 0, ...(queued ? { queued } : {}) };
     });
   }
 

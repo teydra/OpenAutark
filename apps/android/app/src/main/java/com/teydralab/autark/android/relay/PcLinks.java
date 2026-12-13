@@ -19,7 +19,7 @@
 // PC that rang – the page is pinned to it (want) for PIN_MS: it goes there as soon as that PC's channel is open – also one
 // that comes back after a link flap, and also when that PC is behind – and stays while the pin holds, unless that PC
 // refused the page while another did not; a pin never blocks the page (no open channel to that PC: the page rides the
-// rank). A call that is live on that PC when the time is up keeps the pin until its voice ends (callLive): the rank never
+// rank). If the ringing call is live there at expiry, it keeps the pin until its voice ends (callLive): the rank never
 // takes the page off a call in the middle of it.
 // Never: opens or closes a channel itself (PhoneConnection does), or knows what a channel is beyond "closed".
 package com.teydralab.autark.android.relay;
@@ -61,7 +61,8 @@ final class PcLinks<C> {
     /** The PC the page is pinned to (want) and until when (ms, the caller's clock); null: none. */
     private String wanted;
     private long wantedUntil;
-    /** The page has a call's live voice (callLive), and it was on the pinned PC with it: the pin outlasts its time. */
+    /** Only the call that requested this pin can keep it past its deadline. */
+    private String wantedCall;
     private boolean calling;
     private boolean held;
 
@@ -158,15 +159,22 @@ final class PcLinks<C> {
     }
 
     /** The page is pinned to `fp` until `until` – a ring is answered on the PC that rang. At each pick the page rides it when its
-     *  channel is open (a channel that comes back after a flap takes the page again); after `until` the pin is gone, unless a
-     *  call is live on that PC (callLive): then it holds until the voice ends. */
-    synchronized void want(String fp, long until) { wanted = fp; wantedUntil = until; held = false; }
+     *  channel is open (a channel that comes back after a flap takes the page again); after `until` the pin is gone, unless the
+     *  ringing call is live on that PC (callLive): then it holds until the voice ends. */
+    synchronized void want(String fp, long until, String callId) {
+        wanted = fp;
+        wantedUntil = until;
+        wantedCall = callId;
+        calling = held = false;
+    }
 
     /** The page's call voice is live, or ended. A page without a call never holds a pin past its time, and neither does a
      *  call that is live on another PC than the pinned one. */
-    synchronized void callLive(boolean live) { callLive(live, now()); }
+    synchronized void callLive(List<String> ids) { callLive(ids, now()); }
 
-    synchronized void callLive(boolean live, long now) {
+    synchronized void callLive(List<String> ids, long now) {
+        // Other voices can start, stop or take focus without changing the ringing call's hold.
+        boolean live = wantedCall != null && ids.contains(wantedCall);
         if (calling == live) return;
         calling = live;
         held = false;

@@ -21,6 +21,7 @@ export interface VoiceSessionView {
 
 /** One talking chat (the listening one first). */
 export interface VoiceSessionEntry extends VoiceSessionView {
+  callId?: string;
   listening: boolean;
   /** Replies of this chat waiting to be read aloud. */
   queued?: number;

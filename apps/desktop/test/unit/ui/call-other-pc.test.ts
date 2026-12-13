@@ -20,9 +20,9 @@ async function app(done: string[], options: { callPc?: boolean; move?: 'on' | 'g
   const channel = new MessageChannel();
   open.push(channel.port2);
   channel.port2.onmessage = (event: MessageEvent) => {
-    const msg = JSON.parse(event.data as string) as { t: string; pc?: string };
+    const msg = JSON.parse(event.data as string) as { t: string; pc?: string; callId?: string };
     if (msg.t !== 'call.pc') return;
-    done.push(`app: move to ${msg.pc}`);
+    done.push(`app: move to ${msg.pc} for ${msg.callId}`);
     if (options.move !== 'silent') setTimeout(() => channel.port2.postMessage(JSON.stringify({ t: 'call.pc', pc: msg.pc, on: options.move !== 'gave up' })), 10);
   };
   adoptPort(channel.port1);
@@ -55,7 +55,7 @@ function deps(done: string[], starts: Array<Error | undefined> = [], engine: 'li
     voice: async (_conversationId, callId) => { done.push(`voice ${callId}`); return true; },
     miss: () => undefined,
     error: () => undefined,
-    move: (pc, waitMs) => atRingingPc(pc, waitMs ?? 200),
+    move: (pc, callId) => atRingingPc(pc, callId, 200),
     pause: async () => { done.push('pause'); },
   };
 }
@@ -64,14 +64,14 @@ test('the page is on another PC: it is refused there, the app moves it to the PC
   const done: string[] = [];
   await app(done, { callPc: true, move: 'on' });
   await answerRing('ch_a', 'call_far', deps(done, [refused('dev_server')]));
-  assert.deepEqual(done, ['output', 'calls.start there', 'app: move to dev_server', 'pause', 'calls.start there', 'live call_far']);
+  assert.deepEqual(done, ['output', 'calls.start there', 'app: move to dev_server for call_far', 'pause', 'calls.start there', 'live call_far']);
 });
 
 test('the link flaps at the accept: the connection breaks under the ask – asked again until it is answered, no move needed', async () => {
   const done: string[] = [];
   await app(done, { callPc: true });
   await answerRing('ch_a', 'call_far', deps(done, [new Error(LOST_TEXT), refused('dev_server'), new Error(LOST_TEXT)]));
-  assert.deepEqual(done, ['output', 'calls.start there', 'pause', 'calls.start there', 'app: move to dev_server', 'pause', 'calls.start there', 'pause', 'calls.start there', 'live call_far']);
+  assert.deepEqual(done, ['output', 'calls.start there', 'pause', 'calls.start there', 'app: move to dev_server for call_far', 'pause', 'calls.start there', 'pause', 'calls.start there', 'live call_far']);
 });
 
 test('the ring of the PC the page is on: asked once, nothing moved', async () => {
@@ -113,14 +113,14 @@ test('realtime voice: calls.realtimeOpen asks `there` and is asked again after t
   const done: string[] = [];
   await app(done, { callPc: true, move: 'on' });
   await answerRing('ch_a', 'call_far', deps(done, [refused('dev_server')], 'realtime'));
-  assert.deepEqual(done, ['output', 'calls.realtimeOpen there', 'app: move to dev_server', 'pause', 'calls.realtimeOpen there', 'realtime call_far']);
+  assert.deepEqual(done, ['output', 'calls.realtimeOpen there', 'app: move to dev_server for call_far', 'pause', 'calls.realtimeOpen there', 'realtime call_far']);
 });
 
 test('the chat\'s voice conversation (no live or realtime voice): the ring is asked on the PC that rang, then the conversation takes it', async () => {
   const done: string[] = [];
   await app(done, { callPc: true, move: 'on' });
   await answerRing('ch_a', 'call_far', deps(done, [refused('dev_server')], 'free'));
-  assert.deepEqual(done, ['output', 'discard', 'calls.start there', 'app: move to dev_server', 'pause', 'calls.start there', 'voice call_far']);
+  assert.deepEqual(done, ['output', 'discard', 'calls.start there', 'app: move to dev_server for call_far', 'pause', 'calls.start there', 'voice call_far']);
 });
 
 test('realtime voice fails after the tries are used up: the voice conversation takes the call without asking the PC that rang again', async () => {
@@ -145,13 +145,13 @@ test('realtime voice fails after two tries: the voice conversation\'s ask has on
 test('atRingingPc: true when the app says the page rides that PC, false when it gave up or says nothing', async () => {
   const done: string[] = [];
   await app(done, { callPc: true, move: 'on' });
-  assert.equal(await atRingingPc('dev_server', 200), true);
+  assert.equal(await atRingingPc('dev_server', 'call_far', 200), true);
   resetNativePort();
   await app(done, { callPc: true, move: 'gave up' });
-  assert.equal(await atRingingPc('dev_server', 200), false);
+  assert.equal(await atRingingPc('dev_server', 'call_far', 200), false);
   resetNativePort();
   await app(done, { callPc: true, move: 'silent' });
-  assert.equal(await atRingingPc('dev_server', 30), false);
+  assert.equal(await atRingingPc('dev_server', 'call_far', 30), false);
   resetNativePort();
-  assert.equal(await atRingingPc('dev_server', 30), false, 'no app: nothing to wait for');
+  assert.equal(await atRingingPc('dev_server', 'call_far', 30), false, 'no app: nothing to wait for');
 });
