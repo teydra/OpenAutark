@@ -7,6 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.59
 Agent chat search: optional ranking puts matches with more of the query words first, within chats the caller may already read. It is off by default.
+The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 
 ## 0.3.58
 Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
