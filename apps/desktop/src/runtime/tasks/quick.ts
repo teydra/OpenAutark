@@ -56,11 +56,17 @@ export function defaultReceiver(s: Pick<RuntimeServices, 'org' | 'db' | 'chats'>
 
 /** One line of tasks.addLine as a task now – the router's to place or their own (see the header). */
 export async function quickCreate(s: Deps, input: QuickInput, by: string): Promise<QuickTaskResult> {
-  return quickCreateNow(s, input, by);
+  const made = await prepareQuick(s, input, by);
+  return made.finish();
 }
 
 /** quickCreate without a wait: every step is a write on this PC's database, so a send of several lines runs it in one transaction (tasks/line.ts). */
 export function quickCreateNow(s: Deps, input: QuickInput, by: string): QuickTaskResult {
+  return prepareQuick(s, input, by).finish();
+}
+
+/** One creation rule; only the ordinary send gives an immediate router pick a turn before it writes the first line. */
+function prepareQuick(s: Deps, input: QuickInput, by: string): { finish(): QuickTaskResult } {
   const text = input.text.trim();
   const draft = input.takeDraft; // this send is a draft line's Send (tasks/draft.ts): its row becomes the task, its files stay on it
   const attachments = draft ? mergeFiles(draft.files, input.attachments) : input.attachments ?? [];
@@ -69,7 +75,7 @@ export function quickCreateNow(s: Deps, input: QuickInput, by: string): QuickTas
   const clientId = input.clientId ? `qt:${by}:${input.clientId}` : undefined;
   const named = draft ? undefined : input.named;
   const found = clientId && !draft ? new TaskRepo(s.db).byClientId(clientId) : undefined;
-  if (found) return { task: s.tasks.get(found.id) ?? (found as TaskView) };
+  if (found) return { finish: () => ({ task: s.tasks.get(found.id) ?? (found as TaskView) }) };
   const taking = draft; // a draft has no client key: it is found by its id only (line.ts), never by a clientId
   const title = excerpt(text.split(/\r?\n/)[0].trim() || attachments[0]?.name || 'Files', 120);
   const line: Line = { title, notes: text ? restNotes(text, title) : '', attachments, ...(clientId ? { clientId } : {}), ...(taking ? { takeDraft: taking } : {}), ...(named ? { named } : {}) };
@@ -78,8 +84,7 @@ export function quickCreateNow(s: Deps, input: QuickInput, by: string): QuickTas
   const target = !onlyMe && input.at === undefined ? defaultReceiver(s, by) : undefined;
   if (target) {
     const task = handOver(s, { ...input, target }, line, by);
-    firstLine(s, task.id, text, attachments, by);
-    return { task: s.tasks.get(task.id) ?? task };
+    return { finish: () => finishQuick(s, task, text, attachments, by) };
   }
   const task = (s.tasks as unknown as CreatingTasks).create({
     origin: input.origin ?? ORIGINS.todoList, title, notes: line.notes, widget: { type: 'confirm', instructions: title },
@@ -87,6 +92,10 @@ export function quickCreateNow(s: Deps, input: QuickInput, by: string): QuickTas
     ...(input.at !== undefined ? { at: input.at } : {}), ...(input.minutes !== undefined ? { minutes: input.minutes } : {}),
     ...(input.quest ? { parentId: input.quest } : {}), ...(onlyMe ? { private: true } : {}), ...(attachments.length ? { files: attachments } : {}),
   }, { ...(clientId ? { clientId } : {}), ...(taking ? { takeDraft: taking } : {}), ...(named ? { named } : {}) });
+  return { finish: () => finishQuick(s, task, text, attachments, by) };
+}
+
+function finishQuick(s: Deps, task: TaskView, text: string, attachments: Attachment[], by: string): QuickTaskResult {
   firstLine(s, task.id, text, attachments, by);
   return { task: s.tasks.get(task.id) ?? task };
 }

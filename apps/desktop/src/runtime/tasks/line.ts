@@ -28,7 +28,7 @@ import { dayZone } from '../day/clock.ts';
 import { chatAccess } from '../people/access.ts';
 import { isDraftTaskId } from '../../shared/model/task-rank.ts';
 import { draftIdOf, draftRow, writeDraft } from './draft.ts';
-import { quickCreateNow, type QuickInput } from './quick.ts';
+import { quickCreate, quickCreateNow, type QuickInput } from './quick.ts';
 import { TaskRepo } from './repo.ts';
 
 type Deps = Parameters<typeof quickCreateNow>[0];
@@ -111,7 +111,7 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
   const failed: string[] = [];
   let first: unknown;
   for (const [index, todo] of list.entries()) {
-    try { tasks.push(view(quickCreateNow(s, lineOf(todo, index), by).task)); } catch (error) { first ??= error; failed.push(todo.title); }
+    try { tasks.push(view((await quickCreate(s, lineOf(todo, index), by)).task)); } catch (error) { first ??= error; failed.push(todo.title); }
   }
   if (!tasks.length) throw first;
   return { tasks, failed };
