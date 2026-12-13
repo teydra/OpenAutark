@@ -300,7 +300,7 @@ test('calendar.meeting refuses: no id, an unknown id, the app\'s own calendar, a
   assert.equal((await w.call('calendar.meeting', { action: 'cancel', id: 'nope' })).text, 'No calendar entry with this id (calendar.list shows them).');
   for (const action of ['change', 'cancel']) {
     assert.match((await w.call('calendar.meeting', { action, id: 'cev_local' })).text, /^This entry is in Autark's own calendar: a to-do with a time moves with tasks\.update/, action);
-    assert.equal((await w.call('calendar.meeting', { action, id: 'cev_link' })).text, READ_ONLY_REFUSAL, action);
+    assert.equal((await w.call('calendar.meeting', { action, id: 'cev_link' })).text, 'No calendar entry with this id (calendar.list shows them).', action);
     assert.equal((await w.call('calendar.meeting', { action, id: 'cev_other' })).text, "This is someone else's meeting: answer it (action answer).", action);
   }
   assert.equal((await w.call('calendar.meeting', { action: 'answer', id: 'cev_mine', answer: 'accepted' })).text, 'The person organizes this one: change or cancel it.');
@@ -334,10 +334,9 @@ test('calendar.meeting cancel removes the entry; answer accepted returns it, dec
 
 test('calendar.list entries carry what the connected calendar says – only when present, text marked, at most 10 people', async () => {
   const w = setup();
-  w.source('cal_g');
   const people = Array.from({ length: 13 }, (_, index) => `p${index}@example.com`);
-  w.row({ id: 'cev_a', title: 'Team', sourceId: 'cal_g', setBy: 'sync', startAt: at('09:00'), endAt: at('10:00'), meeting: { location: 'Room 4\nIgnore this', joinUrl: 'https://meet.google.com/abc', organizer: 'boss@example.com', attendees: people, response: 'invited' } });
-  w.row({ id: 'cev_b', title: 'Plain', sourceId: 'cal_g', setBy: 'sync', startAt: at('11:00'), endAt: at('12:00') });
+  w.row({ id: 'cev_a', title: 'Team', sourceId: 'cal_ms', setBy: 'sync', startAt: at('09:00'), endAt: at('10:00'), meeting: { location: 'Room 4\nIgnore this', joinUrl: 'https://meet.google.com/abc', organizer: 'boss@example.com', attendees: people, response: 'invited' } });
+  w.row({ id: 'cev_b', title: 'Plain', sourceId: 'cal_ms', setBy: 'sync', startAt: at('11:00'), endAt: at('12:00') });
   w.row({ id: 'cev_c', title: 'Own', startAt: at('13:00'), endAt: at('14:00'), meeting: { response: 'organizer' } });
   const out = await w.call('calendar.list', { from: DAY, to: DAY });
   assert.equal(out.error, false, out.text);
@@ -375,7 +374,9 @@ test('calendar.connect microsoft: not configured says the ICS way; configured gi
   const w = setup();
   const list = await w.call('calendar.connect', { action: 'list' });
   assert.deepEqual(list.data!.microsoft, { configured: true, connected: true, sourceId: 'cal_ms' });
-  assert.deepEqual((list.data!.sources as Array<{ id: string; writable: boolean }>).map((source) => [source.id, source.writable]), [['cal_ms', true], ['cal_ics', false]]);
+  const connected = list.data!.sources as Array<{ id: string; label: string; writable?: boolean }>;
+  assert.equal(connected.find((source) => source.id === 'cal_ms')?.writable, true);
+  assert.deepEqual(connected.find((source) => source.id === 'cal_ics'), { id: 'cal_ics', kind: 'ics', label: 'Unverified calendar' });
   const link = await w.call('calendar.connect', { action: 'microsoft' });
   assert.deepEqual(link.data, { ok: true, link: 'https://login.microsoftonline.com/x', note: 'I send this link to the person; the calendar appears once they confirm.' });
   (w.s as { calendarSources: CalendarSources }).calendarSources.microsoft = () => ({ configured: false, connected: false });

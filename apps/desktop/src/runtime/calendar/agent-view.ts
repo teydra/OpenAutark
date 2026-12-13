@@ -52,7 +52,7 @@ const MAX_PEOPLE = 10;
 const AGENT_READABLE_KINDS: readonly CalendarSourceKind[] = ['microsoft', 'caldav'];
 
 /** What an agent's session is told a Google calendar is called: its own label is the account's address. */
-export const GOOGLE_AGENT_LABEL = 'Google calendar';
+export const GOOGLE_AGENT_LABEL = 'Google Calendar';
 
 /**
  * Google's AI rule (rebuild C, DESIGN "Google's AI rule"): what Autark read from a Google calendar over REST is the
