@@ -49,7 +49,7 @@ import { phoneSocket } from '../pwa/phone-link.ts';
 import { isCall, type CallFrame } from '../../shared/link/frames.ts';
 import { onNative } from '../pwa/native-port.ts';
 import { pcFits } from './pc-floor.ts';
-import { bridge, platform } from './platform.ts';
+import { bridge, electronWindow, platform } from './platform.ts';
 import { RefusalMemory } from './refusal.ts';
 import type { Refusal } from './refusal.ts';
 import { CallQueue } from './rpc-queue.ts';
@@ -72,6 +72,9 @@ interface Transport {
 }
 
 const status = signal<ConnectionStatus>('connecting');
+/** A fresh identity for each admitted, claimed port. A socket or status alone never supplies one. */
+export const desktopPort = electronWindow ? signal<symbol | null>(null) : undefined;
+let runtimeGeneration = 0;
 /** Close code of the last socket the runtime refused (4401), revoked (4403) or did not know (4404); null once it answers. */
 const refused = signal<Refusal | null>(null);
 const refusals = new RefusalMemory();
@@ -169,6 +172,7 @@ function watchAnswer(id: number): void {
 function onClosed(): void {
   if (!transport && status.value === 'closed') return;
   transport = null;
+  if (desktopPort) desktopPort.value = null;
   status.value = 'closed';
   const error = new RpcError({ code: 'unavailable', message: LOST_TEXT });
   for (const [id, entry] of pending) { pending.delete(id); entry.reject(error); }
@@ -189,13 +193,18 @@ function scheduleReconnect(): void {
 }
 
 async function connectPort(): Promise<void> {
+  const generation = runtimeGeneration;
   const port = await requestPort();
-  port.onmessage = (event) => handleFrame(event.data);
-  port.start();
+  if (generation !== runtimeGeneration) { port.close(); throw new Error(LOST); }
   const next: Transport = { send: (frame) => port.postMessage(frame), close: () => port.close() };
+  port.onmessage = (event) => {
+    if (!desktopPort || (transport === next && generation === runtimeGeneration)) handleFrame(event.data);
+  };
+  port.start();
   // Chromium fires 'close' on a port whose other end went away (the runtime process exited).
   port.addEventListener('close', () => { if (transport === next) onClosed(); });
   epochs.opened();
+  if (desktopPort) desktopPort.value = Symbol();
   onOpen(next);
 }
 
@@ -322,6 +331,10 @@ function reconnectNow(): void {
 function watchRuntime(): void {
   if (platform !== 'desktop' || !bridge) return;
   bridge.onRuntime((runtime) => {
+    if (desktopPort && (runtime.state === 'restarting' || runtime.state === 'stopped')) {
+      runtimeGeneration++;
+      desktopPort.value = null;
+    }
     if (epochs.status(runtime, transport !== null) && !connecting) reconnectNow();
   });
 }
