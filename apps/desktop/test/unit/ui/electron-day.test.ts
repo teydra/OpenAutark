@@ -217,11 +217,29 @@ test('Electron calendar follows the current authentication and each mounted sele
   runtime!({ state: 'up' });
   await settle();
   await login('reconnected');
-  port.take('calendar.list')(list('fresh'));
+  const other = { ...row('other'), ownerId: 'other' };
+  const appointments = (id: string) => ({ ...list(id), events: [row(id), other] });
+  port.take('calendar.list')(appointments('fresh'));
   await settle();
   old.send({ event: 'calendar.upserted', data: row('old-port') });
   assert.equal(frames.length, 0);
   assert.deepEqual(side.ids(), ['fresh']);
+
+  // Owner appointments stay in scope through both the frame and the refresh answer.
+  const view = side.view();
+  const owners = () => view.window.peek()?.list.events.map((event) => event.ownerId);
+  assert.deepEqual(owners(), ['human']);
+  const refresh = loadDay(view.range, { view });
+  await settle();
+  port.send({ event: 'calendar.upserted', data: row('added') });
+  port.send({ event: 'calendar.upserted', data: { ...other, id: 'other-update' } });
+  frames.splice(0).forEach((fn) => fn());
+  assert.deepEqual(owners(), ['human', 'human']);
+  port.take('calendar.list')(appointments('refreshed'));
+  await refresh;
+  assert.deepEqual(owners(), ['human', 'human']);
+  assert.deepEqual(side.ids(), ['refreshed', 'added']);
+
   // A queued retry from a failed snapshot must not steal a newer attempt on the same connection.
   rpc.refresh();
   await settle();

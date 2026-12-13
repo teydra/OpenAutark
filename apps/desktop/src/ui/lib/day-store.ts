@@ -20,7 +20,7 @@ import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import type { LoadCall } from './load.ts';
 import { desktopPort, rpc } from './rpc.ts';
 import { can } from './session.ts';
-import { NEXT_FRAME, calendarBuffer, withChanges, type CalendarWindow, type DayRange } from './day-window.ts';
+import { NEXT_FRAME, calendarBuffer, inDayScope, withChanges, type CalendarWindow, type DayRange } from './day-window.ts';
 
 export type { CalendarWindow, DayRange };
 /** The window's pure updates (lib/day-window.ts). */
@@ -81,7 +81,8 @@ function readList(value: unknown, tz: string): CalendarList | null {
   const list = value as Partial<CalendarList> | null;
   if (!list || typeof list !== 'object' || !Array.isArray(list.events)) return null;
   return {
-    events: list.events, tasks: Array.isArray(list.tasks) ? list.tasks : [], agentRuns: Array.isArray(list.agentRuns) ? list.agentRuns : [],
+    events: list.events.filter(inDayScope),
+    tasks: Array.isArray(list.tasks) ? list.tasks : [], agentRuns: Array.isArray(list.agentRuns) ? list.agentRuns : [],
     tz: knownZone(list.tz) ?? tz, staleSources: Array.isArray(list.staleSources) ? list.staleSources : [],
   };
 }
