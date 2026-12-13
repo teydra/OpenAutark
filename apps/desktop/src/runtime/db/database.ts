@@ -3,8 +3,8 @@
 // Owns: connection, pragmas, prepared-statement cache, transactions, JSON column helpers.
 // Never: business logic. Repositories in src/runtime/store/* build on this.
 
-import { companyOwnership, type CompanyOwnership } from '../../host/company-ownership.ts';
-import { basename, dirname } from 'node:path';
+import { companyOwnership, privateFile, type CompanyOwnership } from '../../host/company-ownership.ts';
+import { basename, dirname, resolve } from 'node:path';
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 
 export type Row = Record<string, unknown>;
@@ -17,8 +17,10 @@ export class Db {
   private depth = 0;
 
   constructor(path: string, options: { readonly?: boolean } = {}) {
-    if (path !== ':memory:' && basename(path).toLowerCase() === 'workforce.db') {
-      this.ownership = companyOwnership(dirname(path), 'shared');
+    if (path !== ':memory:') {
+      path = resolve(path);
+      privateFile(path); // reject file aliases even when the basename differs
+      if (basename(path).toLowerCase() === 'workforce.db') this.ownership = companyOwnership(dirname(path), 'shared');
     }
     let raw: DatabaseSync | undefined;
     try {

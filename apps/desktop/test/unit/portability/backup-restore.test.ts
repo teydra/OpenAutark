@@ -3,6 +3,7 @@
 // staged, then put back at the next start with the replaced data moved aside; "Export" = one JSON file with the
 // agent, its folder's texts and its notes (secrets redacted).
 
+import '../db/synthetic-replacement.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';

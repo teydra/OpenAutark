@@ -2,6 +2,7 @@
 // newer than this app's schema and moves nothing; the set-aside folders are pruned to KEEP_REPLACED at each restore
 // (never the one just made).
 
+import '../db/synthetic-replacement.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -18,8 +19,9 @@ import type { StartProblem } from '../../../src/shared/model/repair.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
 function tempData(t: { after(fn: () => void): void }): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-safety-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-safety-'));
+  const dir = mkdtempSync(path.join(root, 'company-'));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return dir;
 }
 
@@ -65,4 +67,23 @@ test('restores keep only the newest set-aside folders (never the one just made)'
   assert.equal(restarts.n, KEEP_REPLACED + 2);
   assert.deepEqual(replacedFolders(dir).map((folder) => folder.path), kept.slice(-KEEP_REPLACED).reverse());
   assert.equal(pruneReplaced(dir, kept.at(-1)!), 0, 'nothing more to prune');
+});
+
+test('repair rejects a dependent copy before moving live data and fences a corrupt promotion', async t => {
+  const dir = tempData(t);
+  upgraded(dir);
+  const restarts = { n: 0 };
+  const id = '0.9.0-s113';
+  const file = path.join(backupDir(dir), id + '.db');
+  const sidecar = file + '-wal';
+  writeFileSync(sidecar, 'dependent');
+  await assert.rejects(service(dir, restarts).restore(id), { code: 'conflict' });
+  assert.deepEqual(replacedFolders(dir), []);
+  rmSync(sidecar);
+  writeFileSync(file, Buffer.alloc(512, 1));
+  await assert.rejects(service(dir, restarts).restore(id), { code: 'conflict' });
+  const [kept] = replacedFolders(dir);
+  assert.throws(() => new Db(path.join(dir, 'workforce.db')), { code: 'conflict' });
+  assert.throws(() => new Db(path.join(kept.path, 'workforce.db')), { code: 'conflict' });
+  assert.equal(restarts.n, 0);
 });

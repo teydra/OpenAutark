@@ -128,7 +128,7 @@ test('another company on the PC is signed in with that home: the row goes here, 
   writeFileSync(book, 'not a database');
   assert.deepEqual(files(), [], 'accounts that cannot be read: in doubt the sign-in stays');
   rmSync(book);
-  assert.deepEqual(files(), [path.join(home, 'auth.json')], 'nobody else uses it: it goes with the row');
+  assert.deepEqual(files(), [], 'a missing database cannot prove the sign-in is unused');
 });
 
 test('login files go only from a home sync made for this very account: not a default home, another folder, a home another row uses, or an odd id', () => {

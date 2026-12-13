@@ -16,6 +16,7 @@
 // before anything else and ends – no window, no lock, no company, no run state.
 // Owns: process-level lifecycle hooks. Never: business logic or long synchronous work (that elevated job aside).
 
+import { startupOwnership } from '../host/company-ownership.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
@@ -52,9 +53,11 @@ if (company) app.setPath('userData', companyDir(firstData, company));
 // 04.12.2026: data this version cannot open goes aside as a whole folder before anything opens a file in it (old-profile.ts).
 const freshArg = process.argv.find(arg => arg.startsWith(FRESH_FLAG));
 const profile = { dataDir: app.getPath('userData'), version: app.getVersion() };
+if (picked !== undefined) startupOwnership(profile.dataDir).close();
 const fresh = picked !== undefined && freshArg ? applyFreshStart(profile, freshArg.slice(FRESH_FLAG.length)) : undefined;
 // The isolated UI harness can show the fallback screen without forcing a real rename failure.
 if (picked !== undefined && !fresh && !(testData && process.env.WORKFORCE_TEST_KEEP_PROFILE === '1')) moveAsideOldProfile(profile);
+if (picked !== undefined) startupOwnership(profile.dataDir).close();
 const companies = testData ? null : { first: company ? firstData : app.getPath('userData'), dir: companiesDir(firstData) };
 
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null); // macOS gets a minimal Edit menu after ready

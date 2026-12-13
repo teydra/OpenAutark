@@ -4,6 +4,7 @@
 // sign-ins (PR4), the connectors and the device connections (before the peer listener) included – and the database closes last.
 // Owns: these assertions only. Never: a whole runtime, network, real CLIs or timers.
 
+import '../db/synthetic-replacement.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

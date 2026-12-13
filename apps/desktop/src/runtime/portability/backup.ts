@@ -13,6 +13,7 @@
 // Owns: the snapshot folder, the copy, the manifest and the check of a backup folder. Never: keeps a half written
 // snapshot (a failed backup removes what it wrote).
 
+import { companyOwnership, REPLACING } from '../../host/company-ownership.ts';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -49,7 +50,7 @@ const NOT_COPIED = new Set([DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, `${DB_F
  */
 export const isTempFile = (name: string): boolean => name.endsWith('.tmp') || name.endsWith('.part');
 /** An entry of <data> the backup leaves out: listed above, one of Electron's own (Chromium keeps them open: a copy fails on a locked file), or a temp file. */
-const leftOut = (entry: string): boolean => NOT_COPIED.has(entry) || isElectronProfileEntry(entry) || isTempFile(entry);
+const leftOut = (entry: string): boolean => NOT_COPIED.has(entry) || entry.endsWith('.workforce-lock') || entry.endsWith(REPLACING) || isElectronProfileEntry(entry) || isTempFile(entry);
 
 /**
  * Copies one entry (file or folder, recursively) into the snapshot without temp files or the folders in `skip`. A file
@@ -149,7 +150,10 @@ async function targetFolder(input: BackupInput): Promise<{ folder: string; creat
 /** Creates the snapshot folder; its path and size. */
 export async function createBackup(input: BackupInput): Promise<{ path: string; bytes: number; manifest: BackupManifest }> {
   const { folder, created } = await targetFolder(input);
-  await mkdir(folder, { recursive: true });
+  await mkdir(path.dirname(folder), { recursive: true });
+  using destination = companyOwnership(folder, 'exclusive');
+  if (created) await mkdir(folder);
+  else if ((await readdir(folder)).length) throw new WorkforceError('conflict', 'Choose an empty folder for the backup.');
   try {
     const dbFile = path.join(folder, DB_FILE);
     input.db.run('VACUUM INTO ?', [dbFile]);
@@ -167,7 +171,7 @@ export async function createBackup(input: BackupInput): Promise<{ path: string; 
     const skip = [path.join(input.paths.blobs ?? path.join(input.paths.data, 'blobs'), 'tmp')];
     for (const entry of await readdir(input.paths.data)) {
       const source = path.join(input.paths.data, entry);
-      if (leftOut(entry) || entry.startsWith('before-restore-') || path.resolve(source) === temp || isInside(folder, source)) continue;
+      if (leftOut(entry) || (entry.startsWith('before-restore-') || entry.startsWith('before-repair-')) || path.resolve(source) === temp || isInside(folder, source)) continue;
       await copyEntry(source, path.join(folder, entry), { skip, timestamps: true });
     }
     const skills = path.join(input.paths.workspace, 'skills');

@@ -48,11 +48,11 @@ export class OldDb {
   /** Opens `<oldDir>/workforce.db` (see the header); `tempRoot` holds a copy when the WAL has content. Throws when it cannot be read. */
   static open(oldDir: string, tempRoot: string): OldDb {
     const file = path.join(oldDir, OLD_DATABASE);
-    if (!existsSync(file)) throw new Error('no database in the old folder');
     const ownership = companyOwnership(oldDir, 'shared');
     let copyDir: string | undefined;
     let raw: DatabaseSync | undefined;
     try {
+      if (!existsSync(file)) throw new Error('no database in the old folder');
       if (walBytes(file) > 0) {
         mkdirSync(tempRoot, { recursive: true });
         copyDir = mkdtempSync(path.join(tempRoot, 'old-data-'));

@@ -4,6 +4,7 @@
 // restore moves the live database aside (kept), puts the copy back, clears the problem and
 // restarts; retry clears it and restarts; on a normal runtime retry/restore are refused.
 
+import '../db/synthetic-replacement.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';

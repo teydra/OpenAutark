@@ -4,7 +4,7 @@
 // Both layers call the same function, so the to-do never offers what the start would refuse.
 // Owns: the read-only schema peek and the openable rule. Never changes the profile. Ownership lives beside it.
 
-import { companyOwnership, type CompanyOwnership } from './company-ownership.ts';
+import { privateFile, companyOwnership, type CompanyOwnership } from './company-ownership.ts';
 import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -26,6 +26,7 @@ function walBytes(file: string): number {
 export function readSchema(file: string, owner?: CompanyOwnership): number | 'unreadable' | undefined {
   try {
     using ownership = owner?.covers(path.dirname(file)) ? undefined : companyOwnership(path.dirname(file), 'shared');
+    privateFile(file);
     const quiet = walBytes(file) === 0 ? peekSchema(file, true) : undefined;
     return quiet === undefined || quiet === 'unreadable' ? peekSchema(file, false) : quiet;
   } catch { return undefined; }

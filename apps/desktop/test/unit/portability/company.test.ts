@@ -5,6 +5,7 @@
 // next free company folder and lets main open it.
 // Owns: these assertions only. Never: starts a company or touches the real data folders.
 
+import '../db/synthetic-replacement.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';

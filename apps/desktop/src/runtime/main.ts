@@ -6,6 +6,7 @@
 // headless CLI (cli.ts) alike. The restore call and the stop steps live in compose/lifecycle.ts.
 // Owns: the start order, what a host power event restarts (afterPower) and when the stop runs. Never: business logic; never polls.
 
+import { startupOwnership } from '../host/company-ownership.ts';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ClientScope } from '../shared/api/protocol.ts';
@@ -78,7 +79,11 @@ export interface Runtime {
 export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const startedAt = Date.now();
   // The plans' homes: this PC's one logins folder beside its companies, shared by all of them (16.11.2026).
-  const paths = ensurePaths(createPaths({ data: options.dataDir, resources: options.resourcesDir, workspace: options.workspaceDir, accounts: loginsFolder(options.host.app) }));
+  const paths = createPaths({ data: options.dataDir, resources: options.resourcesDir, workspace: options.workspaceDir, accounts: loginsFolder(options.host.app) });
+  {
+    using startup = startupOwnership(paths.data);
+    ensurePaths(paths);
+  }
   const log = new FileLogger({ dir: paths.logs, clock: systemClock, console: options.consoleLog ?? false });
   log.info('runtime starting', { version: options.version, host: options.host.kind });
   // task_ss5jx8n6: which bash works on this Windows PC (Git Bash, else WSL, else none – engines/posix-shell.ts), once per
@@ -91,6 +96,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // A restore staged by system.restore replaces the data now – before createCore opens the
   // database; a v2 backup's skills go back into the workspace (MM8).
   await restoreAtStart(paths, log, options.host);
+  using startupLease = startupOwnership(paths.data);
   clearBrowserTmp(paths.temp); // a Login Data copy a crash left behind (secrets/browser-copy.ts)
 
   let port = 0;

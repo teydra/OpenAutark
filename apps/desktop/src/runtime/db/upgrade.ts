@@ -18,7 +18,7 @@
 // live data, or puts SQL text or paths of the person's files into an error message beyond the data
 // folder's own names.
 
-import { companyOwnership } from '../../host/company-ownership.ts';
+import { privateFile, companyOwnership } from '../../host/company-ownership.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -105,6 +105,7 @@ export function openDatabase(options: OpenOptions): Db {
   // Overlap the probe with the lifetime lease taken by Db.
   using ownership = companyOwnership(path.dirname(options.file), 'shared');
   if (unmoved(options)) throw new UpgradeError('migration_failed', olderFolder(), { legacyFolder: true });
+  privateFile(options.file);
   probe(options.file);
   let db: Db | undefined;
   let from: number;
@@ -151,6 +152,7 @@ export function upgradePending(file: string): boolean {
   if (!existsSync(file)) return false;
   try {
     using ownership = companyOwnership(path.dirname(file), 'shared');
+    privateFile(file);
     using raw = new DatabaseSync(file, { readOnly: true });
     const row = raw.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value?: string } | undefined;
     const schema = Number(row?.value ?? 0);

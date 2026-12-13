@@ -2,6 +2,7 @@
 // fresh folder starts as a first run and notes where the data lies; data from a newer app, a failed safety copy and
 // supported data stay where they are (repair screen or normal upgrade); a rename that keeps failing moves nothing.
 
+import '../db/synthetic-replacement.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -95,7 +96,7 @@ test('a schema-90 profile goes aside whole and byte for byte; the fresh folder s
   try { assert.equal(storedSchema(db), SCHEMA_VERSION); } finally { db.close(); }
   // The second start leaves everything where it is.
   assert.deepEqual(moveAsideOldProfile({ dataDir: data, version: VERSION, now: () => NOW + 60_000 }), { kind: 'none' });
-  assert.deepEqual(readdirSync(parent).sort(), ['.Autark.workforce-lock', 'Autark', 'Autark-old-2026-12-04T18-30-00']);
+  assert.deepEqual(readdirSync(parent).sort(), ['.Autark-old-2026-12-04T18-30-00.workforce-lock', '.Autark.workforce-lock', 'Autark', 'Autark-old-2026-12-04T18-30-00']);
   assert.deepEqual(hashes(aside), before);
 });
 
@@ -172,7 +173,7 @@ test('a folder that stays busy is not moved: nothing changes and the repair scre
   assert.deepEqual(result, { kind: 'failed', reason: 'older_schema', code: 'EPERM' });
   assert.equal(tries, RETRIES);
   assert.equal(waits.length, RETRIES - 1);
-  assert.deepEqual(readdirSync(parent).sort(), ['.Autark.workforce-lock', 'Autark']);
+  assert.deepEqual(readdirSync(parent).sort(), ['.Autark-old-2026-12-04T18-30-00.workforce-lock', '.Autark.workforce-lock', 'Autark']);
   const after = hashes(data);
   assert.match(readFileSync(path.join(data, 'logs', 'main.log'), 'utf8'), /could not be set aside \(older_schema, EPERM\)/);
   delete after['logs/main.log'];
@@ -196,7 +197,7 @@ test('Windows: an open file in the folder (as Chromium\'s lockfile once the lock
   try {
     const result = moveAsideOldProfile({ dataDir: data, version: VERSION, now: () => NOW, sleep: () => undefined });
     assert.equal(result.kind, 'failed');
-    assert.deepEqual(readdirSync(parent).sort(), ['.Autark.workforce-lock', 'Autark']);
+    assert.deepEqual(readdirSync(parent).filter(name => !name.endsWith('.workforce-lock')), ['Autark']);
   } finally {
     closeSync(handle);
   }
@@ -273,6 +274,6 @@ test('confirmed start reports a failed rename and keeps all data in place; a fai
     assert.equal(result.kind, 'failed');
     if (result.kind === 'failed') assert.match(result.message, /Your data folder was not moved/);
     assert.deepEqual(hashes(dir), before);
-    assert.deepEqual(readdirSync(parent).sort(), ['.Autark.workforce-lock', 'Autark']);
+    assert.deepEqual(readdirSync(parent).filter(name => !name.endsWith('.workforce-lock')), ['Autark']);
   }
 });

@@ -9,12 +9,13 @@
 // are carried over from the database that was live (machine-bound.ts), so a restore on another PC keeps that
 // PC's identity; where none was live (16.11.2026: an imported company's new folder, portability/company.ts) the backup's
 // own are dropped and that start makes new ones. An export's secrets.csv never goes into the data folder.
-// The outcome lands in restore-result.json (system.restoreStatus); a failure rolls back.
+// The outcome lands in restore-result.json (system.restoreStatus); interrupted swaps stay marked for recovery.
 // Owns: the marker, the swap and the result file. Never: runs while the database is open, or retries a failed
 // restore at every start (a failed marker is renamed to restore-failed.json).
 
-import { companyOwnership } from '../../host/company-ownership.ts';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { replaceDatabase } from '../db/replacement.ts';
+import { companyOwnership, privateFile, REPLACING, RESTORE_MARKER, requireReplacement } from '../../host/company-ownership.ts';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -23,7 +24,7 @@ import type { Logger } from '../contracts.ts';
 import { AGENT_SKILLS, DB_FILE, EXPORT_SECRETS, MACHINE_KEY_FILE, MANIFEST_FILE, WORKSPACE_SKILLS, checkBackup, stamp } from './backup.ts';
 import { carryOver, forgetBound } from './machine-bound.ts';
 
-export const RESTORE_MARKER = 'restore-from.json';
+export { RESTORE_MARKER };
 const RESTORE_FAILED = 'restore-failed.json';
 const RESULT_FILE = 'restore-result.json';
 const MARKER_FORMAT = 'workforce-restore';
@@ -31,7 +32,7 @@ const MARKER_FORMAT = 'workforce-restore';
  * Always moved aside: the database files, the settings, the look, the agent folders and the memory tree (the backup's copies
  * come back; a backup from before the folders gets them written from its database at the start).
  */
-const ALWAYS = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, `${DB_FILE}-journal`, 'settings.json', 'theme.css', 'agents', 'memory'];
+const ALWAYS = ['settings.json', 'theme.css', 'agents', 'memory'];
 /** Backup entries that are not data-folder entries (the manifest, the workspace's and its agents' skills, a v2 backup's own skills
  *  layout) or never put back (another PC's runtime.key, in a backup made before it was left out; an export's readable secrets). */
 const NOT_DATA = new Set([MANIFEST_FILE, WORKSPACE_SKILLS, AGENT_SKILLS, 'skills', MACHINE_KEY_FILE, EXPORT_SECRETS]);
@@ -41,6 +42,8 @@ interface Result { ok: boolean; at: number; from: string; backupAt?: number; err
 
 /** Writes the marker (atomically) after the caller checked the backup folder. */
 export function stageRestore(dataDir: string, folder: string, now: number): void {
+  requireReplacement();
+  using lease = companyOwnership(dataDir, 'shared');
   const marker: Marker = { format: MARKER_FORMAT, version: 1, path: path.resolve(folder), stagedAt: now };
   const file = path.join(dataDir, RESTORE_MARKER);
   writeFileSync(`${file}.part`, `${JSON.stringify(marker, null, 2)}\n`, { mode: 0o600 });
@@ -49,7 +52,7 @@ export function stageRestore(dataDir: string, folder: string, now: number): void
 
 /** True when a restore waits for this start. */
 export function restorePending(dataDir: string): boolean {
-  return existsSync(path.join(dataDir, RESTORE_MARKER));
+  return privateFile(path.join(dataDir, RESTORE_MARKER));
 }
 
 /** The staged restore, or undefined when none waits or the marker is unreadable. */
@@ -83,8 +86,7 @@ function fail(dataDir: string, log: Logger, error: unknown, at: number, from = '
   const message = error instanceof Error ? error.message : String(error);
   log.error('staged restore not applied', { error: message });
   writeResult(dataDir, { ok: false, at, from, error: message });
-  try { renameSync(path.join(dataDir, RESTORE_MARKER), path.join(dataDir, RESTORE_FAILED)); } catch { /* best effort */ }
-  try { rmSync(path.join(dataDir, RESTORE_MARKER), { force: true }); } catch { /* best effort */ }
+  renameSync(path.join(dataDir, RESTORE_MARKER), path.join(dataDir, RESTORE_FAILED));
   return false;
 }
 
@@ -98,45 +100,49 @@ export interface ApplyOptions {
 /** True when a staged restore was applied (the caller then opens the restored database). */
 export function applyPendingRestore(dataDir: string, log: Logger, options: ApplyOptions = {}): boolean {
   const now = options.now ?? Date.now();
-  const markerFile = path.join(dataDir, RESTORE_MARKER);
-  if (!existsSync(markerFile)) return false;
+  if (!restorePending(dataDir)) return false;
+  requireReplacement();
   using ownership = companyOwnership(dataDir, 'exclusive');
-  if (!existsSync(markerFile)) return false;
+  dataDir = ownership.dir;
+  const markerFile = path.join(dataDir, RESTORE_MARKER);
+  if (!privateFile(markerFile)) return false;
   let folder = '';
   let backupAt = 0;
   try {
     const marker = JSON.parse(readFileSync(markerFile, 'utf8')) as Partial<Marker>;
     if (marker?.format !== MARKER_FORMAT || typeof marker.path !== 'string' || !path.isAbsolute(marker.path)) throw new WorkforceError('bad_request', 'The restore marker is invalid.');
     folder = marker.path;
-    backupAt = checkBackup(folder).createdAt; // again: the folder may have changed since it was staged
+  } catch (error) {
+    return fail(dataDir, log, error, now, folder);
+  }
+  using source = companyOwnership(folder, 'exclusive');
+  folder = source.dir;
+  try {
+    backupAt = checkBackup(folder).createdAt;
   } catch (error) {
     return fail(dataDir, log, error, now, folder);
   }
 
   const fallback = path.join(dataDir, `before-restore-${stamp(now, true)}`);
-  const entries = readdirSync(folder).filter((name) => !NOT_DATA.has(name));
-  const replaced = [...new Set([...ALWAYS, ...entries])];
-  const moved: string[] = [];
-  const copied: string[] = [];
-  let skillsMoved = false;
+  const entries = readdirSync(folder).filter(name => !NOT_DATA.has(name) && !source.files.includes(name));
+  if (entries.some(name => name.endsWith('.workforce-lock') || name.endsWith(REPLACING) ||
+      name.startsWith('before-') || [RESTORE_MARKER, RESULT_FILE, 'backups'].includes(name))) {
+    throw new WorkforceError('conflict', 'Backup contains reserved recovery entries.');
+  }
+  const replaced = new Set([...ALWAYS, ...entries]);
   const skills = options.workspace ? path.join(options.workspace, 'skills') : undefined;
   const agents = options.workspace ? path.join(options.workspace, 'agents') : undefined;
   const carried = path.join(folder, AGENT_SKILLS);
-  const ownMoved: string[] = [];
-  const ownCopied: string[] = [];
-  try {
-    mkdirSync(fallback, { recursive: true, mode: 0o700 });
+  replaceDatabase(ownership, fallback, path.join(folder, DB_FILE), 'restore', () => {
     for (const name of replaced) {
       if (!existsSync(path.join(dataDir, name))) continue;
       renameSync(path.join(dataDir, name), path.join(fallback, name));
-      moved.push(name);
     }
     for (const name of entries) {
-      copied.push(name);
       cpSync(path.join(folder, name), path.join(dataDir, name), { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
     }
     if (skills && existsSync(path.join(folder, WORKSPACE_SKILLS))) {
-      if (existsSync(skills)) { renameSync(skills, path.join(fallback, WORKSPACE_SKILLS)); skillsMoved = true; }
+      if (existsSync(skills)) renameSync(skills, path.join(fallback, WORKSPACE_SKILLS));
       cpSync(path.join(folder, WORKSPACE_SKILLS), skills, { recursive: true, verbatimSymlinks: true });
     }
     if (agents && existsSync(carried)) {
@@ -144,39 +150,25 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
         if (!existsSync(path.join(agents, slug, 'skills'))) continue;
         mkdirSync(path.join(fallback, AGENT_SKILLS), { recursive: true });
         renameSync(path.join(agents, slug, 'skills'), path.join(fallback, AGENT_SKILLS, slug));
-        ownMoved.push(slug);
       }
       for (const slug of readdirSync(carried)) {
-        ownCopied.push(slug);
         cpSync(path.join(carried, slug), path.join(agents, slug, 'skills'), { recursive: true, verbatimSymlinks: true });
       }
     }
-  } catch (error) {
-    for (const name of copied) { try { rmSync(path.join(dataDir, name), { recursive: true, force: true }); } catch { /* keep going */ } }
-    for (const name of moved) { try { renameSync(path.join(fallback, name), path.join(dataDir, name)); } catch (moveError) { log.error('restore rollback failed', { name, fallback, error: String(moveError) }); } }
-    if (skills && skillsMoved) { try { rmSync(skills, { recursive: true, force: true }); renameSync(path.join(fallback, WORKSPACE_SKILLS), skills); } catch { /* the fallback keeps them */ } }
-    for (const slug of ownCopied) { try { rmSync(path.join(agents!, slug, 'skills'), { recursive: true, force: true }); } catch { /* keep going */ } }
-    for (const slug of ownMoved) { try { renameSync(path.join(fallback, AGENT_SKILLS, slug), path.join(agents!, slug, 'skills')); } catch { /* the fallback keeps them */ } }
-    try { if (!readdirSync(fallback).length) rmdirSync(fallback); } catch { /* keep the folder */ }
-    return fail(dataDir, log, error, now, folder);
-  }
 
-  // This PC's identity and keys come from the database that was live until now (failure only costs re-entry); with none
-  // live (a new folder) the backup's go and this start makes new ones.
-  if (existsSync(path.join(dataDir, DB_FILE))) {
-    let restored: DatabaseSync | undefined;
-    try {
-      restored = new DatabaseSync(path.join(dataDir, DB_FILE));
-      if (moved.includes(DB_FILE)) carryOver(restored, path.join(fallback, DB_FILE));
-      else forgetBound(restored);
-    } catch (error) {
-      log.warn('restore: keys of this PC not carried over', { error: String(error) });
-    } finally {
-      try { restored?.close(); } catch { /* ignore */ }
+    {
+      using restored = new DatabaseSync(path.join(dataDir, DB_FILE));
+      restored.exec('SELECT count(*) FROM sqlite_schema');
+      try {
+        if (ownership.files.length) carryOver(restored, path.join(fallback, DB_FILE));
+        else forgetBound(restored);
+      } catch (error) {
+        log.warn('restore: keys of this PC not carried over', { error: String(error) });
+      }
     }
-  }
-  writeResult(dataDir, { ok: true, at: now, from: folder, backupAt });
-  try { rmSync(markerFile, { force: true }); } catch { /* a leftover marker is checked again next start */ }
+    writeResult(dataDir, { ok: true, at: now, from: folder, backupAt });
+    unlinkSync(markerFile);
+  });
   log.info('staged restore applied', { from: folder, previous: fallback });
   return true;
 }

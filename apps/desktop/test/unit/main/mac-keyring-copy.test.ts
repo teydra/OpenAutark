@@ -1,6 +1,7 @@
 // 3.4.43 (09.12.2026): after the Mac key copy finishes unsuccessfully, the recovery box always ends the process,
 // and the next start runs the copy again on the untouched original item (src/main/mac-keyring-copy.ts, keyring-name.ts).
 // A signed Mac saw the old box stay open after its one button, and a folder holding only the marker went aside before the copy.
+import '../db/synthetic-replacement.ts';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -271,7 +272,7 @@ test('marker-only test folder beside the old name\'s data: it stays where it is,
   const moved = moveAsideOldProfile({ dataDir: data, version: '0.3.44' });
   assert.equal(moved.kind, 'moved');
   assert.equal(moved.kind === 'moved' && moved.aside, undefined, 'no "Autark-old-…" folder');
-  assert.deepEqual(readdirSync(parent).sort(), ['Autark', OLD_FOLDER]);
+  assert.deepEqual(readdirSync(parent).sort(), ['.Autark.workforce-lock', `.${OLD_FOLDER}.workforce-lock`, 'Autark', OLD_FOLDER]);
   assert.equal(readMarker(data), OLD_FOLDER, 'the marker is still in place before the copy');
   assert.ok(existsSync(path.join(data, OLD_PROFILE_FILE)), 'the first run still says where the old data is');
   assert.ok(mayCopyKeyring(fakeApp(data), 'darwin'), 'the preserved marker selects the copy');

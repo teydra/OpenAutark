@@ -9,6 +9,7 @@
 // Owns: listing the set-aside folders and pruning them. Never: reads their
 // contents, deletes a pre-update copy (db/upgrade.ts does) or the folder a restore just made.
 
+import { companyOwnership } from '../../host/company-ownership.ts';
 import { readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -44,7 +45,11 @@ export function pruneReplaced(dataDir: string, current: string, keep = KEEP_REPL
   for (const folder of replacedFolders(dataDir)) {
     if (path.resolve(folder.path) === path.resolve(current)) continue;
     if (kept < keep - 1) { kept++; continue; }
-    try { rmSync(folder.path, { recursive: true, force: true }); removed++; } catch { /* in use: the next restore tries again */ }
+    try {
+      using ownership = companyOwnership(folder.path, 'exclusive');
+      rmSync(folder.path, { recursive: true, force: true });
+      removed++;
+    } catch { /* in use: the next restore tries again */ }
   }
   return removed;
 }

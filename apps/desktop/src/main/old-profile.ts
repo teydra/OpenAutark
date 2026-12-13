@@ -18,7 +18,7 @@
 // Never: deletes, copies or changes the old data (a rename that failed leaves one line in its logs, as the repair start
 // after it does), overwrites a folder, or touches another company's folder.
 
-import { companyOwnership, type CompanyOwnership } from '../host/company-ownership.ts';
+import { companyOwnership, requireReplacement, type CompanyOwnership } from '../host/company-ownership.ts';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -119,7 +119,7 @@ export function asideName(dataDir: string, now: number): string {
   const base = `${path.basename(dir)}-old-${new Date(now).toISOString().slice(0, 19).replace(/:/g, '-')}`;
   for (let n = 1; ; n += 1) {
     const candidate = path.join(path.dirname(dir), n === 1 ? base : `${base}-${n}`);
-    if (!existsSync(candidate)) return candidate;
+    if (!lstatSync(candidate, { throwIfNoEntry: false })) return candidate;
   }
 }
 
@@ -183,9 +183,20 @@ export function moveAsideOldProfile(input: MoveAsideInput): MoveAside {
   // The old name's folder stays where it is; "Autark" goes aside only when something of its own lies in it (a repair start's journal).
   const move = verdict.reason !== 'old_folder' || hasOwnEntries(dataDir);
   const aside = move ? asideName(dataDir, now) : undefined;
+  if (aside && !lstatSync(dataDir).isDirectory()) return { kind: 'held' };
+  using leases = new DisposableStack();
+  let complete;
+  try {
+    requireReplacement();
+    if (aside) {
+      leases.use(companyOwnership(aside, 'exclusive'));
+      complete = owner.beginReplacement(aside);
+    }
+  } catch { return { kind: 'held' }; }
   if (aside) {
     const code = renameWithRetry(dataDir, aside, input);
     if (code) {
+      complete?.();
       logLine(dataDir, `old profile could not be set aside (${verdict.reason}, ${code}); the repair screen shows`, now);
       return { kind: 'failed', reason: verdict.reason, code };
     }
@@ -196,7 +207,8 @@ export function moveAsideOldProfile(input: MoveAsideInput): MoveAside {
     path: verdict.reason === 'old_folder' ? path.join(path.dirname(dataDir), OLD_FOLDER) : aside!,
     at: now,
   };
-  writeNote(dataDir, note); // the start goes on fresh even without it; only the first run's line is missing
+  if (!writeNote(dataDir, note)) return { kind: 'failed', reason: verdict.reason, code: 'note' };
+  complete?.();
   const schema = verdict.schema !== undefined ? `, schema ${verdict.schema}` : '';
   logLine(dataDir, aside
     ? `old profile set aside (${verdict.reason}${schema}): ${path.basename(aside)} – nothing deleted`
@@ -215,6 +227,7 @@ const TOKEN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const requestFile = (dir: string, token: string) => path.join(dir, `.repair-fresh-${token}.json`);
 
 function stageRequest(dataDir: string, body: Record<string, unknown>): string {
+  requireReplacement();
   if (!lstatSync(dataDir).isDirectory()) throw new Error('Data folder is not a local directory');
   const token = randomUUID();
   writeFileSync(requestFile(dataDir, token), JSON.stringify({ ...body, at: Date.now() }), { flag: 'wx', mode: 0o600 });
@@ -260,13 +273,17 @@ function bringBackOld(input: MoveAsideInput, dataDir: string, now: number, appSc
     try { lock = companyOwnership(old, 'exclusive'); } catch { return refuse('Close other apps using your old data and try again. Nothing was moved.'); }
   }
   using incoming = lock;
-  if (!old || !incoming || !openableAside(dataDir, old, appSchema, incoming)) {
+  if (!old || !incoming || !lstatSync(old).isDirectory() || !openableAside(dataDir, old, appSchema, incoming)) {
     return refuse('Your old data could not be brought back: this Autark can no longer open it. Nothing was moved.');
   }
   const aside = asideName(dataDir, now);
   const schema = readSchema(path.join(dataDir, DATABASE), owner);
   const note: OldProfileNote = { reason: 'restored', path: aside, at: now, ...(typeof schema === 'number' && schema > 0 ? { schema } : {}) };
+  using outgoing = companyOwnership(aside, 'exclusive');
+  const complete = owner.beginReplacement(aside);
+  const consumed = incoming.beginReplacement(dataDir);
   const swapped = swapIn(dataDir, aside, old, input);
+  if (swapped !== 'stranded') { consumed(); complete(); }
   if (swapped === 'unchanged') return refuse('Your old data could not be brought back: its folder is in use. Close other Autark windows or apps using it, then try again. Nothing was moved.');
   if (swapped === 'stranded') return { kind: 'failed', restore: true, message: `Autark could not bring back your old data. Your newer data is safe in ${aside}. Nothing was deleted.` };
   if (!writeNote(dataDir, note)) logLine(dataDir, `old profile brought back; its note could not be written – the newer data is in ${path.basename(aside)}`, now);
@@ -283,6 +300,7 @@ export function applyFreshStart(input: MoveAsideInput, token: string): FreshStar
   using owner = lock;
   let request: { version?: unknown; schema?: unknown; at?: unknown; restore?: unknown; appSchema?: unknown };
   try {
+    requireReplacement();
     if (!TOKEN.test(token) || !lstatSync(dataDir).isDirectory() || heldByRunningApp(dataDir, input.platform)) return unchanged;
     const file = requestFile(dataDir, token);
     const stat = lstatSync(file);
@@ -309,7 +327,10 @@ export function applyFreshStart(input: MoveAsideInput, token: string): FreshStar
     // cannot move the old folder without also making a fresh folder ready.
     staged = mkdtempSync(path.join(path.dirname(dataDir), '.autark-fresh-'));
     writeFileSync(path.join(staged, OLD_PROFILE_FILE), JSON.stringify(note, null, 2), { flag: 'wx', mode: 0o600 });
+    using outgoing = companyOwnership(aside, 'exclusive');
+    const complete = owner.beginReplacement(aside);
     const swapped = swapIn(dataDir, aside, staged, input);
+    if (swapped !== 'stranded') complete();
     if (swapped === 'unchanged') return unchanged;
     if (swapped === 'stranded') return { kind: 'failed', message: `Autark could not finish starting fresh. Your data is safe in ${aside}. Nothing was deleted.` };
     return { kind: 'moved', note, aside };

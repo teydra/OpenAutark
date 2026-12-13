@@ -5,6 +5,7 @@
 // - a home folder belongs to its PC: restored on the same PC it stays; an agent file never carries it.
 // Owns: these assertions only.
 
+import '../db/synthetic-replacement.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

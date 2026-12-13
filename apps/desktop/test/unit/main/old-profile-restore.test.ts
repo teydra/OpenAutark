@@ -3,6 +3,7 @@
 // start sets the current folder aside the usual way (asideName, its note) and renames the old one back – checked again
 // right before, so a folder that no longer opens moves nothing and the note carries one line for the to-do.
 
+import '../db/synthetic-replacement.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -100,7 +101,7 @@ test('the start brings the old folder back under the profile name and sets the c
   assert.equal(result.kind, 'moved');
   if (result.kind !== 'moved') return;
   assert.equal(path.basename(result.aside), 'Company-old-2026-12-08T22-00-00', 'the same "<name>-old-<time>" name every set-aside gets');
-  assert.deepEqual(readdirSync(parent).sort(), ['.Company-old-2026-12-01T10-00-00.workforce-lock', '.Company.workforce-lock', 'Company', 'Company-old-2026-12-08T22-00-00'], 'the old folder took the profile name');
+  assert.deepEqual(readdirSync(parent).sort(), ['.Company-old-2026-12-01T10-00-00.workforce-lock', '.Company-old-2026-12-08T22-00-00.workforce-lock', '.Company.workforce-lock', 'Company', 'Company-old-2026-12-08T22-00-00'], 'the old folder took the profile name');
   assert.equal(readFileSync(path.join(result.aside, 'which.txt'), 'utf8'), 'fresh', 'the newer work is kept aside');
   assert.ok(existsSync(path.join(result.aside, 'new-work.md')));
   assert.deepEqual(tokens(result.aside), [`.repair-fresh-${token}.json`], 'the used token is gone; the refused one stays, as with Start fresh, and expires');
@@ -170,7 +171,7 @@ test('a folder that is in use: the current folder is put back and the note says 
     rename: (from, to) => { if (from === old) throw Object.assign(new Error('locked'), { code: 'EBUSY' }); renameSync(from, to); },
   }, token);
   assert.equal(result.kind, 'failed');
-  assert.deepEqual(readdirSync(parent).sort(), ['.Company-old-2026-12-01T10-00-00.workforce-lock', '.Company.workforce-lock', 'Company', 'Company-old-2026-12-01T10-00-00']);
+  assert.deepEqual(readdirSync(parent).sort(), ['.Company-old-2026-12-01T10-00-00.workforce-lock', '.Company-old-2026-12-08T22-00-00.workforce-lock', '.Company.workforce-lock', 'Company', 'Company-old-2026-12-01T10-00-00']);
   assert.equal(readFileSync(path.join(data, 'which.txt'), 'utf8'), 'fresh');
   assert.equal(readFileSync(path.join(old, 'which.txt'), 'utf8'), 'old');
   assert.match(note(data)?.restoreProblem ?? '', /in use/);
