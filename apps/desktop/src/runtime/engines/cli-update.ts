@@ -28,6 +28,8 @@ import { childEnv } from './codex/server.ts';
 import { verifiedCli } from './managed-path.ts';
 import type { Account } from '../../shared/model/providers.ts';
 
+export { codexUpdateOffer } from './codex/release.ts';
+
 /** The CLIs that are kept current (each one's CLI id is its provider id). */
 export type UpdatedCli = 'claude' | 'codex';
 const UPDATED_CLIS: readonly UpdatedCli[] = ['claude', 'codex'];
