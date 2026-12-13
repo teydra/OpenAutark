@@ -121,6 +121,54 @@ test('previous login cannot publish or send again, even for the same person and 
   assert.deepEqual(renders.at(-1), [], 'synchronous clear');
 });
 
+for (const [account, replacement] of [
+  ['different-account', { ...member, person: { id: 'per_bbbbbbbbbb' } }],
+  ['same-account', member],
+] as const) {
+  for (const timing of ['pending identity', 'visible rows']) {
+    test(`a queued load from a revoked login preserves ${timing} after ${account} replacement`, async (t) => {
+      const before = await channelPair(t);
+      const after = await channelPair(t);
+      let renders = 0;
+      const list = createPersonalTodoProjection(() => { renders++; });
+      const first = list.load(before.handle);
+      await before.answer('session.info', member);
+      await before.answer('todos.list', [{ title: 'Old' }]);
+      await first;
+
+      const queued = async () => {
+        const count = renders;
+        await list.load(before.handle);
+        assert.equal(renders, count, 'obsolete work must not trigger a render');
+      };
+      before.credential.abort();
+      const loading = list.load(after.handle);
+      const info = await after.next('session.info');
+      if (timing === 'pending identity') await queued();
+      await after.desk.send({ id: info.id, result: replacement });
+      await after.answer('todos.list', [{ title: 'Current' }]);
+      await loading;
+      if (timing === 'visible rows') await queued();
+      assert.deepEqual(list.rows().map((row) => row.title), ['Current']);
+      assert.deepEqual(before.sent, []);
+      assert.deepEqual(after.sent, []);
+    });
+  }
+}
+
+test('loading null clears visible rows immediately on sign-out', async (t) => {
+  const { handle, answer } = await channelPair(t);
+  const list = createPersonalTodoProjection(() => {});
+  const loading = list.load(handle);
+  await answer('session.info', member);
+  await answer('todos.list', [{ title: 'Current' }]);
+  await loading;
+  assert.equal(list.rows().length, 1);
+  const signedOut = list.load(null);
+  assert.deepEqual(list.rows(), []);
+  await signedOut;
+});
+
 test('two loads on one channel can finish in reverse order', async (t) => {
   const { handle, answer, next, desk } = await channelPair(t);
   const list = createPersonalTodoProjection(() => {});

@@ -140,15 +140,24 @@ test('hosted pairing, offline restore, account switch, same-member replacement a
   assert.equal(taskViews.peek().get(stale.id)?.title, stale.title);
   assert.deepEqual(cold.shown(), []);
 
-  const b = await signIn(await pair(second.user));
+  const signedInAgain = await signIn(await pair(first.user));
+  await cold.view.load(signedInAgain.handle);
+  assert.deepEqual(cold.shown(), [first.title]);
+  const switchingAccounts = signIn(await pair(second.user));
+  assert.deepEqual(cold.shown(), [], 'the mounted list clears as the account switch starts');
+  assert.equal(signedInAgain.reads.acquire(), null);
+  const b = await switchingAccounts;
   const loading = cold.view.load(b.handle);
   assert.deepEqual(cold.shown(), []);
+  await cold.view.load(signedInAgain.handle);
   await loading;
   assert.deepEqual(b.methods, ['session.info', 'todos.list']);
   assert.deepEqual(cold.shown(), [second.title]);
+  await cold.view.load(signedInAgain.handle);
+  assert.deepEqual(cold.shown(), [second.title]);
   assert.equal(session.peek()?.person?.id, first.id, 'the global copy is still stale');
   assert.deepEqual([...taskViews.peek().keys()], [stale.id]);
-  assert.deepEqual(cold.renders.flat(), [second.title]);
+  assert.deepEqual(cold.renders.flat(), [first.title, second.title]);
 
   const replacement = await pair(second.user);
   assert.equal(replacement.company.me.user, second.user);

@@ -34,6 +34,8 @@ export function createPersonalTodoProjection(onChange: () => void) {
   function clear(): void { replace(null); }
 
   async function load(handle: PersonalTodoHandle | null): Promise<void> {
+    // A queued load from an ended session must leave its replacement alone.
+    if (handle && !handle.isCurrent()) return;
     const run: Load | null = handle && { handle, rows: EMPTY };
     replace(run);
     if (!run || !current(run)) return;
