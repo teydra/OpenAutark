@@ -62,7 +62,10 @@ export const ENTRIES = [
 ];
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
-export const KNOWN_ORPHANS = {};
+export const KNOWN_ORPHANS = {
+  'src/runtime/scope.ts': 'Rebuild A step 0: tested tag API only; remove when a production tag reader lands',
+  'src/shared/model/scope.ts': 'Rebuild A step 0: tag types and format helpers; remove with the first production tag reader',
+};
 
 const MODULE = /\.(?:ts|tsx|mjs|css)$/;
 // Statements only: an import or export at the start of a line, so import-like text in a string
