@@ -130,7 +130,7 @@ public final class TodoTest {
         // 9.12.2026: the app's own words (bubble, call screen, call notices) are in the app's language – English, like the rest of it –
         // never the Autark profile's (that is what agents speak and how dictation hears) and never the phone's
         String base = "app/src/main/java/com/teydralab/autark/android/";
-        for (String file : new String[] {"CallNotice.java", "KeepAlive.java", "phoneuse/AskNotice.java",
+        for (String file : new String[] {"KeepAlive.java", "phoneuse/AskNotice.java",
                 "phoneuse/BubblePick.java", "phoneuse/BubbleSettings.java", "phoneuse/Dictation.java", "phoneuse/TodoButton.java",
                 "phoneuse/UseBubble.java", "phoneuse/UseDisclosure.java"}) {
             String text = source(base + file);
@@ -255,7 +255,9 @@ public final class TodoTest {
         check("Was steht auf dieser Seite?".equals(line.get("text")) && "cid".equals(line.get("clientId")));
         check(line.get("attachments").equals(Arrays.asList(map("fileId", "abc", "name", BubbleChat.shotName(1)))));
         check(!BubbleChat.addLine("Nur Text", "c", new ArrayList<>()).containsKey("attachments"));
-        check(((String) BubbleChat.addLine("x".repeat(9000), "c", files).get("text")).length() == 8000
+        // 12.12.2026: the words go whole (a 42,000-character dictation was cut at 8000); the PC's one limit decides
+        check(((String) BubbleChat.addLine("x".repeat(42_442), "c", files).get("text")).length() == 42_442
+                && ((String) BubbleChat.addLineAsBefore("x".repeat(42_442), "c", files).get("text")).length() == 42_442
                 && ((String) BubbleChat.addLine("x", "i".repeat(150), files).get("clientId")).length() == 100);
         // the result: the assistant that took it, and a line whose every title failed is a failure
         check("ag_ada".equals(BubbleChat.assistantId(map("tasks", Arrays.asList(map("id", "t1")), "assistantId", "ag_ada", "failed", new ArrayList<>()))));

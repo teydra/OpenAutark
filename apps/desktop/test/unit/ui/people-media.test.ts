@@ -48,6 +48,7 @@ function pair() {
   const make = (own: typeof a, other: () => PeopleAudio, hears?: string) => new PeopleAudio({
     peer: () => { const peer = new FakePeer(true); own.peers.push(peer); return peer; },
     mic: async () => own.stream,
+    micFailed: (error) => assert.fail(String(error)),
     play: (_id, stream) => { if (stream) own.played.push((stream as unknown as { id: string }).id); },
     media: (id, media) => { own.media.push(media); if (hears) seen.media(`call_1 ${id}`, 'call_1', CHAT, hears, media); },
     stream: (one) => ({ id: (one as unknown as { id: string }).id, getTracks: () => [one] }) as unknown as MediaStream,

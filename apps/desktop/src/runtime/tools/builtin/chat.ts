@@ -116,7 +116,9 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
 
 const listChats = defineTool<{ search?: string }>({
   name: 'chat.list',
-  description: "Lists the chats I am in with id, title, members and open tasks. archived: off the person's list, work goes on; direct: my default 1:1; parentId: the chat above.",
+  // 3.4.46 (11.12.2026): a Manager read "not in my list" as "does not exist" and cancelled a colleague's reminder to the
+  // person's 1:1 with that colleague – ten runs over one chat id. The person has a 1:1 with each of us.
+  description: "Lists the chats I am in with id, title, members and open tasks – only mine: a colleague's chats, also each colleague's own 1:1 with the person, are real and not listed. archived: off the person's list, work goes on; direct: my default 1:1; parentId: the chat above.",
   inputSchema: { type: 'object', properties: { search: { type: 'string', description: 'Words of the title.' } }, additionalProperties: false },
   category: 'read',
   needs: {},

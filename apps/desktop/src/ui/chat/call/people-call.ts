@@ -17,16 +17,18 @@ import { LEG_PERSON, type CallMember, type LiveCall } from '../../../shared/mode
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
 import { DEFAULT_STUN } from '../../../shared/model/relay.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
-import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
+import { toastError } from '../../lib/toasts.ts';
+import { conversationMicrophone } from '../composer/voice.ts';
 import { callShare } from './call-view.ts';
 import { analyserMeter, METER_MS } from './media-leg.ts';
 import { callMuted } from './mute.ts';
 import { PeopleAudio, type PeerLike } from './people-audio.ts';
 import type { Outgoing, PeerMedia } from './people-media.ts';
 import { Speaking } from './people-speaking.ts';
+import { realtimeChat, realtimeInput } from './realtime-call.ts';
 import { peerVoiced, voiceOut } from './voice-out.ts';
 
 /** One person's camera or screen as it arrives here. `personId`: as tileKey names them. */
@@ -119,10 +121,9 @@ export function videoFor(conversationId: string): Outgoing['video'] {
 }
 
 /** This window's people audio and video in a call; refresh() reads its peers again, stop() leaves. */
-function startPeopleAudio(conversationId: string, callId: string): { refresh(): void; stop(): void } {
+function startPeopleAudio(conversationId: string, callId: string, input: MediaStream | null): { refresh(): void; stop(): void } {
   const players = new Map<string, HTMLAudioElement>();
   const names = new Map<string, string>();
-  let mic: Microphone | undefined;
   const key = (peerId: string) => `${callId} ${peerId}`;
   const person = (peerId: string) => personKey(names.get(peerId) ?? '');
   const play = (id: string, stream: MediaStream | null) => {
@@ -134,7 +135,9 @@ function startPeopleAudio(conversationId: string, callId: string): { refresh(): 
   };
   const audio = new PeopleAudio({
     peer: () => new RTCPeerConnection({ iceServers: iceServers(), bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
-    mic: async () => { mic = await openMicrophone(); return mic.stream; },
+    // Peer mute and teardown own only the clone. Null is a confirmed missing microphone.
+    mic: async () => input === null ? null : input.clone(),
+    micFailed: (error) => toastError(error, 'Could not start call audio'),
     play: (peerId, stream) => {
       play(peerId, stream);
       seen.hear(key(peerId), person(peerId), stream && meterOf(stream));
@@ -168,7 +171,6 @@ function startPeopleAudio(conversationId: string, callId: string): { refresh(): 
       unvoice();
       reopened();
       audio.close();
-      mic?.close();
       for (const player of players.values()) player.srcObject = null;
       players.clear();
     },
@@ -180,17 +182,26 @@ export function peopleCalls(calls: readonly LiveCall[], talking: (conversationId
   return calls.filter((call) => call.state === 'running' && talking(call.conversationId)).map((call) => ({ callId: call.callId, conversationId: call.conversationId, key: [call.holder ?? '', call.device ?? ''].join(' ') }));
 }
 
-const running = new Map<string, { key: string; people: { refresh(): void; stop(): void } }>();
+const running = new Map<string, { key: string; input: MediaStream | null; people: { refresh(): void; stop(): void } }>();
 
 /** Shell-level, once per app start (call-notices.ts registerCallNotices): people audio runs for every call this window talks in, whatever view is open; it stops when the window leaves that call. */
 export function watchPeopleAudio(calls: ReadonlySignal<readonly LiveCall[]>, talking: (conversationId: string) => boolean): () => void {
   if (typeof RTCPeerConnection === 'undefined') return () => undefined;
   const off = effect(() => {
-    const now = peopleCalls(calls.value, talking);
-    for (const [callId, entry] of [...running]) if (!now.some((call) => call.callId === callId)) { running.delete(callId); entry.people.stop(); }
+    // A live call is visible while permission is pending. Wait for its input and follow device switches.
+    const now = peopleCalls(calls.value, talking).map((call) => ({
+      ...call,
+      input: realtimeChat.value === call.conversationId ? realtimeInput.value : conversationMicrophone(call.conversationId),
+    }));
+    for (const [callId, entry] of running) {
+      if (now.some((call) => call.callId === callId && call.input === entry.input)) continue;
+      running.delete(callId);
+      entry.people.stop();
+    }
     for (const call of now) {
+      if (call.input === undefined) continue;
       const entry = running.get(call.callId);
-      if (!entry) running.set(call.callId, { key: call.key, people: startPeopleAudio(call.conversationId, call.callId) });
+      if (!entry) running.set(call.callId, { key: call.key, input: call.input, people: startPeopleAudio(call.conversationId, call.callId, call.input) });
       else if (entry.key !== call.key) { entry.key = call.key; entry.people.refresh(); }
     }
   });

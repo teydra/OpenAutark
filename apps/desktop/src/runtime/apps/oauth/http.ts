@@ -9,7 +9,7 @@
 // Owns: that surface and OAuthHttpError. Never: logs a request or a response, or keeps a token.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { homeOrigin, isLoopbackHost } from '../../../shared/home-address.ts';
+import { homeOrigin, isHomeHost, isLoopbackHost } from '../../../shared/home-address.ts';
 
 export type FetchLike = typeof fetch;
 
@@ -23,9 +23,11 @@ const MAX_BYTES = 512 * 1024;
 const CODE = /^[A-Za-z0-9_.:-]{1,40}$/;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const MAX_HOPS = 3;
-/** Loopback, private (RFC 1918, Tailscale 100.64/10, fc00::/7), link-local (169.254/16, fe80::/10) and home-network names
- *  (*.local, *.lan, *.home.arpa): what a public app's discovery or redirect must never lead to. */
-const PRIVATE_HOST = /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.)|^\[(::1?|f[cd][0-9a-f]*:.*|fe[89ab][0-9a-f]*:.*|::ffff:.*)\]$|^localhost$|\.(localhost|local|lan|home\.arpa)$/i;
+/** What is private but not home (isHomeHost is the one home rule): this PC (127/8, 0/8, localhost), link-local
+ *  (169.254/16, fe80::/10), fc00::/7 and IPv4-mapped IPv6. Together with isHomeHost: what a public app's discovery or
+ *  redirect must never lead to. */
+const NOT_HOME_PRIVATE = /^(127\.|169\.254\.|0\.)|^\[(::1?|f[cd][0-9a-f]*:.*|fe[89ab][0-9a-f]*:.*|::ffff:.*)\]$|^localhost$|\.localhost$/i;
+const isPrivateHost = (host: string): boolean => isHomeHost(host) || NOT_HOME_PRIVATE.test(host);
 
 /** A failed HTTP call: its status and the short OAuth error code ('invalid_grant'), never its body. */
 export class OAuthHttpError extends Error {
@@ -65,7 +67,7 @@ export function endpointUrl(value: unknown, local: Reach = true): URL | undefine
   try { url = new URL(value); } catch { return undefined; }
   if (url.username || url.password || url.hash) return undefined;
   if (typeof local === 'string') return homeOrigin(url.href) === local ? url : undefined;
-  if (!local && PRIVATE_HOST.test(url.hostname)) return undefined;
+  if (!local && isPrivateHost(url.hostname)) return undefined;
   if (url.protocol === 'https:') return url;
   return url.protocol === 'http:' && isLoopbackHost(url.hostname) ? url : undefined;
 }

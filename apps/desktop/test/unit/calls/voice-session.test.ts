@@ -258,3 +258,16 @@ test('every line the voice answers says in one log line what it used: the model,
     assert.ok(!Object.keys(data).some((key) => /token/i.test(key)), 'no key the log hides');
   }
 });
+
+test('the voice reports "local" by where its account runs (localRuntime), not by the catalog tier – the slow note names a model on this PC only', async () => {
+  const where = async (acc: Partial<Account>, tier: string) => {
+    const d = deps(new FakeEngine());
+    (d as { accounts: unknown }).accounts = { get: () => ({ ...account, ...acc }), markLimited: () => {}, markUnavailable: () => {}, updateLimits: () => {} };
+    (d as { catalog: unknown }).catalog = { get: () => ({ id: 'fake:fake-1', model: 'fake-1', engine: 'fake', efforts: ['low'], tier }) };
+    const chat = createChatOpener(d)({ purpose: 'call voice', system: 'x' });
+    await chat.say({ input: 'eins' });
+    return chat.route?.()?.local;
+  };
+  assert.equal(await where({ provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' } as Partial<Account>, 'local'), false, 'a cloud model tiered local is not on this PC');
+  assert.equal(await where({ provider: 'compatible', baseUrl: 'http://localhost:8080/v1' } as Partial<Account>, 'strong'), true, 'LM Studio on localhost is');
+});

@@ -6,8 +6,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { signal } from '@preact/signals';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
-import { peopleCalls } from '../../../src/ui/chat/call/people-call.ts';
+import { peopleCalls, watchPeopleAudio } from '../../../src/ui/chat/call/people-call.ts';
+import { realtimeChat, realtimeInput, talking } from '../../../src/ui/chat/call/realtime-call.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { session } from '../../../src/ui/lib/session.ts';
 import { AUDIO_MAX_BPS, PeopleAudio, RETRIES, tunedOpus } from '../../../src/ui/chat/call/people-audio.ts';
 import { FakePeer, SDP } from '../../helpers/fake-rtc.ts';
 
@@ -19,7 +23,8 @@ function rig(options: { mic?: boolean } = {}) {
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream;
   const audio = new PeopleAudio({
     peer: () => { const peer = new FakePeer(); peers.push(peer); return peer; },
-    mic: async () => { if (options.mic === false) throw new Error('denied'); return stream; },
+    mic: async () => options.mic === false ? null : stream,
+    micFailed: (error) => assert.fail(String(error)),
     play: (id, media) => played.push([id, media !== null]),
     send: async (to, data) => { sent.push([to, data]); return true; },
     wait: async () => undefined,
@@ -101,6 +106,49 @@ test('mute disables the microphone track; leaving closes the connections and sto
   deaf.audio.update('pc_a/device:pc', [{ id: 'pc_b/device:pc', name: 'Momo' }]);
   await deaf.settle();
   assert.deepEqual([deaf.peers[0].tracks, deaf.peers[0].recvOnly, deaf.sent[0][1].op], [0, 1, 'offer']);
+});
+
+test('peers wait for the live microphone and release only their clone when it changes', async (t) => {
+  const peers: FakePeer[] = [];
+  const calls = signal([{ callId: 'call_1', conversationId: 'ch_1', rowId: 'm', state: 'running' as const, holder: 'a' }]);
+  const before = session.peek();
+  session.value = { kind: 'owner' } as NonNullable<typeof before>;
+  const requests: string[] = [];
+  t.mock.method(rpc, 'call', async (method: string) => {
+    requests.push(method);
+    return method === 'calls.peers' ? { me: 'a', peers: [{ id: 'b', name: 'Peer' }] } : { sent: true };
+  });
+  Object.assign(globalThis, {
+    RTCPeerConnection: class extends FakePeer { constructor() { super(); peers.push(this); } },
+    RTCRtpReceiver: {}, Audio: class {},
+  });
+  const off = watchPeopleAudio(calls, talking);
+  t.after(() => {
+    off();
+    realtimeInput.value = undefined;
+    realtimeChat.value = null;
+    session.value = before;
+    for (const key of ['RTCPeerConnection', 'RTCRtpReceiver', 'Audio']) Reflect.deleteProperty(globalThis, key);
+  });
+  realtimeChat.value = 'ch_1';
+  assert.deepEqual(requests, []);
+  const tracks: Array<{ stopped: boolean }> = [];
+  const input = () => ({ clone() {
+    const track = { stopped: false, stop() { this.stopped = true; } };
+    tracks.push(track);
+    return { getAudioTracks: () => [track], getTracks: () => [track] };
+  } }) as unknown as MediaStream;
+  for (let i = 0; i < 2; i++) {
+    realtimeInput.value = input();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(peers[i].tracks, 1);
+    assert.equal(peers[i].offers, 1);
+    assert.equal(tracks[i].stopped, false);
+  }
+  assert.equal(tracks[0].stopped, true);
+  realtimeInput.value = undefined;
+  await Promise.resolve();
+  assert.equal(tracks[1].stopped, true);
 });
 
 test('peopleCalls: every running call this window talks in, in any chat; its key changes with the devices in it', () => {

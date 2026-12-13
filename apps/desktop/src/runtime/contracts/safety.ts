@@ -79,7 +79,7 @@ export interface ToolRegistry {
    * offered directly – the mode's core set (tools/core-sets.ts), the `learned` tools and tools.find / tools.call –
    * out of specsFor (same order). Everything else in specsFor stays reachable through tools.call.
    */
-  offerFor?(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }, learned?: readonly string[]): ToolSpec[];
+  offerFor?(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native'; lean?: boolean }, learned?: readonly string[]): ToolSpec[];
   get(name: string): ToolDef | undefined;
   /** Validates args, executes (locally or on a device), journals the call. */
   call(name: string, args: unknown, ctx: Omit<ToolContext, 'services'>, callId: string): Promise<ToolOutput>;

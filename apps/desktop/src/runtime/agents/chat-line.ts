@@ -19,8 +19,22 @@ export type ChatLevel = 'normal' | 'push' | 'quiet';
 /** Where a line to `to` lands: the chat, and whether `to` named a task (its room) – or why it cannot land. */
 export type LineTarget = { conversationId: string; taskRoom: boolean } | { notMember: true } | { refused: string };
 
-/** The chat a line to `to` (a chat id or a task's id) goes into for `agentId`, or why not. */
+/** Agents already logged for a stray "ch_" prefix (once each per start). */
+const strayPrefix = new Set<string>();
+
+/** The chat a line to `to` (a chat id or a task's id) goes into for `agentId`, or why not. A stray "ch_" in front of a real
+ *  id (old examples in a custom prompt; a model wrote "ch_1.1.2" for "1.1.2") is stripped, the line delivered and logged once. */
 export function lineTarget(services: RuntimeServices, agentId: string, to: string): LineTarget {
+  const target = targetOf(services, agentId, to);
+  const bare = /^ch_(.+)$/.exec(to)?.[1];
+  if (!('notMember' in target) || !bare) return target;
+  const again = targetOf(services, agentId, bare);
+  if ('notMember' in again) return target;
+  if (!strayPrefix.has(agentId)) { strayPrefix.add(agentId); services.log?.info('chat line: stray "ch_" prefix stripped', { agentId, to, id: bare }); }
+  return again;
+}
+
+function targetOf(services: RuntimeServices, agentId: string, to: string): LineTarget {
   if (isTaskRoom(services, to)) {
     try { return { conversationId: threadOf(services, to, agentId).id, taskRoom: true }; } catch (error) {
       return { refused: error instanceof Error ? error.message : String(error) };
@@ -29,10 +43,7 @@ export function lineTarget(services: RuntimeServices, agentId: string, to: strin
   const memberOf = (id: string): boolean => {
     try { return services.chats.members(id).some((item) => item.memberId === agentId && !item.leftAt); } catch { return false; } // no such chat
   };
-  if (memberOf(to)) return { conversationId: to, taskRoom: false };
-  // 11.12.2026: a model wrote "ch_1.1.2" for the chat "1.1.2" – the tool texts say "ch_…" – and told the person the line did not arrive.
-  const bare = /^ch_(.+)$/.exec(to)?.[1];
-  return bare && memberOf(bare) ? { conversationId: bare, taskRoom: false } : { notMember: true };
+  return memberOf(to) ? { conversationId: to, taskRoom: false } : { notMember: true };
 }
 
 /** Posts one line of `agentId` into the target's chat; `fileErrors` names files that could not be attached. */

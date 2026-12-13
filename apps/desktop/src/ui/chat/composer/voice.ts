@@ -72,6 +72,12 @@ function endedTitle(before: readonly VoiceChat[], after: readonly VoiceChat[]): 
 
 let page: PageConversation | null = null;
 
+/** Peer audio can clone this chat's open input. Null is listen-only, undefined is a different voice path. */
+export function conversationMicrophone(conversationId: string): MediaStream | null | undefined {
+  if (voiceSessions.value.some((chat) => chat.conversationId === conversationId && chat.phase !== 'starting')) return page?.microphone;
+  return undefined;
+}
+
 /** The page conversation, made on first use; from then on opening a talking chat makes it the listening one. */
 function conversation(): PageConversation {
   if (page) return page;

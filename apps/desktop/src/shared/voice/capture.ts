@@ -22,8 +22,10 @@ export type CaptureListener = (samples: Float32Array, sampleRate: number) => voi
 export interface CaptureOptions {
   /** The browser's `navigator.mediaDevices` (needed unless `stream` is given). */
   mediaDevices?: { getUserMedia(constraints: any): Promise<CaptureStream> }; // any: the DOM's own constraint types must fit
-  /** Arms the host's media gate first (the desktop app: main's armMedia); a rejection is ignored. */
+  /** Arms the host's media gate first (the desktop app: main's armMedia). */
   arm?: () => Promise<unknown> | undefined;
+  /** Calls may receive without a microphone when the default input does not exist. */
+  allowMissing?: boolean;
   /** The audio constraints (microphoneConstraints, a chosen device…). */
   constraints?: Record<string, unknown>;
   /** The rate the blocks should have (the device's when it cannot be had). */
@@ -52,7 +54,9 @@ export function microphoneConstraints(plain?: boolean, extra?: Record<string, un
 }
 
 /** Opens the microphone (armed first where there is a gate); see the header. Self-contained. */
-export async function openCapture(options: CaptureOptions = {}): Promise<Capture> {
+export function openCapture(options: CaptureOptions & { allowMissing: true }): Promise<Capture | null>;
+export function openCapture(options?: CaptureOptions & { allowMissing?: false }): Promise<Capture>;
+export async function openCapture(options: CaptureOptions = {}): Promise<Capture | null> {
   const BLOCK = 4096;
   const onSamples = options.onSamples;
   const scope = globalThis as unknown as {
@@ -125,9 +129,15 @@ export async function openCapture(options: CaptureOptions = {}): Promise<Capture
   try {
     if (given) stream = given;
     else {
-      await options.arm?.()?.catch(() => undefined);
+      await options.arm?.();
       if (!options.mediaDevices) throw new Error('This browser cannot record audio.');
-      stream = await options.mediaDevices.getUserMedia({ audio: options.constraints ?? true, video: false });
+      try {
+        stream = await options.mediaDevices.getUserMedia({ audio: options.constraints ?? true, video: false });
+      } catch (error) {
+        if (!options.allowMissing || options.constraints?.deviceId || (error as { name?: string } | null)?.name !== 'NotFoundError') throw error;
+        void early?.then((graph) => graph.dispose(), () => undefined);
+        return null;
+      }
     }
   } catch (error) {
     void early?.then((graph) => graph.dispose(), () => undefined);

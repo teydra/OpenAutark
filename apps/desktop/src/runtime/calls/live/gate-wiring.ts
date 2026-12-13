@@ -106,6 +106,7 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
     card: (state, agentId) => rosterCard(s, state, agentId),
     mayJoin: (state, agentId) => mayJoin(s, state, agentId, 'gate'),
     bids: (callId, bids, heard) => floorOf(services)?.bids(callId, bids, heard),
+    down: (callId) => floorOf(services)?.release(callId),
     clock: s.clock,
     timers: realTimers,
     log: s.log,

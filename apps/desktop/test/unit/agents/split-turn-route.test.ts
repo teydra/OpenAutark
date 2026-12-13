@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { account } from '../models/harness.ts';
 import { planSplit, splitPrevious, splitRoute } from '../../../src/runtime/agents/split-turn.ts';
-import { splitPolicy } from '../../../src/runtime/routing/split-route.ts';
+import { needsPolicy } from '../../../src/runtime/routing/split-route.ts';
 import { returnChoice } from '../../../src/runtime/agents/next-route.ts';
 import { recentActions } from '../../../src/runtime/context/recent-actions.ts';
 import type { EffectivePolicy } from '../../../src/runtime/routing/policies.ts';
@@ -58,15 +58,15 @@ test('Halb 21.11.2026: a needs word routes by the kind default of its cost mode,
   assert.deepEqual(splitPrevious(s, { ...base, model: 'check', effort: 'low' }), { modelId: '', effort: 'low', explicit: true, asked: 'effort' }, 'a named effort wins');
   assert.deepEqual(splitPrevious(s, { ...base, model: 'check' }, 'claude:haiku'), { modelId: 'claude:haiku', effort: 'medium', explicit: true, asked: 'effort' }, 'past its start: on its own session\'s model');
   const first = { splitId: 'sp_1', context: 'brief', firstTurn: true } as const;
-  assert.deepEqual(splitRoute({ split: { ...first, model: 'check' } as never }), { split: { splitId: 'sp_1', needs: 'check' }, needs: { tier: 'small' } }, 'check keeps local runtimes out');
-  assert.deepEqual(splitRoute({ split: { ...first, model: 'chain' } as never }), { split: { splitId: 'sp_1', needs: 'chain' } });
-  assert.deepEqual(splitRoute({ split: { ...first, model: 'judgment', firstTurn: false } as never }), { split: { splitId: 'sp_1', needs: 'judgment' } });
+  assert.deepEqual(splitRoute({ split: { ...first, model: 'check' } as never }), { split: { splitId: 'sp_1' }, needs: { work: 'check', tier: 'small' } }, 'check keeps local runtimes out');
+  assert.deepEqual(splitRoute({ split: { ...first, model: 'chain' } as never }), { split: { splitId: 'sp_1' }, needs: { work: 'chain' } });
+  assert.deepEqual(splitRoute({ split: { ...first, model: 'judgment', firstTurn: false } as never }), { split: { splitId: 'sp_1' }, needs: { work: 'judgment' } });
   const policy: EffectivePolicy = { pin: { modelId: 'claude:haiku', source: 'agent' }, agentEffort: 'low', costMode: 'balanced', prefer: [], avoid: [] };
   const effort = { modelId: '', effort: 'medium' as const, explicit: true as const, asked: 'effort' as const };
-  assert.equal(splitPolicy(policy, { split: { splitId: 'sp_1', needs: 'check' }, previous: effort }).costMode, 'economy');
-  assert.equal(splitPolicy(policy, { split: { splitId: 'sp_1', needs: 'chain' }, previous: effort }).costMode, 'balanced');
-  assert.equal(splitPolicy(policy, { split: { splitId: 'sp_1', needs: 'judgment' }, previous: effort }).costMode, 'best');
-  assert.equal(splitPolicy({ ...policy, costMode: 'best' }, { split: { splitId: 'sp_1' } }).costMode, 'best', 'no needs: the cost mode stays');
+  assert.equal(needsPolicy(policy, { split: { splitId: 'sp_1' }, needs: { work: 'check' }, previous: effort }).costMode, 'economy');
+  assert.equal(needsPolicy(policy, { split: { splitId: 'sp_1' }, needs: { work: 'chain' }, previous: effort }).costMode, 'balanced');
+  assert.equal(needsPolicy(policy, { split: { splitId: 'sp_1' }, needs: { work: 'judgment' }, previous: effort }).costMode, 'best');
+  assert.equal(needsPolicy({ ...policy, costMode: 'best' }, { split: { splitId: 'sp_1' } }).costMode, 'best', 'no needs: the cost mode stays');
 });
 
 test("decision 10 (real run 18.11.2026): a part of a turn that waits for it starts on its origin's model, which only the origin's session names yet", () => {
@@ -97,13 +97,13 @@ test('B-083: a part\'s temperature goes on its plan like a model.set request\'s;
 
 test('S10: a split\'s policy drops the agent pin (the Work use still applies in the router) and the fixed effort when it names one', () => {
   const policy: EffectivePolicy = { pin: { modelId: 'claude:haiku', source: 'agent' }, agentEffort: 'low', prefer: [], avoid: [] };
-  assert.equal(splitPolicy(policy, {}), policy, 'not a split: unchanged');
-  const named = splitPolicy(policy, { split: { splitId: 'sp_1' }, previous: { modelId: 'claude:opus', effort: 'high', explicit: true } });
+  assert.equal(needsPolicy(policy, {}), policy, 'not a split: unchanged');
+  const named = needsPolicy(policy, { split: { splitId: 'sp_1' }, previous: { modelId: 'claude:opus', effort: 'high', explicit: true } });
   assert.equal(named.pin, undefined);
   assert.equal(named.agentEffort, undefined);
-  const modelOnly = splitPolicy(policy, { split: { splitId: 'sp_1' }, previous: { modelId: 'x', effort: 'high', explicit: true, asked: 'model' } });
+  const modelOnly = needsPolicy(policy, { split: { splitId: 'sp_1' }, previous: { modelId: 'x', effort: 'high', explicit: true, asked: 'model' } });
   assert.equal(modelOnly.agentEffort, 'low', 'no effort named: the fixed effort holds');
-  assert.equal(splitPolicy(policy, { split: { splitId: 'sp_1' } }).pin, undefined, 'the default model is the Work use (settings), never a policy pin');
+  assert.equal(needsPolicy(policy, { split: { splitId: 'sp_1' } }).pin, undefined, 'the default model is the Work use (settings), never a policy pin');
 });
 
 test('split runs never feed the return rule nor another scope\'s recap', () => {

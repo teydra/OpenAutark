@@ -1,6 +1,8 @@
 // The section headers of a turn input that starts with my record as text (agents/history-text.ts: a turn without a session
-// that holds my context) and where that record ends: it comes before "What is new:"; wake notes, recaps and the new lines
+// that holds my context) and where that record ends: it comes before the fresh header; wake notes, recaps and the new lines
 // are what the turn is for. 13.11.2026: never a chat's history – there is none in an agent.
+// 11.12.2026 (3.4.46): the record ends with my own last message, so the header after it names the record's end. A bare
+// "What is new:" read as the last line of that message: Haiku twice "corrected" it in the person's chat, a line they never saw.
 // Only turn-prepare.ts writes a header line: a body line equal to one is escaped (quoteHeaders, in
 // render.ts neutralize() and for notes). Also the marks of chat lines render.ts writes and
 // the fake engine (engines/fake.ts) reads: the agent's own author label and the notes of a
@@ -12,7 +14,7 @@
 
 export const PROJECTION = {
   history: 'My context so far – my own record, as text, because this session started without it:',
-  fresh: 'What is new:',
+  fresh: 'My record ends here. What is new since then:',
 } as const;
 
 /** Marks the agent's own messages: "[11:05] Vic (me): …". */
@@ -44,7 +46,7 @@ function paragraphAt(text: string, header: string, from = 0): number {
 }
 
 /**
- * The turn input without my record as text: from its header up to and including the "What is new:" header (to the end when
+ * The turn input without my record as text: from its header up to and including the fresh header (to the end when
  * nothing new follows). An input without it (a resumed session's input, notes only) comes back unchanged.
  */
 export function withoutHistory(text: string): string {

@@ -11,7 +11,8 @@ import type { Message } from '../../../src/shared/model/chat.ts';
 import { callHeading, callSince, callTitle, captionOf, itemHead, itemLine, itemSummary, nameList, phaseOf, runningCall, sheetTitle, shortLength, statusLine, SUMMARIZING_MS } from '../../../src/ui/chat/call/call-card-model.ts';
 import { LevelMeter, PlaybackMeter, micMeter, playMeter, ringScale, speakerOf } from '../../../src/ui/chat/call/levels.ts';
 import { callMuted, heardSamples, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
-import { RealtimeCall, realtimePhase, startRealtime, stopRealtime, type RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
+import { RealtimeCall, realtimeChat, realtimeInput, realtimePhase, startRealtime, stopRealtime, type RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
+import { MicrophoneFailure } from '../../../src/ui/lib/microphone.ts';
 import { time } from '../../../src/ui/lib/format.ts';
 import { Pcm16Encoder } from '../../../src/ui/lib/pcm.ts';
 
@@ -161,9 +162,26 @@ function fakeDeps() {
   return { deps, sent, pulls, feed: (samples: Float32Array) => onSamples!(samples, 24_000) };
 }
 
+test('realtime: failed capture clears mute without opening or closing the running call', async () => {
+  for (const name of ['NotAllowedError', 'NotReadableError', null]) {
+    const { deps } = fakeDeps();
+    const methods: string[] = [];
+    deps.call = (async (method: string) => { methods.push(method); throw new Error(method); }) as RealtimeDeps['call'];
+    const cause = name && new DOMException('Cannot open input', name);
+    deps.openMicrophone = async () => { setCallMuted(true); if (cause) throw cause; return null; };
+    await assert.rejects(startRealtime('ch_a', () => {}, deps, null, 'call_a'), (error) =>
+      cause ? error instanceof MicrophoneFailure && error.cause === cause : error instanceof Error && error.message === 'No microphone found.');
+    assert.deepEqual(methods, []);
+    assert.equal(realtimeChat.peek(), null);
+    assert.equal(realtimeInput.peek(), undefined);
+    assert.equal(callMuted.peek(), false);
+  }
+});
+
 test('realtime + mute: muted blocks go out as silence of the same length, the mic meter stays quiet; a new call starts unmuted', async () => {
   const { deps, sent, feed } = fakeDeps();
   await startRealtime('ch_mute', () => undefined, deps);
+  assert.ok(realtimeInput.peek());
   assert.equal(callMuted.value, false);
   assert.equal(realtimePhase.value, 'listening');
   micMeter.clear();
@@ -180,6 +198,7 @@ test('realtime + mute: muted blocks go out as silence of the same length, the mi
   assert.ok(quiet.split('').every((char) => char.charCodeAt(0) === 0), 'muted: silence');
   assert.equal(micMeter.read(performance.now()), 0);
   stopRealtime();
+  assert.equal(realtimeInput.peek(), undefined);
   assert.equal(callMuted.value, false);
 });
 

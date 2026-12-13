@@ -9,7 +9,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { RebuildItem } from '../engines/types.ts';
 import { legacyNativeShell, legacyShellOmission, recordText } from '../engines/rebuild-text.ts';
 import { CHARS_PER_TOKEN } from '../context/ledger/window.ts';
-import { PROJECTION } from '../context/projection.ts';
+import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { rebuildItems } from './rebuild-items.ts';
 import '../contracts/ledger.ts';
 
@@ -46,5 +46,5 @@ export function historyText(services: Pick<RuntimeServices, 'ledger' | 'log'>, a
     }
     kept.unshift(texts[index]);
   }
-  return `${HISTORY_HEAD}\n\n${kept.join('\n\n')}`;
+  return `${HISTORY_HEAD}\n\n${quoteHeaders(kept.join('\n\n'))}`; // a line of mine equal to a header never ends the record early
 }

@@ -2,7 +2,7 @@
 // an isolated test profile:
 //   * the regular New agent dialog can prefill from an optional home folder and save it on hire;
 //   * Edit on the agent page opens the small editor (avatar, name, role, instructions); an untouched editor has
-//     nothing to save; an emoji avatar with a palette color, then an uploaded image (cropped and scaled in the page,
+//     nothing to save; an uploaded image (cropped and scaled in the page,
 //     stored as an image file) – each saved as one agents.update; role and instructions (SYSTEM.md) save the same way;
 //   * the page title is the agent's menu (the same as a right click on the agent): Message · Browser · Connect
 //     Telegram… | Duplicate… · Change reports-to… · Export | Pause · Archive; Duplicate… opens the Manager's chat with
@@ -89,7 +89,7 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
   const editor = page.locator('form.agent-editor');
   const openEditor = async (agentId) => {
     await go(`#/team/${agentId}`);
-    await page.locator('.agent-identity').getByRole('button', { name: 'Edit' }).click();
+    await page.locator('.profile-identity').getByRole('button', { name: 'Edit' }).click();
     await editor.waitFor({ timeout: 10_000 });
   };
   const save = async () => {
@@ -129,18 +129,10 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
   assert.deepEqual((await get(lena.id)).voice, { name: 'cedar' }, 'saved as the plain name');
   await openEditor(lena.id);
 
-  // Emoji avatar with a palette color.
-  await editor.getByRole('radio', { name: 'Emoji', exact: true }).click();
-  await editor.locator('.avatar-emoji-pick', { hasText: '🎬' }).click();
-  await editor.getByRole('radio', { name: 'Color 5', exact: true }).click();
-  await save();
-  await rpc.waitFor('agent.upserted', (agent) => agent.id === lena.id && agent.avatar.kind === 'emoji', 15_000);
-  assert.deepEqual((await get(lena.id)).avatar, { kind: 'emoji', value: '🎬', color: 4 });
-  assert.equal(await page.locator('.agent-identity .avatar-emoji', { hasText: '🎬' }).count(), 1, 'the emoji shows at once');
+  assert.equal(await editor.getByRole('radiogroup').count(), 0, 'no color or emoji grids');
+  assert.equal(await editor.locator('.avatar-picker button').count(), 2);
 
   // Image avatar: cropped and scaled in the page, stored as an image file.
-  await openEditor(lena.id);
-  await editor.getByRole('radio', { name: 'Image', exact: true }).click();
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), editor.getByRole('button', { name: 'Upload image' }).click()]);
   await chooser.setFiles({ name: 'face.png', mimeType: 'image/png', buffer: PNG });
   await editor.locator('.avatar-picker-preview img').waitFor({ timeout: 15_000 });
@@ -151,7 +143,7 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
   assert.match(imageAvatar.value, /^[a-f0-9]{64}$/);
   const file = await rpc.call('files.get', { id: imageAvatar.value });
   assert.equal(file.mime, 'image/png');
-  await page.locator('.agent-identity .avatar img').waitFor({ timeout: 15_000 });
+  await page.locator('.profile-identity .avatar img').waitFor({ timeout: 15_000 });
 
   // Role and instructions: one save; fields the person did not touch stay.
   await openEditor(lena.id);
@@ -164,8 +156,8 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
   assert.equal(edited.managerId, manager.id, 'it still reports to the Manager');
   assert.match((await rpc.call('agents.instructions', { id: lena.id })).text, /Keep posts short/, 'saved in its SYSTEM.md');
   assert.ok(!('instructions' in edited), 'the agent itself carries no copy');
-  await page.locator('.agent-role', { hasText: 'Head of marketing' }).waitFor({ timeout: 10_000 });
-  await page.locator('.agent-instructions-text', { hasText: 'Keep posts short' }).waitFor({ timeout: 10_000 }); // the page shows the saved text
+  await page.locator('.profile-role', { hasText: 'Head of marketing' }).waitFor({ timeout: 10_000 });
+  await page.locator('.profile-about', { hasText: 'Keep posts short' }).waitFor({ timeout: 10_000 }); // the page shows the saved text
 
   // The title is the agent's menu.
   const titleMenu = page.locator('.agent-header .title-menu');
@@ -183,7 +175,7 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
 
   // Archive (confirmed) → its report moves up → the sidebar's Archived (n) → Restore: back under its old manager.
   await go(`#/team/${lena.id}`);
-  await page.locator('.agent-name', { hasText: /^Lena/ }).first().waitFor({ timeout: 10_000 });
+  await page.locator('.profile-identity h1', { hasText: /^Lena/ }).first().waitFor({ timeout: 10_000 });
   await titleMenu.click();
   await menu.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   await page.locator('dialog[open] .dialog-actions button', { hasText: 'Archive' }).click();
@@ -220,11 +212,8 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
     return { page: document.documentElement.scrollWidth - innerWidth, form: form ? form.scrollWidth - form.clientWidth : -1 };
   });
   assert.ok(overflow.page <= 0 && overflow.form <= 0, `no horizontal overflow at 390 px: ${JSON.stringify(overflow)}`);
-  await editor.getByRole('radio', { name: 'Emoji', exact: true }).click();
   await shot('agent-editor-06-phone-editor');
-  await editor.locator('.avatar-emoji-pick', { hasText: '💡' }).click();
-  await save();
-  await rpc.waitFor('agent.upserted', (agent) => agent.id === pia.id && agent.avatar.kind === 'emoji' && agent.avatar.value === '💡', 15_000);
+  await editor.getByRole('button', { name: 'Cancel' }).click();
 
   t.diagnostic(`screenshots: ${shots}`);
   const relevant = errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text));

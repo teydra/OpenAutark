@@ -13,6 +13,7 @@ import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
+import { LINE_TEXT_MAX } from '../../../src/shared/model/task-center.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
@@ -123,7 +124,7 @@ test('with phone use off, and for an empty or too long line, nothing is handed o
   const r = rig();
   await tap(r, 'run_a');
   await assert.rejects(accept(r, 'run_a', 'e', '  '), { code: 'bad_request' });
-  await assert.rejects(accept(r, 'run_a', 'l', 'x'.repeat(8001)), { code: 'bad_request' });
+  await assert.rejects(accept(r, 'run_a', 'l', 'x'.repeat(LINE_TEXT_MAX + 1)), { code: 'bad_request' });
   r.bus.emit('phoneUse.attached', { deviceId: PHONE, on: false, model: 'Pixel 8', ready: true });
   await assert.rejects(accept(r, 'run_a', 'c', 'x'), { code: 'not_found' });
   assert.equal(r.told.length, 0);

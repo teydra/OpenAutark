@@ -70,8 +70,10 @@ function kindOf(ask: Task | undefined): Pick<WaitingCard, 'kind' | 'options'> {
   const widget = ask?.widget as { type?: string; options?: unknown; multi?: boolean } | undefined;
   if (!widget || widget.type === 'confirm') return { kind: 'ready' };
   if (widget.type === 'approve' || widget.type === 'review') return { kind: 'accept' };
-  if (widget.type === 'choice' && !widget.multi && Array.isArray(widget.options) && widget.options.length && widget.options.length <= CHOICE_MAX) {
-    const options = widget.options.map((option) => {
+  // an option behind the choice's "More" (a permission ask's "Always: …") stays in the ask's own view
+  const quick = Array.isArray(widget.options) ? widget.options.filter((option) => (option as { more?: unknown } | null)?.more !== true) : [];
+  if (widget.type === 'choice' && !widget.multi && quick.length && quick.length <= CHOICE_MAX) {
+    const options = quick.map((option) => {
       if (typeof option === 'string') return { value: option, label: option };
       const o = (option ?? {}) as { value?: unknown; label?: unknown };
       const value = String(o.value ?? o.label ?? '');

@@ -8,7 +8,7 @@
 // app keeps it running (boot/voice-live.ts tells it); a browser page without the app (the iPhone web app) cannot record
 // in the background, so there every conversation ends when the page is hidden (app switched, screen locked).
 // 3.4.59: a computer with no microphone at all still joins – it listens only (nothing is captured; replies are read and
-// call/people-call.ts is receive-only already).
+// call/people-call.ts uses the same microphone decision).
 // B-081: start with a callId takes that call (an agent's ring or a call on another device); agents' names for the
 // reading voice come from the org store. Each call turn's times go out once as calls.turn (ui/chat/call/turn-meter.ts).
 // Owns: the page side (capture, speaking, wake lock, hide, the chat topics it holds). Never: audio processing beyond
@@ -111,6 +111,9 @@ export class PageConversation {
 
   get active(): boolean { return this.capture !== null || this.sessions.active; }
 
+  /** The shared input for a peer connection. Null means the call has no microphone. */
+  get microphone(): MediaStream | null | undefined { return this.capture?.stream; }
+
   /** The chats talking now, the listening one first. */
   chats(): VoiceSessionEntry[] { return this.sessions.sessions(); }
 
@@ -121,12 +124,14 @@ export class PageConversation {
     if (first) this.opening = this.openCapture().finally(() => { this.opening = null; });
     if (this.opening) await this.opening;
     if (stops !== this.stops) throw new ConversationCancelled();
+    const capture = this.capture;
     try {
       const view = await this.sessions.start(conversationId, callId);
+      if (capture && this.capture === capture && !capture.stream) this.deps.listenOnly?.(true);
       if (first) this.deps.speech.warm?.(); // the first answer does not wait for the voice to load
       return view;
     } catch (error) {
-      if (!this.sessions.active) this.teardown();
+      if (this.capture === capture && !this.sessions.active) this.teardown();
       throw stops !== this.stops ? new ConversationCancelled() : error;
     }
   }
@@ -157,20 +162,15 @@ export class PageConversation {
       this.deps.capture,
     );
     this.capture = capture;
-    let none = false;
     try {
       await capture.open();
+      if (this.capture !== capture) throw new ConversationCancelled(); // ended while the microphone opened
+      this.releases.push(this.deps.onHide(() => { if (this.capture === capture) this.stopAll(); }));
+      this.keepAwake(capture);
     } catch (error) {
-      none = (error as { name?: string } | null)?.name === 'NotFoundError'; // getUserMedia: no input device
-      if (!none) {
-        if (this.capture === capture) { this.sessions.stopAll(); this.teardown(); }
-        throw error;
-      }
+      if (this.capture === capture) { this.sessions.stopAll(); this.teardown(); }
+      throw error;
     }
-    if (this.capture !== capture) throw new ConversationCancelled(); // ended while the microphone opened
-    if (none) this.deps.listenOnly?.(true);
-    this.releases.push(this.deps.onHide(() => { if (this.capture === capture) this.stopAll(); }));
-    this.keepAwake(capture);
   }
 
   private published(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void {
@@ -194,7 +194,7 @@ export class PageConversation {
     const capture = this.capture;
     this.capture = null;
     capture?.close();
-    this.deps.listenOnly?.(false);
+    if (capture) this.deps.listenOnly?.(false);
     this.deps.speech.cancel();
     for (const release of this.releases.splice(0)) { try { release(); } catch { /* ignore */ } }
   }

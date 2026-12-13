@@ -5,7 +5,7 @@
 // front, touch() runs at once and every 15 minutes (the hour is UsageCounter's); in the background nothing runs at all.
 // The POST: HTTPS to firestore.googleapis.com, no redirects, 10 s timeouts, the content type as the only header of ours
 // (the platform adds its default user agent), no cookie, the answer's body is never read or logged.
-// Never: sends from the background, from a service or through a PC, reads an id of the phone, or keeps a log.
+// Never: sends from the background, from a service, through a PC or from an emulator, reads an id of the phone, or keeps a log.
 package com.teydralab.autark.android.usage;
 
 import android.content.Context;
@@ -43,8 +43,9 @@ public final class UsageCount {
         return counter;
     }
 
-    /** {project, apiKey} from assets/usage/receiver.json, both null where the build carries none or a malformed one. */
+    /** {project, apiKey} from assets/usage/receiver.json, both null where the build carries none or a malformed one, or on an emulator. */
     private static String[] receiver(Context app) {
+        if (UsageCounter.emulator(android.os.Build.HARDWARE, android.os.Build.FINGERPRINT)) return new String[] { null, null }; // a test device counts no one
         try (InputStream in = app.getAssets().open("usage/receiver.json")) {
             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
             byte[] chunk = new byte[1024];

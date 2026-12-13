@@ -31,7 +31,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
-import { RING_MS, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallRing, type CallState, type LiveCall } from '../../shared/model/call.ts';
+import { RING_MS, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallRing, type CallState, type LiveCall, type PhoneRing } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RingAlert, RingDevice } from '../../shared/model/call-live.ts';
 import { SELF_PC } from './live/presence.ts';
@@ -67,6 +67,9 @@ export interface RingRequest {
   devices?: RingDevice[];
   /** The agent's own wish (the row's ring.alert); each device's loudness is in `devices`. */
   alert?: RingAlert;
+  /** chat.call volume (0–100) and vibrate (absent: full ring volume, vibrating). */
+  volume?: number;
+  vibrate?: boolean;
   urgent?: boolean;
   /** 'auto' rang: phones whose subscription names no device are rung too. */
   everyPhone?: boolean;
@@ -85,6 +88,11 @@ export interface RingsDeps {
 interface Entry { rowId: string; conversationId: string; record: CallRecord; timer?: unknown }
 
 const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
+/** How a ring ends for the agent that rang – the turn it wakes with says it in one clear word, so it writes instead or tries later (never a ring that goes on). */
+export const missedNote = (about: string) => `Not answered: nobody picked up my call about "${about}" within ${RING_MS / 1000} s, and it stopped ringing. I write what I wanted in this chat, or call again later when it still matters.`;
+export const declinedNote = (about: string, device?: string) => `Declined: the person declined my call about "${about}" on ${device ?? 'a device'}. I write what I wanted in this chat, or call again later when it still matters.`;
+/** What an agent hears when the person is already in a call: `private` – a call nobody can knock on; `knocked` – it knocked, they let it in or not. */
+export const busyNote = (how: 'private' | 'knocked') => how === 'private' ? 'Busy: they are in a private call right now. I write in the chat instead, or call again later.' : 'Busy: they are in a call right now. I knocked there; they let me in or not, and I write in the chat meanwhile.';
 const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 
 export class Rings {
@@ -128,7 +136,7 @@ export class Rings {
       id, participant: `agent:${request.agentId}`, name, ...(pc ? { pc } : {}), startedAt: now, lines: [],
       ring: {
         by: request.agentId, why, ...(say ? { say } : {}), until,
-        ...(request.alert ? { alert: request.alert } : {}), ...(chosen ? { devices: chosen.map((one) => one.device) } : {}), ...(request.urgent ? { urgent: true as const } : {}),
+        ...(request.alert ? { alert: request.alert } : {}), ...(request.volume !== undefined ? { volume: request.volume } : {}), ...(request.vibrate !== undefined ? { vibrate: request.vibrate } : {}), ...(chosen ? { devices: chosen.map((one) => one.device) } : {}), ...(request.urgent ? { urgent: true as const } : {}),
       },
       agents: [request.agentId, ...(request.agents ?? []).filter((agentId) => agentId !== request.agentId)],
     };
@@ -143,7 +151,7 @@ export class Rings {
     const tag = `call:${id}`;
     for (const alert of ['sound', 'display'] as const) {
       const group = phones.filter((sub) => loudness(sub) === alert);
-      const payload = { kind: 'important', title: `${name} calls`, body: ringBody(why), url, tag, id, conversationId: request.conversationId, ring: true, alert, ...(alert === 'display' ? { silent: true } : {}) };
+      const payload = { kind: 'important', title: `${name} calls`, body: ringBody(why), url, tag, id, conversationId: request.conversationId, ring: true, alert, ...(alert === 'display' ? { silent: true } : request.vibrate === false ? { vibrate: false } : {}) };
       void pushTo(s, group, payload, { urgent: true, ttl: RING_MS / 1000, fetch: this.deps.fetch }).catch((error: unknown) => s.log.debug('ring push failed', { error: String(error) }));
     }
     const pcs = 1 + quiet(() => links(s.db).filter(({ record: peer, link }) => link.kind === 'ceo' && s.devices.online(peer.id)).length, 0);
@@ -250,7 +258,7 @@ export class Rings {
         callId, rowId, conversationId, state,
         ...(running ? { members: callRoster(record, callHub(s)?.state(record.id)?.agents, (id) => this.nameOf(id), quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You') } : {}),
         ...(record.ring ? { agentName: this.nameOf(record.ring.by), why: record.ring.why, until: record.ring.until } : {}),
-        ...(record.ring && state === 'ringing' ? this.ringExtras(record.ring, pc) : {}),
+        ...(record.ring && state === 'ringing' ? { ...this.ringExtras(record.ring, pc), phoneRing: this.phoneRing(callId, record.ring) } : {}),
         ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record), ...(record.holderOut ? {} : { soundOn: record.name }) } : {}), // owner 19.11.2026: with the devices joined beside it
         ...(last ? { last: { name: last.name, text: flat(last.text, LAST_TEXT) } } : {}),
         ...(state === 'running' && record.pc && record.pc !== pc && otherPerson(s, record.pc) ? { others: true as const } : {}),
@@ -330,10 +338,11 @@ export class Rings {
     for (const retry of this.waiting.splice(0)) queueMicrotask(() => { void Promise.resolve().then(retry).catch((error: unknown) => s.log.warn('queued ring failed', { error: String(error) })); }); // RingPolicy decides again: ring, or knock when they picked up
     if (state === 'running' || state === 'ended') return; // answered
     const about = ring.why.replace(/"/g, "'");
-    const note = state === 'declined'
-      ? `The person declined my call about "${about}" on ${ring.declined?.name ?? 'a device'}. I write what I wanted in this chat, or call again later when it still matters.`
-      : `Nobody picked up my call about "${about}". I write what I wanted in this chat, or call again later when it still matters.`;
-    quiet(() => s.wakes.wake({ agentId: ring.by, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId), note }), undefined);
+    const note = state === 'declined' ? declinedNote(about, ring.declined?.name) : missedNote(about);
+    // the one who rang and every agent that joined this ring (joinRing: ring.also) hear the same end – the join promised them the result
+    for (const agentId of [ring.by, ...(ring.also ?? []).filter((one) => one !== ring.by)]) {
+      quiet(() => s.wakes.wake({ agentId, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId), note }), undefined);
+    }
   }
 
   /**
@@ -371,16 +380,26 @@ export class Rings {
 
   /** The 'notify' event of a ring (B-081 shape; Calls rebuilt adds alert, the devices with their loudness and the agents with it). */
   private ringNotice(callId: string, conversationId: string, ring: CallRing) {
+    const call = this.phoneRing(callId, ring);
+    return { kind: 'call' as const, title: `${call.caller?.name ?? 'Agent'} calls`, body: ring.why, conversationId, toast: false, call };
+  }
+
+  private phoneRing(callId: string, ring: CallRing): PhoneRing {
     // a PC that did not plan this ring (a synced row, a restart) names the same devices, each capped by the same rule
     const devices = this.alerts.get(callId) ?? ring.devices?.flatMap((device): RingDevice[] => {
       const alert = this.phoneAlert(ring, device);
       return alert ? [{ device, name: device, alert }] : [];
     });
     const also = (ring.also ?? []).map((agentId) => this.nameOf(agentId));
+    const { name = 'Agent', role, avatar } = quiet(() => this.s.org.get(ring.by), undefined) ?? {};
     return {
-      kind: 'call' as const, title: `${this.nameOf(ring.by)} calls`, body: ring.why, conversationId, toast: false,
       // `alert` is always said, capped: the app reads an absent one, and its own unknown device id, from it (CallRingPlan)
-      call: { id: callId, until: ring.until, alert: this.phoneAlert(ring) ?? 'display', ...(devices ? { devices } : {}), ...(also.length ? { with: also } : {}) },
+      id: callId, until: ring.until, alert: this.phoneAlert(ring) ?? 'display', ...(devices ? { devices } : {}), ...(also.length ? { with: also } : {}),
+      caller: { name, ...(role ? { role } : {}),
+        ...(avatar?.kind === 'image' ? { avatar: avatar.value } : avatar?.value ? { mark: avatar.value } : {}) },
+      // the agent's choice of how a sound ring feels (chat.call): an older phone ignores these two, a missing one is today's ring
+      ...(ring.volume !== undefined ? { volume: ring.volume } : {}),
+      ...(ring.vibrate !== undefined ? { vibrate: ring.vibrate } : {}),
     };
   }
 

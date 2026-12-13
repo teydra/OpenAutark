@@ -55,6 +55,11 @@ public final class UsageCounter {
         this.apiKey = apiKey;
     }
 
+    /** An Android emulator (hardware ranchu/goldfish, or a generic build): a test device, never a user – it counts nothing (22.4.13). */
+    public static boolean emulator(String hardware, String fingerprint) {
+        return "ranchu".equals(hardware) || "goldfish".equals(hardware) || (fingerprint != null && fingerprint.startsWith("generic"));
+    }
+
     /** The switch: on unless the person turned it off (the default is on). This is the phone's copy of the PC's one value. */
     public boolean on() {
         return !"0".equals(store.get(ON));

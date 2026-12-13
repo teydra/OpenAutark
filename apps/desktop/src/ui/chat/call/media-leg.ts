@@ -26,6 +26,7 @@ import { MOUTH, OUTPUT_CUT } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import { meterLevel, rms } from '../../lib/pcm.ts';
+import { MicrophoneFailure } from '../../lib/microphone.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { audioChoice, devices, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
@@ -72,7 +73,7 @@ export interface MediaLegDeps {
   call: typeof rpc.call;
   on: typeof rpc.on;
   peer(): LegPeer;
-  mic(constraints: MediaTrackConstraints): Promise<MediaStream>;
+  mic(constraints: MediaTrackConstraints): Promise<MediaStream | null>;
   /** Desktop: main arms the microphone for this page (a user gesture came first). */
   arm?(): Promise<void>;
   audio(): LegAudio;
@@ -89,6 +90,8 @@ export interface MediaLegDeps {
 }
 
 export interface LegEvents {
+  /** The input the peer connections can clone, also after switching microphones. */
+  input?(stream: MediaStream): void;
   /** The phase for the call card. */
   phase(phase: 'connecting' | 'listening' | 'speaking'): void;
   /** The leg ended by itself (reason: why; TAKEN_OVER: another device took the call – no fallback). */
@@ -134,14 +137,19 @@ export class MediaLeg {
   /** Opens the microphone, offers, and plays the answer; throws when the voice cannot connect (the caller falls back). */
   async start(): Promise<void> {
     const d = this.deps;
-    await d.arm?.();
     const choice = audioChoice();
-    this.stream = await d.mic(inputConstraints(choice.input)).catch(async (error: unknown) => {
-      if (!choice.input) throw error;
-      rememberAudio({ input: undefined }); // the chosen microphone is gone: the default, and it stays so
-      return d.mic(inputConstraints(undefined));
-    });
+    try {
+      await d.arm?.();
+      this.stream = await d.mic(inputConstraints(choice.input)).catch(async (error: unknown) => {
+        const name = (error as { name?: string } | null)?.name;
+        if (!choice.input || (name !== 'NotFoundError' && name !== 'OverconstrainedError')) throw error;
+        rememberAudio({ input: undefined }); // the chosen microphone is gone: the default, and it stays so
+        return d.mic(inputConstraints(undefined));
+      });
+    } catch (error) { throw new MicrophoneFailure(error); }
+    if (!this.stream) throw new Error('No microphone found.'); // the voice conversation can listen instead
     if (this.closed) { this.release(); throw new Error('The call ended while it started.'); }
+    this.events.input?.(this.stream);
     const pc = d.peer();
     this.pc = pc;
     const audio = d.audio();
@@ -171,6 +179,7 @@ export class MediaLeg {
     const pc = this.pc;
     if (!pc || this.closed) return;
     const next = await this.deps.mic(inputConstraints(input));
+    if (!next) throw new Error('No microphone found.');
     if (this.closed) { for (const track of next.getAudioTracks()) track.stop(); return; }
     const track = next.getAudioTracks()[0];
     const senders = (pc as unknown as { getSenders?(): Array<{ track: MediaStreamTrack | null; replaceTrack(track: MediaStreamTrack): Promise<void> }> }).getSenders?.() ?? [];
@@ -180,6 +189,7 @@ export class MediaLeg {
     await sender.replaceTrack(track);
     for (const old of this.stream?.getAudioTracks() ?? []) old.stop();
     this.stream = next;
+    this.events.input?.(next);
     this.micLevel = this.deps.meter(next);
     this.mouths.setMic(next);
   }
@@ -390,7 +400,7 @@ let current: MediaLeg | null = null;
 /** Starts this device's leg for the running call `callId` (its `holder` from calls.start); the one before ends. */
 export async function startMedia(callId: string, holder: string, deps: MediaLegDeps, events: LegEvents): Promise<MediaLeg> {
   current?.stop();
-  const leg = new MediaLeg(callId, holder, deps, { phase: events.phase, ended: (reason) => { if (current === leg) current = null; events.ended(reason); } });
+  const leg = new MediaLeg(callId, holder, deps, { ...events, ended: (reason) => { if (current === leg) current = null; events.ended(reason); } });
   current = leg;
   try {
     await leg.start();

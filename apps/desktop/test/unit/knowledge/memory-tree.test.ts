@@ -15,7 +15,7 @@ import { ManualClock } from '../fakes.ts';
 import { KnowledgeStore, type MemoryVectors } from '../../../src/runtime/knowledge/service.ts';
 import { insertItem } from '../../../src/runtime/knowledge/rows.ts';
 import { folderOfScope, parseEntry, scopeOfPath, slugOf } from '../../../src/runtime/knowledge/memory-tree.ts';
-import { blend } from '../../../src/runtime/vectors/meaning.ts';
+import { fuse } from '../../../src/runtime/vectors/meaning.ts';
 import type { RankInput } from '../../../src/runtime/contracts/vectors.ts';
 
 /** Meaning by a table: each note key's cosine with any query. */
@@ -23,14 +23,16 @@ class FakeVectors implements MemoryVectors {
   up = true;
   forgotten: string[] = [];
   ranks: RankInput[] = [];
+  indexed: string[] = [];
   meaning = new Map<string, number>();
   available() { return this.up; }
   async rank(input: RankInput) {
     this.ranks.push(input);
     const keys = new Set(input.docs.map((doc) => doc.key));
-    return { hits: blend(input.words, new Map([...this.meaning].filter(([key]) => keys.has(key))), input.limit) };
+    return { hits: fuse(input.words, new Map([...this.meaning].filter(([key]) => keys.has(key))), input.limit) };
   }
   forget(key: string) { this.forgotten.push(key); }
+  index(docs: ReadonlyArray<{ key: string }>) { this.indexed.push(...docs.map((doc) => doc.key)); return docs.length; }
 }
 
 function world(t: { after(fn: () => void): void }, seed?: (db: Db) => void) {
@@ -168,14 +170,16 @@ test('browse and the word search see a description: at most 160 characters in a 
   assert.match(hits[0].why, /matches 'turbine'/);
 });
 
-test('a removal through the API takes the note\'s stored meaning with it; a write tells the vectors nothing', (t) => {
+test('a removal through the API takes the note\'s stored meaning with it; a write queues the note\'s meaning, a removal queues nothing', (t) => {
   const { store, root, vectors } = world(t);
   const file = path.join(root, 'agents', 'ag_a', 'plan.md');
   store.memoryWrite({ folder: 'agents/ag_a', title: 'Plan', text: 'First plan' });
   store.memoryWrite({ path: 'agents/ag_a/plan.md', title: 'Plan', text: 'Second plan' });
   assert.deepEqual(vectors.forgotten, []);
+  assert.deepEqual(vectors.indexed, ['memory/agents/ag_a/plan.md', 'memory/agents/ag_a/plan.md'], 'each write queues the note, as it comes');
 
   assert.deepEqual(store.memoryForget('agents/ag_a/plan.md'), { removed: true });
+  assert.equal(vectors.indexed.length, 2);
   assert.deepEqual(vectors.forgotten, ['memory/agents/ag_a/plan.md']);
   assert.equal(existsSync(file), false);
   assert.deepEqual(store.history('agents:ag_a:plan.md'), [], 'with its old versions');
@@ -260,9 +264,10 @@ test('searching = the words over the caller\'s folders, re-ranked by meaning; a 
   const docs = vectors.ranks[0].docs.map((doc) => doc.key);
   assert.ok(docs.includes(key(own.id)) && docs.includes(key(branch.id)) && docs.includes(key(company.id)));
   assert.ok(!docs.includes(key(other.id)) && !docs.includes(key(ended.id)), 'another agent\'s note and a past one are no candidates');
-  assert.deepEqual(hits.map((hit) => hit.item.id), [own.id, company.id, branch.id]);
-  assert.match(hits[0].why, /^matches 'plan' · saved /);
-  assert.match(hits[2].why, /^similar meaning · saved /, 'found by its meaning alone');
+  assert.ok(vectors.ranks[0].words.length > 0 && vectors.ranks[0].words.every((word) => word.full === true), 'a word hit that holds every query word says so (the guard \'strong\' reads it)');
+  assert.deepEqual(hits.map((hit) => hit.item.id), [branch.id, own.id, company.id], 'the fusion: the clear semantic match may take first place; the words\' first hit follows and stays in the list (no pin)');
+  assert.match(hits[0].why, /^similar meaning · saved /, 'found by its meaning alone');
+  assert.match(hits[1].why, /^matches 'plan' · saved /);
   assert.equal(hits[0].score, 1);
   assert.deepEqual((await store.search({ text: 'plan', agentId: 'ag_a', kinds: ['plan'] })).map((hit) => hit.item.id), [own.id]);
 });

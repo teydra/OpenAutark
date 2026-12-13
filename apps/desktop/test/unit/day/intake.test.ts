@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { LINE_TEXT_MAX } from '../../../src/shared/model/task-center.ts';
 import { agent, dayFixture } from './fixture.ts';
 
 const EVENING = Date.parse('2026-10-26T21:30:00Z'); // Monday 22:30 in Berlin
@@ -41,7 +42,8 @@ test('a retry makes nothing twice; an empty or too long line is refused', async 
   const again = await f.line({ text: 'Bank', clientId: 'c1' });
   assert.equal(again.task.id, first.task.id);
   await assert.rejects(f.line({ text: '   ' }));
-  await assert.rejects(f.line({ text: 'x'.repeat(9000) }));
+  await assert.rejects(f.line({ text: 'x'.repeat(LINE_TEXT_MAX + 1) }));
+  assert.ok(await f.line({ text: 'x'.repeat(42_442) }), 'a long dictated line (12.12.2026) stands');
 });
 
 test('"Only me" by default with "AI helps" off (Settings › day.aiHelps); the line itself names none', async () => {

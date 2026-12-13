@@ -37,6 +37,18 @@ test('endpointFor: HTTPS or loopback HTTP only, no credentials/query/fragment, l
   assert.throws(() => endpointFor({ provider: 'compatible', baseUrl: undefined }), /no server URL/);
 });
 
+// 11.12.2026 (#620 leftover, Sara on 0.3.53): "http://127.0.0.1:11435" said "Not answering – check the server", with /v1 it worked
+test('endpointFor: a local server named by its root reads as root + /v1; a saved /v1 (or any path) stays as it is', () => {
+  for (const provider of ['ollama', 'lmstudio', 'llamacpp', 'vllm'] as const) {
+    assert.equal(endpointFor({ provider, baseUrl: 'http://127.0.0.1:11435' }), 'http://127.0.0.1:11435/v1', provider);
+    assert.equal(endpointFor({ provider, baseUrl: 'http://localhost:11435/' }), 'http://localhost:11435/v1', provider);
+    assert.equal(endpointFor({ provider, baseUrl: 'http://127.0.0.1:11435/v1' }), 'http://127.0.0.1:11435/v1', provider);
+    assert.equal(endpointFor({ provider, baseUrl: 'http://127.0.0.1:11435/v1/' }), 'http://127.0.0.1:11435/v1', provider);
+  }
+  assert.equal(endpointFor({ provider: 'ollama', baseUrl: 'http://127.0.0.1:11435/proxy/v1' }), 'http://127.0.0.1:11435/proxy/v1');
+  assert.equal(endpointFor({ provider: 'compatible', baseUrl: 'http://127.0.0.1:8080' }), 'http://127.0.0.1:8080', 'a compatible server of unknown shape is not guessed');
+});
+
 test('readSse: event names, multi-line data, comments, [DONE]', async () => {
   const events = await collect(streamOf([
     ': keep-alive\n\n',
@@ -114,8 +126,22 @@ test('postJson: redirect:error, safe errors for network failure, abort and HTTP 
   aborted.abort();
   await assert.rejects(postJson(async () => { throw new DOMException('aborted', 'AbortError'); }, 'http://x', {}, {}, aborted.signal),
     (error: unknown) => error instanceof HttpEngineError && error.data.code === 'cancelled');
-  await assert.rejects(postJson(async () => new Response('{"error":"bad key sk-secret"}', { status: 429, headers: { 'retry-after': '3' } }), 'http://x', {}, {}, new AbortController().signal),
+  await assert.rejects(postJson(async () => new Response('{"error":"bad key sk-secret"}', { status: 429, headers: { 'retry-after': '3' } }), 'http://x', { 'x-api-key': 'sk-secret' }, {}, new AbortController().signal),
     (error: unknown) => error instanceof HttpEngineError && error.data.code === 'rate_limited' && error.data.retryAfterMs === 3000 && !JSON.stringify(error.data).includes('sk-secret'));
+});
+
+test('3.4.238 a 429 carries the words the provider said (its limit, per minute or a spend cap), redacted and cut – the limit keeps its own message and wait', async () => {
+  const body = '{"error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit for key sk-ant-secret1234567"}}';
+  await assert.rejects(postJson(async () => new Response(body, { status: 429, headers: { 'retry-after': '3' } }), 'http://x', { 'x-api-key': 'sk-ant-secret1234567' }, {}, new AbortController().signal), (error: unknown) => {
+    const data = (error as HttpEngineError).data;
+    assert.equal(data.code, 'rate_limited');
+    assert.equal(data.retryAfterMs, 3000);
+    assert.equal(data.message, 'The usage limit of this account was reached.');
+    assert.match(String(data.details?.providerSaid), /^Number of request tokens has exceeded your per-minute rate limit/);
+    assert.equal(data.details?.refused, 429);
+    assert.doesNotMatch(JSON.stringify(data), /sk-ant-secret/);
+    return true;
+  });
 });
 
 test('postJson: a refusal before generation or a connection never made (DNS, refused, no route, TLS) is marked sent:false; a reset after the body went out, a 5xx, a timeout or a broken stream may be billed and is not', async () => {

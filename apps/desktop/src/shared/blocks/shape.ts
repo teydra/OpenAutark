@@ -178,6 +178,7 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
         const out: Obj = { label, value: str(opt.value) ?? label };
         const hint = pick(opt, ['hint', 'description']);
         if (hint) out.hint = hint;
+        if (toBool(opt.more)) out.more = true; // behind the choice's "More" (ui/blocks/ui/Choice.tsx)
         return out;
       }
       const label = str(opt) ?? '';

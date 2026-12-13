@@ -15,7 +15,8 @@ import { MOUTH, OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts'
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
-import { LiveFailed, legConnecting, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { LiveFailed, legConnecting, realtimeChat, realtimeInput, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { MicrophoneFailure } from '../../../src/ui/lib/microphone.ts';
 import { phaseOf, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
 import { titleLine } from '../../../src/ui/calls/in-call-model.ts';
 
@@ -228,15 +229,35 @@ test('media leg: a failed connection ends it with why; a call that moved or ende
   }
 });
 
+test('startLive: denied or busy input resets mute and never tries a different microphone or ends the call', async (t) => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => { if (before) Object.defineProperty(globalThis, 'localStorage', before); else Reflect.deleteProperty(globalThis, 'localStorage'); });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => '{"input":"mic-2"}' } });
+  for (const name of ['NotAllowedError', 'NotReadableError']) {
+    const h = harness();
+    const cause = new DOMException('Cannot open input', name);
+    const attempts: MediaTrackConstraints[] = [];
+    h.deps.mic = async (constraints) => { attempts.push(constraints); setCallMuted(true); throw cause; };
+    await assert.rejects(startLive(CHAT, () => {}, null, CALL, h.deps), (error) => error instanceof MicrophoneFailure && error.cause === cause);
+    assert.deepEqual(attempts, [inputConstraints('mic-2')]);
+    assert.deepEqual(h.calls.map((call) => call.method), ['calls.start']);
+    assert.equal(realtimeChat.peek(), null);
+    assert.equal(realtimeInput.peek(), undefined);
+    assert.equal(callMuted.peek(), false);
+  }
+});
+
 test('startLive: the call card shows the live call, End ends it; a voice that cannot connect carries its call', async () => {
   const h = harness();
   const ended: Array<string | undefined> = [];
   await startLive(CHAT, (reason) => { ended.push(reason); }, null, undefined, h.deps);
   assert.deepEqual(h.calls[0], { method: 'calls.start', params: { conversationId: CHAT } });
   assert.equal(realtimeChat.peek(), CHAT);
+  assert.equal(realtimeInput.peek(), h.mics[0].stream);
   h.peer.state('connected');
   assert.equal(realtimePhase.peek(), 'listening');
   stopRealtime();
+  assert.equal(realtimeInput.peek(), undefined);
   assert.equal(realtimeChat.peek(), null);
   assert.deepEqual(h.calls.at(-1), { method: 'calls.end', params: { callId: CALL } });
   assert.equal(h.mics[0].stream.tracks[0].enabled, false, 'hung up: the microphone is off at once');

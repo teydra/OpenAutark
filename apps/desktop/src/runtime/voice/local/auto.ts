@@ -27,14 +27,12 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { diskFree, installModel, type DownloadFetch } from './download.ts';
 import type { LocalSpeech } from './service.ts';
-import { isInstalled, speechRoot } from './store.ts';
+import { isInstalled, LOW_DISK_BYTES, speechRoot, START_DELAY_MS } from './store.ts';
 
 export const AUTO_NS = 'voice.local';
 export const AUTO_KEY = 'autoStt';
 export const AUTO_VOICE_KEY = 'autoTts';
-export const START_DELAY_MS = 30_000;
-/** Disk space that must stay free after the automatic download. */
-export const LOW_DISK_BYTES = 2_000_000_000;
+export { START_DELAY_MS, LOW_DISK_BYTES };
 export const MAX_TRIES = 3;
 
 /** The kv record: 'running' left by a stopped runtime counts as a failed try. */

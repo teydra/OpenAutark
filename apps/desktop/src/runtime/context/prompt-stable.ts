@@ -12,7 +12,8 @@
 // mode, skills index empty ↔ not, a learned tool at a fresh session) or with this PC or app version. What follows the
 // tools that can work here (`offered`, the More-tools list – tools/registry.ts) moves also when a phone is paired or
 // unpaired, adb is installed on this PC, or an embedding model becomes able to serve or stops – never with a cable.
-// The text knows no model tier: the rich-answer line is 'lite' only for a local model (the one tier that runs elsewhere),
+// The text knows no model tier: the rich-answer line is 'lite' only for a model that runs on the person's own machine
+// (runsHere – its account, not the catalog tier),
 // so a turn that moves between small, strong and frontier models keeps the same text (S2 17.11.2026).
 // Each section has a fixed name (stableSections): a resumed session keeps the text it started with, and only a section that
 // changed reaches it, as changed lines in its live block (agents/volatile-delta.ts stableDelta).
@@ -38,6 +39,7 @@ import { standardHow } from '../org/standard.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { environmentSection, languageName, offeredTools } from './environment.ts';
 import { moreToolsSection } from '../tools/builtin/tools-meta.ts';
+import { runsHere } from './lean.ts';
 import { offeredTools as engineTools } from '../agents/session-key.ts';
 import path from 'node:path';
 import { SECURITY_DIR, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
@@ -87,14 +89,14 @@ export function identityValues(services: RuntimeServices, agent: Agent): Record<
 }
 
 /**
- * Block-prompt options: 'lite' only for a local model, 'full' (mini-apps included) for every other, and the ui.help tool
+ * Block-prompt options: 'lite' only when the turn's account runs its model on this PC (runsHere, the same decision as the lean
+ * standing text – never the catalog tier, which says what kind of model it is, not where it runs), 'full' (mini-apps included) for every other, and the ui.help tool
  * under the name engines see – only when this agent's mode really offers it (the same rule as the turn's tool offer), so
  * the prompt never names a missing tool.
  */
 export function blockOptions(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision }): PromptOptions {
-  const tier = safe(() => services.catalog.get(input.route.modelId)?.tier, undefined);
   const offered = safe(() => services.tools.specsFor(input.agent, input.mode).some((spec) => spec.name === UI_HELP_TOOL), false);
-  return { tier: tier === 'local' ? 'lite' : 'full', ...(offered ? { helpTool: toWireName(UI_HELP_TOOL) } : {}) };
+  return { tier: runsHere(services.accounts, input.route.accountId) ? 'lite' : 'full', ...(offered ? { helpTool: toWireName(UI_HELP_TOOL) } : {}) };
 }
 
 /** Mode instructions without a leading "# <Mode> mode" heading (the section has its own). */
@@ -130,8 +132,9 @@ export function skillsSection(services: RuntimeServices, templates: PromptTempla
 export function moreToolsFor(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; direct?: readonly string[] }): string {
   const usable = safe(() => services.tools.specsFor(input.agent, input.mode), []);
   const caps = safe<Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>>(() => services.engines.get(input.route.engine).caps, { dynamicTools: false, mcp: true, ownTools: true }); // unknown: a CLI engine over the hub
-  const direct = input.direct ? new Set(input.direct) : safe(() => new Set(engineTools(services, input, caps).names), new Set<string>());
-  return moreToolsSection(usable, direct, input.route.engine); // the engine's own names for our tools
+  const lean = runsHere(services.accounts, input.route.accountId); // 3.4.77a: a model on this PC (lean.ts)
+  const direct = input.direct ? new Set(input.direct) : safe(() => new Set(engineTools(services, input, caps, lean).names), new Set<string>());
+  return moreToolsSection(usable, direct, input.route.engine, lean); // the engine's own names for our tools
 }
 
 /** "## From <name>": the agent's HUMAN.md, the person's lines to this agent, last ('' when it has none). */
@@ -164,11 +167,12 @@ export function securitySection(services: RuntimeServices, name: string, agentId
  * file's own part – then how I work (owner 06.12.2026: who one is and what one does there first, then how): the file's
  * own "# How I work" when it begins with one, else the team's standard (org/standard.ts: its parts for my kind and this
  * PC's mode; the app's own text or the company's copy), read now, so a new standard reaches me with my next turn.
+ * `lean` (3.4.77a): a model on this PC reads the standard without its {{^lean}} parts (context/lean.ts).
  */
-export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>): string {
+export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>, lean = false): string {
   const own = ownHowIWork(coreInstructions(services, agent));
   const mode = safe(() => securityOf(services.settings.get()).mode, 'trust' as const);
-  const how = own.how || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode), '');
+  const how = own.how || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode, lean), '');
   return [own.rest, how, companyHow(templates, values)].filter(Boolean).join('\n\n');
 }
 
@@ -190,7 +194,7 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
   const { agent, mode, route } = input;
   const offered = offeredTools(services, agent, mode); // one offer for the skills line and the environment (the turn's own rule)
   const values = identityValues(services, agent);
-  const file = systemMdText(services, templates, agent, values);
+  const file = systemMdText(services, templates, agent, values, runsHere(services.accounts, route.accountId));
   const sections: StableSection[] = [
     { name: 'identity', text: templates.render('identity', values) },
     { name: 'system-md', text: systemMdSection(services, agent, file ? safe(() => services.secrets.redact(file), file) : '') },

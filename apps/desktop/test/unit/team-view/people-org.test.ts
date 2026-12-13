@@ -97,9 +97,9 @@ test('source: MessageItem and ReplyQuote use the side rule; AgentProfile resolve
   const quote = read('chat/ReplyQuote.tsx');
   assert.match(quote, /messageSide\(message\)/);
   assert.doesNotMatch(quote, /authorKind === 'human'\) return 'You'/, '"You" only for one\'s own words');
-  const profile = read('team/AgentProfile.tsx');
+  const profile = read('team/Profile.tsx');
   assert.match(profile, /managerOf\(agent\.managerId/);
-  assert.match(profile, /go\.person\(manager\.id\)/);
+  assert.match(profile, /go\.person\(id\)/);
   const avatar = read('lib/avatar.tsx');
   assert.match(avatar, /working=\{props\.working\} onClick=\{props\.onClick\} agent \/>/, 'AgentAvatar draws agents as rounded squares');
   assert.match(read('styles/base.css'), /\.avatar\.agent, \.avatar\.agent img \{ border-radius: 30%; \}/, 'images too');
