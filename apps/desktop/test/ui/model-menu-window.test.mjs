@@ -1,9 +1,9 @@
 // Electron window check of the composer's model chip (Umbau Einfachheit: one searchable list, effort; B-083: "Auto"
 // first, a pick is a suggestion, a temperature row) with the demo engine in an isolated test profile:
 //   * with nothing picked the chip says "Auto"; its menu has the search field, "Auto" first (checked, the word alone –
-//     23.1.47), each chat model once (no catalog id, no account), the temperature
+//     23.1.47), each provider/model once with read-only source details, the temperature
 //     row (value "Auto") and the effort row – no routing captions, guide labels or pins;
-//   * picking the demo model stores the model (its provider model id) as the agent's suggestion in this chat (chats.get settings.modelHints), the chip
+//   * picking the demo model stores the agent's suggestion in this chat (chats.get settings.modelHints), the chip
 //     shows its short name in the same box (nothing beside it moves); an effort is stored and named on the chip; Auto
 //     clears both and the chip names the routed model again; a search that matches nothing says "No models";
 //   * at 375 px (phone layout) the menu stays on screen and the page has no horizontal scroll;
@@ -79,8 +79,8 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
   assert.equal(await auto.getAttribute('aria-checked'), 'true');
   assert.equal((await auto.locator('.menu-label > span').textContent()).trim(), 'Auto', 'the first item is Auto');
   assert.equal(await auto.locator('.menu-hint').count(), 0, '23.1.47: Auto is just Auto – no model beside it');
-  const choices = (await menu.locator('[role="menuitemradio"] .menu-label > span').allTextContents()).map((text) => text.trim());
-  assert.ok(choices.length >= 2, `Auto and at least one model: ${choices.join(', ')}`);
+  const choices = (await menu.locator('.model-identity').allTextContents()).map((text) => text.trim());
+  assert.ok(choices.length >= 1, `at least one model: ${choices.join(', ')}`);
   assert.equal(new Set(choices).size, choices.length, `each model once: ${choices.join(', ')}`);
   const menuText = await menu.textContent();
   for (const model of models) assert.ok(!menuText.includes(model.id), `no catalog id in the menu: ${model.id}`);
@@ -108,7 +108,7 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
     await page.waitForFunction((name) => document.querySelector('.composer-actions .model-chip .chip-label')?.textContent?.startsWith(name), firstName, { timeout: 5_000 });
   });
   const stored = (await settingsOf()).modelHints[manager.id];
-  assert.ok(models.some((model) => model.model === stored), `the model, not one account's copy: ${stored}`);
+  assert.ok(models.some((model) => model.id === stored || model.model === stored), `a catalog id or unambiguous bare model: ${stored}`);
   assert.equal((await settingsOf()).models?.[manager.id], undefined, 'no hard pin');
 
   // An effort for it: stored and named on the chip.

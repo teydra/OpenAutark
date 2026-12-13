@@ -6,11 +6,8 @@
 // "Auto" again; the pick reaches the agent as a hint on that line and never changes the agent's own model (its agent page
 // does). Menu: first "Auto" (nothing picked, the AI decides) – its word alone, it is no
 // one model (23.1.47); then one searchable list of the chat models in catalog order, each model ONCE
-// whatever accounts and engines run it (lib/model-name.ts pickerRows; a pick stores the model, Autark picks the account),
-// a model no account can run now greyed with why ("Used up until 14:00") – only the newest of
-// each family (owner 09.11.: "immer die aktuellen Modelle"); an older
-// version shows when the search names it, or while it is the chosen one, under "Older versions" – the temperature
-// row (0.0–1.0 or Auto: settings.temperatures; its title says where a temperature reaches, B-083 live 09.11.) and the effort row.
+// per provider and model id. More models holds catalog-marked older versions, including a saved choice.
+// Account details are informational. A suggestion cannot constrain billing or the route.
 // Everything here is a suggestion (B-083, owner 08.11.: "nur … ein kleiner Tipp"): a pick writes settings.modelHints –
 // 13.11.2026: information for the agent on the person's line (runtime/context/render.ts suggestionTag), never a route;
 // the agent or its subconscious set the model with model.set; Auto clears this agent's model, effort and
@@ -26,7 +23,8 @@ import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { isChatModel } from '../../lib/model-fit.ts';
-import { modelShortName as shortName, pickedModel, pickerRows, startModelId, type PickerRow } from '../../lib/model-name.ts';
+import { modelShortName as shortName, startModelId } from '../../lib/model-name.ts';
+import { pickedModel, pickerRows, rowHint, visibleRows, type PickerRow } from '../../lib/model-picker.ts';
 import { AUTO } from '../../lib/route-preview.ts';
 import { EFFORT_LABEL } from '../live-text.ts';
 
@@ -71,15 +69,25 @@ export function pickPatch(settings: ConversationSettings, agentId: string, model
   return patch;
 }
 
-function ModelRow(props: { row: PickerRow; selected: boolean; onPick: () => void }) {
-  const { row } = props;
+function ModelRow(props: { row: PickerRow; selected: boolean; hint?: string; onPick: (id: string) => void }) {
+  const { row, hint } = props;
   return (
-    <button type="button" class={`menu-item model-option${row.wait ? ' unavailable' : ''}`} role="menuitemradio" aria-checked={props.selected}
-      onClick={props.onPick}>
-      <span class="menu-label"><span>{row.name}</span></span>
-      {row.wait && <span class="menu-hint">{row.wait}</span>}
-      {props.selected && <Icon name="check" size={16} class="menu-check" />}
-    </button>
+    <div class="model-entry">
+      <button type="button" class={`menu-item model-option${row.wait ? ' unavailable' : ''}`} role="menuitemradio" aria-checked={props.selected}
+        disabled={!hint || Boolean(row.wait)} onClick={() => hint && props.onPick(hint)}>
+        <span class="menu-label">
+          <span>{row.name}</span>
+          <small class="model-identity">{row.copies[0].provider} · {row.model}</small>
+          {!hint && <small>Source choice unavailable</small>}
+        </span>
+        {row.wait && <span class="menu-hint">{row.wait}</span>}
+        {props.selected && <Icon name="check" size={16} class="menu-check" />}
+      </button>
+      <details>
+        <summary>Sources and billing</summary>
+        {row.details.map((detail) => <div>{detail}</div>)}
+      </details>
+    </div>
   );
 }
 
@@ -115,9 +123,10 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   const { chat, agentId } = props;
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false);
   const [query, setQuery] = useState('');
   useEffect(() => { if (props.openSignal) setOpen(true); }, [props.openSignal]);
-  useEffect(() => { if (!open) setQuery(''); }, [open]); // the catalog comes with every (re)connect (store.loadAll)
+  useEffect(() => { if (!open) { setQuery(''); setMore(false); } }, [open]); // the catalog comes with every (re)connect (store.loadAll)
   if (!agentId) return <span class="chip model-chip placeholder" aria-hidden="true" />;
 
   const { settings } = chat;
@@ -128,7 +137,7 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   const suggested = chosenModel(settings, agentId);
   const start = suggested ? undefined : startModelId(agentMap.value.get(agentId)?.modelPolicy?.pin, models.value, accounts.value);
   const chosen = suggested ?? start;
-  const picked = suggested ? pickedModel(suggested) : undefined; // an older chat's full catalog id reads as its model
+  const picked = suggested ? pickedModel(suggested, models.value) : undefined;
   const effort = settings.efforts?.[agentId] as Effort | undefined;
   const stored = settings.temperatures?.[agentId];
   const temperature = typeof stored === 'number' ? stored : undefined;
@@ -136,7 +145,11 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   // 26.11.2026 (owner): nothing picked reads "Auto" and nothing else – no routed model after it (a group chat's agents do not
   // all run on one); a picked effort stays beside it
   const after = sub;
-  const pick = (id: string) => { setOpen(false); void save(chat, pickPatch(settings, agentId, id)); };
+  const pick = (id: string) => {
+    setOpen(false);
+    // Re-selecting a saved hint must not rewrite a legacy models entry.
+    if (id !== suggested) void save(chat, pickPatch(settings, agentId, id));
+  };
   const saveTemperature = (value: number | undefined) => save(chat, {
     temperatures: value === undefined ? without(settings.temperatures, agentId) : { ...(settings.temperatures ?? {}), [agentId]: value },
   }, 'Temperature could not be changed');
@@ -147,21 +160,19 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   );
   if (!can('chats.update')) return <span class="chip model-chip static">{label}</span>;
   const q = query.trim().toLowerCase();
-  // Specialists (embeddings, decision, media) are no chat models – a stored choice stays visible; older versions only by search.
-  const paidUse = appSettings.value ? appSettings.value.routing.allowPaidFallback === true : true;
-  const isPicked = (row: PickerRow) => row.copies.some((model) => model.model === picked);
-  const all = pickerRows(models.value.filter((model) => isChatModel(model) || model.model === picked), accounts.value, Date.now(), paidUse);
-  // the efforts any copy in the picked model's row lists (an API copy lists only 'none'), in Low … Max order
-  const copies = all.find(isPicked)?.copies ?? [];
+  const paidUse = appSettings.value?.routing.allowPaidFallback === true;
+  const chatModels = open ? models.value.filter((model) => isChatModel(model) || picked?.copies.includes(model)) : [];
+  const all = pickerRows(chatModels, accounts.value, Date.now(), paidUse, picked);
+  // An exact saved copy keeps its own efforts even when another source offers more.
+  const copies = picked?.copies ?? [];
   const listed: readonly Effort[] = EFFORTS.filter((value) => copies.some((model) => model.efforts.includes(value)));
   // a suggested effort the model lacks keeps its cell (lit, so a tap takes it back)
   const efforts = listed.length && (!effort || listed.includes(effort)) ? listed : EFFORTS;
-  const list = all
-    .filter((row) => isPicked(row) || ((q || !row.newer) && (!q || row.copies.some((model) => model.name.toLowerCase().includes(q)))));
-  const rows = list.map((row) => <ModelRow key={row.model} row={row} selected={isPicked(row)} onPick={() => pick(row.model)} />);
-  // the catalog lists the newest of each family first, the older versions after them (runtime/models/order.ts)
-  const older = list.findIndex((row) => row.newer);
-  if (older >= 0) rows.splice(older, 0, <p key="older" class="menu-title" role="presentation">Older versions</p>);
+  const list = visibleRows(all, picked?.key, q, more);
+  const renderRow = (row: PickerRow) => <ModelRow key={row.key} row={row} selected={picked?.key === row.key}
+    hint={rowHint(row, picked, models.value)} onPick={pick} />;
+  const older = list.filter((row) => row.newer);
+  const hasMore = !q && all.some((row) => row.newer && row.key !== picked?.key);
 
   return (
     <>
@@ -180,7 +191,16 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
               {!suggested && <Icon name="check" size={16} class="menu-check" />}
             </button>
           )}
-          {rows}
+          <p class="menu-title">Model suggestion only. Routing chooses the account{appSettings.value && !paidUse ? '.' : ' and may use a paid API.'}</p>
+          {suggested && !picked && <p class="menu-title">Saved suggestion · {suggested}</p>}
+          {list.filter((row) => !row.newer).map(renderRow)}
+          {!hasMore && older.length > 0 && <p class="menu-title">More models</p>}
+          {hasMore && (
+            <button type="button" class="menu-item" role="menuitem" aria-expanded={more} onClick={() => setMore(!more)}>
+              More models <Icon name={more ? 'caret-down' : 'caret-right'} size={14} />
+            </button>
+          )}
+          {older.map(renderRow)}
           {q && !list.length && <p class="empty-state">No models</p>}
         </div>
         <TemperatureRow key={agentId} value={temperature} onSave={saveTemperature} />
