@@ -2,7 +2,7 @@
 // no phone sound is taken, the phone's sound comes in after PRIME_MS in order and without gaps at PHONE_GAIN, waits at most
 // BACKLOG_MS (the oldest go), starts over after running dry, and the limiter never lets a sample past LIMIT and lets go
 // within RELEASE_MS; PhoneAudioText – the switch's words with the calls' speaker and consent half-sentence, the reasons'
-// lines in both languages; and the wiring read from the sources (the manifest's mediaProjection type and permission, the
+// English lines in both language modes; and the wiring read from the sources (the manifest's mediaProjection type and permission, the
 // question asked at a take's start and never at the switch, the whole screen on Android 14+, no audio focus for a dictation,
 // the fallback to the microphone alone). Never: a device test (the capture, the question and KeepAlive run on a phone).
 package com.teydralab.autark.android.phoneuse;
@@ -144,15 +144,16 @@ public final class PhoneMixTest {
     private static void words() {
         for (boolean german : new boolean[] { false, true }) {
             String sentence = PhoneAudioText.sentence(german);
-            check(sentence.contains(german ? "nur das Mikrofon" : "only the microphone")
-                    && sentence.contains(german ? "Gegenseite fehlen" : "may miss the other caller"), "speakerphone is no guarantee");
-            check(sentence.contains(german ? "Lautsprecher an" : "speaker on"), "the calls' hint names the speaker (" + german + ")");
-            check(sentence.contains(german ? "nur mit ihrer Zustimmung" : "only with their consent"), "and the other side's consent (" + german + ")");
-            check(sentence.contains(german ? "bei jedem Start" : "each time a take starts"), "Android asks at each take, not at the switch (" + german + ")");
+            check(sentence.equals(PhoneAudioText.sentence(false)) && sentence.length() <= 200, "short English hint in either mode");
+            check(sentence.contains("Mic only by default") && sentence.contains("permitted media from other apps")
+                    && sentence.contains("Android asks each time"), "optional app audio needs approval each time");
+            check(sentence.contains("No direct call audio") && sentence.contains("even on speaker")
+                    && sentence.contains("may miss callers"), "speakerphone is no guarantee");
+            check(sentence.contains("only with their consent"), "keep the consent warning");
             for (String why : new String[] { PhoneAudioText.REFUSED, PhoneAudioText.FAILED, PhoneAudioText.STOPPED, PhoneAudioText.UNAVAILABLE }) {
                 String line = PhoneAudioText.line(why, german);
-                check(line != null && !line.isEmpty(), "a line for " + why);
-                if (!PhoneAudioText.UNAVAILABLE.equals(why)) check(line.contains(german ? "Mikrofon" : "microphone"), "the take goes on with the microphone: " + why);
+                check(line != null && !line.isEmpty() && line.length() <= 50 && line.equals(PhoneAudioText.line(why, false)), "short English line for " + why);
+                if (!PhoneAudioText.UNAVAILABLE.equals(why)) check(line.contains("Mic"), "the take goes on with the microphone: " + why);
             }
             check(PhoneAudioText.line(null, german) == null && PhoneAudioText.line("other", german) == null, "no line without a reason");
             check(PhoneAudioText.unavailable(german).contains("Android " + PhoneAudioText.MIN_ANDROID), "where it is unavailable it names the Android version");

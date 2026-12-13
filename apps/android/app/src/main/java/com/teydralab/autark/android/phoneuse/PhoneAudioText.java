@@ -18,14 +18,13 @@ public final class PhoneAudioText {
 
     /** Under the switch: what it does, that Android asks at each start, and calls. */
     public static String sentence(boolean german) {
-        return german
-                ? "Diktate nutzen nur das Mikrofon. Diese Option ergänzt erlaubten Medienton anderer Apps. Android fragt bei jedem Start. Telefonate werden nicht direkt aufgenommen. Auch mit Lautsprecher an kann die Gegenseite fehlen. Nimm sie nur mit ihrer Zustimmung auf."
-                : "Dictation uses only the microphone. This option adds permitted media from other apps. Android asks each time a take starts. There is no direct call audio. Even with the speaker on, the microphone may miss the other caller. Record them only with their consent.";
+        return "Mic only by default. Adds permitted media from other apps. Android asks each time. "
+                + "No direct call audio. The mic may miss callers even on speaker. Record callers only with their consent.";
     }
 
     /** Where Android cannot capture other apps' sound. */
     public static String unavailable(boolean german) {
-        return german ? "Geht erst ab Android " + MIN_ANDROID + "." : "Needs Android " + MIN_ANDROID + " or newer.";
+        return "Needs Android " + MIN_ANDROID + " or newer.";
     }
 
     /** The bubble's quick-area row. */
@@ -35,9 +34,9 @@ public final class PhoneAudioText {
 
     /** The one line of a take that hears the microphone alone; null for an unknown reason. */
     public static String line(String why, boolean german) {
-        if (REFUSED.equals(why)) return german ? "Ton des Handys nicht erlaubt – nur das Mikrofon nimmt auf." : "Phone audio not allowed – recording the microphone only.";
-        if (FAILED.equals(why)) return german ? "Der Ton des Handys ging nicht an – nur das Mikrofon nimmt auf." : "Phone audio did not start – recording the microphone only.";
-        if (STOPPED.equals(why)) return german ? "Der Ton des Handys wurde beendet – das Mikrofon nimmt weiter auf." : "Phone audio stopped – the microphone records on.";
+        if (REFUSED.equals(why)) return "Phone audio denied. Mic only.";
+        if (FAILED.equals(why)) return "Phone audio failed to start. Mic only.";
+        if (STOPPED.equals(why)) return "Phone audio stopped. Mic still recording.";
         if (UNAVAILABLE.equals(why)) return unavailable(german);
         return null;
     }
