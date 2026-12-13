@@ -12,6 +12,8 @@ A question from an agent stays in its message, with a chip for its task; the ext
 Chats no longer have the setting “People added later see”.
 Calls with several AIs: the turns now decide who speaks. An AI that was picked or asked to speak does so when the one before has been heard; AIs you name in one sentence answer one after another, each once; an AI that was not picked, named or waiting does not cut in; a waiting request is not dropped when you speak on – it is checked again; names still work when speech recognition spells them a little differently; and the box that shows who speaks next is no longer cut off in a small window. Nothing from an older version has to be repaired.
 
+Calls: a chat without a name of its own now keeps showing who is in it – the first sentence said in a call no longer becomes its name. The call screens also no longer say "Luna" (the line under an agent's face now gives just the reason), because another model, or none, may be the one deciding who comes in. A chat an earlier version renamed this way keeps that name until you rename it.
+
 ## 0.3.57
 Dictation: a Gemini key (or another model that hears audio and is billed per use) now writes your dictation when no free or plan way can and paid use is allowed – before, it was left out and this PC's small model wrote it. A key may be named for speech to text only in settings.json (models with "uses": ["stt"]). When only the small local model could hear you, Autark says so once.
 
