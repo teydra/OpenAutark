@@ -19,6 +19,7 @@
 // those files stay untouched; RouteDecision.by 'hint' is the one direct addition (providers.ts).
 // Owns: these shapes, defaults and labels, and the work plan rule. Never: reads settings or the catalog itself, or decides a route.
 
+import type { ConversationSettings } from './chat.ts';
 import type { Account } from './providers.ts';
 import { accountCharge } from './charge.ts';
 import { USE_AUTO, isProviderChoice } from './models-uses.ts';
@@ -31,6 +32,12 @@ export const MODEL_CHOICE_LABELS: Readonly<Record<ModelChoice, string>> = { best
 
 /** A stored model hint: a catalog-style id – no whitespace or control characters (it reaches prompts and chat lines). */
 export const HINT_ID = /^[\w.:/@+~=,-]{1,200}$/;
+
+/** The model the person suggested for the agent in this chat (an older chat may still hold it in `models`). */
+export function chosenModel(settings: ConversationSettings, agentId: string): string | undefined {
+  const id = settings.modelHints?.[agentId] ?? settings.models?.[agentId];
+  return id && id !== 'auto' ? id : undefined;
+}
 
 /** The default work plan: Claude Code (provider 'claude'). */
 export const DEFAULT_WORK_PLAN = 'claude';

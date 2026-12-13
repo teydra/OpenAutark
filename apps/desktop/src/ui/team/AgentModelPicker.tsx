@@ -21,7 +21,7 @@ import type { ResultOf } from '../../shared/api/methods.ts';
 /** What the router could run now; 'asking' while the answer is on its way; undefined: no answer (the catalog's word stands). */
 type Runnable = ResultOf<'models.runnable'> | 'asking' | undefined;
 
-export function AgentModelPicker(props: { agent: Agent; label: string; title?: string; className?: string; required?: number; rejected?: string; onPicked?: () => void }) {
+export function AgentModelPicker(props: { agent: Agent; label: string; title?: string; className?: string; row?: boolean; policyOnly?: boolean; required?: number; rejected?: string; onPicked?: () => void }) {
   const { agent, required, rejected } = props;
   const agentId = agent.id;
   const pin = agent.modelPolicy?.pin;
@@ -50,6 +50,12 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
     if (when === 'now' && model && !(await confirm(SWITCH_NOW_CONFIRM))) return;
     try { await rpc.call('models.setPolicy', switchRequest(agentId, agent.modelPolicy, model, when)); } catch (error) { toastError(error, 'Could not save the model'); }
   };
+  const selectModel = (model: ModelInfo) => {
+    // The Profile may write the policy only; “Now” also writes a one-shot route in the runtime.
+    if (props.policyOnly) { void apply(model.id, 'next'); return; }
+    if (required) void pickNow(model);
+    else setPicked(model.id);
+  };
   // Some local models don't report a limit. Keep them selectable, after models known to fit.
   const chat = required ? biggerModels(models.value, required, rejected, can) : models.value.filter((model) => model.id === pin || (model.available && isChatModel(model)));
   if (required) chat.sort((a, b) => Number(a.caps.contextTokens === undefined) - Number(b.caps.contextTokens === undefined));
@@ -58,7 +64,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
     <>
       <button ref={anchor} type="button" class={props.className ?? "chip model-chip agent-model"} aria-haspopup="menu" aria-expanded={open} title={props.title} onClick={() => show(!open)}>
         <span class="chip-label">{props.label}</span>
-        <Icon name="caret-down" size={12} class="chip-caret" />
+        <Icon name={props.row ? "caret-right" : "caret-down"} size={12} class="chip-caret" />
       </button>
       <Popover anchor={anchor.current} open={open} onClose={() => show(false)} placement={required ? "bottom-start" : "bottom-end"} width={300} class="menu model-menu" role="menu" label="Model">
         {picked === undefined ? (
@@ -77,7 +83,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
             )}
             {runnable !== 'asking' && chat.map((model) => (
               <button key={model.id} type="button" class={`menu-item model-option${model.available ? '' : ' unavailable'}`} role="menuitemradio" aria-checked={pin === model.id}
-                title={model.id} onClick={() => required ? void pickNow(model) : setPicked(model.id)}>
+                title={model.id} onClick={() => selectModel(model)}>
                 <span class="menu-label">
                   <span>{model.available ? model.name : `${model.name} (unavailable)`}</span>
                   {required && paidOnly(model.id) ? <small class="model-option-details">{PAID_DETAIL}</small>

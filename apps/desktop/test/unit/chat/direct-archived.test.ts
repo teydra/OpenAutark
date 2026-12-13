@@ -1,6 +1,6 @@
 // 25.11.2026 (Konrad): an archived agent takes the owner's default 1:1 with it out of the list, a restored agent brings the
 // same chat back, and the start archives the 1:1 of an agent that was archived before (runtime/chat/direct.ts
-// keepOwnerDirects). Only that one chat: a group chat with the agent and the 1:1 of two agents stay as they are; the
+// keepArchivedDirects). Only that one chat: a group chat with the agent and the 1:1 of two agents stay as they are; the
 // history stays (archived, not deleted).
 // Owns: these assertions. Never: the default 1:1 of active agents (direct-owner.test.ts).
 
@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { harness, tick } from './harness.ts';
-import { findDirect, findOrCreateDirect, keepOwnerDirects } from '../../../src/runtime/chat/direct.ts';
+import { findDirect, findOrCreateDirect, keepArchivedDirects } from '../../../src/runtime/chat/direct.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -27,13 +27,13 @@ const everything = (h: ReturnType<typeof setup>) => h.chats.list({ includeHidden
 
 test('archiving an agent archives its default 1:1 only – listed with includeHidden, messages kept; restoring brings the same chat back', async () => {
   const h = setup();
-  const off = keepOwnerDirects(h.services);
+  const off = keepArchivedDirects(h.services);
   const manager = h.org.ensureSeed()!;
   const mira = h.org.create({ name: 'Mira', createdBy: HUMAN_ID });
   const tom = h.org.create({ name: 'Tom', createdBy: HUMAN_ID });
   await tick();
-  const direct = findDirect(h.services, HUMAN_ID, mira.id)!;
-  const other = findDirect(h.services, HUMAN_ID, tom.id)!;
+  const direct = findOrCreateDirect(h.services, HUMAN_ID, mira.id); // made at first open – no 1:1 comes with a hire
+  const other = findOrCreateDirect(h.services, HUMAN_ID, tom.id);
   assert.ok(direct && other);
   h.chats.send({ conversationId: direct, body: 'Earlier history', authorId: HUMAN_ID, authorKind: 'human' });
   const group = h.chats.create({ title: 'Launch', agentIds: [mira.id, tom.id], createdBy: HUMAN_ID }).id;
@@ -55,7 +55,7 @@ test('archiving an agent archives its default 1:1 only – listed with includeHi
   assert.ok(listed(h).includes(direct), 'back in the list');
   assert.equal(h.chats.get(direct)?.archivedAt, undefined);
   assert.ok(h.chats.messages(direct).some((m) => m.body === 'Earlier history'));
-  assert.equal(h.chats.list({ includeHidden: true }).filter((c) => c.settings.direct && c.id !== pair).length, 3, 'manager, Mira and Tom – one 1:1 each');
+  assert.equal(h.chats.list({ includeHidden: true }).filter((c) => c.settings.direct && c.id !== pair).length, 2, 'Mira and Tom, the two opened – none from a hire or a restore');
   off();
 });
 
@@ -64,13 +64,13 @@ test('start-up backfill archives the default 1:1 of an agent archived before; a 
   const manager = h.org.ensureSeed()!;
   const mira = h.org.create({ name: 'Mira', createdBy: HUMAN_ID });
   const tom = h.org.create({ name: 'Tom', createdBy: HUMAN_ID });
-  const miraDirect = findOrCreateDirect(h.services, HUMAN_ID, mira.id); // no keepOwnerDirects running: the old data of before this fix
+  const miraDirect = findOrCreateDirect(h.services, HUMAN_ID, mira.id); // no keepArchivedDirects running: the old data of before this fix
   const tomDirect = findOrCreateDirect(h.services, HUMAN_ID, tom.id);
   findOrCreateDirect(h.services, HUMAN_ID, manager.id);
   h.org.archive(mira.id, { successorId: manager.id });
   assert.ok(listed(h).includes(miraDirect), 'visible before the fix runs');
 
-  const off = keepOwnerDirects(h.services);
+  const off = keepArchivedDirects(h.services);
   assert.ok(!listed(h).includes(miraDirect));
   assert.ok(everything(h).includes(miraDirect));
   assert.ok(listed(h).includes(tomDirect));
@@ -80,7 +80,7 @@ test('start-up backfill archives the default 1:1 of an agent archived before; a 
 
   h.clock.advance(5000);
   const before = h.events.length;
-  keepOwnerDirects(h.services)();
+  keepArchivedDirects(h.services)();
   assert.equal(h.chats.get(miraDirect)!.archivedAt, archivedAt, 'untouched');
   assert.deepEqual(h.events.slice(before).filter((e) => e.event === 'conversation.upserted'), [], 'no event, no change');
   assert.equal(everything(h).length, 3, 'nothing made');

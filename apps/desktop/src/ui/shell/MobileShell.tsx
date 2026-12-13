@@ -51,7 +51,7 @@ import { canReply, reply } from '../chat/message-tools.ts';
 import { buzz } from '../lib/context-menu.tsx';
 import { watchPullRefresh } from '../pwa/pull-refresh.ts';
 import { refresh, rpc } from '../lib/rpc.ts';
-import { isChatAreaOpen, setChatArea } from '../lib/shell-state.ts';
+import { chatPanel, isChatAreaOpen, setChatArea } from '../lib/shell-state.ts';
 import { phonePane } from '../workspace/phone-tabs.ts';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
@@ -131,7 +131,7 @@ export function MobileShell() {
   const view = phoneView(current);
   useEffect(() => () => { phonePaneOpen.value = false; }, [current]); // any navigation (a line's Open too) shows its screen
   const main = useRef<HTMLElement>(null);
-  useEffect(() => (main.current ? watchChatSwipe(main.current, () => { const r = route.peek(); return r.view === 'chat' ? r.id : undefined; }, swiped, replyPullCheck) : undefined), []);
+  useEffect(() => (main.current ? watchChatSwipe(main.current, () => { const r = route.peek(); return r.view === 'chat' && chatPanel.peek() !== 'profile' ? r.id : undefined; }, swiped, replyPullCheck) : undefined), []);
   useEffect(() => (main.current && platform !== 'desktop' ? watchPullRefresh(main.current, refresh, rpc.onOpen) : undefined), []); // phones only (pwa/pull-refresh.ts)
   // every screen with Back is pushed and has no tab bar: a task's detail (a detail page like the others) and the
   // frame's rows with Back – the settings list (Back to Tasks) and a settings section (Back to all settings)

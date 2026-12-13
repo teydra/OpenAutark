@@ -1,6 +1,6 @@
 // Which models the UI offers for chat work, mirroring runtime routing/score.ts: specialists (a media
 // function, or a chat prior at or below NEVER) are never offered as chat models.
-// Owns: this pure check. Never: calls the runtime or decides a route.
+// Owns: chat model eligibility and short labels. Never: calls the runtime or decides a route.
 
 import type { ModelInfo } from '../../shared/model/providers.ts';
 
@@ -23,4 +23,11 @@ export function biggerModels(all: readonly ModelInfo[], required: number, reject
     const runs = !can || can.runs.includes(model.id) || can.paid.includes(model.id);
     return model.available && isChatModel(model) && runs && model.id !== rejected && model.caps.tools !== false && (limit === undefined || limit >= required);
   });
+}
+
+const VENDOR = /^(?:Claude|Anthropic|OpenAI|Google)\s+(?=\S)/i;
+
+/** A model's short name: its display name without the vendor word ("Claude Opus 5.5" → "Opus 5.5"). */
+export function shortModelName(name: string): string {
+  return name.trim().replace(VENDOR, '');
 }

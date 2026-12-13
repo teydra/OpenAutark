@@ -17,6 +17,9 @@ import type { Part } from '../../shared/blocks/parse.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { AppFrame } from './AppFrame.tsx';
 import { AskBlock } from './AskBlock.tsx';
+import { todos } from '../lib/store.ts';
+import { TaskChip } from '../tasks/TaskChip.tsx';
+import { askTaskIds } from '../tasks/ask-task-row.ts';
 import { Boundary } from './Boundary.tsx';
 import { CodeBlock, SourceFallback } from './CodeBlock.tsx';
 import { hash } from './host.ts';
@@ -103,6 +106,13 @@ function Superseded(props: { block: UiBlock; ask: boolean; message: Message; ind
   );
 }
 
+function MessageTaskRows(props: { message: Message }) {
+  const taskIds = askTaskIds(todos.value, props.message.id, props.message.conversationId);
+  return taskIds.length > 0
+    ? <div class="ask-task-row">{taskIds.map((id) => <TaskChip key={id} id={id} text={id} />)}</div>
+    : null;
+}
+
 function UiPart(props: { part: Extract<Part, { kind: 'ui' }>; message: Message }) {
   const { part, message } = props;
   const result = part.result;
@@ -155,6 +165,9 @@ const PartView = memo(PartViewInner, (a, b) => a.part === b.part
 export function MessageBody(props: { message: Message }) {
   const { message } = props;
   const parts = useParts(message);
+  const ownAsk = (message.authorKind === 'agent' || message.authorKind === 'system') && parts.some(
+    (part) => part.kind === 'ui' && part.result.ok && specFor(part.result.block.type)?.kind === 'ask',
+  );
 
   // Feed the per-chat "same id ⇒ update in place" registry once the blocks are final (agents
   // and the system only: an external author never collapses an agent's ask or approval block).
@@ -172,6 +185,7 @@ export function MessageBody(props: { message: Message }) {
   return (
     <div class="message-body" data-author={message.authorId}>
       {parts.map((part, i) => <PartView key={i} part={part} message={message} />)}
+      {ownAsk && <MessageTaskRows message={message} />}
     </div>
   );
 }
