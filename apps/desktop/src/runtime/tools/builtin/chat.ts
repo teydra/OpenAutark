@@ -16,14 +16,14 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { CHAT_ID_PROPERTY, json, text } from '../types.ts';
 import { noteTurnRead, readThrough } from '../../chat/turn-reads.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { WorkforceError } from '../../../shared/errors.ts';
 import { directPair, type Message } from '../../../shared/model/chat.ts';
-import { authorName, clip, defineTool, internal, resolveChat, viewTitle } from './util.ts';
+import { authorName, defineTool, internal, resolveChat, viewTitle } from './util.ts';
 import { chatUpdateTools } from './chat-update.ts';
 import { chatRoomTools } from './chat-rooms.ts';
 import { chatMessageTools } from './chat-messages.ts';
 import { chatSendTools } from './chat-send.ts';
-import { hitLines, readLines } from './chat-lines.ts';
+import { readLines } from './chat-lines.ts';
+import { searchChats } from './chat-search.ts';
 import { whole } from '../outputs.ts';
 import { CHAT_DAYS } from '../../context/ledger/window.ts';
 
@@ -134,25 +134,6 @@ const listChats = defineTool<{ search?: string }>({
       ...(chat.archivedAt !== undefined ? { archived: true } : {}), ...(directPair(chat.settings, chat.members.filter((member) => !member.leftAt))?.includes(ctx.agent.id) ? { direct: true } : {}),
       members: chat.members.filter((member) => !member.leftAt).map((member) => (member.memberId === HUMAN_ID ? 'human' : `${authorName(ctx, member.memberId)} (${member.memberId})`)),
     })));
-  },
-});
-
-const searchChats = defineTool<{ query: string; chatId?: string; limit?: number }>({
-  name: 'chat.search',
-  description: 'Searches the messages of all my chats; each hit comes back as its chat line.',
-  inputSchema: { type: 'object', properties: { query: { type: 'string', minLength: 1 }, chatId: { type: 'string', description: 'One chat; default all of mine.' }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['query'], additionalProperties: false },
-  category: 'read',
-  needs: {},
-  describe: (args) => internal(`Search chats for "${clip(args.query, 60)}"`),
-  async run(args, ctx) {
-    const memberId = ctx.agent?.id;
-    if (typeof memberId !== 'string' || !memberId.trim() || ctx.services.org.get(memberId)?.id !== memberId) {
-      throw new WorkforceError('forbidden', 'Chat search requires an identified agent.');
-    }
-    if (args.chatId) resolveChat(ctx, args.chatId, { read: true });
-    const hits = ctx.services.chats.search(args.query, { conversationId: args.chatId, memberId, limit: args.limit ?? 10 });
-    if (!hits.length) return text('No matches.');
-    return text(hitLines(ctx, hits).join('\n'));
   },
 });
 

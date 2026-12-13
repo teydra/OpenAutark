@@ -14,7 +14,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { renderContext } from '../../../src/runtime/context/delta.ts';
 import { renderMessages } from '../../../src/runtime/context/render.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
-import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const ANNA = 'per_anna000000';
@@ -33,7 +33,7 @@ function setup() {
   h.org.add(agent('ag_ava', 'Ava'));
   h.org.add(agent('ag_ben', 'Ben'));
   const ctx = (agentId = 'ag_ava', conversationId?: string) => ({
-    agent: h.org.get(agentId)!, runId: `run_${agentId}`, conversationId, mode: 'general',
+    ...localAgentTurn(h.services, h.org.require(agentId), `run_${agentId}`), conversationId, mode: 'general',
     services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {},
   }) as ToolContext;
   const run = async (name: string, args: Record<string, unknown>, context = ctx()) => {

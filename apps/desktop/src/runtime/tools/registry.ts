@@ -35,7 +35,7 @@ import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { compareAppVersions } from '../../shared/model/devices.ts';
 import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
-import { DEVICE_ARG, failure } from './types.ts';
+import { DEVICE_ARG, failure, localAgentId } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { callCompany } from '../root/companies.ts';
@@ -200,6 +200,11 @@ export class Registry implements ToolRegistry {
       return output;
     };
     if (!tool) return refuse(`Unknown tool "${name}". tools.find lists what I can use here.`);
+    // Verify the caller before placement, joining an in-flight call or replaying a result.
+    if (tool.localAgentOnly && (guest || !localAgentId(ctx))) {
+      refusal = 'forbidden';
+      return refuse(`${name} requires a verified agent of this company.`);
+    }
 
     let mode: ModeInfo | undefined;
     try { mode = services.modes.get(ctx.mode); } catch { mode = undefined; }
@@ -207,6 +212,7 @@ export class Registry implements ToolRegistry {
 
     const placedIn = guest ? { input: args } : placeCompany(services, tool, args, company); // B-075: `company` – another company of this PC runs it; a guest's never travels on
     if ('error' in placedIn) return refuse(placedIn.error);
+    if (tool.localAgentOnly && placedIn.target) return refuse(`${name} runs only in this company.`);
     const given = coerce(placedIn.input, tool.inputSchema); // B-080: "2" where a number fits, an enum value in another case
     const errors = validate(given, tool.inputSchema);
     if (errors.length) {

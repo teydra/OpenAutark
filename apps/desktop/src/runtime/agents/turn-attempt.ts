@@ -57,7 +57,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { EngineEvent, EngineTurnResult } from '../engines/types.ts';
 import { addCache } from '../engines/shared.ts';
-import { WAKE_NOTE_MAX, failure, type ToolContext } from '../tools/types.ts';
+import { WAKE_NOTE_MAX, failure, localAgentTurn, type ToolContext } from '../tools/types.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { hideLinks, preview, safeRedact } from '../tools/outputs.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
@@ -144,8 +144,9 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const ended = new AbortController();
   const callSignal = AbortSignal.any([watch.signal, ended.signal]);
   const guard = accountWatch(services, turn, routeRequest(plan), watch);
+  const principal = localAgentTurn(services, plan.agent, request.runId);
   const toolCtx: Omit<ToolContext, 'services'> = {
-    agent: plan.agent, runId: request.runId, conversationId: plan.conversationId, taskId: plan.task?.id,
+    ...principal, conversationId: plan.conversationId, taskId: plan.task?.id,
     mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId, signal: callSignal,
     status: (note) => { watch.activity(); status(note); },
     ...(plan.origin ? { origin: plan.origin } : {}), ...wakeNoteOf(request),
@@ -346,7 +347,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   };
 
   const lease = turn.engine.caps.mcp ? services.mcp.lease({
-    agent: plan.agent, runId: request.runId, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId,
+    ...principal, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId,
     ...(toolCtx.origin ? { origin: toolCtx.origin } : {}), ...(toolCtx.wakeNote ? { wakeNote: toolCtx.wakeNote } : {}), // B-054: the hub's calls see what started the run too
     ...(toolCtx.split ? { split: toolCtx.split } : {}), // B-057: a split's hub calls carry it too
   }, turn.hubTools) : undefined; // S2: the hub serves the turn's offer (a resumed session's own)

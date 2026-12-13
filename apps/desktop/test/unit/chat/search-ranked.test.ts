@@ -5,7 +5,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
-import { text, type ToolContext } from '../../../src/runtime/tools/types.ts';
+import { localAgentTurn, text, type ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from './harness.ts';
 
 const tool = chatTools.find(item => item.name === 'chat.search')!;
@@ -25,7 +25,7 @@ function setup() {
     return m.id;
   }
   const ctx: ToolContext = {
-    agent: h.org.require('ag_ada'), services: h.services, mode: 'general', runId: 'run_search',
+    ...localAgentTurn(h.services, h.org.require('ag_ada'), 'run_search'), services: h.services, mode: 'general',
     signal: new AbortController().signal, status() {},
   };
   const search = (query: string, limit?: number, chatId?: string) => tool.run({ query, limit, chatId }, ctx);

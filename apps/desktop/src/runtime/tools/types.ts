@@ -71,7 +71,12 @@ export const MODEL_PROPERTY: JsonSchema = Object.freeze({
 /** The effort of work from its first turn on (tasks.add, tasks.update for, agents.create). */
 export const EFFORT_PROPERTY: JsonSchema = Object.freeze({ type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] });
 
+// A local turn and its MCP lease carry this key through context spreads. It cannot
+// arrive in JSON, and guestContext never issues it, even for a known agent.
+const LOCAL_TURN = Symbol('local agent turn');
+
 export interface ToolContext {
+  readonly [LOCAL_TURN]?: Readonly<{ org: RuntimeServices['org']; agent: Agent; agentId: string; runId: string }>;
   agent: Agent;
   runId: string;
   conversationId?: string;
@@ -95,6 +100,20 @@ export interface ToolContext {
   wakeNote?: string;
   /** B-057: set on a split's call – no conversationId; reads use split.parentConversationId/parentTaskId. */
   split?: SplitTurn;
+}
+
+/** Only the runtime starting a turn has the local plan's agent and its run. */
+export function localAgentTurn(services: RuntimeServices, agent: Agent, runId: string) {
+  return { agent, runId, [LOCAL_TURN]: { org: services.org, agent, agentId: agent.id, runId } };
+}
+
+/** Recheck the turn binding and that its agent still belongs to this company. */
+export function localAgentId(ctx: ToolContext): string | undefined {
+  const turn = ctx[LOCAL_TURN];
+  if (!turn || ctx.fromPc !== undefined || !turn.org || turn.org !== ctx.services.org) return undefined;
+  if (!turn.runId || turn.runId !== ctx.runId || turn.agent !== ctx.agent || turn.agentId !== ctx.agent?.id) return undefined;
+  const id = turn.agentId;
+  return typeof id === 'string' && id.trim() && turn.org.get(id)?.id === id ? id : undefined;
 }
 
 /** B-054: longest ToolContext.wakeNote. */
@@ -167,6 +186,8 @@ export interface SurfaceWatch {
 
 export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   category: ActionCategory;
+  /** Requires this company's own agent turn, including for result replay. */
+  localAgentOnly?: true;
   /** What a call needs from the security gate (security/needs.ts); every Autark tool declares it, a connector's gets appNeeds. */
   needs?: ToolNeeds;
   /** Arguments the journal never shows (a pairing code, private facts); a vault argument is hidden as well (journal.ts hiddenArgs). */
