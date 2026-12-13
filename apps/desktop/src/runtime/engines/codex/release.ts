@@ -1,6 +1,8 @@
 // Owns: exact Codex release validation for the version watch and the updater, and the decision to offer a release.
 // Never: looks up versions or starts an update.
 
+export const REGISTRY = 'https://registry.npmjs.org';
+export const TAGS_URL = `${REGISTRY}/-/package/@openai/codex/dist-tags`;
 const VERSION = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 /** npm also publishes one version per platform ("0.171.0-win32-x64"): a package of a release, never a release itself. */
 const PLATFORM = /-(?:win32|linux|darwin)-(?:x64|arm64)$/;

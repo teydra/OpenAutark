@@ -1,6 +1,6 @@
 // Watches for a Codex CLI release that is not on CODEX_VERIFIED (src/runtime/engines/managed-path.ts) – the daily run
-// of .github/workflows/codex-watch.yml. npm's `latest` is what Autark's CLI update installs; while it is not on the
-// list, its sessions start cold after a restart.
+// of .github/workflows/codex-watch.yml. The managed updater considers npm's `latest` only once listed.
+// Sessions from an unlisted CLI start cold after a restart.
 // Owns: reading the list from that source file, reading npm's `latest` tag of @openai/codex, and one GitHub issue
 // labelled `codex-watch` per unlisted version (open or closed, it is never opened again; found by title or marker even
 // without the label) that says what the live check has to show. Every failure ends the run red.
@@ -12,12 +12,11 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isRelease } from '../src/runtime/engines/codex/release.ts';
+import { isRelease, TAGS_URL } from '../src/runtime/engines/codex/release.ts';
 
 export { isRelease };
 
 const SOURCE = 'apps/desktop/src/runtime/engines/managed-path.ts';
-const TAGS_URL = 'https://registry.npmjs.org/-/package/@openai/codex/dist-tags';
 export const LABEL = 'codex-watch';
 const MAX_PAGES = 100; // issues and pull requests share the list
 const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];

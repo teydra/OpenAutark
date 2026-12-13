@@ -3,8 +3,7 @@
 // accounts.cjs). Codex: its official standalone installer first (chatgpt.com/codex/install.ps1 on
 // Windows → %LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe, install.sh elsewhere → ~/.local/bin;
 // CODEX_NON_INTERACTIVE=1 and redirected stdio answer every prompt "no"); `npm i -g @openai/codex@latest` only
-// when that route failed and npm exists – the same command updates a Codex in npm's global folder (engines/cli-update.ts,
-// Fest 22.11.2026). A route counts once the finder sees the CLI (fresh PATH).
+// when that route failed and npm exists. A route counts once the finder sees the CLI (fresh PATH).
 // AF-024 (Autark-Plus): Gemini CLI has no standalone installer – Google's documented way is
 // `npm install -g @google/gemini-cli` (Node.js 20 or newer); without npm the error says so.
 // Google Antigravity (07.12.2026): its official installer (antigravity.google/cli/install.ps1 on Windows →
@@ -33,7 +32,7 @@ import type { InstallableCli } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { pwshDir } from '../engines/wf-shim.ts';
 
-/** npm's newest release, by name: an install and an update are the same command. */
+/** npm's newest release, by name, for a missing program. */
 const NPM_PACKAGES = { codex: '@openai/codex@latest', 'gemini-cli': '@google/gemini-cli@latest', 'grok-cli': '@xai-official/grok@latest' } as const;
 export const INSTALL_FAILED: Readonly<Record<InstallableCli, string>> = {
   claude: 'Could not install Claude Code. Check your connection and try again.',
@@ -92,7 +91,7 @@ export function kimiInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEnv
     : { command: '/bin/bash', env, args: ['-c', 'set -o pipefail; curl -fsSL https://code.kimi.ai/kimi-code/install.sh | bash'] };
 }
 
-/** `npm install -g <package>@latest` (Codex's and Grok Build's fallback install, Codex's npm update; Gemini CLI's only route); npm.cmd cannot be spawned without a shell – all arguments are constants, so cmd /c is safe. */
+/** `npm install -g <package>@latest` (Codex's and Grok Build's fallback install, Gemini CLI's only route). All arguments are constants. */
 export function npmInstaller(npm: Executable, platform: NodeJS.Platform, env?: NodeJS.ProcessEnv, pkg: string = NPM_PACKAGES.codex): InstallRoute {
   if (platform === 'win32' && npm.path.toLowerCase().endsWith('.cmd') && npm.command === npm.path) {
     return { command: 'cmd.exe', env, args: ['/d', '/s', '/c', 'npm', 'install', '-g', pkg] };
@@ -105,6 +104,8 @@ export async function installCli(provider: InstallableCli, deps: InstallDeps): P
   const platform = deps.platform ?? process.platform;
   if (await deps.finder.find(EXECUTABLE[provider], { force: true })) return false; // already installed
   if (deps.demo) throw new WorkforceError('unavailable', INSTALL_OFF_IN_DEMO);
+  // A missing or unreadable managed selection must never trigger a global install.
+  if (provider === 'codex' && deps.finder.managedCodex) throw new WorkforceError('unavailable', INSTALL_FAILED.codex);
   if (provider === 'gemini-cli') { // AF-024: npm only
     const npm = await deps.finder.find('npm', { force: true });
     if (!npm) throw new WorkforceError('unavailable', GEMINI_NEEDS_NODE);

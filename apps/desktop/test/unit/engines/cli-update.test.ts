@@ -1,9 +1,5 @@
-// Claude Code and Codex keep themselves current (engines/cli-update.ts, Fest 22.11.2026 – before: Claude Code only). Claude by
-// `claude update`; Codex by `codex update` (standalone, brew, bun, pnpm) or, in npm's global folder, by
-// `npm install -g @openai/codex@latest`; a copy inside an app (the Codex desktop app) not at all. Only while none of that CLI's
-// processes of the runtime runs, only for a profile with an account of that CLI in use on this PC, never in a test profile or
-// the demo; "updated" means the CLI names another version afterwards, and only then the catalog lists again.
-// Owns: these assertions only. Never runs a real CLI or installer (scripted supervisor and finder).
+// The updater skips app and user installations of Codex. Managed transactions have their own tests in codex-update.test.ts.
+// Claude Code uses its existing updater. All processes and lookups here are scripted.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,11 +26,11 @@ const work = (call: SpawnCall) => call.args.includes('app-server') || call.args.
  * any other command "installs" `next` and exits with `code` (or hangs).
  */
 function rig(found: Record<string, Executable | null>, options: { version?: string; next?: string; code?: number | 'hang'; accounts?: Acc[]; env?: NodeJS.ProcessEnv } = {}) {
-  let version = options.version ?? '0.167.0';
+  let version = options.version ?? '2.1.303';
   const { spawn, calls } = fakeSpawn((call: SpawnCall) => {
     if (work(call)) return;
     setImmediate(() => {
-      if (call.args.at(-1) === '--version') { call.child.stdout.write(`codex-cli ${version}\n`); call.child.exit(0); return; }
+      if (call.args.at(-1) === '--version') { call.child.stdout.write(`${version} (Claude Code)\n`); call.child.exit(0); return; }
       if (options.code === 'hang') return;
       if ((options.code ?? 0) === 0) version = options.next ?? version;
       call.child.exit(options.code ?? 0);
@@ -54,38 +50,13 @@ function rig(found: Record<string, Executable | null>, options: { version?: stri
   return { deps, calls, lines, log, supervisor, updated, accounts, clears: () => clears };
 }
 
-test('an update to a Codex not on the verified list warns in the runtime log; a listed one does not (task_76a7vybn)', async () => {
-  const listed = rig({ codex: exe(STANDALONE) }, { next: '0.172.0' });
-  assert.equal(await updateCli('codex', listed.deps), 'updated');
-  assert.deepEqual(listed.log.warns, []);
-  const unchecked = rig({ codex: exe(STANDALONE) }, { next: '0.173.0' });
-  assert.equal(await updateCli('codex', unchecked.deps), 'updated', 'the update itself stands');
-  assert.deepEqual(unchecked.log.warns, ['Codex 0.173.0 is not on the verified list: sessions start anew after a restart until Autark lists it']);
-  assert.deepEqual(unchecked.updated, ['codex'], 'the catalog lists again as for any update');
-});
-
-test('a standalone Codex updates with its own `codex update`; a new version lists the Codex accounts again', async () => {
-  const r = rig({ codex: exe(STANDALONE) }, { next: '0.171.0' });
-  assert.equal(await updateCli('codex', r.deps), 'updated');
-  assert.deepEqual(r.lines(), [`${STANDALONE} --version`, `${STANDALONE} update`, `${STANDALONE} --version`]);
-  assert.deepEqual(r.updated, ['codex']);
-  assert.deepEqual(r.log.infos, [['Codex updated', { from: '0.167.0', to: '0.171.0' }]]);
-  assert.equal(r.clears(), 1, 'the finder looks again');
-  assert.equal(r.calls[1].options.cwd, 'C:\\temp');
-});
-
-test('a Codex in npm\'s global folder updates by npm itself – its own updater would run npm from inside the locked codex.exe', async () => {
-  const r = rig({ codex: NPM_CODEX, npm: exe(NPM) }, { next: '0.171.0' });
-  assert.equal(await updateCli('codex', r.deps), 'updated');
-  assert.deepEqual(r.lines(), [
-    `${NODE} ${NPM_CODEX.prefixArgs[0]} --version`, 'cmd.exe /d /s /c npm install -g @openai/codex@latest', `${NODE} ${NPM_CODEX.prefixArgs[0]} --version`,
-  ]);
-  assert.deepEqual(r.updated, ['codex']);
-
-  const pnpm: Executable = { command: NODE, prefixArgs: [`${LOCAL}\\pnpm\\global\\5\\node_modules\\@openai\\codex\\bin\\codex.js`], path: `${LOCAL}\\pnpm\\codex.cmd` };
-  const other = rig({ codex: pnpm, npm: exe(NPM) }, { next: '0.171.0' });
-  assert.equal(await updateCli('codex', other.deps), 'updated');
-  assert.equal(other.lines()[1], `${NODE} ${pnpm.prefixArgs[0]} update`, 'pnpm keeps its own place: Codex\'s own updater knows it');
+test('standalone, npm and PATH installs are never implicitly managed, even with an active account', async () => {
+  for (const codex of [exe(STANDALONE), NPM_CODEX, exe('/usr/local/bin/codex')]) {
+    const r = rig({ codex, npm: exe(NPM) }, { next: '0.172.0' });
+    assert.equal(await updateCli('codex', r.deps), 'unmanaged');
+    assert.deepEqual(r.calls, []);
+    assert.deepEqual(r.updated, []);
+  }
 });
 
 test('the Codex desktop app\'s own copy is left to the app: nothing runs', async () => {
@@ -98,16 +69,16 @@ test('the Codex desktop app\'s own copy is left to the app: nothing runs', async
 });
 
 test('the same version afterwards is current: no relist, no log line', async () => {
-  const r = rig({ codex: exe(STANDALONE) }, { next: '0.167.0' });
-  assert.equal(await updateCli('codex', r.deps), 'current');
+  const r = rig({ claude: exe(CLAUDE) }, { next: '2.1.303' });
+  assert.equal(await updateCli('claude', r.deps), 'current');
   assert.equal(r.lines().length, 3);
   assert.deepEqual([r.updated.length, r.log.infos.length, r.log.warns.length, r.clears()], [0, 0, 0, 0]);
 });
 
 test('a failed or stopped update is failed – one warning without output, nothing relisted', async () => {
-  const r = rig({ codex: exe(STANDALONE) }, { code: 1, next: '0.171.0' });
-  assert.equal(await updateCli('codex', r.deps), 'failed');
-  assert.deepEqual(r.log.warns, ['Codex update failed']);
+  const r = rig({ claude: exe(CLAUDE) }, { code: 1, next: '2.1.321' });
+  assert.equal(await updateCli('claude', r.deps), 'failed');
+  assert.deepEqual(r.log.warns, ['Claude Code update failed']);
   assert.equal(r.lines().length, 2, 'no version read after a failure');
   const hung = rig({ claude: exe(CLAUDE) }, { code: 'hang' });
   assert.equal(await updateCli('claude', { ...hung.deps, timeoutMs: 20 }), 'failed');
@@ -115,7 +86,7 @@ test('a failed or stopped update is failed – one warning without output, nothi
   assert.equal(hung.updated.length + r.updated.length, 0);
 });
 
-test('no update while a Codex app-server of the runtime runs; once it ended, the update runs and the next one starts from the new binary', async () => {
+test('a Codex app-server holds the update cycle until its lease ends', async () => {
   const r = rig({ codex: exe(STANDALONE) }, { next: '0.171.0' });
   const server = r.supervisor.spawn({ command: STANDALONE, args: ['app-server', '--listen', 'stdio://'], owner: 'codex:acc_1', kind: 'heavy' });
   assert.ok(cliBusy(r.supervisor, 'codex'));
@@ -123,8 +94,8 @@ test('no update while a Codex app-server of the runtime runs; once it ended, the
   assert.equal(await updateCli('codex', r.deps), 'busy');
   assert.equal(r.lines().length, 0);
   await server.release();
-  assert.equal(await updateCli('codex', r.deps), 'updated');
-  assert.deepEqual(r.updated, ['codex']);
+  assert.equal(await updateCli('codex', r.deps), 'unmanaged');
+  assert.deepEqual(r.updated, []);
 });
 
 test('Claude Code keeps its own `claude update`, read from the version before and after (live 2.1.303 → 2.1.321)', async () => {
@@ -141,8 +112,8 @@ test('Claude Code keeps its own `claude update`, read from the version before an
 });
 
 test('an updater never gets a provider key; the rest of the env stays', async () => {
-  const r = rig({ codex: exe(STANDALONE) }, { next: '0.171.0', env: { PATH: 'C:\\Windows', OPENAI_API_KEY: 'sk-secret', ANTHROPIC_API_KEY: 'sk-ant' } });
-  await updateCli('codex', r.deps);
+  const r = rig({ claude: exe(CLAUDE) }, { next: '2.1.321', env: { PATH: 'C:\\Windows', OPENAI_API_KEY: 'sk-secret', ANTHROPIC_API_KEY: 'sk-ant' } });
+  assert.equal(await updateCli('claude', r.deps), 'updated');
   for (const call of r.calls) {
     assert.equal(call.options.env?.OPENAI_API_KEY, undefined);
     assert.equal(call.options.env?.ANTHROPIC_API_KEY, undefined);
@@ -155,7 +126,7 @@ test('a PC\'s CLI is updated only for a profile with an account of it in use her
     const r = rig(found, { accounts, next: '9.9.9' });
     return { outcome: await updateCli(cli, { ...r.deps, ...patch }), calls: r.calls.length };
   };
-  assert.deepEqual(await runs('codex', [{ provider: 'codex', enabled: true }]), { outcome: 'updated', calls: 3 });
+  assert.deepEqual(await runs('codex', [{ provider: 'codex', enabled: true }]), { outcome: 'unmanaged', calls: 0 });
   assert.deepEqual(await runs('codex', [{ provider: 'claude', enabled: true }]), { outcome: 'unused', calls: 0 }, 'no Codex account');
   assert.deepEqual(await runs('codex', [{ provider: 'codex', enabled: false }]), { outcome: 'unused', calls: 0 }, 'every Codex account off');
   assert.deepEqual(await runs('codex', [{ provider: 'codex', enabled: true, deviceId: 'dev_other' }]), { outcome: 'unused', calls: 0 }, 'a Codex account of another PC');
@@ -179,18 +150,17 @@ test('the test profile is read from the runtime\'s own env, not from the env the
 });
 
 test('one cycle per CLI: an account that arrives after the first attempt gets its update at the next short retry (review R1)', async () => {
-  const r = rig({ codex: exe(STANDALONE), claude: exe(CLAUDE) }, { accounts: [], next: '0.171.0' });
+  const r = rig({ codex: exe(STANDALONE), claude: exe(CLAUDE) }, { accounts: [], next: '2.1.321' });
   const stop = keepClisCurrent({ ...r.deps, firstAfterMs: 1, retryMs: 30, everyMs: 60 * 60_000 });
   try {
     await new Promise((resolve) => setTimeout(resolve, 15));
     assert.equal(r.calls.length, 0, 'no account at the first attempt');
-    r.accounts.push({ provider: 'codex', enabled: true });
+    r.accounts.push({ provider: 'claude', enabled: true });
     for (let waited = 0; r.updated.length === 0 && waited < 3_000; waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.deepEqual(r.lines(),[`${STANDALONE} --version`, `${STANDALONE} update`, `${STANDALONE} --version`], 'Codex only: Claude Code has no account');
-    assert.deepEqual(r.updated, ['codex']);
+    assert.deepEqual(r.lines(), [`${CLAUDE} --version`, `${CLAUDE} update`, `${CLAUDE} --version`], 'Claude Code only');
+    assert.deepEqual(r.updated, ['claude']);
   } finally { stop(); }
   const calls = r.calls.length;
-  r.accounts.push({ provider: 'claude', enabled: true });
   await new Promise((resolve) => setTimeout(resolve, 80));
   assert.equal(r.calls.length, calls, 'stopped: no further attempt');
 });
