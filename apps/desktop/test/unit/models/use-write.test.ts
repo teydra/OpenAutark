@@ -27,7 +27,6 @@ test('useWrite: each value becomes the settings that make it real', () => {
   assert.deepEqual(useWrite('speech', 'supertonic', OFFERS), { routing: { speech: 'local' }, voice: { localTts: 'supertonic' } });
   assert.deepEqual(useWrite('speech', 'google:gemini-3.8-flash-tts', OFFERS), { routing: { speech: 'google:gemini-3.8-flash-tts' } });
   assert.deepEqual(useWrite('voice', 'gem:gemini-3.8-live', OFFERS), { routing: { voice: 'gem:gemini-3.8-live' }, voice: { realtime: 'auto' } });
-  assert.deepEqual(useWrite('embeddings', 'local', OFFERS), { routing: { embeddings: 'local' } });
   assert.deepEqual(useWrite('work', 'codex', OFFERS), { routing: { work: 'codex' } });
 });
 

@@ -27,7 +27,6 @@ import { register as work } from './work.ts'; // 21.10. 17:09: the person's emer
 import { register as remote } from './remote.ts'; // a device joins with the Company ID or a My ID (identity-sync P5)
 import { register as relay } from './relay.ts'; // the meeting server's state (devices/rendezvous)
 import { register as taskCenter } from './task-center.ts'; // quick tasks and "Send to…"
-import { register as references } from './references.ts'; // "Remember why…" (references.remember)
 import { register as calls } from './calls.ts'; // realtime voice sessions
 import { register as callsLive } from './calls-live.ts'; // Calls rebuilt (P2): calls.state / stop / resume
 import { register as callsLook } from './calls-look.ts'; // screen share: calls.share / lookFrame
@@ -63,7 +62,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts also registers agents.export/derive and system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, orgVoice, chats, tasks, knowledge, files, filesPath, providers, security, browserImport, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, uiFiles, securityMode, securityApprovals, voicePlan, receipts, texts, github, rpcMethods, session];
+export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, orgVoice, chats, tasks, knowledge, files, filesPath, providers, security, browserImport, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, uiFiles, securityMode, securityApprovals, voicePlan, receipts, texts, github, rpcMethods, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

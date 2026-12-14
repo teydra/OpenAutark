@@ -108,7 +108,7 @@ test('stable prompt is deterministic; the live part carries the per-turn state',
   const input = { agent: f.vid, conversationId: f.chat.id, mode: VIDEO_MODE, route: route() };
   const first = f.context.prompt(input);
   f.clock.advance(3 * 3600_000);
-  f.knowledge.save({ title: 'Brand color', body: 'Use #ff5500', scope: 'global', createdBy: 'human', pinned: true });
+  f.knowledge.memoryWrite({ folder: 'company/pinned', title: 'Brand color', text: 'Use #ff5500' });
   const second = f.context.prompt(input);
   assert.equal(second.stable, first.stable);
   assert.notEqual(second.volatile, first.volatile);
@@ -172,7 +172,7 @@ ${f.chat.id} · `), 'my chats as stable lines');
 
 test('pinned in the live part: whole bodies within the cap, every pinned title stands (past the cap by its pointer)', () => {
   const f = setup();
-  for (let i = 0; i < 6; i++) f.knowledge.save({ title: `Pinned ${i}`, body: `${'x'.repeat(1000)} ${i}`, scope: 'agent', scopeId: f.vid.id, createdBy: 'human', pinned: true });
+  for (let i = 0; i < 6; i++) f.knowledge.memoryWrite({ folder: `agents/${f.vid.id}/pinned`, title: `Pinned ${i}`, text: `${'x'.repeat(1000)} ${i}` });
   const { volatile } = f.context.prompt({ agent: f.vid, mode: VIDEO_MODE, route: route() });
   const start = volatile.indexOf('## Pinned\n');
   assert.ok(start >= 0);

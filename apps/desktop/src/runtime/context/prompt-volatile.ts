@@ -18,13 +18,11 @@
 // engines the system has stand in "My environment now".
 // Halb 21.11.2026: "## Now" also says how big my context is (my session's own count, rounded to 5k, from 20k on, not in a part).
 // B-089: the models line is its own section, so a price refresh or a catalog relist re-sends only that section.
-// Runde „Halb“ 21.11.2026: last, "## From my memory" – the lines my subconscious gave this turn for the entries it picked from
-// the word search, each with how it opens (subconscious/hints.ts); none when it gave none, so the section leaves again.
 // 04.12.2026: after my split groups, "## My team now" for a lead – the reports by state, names only (idle/presence.ts); none
 // for an agent without reports or in a split's turn.
 // Owns: those renderings and their caps. A failing source is skipped (logged), never fatal.
 // Never: state reconstructed from memory similarity - tasks and schedules come from their services; any list of what
-// memory holds beyond my subconscious's picks for this turn.
+// memory holds.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -44,7 +42,6 @@ import { alwaysLines, alwaysSet } from '../knowledge/always.ts';
 import { homeSection } from '../agent-core/prompt.ts'; // B-044: the home project and its skills (names + descriptions)
 import { engineName, environmentNow, ownFileTools } from './environment.ts'; // disk, companies and PCs, sign-ins, connected apps
 import { workNearbySection } from '../work-presence/context-line.ts'; // B-055 G (Q11): who else is changing files near this agent's work
-import { hintsSection, turnHints } from '../subconscious/hints.ts'; // Runde „Halb“ 21.11.2026: "## From my memory"
 import { foldSection } from './ledger/fold.ts'; // owner 29.11.2026: "## My context" past NUDGE_TOKENS
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { SessionStore } from '../agents/sessions.ts'; // Halb 21.11.2026: my context's size in "## Now"
@@ -159,7 +156,6 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['calendar', () => (split ? '' : calendarSection(services, agent.id, zone))],
     ['task', () => (taskId ? currentWorkSection(services, taskId, agent.id, zone) : '')],
     ['related', () => relatedSection(services, agent.id, conversationId, zone)],
-    ['memory', () => (split ? '' : hintsSection(turnHints(services, agent.id, input.thread ?? MAIN_THREAD)))], // Runde „Halb“: my subconscious's hints for this turn
     ['context', () => (split ? '' : foldSection(services, { agentId: agent.id, thread: input.thread ?? MAIN_THREAD }))], // owner 29.11.2026: my size and how I fold it myself
   ];
   const out: VolatileSection[] = [];

@@ -86,7 +86,6 @@ import { WorkPresence } from '../work-presence/service.ts'; // B-055 G (Q11)
 import '../work-presence/contract.ts'; // RuntimeServices.workPresence
 import { UsageCount } from '../usage/service.ts'; // 25.11.2026: the anonymous usage count
 import '../usage/contract.ts'; // RuntimeServices.usage
-import { SubconsciousImpl } from '../subconscious/service.ts';
 import { ContextLedgerService } from '../context/ledger/service.ts';
 import { startSecurityLog } from '../settings/security-log.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -115,13 +114,11 @@ import { withMediaHook } from '../media/hook.ts';
 import { createDecisionHub } from './decisions.ts';
 import { dialPeer } from './peer-dial.ts';
 import { Transcriber } from '../voice/transcribe.ts';
-import { createVectors } from '../vectors/create.ts';
 import { LocalSpeech } from '../voice/local/service.ts';
 import { LocalSpeechAuto } from '../voice/local/auto.ts'; // B-058 G1
 import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
 import '../contracts/evidence.ts';
-import { createEvidenceChecker } from '../subconscious/verify-evidence.ts'; // B-047 D11: files exist, links answer – before the verifier
 import '../contracts/numbers.ts';
 import { createNumbers } from '../numbers/index.ts'; // identity-sync P4: s.numbers
 
@@ -263,10 +260,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const scheduler = new SchedulerImpl(s, { nextDue: new NextDueFile(paths.data, { log }) }); // settled at the scheduler's stop
   s.scheduler = scheduler;
 
-  const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), zone: () => profileZone(s), root: path.join(paths.data, 'memory'), vectors: () => s.vectors, writes: s.rootWatcher });
+  const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), root: path.join(paths.data, 'memory'), services: () => s, writes: s.rootWatcher });
   s.knowledge = knowledge;
-  // Retention of old knowledge versions and the provider histories (compose/data-lifecycle.ts).
-  createDataLifecycle(s, knowledge);
+  // Retention of tool traces and the provider histories (compose/data-lifecycle.ts).
+  createDataLifecycle(s);
   // Skills are plain folders with a SKILL.md (shipped, the workspace library, agents' own and Main Skills).
   const skillLibrary = new SkillLibrary({ paths, clock, log, ...mainSkillOptions(s) });
   s.skills = skillLibrary;
@@ -348,10 +345,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.ledger.start?.();
   startSecurityLog({ bus, settings, kv: new KvRepo(db), now: () => clock.now() }); // Settings › Security's change log (settings/security-log.ts)
   securityTopics(s); // Sicher-Runde: the topic files' watcher entry exists before the first turn (security/topics.ts)
-  s.subconscious = new SubconsciousImpl({ services });
-  s.evidence = createEvidenceChecker(); // B-047 D11: deterministic evidence checks of task results (subconscious/verify.ts)
-  s.vectors = createVectors(s); // meaning inside the one word search, vector.embed's files (runtime/vectors/create.ts)
-  knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher; stop step 'memory'
+  s.subconscious = {} as RuntimeServices['subconscious']; // gone (runtime/subconscious deleted); its optional calls find nothing
+  knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher, chats get tagged; stop step 'memory'
   const localSpeech = new LocalSpeech({ services });
   s.stt = new Transcriber({ services, local: localSpeech }); // dictation (RPC voice) and agents hearing recordings; B-047 D14: local speech models
   new LocalSpeechAuto({ services, local: localSpeech }).start(); // B-058 G1: the recommended local speech model downloads by itself once (voice/local/auto.ts)

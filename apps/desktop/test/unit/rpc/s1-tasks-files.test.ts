@@ -152,7 +152,7 @@ test('knowledge: list pages with a numeric cursor', async (t) => {
   (f.services as { knowledge: unknown }).knowledge = store;
   for (let i = 0; i < 3; i++) {
     f.clock.advance(1);
-    store.save({ title: `Fact ${i}`, body: `Body ${i}`, scope: 'global', kind: 'fact', createdBy: 'human' });
+    store.memoryWrite({ title: `Fact ${i}`, text: `Body ${i}`, kind: 'fact', by: 'human' });
   }
   const page1 = await f.owner.call<{ items: KnowledgeItem[]; next?: string }>('knowledge.list', { limit: 2 });
   assert.equal(page1.items.length, 2);

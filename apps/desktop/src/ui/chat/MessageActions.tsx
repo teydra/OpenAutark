@@ -1,9 +1,9 @@
 // Message actions: the message's right-click (long-press) menu – B-080: first, for each attachment, "Open <name>" and
-// (desktop) "Show <name> in folder"; then Reply, Copy selection, Edit, Remember why…, Delete,
+// (desktop) "Show <name> in folder"; then Reply, Copy selection, Edit, Delete,
 // each only where it applies – and the inline editor. Reply sets the composer's reply (draft.ts setReply) for a finished
 // text message; Edit and Delete are offered for the caller's own text messages only, where this connection
 // may call them. Edit opens the inline editor in place (Esc cancels, Ctrl+Enter or Save saves; the message
-// then shows "edited"); Remember why… (own text messages) opens its one-field dialog (RememberWhy.tsx); Delete asks
+// then shows "edited"); Delete asks
 // first, the runtime leaves a "Message deleted" tombstone.
 // F30 (owner 16.11.2026: "man soll unten drunter ein Copy-Symbol haben", "antworten können … auf dem PC unten drunter
 // Buttons"): the Copy button takes the whole message. The menu offers Copy selection only when text is selected
@@ -24,8 +24,6 @@ import { modKey } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { offersRemember } from './remember.ts';
-import { rememberTarget } from './RememberWhy.tsx';
 import { platform } from '../lib/platform.ts';
 import { openAttachment, showAttachment } from './Attachments.tsx';
 import { canReply, copyable, fingerDevice, menuSelection, reply } from './message-tools.ts';
@@ -71,7 +69,6 @@ export function messageMenu(message: Message, open: MenuOpen, actions: { edit: (
   const secret = markedSecret(message, selected);
   if (secret) items.push({ label: 'Save as secret', onSelect: () => void saveAsSecret(message, secret) });
   if (canEdit(message)) items.push({ label: 'Edit', onSelect: actions.edit });
-  if (can('references.remember') && offersRemember(message, HUMAN_ID)) items.push({ label: 'Remember why…', onSelect: () => { rememberTarget.value = message; } });
   if (canDelete(message)) items.push({ label: 'Delete', danger: true, onSelect: () => void remove(message) });
   return files.length ? [{ items: files }, { items }] : [{ items }];
 }

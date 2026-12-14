@@ -23,7 +23,7 @@ export class TaskVerification {
   /** A completion by an agent with a done-condition: one check starts (a newer completion replaces the claim). */
   start(task: Task, by: string): void {
     this.checks.delete(task.id);
-    if (!task.doneWhen || by === HUMAN_ID || !this.t.s.subconscious) return;
+    if (!task.doneWhen || by === HUMAN_ID || !this.t.s.subconscious?.verify) return;
     const claim = ++this.claims;
     this.checks.set(task.id, claim);
     void this.verify(task, claim);

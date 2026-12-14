@@ -62,14 +62,10 @@ export const ENTRIES = [
   'src/runtime/secrets/browser-export-guided.ts', // … the same wait the app runs
 ];
 
-// Synthetic range graph: checked separately, not in any app entry or bundle.
-const HELD_SYNTHETIC_ENTRY = 'src/runtime/ranges/service.ts';
-
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
 export const KNOWN_ORPHANS = {
   'src/ui/hosted/personal-todo-session.ts': 'Rebuild C 31.1.3: hosted test harness only, pending the app boundary gate',
   'src/ui/lib/personal-todo-projection.ts': 'Rebuild C 31.1.3: standalone projection pending the app boundary gate',
-  'src/runtime/scope.ts': 'Rebuild A step 0: tested tag API only; remove when a production tag reader lands',
 };
 
 // Bundled only by test/e2e/company-calendar.test.mjs. Only these five modules can
@@ -347,16 +343,7 @@ export function checkTree(files, options = {}) {
   const company = companyFixtureModules(files, problems);
   warnings.push(...bridgeWarnings(files, options.version));
   for (const entry of entries) if (!files.has(entry)) problems.push(`${entry}: entry not found (update ENTRIES in scripts/check-boundaries.mjs)`);
-  const held = !options.entries && files.has(HELD_SYNTHETIC_ENTRY);
-  if (held) {
-    const appOrphans = new Set(orphanModules(files, entries));
-    for (const file of files.keys()) {
-      if ((file.startsWith('src/runtime/ranges/') || file === 'src/runtime/store/ranges.ts') && !appOrphans.has(file)) {
-        problems.push(`${file}: synthetic-only history tagging must not be reachable from an app entry (provenance hold)`);
-      }
-    }
-  }
-  const orphans = orphanModules(files, held ? [...entries, HELD_SYNTHETIC_ENTRY] : entries);
+  const orphans = orphanModules(files, entries);
   for (const file of orphans) {
     if (COMPANY_ONLY.includes(file) && company.has(file)) continue;
     if (known[file]) warnings.push(`${file}: imported by nothing (known: ${known[file]})`);

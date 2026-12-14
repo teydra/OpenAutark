@@ -13,7 +13,8 @@ import type {
 import type {
   CreateTaskInput, Schedule, Task, TaskFilter, TaskResult, TaskStatus, TaskView,
 } from '../../shared/model/tasks.ts';
-import type { Handoff, KnowledgeHit, KnowledgeItem, KnowledgeListFilter, KnowledgeQuery, ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
+import type { Handoff, KnowledgeItem, KnowledgeListFilter, ModeInfo, SearchBy, SearchHit, SkillInfo } from '../../shared/model/knowledge.ts';
+import type { MemoryFile, MemoryWriteInput, MemoryWriteResult } from '../../shared/model/memory.ts';
 import type {
   Account, AccountHold, AccountLimits, DetectionReport, Effort, EngineId, InstallableCli, ModelInfo, ProviderId, RouteDecision, UsageSummary,
 } from '../../shared/model/providers.ts';
@@ -178,25 +179,22 @@ export interface EngineRegistry {
 // ------------------------------------------------------------------ knowledge
 
 export interface KnowledgeService {
-  search(query: KnowledgeQuery): Promise<KnowledgeHit[]>;
-  save(item: Partial<KnowledgeItem> & { title: string; body: string; scope: KnowledgeItem['scope']; createdBy: string }): KnowledgeItem;
-  /** Correction: expires the old row and links the new one (bi-temporal history). */
-  correct(id: string, patch: { body?: string; title?: string; validTo?: number }, by: string): KnowledgeItem;
-  expire(id: string, by: string, reason?: string): void;
-  get(id: string): KnowledgeItem | undefined;
-  /** Addition (CTX5): `kinds` narrows to several kinds. */
+  /** The one search over notes, skills, secrets, chats and earlier answers, best first (knowledge/search.ts). */
+  search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]>;
+  /** One page of what a hit's id (or a skill's name) stands for (knowledge/open.ts). */
+  open(agentId: string, id: string, page?: number): { text: string; page: number; pages: number };
+  memoryRead(path: string): MemoryFile | undefined;
+  /** Creates or updates a note (same folder and title = that note); findable at once. */
+  memoryWrite(input: MemoryWriteInput & { by?: string }): MemoryWriteResult;
+  /** The notes of a folder (paths), newest first. */
+  memoryFiles(folder: string): string[];
+  memoryForget(path: string): { removed: boolean };
+  /** memoryForget by item id (the person's "Forget" in the window). */
+  forget(id: string): { ids: string[] };
   list(filter: KnowledgeListFilter & { kinds?: readonly string[] }): Promise<KnowledgeItem[]>;
-  /** Addition (B-044), optional so simple fakes stay valid: the kinds current rows carry (the browser's kind chips). */
-  kinds?(): Promise<KnowledgeItem['kind'][]>;
-  history(id: string): KnowledgeItem[];
   pinned(agentId: string, conversationId?: string): KnowledgeItem[];
-  /** Addition (CTX5): pins/unpins the current version in place (a prompt flag – no new version). */
-  pin(id: string, pinned: boolean, by: string): KnowledgeItem;
-  /** Addition (CTX5): deletes the whole correction chain of `id` (rows, FTS) in one transaction and emits
-   * `knowledge.removed`. Only for the person's request (owner RPC knowledge.forget) – agents expire or correct instead. */
-  forget(id: string, by: string): { ids: string[] };
+  pin(id: string, pinned: boolean): KnowledgeItem;
 }
-
 export interface SkillService {
   /** One skill per name, as `viewerId`'s route resolves it (own, managers up the chain, shared, built in). */
   list(viewerId?: string): SkillInfo[];

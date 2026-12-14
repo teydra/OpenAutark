@@ -1,0 +1,79 @@
+// The one search and the one opener (knowledge/search.ts, open.ts) and the history tagger (tagger.ts): notes of one's own, the
+// company and teammates (never another branch), chats one is in, one's own earlier answers with split parts marked, and the
+// tagged ranges of a chat that lead back to its lines.
+// Owns: these assertions only. Never: real models.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setup } from '../tools/helpers.ts';
+import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
+import { Tagger } from '../../../src/runtime/knowledge/tagger.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+
+function world(t: { after(fn: () => void): void }) {
+  const h = setup();
+  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-search-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const services = h.services as RuntimeServices;
+  const knowledge = new KnowledgeStore({ db: h.db, clock: h.clock, bus: h.bus, root, services: () => services });
+  services.knowledge = knowledge;
+  services.skills = { list: () => [], every: () => [], indexFor: () => [], get: () => undefined } as unknown as RuntimeServices['skills'];
+  const now = h.clock.now();
+  for (const space of ['sp_a', 'sp_b']) h.db.run(`INSERT OR IGNORE INTO spaces (id, name, kind, created_at) VALUES (?, ?, 'company', ?)`, [space, space, now]);
+  for (const [id, name, space, manager] of [['ag_lead', 'Lea', 'sp_a', null], ['ag_boss', 'Bo', 'sp_b', null], ['ag_tom', 'Tom', 'sp_a', 'ag_lead'], ['ag_mia', 'Mia', 'sp_a', 'ag_lead'], ['ag_far', 'Fritz', 'sp_b', 'ag_boss']]) {
+    h.db.run(`INSERT OR REPLACE INTO agents (id, name, avatar, space_id, manager_id, created_by, created_at, updated_at) VALUES (?, ?, '{}', ?, ?, 'human', ?, ?)`, [id, name, space, manager, now, now]);
+  }
+  return { h, knowledge, services, now };
+}
+
+const by = { agentId: 'ag_tom' };
+
+test('notes: own, the company and a teammate\'s, never another branch\'s', async (t) => {
+  const { knowledge } = world(t);
+  knowledge.memoryWrite({ folder: 'company', title: 'Harbour invoice', text: 'Invoices to the harbour go in NOK.', tags: ['Larsen'] });
+  knowledge.memoryWrite({ folder: 'agents/ag_mia', title: 'Harbour contact', text: 'Mrs Okonkwo takes the material.' });
+  knowledge.memoryWrite({ folder: 'agents/ag_far', title: 'Harbour secret plan', text: 'Only the other branch knows.' });
+  const hits = await knowledge.search('harbour', 8, by);
+  assert.deepEqual(hits.map((hit) => hit.title).sort(), ['Harbour contact (Mia\'s note)', 'Harbour invoice']);
+  assert.equal((await knowledge.search('Larsen', 8, by))[0].id, 'note:company:harbour-invoice.md', 'found by its tag');
+  assert.match(knowledge.open('ag_tom', hits[0].id).text, /harbour|Okonkwo/i);
+});
+
+test('history: a chat line and an earlier answer of a split part, both openable', async (t) => {
+  const { h, knowledge, now } = world(t);
+  h.chats.send({ conversationId: h.chat.id, body: 'The Zugspitze hut is booked for Friday', authorId: HUMAN_ID });
+  h.db.run(`INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, created_at) VALUES ('sg_1', 'ag_tom', 'run_0', 'main', 'Plan the offsite', ?)`, [now]);
+  h.db.run(`INSERT INTO splits (id, group_id, agent_id, idx, title, brief, created_at) VALUES ('sp_1', 'sg_1', 'ag_tom', 2, 'Find a hut', 'b', ?)`, [now]);
+  h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at, ended_at, model, split_id) VALUES ('run_p', 'ag_tom', 'split', 'done', ?, ?, 'small-model', 'sp_1')`, [now, now]);
+  h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('ri_a', 'run_p', 1, 'note', 'Answer', ?, ?)`, [JSON.stringify({ text: 'The Zugspitze hut costs 80 euros a night.' }), now]);
+  const hits = await knowledge.search('Zugspitze', 8, by);
+  assert.deepEqual(hits.map((hit) => hit.kind).sort(), ['chat', 'turn']);
+  const turn = hits.find((hit) => hit.kind === 'turn')!;
+  assert.match(turn.title, /part 2 "Find a hut" of the split "Plan the offsite" · small-model/);
+  assert.match(knowledge.open('ag_tom', turn.id).text, /80 euros/);
+  assert.match(knowledge.open('ag_tom', hits.find((hit) => hit.kind === 'chat')!.id).text, /#\d+ Person: The Zugspitze hut/);
+  assert.throws(() => knowledge.open('ag_far', turn.id), /does not exist/, 'another agent\'s turn stays its own');
+  assert.throws(() => knowledge.open('ag_far', hits.find((hit) => hit.kind === 'chat')!.id), /does not exist/);
+});
+
+test('the tagger writes tagged ranges of a chat once; a hit on one opens the lines', async (t) => {
+  const { h, knowledge, services } = world(t);
+  for (let line = 1; line <= 30; line++) h.chats.send({ conversationId: h.chat.id, body: `line ${line} about the trip`, authorId: HUMAN_ID });
+  const prompts: string[] = [];
+  (services as RuntimeServices & { splitHelper?: (request: { prompt: string }) => Promise<unknown> }).splitHelper = async (request) => {
+    prompts.push(request.prompt);
+    return { structured: { ranges: [{ from: 1, to: 30, title: 'Trip to the mountains', summary: 'The hut was booked.', tags: ['Zugspitze', 'Hütte'] }] }, text: '' };
+  };
+  const tagger = new Tagger(() => services);
+  assert.equal(await tagger.tag(h.chat.id), 1);
+  assert.equal(await tagger.tag(h.chat.id), 0, 'nothing left to tag');
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /#1 Person: line 1 about the trip/);
+  const [hit] = await knowledge.search('Hütte', 4, by);
+  assert.equal(hit.id, `note:chats:${h.chat.id}:000001-000030.md`);
+  assert.match(knowledge.open('ag_tom', hit.id).text, /The hut was booked[\s\S]*#30 Person: line 30 about the trip/);
+});

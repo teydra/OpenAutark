@@ -1,5 +1,5 @@
 // Model knowledge and self-routing for agents (RT4, RT2): models.list compares the models the calling
-// agent may use for a kind of work (routing/model-list.ts; decisions and embeddings: what answers them now and the
+// agent may use for a kind of work (routing/model-list.ts; decisions: what answers them now and the
 // models made for them), and a manager can pick a pin for
 // agents.update; model.set (moved here from skills.ts, B-048) asks for my next turn's or a task's effort and temperature
 // and names the model I settle on.
@@ -75,7 +75,7 @@ const listModels = defineTool<{ category?: string; includeUnavailable?: boolean 
   inputSchema: {
     type: 'object',
     properties: {
-      category: { type: 'string', enum: [...CATEGORIES], description: "Default my mode's; decision and embeddings show what answers those now." },
+      category: { type: 'string', enum: [...CATEGORIES], description: "Default my mode's; decision shows what answers decisions now." },
       includeUnavailable: { type: 'boolean', description: 'Also those that cannot run now, with why.' },
     },
     additionalProperties: false,

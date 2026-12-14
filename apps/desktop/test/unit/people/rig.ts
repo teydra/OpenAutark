@@ -9,7 +9,6 @@ import { rpcFixture, s1Table, settle, TestClient, OWNER } from '../rpc/s1-helper
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 import { register as people } from '../../../src/runtime/rpc/handlers/people.ts';
 import { register as session } from '../../../src/runtime/rpc/handlers/session.ts';
-import { register as references } from '../../../src/runtime/rpc/handlers/references.ts'; // F-52: the owner's side of references (people's in people.ts)
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { HandlerModule } from '../../../src/runtime/rpc/table.ts';
 import type { Agent, AgentPatch, Space } from '../../../src/shared/model/org.ts';
@@ -41,7 +40,6 @@ export function peopleRig(options: { modules?: HandlerModule[] } = {}) {
   const table = s1Table();
   people(table);
   session(table);
-  references(table);
   for (const register of options.modules ?? []) register(table);
   const f = rpcFixture({ table });
   const org = new Org();

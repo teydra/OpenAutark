@@ -5,7 +5,7 @@
 // resolve, a model several providers list pins its plan copy before an API key, unknown models and
 // specialists fail and point to models.list); models.list is a core tool offered in
 // the video mode; the rules name the model need (model.set need, routing picks) as another route
-// where model.set is offered (B-047 D6: no Models how-to; B-048 E8); decisions and embeddings answer with what runs
+// where model.set is offered (B-047 D6: no Models how-to; B-048 E8); decisions answer with what runs
 // them now and only the models made for them (B-072); B-083: the footer names my start model as where I start, then
 // how model.set changes it (13.11.2026: the person's suggestion in a chat stands on their line); a model whose engine sends a temperature carries that tag.
 // Owns: these assertions only. Never: real engines, accounts, timers or network.
@@ -204,15 +204,12 @@ test('every route of a usual set of accounts is listed: lines as long as rated o
   assert.doesNotMatch(text, /more not shown/);
 });
 
-test('decisions and embeddings: what answers them now, then only the models made for them – no chat model by fit', async () => {
+test('decisions: what answers them now, then only the models made for them – no chat model by fit', async () => {
   const h = await standardSetup();
   const ada = agent('ag_ada');
-  const embeddings = await list(h.services, ada, 'general', { category: 'embeddings' });
-  assert.match(embeddings, /^Now: Decisions: GPT-6 Luna on acc_codex \(a chat model; no decision model connected\) · Search by meaning: /);
-  assert.match(embeddings, /\nEmbedding models connected: none/);
   const decision = await list(h.services, ada, 'general', { category: 'decision' });
   assert.match(decision, /\nDecision models connected: none/);
-  for (const text of [embeddings, decision]) {
+  for (const text of [decision]) {
     for (const id of [SOL, OPUS, 'codex:gpt-6-luna', 'claude:claude-haiku-5-5']) assert.ok(!text.includes(`- ${id}`), `${id} is a chat model:\n${text}`);
     assert.doesNotMatch(text, /fit [+-]/);
   }
@@ -220,16 +217,8 @@ test('decisions and embeddings: what answers them now, then only the models made
   h.engine('compatible').lists.set('ollama', [{ model: 'nimble:latest', name: 'nimble:latest', efforts: [] }, { model: 'bge-m3', name: 'bge-m3', efforts: [] }]);
   h.accounts.upsert(account('acc_ollama', 'ollama', { baseUrl: 'http://127.0.0.1:11434' }), false);
   await h.catalog.refresh({ force: true });
-  const local = await list(h.services, ada, 'general', { category: 'embeddings' });
-  assert.ok(!/bge-m3 on acc_ollama/.test(local), 'a connected model is not chosen: this PC\'s own model (or words alone where it cannot run) serves until routing.embeddings names it');
-  assert.match(local, /Search by meaning: (off|(Auto: )?((Standard|Small) \(bekko|Large \(IBM granite-))/);
-  assert.match(local, /\n- ollama:bge-m3 · local$/m);
-  h.settings.update({ routing: { embeddings: 'ollama:bge-m3' } });
-  assert.match(await list(h.services, ada, 'general', { category: 'embeddings' }), /Search by meaning: bge-m3 on acc_ollama/);
-  assert.ok(!local.includes('nimble'), 'a decision model is no embedding model');
   const typed = await list(h.services, ada, 'general', { category: 'decision' });
   assert.match(typed, /\n- ollama:nimble:latest[ (].*· local$/m);
-  assert.ok(!typed.includes('- ollama:bge-m3'));
   assert.match(typed, /^Now: Decisions: GPT-6 Luna on acc_codex \(a chat model; no decision model chosen\)/, 'one is connected, the chat model still answers');
   h.settings.update({ routing: { decision: 'ollama:nimble:latest' } });
   assert.match(await list(h.services, ada, 'general', { category: 'decision' }), /^Now: Decisions: nimble \(decision\) on acc_ollama \(a decision model\)/);

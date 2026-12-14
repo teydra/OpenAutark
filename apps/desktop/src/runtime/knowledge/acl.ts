@@ -1,14 +1,12 @@
-// Which memory folders a query searches (relevance, not a permission: any agent may name any folder). The folders a caller
-// names; else by agent: company/ (with the website, app and mode areas), its branch, its own folder, the references and its
-// chat's folder. No agentId (the person / UI) reads everything. An agent's own tools (knowledge.find) pass no
-// agentId: the agent names the folders or searches the whole tree (owner's rule (f), q-r 03.11.2026: code names no place).
-// Owns: those folders and the filter a found item passes. Never: ranking or writing.
+// Which memory folders are an agent's: company, its branch, its own folder, its chats, the references, every free top folder, and –
+// so that agents under one manager find each other's knowledge without asking – the folders of its teammates in the same branch
+// (same manager, its own reports, its manager). Never another branch's folder. Relevance, not a permission: it decides what a
+// search offers.
+// Owns: that rule. Never: ranking or writing.
 
 import type { Db } from '../db/database.ts';
-import type { KnowledgeItem, KnowledgeQuery } from '../../shared/model/knowledge.ts';
-import { folderOfScope, folderOfWholeScope } from './memory-tree.ts';
 
-/** Space and conversation memberships of an agent (read from the org/chat tables). */
+/** Branch and chat memberships of an agent. */
 export function agentReach(db: Db, agentId: string): { spaceId?: string; conversations: string[] } {
   const agent = db.get<{ space_id: string | null }>('SELECT space_id FROM agents WHERE id = ?', [agentId]);
   const rows = db.all<{ conversation_id: string }>(
@@ -16,43 +14,25 @@ export function agentReach(db: Db, agentId: string): { spaceId?: string; convers
   return { spaceId: agent?.space_id ?? undefined, conversations: rows.map((row) => row.conversation_id) };
 }
 
-/** The memory folders (relative to the tree; '' = all of it) a query searches: the ones it names, else by scope or agent. */
-export function queryFolders(db: Db, query: Pick<KnowledgeQuery, 'agentId' | 'conversationId' | 'scopes' | 'folders'>): string[] {
-  if (query.folders?.length) return [...new Set(query.folders.map((folder) => folder.trim().replace(/\\/g, '/').replace(/^memory(\/|$)/, '').replace(/^\/+|\/+$/g, '')))];
-  const reach = query.agentId ? agentReach(db, query.agentId) : undefined;
-  const chats = query.conversationId ? [query.conversationId] : reach?.conversations ?? [];
-  if (query.scopes?.length) {
-    return [...new Set(query.scopes.flatMap((scope) => {
-      if (scope === 'agent' && query.agentId) return [folderOfScope('agent', query.agentId)];
-      if (scope === 'space' && reach) return reach.spaceId ? [folderOfScope('space', reach.spaceId)] : [];
-      if (scope === 'conversation' && (reach || query.conversationId)) return chats.map((chat) => folderOfScope('conversation', chat));
-      return [folderOfWholeScope(scope)];
-    }))];
-  }
-  if (!query.agentId) return [''];
-  return [
-    folderOfScope('global', undefined),
-    ...(reach?.spaceId ? [folderOfScope('space', reach.spaceId)] : []),
-    folderOfScope('agent', query.agentId),
-    'references',
-    ...chats.map((chat) => folderOfScope('conversation', chat)),
-  ];
+/** The teammates whose notes a search offers too: id → name. */
+export function teammates(db: Db, agentId: string): Map<string, string> {
+  const me = db.get<{ space_id: string | null; manager_id: string | null }>('SELECT space_id, manager_id FROM agents WHERE id = ?', [agentId]);
+  if (!me) return new Map();
+  const rows = db.all<{ id: string; name: string }>(
+    'SELECT id, name FROM agents WHERE archived_at IS NULL AND id != ? AND space_id IS ? AND (manager_id IS ? OR manager_id = ? OR id = ?)',
+    [agentId, me.space_id, me.manager_id, agentId, me.manager_id]);
+  return new Map(rows.map((row) => [row.id, row.name]));
 }
 
-/** Does the memory file `id` (its path, '/' written ':') lie in one of `folders` ('' = the whole tree)? */
-export function inFolders(id: string, folders: readonly string[]): boolean {
-  const rel = id.replace(/:/g, '/');
-  return folders.some((folder) => !folder || rel.startsWith(`${folder}/`));
-}
-
-/** Does a found item pass the query's filters (validity, scopes, kinds, chat, mode area, `before`)? */
-export function passes(item: KnowledgeItem, query: Partial<KnowledgeQuery>, now: number): boolean {
-  const at = query.at ?? now;
-  if (item.validFrom !== undefined && item.validFrom > at) return false;
-  if (item.validTo !== undefined && item.validTo <= at) return false;
-  if (query.scopes?.length && !query.scopes.includes(item.scope)) return false;
-  if (query.kinds?.length && !query.kinds.includes(item.kind)) return false;
-  if (query.conversationId && item.scope === 'conversation' && item.scopeId !== query.conversationId) return false;
-  if (query.mode !== undefined && item.scope === 'mode' && item.scopeId !== query.mode) return false;
-  return query.before === undefined || item.recordedAt < query.before;
+/** Does the memory note `rel` belong to what `agentId` reaches? */
+export function reaches(db: Db, agentId: string, mates: ReadonlyMap<string, string> = teammates(db, agentId)): (rel: string) => boolean {
+  const { spaceId, conversations } = agentReach(db, agentId);
+  const chats = new Set(conversations);
+  return (rel) => {
+    const [top, owner] = rel.split('/');
+    if (top === 'agents') return owner === agentId || mates.has(owner);
+    if (top === 'branches') return owner === spaceId;
+    if (top === 'chats') return chats.has(owner);
+    return true;
+  };
 }

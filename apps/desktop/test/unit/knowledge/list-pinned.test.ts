@@ -21,7 +21,8 @@ test('list filters by pinned in the store and over RPC knowledge.list', async ()
   const { store, clock } = setup();
   for (let i = 0; i < 120; i++) {
     clock.advance(1);
-    store.save({ scope: 'agent', scopeId: 'ag_a', kind: 'fact', title: `Fact ${i}`, body: `Body ${i}`, pinned: i === 3 || i === 7, createdBy: 'human' });
+    const made = store.memoryWrite({ folder: 'agents/ag_a', title: `Fact ${i}`, text: `Body ${i}` });
+    if (i === 3 || i === 7) store.pin(made.path.replaceAll('/', ':'), true);
   }
   const pinned = (await store.list({ scope: 'agent', scopeId: 'ag_a', pinned: true, limit: 100 }));
   assert.deepEqual(pinned.map((item) => item.title), ['Fact 7', 'Fact 3'], 'older pinned items are found beyond the first 100 rows');

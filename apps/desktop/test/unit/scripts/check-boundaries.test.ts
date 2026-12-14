@@ -359,15 +359,3 @@ test('the real package: ENTRIES exist and cover every bundle entry and every src
     .filter((spec) => spec.startsWith('../src/')).map((spec) => spec.slice(3));
   for (const file of [...entryPoints, ...fromScripts]) assert.ok(ENTRIES.includes(file), `${file} is loaded by scripts/ but not in ENTRIES`);
 });
-
-test('the history tagger is checked synthetically but must not be reachable from an app entry', () => {
-  const files = new Map(ENTRIES.map((file) => [file, HEADER]));
-  files.set('src/runtime/ranges/service.ts', HEADER + "import '../store/ranges.ts';");
-  files.set('src/runtime/store/ranges.ts', HEADER);
-  const held = checkTree(files).problems;
-  assert.ok(!held.some((p) => p.includes('ranges') && p.includes('imported by nothing')));
-  files.set('src/runtime/entry-electron.ts', HEADER + "import './store/ranges.ts';");
-  assert.ok(checkTree(files).problems.some((p) => p.includes('store/ranges.ts') && p.includes('synthetic-only')));
-  files.set('src/runtime/entry-electron.ts', HEADER + "import './ranges/service.ts';");
-  assert.ok(checkTree(files).problems.some((p) => p.includes('ranges/service.ts') && p.includes('synthetic-only')));
-});
