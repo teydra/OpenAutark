@@ -50,7 +50,6 @@ import type { Dispatcher, RuntimeServices, SplitLane } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import { partsAtOnce } from '../splits/at-once.ts';
-import { freshWakes } from '../wakes/fresh.ts';
 import {
   addPick, groupWakes, isStaleHandOver, isStaleMessageGroup, isUrgent, nextGroup, settleWithin, taskFacts, wakeIds, type UrgentPick,
 } from './dispatch-groups.ts';
@@ -357,7 +356,7 @@ export class DispatcherImpl implements Dispatcher {
     }
     if (!this.accounts.allows(agentId)) return false; // Einfach-Runde 2 point 3: nothing claimed – its wakes wait for an account (dispatch-gate.ts)
 
-    const wakes = freshWakes(services, agentId, services.wakes.claim(agentId)); // 23.1.110: the notes as the rows read now; what ended is done (wakes/fresh.ts)
+    const wakes = services.wakes.claim(agentId);
     if (!wakes.length) return false;
     const groups = groupWakes(wakes);
     const stale = groups.filter((group) => isStaleMessageGroup(services.chats, agentId, group) || isStaleHandOver(group, (id) => taskOf(services, id)?.status));

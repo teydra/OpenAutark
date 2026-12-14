@@ -23,7 +23,7 @@ const SECURE = ['secrets.list', 'secrets.save', 'secrets.delete', 'secrets.expor
   'files.open', 'files.print', 'chats.delete', 'knowledge.forget', 'people.save', 'bridges.connectTelegram', 'computer.preview', 'system.install'];
 /** The team's own work: every phone, over plain LAN http too. */
 const PLAIN = ['chats.list', 'messages.send', 'messages.edit', 'tasks.list', 'tasks.addLine', 'todos.list', 'agents.create', 'agents.update',
-  'schedules.update', 'runs.items', 'runs.cancel', 'settings.update', 'models.setPolicy', 'skills.save', 'session.info', 'rpc.methods'];
+  'runs.items', 'runs.cancel', 'settings.update', 'models.setPolicy', 'skills.save', 'session.info', 'rpc.methods'];
 
 const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_tier', secure });
 const PERSON: ClientScope = { kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't', secure: true };

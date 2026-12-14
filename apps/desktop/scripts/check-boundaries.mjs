@@ -62,56 +62,6 @@ export const ENTRIES = [
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
 export const KNOWN_ORPHANS = {
-  'src/ui/hosted/personal-todo-session.ts': 'Rebuild C 31.1.3: hosted test harness only, pending the app boundary gate',
-  'src/ui/lib/personal-todo-projection.ts': 'Rebuild C 31.1.3: standalone projection pending the app boundary gate',
-};
-
-// Bundled only by test/e2e/company-calendar.test.mjs. Only these five modules can
-// rely on the fixture for coverage. Shared helpers still need a production caller.
-const COMPANY_FIXTURE = 'test/fixtures/company-calendar/main.tsx';
-const COMPANY_ONLY = [
-  'src/runtime/calendar/company-overlay.ts',
-  'src/runtime/context/company-work-candidate.ts',
-  'src/shared/model/company-calendar.ts',
-  'src/ui/tasks/CompanyCalendar.tsx',
-  'src/ui/tasks/company-layer.ts',
-];
-
-// Exact project edges, including re-exports and types. Unlisted modules are leaves.
-const COMPANY_IMPORTS = {
-  [COMPANY_FIXTURE]: [...COMPANY_ONLY, 'src/ui/tasks/when-text.ts'],
-  'src/runtime/calendar/company-overlay.ts': ['src/shared/model/company-calendar.ts', 'src/shared/model/day-settings.ts', 'src/shared/text/when.ts'],
-  'src/ui/tasks/CompanyCalendar.tsx': ['src/shared/model/company-calendar.ts', 'src/ui/tasks/when-text.ts'],
-  'src/ui/tasks/company-layer.ts': ['src/shared/model/company-calendar.ts', 'src/shared/text/when.ts', 'src/ui/tasks/calendar-model.ts'],
-  'src/ui/tasks/when-text.ts': ['src/shared/model/day-settings.ts', 'src/shared/text/when.ts'],
-  'src/shared/model/day-settings.ts': ['src/shared/text/when.ts'],
-  'src/shared/text/when.ts': ['src/shared/text/durations.ts', 'src/shared/model/day-settings.ts'],
-  'src/ui/tasks/calendar-model.ts': [
-    'src/shared/model/calendar.ts', 'src/shared/ids.ts', 'src/shared/model/day-settings.ts', 'src/shared/model/tasks.ts',
-    'src/shared/text/when.ts', 'src/ui/tasks/when-text.ts', 'src/ui/tasks/page-model.ts',
-  ],
-  'src/ui/tasks/page-model.ts': [
-    'src/shared/ids.ts', 'src/shared/model/origin.ts', 'src/shared/model/people.ts', 'src/shared/model/todo-later.ts',
-    'src/shared/model/tasks.ts', 'src/shared/model/waiting-cards.ts', 'src/ui/tasks/when-text.ts',
-  ],
-  'src/shared/model/calendar.ts': ['src/shared/model/tasks.ts'],
-  'src/shared/model/tasks.ts': ['src/shared/blocks/catalog.ts', 'src/shared/model/chat.ts', 'src/shared/model/origin.ts', 'src/shared/ids.ts'],
-  'src/shared/blocks/catalog.ts': ['src/shared/ids.ts', 'src/shared/model/tasks.ts'],
-  'src/shared/model/chat.ts': ['src/shared/text/step-label.ts', 'src/shared/voice/marks.ts'],
-  'src/shared/model/origin.ts': ['src/shared/model/splits.ts'],
-  'src/shared/model/people.ts': ['src/shared/model/org.ts'],
-  'src/shared/model/todo-later.ts': ['src/shared/ids.ts', 'src/shared/model/tasks.ts'],
-  'src/shared/model/waiting-cards.ts': ['src/shared/ids.ts', 'src/shared/model/ask-view.ts', 'src/shared/model/tasks.ts'],
-  'src/shared/model/ask-view.ts': ['src/shared/blocks/catalog.ts', 'src/shared/model/tasks.ts'],
-  'src/shared/model/splits.ts': ['src/shared/model/runs.ts', 'src/shared/model/origin.ts'],
-  'src/shared/model/runs.ts': ['src/shared/model/origin.ts'],
-};
-
-// Existing erased declarations only. Never follow a provider module or permit a value import.
-const PROVIDER_TYPES = {
-  'src/shared/model/org.ts': "import type { ModelPolicy } from './providers.ts';",
-  'src/shared/model/splits.ts': "import type { Effort, EngineId } from './providers.ts';",
-  'src/shared/model/runs.ts': "import type { Effort, EngineId } from './providers.ts';",
 };
 
 const MODULE = /\.(?:ts|tsx|mjs|css)$/;
@@ -143,81 +93,20 @@ export function resolveSpec(from, spec, files) {
   return [base, `${stem}.ts`, `${stem}.tsx`, `${base}/index.ts`, `${base}/index.tsx`].find((candidate) => files.has(candidate));
 }
 
-// Keep comments and quoted text out of the statement matcher. Use a placeholder
-// for each literal so a comment cannot supply the target of an import.
-function companySpecs(file, text, problems) {
-  const literals = [];
-  const tokens = /(?<!\\)\/\/[^\r\n]*|(?<!\\)\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
-  const code = text.replace(tokens, (token) => {
-    // Never discard a possible statement inside an ambiguous multiline token.
-    if (token.split('\n').slice(1).some((line) => !COMMENT_LINE.test(line) && /\b(?:import|export|require)\b/.test(line))) {
-      problems.push(`${file}: ambiguous company fixture import`);
-    }
-    if (token.startsWith('/')) return ' ';
-    if (token.startsWith('`')) {
-      if (token.includes('${') && /\b(?:import|require)\b/.test(token)) problems.push(`${file}: unsupported company fixture import in template`);
-      return 'template';
-    }
-    literals.push(token.slice(1, -1));
-    return `'${literals.length - 1}'`;
-  });
-  const specs = importSpecs(file, code);
-  const statements = code.match(/\bimport\b|\bexport\s*(?:type\s*)?(?:\*|\{[^}]*\}\s*from\b)/g) ?? [];
-  if (statements.length !== specs.length || /\brequire\b/.test(code)) {
-    problems.push(`${file}: unsupported company fixture import (use one literal import per line)`);
-  }
-  // Regex literals can look like comment delimiters. Keep every edge the
-  // standard checker sees as well, even when the two readings disagree.
-  return new Set([...importSpecs(file, text), ...specs.map((index) => literals[index] ?? '')]);
-}
-
-/** Check the fixture independently, even where it shares a helper with the app. */
-function companyFixtureModules(files, problems) {
-  if (!files.has(COMPANY_FIXTURE)) return new Set();
-  for (const [file, text] of files) {
-    if (!file.startsWith('src/') || !text.includes('company-calendar/')) continue;
-    for (const spec of companySpecs(file, text, problems)) {
-      if (spec.startsWith('.') && resolveSpec(file, spec, files) === COMPANY_FIXTURE) {
-        problems.push(`${file}: imports ${spec} (company fixture is test-only)`);
-      }
-    }
-  }
-  const seen = new Set([COMPANY_FIXTURE]);
-  for (const file of seen) {
-    let text = files.get(file);
-    if (PROVIDER_TYPES[file] && files.has('src/shared/model/providers.ts')) {
-      text = text.split('\n').filter((line) => line.trim() !== PROVIDER_TYPES[file]).join('\n');
-    }
-    for (const spec of companySpecs(file, text, problems)) {
-      if (!spec.startsWith('.')) {
-        if (file === COMPANY_FIXTURE && spec === 'preact') continue;
-        if (file === 'src/ui/tasks/CompanyCalendar.tsx' && spec === 'preact/hooks') continue;
-        problems.push(`${file}: imports package ${spec} (not allowed in company fixture)`);
-        continue;
-      }
-      const target = resolveSpec(file, spec, files);
-      if (!target) problems.push(`${file}: imports ${spec} (unresolved company fixture dependency)`);
-      else if (!COMPANY_IMPORTS[file]?.includes(target)) problems.push(`${file}: imports ${spec} (not allowed in company fixture)`);
-      else seen.add(target);
-    }
-  }
-  return seen;
-}
-
 /** Modules no entry reaches through relative imports (sorted). Targets not in the tree are skipped. */
 export function orphanModules(files, entries = ENTRIES) {
   const seen = new Set();
   const stack = entries.filter((entry) => files.has(entry));
   while (stack.length) {
     const file = stack.pop();
-    if (file === COMPANY_FIXTURE || seen.has(file)) continue;
+    if (seen.has(file)) continue;
     seen.add(file);
     for (const spec of importSpecs(file, files.get(file))) {
       const target = spec.startsWith('.') ? resolveSpec(file, spec, files) : undefined;
       if (target) stack.push(target);
     }
   }
-  return [...files.keys()].filter((file) => file !== COMPANY_FIXTURE && isModule(file) && !seen.has(file)).sort();
+  return [...files.keys()].filter((file) => isModule(file) && !seen.has(file)).sort();
 }
 
 /** Relative imports of a module under src that point at no module there (sorted by file). */
@@ -338,12 +227,10 @@ export function checkTree(files, options = {}) {
   const entries = options.entries ?? ENTRIES;
   const known = options.knownOrphans ?? KNOWN_ORPHANS;
   const { problems, warnings } = layerProblems(files);
-  const company = companyFixtureModules(files, problems);
   warnings.push(...bridgeWarnings(files, options.version));
   for (const entry of entries) if (!files.has(entry)) problems.push(`${entry}: entry not found (update ENTRIES in scripts/check-boundaries.mjs)`);
   const orphans = orphanModules(files, entries);
   for (const file of orphans) {
-    if (COMPANY_ONLY.includes(file) && company.has(file)) continue;
     if (known[file]) warnings.push(`${file}: imported by nothing (known: ${known[file]})`);
     else problems.push(`${file}: imported by nothing – import it where it is used, or add it to ENTRIES if something loads it by path`);
   }
@@ -356,10 +243,9 @@ export function checkTree(files, options = {}) {
   return { problems, warnings };
 }
 
-/** Read src and the one isolated fixture. Other tests cannot supply dependencies. */
+/** Read src. Tests cannot supply dependencies. */
 export async function readTree(root) {
   const files = new Map();
-  files.set(COMPANY_FIXTURE, await readFile(path.join(root, COMPANY_FIXTURE), 'utf8'));
   for (const entry of await readdir(path.join(root, 'src'), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !MODULE.test(entry.name)) continue;
     const full = path.join(entry.parentPath, entry.name);

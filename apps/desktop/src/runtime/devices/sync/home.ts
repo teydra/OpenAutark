@@ -8,8 +8,7 @@
 // sends back only its person's own part). Konrad 24.11.2026 (ORENDA): a company agent runs on one PC at a time – one
 // moved to an employee's PC linked here runs there and no longer here (before, both ran it: that PC stores its own id
 // as NULL, "here"); one homed on a removed PC keeps its turns here; one homed on a PC this PC never linked runs on the
-// CEO PC that knows it. An agent's schedule fires on one PC only (firesHere); the person's posts on every PC of theirs,
-// each post with a fixed id (scheduleFiresHere).
+// CEO PC that knows it. An agent's watch runs on one PC only (firesHere).
 // Umzug 21.11.2026, identity-sync P6c: the agent's lease is its row's device (where it runs; the time of that change is the
 // unit's). homesOf – the PCs an agent is at home on (08.12.2026): the ones its row names, none named = all of the person's
 // own PCs as the links say now. goesOn / standIn – which of them takes the lease once the holder is gone (isGone;
@@ -20,8 +19,6 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Device } from '../../../shared/model/devices.ts';
-import type { Db } from '../../db/database.ts';
-import { HUMAN_ID } from '../../../shared/ids.ts';
 import { UPDATE_GRACE_MS } from '../../../shared/model/launch.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { fromEmployer } from './employee.ts';
@@ -179,7 +176,7 @@ export function standIn(services: Pick<RuntimeServices, 'db' | 'org' | 'clock' |
 }
 
 /**
- * 24.11.2026 (0.3.20, no main PC): whether `record` – one of my PCs linked here – is out of the person's schedules and
+ * 24.11.2026 (0.3.20, no main PC): whether `record` – one of my PCs linked here – is out of the person's
  * rings: out of reach and gone (isGone, as for an agent's PC). Without that watch (takeover.ts attach: no links yet) or
  * without the online view, every PC counts, as before. An agent's work waits for a gone PC too (awaitedPc).
  */
@@ -202,8 +199,8 @@ export function awaitedPc(services: Parameters<typeof goesOn>[0], agentId: strin
 }
 
 /**
- * Whether this PC acts for `ownerId`: an agent's schedules where the agent runs – its lease (P6c: a home takes it once the
- * holder is gone for TAKEOVER_MS, takeover.ts, and the schedules follow) –, the person's to-do rings (tasks/watch.ts) on the
+ * Whether this PC acts for `ownerId`: an agent's watches where the agent runs – its lease (P6c: a home takes it once the
+ * holder is gone for TAKEOVER_MS, takeover.ts, and the watches follow) –, the person's to-do rings (tasks/due.ts) on the
  * CEO PC with the smallest id among those that are not gone (24.11.2026: a fallback while the smaller PC is out, no fixed
  * main PC; the to-do's ledger.ringedAt in the synced record stamps the one that rang, so a PC coming back does not ring twice).
  */
@@ -228,18 +225,4 @@ function firstOwnPc(services: PcDeps): boolean {
  */
 export function companyHere(services: PcDeps): boolean {
   try { return !isSeat(services.db) && firstOwnPc(services); } catch { return true; } // the devices cannot be read: done here
-}
-
-/**
- * Whether this PC fires a schedule of `ownerId`: an agent's on the one PC firesHere names; the person's posts on every PC
- * that holds them – whichever is online sends, and a post's id comes from the schedule and its due time (schedules/fire.ts
- * postKey), so two PCs that both send write the same message: one row after the sync, no leader to pick.
- */
-export function scheduleFiresHere(services: Parameters<typeof firesHere>[0], ownerId: string): boolean {
-  return ownerId === HUMAN_ID || firesHere(services, ownerId);
-}
-
-/** A run of another of my PCs (kept from earlier releases, which copied runs): never this PC's own turn. */
-export function copiedRun(db: Db, deviceId: string | null | undefined): boolean {
-  return Boolean(deviceId) && deviceId !== selfId(db) && isCeoPc(db, deviceId!);
 }

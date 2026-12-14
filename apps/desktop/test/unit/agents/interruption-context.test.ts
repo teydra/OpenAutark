@@ -187,17 +187,15 @@ test('merged notes keep per-event attribution; app retries are never the AI\'s o
     { text: 'Send the invoice', at: 0, reason: 'schedule' },
     { text: 'The app restarted', at: 1, reason: 'retry' },
   ] }, 'UTC');
-  assert.match(lines[0], /^\[note · Thu 1 Jan 00:00 · my schedule\] Send the invoice$/);
+  assert.match(lines[0], /^\[note · Thu 1 Jan 00:00\] Send the invoice$/);
   assert.match(lines[1], /^\[note · Thu 1 Jan 00:00\] The app restarted$/, 'one label for every note, never a reason word');
-  const scheduled = noteLines({ reason: 'schedule', notes: [{ text: 'Send it', at: 0 }], origin: { source: 'schedule:sch_1' } as never }, 'UTC', undefined, 'Weekly invoice');
-  assert.match(scheduled[0], /^\[note · [^·]+ · my schedule sch_1 "Weekly invoice"\] Send it$/, 'a schedule\'s note names it with its title');
   assert.doesNotMatch(lines.join('\n'), /Note from the app|My own scheduled note|retry/);
   const task = { id: 'task_1', title: 'Montagstest 16.11.: Lumo auf Felix\' echtem Android-Handy (Chrome) vorbereiten und prüfen' };
   assert.match(noteLines({ reason: 'task', notes: [{ text: 'I continue this task.', at: 0 }] }, 'UTC', task)[0], /^\[note · [^·]+ · task_1 "Montagstest 16\.11\.: Lumo auf Felix' echtem Android-Handy \(C…"\] I continue/);
-  const reminder = noteLines({ reason: 'schedule', notes: [{ text: 'Look again', at: 0 }], origin: { source: 'schedule:sch_1' } as never }, 'UTC', task, 'Weekly invoice');
-  assert.match(reminder[0], /^\[note · [^·]+ · task_1 "Montagstest[^"]*"\] Look again$/, 'a reminder about a quest or to-do names it, not the schedule');
-  const merged = noteLines({ reason: 'task', notes: [{ text: 'Look again', at: 0, reason: 'schedule' }, { text: 'Felix wrote', at: 0 }] }, 'UTC', task, undefined, 'Now:\nMontagstest · task_1');
-  assert.match(merged[0], /\] Look again\nNow:\nMontagstest · task_1$/, 'FIXREAL 5: the snapshot follows the reminder\'s note');
+  const reminder = noteLines({ reason: 'schedule', notes: [{ text: 'Look again', at: 0 }] }, 'UTC', task);
+  assert.match(reminder[0], /^\[note · [^·]+ · task_1 "Montagstest[^"]*"\] Look again$/, 'a wake for a task names it');
+  const merged = noteLines({ reason: 'task', notes: [{ text: 'Look again', at: 0, reason: 'schedule' }, { text: 'Felix wrote', at: 0 }] }, 'UTC', task, 'Now:\nMontagstest · task_1');
+  assert.match(merged[0], /\] Look again\nNow:\nMontagstest · task_1$/, 'FIXREAL 5: the snapshot follows the wake\'s note');
   assert.match(merged[1], /\] Felix wrote$/, 'once, under the reminder only');
 });
 

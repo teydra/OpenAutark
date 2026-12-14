@@ -16,7 +16,8 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
-import { giverOf, isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TodoRepeat } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TaskWatch } from '../../shared/model/tasks.ts';
+import { nextRepeat } from '../../shared/model/repeat.ts';
 import type { RuntimeServices, TaskService } from '../contracts.ts';
 import { ActivityTracker } from '../chat/activity.ts';
 import { chatTitleFor } from '../chat/titles.ts';
@@ -32,15 +33,13 @@ import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { applyDepends, checkDepends } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
 import { giveTask, receiverOf, type GiveInput } from './give.ts';
-import { applyUndo, recordChange, undoable } from './changes.ts';
+import { recordChange } from './changes.ts';
 import { checkKind, checkMove, checkReopen } from './quests.ts';
 import { dropThread, threadEvent } from './thread.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import { setTaskRoute } from '../agents/next-route.ts';
 import '../contracts/people.ts';
-import { checklistLedger, readChecklist, readPlan, settleItems, type PlanItem } from '../../shared/model/task-plan.ts';
-import { handOverItem, runAgain } from './checklist.ts';
-import { answerCard, laterCard, type CardAnswer } from './cards.ts';
+import { MAX_ITEMS } from '../../shared/model/task-plan.ts';
 import { nameOf } from './names.ts';
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
@@ -54,7 +53,8 @@ export type WaitInput = Omit<TaskWait, 'since'>;
  * kind, a wait (status 'waiting' + waitingOn) or its end (status 'open'), the plan and a fact.
  */
 export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'sort' | 'widget' | 'dependsOn' | 'status' | 'private' | 'kind'>>
-  & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; plan?: string[]; checklist?: PlanItem[]; fact?: string; facts?: string[]; doneCount?: number };
+  & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; plan?: string[]; fact?: string; facts?: string[] }
+  & { repeat?: string | null; watch?: TaskWatch | null }; // runtime callers: how it repeats and what it watches (null ends it)
 
 /** What finish() takes. */
 export interface FinishInput {
@@ -179,12 +179,8 @@ export class TaskServiceImpl implements TaskService {
       if (draft.private === false) delete draft.private;
       if (patch.parentId !== undefined) { if (patch.parentId === null) delete draft.parentId; else draft.parentId = patch.parentId; }
       let moved = draft.notes !== current.notes || draft.title !== current.title || draft.doneWhen !== current.doneWhen;
-      // P5: lines (a person's edit, an older caller) keep the ids, owners and tasks of the items with their words; items keep theirs by id
-      if (patch.checklist !== undefined || patch.plan !== undefined) {
-        const known = readChecklist(current.ledger);
-        const items = settleItems(patch.checklist ?? readPlan(patch.plan!.map((line) => line.trim()).filter(Boolean)), known);
-        draft.ledger = { ...draft.ledger, ...checklistLedger(items) };
-        if (!items.length) delete draft.ledger.checklist;
+      if (patch.plan !== undefined) {
+        draft.ledger = { ...draft.ledger, plan: patch.plan.map((line) => line.trim()).filter(Boolean).slice(0, MAX_ITEMS) };
         moved = true;
       }
       if (patch.fact?.trim()) {
@@ -193,7 +189,11 @@ export class TaskServiceImpl implements TaskService {
         moved = true;
       }
       if (patch.facts !== undefined) draft.ledger = { ...draft.ledger, facts: patch.facts.slice(-20) }; // a runtime caller's whole list
-      if (patch.doneCount !== undefined) draft.ledger = { ...draft.ledger, doneCount: patch.doneCount };
+      if (patch.repeat !== undefined) {
+        draft.ledger = { ...draft.ledger, repeat: patch.repeat ?? undefined };
+        if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, repeat: patch.repeat ?? undefined }; // the card shows the same word
+      }
+      if (patch.watch !== undefined) draft.ledger = { ...draft.ledger, watch: patch.watch ?? undefined };
       if (patch.status === 'waiting') {
         const wait = patch.waitingOn ?? current.waitingOn!;
         const same = current.status === 'waiting' && current.waitingOn?.on === wait.on && current.waitingOn.who === wait.who;
@@ -253,6 +253,7 @@ export class TaskServiceImpl implements TaskService {
     const human = isHumanActor(by);
     const kept = human || by === SYSTEM_ID ? undefined : before.private ? before : this.repo.children(id).find((todo) => todo.private && !isFinished(todo.status));
     if (kept) throw new WorkforceError('conflict', onlyMeLine(kept === before ? undefined : kept.title), { details: { taskId: kept.id } });
+    if (input.status === 'done' && before.ledger.repeat && before.at !== undefined && before.kind !== 'quest') return this.nextRound(before);
     const named = input.status === 'dropped' && by !== before.assigneeId && by !== HUMAN_ID && by !== SYSTEM_ID;
     const summary = named ? `Dropped by ${nameOf(this.s, by)}: ${input.summary.trim()}` : input.summary.trim();
     const now = this.s.clock.now();
@@ -273,21 +274,19 @@ export class TaskServiceImpl implements TaskService {
   }
 
   /**
-   * Takes back a logged change (the latest not undone one, or `changeId`) within its 24 hours while the task still holds what it wrote: the fields come back,
-   * the owner is told as for any change of status and reads a fact why. `not_found` when there is nothing to undo, `conflict` when a later change came after it.
+   * "Done" on a repeating task ends this round, not the task: a person's to-do moves to its next time (an agent's task
+   * moved when it woke its owner, tasks/due.ts). Dropping it, or repeat "", ends it.
    */
-  undo(id: string, by: string, changeId?: string): TaskView {
-    const current = this.require(id);
+  private nextRound(before: Task): TaskView {
     const now = this.s.clock.now();
-    const entry = undoable(current, now, changeId);
-    if (!entry) throw new WorkforceError('not_found', 'There is nothing to undo here (a change can be undone for 24 hours).', { details: { taskId: id } });
-    if (isFinished(current.status) && entry.before.status !== undefined && !isFinished(entry.before.status as Task['status'])) checkReopen(this, current);
-    const task = this.mutate(id, (draft) => applyUndo(draft, entry, by, nameOf(this.s, by), now));
-    const view = this.emit(task);
-    if (isFinished(current.status) && !isFinished(task.status)) this.life.changed(current, task, by); // the owner hears that it is open again
-    else if (!isFinished(current.status) && isFinished(task.status)) this.life.finished(task, by);
-    else this.life.changed(current, task, by);
-    return view;
+    return this.emit(this.mutate(before.id, (draft) => {
+      if (draft.assigneeKind === 'human') {
+        draft.at = nextRepeat(draft.ledger.repeat!, draft.ledger.repeatFrom ?? draft.at!, Math.max(now, draft.at!), dayZone(this.s));
+        delete draft.ledger.repeatFrom;
+        if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(draft.at).toISOString() };
+      }
+      draft.ledger = { ...draft.ledger, doneCount: (draft.ledger.doneCount ?? 0) + 1, movedAt: now };
+    }));
   }
 
   /** The person's Stop: a wait on 'paused' (who stopped it) until they or its owner move it on. */
@@ -316,16 +315,8 @@ export class TaskServiceImpl implements TaskService {
 
   ingestBlocks(message: Message, blocks: UiBlock[], indexes?: number[]): TaskView[] { return this.human.ingestBlocks(message, blocks, indexes); }
   answer(input: Parameters<TaskService['answer']>[0]): TaskView | undefined { return this.human.answer(input); }
-  changeWidget(id: string, type: string, repeat?: TodoRepeat): TaskView { return this.human.changeWidget(id, type, repeat); }
   snooze(ref: string | { messageId: string; blockIndex: number }, until: number): TaskView { return this.human.snooze(ref, until); }
   stopRepeating(id: string, by: string): TaskView { return this.human.stopRepeating(id, by); }
-
-  // ------------------------------------------------------------- checklist and cards (tasks/checklist.ts, tasks/cards.ts)
-
-  handOverItem(id: string, itemId: string, to: string, by: string): Promise<TaskView> { return handOverItem(this, id, itemId, to, by); }
-  runAgain(id: string, by: string, input: { title?: string } = {}): Promise<TaskView> { return runAgain(this, id, by, input); }
-  answerCard(input: CardAnswer, by: string): TaskView[] { return answerCard(this, input, by); }
-  laterCard(ids: readonly string[], until: number, by: string): TaskView[] { return laterCard(this, ids, until, by); }
 
   // ------------------------------------------------------------- shared internals
 

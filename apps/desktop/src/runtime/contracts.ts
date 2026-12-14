@@ -14,10 +14,9 @@ import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, MessageMeta, SendMessageInput, StatusLine,
 } from '../shared/model/chat.ts';
 import type {
-  CreateTaskInput, Schedule, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
+  CreateTaskInput, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
 } from '../shared/model/tasks.ts';
 import type { FinishInput, TaskPatch } from './tasks/service.ts';
-import type { CardAnswer } from './tasks/cards.ts';
 import type { NextRoute } from './agents/next-route.ts';
 import type { Handoff, KnowledgeItem, ModeInfo, SkillInfo } from '../shared/model/knowledge.ts';
 import type {
@@ -170,8 +169,6 @@ export interface TaskService {
   give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; fact?: string }): Promise<TaskView>;
   /** Ends it: done with what came out, or dropped with why; the one verification step runs on a done one with doneWhen. */
   finish(id: string, input: FinishInput, by: string): TaskView;
-  /** Takes back the latest logged change of a task (or `changeId`) within 24 hours: the fields it changed come back (tasks/changes.ts). */
-  undo(id: string, by: string, changeId?: string): TaskView;
   remove(id: string, by: string): void;
   /** A person's open to-dos and those waiting for a ring (the calm "For you" list); `personId`: a colleague's instead of the owner's. */
   todos(limit?: number, personId?: string): TaskView[];
@@ -181,8 +178,6 @@ export interface TaskService {
   /** The person answered a widget/to-do: store, post their line, wake the author; {declined: true, reason?} with
    *  `decline` (todos.decline) drops it instead (tasks/decline.ts). A mini-app's data never declines. */
   answer(input: { taskId?: string; messageId?: string; blockIndex?: number; answer: unknown; by: string; clientId?: string; decline?: boolean }): TaskView | undefined;
-  /** "Show as" another widget; `repeat` (with 'timer') makes the to-do repeat at its time. */
-  changeWidget(id: string, type: string, repeat?: TodoRepeat): TaskView;
   /** A to-do waits until `until` and rings again (no receipt, nobody woken). */
   snooze(ref: string | { messageId: string; blockIndex: number }, until: number): TaskView;
   /** A repeating to-do stops repeating and is done. */
@@ -193,17 +188,9 @@ export interface TaskService {
   pause(id: string, by: string): TaskView;
   /** Ends a pause: open again, its owner goes on. */
   resume(id: string, by: string): TaskView;
-  /** P5: hands checklist item `itemId` of task `id` to `to` – a linked task of its own, ticked there when done (tasks/checklist.ts). */
-  handOverItem(id: string, itemId: string, to: string, by: string): Promise<TaskView>;
-  /** P5 "Run again": a finished task as a new one with its checklist, every tick reset, the same owners. */
-  runAgain(id: string, by: string, input?: { title?: string }): Promise<TaskView>;
-  /** P7: the person's one answer to a "Waiting on you" card – every task on it hears it and stops waiting (tasks/cards.ts). */
-  answerCard(input: CardAnswer, by: string): TaskView[];
-  /** P7 "Later": the card's waits rest with a follow-up at `until`; its ask moves there. */
-  laterCard(ids: readonly string[], until: number, by: string): TaskView[];
 }
 
-/** The follow-up of each turn of an owner on its task, and the start (tasks/watch.ts – the watcher). */
+/** An owner's turn on its task, placing a task and picking up after a restart (tasks/ownership.ts). */
 export interface OwnershipService {
   /** Places a 'team' row on this PC (row first, owner after – tasks/give.ts placeTask), once at a time per row; resolves when done or not this PC's. */
   place?(taskId: string): Promise<void>;
@@ -218,30 +205,24 @@ export interface OwnershipService {
     outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
     approach?: string; plan?: string[];
   }): void;
-  /** On startup: older rows converted, one pass of the watcher, cut-off chat turns woken; returns how many tasks go on. */
+  /** On startup: one pass over task owners and waits, cut-off turns woken; returns how many tasks go on. */
   recover(input?: { interruptedRuns?: readonly string[] }): number;
 }
-// ------------------------------------------------------------------ schedules & wakes
+// ------------------------------------------------------------------ the clock & wakes
 
+/** The one timer (wakes/clock.ts): due wakes, task times and the runtime's own jobs. */
 export interface Scheduler {
-  create(input: Omit<Schedule, 'id' | 'nextAt' | 'lastAt' | 'nextRuns' | 'recentRuns' | 'runs' | 'active' | 'pausedBy' | 'createdAt'> & { active?: boolean }): Schedule;
-  /** `by` ('human' or an agent id): a pause records it; an agent cannot resume what the person paused (B-044). */
-  update(id: string, patch: Partial<Pick<Schedule, 'conversationId' | 'title' | 'spec' | 'payload' | 'active'>>, by?: string): Schedule;
-  remove(id: string): void;
-  list(filter?: { conversationId?: string; ownerId?: string; taskId?: string }): Schedule[];
-  /** Re-arm the single timer (called after changes, resume, clock jumps). */
+  /** Re-arm it (a task time changed, resume, clock jumps). */
   arm(): void;
+  /** Does what is due now, then re-arms. */
+  tick(): void;
   /** A job of the runtime's own on that timer: first at `at`, then `everyMs` after each run ended. Returns its removal. */
   every(everyMs: number, at: number, run: () => Promise<unknown>): () => void;
-  /** Next fire time for a spec (pure; used by UI previews and validation). */
-  next(spec: Schedule['spec'], after: number): number | undefined;
-  // --- additions (A2)
-  /** Arms the timer, subscribes to power events and the wake queue; fires missed schedules. */
+  /** Arms the timer, subscribes to power events and the wake queue; does what came due while the app was closed. */
   start(): void;
-  stop(): void | Promise<void>; // B-044: SchedulerImpl resolves once next-due.json is settled
+  stop(): void | Promise<void>; // resolves once next-due.json is settled
   /** The dispatcher subscribes here: agent ids that have due wakes now. */
   onDueWakes(listener: (agentIds: string[]) => void): () => void;
-  get(id: string): Schedule | undefined;
 }
 // ------------------------------------------------------------------ agents at work
 

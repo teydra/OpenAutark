@@ -19,7 +19,6 @@ const EVENTS: Readonly<Record<string, ReadonlyArray<readonly [EventName, boolean
   agents: [['agent.upserted', false]],
   tasks: [['task.upserted', false], ['task.removed', true]],
   calendar_events: [['calendar.upserted', false], ['calendar.removed', true]],
-  schedules: [['schedule.upserted', false], ['schedule.removed', true]],
   accounts: [['account.upserted', false], ['account.removed', true]],
   messages: [['message.created', false], ['message.updated', false], ['message.removed', true]],
   chat_notes: [['notes.updated', false, 'conversationId']],

@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { isOnlineUrl, type CalendarEvent, type CalendarSource, type FreeBusy, type MeetingInfo, type MeetingInput, type MeetingReply } from '../../../src/shared/model/calendar.ts';
+import { isOnlineUrl, type CalendarEvent, type CalendarSource, type MeetingInfo, type MeetingInput, type MeetingReply } from '../../../src/shared/model/calendar.ts';
 import type { CalendarSources } from '../../../src/runtime/contracts/calendar.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
@@ -28,14 +28,14 @@ function copy(id: string, startAt: number, endAt: number, meeting?: MeetingInfo,
   return { id, ownerId: HUMAN_ID, kind: 'event', title: 'Planning', startAt, endAt, sourceId: 'cal_ms', externalId: `x_${id}`, setBy: 'sync', state: 'planned', createdBy: HUMAN_ID, rev: 1, createdAt: 1, updatedAt: 1, ...(meeting ? { meeting } : {}), ...extra };
 }
 
-interface Options { rows?: CalendarEvent[]; writer?: { reason: string }; calendars?: CalendarSource[]; freeBusy?: (addresses: readonly string[]) => FreeBusy[]; put?: Partial<CalendarEvent>; reply?: 'gone'; refreshForWrite?: (sourceId: string) => boolean }
+interface Options { rows?: CalendarEvent[]; writer?: { reason: string }; calendars?: CalendarSource[]; put?: Partial<CalendarEvent>; reply?: 'gone'; refreshForWrite?: (sourceId: string) => boolean }
 
 function setup(options: Options = {}) {
   const w = world({ now: '08:00' });
   const chat = w.chat();
   const rows = options.rows ?? [];
   const calendars = options.calendars ?? [MS, LINK];
-  const log = { put: [] as Array<{ input: MeetingInput; options?: { rowId?: string; sourceId?: string } }>, removed: [] as string[], reasons: [] as Array<string | undefined>, replied: [] as Array<{ id: string; answer: MeetingReply; comment?: string }>, caldav: [] as unknown[], ics: [] as unknown[], freeBusy: [] as string[][], signIns: 0 };
+  const log = { put: [] as Array<{ input: MeetingInput; options?: { rowId?: string; sourceId?: string } }>, removed: [] as string[], reasons: [] as Array<string | undefined>, replied: [] as Array<{ id: string; answer: MeetingReply; comment?: string }>, caldav: [] as unknown[], ics: [] as unknown[], signIns: 0 };
   const sources = {
     list: () => calendars,
     freshen: async () => undefined,
@@ -54,7 +54,6 @@ function setup(options: Options = {}) {
     },
     removeMeeting: async (id: string, reason?: string) => { log.removed.push(id); log.reasons.push(reason); },
     replyMeeting: async (id: string, answer: MeetingReply, comment?: string) => { log.replied.push({ id, answer, comment }); return options.reply === 'gone' ? undefined : copy(id, at('10:00'), at('11:00'), { response: answer }); },
-    freeBusy: async (_owner: string, addresses: readonly string[]) => { log.freeBusy.push([...addresses]); return options.freeBusy ? options.freeBusy(addresses) : addresses.map((address) => ({ address, unknown: 'No calendar tells.' })); },
   } as unknown as CalendarSources;
   (w.s as { calendarSources?: CalendarSources }).calendarSources = sources;
   const used: string[] = [];
@@ -71,9 +70,16 @@ function setup(options: Options = {}) {
 
 test('calendar.meeting create: the writer\'s reason (which carries its way out) is the failure word for word; ok writes with invitations and returns the entry with its join link', async () => {
   const none = setup({ writer: { reason: 'No connected calendar can write.' } });
-  const refused = await none.call('calendar.meeting', { action: 'create', title: 'Sync', start: '2026-10-27T14:00' });
+  const refused = await none.call('calendar.meeting', { action: 'create', title: 'Sync', start: '2026-10-27T14:00', with: ['bob@example.com'] });
   assert.equal(refused.error, true);
   assert.equal(refused.text, 'No connected calendar can write.');
+  const own = await none.call('calendar.meeting', { action: 'create', title: 'Sync', start: '2026-10-27T14:00', where: 'Room 2' });
+  assert.equal(own.error, false, 'nobody invited: the person\'s own Autark calendar takes it');
+  const all = await none.call('calendar.meeting', { action: 'create', title: 'Fair', start: '2026-10-27T15:00', company: true });
+  assert.equal(all.error, false, all.text);
+  assert.deepEqual(none.calendar.list(HUMAN_ID, at('00:00'), at('23:59')).events.map((row) => [row.title, row.notes, row.ownerId, row.sourceId]),
+    [['Sync', 'Room 2', HUMAN_ID, 'local'], ['Fair', undefined, 'company', 'local']]);
+  assert.equal(none.log.put.length, 0);
 
   const w = setup();
   const out = await w.call('calendar.meeting', { action: 'create', title: ' Kickoff ', start: '2026-10-27T14:00', minutes: 45, where: 'Room 2', notes: 'Agenda', with: ['Bob@Example.com', 'bob@example.com', 'carol@example.org'], online: 'any' });
@@ -282,18 +288,16 @@ test('calendar.meeting cancel: the comment goes along as the reason; without one
   assert.deepEqual([w.log.removed, w.log.reasons], [['cev_a', 'cev_b'], ['Sorry, I am ill', undefined]]);
 });
 
-test('calendar.meeting refuses: no id, an unknown id, the app\'s own calendar, a calendar by link, someone else\'s meeting', async () => {
+test('calendar.meeting refuses: no id, an unknown id, a calendar by link, someone else\'s meeting', async () => {
   const rows = [
-    copy('cev_local', at('09:00'), at('10:00'), undefined, { sourceId: 'local' }),
     copy('cev_link', at('09:00'), at('10:00'), undefined, { sourceId: 'cal_ics', readOnly: true }),
     copy('cev_other', at('09:00'), at('10:00'), { organizer: 'boss@example.com', response: 'invited' }),
     copy('cev_mine', at('09:00'), at('10:00'), { response: 'organizer' }),
   ];
   const w = setup({ rows });
   assert.match((await w.call('calendar.meeting', { action: 'change', title: 'x' })).text, /Give id/);
-  assert.equal((await w.call('calendar.meeting', { action: 'cancel', id: 'nope' })).text, 'No calendar entry with this id (calendar.list shows them).');
+  assert.equal((await w.call('calendar.meeting', { action: 'cancel', id: 'nope' })).text, 'No calendar entry with this id (calendar.list shows them; a to-do with a time moves with tasks.update).');
   for (const action of ['change', 'cancel']) {
-    assert.match((await w.call('calendar.meeting', { action, id: 'cev_local' })).text, /^This entry is in Autark's own calendar: a to-do with a time moves with tasks\.update/, action);
     assert.equal((await w.call('calendar.meeting', { action, id: 'cev_link' })).text, READ_ONLY_REFUSAL, action);
     assert.equal((await w.call('calendar.meeting', { action, id: 'cev_other' })).text, "This is someone else's meeting: answer it (action answer).", action);
   }
@@ -344,25 +348,6 @@ test('calendar.list entries carry what the connected calendar says – only when
   assert.equal(a.me, 'invited');
   for (const key of ['where', 'join', 'organizer', 'people', 'morePeople', 'me']) assert.ok(!(key in b), `${key} absent without meeting`);
   assert.ok(!('me' in c), 'the app\'s own calendar says nothing from outside');
-});
-
-test('calendar.list who by e-mail address: busy from the person\'s calendar (never titles); unknown is unreachable; gaps use it', async () => {
-  const w = setup({ freeBusy: (addresses) => addresses.map((address) => (address.startsWith('bob') ? { address, busy: [{ startAt: at('10:00'), endAt: at('11:00') }] } : { address, unknown: 'Only Outlook / Microsoft 365 calendars tell this.' })) });
-  const out = await w.call('calendar.list', { from: DAY, to: DAY, who: ['Bob@Example.com', 'carol@example.org'] });
-  assert.equal(out.error, false, out.text);
-  const members = out.data!.members as Array<Record<string, unknown>>;
-  assert.deepEqual(members[0], { who: 'bob@example.com', name: 'bob@example.com', busy: [{ start: new Date(at('10:00')).toISOString(), end: new Date(at('11:00')).toISOString(), when: 'Tue 27 Oct 2026, 10:00–11:00' }] });
-  assert.deepEqual(members[1], { who: 'carol@example.org', name: 'carol@example.org', unreachable: 'Only Outlook / Microsoft 365 calendars tell this.' });
-  assert.deepEqual(w.log.freeBusy.map((list) => list.length), [1, 1]);
-  const gaps = await w.call('calendar.list', { from: DAY, to: DAY, who: ['human', 'bob@example.com'], minutes: 60 });
-  assert.equal(gaps.error, false, gaps.text);
-  const free = (gaps.data!.free as Array<{ free: Array<{ when: string }> }>)[0].free.map((gap) => gap.when);
-  assert.ok(free.length > 0 && !free.some((when) => when.includes('10:30')), `bob is busy 10-11: ${free.join(' | ')}`);
-  const lone = setup();
-  (lone.s as { calendarSources?: unknown }).calendarSources = undefined;
-  const none = await lone.call('calendar.list', { from: DAY, to: DAY, who: 'bob@example.com' });
-  assert.match((none.data!.members as Array<{ unreachable: string }>)[0].unreachable, /No connected calendar here tells other people's free\/busy/);
-  assert.match((await w.call('calendar.list', { who: 'bob' })).text, /bob is no person or room/);
 });
 
 test('calendar.connect microsoft: not configured says the ICS way; configured gives the sign-in link; list shows microsoft and writable', async () => {

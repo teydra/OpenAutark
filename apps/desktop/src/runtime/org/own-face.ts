@@ -12,8 +12,8 @@
 // one with a photo and no voice gets the task for its voice only. The voice is the last step of the same skill (agents.update
 // voice "auto": the app picks one of this company's calls that no teammate has).
 // The task starts in a short wait (FACE_START_MS, staggered for a whole team): a portrait takes minutes, and the person's first chat
-// with a new agent must not stand behind it. It is a delayed start (`opens`, tasks/follow-up.ts): at the end of the wait the task
-// is open by itself and the agent is woken – a plain follow-up left it waiting, and agents read that as "not yet" (10.12.2026).
+// with a new agent must not stand behind it. It is a delayed start (the task's `at`, tasks/due.ts): at that time the task
+// is open by itself and the agent is woken – a plain wait left it waiting, and agents read that as "not yet" (10.12.2026).
 // A new company's first answer never waits on this: until an agent has finished a first reply (onboarding/first-answer.ts)
 // the wait has no time at all; that reply runs the company open's function again (main.ts), which sets it.
 // "Make a new portrait" (Settings › agent) is the SAME task, made by the same function with an `again` stamp: a fresh key, no wait.
@@ -93,22 +93,20 @@ export function giveOwnFaceTask(s: FaceServices, agent: Agent, options: { startI
     const asked = again !== undefined;
     // Before the first answer there is no face task at all: the first-answer callback (main.ts) gives the whole team theirs.
     if (!asked && !firstAnswered(s)) return undefined;
-    const start = { until: s.clock.now() + startInMs };
+    const at = s.clock.now() + startInMs; // staggered, so a whole team does not draw at once
     const input = {
       title: asked ? NEW_PORTRAIT_TITLE : !needsVoice(agent) ? FACE_ONLY_TITLE : !needsFace(agent) ? VOICE_ONLY_TITLE : FACE_TASK_TITLE,
       notes: faceTaskNotes(asked, agent), createdBy: asked ? HUMAN_ID : agent.id, assigneeKind: 'agent' as const, assigneeId: agent.id,
       doneWhen: asked || !needsVoice(agent) ? 'agents.list shows my avatar as image and my look line.' : needsFace(agent) ? 'agents.list shows my avatar as image, my look line and my voice.' : 'agents.list shows my voice.',
-      ...(asked ? {} : { waitingOn: { on: 'outside' as const, why: FACE_WAIT_WHY, ...start, opens: true as const } }),
+      ...(asked ? {} : { at, waitingOn: { on: 'outside' as const, why: FACE_WAIT_WHY } }), // the wait opens at its time (tasks/due.ts)
       origin: ORIGINS.faceAndVoice,
     };
     let view = s.tasks.create(input, { clientId: asked ? newPortraitKey(agent.id, again) : faceTaskKey(agent.id) });
     // 3.4.24 fix: the once-per-agent task is done, yet the agent has no face or voice now (a sync wiped them, 10.12.2026): one new
     // task, once (a fixed key: tasks.create returns the known one afterwards). A task the person dropped stays dropped.
     if (!asked && view.status === 'done') view = s.tasks.create(input, { clientId: faceTaskAgainKey(agent.id) });
-    // A 0.3.44 task without `opens` (its time passed, a follow-up note went out and the task stayed waiting) gets a start.
-    // Staggered again, so a whole team does not draw at once.
-    const wait = view.status === 'waiting' ? view.waitingOn : undefined;
-    if (wait?.why === FACE_WAIT_WHY && !wait.opens) s.tasks.update(view.id, { status: 'waiting', waitingOn: { on: wait.on, why: wait.why, ...start, opens: true } }, SYSTEM_ID);
+    // A task an older build left waiting without a time gets one.
+    if (view.status === 'waiting' && view.waitingOn?.why === FACE_WAIT_WHY && view.at === undefined) s.tasks.update(view.id, { at }, SYSTEM_ID);
     return view.id;
   } catch (error) {
     s.log.warn('face task not made', { agentId: agent.id, error: String(error) });

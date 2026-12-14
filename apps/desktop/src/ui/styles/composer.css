@@ -1,7 +1,7 @@
 /* Composer (reference: Codex/ChatGPT desktop composer): compact auto-growing field on a 20 px rounded
    surface and one action row of fixed cells – [+] [spacer: the dictation waveform] [model chip]
    [mic] [send] –, the model menu (Auto, a searchable list, effort row), @/slash suggestions and the
-   attachment chips. Nothing in the row changes size on a click (schedule mode: the Send cell stays round, a clock).
+   attachment chips. Nothing in the row changes size on a click.
    04.12.2026 (A2): one composer, no variant – a task's room shows this same one (the slim line's rules went).
    Owns: these components. Never: message rendering (chat.css), generic menu/popover chrome
    (base.css), colors outside tokens.css. */
@@ -24,9 +24,6 @@
 }
 
 .composer-field { position: relative; }
-/* schedule mode (schedule.css has the settings block above the field): the field starts taller, the composer grows upwards */
-.composer.scheduling .composer-input { min-height: min(120px, 22vh); }
-
 /* D13: the level waveform – a canvas of fixed size at the spacer's right edge (the reserved slot
    next to the mic): absolutely placed and clipped by the spacer, so nothing in the row moves */
 .dictation-wave {
@@ -143,8 +140,8 @@ dialog textarea.input { resize: vertical; min-height: 72px; line-height: 1.5; }
 }
 .model-menu .menu-item .menu-hint { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 
-/* the secret chip; the secret mode (Plus › Secret, settings/SecretRows.tsx ChatSecretBar) sits above the text like the
-   schedule block – the rows and foot of the Secrets page's band (settings.css), two rows high and one line of words */
+/* the secret chip; the secret mode (Plus › Secret, settings/SecretRows.tsx ChatSecretBar) sits above the text
+   – the rows and foot of the Secrets page's band (settings.css), two rows high and one line of words */
 .secret-chip-label { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; }
 .secret-band.chat { margin: 0 0 10px; padding: 0 0 10px; }
 .secret-band.chat .secret-band-body { height: 74px; }
@@ -178,7 +175,7 @@ dialog textarea.input { resize: vertical; min-height: 72px; line-height: 1.5; }
 .mark-own-apply:disabled { opacity: var(--disabled-opacity); }
 /* ---- end B-082 marks */
 
-/* F23: the composer's recorder (composer/RecordBar.tsx) above the text like the schedule block – one row of fixed
+/* F23: the composer's recorder (composer/RecordBar.tsx) above the text – one row of fixed
    cells: [preview: video only] [status] [Retake | Photo] [primary, one width] [×]; audio one row high, video as high as
    its preview, so no state of it moves anything (the height is the content's: padding and line come on top) */
 .record-bar {

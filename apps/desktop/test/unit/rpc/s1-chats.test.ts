@@ -1,5 +1,5 @@
-// Chat-side handlers (R3-S1) against the real chat/task/schedule services: chats, messages
-// (sticky composer choice, stop, retry, schedule), blocks (answer/state/appHtml/sandboxUrl/event),
+// Chat-side handlers (R3-S1) against the real chat/task services: chats, messages
+// (sticky composer choice, stop, retry), blocks (answer/state/appHtml/sandboxUrl/event),
 // settings scope limits and UI state.
 
 import { test } from 'node:test';
@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import type { Conversation, ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
-import type { Schedule } from '../../../src/shared/model/tasks.ts';
 import { SANDBOX_URL_TTL_MS, sandboxTokens } from '../../../src/runtime/http/sandbox-token.ts';
 import { OWNER, PHONE, TODO_ONLY, TestClient, rpcFixture, settle } from './s1-helpers.ts';
 
@@ -99,19 +98,6 @@ test('messages.retry re-wakes the author of a failed or stopped answer', async (
   assert.deepEqual(f.wakeRows().map((wake) => [wake.reason, wake.task_id]), [['manual', 'task_x']]);
   const fine = f.chats.postAgentMessage(chat.id, 'ag_ava', 'run_2', { body: 'ok', state: 'final' });
   assert.equal((await f.phone.request('messages.retry', { messageId: fine.id })).error?.code, 'conflict');
-});
-
-test('messages.schedule creates a human message schedule', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
-  const at = f.clock.now() + 3_600_000;
-  const schedule = await f.phone.call<Schedule>('messages.schedule', { conversationId: chat.id, body: 'Post the recap', spec: { at }, mentions: ['ag_ava'] });
-  assert.equal(schedule.ownerId, 'human');
-  assert.equal(schedule.kind, 'message');
-  assert.equal(schedule.nextAt, at);
-  assert.deepEqual(schedule.payload, { body: 'Post the recap', mentions: ['ag_ava'] });
-  assert.equal((await f.phone.request('messages.schedule', { conversationId: chat.id, body: 'x', spec: { everyMs: 5 } })).error?.code, 'bad_request');
 });
 
 test('blocks.answer answers an agent ask block: to-do done, receipt posted, author woken', async (t) => {

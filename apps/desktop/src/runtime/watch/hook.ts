@@ -1,7 +1,7 @@
 // 3.4.53 Watch, hook source: {hook: true} gives the watch a URL other programs call (a webhook) –
-// http://127.0.0.1:<port>/watch/<watch id>/<secret token> on the runtime's own HTTP server (http/server.ts routes it here;
+// http://127.0.0.1:<port>/watch/<task id>/<secret token> on the runtime's own HTTP server (http/server.ts routes it here;
 // the port is the one <data>/runtime.json names). GET or POST; a POST body (up to 64 KB read, 600 characters kept)
-// reaches the note quoted as untrusted data. The token is 24 random bytes (base64url) kept in the watch's spec and
+// reaches the note quoted as untrusted data. The token is 24 random bytes (base64url) kept in the task's watch and
 // compared in constant time; a wrong one answers 404 like a missing watch. One call per watch every MIN_GAP_MS
 // (else 429). The URL names 127.0.0.1, so it is said to reach this PC only; a URL for phones, other PCs or services on
 // the internet needs the relay (not built yet). Logs cut the path after the watch id (http/request.ts safePath).
@@ -13,8 +13,7 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError, readBody, sendError, sendJson } from '../http/body.ts';
 import { tokensEqual } from '../http/security.ts';
-import { ScheduleRepo } from '../schedules/repo.ts';
-import { UNTRUSTED, fireWatch, quoted, type WatchDeps } from './fire.ts';
+import { UNTRUSTED, fireWatch, quoted, watchOf, type WatchDeps } from './fire.ts';
 
 export const HOOK_PATH = /^\/watch\/([A-Za-z0-9_.-]{1,80})\/([A-Za-z0-9_-]{20,64})$/;
 const MAX_BODY = 64 * 1024;
@@ -34,8 +33,8 @@ export function hookUrl(dataDir: string, id: string, token: string): string {
 export async function serveHook(req: IncomingMessage, res: ServerResponse, s: WatchDeps, id: string, token: string): Promise<void> {
   const method = req.method ?? 'GET';
   if (method !== 'GET' && method !== 'POST') return sendError(res, 405, 'bad_request', 'Use GET or POST.', { Allow: 'GET, POST' });
-  const watch = new ScheduleRepo(s.db).get(id);
-  const hook = watch?.active && watch.spec.watch && 'hook' in watch.spec.watch ? watch.spec.watch.hook : undefined;
+  const watch = watchOf(s, id);
+  const hook = watch && 'hook' in watch.on ? watch.on.hook : undefined;
   if (!hook || !tokensEqual(token, hook)) return sendError(res, 404, 'not_found', 'No such watch.');
   const now = s.clock.now();
   if (now - (last.get(id) ?? -Infinity) < MIN_GAP_MS) return sendError(res, 429, 'rate_limited', 'Called too often; try again in a few seconds.');

@@ -292,7 +292,7 @@ export class RpcServer {
     if (OPEN_MOVES.has(event)) this.soonOpen();
   }
 
-  /** Who has work open changes with a turn's end (its check-in is armed after the run leaves the list), a Pause or Resume and a task: look again shortly, once. */
+  /** Who has work open changes with a turn's end (after the run leaves the list), a Pause or Resume and a task: look again shortly, once. */
   private soonOpen(): void {
     if (this.openTimer) return;
     this.openTimer = setTimeout(() => {

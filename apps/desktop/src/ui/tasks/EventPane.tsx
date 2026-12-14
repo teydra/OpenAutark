@@ -1,0 +1,105 @@
+// One calendar entry as a form in the page's side area: a new appointment or to-do at the clicked time, or an entry's
+// details. An own or company entry is changed and deleted here; a connected calendar's entry is read only (with its
+// place, join link and invited people) – it is changed in that calendar, or by asking an agent.
+// Owns: the form. Never: the calls themselves (page-actions.ts).
+
+import { useState } from 'preact/hooks';
+import { wallOf, wallTime, addDays } from '../../shared/text/when.ts';
+import { COMPANY_CALENDAR, DEFAULT_MINUTES, LOCAL_SOURCE_ID } from '../../shared/model/calendar.ts';
+import { can } from '../lib/session.ts';
+import { IconButton } from '../lib/ui.tsx';
+import { hhmm, minuteOf } from './calendar-model.ts';
+import { sources } from './calendar-sources.ts';
+import { addEntry, moveRow, removeRow } from './page-actions.ts';
+import { editing, type Draft } from './page-state.ts';
+
+const DAY_MS = 24 * 60 * 60_000;
+
+function Form(props: { draft: Draft; zone: string }) {
+  const { draft, zone } = props;
+  const { row } = draft;
+  const start = row ? wallOf(row.startAt, zone) : { date: draft.date!, minutes: draft.minute! };
+  const end = row ? wallOf(row.endAt, zone).minutes : Math.min(start.minutes + (row ? DEFAULT_MINUTES : 60), 24 * 60 - 1);
+  const [title, setTitle] = useState(row?.title ?? '');
+  const [notes, setNotes] = useState(row?.notes ?? '');
+  const [date, setDate] = useState(start.date);
+  const [from, setFrom] = useState(hhmm(start.minutes));
+  const [to, setTo] = useState(hhmm(end));
+  const [allDay, setAllDay] = useState(row?.allDay === true);
+  const [kind, setKind] = useState<'event' | 'todo'>('event');
+  const [company, setCompany] = useState(row?.ownerId === COMPANY_CALENDAR);
+  const [busy, setBusy] = useState(false);
+
+  const readOnly = !!row && (row.readOnly === true || row.sourceId !== LOCAL_SOURCE_ID);
+  const close = () => { editing.value = null; };
+
+  /** start and end as instants; undefined while a field is not filled in. */
+  const span = (): { startAt: number; endAt: number } | undefined => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
+    if (allDay) {
+      const days = row?.allDay ? Math.max(1, Math.round((row.endAt - row.startAt) / DAY_MS)) : 1;
+      return { startAt: wallTime(date, 0, zone), endAt: wallTime(addDays(date, days), 0, zone) };
+    }
+    const a = minuteOf(from);
+    const b = minuteOf(to);
+    if (a === undefined || b === undefined) return undefined;
+    // an end at or before the start is on the next day
+    return { startAt: wallTime(date, a, zone), endAt: wallTime(b > a ? date : addDays(date, 1), b, zone) };
+  };
+
+  const save = async (event: Event) => {
+    event.preventDefault();
+    const times = span();
+    if (!times || !title.trim() || busy || readOnly) return;
+    setBusy(true);
+    const done = row
+      ? await moveRow(row, times.startAt, times.endAt, { title: title.trim(), notes: notes.trim(), allDay })
+      : await addEntry({ title: title.trim(), notes: notes.trim(), ...times, allDay, kind, company: kind === 'event' && company });
+    setBusy(false);
+    if (done) close();
+  };
+
+  const source = row && row.sourceId !== LOCAL_SOURCE_ID ? sources.value.find((one) => one.id === row.sourceId) : undefined;
+  return (
+    <form class="event-pane" onSubmit={(event) => void save(event)} aria-label={row ? 'Entry' : 'New entry'}>
+      <div class="event-head">
+        <h3>{row ? (source?.label ?? (company ? 'Company calendar' : 'My calendar')) : 'New entry'}</h3>
+        <IconButton icon="x" size="small" label="Close" onClick={close} />
+      </div>
+      <input type="text" class="event-title" aria-label="Title" placeholder="Title" value={title} disabled={readOnly} autoFocus={!row}
+        onInput={(event) => setTitle(event.currentTarget.value)} />
+      <div class="event-when">
+        <input type="date" aria-label="Date" value={date} disabled={readOnly} onInput={(event) => setDate(event.currentTarget.value)} />
+        {!allDay && <input type="time" aria-label="From" value={from} disabled={readOnly} onInput={(event) => setFrom(event.currentTarget.value)} />}
+        {!allDay && <input type="time" aria-label="To" value={to} disabled={readOnly} onInput={(event) => setTo(event.currentTarget.value)} />}
+        <label><input type="checkbox" checked={allDay} disabled={readOnly} onChange={(event) => setAllDay(event.currentTarget.checked)} />All day</label>
+      </div>
+      {!row && (
+        <div class="event-kind">
+          <label><input type="radio" name="kind" checked={kind === 'event'} onChange={() => setKind('event')} />Appointment</label>
+          <label><input type="radio" name="kind" checked={kind === 'todo'} onChange={() => setKind('todo')} />To-do</label>
+          {kind === 'event' && <label><input type="checkbox" checked={company} onChange={(event) => setCompany(event.currentTarget.checked)} />Company calendar</label>}
+        </div>
+      )}
+      {row?.meeting?.location && <p class="event-fact">{row.meeting.location}</p>}
+      {row?.meeting?.joinUrl && <p class="event-fact"><a href={row.meeting.joinUrl} target="_blank" rel="noreferrer">Join the meeting</a></p>}
+      {row?.meeting?.attendees?.length ? <p class="event-fact">{row.meeting.attendees.join(', ')}</p> : null}
+      {(!readOnly || notes) && <textarea aria-label="Notes" placeholder="Notes" rows={4} value={notes} disabled={readOnly} onInput={(event) => setNotes(event.currentTarget.value)} />}
+      {!readOnly && (
+        <div class="event-actions">
+          <button type="submit" class="facts-act" disabled={busy || !title.trim() || !span()}>Save</button>
+          {row && can('calendar.remove') && (
+            <button type="button" class="facts-act" disabled={busy} onClick={() => { void removeRow(row).then((done) => { if (done) close(); }); }}>Delete</button>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}
+
+/** The open form, if any; a different entry or time starts it anew. */
+export function EventPane(props: { zone: string }) {
+  const draft = editing.value;
+  if (!draft) return null;
+  return <Form key={draft.row ? draft.row.id : `${draft.date}:${draft.minute}`} draft={draft} zone={props.zone} />;
+}

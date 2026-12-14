@@ -1,16 +1,16 @@
-// Task model ("simplified Asana"), human to-dos with adaptive widgets, and schedules.
+// Task model ("simplified Asana"), human to-dos with adaptive widgets, and watches.
 // A task is its own row of one of two kinds (Quests round 20.11.2026): a quest – a goal with an end (doneWhen), owned by an
 // agent or a person, holding to-dos – or a to-do – one thing one owner does, in a quest (parentId) or not. One level only:
 // a quest never sits in a quest, a to-do never holds to-dos. `at`/`minutes` is the one "when" of a task: a person does it
-// then (calendar, ring); an agent's shows on the calendar's AI lane and never wakes anyone by itself. Rebuild tasks P2
+// then (calendar, ring); an agent is woken for its own then (tasks/due.ts). Rebuild tasks P2
 // (30.11.2026): a task never lives in a chat – its work happens in its own room (runtime/tasks/thread.ts), where it came from
 // is its origin (a chat too: `chat:<id>`); only a to-do made from an ask block points to that message (`messageId`, its chat
 // `conversationId`). Four stored states – open, waiting (on whom or what, why, since), done, dropped; "working" is only a
 // live run on it (TaskView.running). Rebuild tasks P8 (30.11.2026): a pause is a kind of wait (`on: 'paused'`), the ring is
-// stored once (ledger.ringedAt), and a repeat has one form (a ScheduleSpec; daily · weekdays · weekly are presets).
+// stored once (ledger.ringedAt), and a repeat is one word (shared/model/repeat.ts).
 // 04.12.2026 (A3/A4): a to-do made by tasks.add {ask} points to its line in its room too (`messageId`, `conversationId`); a
 // task given on keeps the chain of its givers (`ledger.givers`).
-// Owns: shapes for tasks, results/evidence, schedules, the pause (pausedWait, isPaused) and the repeat presets (presetOf).
+// Owns: shapes for tasks, results/evidence, watches, the pause (pausedWait, isPaused) and the repeat presets (TODO_REPEATS).
 // Never: a second task world – the Tasks page, the PWA and the phone are queries over these rows.
 
 import type { UiBlock } from '../blocks/catalog.ts';
@@ -24,7 +24,7 @@ export type TaskStatus = 'open' | 'waiting' | 'done' | 'dropped';
 export type TaskKind = 'quest' | 'todo';
 export const TASK_KINDS: readonly TaskKind[] = ['quest', 'todo'];
 
-/** 'team': stored, not yet placed – the watcher gives such a row its owner (runtime/tasks/watch.ts place). */
+/** 'team': stored, not yet placed – this PC gives such a row its owner (runtime/tasks/ownership.ts place). */
 export type AssigneeKind = 'team' | 'agent' | 'human';
 
 /**
@@ -64,31 +64,21 @@ export interface TaskChange {
   kind: 'update' | 'finish' | 'give';
   before: Record<string, unknown>;
   after: Record<string, unknown>;
-  /** Set when it was undone (tasks.undo), and by whom. */
-  undone?: number;
-  undoneBy?: string;
 }
-
-/**
- * One checklist item (P5): a stable id, its words, its tick, and – once handed over – who does it and the linked task that
- * ticks it when done (shared/model/task-plan.ts; runtime/tasks/checklist.ts).
- */
-export interface ChecklistItem { id: string; text: string; done: boolean; owner?: string; taskId?: string }
 
 /** What a task keeps across turns and owners (the ledger column: one JSON container, read as it is by older PCs too). */
 export interface TaskLedger {
-  plan?: string[]; // the steps, "✓ " before a done one (tasks.update plan) – kept in step with checklist for older PCs
-  checklist?: ChecklistItem[]; // the same steps with ids, owners and linked tasks (read through task-plan.ts readChecklist)
-  item?: { of: string; id: string }; // this task is checklist item `id` of task `of`, handed over (its end ticks it there)
-  again?: string; // the finished task this one runs again ("Run again")
+  plan?: string[]; // the checklist: one line a point, "✓ " before a done one (shared/model/task-plan.ts)
   facts?: string[]; // lines learned or decided, kept for whoever works on it next
   movedAt?: number; // its last real move: a status change, a new plan or fact, a give, a finished to-do
   doneCount?: number; // how often the person ticked off a repeating to-do (its author hears only the first)
   askDetail?: string; // a permission ask: the exact step behind "Details" – its title is the plain sentence (shared/text/permission-words.ts)
   askedIn?: string; // a permission ask: the chat or task room it was asked from – the answer arrives there, so answering opens it (ui/tasks/jump.ts)
   askedFor?: string; // a permission ask: the agent's work task that waits for the answer – while this to-do is open, that task says "Waits for you: allow a step" (ui/tasks/asks.ts)
-  ringedAt?: number; // rung up to this moment – the one record of the person's ring, synced with the row (tasks/watch.ts): a ring is due when its time is reached and lies after it
-  escalated?: { since: number; level: number }; // the stuck escalation told up to this step (1 manager, 2 head) for the standstill since (tasks/stuck-escalation.ts)
+  ringedAt?: number; // handled up to this moment, synced with the row (tasks/due.ts): a person's ring and an agent's wake are due when the task's time is reached and lies after it
+  repeat?: string; // the task repeats by this word (shared/model/repeat.ts): an agent's `at` moves on at each wake, a person's at Done
+  repeatFrom?: number; // a snoozed repeating to-do: the time its next round counts from
+  watch?: TaskWatch; // wakes the owner at each change of what it watches (runtime/watch)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
   givers?: string[]; // A4 (04.12.2026): who handed it on, oldest first, each once, the last 5 (runtime/tasks/give.ts) – each hears how it ends
   team?: string; // task router (07.12.2026): a 'team' row's team label (the composer's team chip) – its placing picks among that team's agents only
@@ -105,10 +95,6 @@ export interface TaskWait {
   ids?: string[]; // on 'task'
   why: string;
   since: number;
-  until?: number; // local follow-up instant, independent of the calendar's at
-  followedUp?: boolean; // delivery recorded for this deadline
-  later?: true; // the person said "Later" on its card: the card rests until `until`, then its owner follows up (P7)
-  opens?: true; // a delayed start, not a follow-up: at `until` the task opens by itself and its owner is woken to do it (org/own-face.ts)
 }
 
 export interface Task {
@@ -124,7 +110,7 @@ export interface Task {
   assigneeId?: string; // agent id or a colleague's per_… id; absent (or 'human') for the owner
   createdBy: string; // 'human', a per_… id, 'system' or an agent id
   priority: 0 | 1 | 2; // 0 normal, 1 high, 2 urgent
-  at?: number; // the one "when" (epoch ms): a person does it then (calendar, ring); an agent's shows on the AI lane
+  at?: number; // the one "when" (epoch ms): a person does it then (calendar, ring); an agent is woken for its own then (tasks/due.ts)
   minutes?: number; // how long it takes (its length on the calendar)
   doneWhen?: string; // the outcome in one line (checked once by the verifier, tasks/verification.ts)
   dependsOn?: string[]; // the tasks this one comes after (tasks/depends.ts)
@@ -179,10 +165,9 @@ export interface CreateTaskInput {
   title: string;
   notes?: string;
   plan?: string[];
-  checklist?: ChecklistItem[]; // runtime only – the checklist with ids, owners and linked tasks (plan follows from it)
-  item?: { of: string; id: string }; // runtime only – the checklist item this task is (runtime/tasks/checklist.ts)
-  again?: string; // runtime only – the finished task this one runs again
   waitingOn?: Omit<TaskWait, 'since'>; // runtime only: create directly in a wait
+  repeat?: string; // a repeat word (shared/model/repeat.ts); needs `at`
+  watch?: TaskWatch; // runtime only: what wakes its agent at each change
   assignedBy?: string; // runtime only – the person whose chat line started it: its giver, who reads it and hears its end
   assigneeKind?: AssigneeKind;
   assigneeId?: string;
@@ -212,27 +197,9 @@ export function askedBy(task: Pick<Task, 'createdBy' | 'assignedBy'>, who: strin
   return task.createdBy === who || giverOf(task) === who;
 }
 
-/**
- * The words that make a person's to-do repeat (Repeat › Daily · Weekdays · Weekly, a timer block's `repeat`): presets – each
- * writes one ScheduleSpec at the to-do's time (runtime/schedules/when.ts presetSpec, the translator of tasks.remind's words),
- * the one stored form of a repeat (its timer widget's `repeat`; a Done moves its `at` to the spec's next time).
- */
+/** The repeats a chat's timer block offers (shared/model/repeat.ts reads every form). */
 export const TODO_REPEATS = ['daily', 'weekdays', 'weekly'] as const;
 export type TodoRepeat = (typeof TODO_REPEATS)[number];
-
-/**
- * The preset a stored repeat is (the menu's tick): a word an older row still holds, or a spec of one clock time every day,
- * Monday to Friday or on one weekday; undefined for any other rule.
- */
-export function presetOf(repeat: unknown): TodoRepeat | undefined {
-  if (typeof repeat === 'string') return (TODO_REPEATS as readonly string[]).includes(repeat) ? repeat as TodoRepeat : undefined;
-  if (!repeat || typeof repeat !== 'object') return undefined;
-  const spec = repeat as ScheduleSpec;
-  if (spec.times?.length !== 1 || spec.cron !== undefined || spec.everyMs !== undefined || spec.window || spec.until !== undefined || spec.maxRuns !== undefined) return undefined;
-  if (!spec.days) return 'daily';
-  if (spec.days.join() === '1,2,3,4,5') return 'weekdays';
-  return spec.days.length === 1 ? 'weekly' : undefined;
-}
 
 /** Every task of the lists once by id, a quest's to-dos (its steps) included; of two copies the newer (rev) wins. */
 export function everyTask(...lists: ReadonlyArray<readonly TaskView[]>): Map<string, Task> {
@@ -252,63 +219,18 @@ export function isPaused(task: Pick<Task, 'status' | 'waitingOn'>): boolean {
   return task.status === 'waiting' && task.waitingOn?.on === 'paused';
 }
 
-// ---------------------------------------------------------------- schedules
+// ---------------------------------------------------------------- watches
 
-export type ScheduleKind =
-  | 'message' // a visible chat message sent at the given time (as if typed then) – "Send later"
-  | 'reminder'; // an agent's own note at a time, once or repeating (taskId: the quest or to-do it is about)
-
-export interface ScheduleSpec {
-  at?: number; // one-off epoch ms; with cron / times "not before", with everyMs the interval's anchor
-  cron?: string; // 5-field cron (croner syntax)
-  everyMs?: number; // fixed interval (>= 60_000)
-  times?: string[]; // B-044: clock times each local day ("09:00", "13:30"; 1–24, in `tz`) – several times a day without cron
-  tz?: string; // IANA zone; default OS zone
-  until?: number;
-  maxRuns?: number;
-  except?: string[]; // YYYY-MM-DD dates to skip
-  days?: number[]; // only fire on these local weekdays (0 Sunday … 6 Saturday, in `tz`)
-  window?: { from: string; to: string }; // only fire between HH:MM and HH:MM
-  catchUp?: 'once' | 'all' | 'skip'; // what to do with fires missed while the PC was off
-  watch?: WatchSource; // 3.4.53: fires when this changes instead of at a time (runtime/watch); until/maxRuns still end it
-}
-
-/** 3.4.53: what a watch (a reminder that fires on a change) looks at – exactly one source. */
+/** What a watch looks at – exactly one source (runtime/watch). */
 export type WatchSource =
   | { page: string; part?: string } // a web page; part: words just before the value (e.g. "Preis"), else the whole text
   | { folder: string } // a folder on this PC: a file added or changed (top level)
   | { mail: { from?: string; subject?: string } } // new mail in any connected mailbox, automatic mail included
-  | { notification: { phone?: string; app?: string; from?: string; text?: string } } // 3.1.216: a new notification on the person's Autark-app phone (phone: its device id, default every one here); app: words of its app's name or package, from: of its title (the sender), text: of its text
+  | { notification: { phone?: string; app?: string; from?: string; text?: string } } // a new notification on the person's Autark-app phone (phone: its device id, default every one here); app: words of its app's name or package, from: of its title (the sender), text: of its text
   | { hook: string }; // a URL other programs call: the secret token in its path
 
-export interface ScheduleRun {
-  plannedAt: number;
-  handledAt: number;
-  status: 'wake-queued' | 'sent' | 'missed' | 'skipped' | 'failed';
-  reason?: string;
-}
-
-export interface Schedule {
-  id: string;
-  ownerId: string; // 'human' or agent id
-  conversationId?: string;
-  taskId?: string;
-  kind: ScheduleKind;
-  title: string; // shown as a small chip ("Look at the signing quest · daily 09:00")
-  spec: ScheduleSpec;
-  payload: { body?: string; note?: string; mentions?: string[]; priority?: 'normal' | 'important'; silent?: boolean; ultra?: true }; // silent (B-050 K4): a quiet scheduled message; ultra (B-057): Ultra suggested for it
-  nextAt?: number;
-  lastAt?: number;
-  /** Read only: up to three upcoming times, starting with the next armed (or displayed) occurrence. */
-  nextRuns?: number[];
-  /** Read only: attempts recorded on this PC, newest first. */
-  recentRuns?: ScheduleRun[];
-  runs: number;
-  /** Still runs (neither paused nor ended). Owner 21.11.2026: what no longer runs reaches an agent only when it asks. */
-  active: boolean;
-  pausedBy?: string; // B-044: who paused it ('human' or an agent id); only the person resumes what the person paused
-  createdAt: number;
-}
+/** A task that wakes its owner at each change of what it watches (ledger.watch), until it ends; `since` starts a new baseline. */
+export interface TaskWatch { on: WatchSource; since: number }
 
 // ---------------------------------------------------------------- mini-app to-dos (addition F01)
 

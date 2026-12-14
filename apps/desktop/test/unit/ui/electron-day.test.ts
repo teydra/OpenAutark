@@ -11,7 +11,7 @@ const settle = async () => { await turn(); await turn(); await turn(); };
 const owner = { kind: 'owner' as const, secure: true, allowedMethods: [] };
 const profile = (name: string) => ({ profile: { name, timezone: 'UTC' } });
 const row = (id: string) => ({ id, ownerId: 'human', kind: 'event', startAt: Date.UTC(2030, 0, 2, 10), endAt: Date.UTC(2030, 0, 2, 11) });
-const list = (id: string) => ({ events: [row(id)], tasks: [], agentRuns: [], tz: 'UTC' });
+const list = (id: string) => ({ events: [row(id)], tasks: [], tz: 'UTC' });
 
 class NativePort {
   channel = new MessageChannel();
@@ -62,8 +62,8 @@ test('Electron calendar follows the current authentication and each mounted sele
   const { loadAll, settings, loadError } = await import('../../../src/ui/lib/store.ts');
   const { session } = await import('../../../src/ui/lib/session.ts');
   const { dayRange, dayZone, daySession, loadDay, wireDay } = await import('../../../src/ui/lib/day-store.ts');
-  const { usePageDays } = await import('../../../src/ui/tasks/page-data.ts');
-  const { lineDays, pageLine, windowSpan } = await import('../../../src/ui/tasks/day-strip.ts');
+  const { useCalendarRange } = await import('../../../src/ui/tasks/page-data.ts');
+  const { addDays } = await import('../../../src/shared/text/when.ts');
   const { moveRow } = await import('../../../src/ui/tasks/page-actions.ts');
   assert.ok(daySession);
   const frames: (() => void)[] = [];
@@ -78,17 +78,15 @@ test('Electron calendar follows the current authentication and each mounted sele
   function pane() {
     const root = { childNodes: [] } as unknown as HTMLElement;
     let view: DayView;
-    let stripId: string | undefined;
-    function Reader({ mode, days }: { mode: string; days: string[] }) {
-      const result = usePageDays(date, date, days, dayZone.value, [mode]);
+    function Reader({ first, days }: { first: string; days: number }) {
+      const result = useCalendarRange(first, days, dayZone.value);
       view = result.view!;
-      stripId = result.stripRows?.[0]?.id;
       seen.push(view.window.value?.list.events.map((event) => event.id) ?? []);
       return null;
     }
-    const show = (mode: string, days = lineDays(date, 7, null)) => render(h(Reader, { mode, days }), root);
-    show('day');
-    return { show, close: () => render(null, root), view: () => view, stripId: () => stripId,
+    const show = (first = date, days = 1) => render(h(Reader, { first, days }), root);
+    show();
+    return { show, close: () => render(null, root), view: () => view,
       ids: () => view.window.peek()?.list.events.map((e) => e.id) ?? [] };
   }
   const main = pane(), side = pane();
@@ -116,7 +114,7 @@ test('Electron calendar follows the current authentication and each mounted sele
   await settle();
   assert.deepEqual(main.ids(), ['A']);
   const a = main.view();
-  const moving = moveRow(a.window.peek()!.list.events[0], row('A').startAt, row('A').endAt, a);
+  const moving = moveRow(a.window.peek()!.list.events[0], row('A').startAt, row('A').endAt, {}, a);
   port.send({ event: 'calendar.upserted', data: row('A-frame') });
   port.send({ event: 'calendar.removed', data: { id: 'B' } });
   assert.equal(frames.length, 2);
@@ -175,12 +173,12 @@ test('Electron calendar follows the current authentication and each mounted sele
   // Same range, changed selection. An old frame still belongs to the unchanged sibling.
   port.send({ event: 'calendar.upserted', data: row('old-mode') });
   const before = main.view();
-  main.show('week');
+  main.show(date, 7);
   assert.equal(before.window.peek(), null);
   assert.deepEqual(main.ids(), []);
   await settle();
   const week = port.take('calendar.list');
-  main.show('day');
+  main.show(date, 1);
   await settle();
   port.take('calendar.list')(list('new-day'));
   week(list('late-week'));
@@ -188,22 +186,21 @@ test('Electron calendar follows the current authentication and each mounted sele
   frames.splice(0).forEach((fn) => fn());
   assert.deepEqual(main.ids(), ['new-day']);
   assert.deepEqual(side.ids(), ['B', 'old-mode']);
-  // Eight seven-day arrows would stretch a combined request past the runtime's 62 days.
-  let days = lineDays(date, 7, null);
-  for (let click = 0; click < 8; click++) {
-    days = lineDays(date, 7, pageLine(days, 1));
-    main.show('day', days);
+  // Stepping through the weeks reads one week at a time.
+  for (let click = 1; click <= 8; click++) {
+    const first = addDays(date, 7 * click);
+    main.show(first, 7);
     await settle();
-    assert.deepEqual(main.ids(), ['new-day']);
-    assert.equal(main.stripId(), undefined);
-    const range = dayRange(days[0], 'UTC', 7);
+    const range = dayRange(first, 'UTC', 7);
     assert.deepEqual(port.asks.map((ask) => ask.params), [range]);
-    port.take('calendar.list')({ tz: 'UTC', events: [{ ...row(days[0]), startAt: range.from, endAt: range.from + 3_600_000 }] });
+    port.take('calendar.list')({ tz: 'UTC', events: [{ ...row(first), startAt: range.from, endAt: range.from + 3_600_000 }] });
     await settle();
-    assert.equal(main.stripId(), days[0]);
+    assert.deepEqual(main.ids(), [first]);
   }
-  assert.equal(windowSpan(date, date, days).days, 63);
-  assert.deepEqual(main.ids(), ['new-day']);
+  main.show(date, 1);
+  await settle();
+  port.take('calendar.list')(list('new-day'));
+  await settle();
   port.send({ event: 'calendar.upserted', data: row('survivor') });
   main.close();
   frames.splice(0).forEach((fn) => fn());

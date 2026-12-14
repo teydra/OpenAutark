@@ -11,7 +11,7 @@ import { repairNotesOf } from '../../../src/runtime/agents/repair-notes.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import { blockTodo } from '../../../src/runtime/tasks/block-todo.ts';
 import { todos } from '../../../src/runtime/agents/chat-out.ts';
-import { TaskWatcher } from '../../../src/runtime/tasks/watch.ts';
+import { TaskOwnership } from '../../../src/runtime/tasks/ownership.ts';
 import { center, company } from '../task-center/fixture.ts';
 
 const NOTES = 'The Windows build needs a code-signing certificate; I buy the one you pick today and sign 0.3.22 with it.';
@@ -116,8 +116,8 @@ test('recover (Q4): an open ask of an agent without a line gets it – quiet, an
   const old = h.tasks.create({ title: 'Plug in the signing stick?', notes: 'The build waits for it.', assigneeKind: 'human', createdBy: 'ag_tom', widget });
   const mine = h.tasks.create({ title: 'Buy milk', assigneeKind: 'human', createdBy: HUMAN_ID });
   assert.equal(old.messageId, undefined);
-  const watcher = new TaskWatcher(h.s);
-  watcher.recover();
+  const ownership = new TaskOwnership(h.s);
+  ownership.recover();
   const task = h.tasks.get(old.id)!;
   assert.ok(task.messageId, 'the ask has its line now');
   const line = h.chats.message(task.messageId!)!;
@@ -128,7 +128,7 @@ test('recover (Q4): an open ask of an agent without a line gets it – quiet, an
   assert.equal(h.tasks.get(mine.id)!.messageId, undefined, 'the person\'s own to-do has no asker');
   const count = () => h.chats.messages(old.id, { limit: 50 }).length;
   const before = count();
-  watcher.recover();
+  ownership.recover();
   assert.equal(count(), before, 'once: a second start posts nothing');
   assert.equal(h.tasks.get(old.id)!.messageId, task.messageId);
 });

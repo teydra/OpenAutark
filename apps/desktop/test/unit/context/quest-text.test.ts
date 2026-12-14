@@ -1,5 +1,5 @@
 // Quests as the agent reads them (context/quest-text.ts, Quests round 20.11.2026): "## My quests" – one line per open quest
-// I own, hold a to-do in or gave, without a cap, a time only on the person's to-dos, my next note, then "Other:" –; the
+// I own, hold a to-do in or gave, without a cap, a time only on the person's to-dos, my next time, then "Other:" –; the
 // quest as it stands (done-when, every owner's open to-dos with their waits, the person's done ones counted, thread lines
 // since my last line there) – also under a reminder's note (FIXREAL 5); the person's lines a turn takes and "## Related
 // open work" about others' work. 04.12.2026 (A4, one owner): what I gave leaves "## My quests" – one count line with at most
@@ -21,28 +21,26 @@ function setup() {
   const s = h.services as RuntimeServices;
   const quest = h.tasks.create({ kind: 'quest', title: 'Windows signing', doneWhen: 'Every installer is signed', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   const sign = h.tasks.create({ title: 'Sign on the phone', parentId: quest.id, assigneeKind: 'human', createdBy: 'ag_ida', at: h.clock.now() + 26 * HOUR });
-  const mine = h.tasks.create({ title: 'First signed build', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at: h.clock.now() + 50 * HOUR });
+  const mine = h.tasks.create({ title: 'First signed build', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at: h.clock.now() + 24 * HOUR });
   h.tasks.update(mine.id, { status: 'waiting', waitingOn: { on: 'who', who: 'ag_felix', why: 'the certificate' } }, 'ag_ida');
   h.tasks.create({ title: 'Activate the certificate', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_ida' });
   h.tasks.create({ title: 'Release build with signing', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_ida' });
   return { ...h, s, quest, sign, mine };
 }
 
-test('"## My quests": one line per quest – the person\'s next to-do with its time, mine with the wait, each colleague\'s count, my next note; no time on agent work', () => {
+test('"## My quests": one line per quest – the person\'s next to-do with its time, mine with the wait, each colleague\'s count, my next time', () => {
   const h = setup();
-  h.scheduler.create({ ownerId: 'ag_ida', kind: 'reminder', taskId: h.quest.id, title: 'Look', spec: { at: h.clock.now() + 24 * HOUR }, payload: { note: 'Look at Certum' } });
   const lone = h.tasks.create({ title: 'Answer the bank', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   h.tasks.create({ title: 'Draft the blog post', assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_ida' });
   const text = myQuestsSection(h.s, 'ag_ida', 'UTC');
   const lines = text.split('\n');
   assert.equal(lines[0], '## My quests');
-  assert.equal(lines[1], `- Windows signing · ${h.quest.id} · from the person · person: 1 open (next: Sign on the phone, Sun 18 Oct 11:00) · me: 1 (1 waits, on Felix since Sat 17 Oct) · Felix 2 · next note Sun 18 Oct 09:00`, 'a quest given to me says from whom (A4)');
+  assert.equal(lines[1], `- Windows signing · ${h.quest.id} · from the person · person: 1 open (next: Sign on the phone, Sun 18 Oct 11:00) · me: 1 (1 waits, on Felix since Sat 17 Oct) · Felix 2 · next time Sun 18 Oct 09:00`, 'a quest given to me says from whom (A4)');
   assert.equal(lines[2], 'Other:');
   assert.equal(lines[3], `- ${lone.id} · open since Sat 17 Oct · Answer the bank · from the person`);
   assert.equal(lines[4], 'Given away: 1 open (tasks.list {given: true}).', 'a lone to-do I gave leaves my quests: one count line (A4)');
   assert.equal(lines.length, 5);
   assert.doesNotMatch(text, /Draft the blog post/, 'given work costs no line of its own');
-  assert.doesNotMatch(text, /Mon 19 Oct/, 'my own to-do\'s time is not printed');
 });
 
 test('"## My quests" has no cap: thirty quests are thirty lines; a quest I gave leaves them, counted once', () => {

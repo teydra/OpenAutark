@@ -10,7 +10,7 @@
 // windows above. Never: dials itself (the mesh's `run` does), polls, or keeps a timer after `cancel`/`clear` (after
 // `clear` – the mesh closed – a refusal or failure of a dial still in flight arms none).
 
-import type { Timers } from '../schedules/scheduler.ts';
+import type { Timers } from '../flow/timers.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 
 export const realTimers: Timers = {

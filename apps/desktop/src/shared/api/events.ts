@@ -6,7 +6,7 @@
 
 import type { Agent, Space } from '../model/org.ts';
 import type { ConversationSummary, Message } from '../model/chat.ts';
-import type { Schedule, TaskView } from '../model/tasks.ts';
+import type { TaskView } from '../model/tasks.ts';
 import type { Account, ModelInfo, UsageSummary } from '../model/providers.ts';
 import type { Device, PwaState } from '../model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
@@ -30,8 +30,8 @@ import type { Topic } from './protocol.ts';
  */
 export interface HeldWork { why: string; taskIds: string[]; until?: number; paid?: true; busy?: true; notRunning?: string; keyRefused?: { accountId: string; name: string; auth: 'api_key' | 'env' } }
 
-/** An agent not running that has work open (04.12.2026): `open` its open tasks, `nextLookAt` when its check-in comes, `stuck` since when (epoch ms), `held` why its work waits for an AI model. */
-export interface OpenWork { agentId: string; open: number; nextLookAt?: number; stuck?: number; held?: HeldWork }
+/** An agent not running that has work open (04.12.2026): `open` its open tasks, `held` why its work waits for an AI model. */
+export interface OpenWork { agentId: string; open: number; held?: HeldWork }
 
 export interface EventMap {
   // chats / messages
@@ -47,8 +47,6 @@ export interface EventMap {
   'task.removed': { id: string; conversationId?: string }; // no conversationId: a chat-free task (B-054)
   /** Runtime only: a colleague (per_…) is told about a task – given to them, due, or ended after they gave it (runtime/tasks/give.ts tell → pwa/person-push.ts). */
   'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string };
-  'schedule.upserted': Schedule;
-  'schedule.removed': { id: string };
   /** B-041 (shared/model/calendar.ts): a calendar row of a member was created or changed (topic 'tasks', 'todo' devices). */
   'calendar.upserted': CalendarEvent;
   /** B-041: a calendar row went (ids only; topic 'tasks', 'todo' devices). */
@@ -65,7 +63,7 @@ export interface EventMap {
    *  note alone is no agent.upserted. */
   'agent.upserted': Agent;
   'agent.removed': { id: string };
-  /** `open` (04.12.2026): the agents stopped with work open – not running, with open tasks, a check-in waiting or stuck
+  /** `open` (04.12.2026): the agents stopped with work open – not running, with open tasks
    *  (runtime/idle/presence.ts; only the owner's windows and phones get it). */
   'agent.activity': { active: AgentActivity[]; open?: OpenWork[] };
   'space.upserted': Space;
@@ -150,8 +148,6 @@ export function topicOf(event: EventName, data: unknown): Topic {
       return value.conversationId ? `chat:${value.conversationId}` : 'chats';
     case 'task.upserted':
     case 'task.removed':
-    case 'schedule.upserted':
-    case 'schedule.removed':
     case 'calendar.upserted': // B-041: calendar rows (calendar.list is 'todo')
     case 'calendar.removed':
       return 'tasks';

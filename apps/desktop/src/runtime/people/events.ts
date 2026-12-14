@@ -1,7 +1,7 @@
 // Which pushed events reach a person's device (F-52), called by the RPC server (rpc/server.ts forward) for
 // every event and connection of scope kind 'person': topics 'chats' (their chats' list rows; a chat they left
 // becomes 'conversation.removed', ids only), 'chat:<id>' (messages of a chat they belong to, from their visible
-// time on), 'tasks' (tasks they may read) and 'org' (the agents they see as colleagues, the people directory,
+// time on), 'tasks' (tasks they may read, their own and the company's calendar) and 'org' (the agents they see as colleagues, the people directory,
 // activity of those agents, their spaces) – each payload seen from the person's perspective (perspective.ts).
 // 18.11.2026: from 'system' only tabs.changed, as the tabs shared with them (rpc-pane.ts sharedPane; 21.11.2026 with their
 // own space 'person:<id>' as their global pane) – and for a CEO agentCore.changed (an agent id: its page reads SYSTEM.md again).
@@ -14,6 +14,7 @@
 // Owns: the person's topic/event filter, payload projection and rights key. Never: method permissions.
 
 import type { EventName } from '../../shared/api/events.ts';
+import { COMPANY_CALENDAR } from '../../shared/model/calendar.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Agent, Space } from '../../shared/model/org.ts';
@@ -82,6 +83,10 @@ export function personMayReceive(s: Services, scope: PersonScope, topic: Topic, 
   }
   if (topic === 'tasks') {
     if (event === 'task.removed') return true; // ids only
+    if (event === 'calendar.upserted' || event === 'calendar.removed') { // their own calendar and the company's, nobody else's
+      const { ownerId } = data as { ownerId: string };
+      return ownerId === self || ownerId === COMPANY_CALENDAR;
+    }
     if (event !== 'task.upserted') return false;
     return readsTask(s.db, self, data as TaskView);
   }

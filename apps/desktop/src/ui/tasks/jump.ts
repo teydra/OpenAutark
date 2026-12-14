@@ -1,5 +1,5 @@
 // Where a task opens, and the jump to one message. 04.12.2026 (owner: a task opens as the normal chat): `openTask(id)` is
-// the one door every surface uses – list rows, waiting cards, chips, status lines, the calendar, toasts, the side pane –
+// the one door every surface uses – list rows, chips, status lines, the calendar, toasts, the side pane –
 // and shows #/tasks/<id>, the task's room as a chat (views.ts TaskChat; from anywhere a new history entry, from one task to
 // another a replace). Back (closeTask) returns to where the person came from whenever an entry of ours stands behind it;
 // only a cold start straight into a task falls back to the Tasks page. An open ask whose line stands in another chat opens that

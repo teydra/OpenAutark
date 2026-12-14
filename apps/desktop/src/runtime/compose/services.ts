@@ -36,10 +36,11 @@ import { Org } from '../org/service.ts';
 import { ChatServiceImpl } from '../chat/service.ts';
 import { DeliveryServiceImpl } from '../chat/delivery.ts';
 import { TaskServiceImpl } from '../tasks/service.ts';
-import { TaskWatcher } from '../tasks/watch.ts';
+import { TaskOwnership } from '../tasks/ownership.ts';
+import { TaskTimes } from '../tasks/due.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
-import { SchedulerImpl } from '../schedules/scheduler.ts';
-import { NextDueFile } from '../schedules/next-due.ts'; // B-044: the launcher's next-due.json
+import { RuntimeClock } from '../wakes/clock.ts';
+import { NextDueFile } from '../wakes/next-due.ts'; // B-044: the launcher's next-due.json
 import { Journal } from '../runs/journal.ts';
 import { KnowledgeStore } from '../knowledge/service.ts';
 import { profileZone } from '../context/time.ts'; // B-044: a hit's saved day in the person's zone
@@ -138,7 +139,7 @@ export interface Core {
   engines: EngineRegistry;
   catalog: Catalog;
   dispatcher: DispatcherImpl;
-  scheduler: SchedulerImpl;
+  scheduler: RuntimeClock;
   mcp: Mcp;
   mesh: DeviceMesh;
   identity: DeviceIdentity;
@@ -253,8 +254,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.delivery = new DeliveryServiceImpl(s);
   // B-050 K4: the quiet pickup of a person's silent lines (chat/quiet-pickup.ts) runs from the dispatcher's idle moment (agents/dispatcher.ts).
   s.tasks = new TaskServiceImpl(s);
-  s.ownership = new TaskWatcher(s);
-  const scheduler = new SchedulerImpl(s, { nextDue: new NextDueFile(paths.data, { log }) }); // settled at the scheduler's stop
+  s.ownership = new TaskOwnership(s);
+  const scheduler = new RuntimeClock(s, { nextDue: new NextDueFile(paths.data, { log }) }); // settled at the clock's stop
   s.scheduler = scheduler;
 
   const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), root: path.join(paths.data, 'memory'), services: () => s, writes: s.rootWatcher });
@@ -384,7 +385,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   createCalendar(s); // B-041 the calendar (compose/calendar.ts; stopCalendar at shutdown)
   // The task watcher: hourly, at each planned look, on rows that change or arrive, and when an account or model comes
   // back (accounts and catalog exist now).
-  if (s.ownership instanceof TaskWatcher) s.ownership.start();
+  if (s.ownership instanceof TaskOwnership) s.ownership.start();
+  new TaskTimes(s).join(scheduler);
   // B-047 D10: a plan found signed out becomes a sign-in task (or the person's to-do), closed when the account works again.
   const relogin = new Relogin({ services });
   s.relogin = relogin;

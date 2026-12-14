@@ -1,0 +1,172 @@
+// Who has a task, beside its time (tasks/due.ts):
+//  - a 'team' row gets its owner (row first, owner after – place, tasks/give.ts placeTask: the router's pick);
+//  - an archived agent's unfinished work goes to its successor (tasks/owners.ts handOver), also for rows that arrive later;
+//  - after an owner's turn on its task: the person's Stop pauses it, a cut-off turn goes on now; an outage plans nothing
+//    here – the turn's own wake went back and the dispatcher's gate holds it until an account can run it;
+//  - at start (recover): the tasks and chats whose turn was cut off woken, waits on finished tasks ended, the install
+//    receipt, and every open ask of an agent that has no line given its line (human.ts postAsk) – an ask always has one.
+// Where: an agent's tasks on the PC it runs on (devices/sync/home.ts).
+// Owns: that. Never: calls a model (except the owner pick), sets a time or wakes a paused task.
+
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
+import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
+import type { OwnershipService, RuntimeServices } from '../contracts.ts';
+import { companyHere, homeElsewhere } from '../devices/sync/home.ts';
+import { installReceipt, wakeInstaller } from '../system/install-record.ts';
+import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.ts';
+import { approvalIdOf } from './approval-todo.ts';
+import { recoverDepends } from './depends.ts';
+import { placeTask, tell } from './give.ts';
+import { postAsk } from './human.ts';
+import { handOver } from './owners.ts';
+import type { TaskServiceImpl } from './service.ts';
+
+export type TurnInput = Parameters<OwnershipService['afterTurn']>[0];
+
+/** Why a run the start found cut off was cut: a restart unless its error says another cause (a stall, a limit). */
+function cutCause(error: string | undefined): RestartCause {
+  const cause = error ? causeOf(error) : 'restart';
+  return cause === 'error' ? 'restart' : cause;
+}
+
+export type OwnershipDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'chats' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
+  & Partial<Pick<RuntimeServices, 'log' | 'accounts' | 'catalog' | 'host' | 'runs' | 'paths' | 'notifications' | 'people' | 'devices'>>;
+
+export class TaskOwnership implements OwnershipService {
+  private readonly s: OwnershipDeps;
+  private off: (() => void) | undefined;
+  /** The 'team' rows being placed now, each with its one running placing (place). */
+  private readonly placing = new Map<string, Promise<void>>();
+
+  constructor(deps: OwnershipDeps) { this.s = deps; }
+
+  private get t(): TaskServiceImpl { return this.s.tasks as unknown as TaskServiceImpl; }
+
+  afterTurn(input: TurnInput): void {
+    const task = this.t.repo.get(input.taskId);
+    if (!task || isFinished(task.status) || task.assigneeKind !== 'agent' || task.assigneeId !== input.agentId) return; // another agent's turn changes nothing
+    if (input.outcome === 'stopped') { this.t.pause(task.id, HUMAN_ID); return; }
+    if (isPaused(task)) return;
+    const now = this.s.clock.now();
+    if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
+    if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: restartNote({ cause: 'cut', on: excerpt(task.title, 60) }) });
+  }
+
+  /** At start: the cut-off turns woken, one pass; returns how many tasks go on now. */
+  recover(input: { interruptedRuns?: readonly string[] } = {}): number {
+    const now = this.s.clock.now();
+    const cut = new Set<string>();
+    for (const runId of input.interruptedRuns ?? []) {
+      const run = this.s.runs?.get(runId);
+      if (!run) continue;
+      if (run.taskId) { cut.add(run.taskId); continue; }
+      if (run.conversationId && this.active(run.agentId)) {
+        this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: restartNote({ cause: cutCause(run.error) }), coalesceKey: `recover:${run.conversationId}` });
+      }
+    }
+    let continued = 0;
+    for (const id of cut) {
+      const task = this.t.repo.get(id);
+      if (task && !isFinished(task.status) && !isPaused(task) && task.assigneeKind === 'agent' && task.assigneeId && this.here(task)) {
+        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, note: restartNote({ cause: 'restart', on: excerpt(task.title, 60) }) });
+        continued++;
+      }
+    }
+    this.giveAsksTheirLine();
+    this.pass();
+    this.endDoneWaits();
+    let receipt: ReturnType<typeof installReceipt>;
+    try { receipt = installReceipt(this.s); } catch (error) { this.s.log?.warn('install receipt not read', { error: String(error) }); }
+    if (receipt) wakeInstaller(this.s, receipt);
+    return continued;
+  }
+
+  /** Rows that arrive or change (from here or another PC) with no owner that can work on them get one; returns the stop. */
+  start(): () => void {
+    this.off ??= this.s.bus.on('task.upserted', (task) => {
+      if (isFinished(task.status)) return;
+      if (task.assigneeKind === 'team' || (task.assigneeKind === 'agent' && task.assigneeId && !this.active(task.assigneeId))) this.owner(task);
+    });
+    return () => this.stop();
+  }
+
+  stop(): void {
+    this.off?.();
+    this.off = undefined;
+  }
+
+  /** Rows without an owner get one; work of archived agents goes to their successors. Returns how many rows it touched. */
+  pass(): number {
+    let touched = 0;
+    try {
+      for (const task of this.t.repo.list({ status: ['open', 'waiting'], assigneeKind: 'team', includeSteps: true, limit: 500 })) { this.owner(task); touched++; }
+      const owners = this.s.db.all<{ id: string }>(`SELECT DISTINCT assignee_id AS id FROM tasks WHERE assignee_kind = 'agent' AND status IN ('open', 'waiting') AND assignee_id IS NOT NULL`);
+      for (const { id } of owners) if (!this.active(id) && this.s.org.get(id)?.archivedAt !== undefined) { handOver(this.t, id); touched++; }
+    } catch (error) {
+      this.s.log?.warn('task owner pass failed', { error: String(error) });
+    }
+    return touched;
+  }
+
+  /** A wait on a task that ended while the app was closed is over. */
+  private endDoneWaits(): void {
+    for (const { id } of this.s.db.all<{ id: string }>("SELECT id FROM tasks WHERE status = 'waiting' AND waiting_on IS NOT NULL")) {
+      const task = this.t.repo.get(id);
+      if (!task || !this.here(task)) continue;
+      try { recoverDepends(this.t, task); } catch (error) { this.s.log?.warn('could not check a task wait', { taskId: id, error: String(error) }); }
+    }
+  }
+
+  /**
+   * An ask always has a line: every open ask of an agent that has none (made before asks stood as lines, or its line could
+   * not be posted) gets it now – quiet, no push. Once: the line anchors the row. Only the asker's own PC does it; a security
+   * request has no line (the service answers it).
+   */
+  private giveAsksTheirLine(): void {
+    try {
+      for (const task of this.t.repo.list({ status: ['open', 'waiting'], assigneeKind: 'human', includeSteps: true, limit: 500 })) {
+        if (!task.widget || task.messageId || isFinished(task.status)) continue;
+        const asker = task.createdBy !== HUMAN_ID && task.createdBy !== SYSTEM_ID ? task.createdBy : undefined;
+        if (!asker || !this.active(asker) || homeElsewhere(this.s, asker) || approvalIdOf(this.s.db, task.id)) continue;
+        postAsk(this.s, task.id, asker, undefined, { quiet: true });
+      }
+    } catch (error) {
+      this.s.log?.warn('asks without a line were not given one', { error: String(error) });
+    }
+  }
+
+  /** A row that needs an owner: a 'team' row is placed (place); an archived agent's goes to its successor. */
+  private owner(task: Pick<Task, 'id' | 'assigneeKind' | 'assigneeId'>): void {
+    if (task.assigneeKind === 'agent' && task.assigneeId) { if (this.s.org.get(task.assigneeId)?.archivedAt !== undefined) handOver(this.t, task.assigneeId); return; }
+    void this.place(task.id);
+  }
+
+  /**
+   * Row first, owner after: places a 'team' row – the router's pick in its giver's name (tasks/give.ts placeTask) – on the
+   * PC that handles it, one placing per row at a time. A crash mid-pick leaves the row; the next start's pass places it.
+   */
+  place(taskId: string): Promise<void> {
+    const running = this.placing.get(taskId);
+    if (running) return running;
+    const row = this.t.repo.get(taskId);
+    if (!row || row.assigneeKind !== 'team' || isFinished(row.status) || !this.here(row)) return Promise.resolve();
+    const work = placeTask(this.t, taskId)
+      .then(() => undefined)
+      .catch((error: unknown) => { this.s.log?.warn('giving an ownerless task an owner failed', { taskId, error: String(error) }); })
+      .finally(() => { this.placing.delete(taskId); });
+    this.placing.set(taskId, work);
+    return work;
+  }
+
+  /** Where the task's owner lives: an agent where it runs, a person's work on the CEO PC with the smallest id. */
+  private here(task: Task): boolean {
+    if (task.assigneeKind === 'agent' && task.assigneeId) return !homeElsewhere(this.s, task.assigneeId);
+    return companyHere(this.s);
+  }
+
+  private active(agentId: string): boolean {
+    const agent = this.s.org.get(agentId);
+    return agent !== undefined && agent.archivedAt === undefined;
+  }
+}

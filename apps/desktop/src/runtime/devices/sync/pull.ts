@@ -23,7 +23,7 @@ import { filesIn } from './kinds/rows.ts';
 import type { Kind, Peer, State, Wire } from './kinds/kind.ts';
 import { switchTo, takeLists } from './lists.ts';
 import { needsSwitch } from './switch.ts';
-import { placeSchedules, TABLE } from './tables.ts';
+import { TABLE } from './tables.ts';
 
 export const PULL_METHOD = 'feed.pull';
 export const CHANGED_METHOD = 'feed.changed';
@@ -114,7 +114,6 @@ export class DeviceSync {
     const offs = [this.feed.watch()];
     const kv = new KvRepo(this.s.db);
     offs.push(this.s.bus.on('agent.upserted', (agent) => {
-      placeSchedules(this.s, agent.id); // its home may have moved (here or on another device)
       // A device that became one of an agent's homes gets its home project and sign-ins, although they are older than its position.
       const homes = JSON.stringify([agent.deviceId ?? null, agent.homes ?? []]);
       if (kv.get<string>('sync.homes', agent.id) === homes) return;

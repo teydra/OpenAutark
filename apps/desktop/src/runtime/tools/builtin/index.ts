@@ -4,7 +4,7 @@
 
 import type { ToolDef } from '../types.ts';
 import { chatTools } from './chat.ts';
-import { taskTools } from './tasks.ts'; // Quests round 20.11.2026: tasks.add, tasks.update, tasks.list, tasks.remind
+import { taskTools } from './tasks.ts'; // Quests round 20.11.2026: tasks.add, tasks.update, tasks.list
 import { memoryTools } from './memory.ts';
 import { agentTools } from './agents.ts';
 import { agentOrgTools } from './agents-org.ts';

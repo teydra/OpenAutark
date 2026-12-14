@@ -41,10 +41,10 @@ test('splits: a note from a part wakes the origin for a whole turn; the brief na
   assert.equal(part.brief.maxLength, 12_000);
 });
 
-test('tasks: an effort and no model on add and update; at is the person\'s time; one update carries words, owner, wait and the end', () => {
+test('tasks: an effort and no model on add and update; at is when it happens; one update carries words, owner, wait and the end', () => {
   for (const name of ['tasks.add', 'tasks.update']) {
     assert.ok(!props(name).includes('model') && props(name).includes('effort'), name);
-    assert.match(String(prop(name, 'at').description), /^When the person does it, as their own words or their assistant set it; work among agents starts now\./, name); // FIXREAL 1
+    assert.match(String(prop(name, 'at').description), /^When it happens: a person does it then, an agent is woken for it then \(work that starts now has none\)\./, name); // FIXREAL 1
     assert.ok(!props(name).includes('dueAt'), name);
   }
   assert.match(String(prop('tasks.add', 'quest').description), /"new" makes this item itself the quest: its title is the goal, not a step, it holds no time, and its to-dos follow with further tasks\.add \{quest: <its id>\}/); // FIXREAL 2

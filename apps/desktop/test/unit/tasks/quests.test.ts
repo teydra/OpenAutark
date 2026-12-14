@@ -10,9 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import type { TaskWatcher } from '../../../src/runtime/tasks/watch.ts';
-import { addDays, wallOf, wallTime } from '../../../src/shared/text/when.ts';
-import { profileZone } from '../../../src/runtime/context/time.ts';
+
 import { agent, harness } from '../chat/harness.ts';
 
 function setup() {
@@ -94,25 +92,6 @@ test('the last open to-do ending wakes the quest\'s agent owner once with "Every
   assert.equal(h.wakeRows().filter((row) => row.task_id === mine.id).length, 0, 'a person\'s quest gets nothing');
 });
 
-test('the morning pass: at 07:00 an agent hears once of its open quests without a note; a quest with a reminder stays quiet; a quest made that day waits for the next (FIXREAL 6b)', () => {
-  const h = setup();
-  const watcher = h.ownership as unknown as TaskWatcher;
-  const zone = profileZone(h.services);
-  const today = wallOf(h.clock.now(), zone).date;
-  h.todo('Upload the build');
-  const noted = h.tasks.create({ kind: 'quest', title: 'Newsletter', assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
-  h.scheduler.create({ ownerId: 'ag_jonas', kind: 'reminder', taskId: noted.id, title: 'Look', spec: { at: h.clock.now() + 86_400_000 }, payload: { note: 'Look' } });
-  h.db.run('DELETE FROM wakes');
-  assert.equal(watcher.morning.run(h.clock.now() + 60_000), 0, 'made today – the catch-up a minute after a start too: no nudge before tomorrow');
-  const seven = wallTime(addDays(today, 1), 7 * 60, zone);
-  assert.equal(watcher.morning.run(seven - 60_000), 0, 'nothing before 07:00');
-  assert.equal(watcher.morning.run(seven + 60_000), 1);
-  const [wake] = h.wakesOf('ag_ida');
-  assert.match(String(wake.note), /^These quests of mine have no next note:\n\nWindows signing · task_\S+(?: · [^\n]+'s)? – done when Signed builds ship\.\nPerson: 0 open\nMe:\n {2}- "Upload the build" · task_\S+ · open since /); // context/quest-text.ts questSnapshot
-  assert.equal(h.wakesOf('ag_jonas').length, 0, 'a quest with a reminder');
-  assert.equal(watcher.morning.run(seven + 3_600_000), 0, 'once a day');
-});
-
 test('R1.4: a quest closed by mistake comes back whole – an undo or a reopen brings back the to-dos its close ended, as they were', () => {
   const h = setup();
   const earlier = h.todo('Make the CSR');
@@ -125,7 +104,7 @@ test('R1.4: a quest closed by mistake comes back whole – an undo or a reopen b
   h.tasks.finish(h.quest.id, { status: 'done', summary: 'Wrong quest' }, 'ag_ida'); // the mistake
   assert.deepEqual(states(), ['dropped', 'dropped', 'dropped']);
   h.db.run('DELETE FROM wakes');
-  h.tasks.undo(h.quest.id, HUMAN_ID);
+  h.tasks.update(h.quest.id, { status: 'open' }, HUMAN_ID);
   assert.equal(h.tasks.get(h.quest.id)!.status, 'open');
   assert.deepEqual(states(), ['open', 'waiting', 'open'], 'as they were before the close');
   assert.equal(h.tasks.get(upload.id)!.waitingOn?.why, 'Certum activates the certificate', 'the wait with its reason');

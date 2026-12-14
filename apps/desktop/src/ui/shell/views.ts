@@ -2,8 +2,8 @@
 // data): for every route what the desktop frame's side and main zones show and what the phone stack shows.
 // Shell.tsx, Sidebar.tsx and MobileShell.tsx draw the zones from it; nothing else switches on the route.
 //   (a meeting, #/meeting/<id>, takes the whole width: Shell.tsx draws no side zone for it)
-//   side  – the sidebar's content and its header as data (the navs: Chats – also beside an agent's or person's page –,
-//           the Tasks page's quests, Settings;
+//   side  – the sidebar's content and its header as data (the navs: Chats – also beside the Tasks page and an agent's or
+//           person's page –, Settings;
 //           the Calls page's list beside the chat it opened – 3.1.91)
 //   main  – the main zone's content; `header` when the route hands its header row over as data (the empty
 //           #/chats). Without it the view draws its own top row with lib/header.tsx.
@@ -15,7 +15,7 @@
 // first-run layer (onboarding/FirstRun.tsx).
 // 04.12.2026 (owner: a task opens as the normal chat): an open task (#/tasks/<id>) is its room's chat in the main zone
 // (tasks/TaskChat.tsx – chat/ChatView.tsx, no second layout), keyed by the room so a part of the same task opens in
-// place; the side zone keeps the quest column. On a phone it is a pushed screen with the chat's own top row (Back). A
+// place. On a phone it is a pushed screen with the chat's own top row (Back). A
 // connection that may not read chats gets the Tasks page there too.
 // Owns: route → view mapping, the phone's title and push rule. Never: layout chrome, header markup or view content.
 
@@ -35,8 +35,6 @@ import { TasksPage } from '../tasks/TasksPage.tsx';
 import { TaskChat } from '../tasks/TaskChat.tsx';
 import { roomOf } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
-import { QuestNav, questNavHeader } from '../tasks/QuestNav.tsx';
-import { searchState } from '../tasks/task-search.ts';
 import { TeamNav } from '../team/TeamNav.tsx';
 import { AgentView } from '../team/AgentView.tsx';
 import { PersonView } from '../team/PersonView.tsx';
@@ -91,7 +89,6 @@ function chatBody(id: string): { key: string; body: ComponentChildren } {
 function sideView(current: Route): DesktopViews['side'] {
   switch (current.view) {
     case 'settings': return { key: 'settings', body: h(SettingsNav, null), header: settingsNavHeader };
-    case 'tasks': return { key: 'tasks', body: h(QuestNav, null), header: questNavHeader };
     case 'calls': return { key: 'calls', body: h(CallsPage, null), header: callsListHeader };
     default: return { key: 'chats', body: h(ChatList, null), header: chatListHeader };
   }
@@ -189,7 +186,7 @@ export function phoneView(current: Route): PhoneView {
       if (pushed && current.task) return { ...taskBody(current.task), pushed, title: '', back: null, ownHeader: true }; // the task's chat: its own row with Back
       const page = tasksBody();
       if (page.key !== 'tasks') return { key: page.key, body: page.body, pushed, title: tabTitle(current), back: null, ownHeader: false }; // the first run
-      return { ...page, pushed, title: tabTitle(current), back: null, header: () => ({ title: '', search: searchState() }), ownHeader: ownsTopRow(current) }; // its search in the top row
+      return { ...page, pushed, title: tabTitle(current), back: null, ownHeader: ownsTopRow(current) };
     }
     case 'settings': return current.section
       ? { key: 'settings', body: h(Settings, null), pushed, title: settingsSectionTitle(current.section), back: 'settings', header: settingsNavHeader, ownHeader: false } // F20: the settings search, not the palette

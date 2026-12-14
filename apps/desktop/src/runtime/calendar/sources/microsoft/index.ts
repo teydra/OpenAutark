@@ -3,21 +3,21 @@
 // vault, access token in memory) with a public client – an app registration's client id, never a secret. This provider
 // keeps what is Microsoft's own: reading the sync window (the whole window every time – syncs are rare), writing an
 // entry into the main calendar (with attendees Outlook sends the invitations; `online` asks for a Teams link), removing
-// it (the organizer's removal cancels it), answering an invitation and other people's free/busy (getSchedule). The
+// it (the organizer's removal cancels it) and answering an invitation. The
 // client id: settings.calendar.microsoftClientId (the person's own app), WORKFORCE_MICROSOFT_CLIENT_ID, or Autark's own built-in
 // one (built-in-clients.ts). Without any, a
 // connect is refused with the way that works then (MICROSOFT_ICS_WAY: the published ICS address, added by link).
 // Owns: the Microsoft client of the sources. Never: a token in a log or an error text; a client secret.
 
 import { WorkforceError } from '../../../../shared/errors.ts';
-import type { CalendarEvent, FreeBusy, MeetingInput, MeetingReply } from '../../../../shared/model/calendar.ts';
+import type { CalendarEvent, MeetingInput, MeetingReply } from '../../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from '../apply.ts';
 import { builtInClients } from '../built-in-clients.ts';
 import { AccountConsent, AccountTokens, ReconnectNeeded, type OAuthClient, type OAuthPreset } from '../oauth-account.ts';
 import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from '../provider.ts';
 import type { SourceRecord, SourceState } from '../repo.ts';
-import { GraphApi, SCHEDULE_BATCH } from './graph-api.ts';
-import { eventBody, occurrenceOf, utcInstant } from './graph-events.ts';
+import { GraphApi } from './graph-api.ts';
+import { eventBody, occurrenceOf } from './graph-events.ts';
 
 
 
@@ -38,10 +38,6 @@ export const MICROSOFT_PRESET: OAuthPreset = {
   scopeInTokenCalls: true,
   enough: (granted) => granted.some((scope) => ['calendars.readwrite', 'calendars.read'].includes(plain(scope))),
 };
-
-const BUSY_NOT = 'Their calendar does not share free/busy with this account.';
-/** getSchedule statuses that block a slot ('free', 'workingElsewhere' – working remotely – and 'unknown' do not). */
-const BLOCKING: ReadonlySet<string> = new Set(['busy', 'tentative', 'oof']);
 
 export class MicrosoftCalendar implements SignInProvider {
   private readonly d: ProviderDeps;
@@ -135,23 +131,6 @@ export class MicrosoftCalendar implements SignInProvider {
     const api = this.api(source);
     await api.respond(row.externalId, answer === 'accepted' ? 'accept' : answer === 'tentative' ? 'tentativelyAccept' : 'decline', comment?.trim() || undefined);
     return answer === 'declined' ? undefined : this.entry(await api.get(row.externalId));
-  }
-
-  async freeBusy(source: SourceRecord, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]> {
-    const api = this.api(source);
-    const out: FreeBusy[] = [];
-    for (let at = 0; at < addresses.length; at += SCHEDULE_BATCH) {
-      const batch = addresses.slice(at, at + SCHEDULE_BATCH);
-      const answers = new Map((await api.schedule(batch, from, to)).map((one) => [(one.scheduleId ?? '').toLowerCase(), one]));
-      for (const address of batch) {
-        const one = answers.get(address.toLowerCase());
-        if (!one || one.error) { out.push({ address, unknown: BUSY_NOT }); continue; }
-        const busy = (one.scheduleItems ?? []).filter((item) => BLOCKING.has(String(item.status)))
-          .map((item) => ({ startAt: utcInstant(item.start), endAt: utcInstant(item.end) })).filter((item) => Number.isFinite(item.startAt) && Number.isFinite(item.endAt));
-        out.push({ address, busy });
-      }
-    }
-    return out;
   }
 
   async disconnect(source: SourceRecord): Promise<void> {

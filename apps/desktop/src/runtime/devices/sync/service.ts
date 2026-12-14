@@ -13,7 +13,6 @@ import type { PeerHandler } from '../rpc-peer.ts';
 import { links } from './home.ts';
 import { RemotePaths } from './paths.ts';
 import { tabPositions } from './positions.ts';
-import { placeSchedules } from './tables.ts';
 import { EVERY_LINK, PROBE_MS, type LinkKind } from '../mesh.ts';
 import type { MethodOptions } from '../mesh-methods.ts';
 import { pingLink } from '../link-quality.ts'; // Fest 22.11.2026 G: a PC link's round trip and clock offset
@@ -101,8 +100,6 @@ export function startSync(input: SyncInput): Sync {
     }
   };
   const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping at link-up (link-quality.ts)
-  // Which PC fires a schedule follows the links (tables.ts placeSchedules).
-  const place = () => { try { placeSchedules(s); } catch (error) { s.log.warn('schedules not placed', { error: errorText(error) }); } };
   const off = s.bus.on('device.upserted', (device) => {
     if (device.self) return;
     if (device.kind !== 'pc') { // a phone or browser asks on its own; this device only tells it
@@ -114,12 +111,10 @@ export function startSync(input: SyncInput): Sync {
       online.delete(device.id);
       core?.offline(device.id);
       live?.linkDown(device.id);
-      if (device.status === 'revoked') place();
       return;
     }
     if (online.has(device.id)) return;
     online.add(device.id);
-    place();
     live?.linkUp(device.id);
     core?.online(device.id);
     measure(device.id);

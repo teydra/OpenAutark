@@ -11,7 +11,7 @@
 
 import type { Agent, AgentTemplate, OrgNode, Space } from '../model/org.ts';
 import type { Attachment, Conversation, ConversationSettings, ConversationSummary, Member, Message, SendMessageInput } from '../model/chat.ts';
-import type { CreateTaskInput, Schedule, ScheduleSpec, Task, TaskFilter, TaskStatus, TaskView, TodoRepeat } from '../model/tasks.ts';
+import type { CreateTaskInput, Task, TaskFilter, TaskStatus, TaskView, TodoRepeat } from '../model/tasks.ts';
 import type { KnowledgeItem, KnowledgeKind, ModeInfo, ModeSaveInput, ModeSaveResult, SkillInfo } from '../model/knowledge.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
 import type { FileRef, ResourceState, Settings, SettingsPatch, SystemInfo } from '../model/system.ts';
@@ -126,8 +126,6 @@ export interface Methods {
   'messages.delete': { params: { id: string }; result: { ok: true } };
   'messages.stop': { params: { conversationId: string; agentId?: string }; result: { ok: true } };
   'messages.retry': { params: { messageId: string }; result: { ok: true } };
-  /** T11: `priority` 'important' posts it as important (B-050 K4: 'silent' posts it quietly). */
-  'messages.schedule': { params: { conversationId: string; body: string; spec: ScheduleSpec; mentions?: string[]; priority?: 'normal' | 'important' | 'silent'; ultra?: boolean }; result: Schedule }; // ultra (B-057): Ultra suggested for the scheduled message
   'blocks.answer': { params: { messageId: string; blockIndex: number; answer: unknown; clientId?: string }; result: { ok: true; taskId?: string } };
   'blocks.state': { params: { messageId: string; blockIndex: number; state?: unknown }; result: { state: unknown } };
   /** Added by package B: raw HTML of an ```app fence, served by main at wf-sandbox://app/<messageId>/<blockIndex>. */
@@ -157,17 +155,10 @@ export interface Methods {
   /** Gives the task to `to` (as tasks.create); the receiver hears at once, the giver hears how it ends. */
   'tasks.give': { params: { id: string; to: string; note?: string }; result: TaskView };
   /** Ends a task: done (default; a to-do with a widget is answered) or dropped. */
-  'tasks.undo': { params: { id: string; changeId?: string }; result: TaskView }; // 17.11.2026: takes back the latest logged change of a task within 24 hours (the person's "Undo"; tasks/changes.ts)
   'tasks.finish': { params: { id: string; status?: 'done' | 'dropped'; answer?: unknown; note?: string; clientId?: string }; result: TaskView };
-  'tasks.answerCard': { params: { ids: string[]; reply?: string; choice?: string; decline?: boolean }; result: TaskView[] }; // P7: one answer for a "Waiting on you" card – every task on it hears it and stops waiting (tasks/cards.ts)
-  'tasks.laterCard': { params: { ids: string[]; until?: number }; result: TaskView[] }; // P7 "Later": the card rests until its follow-up (default tomorrow 09:00 local)
-  'tasks.handOverItem': { params: { id: string; itemId: string; to: string }; result: TaskView };
-  'tasks.runAgain': { params: { id: string; title?: string }; result: TaskView }; // P5 "Run again": a finished task as a new one, checklist ticks reset, same owners
   'tasks.delete': { params: { id: string }; result: { ok: true } };
   /** Human to-dos: open tasks assigned to the human, across all chats. */
   'todos.list': { params: { limit?: number } | void; result: TaskView[] };
-  /** "Show as" a widget type; with `repeat` (type 'timer') the to-do repeats at its time (Repeat › Daily · Weekdays · Weekly). */
-  'todos.changeWidget': { params: { id: string; type: string; repeat?: TodoRepeat }; result: TaskView };
   /** F03: snooze a to-do (by id or its chat block) for `minutes` or until a time (epoch ms). */
   'todos.snooze': { params: { id?: string; messageId?: string; blockIndex?: number; minutes?: number; until?: number }; result: TaskView };
   'todos.stopRepeating': { params: { id: string }; result: TaskView };
@@ -176,12 +167,6 @@ export interface Methods {
   /** F06: removes a to-do the person added (agents' to-dos are declined instead). */
   'todos.remove': { params: { id: string }; result: { ok: true } };
   /** `all`: the paused and ended ones too – the default for the person; an agent's own `wf` gets the running ones unless it asks (owner 21.11.2026). */
-  'schedules.list': { params: { conversationId?: string; ownerId?: string; all?: boolean } | void; result: Schedule[] };
-  /** T11: `body`/`priority`/`mentions` reword a scheduled message (an agent's too) – `body` alone an agent's reminder note; `conversationId` moves a message to another chat (owner 21.11.2026). */
-  'schedules.update': { params: { id: string; conversationId?: string; active?: boolean; spec?: ScheduleSpec; title?: string; body?: string; priority?: 'normal' | 'important' | 'silent'; mentions?: string[] }; result: Schedule };
-  'schedules.delete': { params: { id: string }; result: { ok: true } };
-  /** T11: the next fire times of a spec (default 3, at most 10; `runs` already made count against maxRuns). Read-only. */
-  'schedules.preview': { params: { spec: ScheduleSpec; count?: number; runs?: number }; result: { times: number[] } };
 
   // ----------------------------------------------------------------- knowledge, skills, modes
   /** `kinds` (CTX5): several kinds at once. B-044: `before` = saved before ("Older than"); the first page names the kinds stored at all (`kinds`). */

@@ -14,7 +14,6 @@ import { doingText } from '../../../src/ui/chat/live-text.ts';
 import { heldIn } from '../../../src/ui/tasks/asks.ts';
 import { approvalWidget } from '../../../src/runtime/tasks/approval-todo.ts';
 import { secureWords, switchLabel } from '../../../src/shared/text/permission-words.ts';
-import { waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import { parseUiFence } from '../../../src/shared/blocks/parse.ts';
 
 type Options = { options: Array<{ value: string; label: string; more?: boolean }>; moreLabel?: string };
@@ -71,14 +70,6 @@ test('the card no longer says where to change the mode (Switch to Trust AI is be
   assert.equal(secureWords('this PC', 'en'), 'Secure mode is on for this PC, so Autark asks you first.');
   assert.equal(secureWords('diesem PC', 'de'), 'Secure mode ist auf diesem PC an, darum fragt Autark dich zuerst.');
   assert.equal(secureWords(undefined, 'en'), 'Secure mode is on for your computer, so Autark asks you first.', 'the only computer: no host name (#640)');
-});
-
-test('a waiting card offers only the choices in front; an option behind More is no quick answer', () => {
-  const askTask = { ...ask('task_ask00021', 'ch_held0004'), assigneeId: 'human' } as unknown as Task;
-  const work = view('task_work0021', { status: 'waiting', waitingOn: { on: 'task', ids: ['task_ask00021'], why: 'Tom waits for the step', since: 5 } } as Partial<TaskView>) as unknown as Task;
-  const [card] = waitingCards([askTask, work], 100);
-  assert.equal(card?.kind, 'choice', JSON.stringify(card));
-  assert.deepEqual(card.options?.map((o) => o.label), ['Allow once', 'No']);
 });
 
 test('any choice may put options behind its More: the block keeps the flag', () => {

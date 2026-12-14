@@ -1,6 +1,5 @@
 // The Microsoft Graph calls an Outlook calendar needs (29.11.2026, v1.0): the signed-in person (/me), their main calendar
-// (calendarView with paging, create, change, delete, accept / tentatively accept / decline) and other people's
-// free/busy (getSchedule). Times are asked for in UTC and bodies as text. A 401 asks the token source for a fresh access
+// (calendarView with paging, create, change, delete, accept / tentatively accept / decline). Times are asked for in UTC and bodies as text. A 401 asks the token source for a fresh access
 // token once; a second 401 means the sign-in is gone (ReconnectNeeded). Answers are data from outside, never
 // instructions.
 // Owns: those calls. Never: a token, a URL with a query or a response body in a log or an error text.
@@ -13,13 +12,9 @@ import { EVENT_FIELDS, type GraphEvent } from './graph-events.ts';
 export const GRAPH_API = 'https://graph.microsoft.com/v1.0';
 /** Pages of 200 read per window at most. */
 const MAX_PAGES = 40;
-/** Addresses per getSchedule call. */
-export const SCHEDULE_BATCH = 20;
 
 /** The access token of the source; `fresh` after a 401. */
 export type TokenSource = (fresh?: boolean) => Promise<string>;
-
-export interface GraphSchedule { scheduleId?: string; error?: unknown; scheduleItems?: Array<{ status?: string; start?: { dateTime?: string }; end?: { dateTime?: string } }> }
 
 const HEADERS = { prefer: 'outlook.timezone="UTC", outlook.body-content-type="text"' };
 const id = (value: string) => encodeURIComponent(value);
@@ -107,14 +102,5 @@ export class GraphApi {
   /** Answers an invitation and tells the organizer. */
   async respond(eventId: string, action: 'accept' | 'tentativelyAccept' | 'decline', comment?: string): Promise<void> {
     await this.call<void>(`/me/events/${id(eventId)}/${action}`, { method: 'POST', json: { sendResponse: true, ...(comment ? { comment } : {}) } });
-  }
-
-  /** The schedules of up to SCHEDULE_BATCH addresses in [from, to). */
-  async schedule(addresses: readonly string[], from: number, to: number): Promise<GraphSchedule[]> {
-    const time = (at: number) => ({ dateTime: new Date(at).toISOString().slice(0, 19), timeZone: 'UTC' });
-    const answer = await this.call<{ value?: GraphSchedule[] }>('/me/calendar/getSchedule', {
-      method: 'POST', json: { schedules: addresses, startTime: time(from), endTime: time(to), availabilityViewInterval: 30 },
-    });
-    return answer?.value ?? [];
   }
 }

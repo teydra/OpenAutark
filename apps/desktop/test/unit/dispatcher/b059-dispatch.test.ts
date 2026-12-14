@@ -55,7 +55,7 @@ test('B-059 #17: an executor that throws after its run started posts its failed 
   assert.equal(bubble.state, 'failed');
   assert.equal(bubble.meta.error, 'The turn failed unexpectedly.');
   // 04.12.2026: the crashed turn is not re-run by the queue – only its check-in looks again, after half an hour (runtime/idle)
-  assert.deepEqual(openWakes(h.db).map((wake) => [wake.reason, wake.due_at - h.clock.now()]), [['schedule', 30 * MINUTE]]);
+  assert.deepEqual(openWakes(h.db), [], 'nothing comes back by itself');
   assert.equal(h.org.get('ag_tom')!.status, 'idle');
 });
 

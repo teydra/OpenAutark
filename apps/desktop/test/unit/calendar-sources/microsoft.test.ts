@@ -242,25 +242,6 @@ test('remove deletes the entry and a missing one counts as done; reply accepts o
   await assert.rejects(provider.reply(source, row('gone'), 'accepted'), /not in the Outlook calendar/);
 });
 
-test('free/busy asks in batches of 20; an error schedule is "unknown", free items are no busy time', async () => {
-  const { w, source } = await connected();
-  const from = w.vienna('2026-11-06', '08:00');
-  const to = w.vienna('2026-11-06', '18:00');
-  w.fake.schedules.set('kim@example.com', { scheduleId: 'kim@example.com', scheduleItems: [
-    { status: 'busy', start: { dateTime: '2026-11-06T09:00:00.0000000', timeZone: 'UTC' }, end: { dateTime: '2026-11-06T10:00:00.0000000', timeZone: 'UTC' } },
-    { status: 'free', start: { dateTime: '2026-11-06T11:00:00.0000000', timeZone: 'UTC' }, end: { dateTime: '2026-11-06T12:00:00.0000000', timeZone: 'UTC' } },
-    { status: 'tentative', start: { dateTime: '2026-11-06T13:00:00.0000000', timeZone: 'UTC' }, end: { dateTime: '2026-11-06T14:00:00.0000000', timeZone: 'UTC' } }] });
-  w.fake.schedules.set('lee@other.com', { scheduleId: 'lee@other.com', error: { responseCode: 'ErrorMailRecipientNotFound' } });
-  const result = await w.provider.freeBusy(source, ['Kim@Example.com', 'lee@other.com', 'free@example.com'], from, to);
-  assert.deepEqual(result, [
-    { address: 'Kim@Example.com', busy: [{ startAt: Date.parse('2026-11-06T09:00:00Z'), endAt: Date.parse('2026-11-06T10:00:00Z') }, { startAt: Date.parse('2026-11-06T13:00:00Z'), endAt: Date.parse('2026-11-06T14:00:00Z') }] },
-    { address: 'lee@other.com', unknown: 'Their calendar does not share free/busy with this account.' },
-    { address: 'free@example.com', busy: [] }]);
-  const many = Array.from({ length: 45 }, (_, i) => `p${i}@example.com`);
-  assert.equal((await w.provider.freeBusy(source, many, from, to)).length, 45);
-  assert.equal(w.fake.bodies('POST', '/me/calendar/getSchedule').map((body) => body.schedules.length).join(','), '3,20,20,5');
-});
-
 test('a stale access token is refreshed once; a sign-in that is gone needs a new consent', async () => {
   const { w, source } = await connected();
   const { fake, provider } = w;

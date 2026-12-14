@@ -67,7 +67,7 @@ test('every paired device calls every method; the secure ones only over a secure
   const table = createHandlerTable();
   const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_x', secure });
   const denial = (method: string, scope: ClientScope) => scopeDenial(table.get(method)!.rule, scope);
-  for (const method of ['todos.list', 'tasks.addLine', 'chats.list', 'messages.send', 'tasks.list', 'agents.update', 'settings.update', 'schedules.update', 'runs.cancel']) {
+  for (const method of ['todos.list', 'tasks.addLine', 'chats.list', 'messages.send', 'tasks.list', 'agents.update', 'settings.update', 'runs.cancel']) {
     assert.equal(denial(method, device(false)), undefined, method + ' over plain LAN http');
   }
   for (const method of ['secrets.list', 'accounts.list', 'files.readPath', 'chats.delete', 'files.open', 'system.resources', 'skills.delete']) {

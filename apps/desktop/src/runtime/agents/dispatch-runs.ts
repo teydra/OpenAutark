@@ -27,10 +27,6 @@
 // settled as its abort said, the slot handed on; the late end of the hung work changes no bookkeeping here. B-057: a split
 // lane too – its run closed; after the person's Stop the split service is told (turnEndedEarly: stopped), after a
 // shutdown's cut it hears the hung turn's own late end.
-// 04.12.2026 (check-in, DESIGN-2 §3): every end of a main-lane turn – done, failed, skipped, cut, crashed or released – goes to
-// runtime/idle/turn-end.ts turnEnded in finish, once its wakes are settled: its outcome (RunEntry.outcome: idle, worked,
-// unanswered, call, error; a crash is 'failed', a turn released or never started 'interrupted'), the person's Stop, whether
-// its wakes went back (`back`) and whether only check-ins started it (RunEntry.checkIn) decide the agent's check-in.
 // Owns: the running map (from before routing to the run's end), RunEntry, abort kinds, settling a
 // turn's wakes (done, released, or released for a retry), closing a crashed run, live notes and the activity rows (with the route the turn reports,
 // B-048 E4.5 – B-080: also after a model switch inside the turn, setModelInTurn – and the origin, B-054; B-083: with the
@@ -57,8 +53,6 @@ import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
 import { QUEUE_WORDS, longWaitLine, type TurnMemoryGate } from './dispatch-memory.ts';
-import { turnEnded, type IdleOutcome } from '../idle/turn-end.ts';
-import { isCheckInWake } from '../idle/check-in.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import type { Timers } from '../flow/timers.ts';
 
@@ -98,12 +92,10 @@ export interface RunEntry {
   /** B-054: what started the run (the group's origin). */
   origin?: Origin;
   wakeIds: string[];
-  /** 04.12.2026: every wake of its group was a check-in and none rode along (runtime/idle counts such turns). */
-  checkIn?: boolean;
   /** A person waits on this turn (awaited-line.ts personWaits): the turn gate lets it go first. */
   person?: boolean;
-  /** 04.12.2026: how its executor ended (a crash: 'failed' with the error) – the check-in's table reads it in finish. */
-  outcome?: IdleOutcome;
+  /** How its executor ended (a crash: 'failed' with the error). */
+  outcome?: Pick<TurnOutcome, 'declined'> & { status: TurnOutcome['status'] | 'interrupted'; error?: string };
   /** B-054: the most claims any of its wakes had (WakeQueue.claim counts them) – the retry's backoff. */
   attempts: number;
   controller: AbortController;
@@ -210,7 +202,6 @@ export class RunningTurns {
       ...(group.origin ? { origin: group.origin } : {}), wakeIds: wakeIds([group]),
       attempts: Math.max(0, ...group.wakes.map((wake) => wake.attempts ?? 0)), startedAt: now,
     });
-    if (group.wakes.length && group.wakes.every(isCheckInWake)) entry.checkIn = true;
     if (personWaits(services, agent.id, group, conversationId)) entry.person = true;
     let snapshot: ClaimedWakeInitiator | undefined;
     try {
@@ -310,12 +301,6 @@ export class RunningTurns {
       } catch (error) {
         services.log.warn('wake bookkeeping failed', { agentId: entry.agentId, error: String(error) });
       }
-      // 04.12.2026: with the wakes settled, the check-in's table moves or ends the agent's one row (runtime/idle/turn-end.ts;
-      // it never throws) – before onEnded can start the next turn.
-      turnEnded(services, {
-        agentId: entry.agentId, conversationId: entry.conversationId, taskId: entry.taskId, stopKind: entry.control.stopKind, checkIn: entry.checkIn,
-        back: entry.settle === 'release' || entry.retryAt !== undefined,
-      }, entry.outcome ?? { status: 'interrupted' });
     }
     this.live.emit(); // B-057: its splits still running keep the agent working after the main turn
     this.onEnded(entry.agentId, entry.split !== undefined, entry);

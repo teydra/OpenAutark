@@ -3,7 +3,7 @@
 // gone (home.ts isGone: a minute out of reach, longer while it updates): the online home with the smallest id (goesOn), this PC when it is that one. It
 // writes itself as the agent's PC through the org service (the row is stamped and travels; the PC it left stays one of its
 // homes), keeps whose agent it took and logs one line; the arrival (agents/move.ts) writes the one line the agent reads and
-// runs its wakes here; its schedules follow the lease (home.ts firesHere). What the old holder wrote meanwhile arrives at
+// runs its wakes here; its watches follow the lease (home.ts firesHere). What the old holder wrote meanwhile arrives at
 // their next link-up; when it ran the agent after the takeover, the agent stays its (tables.ts agents). wakes.ts handOver asks here where an agent's due wakes go (handOverTargets): they wait while its record
 // waits while its leave here is under way (agents/move.ts, leaving); with none of their PCs online they go to the home that takes
 // the lease. While one of my PCs is out of reach, a look every RECHECK_MS (and at every device change) – no busy loop.

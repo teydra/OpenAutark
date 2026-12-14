@@ -49,7 +49,6 @@ import { useContextMenu } from '../lib/context-menu.tsx';
 import type { MenuOpen } from '../lib/context-menu.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
-import { ScheduledLine } from './ScheduledLine.tsx';
 import { statusText } from './status-text.ts';
 import { burstView, isWaitLine, quoteOf } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
@@ -260,7 +259,6 @@ export function StatusGroup(props: { messages: Message[] }) {
   const last = list[list.length - 1];
   const byId = new Map(list.map((message) => [message.id, message]));
   const row = (message: Message) => {
-    if (message.meta.status?.type === 'schedule_created') return <ScheduledLine key={message.id} message={message} />; // B-044: "Scheduled · <when>" → Chat details › Scheduled
     return <StatusLineRow key={message.id} message={message} text={statusText(message)} />; // a cut-off call in the run line's words (status-text.ts)
   };
   const fold = (key: string, expanded: boolean, label: string) => (

@@ -1,6 +1,6 @@
 // Chat details (inside the chat side panel; its name and X sit in the chat header row): a search over this
-// chat's messages, the members (a press leads to the agent), the notes row (opens the chat's notes in the side pane) and
-// what is scheduled. What can be done
+// chat's messages, the members (a press leads to the agent) and the notes row (opens the chat's notes in the side pane).
+// What can be done
 // with the chat itself – pin, mute, rename, image, export, archive, leave, delete – is its right-click menu
 // (chat-actions.ts) on the chat row and the header's title; anything else the person tells an agent.
 // 04.12.2026 (a task opens as the normal chat): a task's room shows the task's facts first (tasks/TaskFacts.tsx – Done ·
@@ -16,7 +16,6 @@ import { TaskFacts } from '../tasks/TaskFacts.tsx';
 import { Members, visibleMemberRows } from './details/Members.tsx';
 import { MessageSearch } from './details/MessageSearch.tsx';
 import { Notes } from './details/Notes.tsx';
-import { Schedules } from './details/Schedules.tsx';
 
 export function ChatDetails(props: { chat: ConversationSummary }) {
   const { chat } = props;
@@ -44,7 +43,6 @@ export function ChatDetails(props: { chat: ConversationSummary }) {
         <>
           <Members chat={chat} rows={rows} heading={group ? 'Members' : countLabel} />
           <Notes chat={chat} />
-          <Schedules conversationId={chat.id} />
         </>
       )}
     </div>
