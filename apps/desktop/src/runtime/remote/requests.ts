@@ -18,6 +18,9 @@ import { plainLabel } from '../../shared/text/device-label.ts';
 import { roleText, sealGrant, type Cert } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { fail, parseJoiner, type JoinerInfo, type Reply } from '../devices/pair-proof.ts';
+import { currentCaller } from '../rpc/caller.ts';
+import { secureScope } from '../rpc/table.ts';
+import { isPersonScope } from '../security/rpc-guard.ts';
 import { sas, type Key } from '../../shared/link/index.ts';
 
 export const REQUEST_TTL_MS = 5 * 60_000;
@@ -134,6 +137,11 @@ export class TargetRequests {
     const refusal = this.deps.mayAccept(decider, user ?? 'new');
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (!accept) return this.end(request, 'declined', 'The other device declined.');
+    // Inherited RPC context can only veto Accept. No session proves human presence for this join.
+    const caller = currentCaller();
+    if (caller && (!isPersonScope(caller.scope) || !secureScope(caller.scope))) {
+      throw new WorkforceError('forbidden', 'This caller cannot accept a device request.');
+    }
     request.accepted = { ...(user !== undefined ? { user } : {}), ...(newPerson ? { newPerson } : {}), ...(naming.replace ? { replace: true } : {}) };
     const label = plainLabel(naming.name ?? '', 60);
     if (label) request.info = { ...request.info, name: label };
