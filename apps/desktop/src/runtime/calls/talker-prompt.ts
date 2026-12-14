@@ -77,6 +77,16 @@ export function voiceAskAgain(team: boolean): string {
 /** The tags that end my answer and are never spoken. */
 const TAGS = 'What goes on to my own work stands at the end of my answer and is not spoken: <main now>what I pass on</main> reaches my work inside its running turn, <main next>what I pass on</main> at its next step. Everything else I write is what I say.';
 
+/** A call with a floor: whose turn this answer is – said with the person's lines, or alone for a turn the floor gave. */
+export function voiceSpeaksNow(name: string, turn: { why: 'named' | 'tap' | 'bid'; about?: string } | undefined, lines: boolean): string {
+  const open = `I open with <as name="${name}">.`;
+  const own = `I say only ${name}'s own part: every other agent speaks for itself, after me.`;
+  if (lines) return `${name} speaks now. ${own} ${open}`;
+  if (turn?.why === 'named') return `It is ${name}'s turn: the person asked for ${name} by name in what they just said, and ${name} has not answered yet. ${own} ${open}`;
+  const why = turn?.about ? ` – to add: ${flat(turn.about, 120)}` : '';
+  return `It is ${name}'s turn: ${name} asked to speak${why}. ${own} Short, and only what was not said yet; if nothing is new, <silent/>. ${open}`;
+}
+
 /** The stable part of the call's session: who I am, how I speak on a call, and what my work knows right now. */
 export function voiceSystem(s: RuntimeServices, agentId: string, conversationId: string, team?: TalkTeam): string {
   const agent = quiet(() => s.org.get(agentId), undefined);

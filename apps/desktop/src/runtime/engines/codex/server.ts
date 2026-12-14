@@ -107,20 +107,24 @@ export class CodexServer {
   private readonly threads = new Map<string, ThreadHandler>();
   private readonly idle: IdleStop;
   private loginStamp: string | undefined; // the home's login file when the process started
-  /** Readings running on the current process. */
-  private readers = 0;
-  /** Connections only readings used: no idle timer; they end after their last reading, and their end (or failed start) warns nothing. */
-  private readonly quiet = new WeakSet<RpcClient>();
+  /** A reading can outlive its connection. Each connection owns its count and stays quiet until work takes it over. */
+  private readonly usage = new WeakMap<RpcClient, { readers: number; quiet: boolean }>();
   /** The Codex version from initialize's userAgent (undefined until a start, or when it names none). */
   cliVersion: string | undefined;
 
   constructor(options: CodexServerOptions) {
     this.options = options;
     this.key = options.key;
-    this.idle = idleShutdown(options.idleMs, () => void this.dispose());
+    this.idle = idleShutdown(options.idleMs, () => {
+      // A read can outlast the idle deadline of a worker previously used for a turn.
+      if (this.readers) this.idle.touch();
+      else void this.dispose();
+    });
   }
 
   get running(): boolean { return Boolean(this.client && !this.client.isClosed); }
+
+  private get readers(): number { return this.client ? this.usage.get(this.client)!.readers : 0; }
 
   /** The open connection, if any – never starts or restarts the process (C4: "Stop all work" reaches only what runs). */
   get current(): RpcClient | undefined { return this.running ? this.client : undefined; }
@@ -134,7 +138,11 @@ export class CodexServer {
       await this.dispose();
     }
     const client = this.current ?? await (this.starting ??= this.start(use).finally(() => { this.starting = undefined; }));
-    if (use === 'work' && this.quiet.delete(client)) this.idle.touch(); // work takes a reading's process over
+    const usage = this.usage.get(client)!;
+    if (use === 'work' && usage.quiet) {
+      usage.quiet = false;
+      this.idle.touch();
+    }
     return client;
   }
 
@@ -144,12 +152,13 @@ export class CodexServer {
    */
   async reading<T>(use: (rpc: RpcClient) => Promise<T>): Promise<T> {
     const rpc = await this.rpc('reading');
-    this.readers++;
+    const usage = this.usage.get(rpc)!;
+    usage.readers++;
     try {
       return await use(rpc);
     } finally {
-      this.readers--;
-      if (!this.readers && this.client === rpc && this.quiet.has(rpc)) this.endReading();
+      usage.readers--;
+      if (!usage.readers && this.client === rpc && usage.quiet) this.endReading();
     }
   }
 
@@ -252,7 +261,8 @@ export class CodexServer {
     });
     this.lease = lease;
     const client = new RpcClient(lease.child);
-    if (use === 'reading') this.quiet.add(client); // a reading's process – until work takes it over (rpc)
+    const usage = { readers: 0, quiet: use === 'reading' };
+    this.usage.set(client, usage);
     client.handler = (method, params) => this.route(method, params);
     client.onNotification((note) => this.dispatch(note));
     client.onClose((closed) => {
@@ -261,7 +271,7 @@ export class CodexServer {
       // left its app-server running (four at once on the server), the next call started another, and a thread delete found
       // its thread "already has an active writer" in the one left behind. (A reading's process has exited by now: nothing to kill.)
       void lease.release().catch(() => undefined);
-      if (this.quiet.has(client)) return; // a reading's process (ended after it, or failed to start): no threads, no warning
+      if (usage.quiet) return; // a reading's process (ended after it, or failed to start): no threads, no warning
       if (!/disposed/.test(closed.message)) this.options.log?.('codex connection closed', { account: this.key, reason: closed.message });
       for (const handler of this.threads.values()) handler.onNotification({ method: 'workforce/closed', params: {} });
       this.threads.clear();

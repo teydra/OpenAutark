@@ -10,7 +10,7 @@ import type { EventMap, EventName } from '../../../src/shared/api/events.ts';
 import type { LoadCall } from '../../../src/ui/lib/load.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import {
-  calendarWindow, dayClock, dayRange, loadDay, localDate, nextDayChange, nextMidnight, wireDay, withEvent, withoutEvent,
+  calendarWindow, dayClock, dayRange, daySession, listEvents, loadDay, localDate, nextDayChange, nextMidnight, wireDay, withEvent, withoutEvent,
 } from '../../../src/ui/lib/day-store.ts';
 import type { CalendarWindow, DayEvents } from '../../../src/ui/lib/day-store.ts';
 
@@ -68,6 +68,7 @@ function fakeCall(answers: Record<string, unknown>): { call: LoadCall; calls: Ar
 }
 
 test('loadDay: nothing is asked for that the session does not allow; the owner gets the window', async () => {
+  assert.equal(daySession, undefined, 'the shared client has no Electron admission, even with owner grants');
   session.value = null; // a phone before session.info: allowed nothing
   calendarWindow.value = null;
   const none = fakeCall({});
@@ -83,7 +84,12 @@ test('loadDay: nothing is asked for that the session does not allow; the owner g
   assert.deepEqual(calendarWindow.peek()?.list.events.map((entry) => entry.id), ['a']);
 
   const failing = fakeCall({}); // no calendar service yet ('unavailable'): what is shown stays
+  const saved = calendarWindow.peek();
   await loadDay(undefined, { call: failing.call, now: D2410 + 9 * H });
+  assert.equal(calendarWindow.peek(), saved, 'keep the shared window through an offline refresh');
+  const month = fakeCall({ 'calendar.list': list([event('month')]) });
+  assert.deepEqual((await listEvents(dayRange('2026-10-01', TZ, 42), month.call)).map((row) => row.id), ['month']);
+  assert.equal(calendarWindow.peek(), saved, 'the month still reads beside the shared window');
   assert.equal(calendarWindow.peek()?.list.events.length, 1);
 
   const week = dayRange('2026-10-26', TZ, 7);

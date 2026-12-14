@@ -152,8 +152,8 @@
    "minApp": "0.3.48"
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 6,
-   "sha256": "f3982a35c25cdae0daf56d441f6e085c59c6022f9d9dcfbedfa640d7ba728bab",
+   "v": 7,
+   "sha256": "f2a7a00123b47f801931ddec6ad1dac06d08393db5e4ad28854c85edd87fadb9",
    "minApp": "0.3.48"
   },
   "skills/answer-my-phone/SKILL.md": {

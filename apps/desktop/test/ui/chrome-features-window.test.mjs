@@ -34,12 +34,14 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = `http://127.0.0.1:${server.address().port}`;
   let launchedAt = 0; // a restart reads the runtime.json of its own start (lib/runtime-info.mjs)
-  const launch = () => { launchedAt = Date.now(); return electron.launch({
+  const launch = (flags = []) => { launchedAt = Date.now(); return electron.launch({
     executablePath: path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
-    args: [root], cwd: root, timeout: 60_000,
+    args: [...flags, root], cwd: root, timeout: 60_000,
     env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1' }),
   }); };
-  let app = await launch();
+  // capturePage can fail with UnknownVizError under Xvfb on GitHub-hosted Linux.
+  const hostedLinux = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted';
+  let app = await launch(hostedLinux ? ['--disable-gpu'] : []);
   let rpc;
   t.after(async () => {
     await page?.screenshot({ path: path.join(out, 'last.png'), timeout: 5000 }).catch(() => {});

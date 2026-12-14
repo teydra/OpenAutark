@@ -178,7 +178,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   void network.announceCaps().catch((error: unknown) => log.warn('device caps not announced', { error: String(error) }));
   // Detection runs CLI status commands – in the background, then the model catalog follows.
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.
-  void core.refreshDetection().then(() => { core.accountMonitor.activity(); return core.catalog.refresh(); }).catch((error) => log.warn('initial catalog refresh failed', { error: String(error) }));
+  void core.refreshDetection().then(() => { core.accountMonitor.activity(); return core.catalog.refresh({ startup: true }); }).catch((error) => log.warn('initial catalog refresh failed', { error: String(error) }));
 
   // Claude Code and Codex learn new models with new versions: each updates shortly after start and every 6 h, then the catalog lists again.
   const offCliUpdate = keepClisCurrent({

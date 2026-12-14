@@ -89,7 +89,7 @@ test('with a floor: the same answer becomes wishes – to the floor with the per
   assert.match(gateLine(g.asked[0]), /The person now says: "Wie laufen Posts und Mails\?"/);
 });
 
-test('bids reach the floor only for agents still listening that may join', async () => {
+test('bids reach the floor for every agent in the call or listening that may join', async () => {
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   const g = passSetup({ floor: true, closedTo: ['ag_lina'], answer: async () => { await held; return { live: true, bids: [{ agentId: 'Carla', about: 'a' }, { agentId: 'Lina', about: 'b' }] }; } });
@@ -99,7 +99,7 @@ test('bids reach the floor only for agents still listening that may join', async
   g.hub.setRole('call_1', 'ag_carla', 'in', 'person'); // the person brought Carla in meanwhile
   release();
   await pending;
-  assert.deepEqual(g.bids, [], 'Carla is in, Lina may not join: no bid left, the floor is not stepped');
+  assert.deepEqual(g.bids, [{ callId: 'call_1', heard: 0, bids: [{ agentId: 'ag_carla', about: 'a' }] }], 'Carla is in: she may still want to speak; Lina may not join');
   const off = passSetup({ closedTo: ['ag_lina'], answer: () => ({ live: true, bids: [{ agentId: 'Lina', about: 'b' }] }) });
   assert.deepEqual((await off.gate.utterance('call_1', 'Was meint ihr?', 'person-mic'))?.pick, [], 'floor off: the same rule as the pick');
 });
@@ -130,8 +130,10 @@ test('a pass at answerDone: only with a floor and listening agents; it reads the
   assert.equal(await one.gate.utterance('call_1', 'Wann liefern wir?', 'person-mic'), undefined);
   const everyoneIn = passSetup({ floor: true, agents: TEAM.slice(0, 2) });
   everyoneIn.hub.setRole('call_1', 'ag_carla', 'in', 'person');
-  assert.equal(await everyoneIn.gate.answered('call_1', 'ag_oskar'), undefined, 'nobody listening');
+  assert.equal(await everyoneIn.gate.answered('call_1', 'ag_carla'), undefined, 'nobody besides the lead and the one who just answered');
   assert.equal(off.asked.length + one.asked.length + everyoneIn.asked.length, 0, 'no Luna');
+  await everyoneIn.gate.answered('call_1', 'ag_oskar');
+  assert.equal(everyoneIn.asked.length, 1, 'an agent that is in already may want to add something');
 });
 
 test('one pass in flight: a waiting pass is dropped behind a newer moment – a sentence only behind a newer sentence', async () => {
@@ -200,7 +202,7 @@ function realCall(answers: Array<() => unknown | Promise<unknown>>) {
   return { s, entry, sink, said, role, floor: floorOf(s.services)! };
 }
 
-test('real hub: Ben\'s wish waits while Ava speaks, comes in at her answerDone – then nobody listens, so no second pass', async (t) => {
+test('real hub: Ben\'s wish waits while Ava speaks and comes in at her answerDone', async (t) => {
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   const c = realCall([async () => { await held; return { live: true, bids: [{ agentId: 'Ben', about: 'Laut Mail der 22.' }] }; }]);
@@ -219,7 +221,7 @@ test('real hub: Ben\'s wish waits while Ava speaks, comes in at her answerDone �
   assert.equal(c.role('ag_ben'), 'in', 'the floor granted him at her answerDone');
   assert.equal(c.entry.state.agents.find((agent) => agent.agentId === 'ag_ben')?.why, 'Laut Mail der 22.');
   assert.equal(c.entry.state.floor?.next?.agentId, 'ag_ben');
-  assert.equal(c.said.length, 1, 'nobody listening any more: no pass at answerDone');
+  assert.equal(c.said.length, 2, 'the pass at her answerDone ran');
   assert.equal(c.entry.state.gate?.pending, false);
 });
 
