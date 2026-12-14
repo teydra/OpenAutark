@@ -60,12 +60,42 @@ export function callRow(db: Db, runId: string, callId: string): JournalRow | und
 }
 
 interface JournalReader {
+  blocked(id: string): boolean;
   item(id: string): JournalRow | undefined;
   call(runId: string, callId: string): JournalRow | undefined;
 }
 
+// Check the result and its original keyed call before any JSON access, including in the ledger
+// store. A registry result has a :result suffix. A trace uses :call on its corresponding call.
+// A result must name its tool before we read its payload. Another call in the same run
+// cannot establish the result's origin, and the embedded callId is itself payload.
+const RESULT_KEY_BASE = "substr(ri.idem_key, 1, length(ri.idem_key) - length(':result'))";
+const CALL_KEY = `CASE WHEN instr(${RESULT_KEY_BASE}, ':') = 0 THEN ${RESULT_KEY_BASE} || ':call' ELSE ${RESULT_KEY_BASE} END`;
+export const REPLAYABLE_ITEM = `CASE
+  WHEN ri.kind = 'tool_call' OR ri.name = 'chat.search' THEN 0
+  WHEN ri.kind <> 'tool_result' THEN 1
+  WHEN ri.name IS NULL OR length(trim(ri.name)) = 0 THEN 0
+  WHEN ri.idem_key IS NULL THEN 1
+  ELSE NOT EXISTS (
+    SELECT 1 FROM run_items c WHERE c.idem_key = ${CALL_KEY}
+      AND (c.kind <> 'tool_call' OR c.run_id <> ri.run_id OR c.name IS NOT ri.name))
+  END`;
+
+const ORIGIN = `ri.id, ri.run_id, ri.kind, ri.name, ${REPLAYABLE_ITEM} AS allowed`;
+type Origin = Pick<JournalRow, 'id' | 'run_id' | 'kind' | 'name'> & { allowed: number | null };
+
+type Source = Pick<LedgerRow, 'ref' | 'kind' | 'run_id'>;
+
+function blocked(origin: Origin, row: Source): boolean {
+  if (!origin.allowed) return true;
+  const tool = row.kind === 'tool' || row.kind === 'skill' || row.kind === 'file';
+  if (origin.kind !== 'tool_result') return tool;
+  return !tool || origin.run_id !== row.run_id;
+}
+
 export type RawJournalCall = RawJournalRow & { call_id: string };
 export const JOURNAL_SQL = {
+  origins: `SELECT ${ORIGIN} FROM json_each(?) j CROSS JOIN run_items ri ON ri.id = j.value`,
   items: 'SELECT ri.id, ri.run_id, ri.kind, ri.name, ri.seq, ri.data FROM json_each(?) j CROSS JOIN run_items ri ON ri.id = j.value',
   calls: `WITH wanted(run_id, call_id) AS MATERIALIZED (
          SELECT DISTINCT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)
@@ -73,12 +103,13 @@ export const JOURNAL_SQL = {
        SELECT ri.id, ri.run_id, ri.kind, ri.name, ri.seq, ri.data, wanted.call_id
        FROM runs CROSS JOIN run_items ri INDEXED BY run_items_run ON ri.run_id = runs.run_id
        CROSS JOIN wanted ON wanted.run_id = ri.run_id
-          AND wanted.call_id = CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.callId') END
-       WHERE ri.kind = 'tool_call'
+          AND wanted.call_id = CASE WHEN ri.kind = 'tool_call' AND ri.name <> 'chat.search'
+            THEN CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.callId') END END
+       WHERE ri.kind = 'tool_call' AND ri.name <> 'chat.search'
        ORDER BY ri.seq DESC, ri.rowid DESC`,
 };
 
-function journalFromParsed(originals: JournalRow[], calls: RawJournalCall[]): JournalReader {
+function journalFromParsed(originals: JournalRow[], calls: RawJournalCall[], blocked: Set<string>): JournalReader {
   const items = new Map(originals.map((row) => [row.id, row]));
   const pairs = new Map<string, JournalRow>();
   for (const { call_id, ...row } of calls) {
@@ -86,6 +117,7 @@ function journalFromParsed(originals: JournalRow[], calls: RawJournalCall[]): Jo
     if (!pairs.has(key)) pairs.set(key, parsed(row));
   }
   return {
+    blocked: (id) => blocked.has(id),
     item: (id) => items.get(id),
     call: (runId, callId) => pairs.get(JSON.stringify([runId, callId])),
   };
@@ -93,23 +125,24 @@ function journalFromParsed(originals: JournalRow[], calls: RawJournalCall[]): Jo
 
 /** Bulk originals and their call pairs, for the rows the view/notice actually consults. Each relevant run is scanned
  * once, and only the matched calls' payloads are returned to JavaScript. No snapshot survives the synchronous read. */
-export function readJournal(db: Db, rows: ReadonlyArray<Pick<LedgerRow, 'ref' | 'kind'>>): JournalReader {
-  const ids = new Set<string>();
-  const toolIds = new Set<string>();
-  for (const { ref, kind } of rows) {
-    if (!ref?.startsWith('item:')) continue;
-    const id = ref.slice(5);
-    ids.add(id);
-    if (kind === 'tool' || kind === 'file' || kind === 'skill') toolIds.add(id);
+export function readJournal(db: Db, rows: readonly Source[]): JournalReader {
+  const refs = new Map<string, Source>();
+  for (const row of rows) if (row.ref?.startsWith('item:')) refs.set(row.ref.slice(5), row);
+  const origins = refs.size ? db.all<Origin>(JOURNAL_SQL.origins, [JSON.stringify([...refs.keys()])]) : [];
+  const denied = new Set<string>();
+  const ids: string[] = [];
+  for (const origin of origins) {
+    if (blocked(origin, refs.get(origin.id)!)) denied.add(origin.id);
+    else ids.push(origin.id);
   }
-  const items = ids.size ? db.all<RawJournalRow>(JOURNAL_SQL.items, [JSON.stringify([...ids])]).map(parsed) : [];
+  const items = ids.length ? db.all<RawJournalRow>(JOURNAL_SQL.items, [JSON.stringify(ids)]).map(parsed) : [];
   const wanted: Array<[string, string]> = [];
   for (const row of items) {
-    if (!toolIds.has(row.id)) continue;
+    if (row.kind !== 'tool_result') continue;
     const callId = row.data?.callId;
     if (typeof callId === 'string' && callId) wanted.push([row.run_id, callId]);
   }
-  return journalFromParsed(items, wanted.length ? db.all<RawJournalCall>(JOURNAL_SQL.calls, [JSON.stringify(wanted)]) : []);
+  return journalFromParsed(items, wanted.length ? db.all<RawJournalCall>(JOURNAL_SQL.calls, [JSON.stringify(wanted)]) : [], denied);
 }
 
 export function readItem(deps: Pick<OriginalDeps, 'db' | 'journal'>, id: string): JournalRow | undefined {
@@ -117,7 +150,9 @@ export function readItem(deps: Pick<OriginalDeps, 'db' | 'journal'>, id: string)
 }
 
 export function readCall(deps: Pick<OriginalDeps, 'db' | 'journal'>, runId: string, callId: string): JournalRow | undefined {
-  return deps.journal ? deps.journal.call(runId, callId) : callRow(deps.db, runId, callId);
+  if (!callId || deps.journal) return deps.journal?.call(runId, callId);
+  const row = deps.db.get<RawJournalCall>(JOURNAL_SQL.calls, [JSON.stringify([[runId, callId]])]);
+  return row && parsed(row);
 }
 
 /** The text of a journaled output: a string (engine-native) or a ToolOutput's parts (ours). */
@@ -191,15 +226,20 @@ export function toolOutput(deps: OriginalDeps, item: JournalRow, max: number): O
 }
 
 /** At the model-facing boundary, use the journal name, never a human-readable title or excerpt. */
-export function withheldTool(deps: Pick<OriginalDeps, 'db' | 'journal'>, row: Pick<LedgerRow, 'kind' | 'ref' | 'run_id' | 'origin_engine'>): { text: string; name?: string; reason: 'blocked' | 'unverified' } | undefined {
+export function withheldTool(deps: Pick<OriginalDeps, 'db' | 'journal'>, row: Source & Pick<LedgerRow, 'origin_engine'>): { text: string; name?: string; reason: 'blocked' | 'unverified' } | undefined {
+  const id = row.ref?.startsWith('item:') ? row.ref.slice(5) : undefined;
+  const origin = id && !deps.journal ? deps.db.get<Origin>(`SELECT ${ORIGIN} FROM run_items ri WHERE ri.id = ?`, [id]) : undefined;
+  if ((id && deps.journal?.blocked(id)) || (origin && blocked(origin, row))) {
+    return { text: '[Earlier tool result withheld. Its authorization cannot be verified.]', reason: 'blocked' };
+  }
   if (row.kind !== 'tool' && row.kind !== 'skill' && row.kind !== 'file') return undefined;
-  const item = row.ref?.startsWith('item:') ? readItem(deps, row.ref.slice(5)) : undefined;
+  if (origin?.name && !legacyNativeShell({ name: origin.name }, row.origin_engine ?? undefined)) return undefined;
+  const item = id && (origin || deps.journal) ? readItem(deps, id) : undefined;
   const result = item?.kind === 'tool_result' && item.run_id === row.run_id ? item : undefined;
-  // The persisted result's name is authoritative when present (the capture uses the same order).
   const call = result && typeof result.data.callId === 'string' ? readCall(deps, result.run_id, result.data.callId) : undefined;
-  const name = result?.name || call?.name;
+  const name = result?.name;
   if (name && legacyNativeShell({ name, ...managedRows(result, call) }, row.origin_engine ?? undefined)) return { text: legacyShellOmission(1), name, reason: 'blocked' };
-  if (!name && row.kind === 'tool') return { text: '[Earlier tool call omitted: its origin could not be verified.]', reason: 'unverified' };
+  if (!name) return { text: '[Earlier tool call omitted: its origin could not be verified.]', reason: 'unverified' };
   return undefined;
 }
 
@@ -229,10 +269,10 @@ export function originalOf(deps: OriginalDeps, row: LedgerRow, max: number): Ori
 
 /** The arguments of the call behind a tool item (a path it names is no invention of whoever condenses its output). */
 export function callArgsOf(deps: OriginalDeps, row: LedgerRow): string | undefined {
-  if (!row.ref?.startsWith('item:')) return undefined;
-  const result = journalRow(deps.db, row.ref.slice(5));
+  if (row.pruned_at !== null || !row.ref?.startsWith('item:') || withheldTool(deps, row)) return undefined;
+  const result = readItem(deps, row.ref.slice(5));
   if (!result || result.kind !== 'tool_result' || typeof result.data.callId !== 'string') return undefined;
-  const args = callRow(deps.db, result.run_id, result.data.callId)?.data.args;
+  const args = readCall(deps, result.run_id, result.data.callId)?.data.args;
   return args === undefined ? undefined : safe(deps, typeof args === 'string' ? args : JSON.stringify(args));
 }
 

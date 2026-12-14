@@ -160,7 +160,7 @@ test('identity-sync P2: a call for a linked PC is gated there, not here – what
       list: () => [{ id: 'dev_self', name: 'Laptop', kind: 'pc', self: true, caps: {}, n: 1 }, { id: 'dev_tower', name: 'Tower', kind: 'pc', status: 'online', self: false, caps: { version: version.now }, n: 2 }],
       call: async (deviceId: string) => { forwarded.push(deviceId); return { content: [{ type: 'text', text: 'written' }] }; },
     },
-    modes: { get: () => ({ key: 'general', tools: ['*'] }) }, runs: { item: () => ({ id: 'ri' }), updateItem: () => undefined }, db: { get: () => undefined },
+    modes: { get: () => ({ key: 'general', tools: ['*'] }) }, runs: { item: () => ({ id: 'ri' }), updateItem: () => undefined }, db: { get: () => undefined, all: () => [] },
     secrets: { redact: (text: string) => text, list: () => [] }, org: { list: () => [], get: () => undefined }, security, settings: { get: () => ({ profile: { name: 'Mia' } }) },
     paths: { data: path.resolve('fx3-data'), workspace: path.resolve('fx3-ws') }, log: { debug() {}, info() {}, warn() {}, error() {} },
   } as unknown as RuntimeServices;
