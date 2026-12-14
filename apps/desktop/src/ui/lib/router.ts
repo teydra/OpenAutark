@@ -130,6 +130,9 @@ export const route = signal<Route>(typeof location === 'undefined' ? { view: 'ta
 /** Last non-settings route, so closing Settings returns where the user was. */
 let lastWorkRoute: Route = route.value.view === 'settings' ? { view: 'tasks' } : route.value;
 
+/** Keep a workspace fallback even when a live Team profile becomes the Settings return. */
+let lastWorkspace: Route = lastWorkRoute.view === 'team' ? { view: 'tasks' } : lastWorkRoute;
+
 /** A chat route to a task's room (`chat.task`: a task has its id) opens that task instead; undefined for any other route. */
 export function roomOpensTask(at: Route, chat: { task?: true } | undefined): Route | undefined {
   return at.view === 'chat' && chat?.task ? { view: 'tasks', task: at.id } : undefined;
@@ -140,7 +143,9 @@ export function navigate(requested: Route, options: { replace?: boolean } = {}):
     : requested.view === 'team' && !requested.agentId && !requested.personId && !requested.addPerson ? teamDirectory()
     : requested;
   const hash = formatRoute(next);
-  if (route.value.view !== 'settings') lastWorkRoute = route.value;
+  const current = route.value;
+  if (current.view !== 'settings') lastWorkRoute = current;
+  if (current.view !== 'settings' && current.view !== 'team') lastWorkspace = current;
   if (location.hash === hash) { route.value = next; return; }
   if (options.replace) history.replaceState(history.state, '', hash); // a replace keeps whether an entry stands behind it
   else history.pushState({ [PUSHED]: true }, '', hash);
@@ -166,6 +171,13 @@ export function canGoBack(): boolean {
  */
 export function routeLink(next: Route): { href: string; onClick: (event: Event) => void } {
   return { href: formatRoute(next), onClick: (event) => { event.preventDefault(); navigate(next); } };
+}
+
+/** Removal can finish on the profile or after Back has already opened Settings. */
+export function personRemoved(personId: string): void {
+  const current = route.value;
+  if (current.view === 'team' && current.personId === personId) navigate(teamDirectory(), { replace: true });
+  if (lastWorkRoute.view === 'team' && lastWorkRoute.personId === personId) lastWorkRoute = lastWorkspace;
 }
 
 export function closeSettings(): void {

@@ -17,7 +17,7 @@ import type { MenuSection } from '../lib/popover.tsx';
 import { confirm } from '../lib/dialog.tsx';
 import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { go, navigate, route } from '../lib/router.ts';
+import { go, navigate, personRemoved, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { setChatPanel } from '../lib/shell-state.ts';
 import { allAgents, isMobile, upsertById, upsertChat } from '../lib/store.ts';
@@ -106,8 +106,7 @@ async function removePerson(person: Person): Promise<void> {
   try {
     await rpc.call('people.remove', { id: person.id });
     dropPerson(person.id);
-    const current = route.value;
-    if (current.view === 'team' && current.personId === person.id) navigate({ view: 'team' }, { replace: true });
+    personRemoved(person.id);
   } catch (error) {
     toastError(error, 'Could not remove');
   }

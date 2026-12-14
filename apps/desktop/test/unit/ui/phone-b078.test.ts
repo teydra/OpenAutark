@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { autarkBack, nextBack, startBack } from '../../../src/ui/pwa/back.ts';
 import { addBackLayer, backLayerOpen } from '../../../src/ui/lib/back-layers.ts';
-import { back as headerBack, formatRoute, go, navigate, parseRoute, startRouter, type Route } from '../../../src/ui/lib/router.ts';
+import { back as headerBack, closeSettings, formatRoute, go, navigate, parseRoute, personRemoved, startRouter, type Route } from '../../../src/ui/lib/router.ts';
 import { conversations, isMobile, route } from '../../../src/ui/lib/store.ts';
 import { chatPanel, setChatPanel, showsGroupInfo } from '../../../src/ui/lib/shell-state.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
@@ -90,6 +90,10 @@ function phoneHistory(t: TestContext, initial: Route, { direct = false, android 
       location.hash = hash;
       states.push({ state, hash });
     },
+    replaceState(state: unknown, _title: string, hash: string) {
+      location.hash = hash;
+      states[states.length - 1] = { state, hash };
+    },
     back() { queued++; },
   };
   const globals = { window: host, history, location, navigator: { userAgent: android ? 'AutarkAndroid/1' : '' } };
@@ -143,6 +147,37 @@ function phoneHistory(t: TestContext, initial: Route, { direct = false, android 
   };
   return { history, flush, back, notify, restart };
 }
+
+test('removing a person replaces the profile and keeps the workspace return', (t) => {
+  const workspace = { view: 'tasks', date: '2026-12-01' } as const;
+  const { back } = phoneHistory(t, workspace);
+  go.settings('team');
+  go.person('per_one');
+  personRemoved('per_one');
+  assert.equal(location.hash, '#/settings/team');
+  closeSettings();
+  assert.deepEqual(route.value, workspace);
+  back();
+  assert.equal(location.hash, '#/settings/team');
+  back();
+  assert.equal(location.hash, '#/settings/team', 'the original directory entry is directly behind the replacement');
+});
+
+test('removal after native Back clears only the removed profile’s Settings return', (t) => {
+  phoneHistory(t, { view: 'calls' }, { android: true });
+  go.person('per_one');
+  go.settings();
+  closeSettings();
+  assert.deepEqual(route.value, { view: 'team', personId: 'per_one' }, 'Settings returns to a live profile');
+  assert.equal(autarkBack(), true);
+  personRemoved('per_other');
+  closeSettings();
+  assert.deepEqual(route.value, { view: 'team', personId: 'per_one' });
+  assert.equal(autarkBack(), true);
+  personRemoved('per_one');
+  closeSettings();
+  assert.deepEqual(route.value, { view: 'calls' });
+});
 
 test('browser Back closes Profile search before Profile, including after a visible Back', (t) => {
   const id = 'ch_back_profile';
