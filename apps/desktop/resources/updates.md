@@ -26,6 +26,10 @@ here before it ships (the release check looks for it).
 - Memory is plain notes with one search over notes, skills, secrets and past chats.
 - The whole app is in English.
 
+**Removed**
+- "Remember why…" on a message: memory is plain notes now.
+- The Telegram owner-link button in group chats.
+
 **Also new since 0.3.51**
 - Calls with several AIs take turns. You can answer on your phone a call that came from another PC, and an AI's call rings with a card, also on a locked screen.
 - Secure mode: the "Allow once" card appears in the chat that is waiting.

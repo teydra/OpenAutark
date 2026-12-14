@@ -169,7 +169,7 @@ async function recorderCheck(run) {
 
   // Closing the detail asks first; Cancel keeps the take.
   await closeDetail();
-  const dialog = page.locator('dialog[open]');
+  const dialog = page.locator('.panel-view'); // the question shows in the window's one fixed area
   await dialog.getByText('Discard recording?').waitFor({ timeout: 10_000 });
   await shot('recorder-03-discard-light');
   await dialog.locator('.dialog-actions button', { hasText: 'Cancel' }).click();

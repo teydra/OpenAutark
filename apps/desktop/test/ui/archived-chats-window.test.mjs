@@ -69,7 +69,7 @@ test('Archived: the confirm counts open tasks, the section survives a reload, Un
   await mainRow.waitFor({ timeout: 20_000 });
   await mainRow.click({ button: 'right' });
   await contextMenu.getByRole('menuitem', { name: 'Archive', exact: true }).click();
-  const dialog = page.locator('dialog[open]');
+  const dialog = page.locator('.panel-view'); // the confirm shows in the window's one fixed area
   await dialog.waitFor({ timeout: 10_000 });
   assert.equal((await dialog.locator('.dialog-text').textContent())?.trim(),
     'It leaves your chat list. Its agents keep working there, and it comes back when something needs you.');

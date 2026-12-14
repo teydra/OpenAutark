@@ -33,7 +33,7 @@ test('an Ollama limit explains why the task stopped and opens the real model cho
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const makeTask = async (rejected) => {
     const task = await rpc.call('tasks.create', { title: 'Make a shopping list for potato soup', to: manager.id, at: Date.now() + 86_400_000 });
-    await rpc.call('chats.get', { id: task.id }); // createTo has already made its room
+    await rpc.call('chats.thread', { taskId: task.id }); // its room is made on demand (runtime/tasks/thread.ts)
     // Seed the persisted failure; a provider and a large prompt are not required for this renderer test.
     const db = new DatabaseSync(path.join(profile, 'workforce.db'), { timeout: 5000 });
     try {

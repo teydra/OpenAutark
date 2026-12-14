@@ -245,10 +245,12 @@ test('persistent desktop columns and real browser pane tabs', { timeout: 180_000
     contents.sendInputEvent({ type: 'keyDown', keyCode: 'k', modifiers: ['control'] });
     contents.sendInputEvent({ type: 'keyUp', keyCode: 'k', modifiers: ['control'] });
   }, current.id);
-  await page.locator('dialog[open]').waitFor();
+  const palette = page.locator('.panel-view.palette');
+  await palette.waitFor();
   // the page tells the main process, which hides the view: wait for it
   await wait(async () => (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.filter((view) => view.constructor.name === 'WebContentsView' && view.getVisible()).length)) === 0, 'the browser hides behind the palette');
   await page.keyboard.press('Escape');
+  await palette.waitFor({ state: 'detached' });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.evaluate(() => { location.hash = '#/settings'; }); await shot('05-columns-settings-dark');
   await page.getByRole('button', { name: 'Back to workspace', exact: true }).click();

@@ -135,7 +135,9 @@ test('a long press on a message selects text natively; the menu is the More butt
   await menu.waitFor({ timeout: 5_000 });
   const items = (await menu.getByRole('menuitem').allTextContents()).map((text) => text.trim());
   // Whole-message Copy is the meta row's Copy button since 26.11.2026 (004ae9e4); the menu offers Copy selection only with marked text.
-  assert.ok(items.includes('Reply') && !items.includes('Copy'), items.join(' | '));
+  // Reply is the meta row's button too, not a menu entry (F2): the person's own message's menu is Edit and Delete.
+  assert.deepEqual(items, ['Edit', 'Delete']);
+  assert.equal(await message.getByRole('button', { name: 'Reply', exact: true }).count(), 1, 'Reply: its button in the meta row');
   assert.equal(await message.getByRole('button', { name: 'Copy', exact: true }).count(), 1, 'the whole message: the Copy button in the meta row');
   assert.ok(!items.includes('Select text'), 'no Select text: the phone selects natively');
   await shot('copy-390-more-menu-light');
@@ -156,7 +158,7 @@ test('a long press on a message selects text natively; the menu is the More butt
   await more.evaluate((button) => button.click());
   await menu.waitFor({ timeout: 5_000 });
   const phone = await entries();
-  assert.ok(phone.includes('Reply') && !phone.includes('Copy selection') && !phone.includes('New task from this message'), phone.join(' | '));
+  assert.ok(phone.includes('Edit') && !phone.includes('Copy selection') && !phone.includes('New task from this message'), phone.join(' | '));
   await closeMenu();
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await page.emulateMedia({ colorScheme: 'dark' });

@@ -197,8 +197,8 @@ test('Tasks calendar rejects a delayed same-owner response after native runtime 
       location.hash = '#/tasks';
     }, at);
 
-    const grid = page.locator('.main-slot .tasks-page .tasks-side .task-cal .cal-grid');
-    const titles = grid.locator('.cal-block.event .cal-block-title');
+    const grid = page.locator('.main-slot .tasks-page .tasks-side .cal-grid');
+    const titles = grid.locator('.cal-entry.event .cal-entry-title');
     // Positive control: let the genuine first visit paint OLD. Remount to
     // obtain a separate pending read on the same port, with no control DOM.
     await page.waitForFunction(() => window.__calendarProbe.controlRequest > 0);
@@ -239,7 +239,7 @@ test('Tasks calendar rejects a delayed same-owner response after native runtime 
     assert.equal(await page.evaluate(() => window.__calendarProbe.received), 0);
 
     const result = await page.evaluate(async () => {
-      const blocks = document.querySelector('.tasks-page .task-cal .cal-grid .cal-blocks');
+      const blocks = document.querySelector('.tasks-page .tasks-side .cal-grid');
       const changes = [];
       const observer = new MutationObserver((records) => changes.push(...records.map((r) => r.type)));
       observer.observe(blocks, { subtree: true, childList: true, characterData: true });
@@ -260,7 +260,7 @@ test('Tasks calendar rejects a delayed same-owner response after native runtime 
     assert.notEqual(result.freshId, result.oldId);
     assert.ok(!result.earlyFresh, 'FRESH first appeared after the new port returned it');
     assert.deepEqual(result.stale, [], 'no transient retired appointment');
-    assert.deepEqual(result.changes, [], 'the fresh blocks survived late delivery unchanged');
+    assert.deepEqual(result.changes, [], 'the fresh entries survived late delivery unchanged');
     assert.deepEqual(await titles.allTextContents(), [FRESH]);
     assert.equal(await page.evaluate((doc) => doc === document, original), true);
     assert.equal(loads, 0, 'the original BrowserWindow document survived');

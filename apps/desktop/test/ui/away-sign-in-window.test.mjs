@@ -1,5 +1,5 @@
 // Electron window check of B-091's sign-in sheet (settings/SignInSheet.tsx + away-sign-in.ts, mounted by the model
-// setup in Settings › Models): a plan sign-in started from the phone returns Codex's one-time code (`code`) or Claude
+// setup in Settings › Models; it shows in the window's one fixed panel area): a plan sign-in started from the phone returns Codex's one-time code (`code`) or Claude
 // Code's `paste`, and the sheet shows it – Codex: the code large and one button "Copy code and sign in" (copies the code,
 // opens the page); Claude Code: "Open sign-in", the field "Code from the page" and Done; a code that did not work shows
 // "That code did not work – open sign-in again." in the footer's reserved line without moving anything (expectStable),
@@ -109,7 +109,7 @@ test('B-091 sign-in sheet: Codex code and Claude Code paste, failure line, close
     assert.equal(await row.locator('.account-limits').count(), 0, 'signed out: no limit bars, no "Limits show once…"');
     assert.equal(await row.locator('.account-extra').count(), 0, 'signed out: no extra-usage line');
   }
-  const sheet = page.locator('dialog.sign-in-sheet');
+  const sheet = page.locator('.panel-view.sign-in-sheet');
   assert.equal(await sheet.isVisible(), false, 'no sheet before a sign-in');
 
   /** At 390×844 light and dark and 640×480: the sheet stays open, fits, no horizontal scroll. */
@@ -121,7 +121,7 @@ test('B-091 sign-in sheet: Codex code and Claude Code paste, failure line, close
       await sheet.waitFor({ state: 'visible', timeout: 5_000 });
       await check();
       const fit = await page.evaluate(() => {
-        const dialog = document.querySelector('dialog.sign-in-sheet');
+        const dialog = document.querySelector('.panel-view.sign-in-sheet');
         const box = dialog.getBoundingClientRect();
         const content = dialog.querySelector('.dialog-content');
         return {
@@ -183,8 +183,8 @@ test('B-091 sign-in sheet: Codex code and Claude Code paste, failure line, close
   await field.fill('wrong-code#123');
   assert.equal(await done.isDisabled(), false);
   await expectStable(page, [
-    'dialog.sign-in-sheet', 'dialog.sign-in-sheet .dialog-header', 'dialog.sign-in-sheet .sign-in-open',
-    'dialog.sign-in-sheet .dialog-field', 'dialog.sign-in-sheet .dialog-footer', 'dialog.sign-in-sheet .dialog-actions', // the message grows inside the footer's row (overlays.css)
+    '.panel-view.sign-in-sheet', '.panel-view.sign-in-sheet .dialog-header', '.panel-view.sign-in-sheet .sign-in-open',
+    '.panel-view.sign-in-sheet .dialog-field', '.panel-view.sign-in-sheet .dialog-footer', '.panel-view.sign-in-sheet .dialog-actions', // the message grows inside the footer's row (overlays.css)
   ], async () => {
     await done.click();
     await sheet.locator('.dialog-message', { hasText: 'That code did not work – open sign-in again.' }).waitFor({ timeout: 5_000 });

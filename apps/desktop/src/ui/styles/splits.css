@@ -69,6 +69,10 @@
 .split-page-title { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .split-page-title > .split-icon { flex: none; }
 .split-page-name { min-width: 0; margin: 0; color: var(--text); font-size: calc(18px * var(--ui-text, 1)); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.agent-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 18px; margin: 22px 0 0; font-size: calc(13px * var(--ui-text, 1)); }
+.agent-facts > div { display: contents; }
+.agent-facts dt { color: var(--muted); }
+.agent-facts dd { display: flex; flex-wrap: wrap; gap: 6px 14px; min-width: 0; margin: 0; color: var(--text); }
 /* why a part ended other than done: the last fact row (red for a failure, quiet for a stop or skip) */
 .split-facts dd.split-fact-why { color: var(--secondary); overflow-wrap: anywhere; }
 .split-facts dd.split-fact-why.status-failed { color: var(--danger); }

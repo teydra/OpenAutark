@@ -1,11 +1,12 @@
 // Electron window check of the waiting line (task 24.1.16, 09.12.2026: Sara's Gerda case on 0.3.42 – while a Manager's step
 // waited for "Allow once" its work task said only "open" and nothing pointed at the card). Demo engine, isolated profile,
 // Secure mode (set in Settings, commands ask):
-//   * the Manager works a task whose step (shell.exec) is held: the Tasks list says "Waits for you: allow a step" on that
-//     task and the task's header says it too; one tap on the line opens the ask's card, "Allow once" answers it;
-//   * the answered ask takes its line with it (list and header), and the step ran.
-// At phone width (390x844) the list says it as well. A step held in the chat turn counts for the to-do that turn made
-// (10.12.2026). SCREENSHOTS=<dir> keeps the screenshots.
+//   * the Manager works a task whose step (shell.exec) is held: the Tasks list holds the ask's card ("Allow once") and the
+//     task's header says "Waits for you: allow a step"; one tap on the line brings the card into view, "Allow once"
+//     answers it;
+//   * the answered ask takes card and line with it, and the step ran.
+// At phone width (390x844) the list holds the card as well. A step held in the chat turn shows its card in that chat and
+// on the Tasks page (10.12.2026). SCREENSHOTS=<dir> keeps the screenshots.
 // Run: node --test test/ui/secure-waiting-window.test.mjs (needs a fresh build of main, preload, runtime and ui).
 
 import { test } from 'node:test';
@@ -71,19 +72,18 @@ async function secureWindow(t) {
   return { page, rpc, errors, size, shot, until, manager, chat };
 }
 
-test('a held step: the work task says "Waits for you: allow a step", one tap opens the card, the answer takes the line away', { timeout: 240_000 }, async (t) => {
+test('a held step: Tasks holds its card, the work task says "Waits for you: allow a step", the answer takes both away', { timeout: 240_000 }, async (t) => {
   const { page, rpc, errors, size, shot, until, manager, chat } = await secureWindow(t);
   const work = await rpc.call('tasks.create', { conversationId: chat.id, title: 'Check the Documents folder', to: manager.id });
   await rpc.call('messages.send', { conversationId: work.id, body: 'Look inside [[tool:shell.exec {"command":"echo moved"}]]' }); // in the task's room: the step is the task's
   await until(async () => (await rpc.call('security.requests')).length === 1, 'the closed switch asks');
 
-  // The Tasks list: the work task says what it waits for; nothing else says "open".
+  // The Tasks list: the person's to-do is the ask's card, answerable in place.
   await page.evaluate(() => { location.hash = '#/tasks'; });
-  const row = page.locator('.todo-row', { hasText: 'Check the Documents folder' });
-  await row.waitFor({ timeout: 15_000 });
-  const ask = row.locator('.ai-ask');
-  await ask.waitFor({ timeout: 15_000 });
-  assert.equal((await ask.textContent()).trim(), LINE);
+  const card = page.locator('.tasks-list .ask-row');
+  await card.waitFor({ timeout: 15_000 });
+  assert.equal((await rpc.call('tasks.get', { id: await card.getAttribute('data-task-id') })).ledger?.askedFor, work.id, 'the card asks for the work task');
+  await card.locator('button', { hasText: 'Allow once' }).waitFor({ timeout: 15_000 });
   await shot('waiting-01-list');
 
   // The task's own header says it too; one tap leads to the card.
@@ -99,12 +99,11 @@ test('a held step: the work task says "Waits for you: allow a step", one tap ope
   await once.first().waitFor({ timeout: 15_000 });
   await shot('waiting-03-card');
 
-  // Phone width: the list says it as well.
+  // Phone width: the list holds the card as well.
   await page.evaluate(() => { location.hash = '#/tasks'; });
   await size(390, 844);
   await page.waitForTimeout(600);
-  await row.locator('.ai-ask').waitFor({ timeout: 15_000 });
-  await row.locator('.ai-ask').scrollIntoViewIfNeeded(); // the card above it fills the first screen
+  await card.locator('button', { hasText: 'Allow once' }).waitFor({ timeout: 15_000 });
   await shot('waiting-04-phone-list');
   await page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, work.id);
   await page.locator('.chat-head .chat-ask').waitFor({ timeout: 15_000 });
@@ -121,25 +120,37 @@ test('a held step: the work task says "Waits for you: allow a step", one tap ope
   await until(() => page.evaluate((id) => location.hash === `#/tasks/${id}`, work.id), 'back in the work task');
   await until(async () => (await page.locator('.chat-head .chat-ask').count()) === 0, 'the header line is gone');
   await page.evaluate(() => { location.hash = '#/tasks'; });
-  await row.waitFor({ timeout: 15_000 });
-  await until(async () => (await page.locator('.ai-ask').count()) === 0, 'the list line is gone');
+  await page.locator('.tasks-list').waitFor({ timeout: 15_000 });
+  await until(async () => (await card.count()) === 0, 'the card is gone from the list');
   await shot('waiting-06-answered');
   assert.ok(todo.summary.includes('echo moved'));
   assert.deepEqual(errors, []);
 });
 
 // 10.12.2026 (Sara on public 0.3.44): "make yourself a task and list my Documents" – the step is held in the chat turn,
-// not in a turn of that task, and the to-do said only "open".
-test('asked in chat: the to-do the Manager makes for itself says it waits, while the chat turn holds the step', { timeout: 240_000 }, async (t) => {
-  const { page, rpc, errors, shot, chat } = await secureWindow(t);
+// not in a turn of that task, and nothing pointed at it.
+test('asked in chat: the step the chat turn holds shows its card in that chat and on the Tasks page', { timeout: 240_000 }, async (t) => {
+  const { page, rpc, errors, shot, until, chat } = await secureWindow(t);
   await rpc.call('messages.send', { conversationId: chat.id, body: 'Make yourself a task [[tool:tasks.add {"title":"List my Documents","plan":[{"text":"List the folder","done":false}]}]] and list them [[tool:shell.exec {"command":"echo moved"}]]' });
   await page.evaluate(() => { location.hash = '#/tasks'; });
-  const row = page.locator('.todo-row', { hasText: 'List my Documents' });
-  await row.locator('.ai-ask').waitFor({ timeout: 30_000 });
-  assert.equal((await row.locator('.ai-ask').textContent()).trim(), LINE);
+  const card = page.locator('.tasks-list .ask-row');
+  await card.locator('button', { hasText: 'Allow once' }).waitFor({ timeout: 30_000 });
   await shot('waiting-07-chat-ask-list');
   assert.equal((await rpc.call('security.requests')).length, 1);
-  await row.locator('.ai-ask').click();
-  await page.locator('button', { hasText: 'Allow once' }).first().waitFor({ timeout: 15_000 });
+  // The chat that waits holds the same card; answering there lets the step run and takes it off the Tasks page.
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
+  const once = page.locator('.held-step button', { hasText: 'Allow once' });
+  await once.waitFor({ timeout: 15_000 });
+  await shot('waiting-08-chat-card');
+  // The Manager is then woken for its own new to-do and the demo engine, echoing the line, asks for the step again in that
+  // to-do's room: a second, separate ask. So this follows the answered one by its id.
+  const [asked] = await rpc.call('security.requests');
+  await once.click();
+  await until(async () => !(await rpc.call('security.requests')).some((request) => request.id === asked.id), 'the click answers the request');
+  await until(async () => (await page.locator('.held-step').count()) === 0, 'the chat card is gone');
+  await page.locator('article.message', { hasText: 'ran after the person clicked' }).first().waitFor({ timeout: 30_000 }); // the step ran
+  await page.evaluate(() => { location.hash = '#/tasks'; });
+  await page.locator('.tasks-list').waitFor({ timeout: 15_000 });
+  await until(async () => (await page.locator(`.tasks-list .ask-row[data-task-id="${asked.todoId}"]`).count()) === 0, 'its card is gone from the list');
   assert.deepEqual(errors, []);
 });

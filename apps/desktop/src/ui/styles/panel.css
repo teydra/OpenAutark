@@ -6,6 +6,8 @@
   border-left: 1px solid var(--line); background: var(--surface);
 }
 .panel-host:empty { display: none; }
+/* a panel opened during a call (+ Add, a form) lies over the call's bar and phone screen, never under them */
+body:has(.panel-host:not(:empty)) > :is(.global-call-bar, .in-call-layer) { z-index: 19; }
 .panel-host.wide { left: var(--sheet-left); width: auto; }
 .panel-view { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--text); outline: none; }
 .panel-view:not(:last-child) { display: none; }

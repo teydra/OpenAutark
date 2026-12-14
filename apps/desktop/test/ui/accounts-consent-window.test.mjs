@@ -222,7 +222,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.deepEqual(await declined.locator('.button').allTextContents(), ['Use']);
   await declined.getByRole('button', { name: 'Use' }).click();
   await page.waitForFunction(() => document.querySelectorAll('#settings-models .account-row.provider-claude').length === 2);
-  assert.equal(await page.locator('dialog[open]').count(), 0, 'no question');
+  assert.equal(await page.locator('.panel-view').count(), 0, 'no question');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'claude:acc_lena' } });
   const second = group.locator('.account-row.provider-claude').filter({ hasText: 'Claude Code 2' });
   assert.equal((await second.locator('.account-login').textContent())?.trim(), 'lena@example.com', 'the row says which login it is');
@@ -244,7 +244,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   // ---- Remove: from the menu, one confirm that names the company's other PCs
   await gemini.locator('.account-more').click();
   await menu.getByRole('menuitem', { name: 'Remove' }).click();
-  const dialog = page.locator('dialog[open]');
+  const dialog = page.locator('.panel-view'); // the question shows in the window's one fixed area
   await dialog.waitFor({ timeout: 5_000 });
   assert.match((await dialog.textContent()) ?? '', /It also goes from this company's other PCs\./);
   assert.match((await dialog.textContent()) ?? '', /Nothing is signed out: the sign-in stays on this PC/, 'Remove never signs the PC out (#232)');

@@ -28,7 +28,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-const PAGES = ['General', 'Team', 'Models', 'Calendar', 'Scheduled', 'Secrets', 'Security', 'Apps', 'Skills & memory', 'Calls', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
+const PAGES = ['General', 'Team', 'Models', 'Calendar', 'Secrets', 'Security', 'Apps', 'Skills & memory', 'Calls', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
@@ -82,8 +82,8 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   }
 
   const open = async (name) => { await page.evaluate((hash) => { location.hash = hash; }, `#/settings/${name}`); await page.locator(`.settings-content[data-section="${name}"]`).waitFor({ timeout: 10_000 }); await page.waitForTimeout(300); };
-  const dialog = page.locator('dialog[open]').last();
-  const answer = (label) => page.locator('dialog[open]').last().locator('button.button').filter({ hasText: new RegExp(`^${label}$`) }).click();
+  const dialog = page.locator('.panel-view').last();
+  const answer = (label) => page.locator('.panel-view').last().locator('button.button').filter({ hasText: new RegExp(`^${label}$`) }).click();
   const row = (scope, label) => page.locator(`${scope} .set-row`, { has: page.locator('.set-row-label', { hasText: label }) });
   const pick = async (scope, label, option) => { await scope.getByRole('combobox', { name: label }).click(); await page.getByRole('option', { name: option, exact: true }).click(); };
   const until = async (check, what, ms = 20_000) => {
@@ -95,7 +95,7 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   await open('secrets');
   const band = page.locator('.secret-band');
   await band.waitFor({ timeout: 10_000 });
-  assert.equal(await page.locator('dialog[open]').count(), 0, 'no dialog on the page');
+  assert.equal(await page.locator('.panel-view').count(), 0, 'no panel open on the page');
   const steady = ['.secret-band', '.settings-top'];
   const rowsMode = () => band.getByRole('textbox', { name: 'Name 1', exact: true }).waitFor({ timeout: 10_000 });
   const pasteInto = (locator, text) => locator.evaluate((field, value) => {
