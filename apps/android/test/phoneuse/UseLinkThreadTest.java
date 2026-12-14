@@ -156,13 +156,9 @@ public final class UseLinkThreadTest {
     }
 
     private static void restricted() {
-        for (boolean german : new boolean[] {false, true}) {
-            String text = DisclosureText.restricted(german);
-            for (String needed : german
-                    ? new String[] {"Einstellungen › Apps › Autark", "⋮", "Eingeschränkte Einstellungen zulassen", "Bedienungshilfen", "Use this phone", "Bildschirm", "bedienen", "abweichen"}
-                    : new String[] {"Settings › Apps › Autark", "⋮", "Allow restricted settings", "Accessibility", "Use this phone", "screen", "operate", "differ"}) {
-                check(text.contains(needed));
-            }
+        String text = DisclosureText.restricted();
+        for (String needed : new String[] {"Settings › Apps › Autark", "⋮", "Allow restricted settings", "Accessibility", "Use this phone", "screen", "operate", "differ"}) {
+            check(text.contains(needed));
         }
     }
 

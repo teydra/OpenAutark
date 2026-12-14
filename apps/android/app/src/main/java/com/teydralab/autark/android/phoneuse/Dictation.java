@@ -38,7 +38,6 @@ final class Dictation {
     private final MicSource mic;
     private final Done done;
     private final Runnable full;
-    private final boolean german;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor((job) -> {
         Thread thread = new Thread(job, "autark-dictation");
@@ -69,7 +68,6 @@ final class Dictation {
     Dictation(Context context, UseLink link, String language, Done done, Runnable full, MicSource source) {
         this.mic = source;
         this.context = context;
-        this.german = UiLang.german(context);
         this.done = done;
         this.full = full;
         this.hearer = hearer(link, language, () -> smallModel = true);
@@ -125,16 +123,14 @@ final class Dictation {
         run(() -> {
             String line = null;
             if (text.isEmpty() && held.isEmpty() && silent && recorded > SpokenAudio.samples(500)) {
-                line = german ? "Android gibt der Blase gerade kein Mikrofon – öffne die App und diktiere dort." : "Android gives the bubble no microphone right now – open the app and dictate there.";
+                line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
             String heard = text;
             String why = line;
             main.post(() -> {
                 if (cancelled) return;
                 // a toast, not the owner's problem line: the words are good to send, only worth a second look
-                if (smallModel && !heard.isEmpty()) Toast.makeText(context, german
-                        ? "Nur das kleine lokale Modell hat das geschrieben – bitte die Wörter prüfen."
-                        : "Only the small local model wrote this – please check the words.", Toast.LENGTH_LONG).show();
+                if (smallModel && !heard.isEmpty()) Toast.makeText(context, "Only the small local model wrote this – please check the words.", Toast.LENGTH_LONG).show();
                 done.heard(heard, why);
             });
             work.shutdown();

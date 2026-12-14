@@ -28,7 +28,7 @@ public final class ConsentVersionTest {
         check(disclosure.contains("UseConsent.agree(this);"));
         check(disclosure.contains("decline.setOnClickListener"));
         // the wording the person agrees to names what is kept
-        check(DisclosureText.body(false).toLowerCase().contains("notification"));
+        check(DisclosureText.body().toLowerCase().contains("notification"));
         System.out.println("ConsentVersionTest ok (" + assertions + " checks)");
     }
 
