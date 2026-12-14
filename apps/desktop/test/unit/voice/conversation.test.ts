@@ -30,6 +30,7 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
   const working = new Set<string>();
   const timers: Array<() => void> = [];
   const spoken: string[] = [];
+  const readOut: Array<Record<string, unknown>> = [];
   const ahead: string[] = [];
   const states: Array<{ mic: VoiceSessionView | null; error?: string; chats: VoiceSessionEntry[] }> = [];
   let seq = 10;
@@ -48,6 +49,7 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
         return { callId: (params.callId as string | undefined) ?? `call_${params.conversationId as string}`, ...(options.joined ? { holder: '/device:dev_phone', joined: true } : { holder: '/device:pc' }) };
       }
       if (method === 'calls.end') { ended.push(params.callId as string); return { ok: true }; }
+      if (method === 'calls.voiceEvents') { readOut.push(params); return { ok: true }; }
       if (method === 'calls.live') {
         if (options.live === 'unknown') throw new Error('The connection dropped.');
         return { calls: (options.live ?? []).map((callId) => ({ callId })) };
@@ -91,7 +93,7 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
     emit('message.created', { id: `m${++seq}`, conversationId, seq, authorKind: 'human', authorId, kind: 'text', state: 'final', body, meta: { call: { id: callId, participant: 'device:dev_other', name: 'Other' } } } as unknown as Message);
   };
   return {
-    voice, sent, spoken, ahead, states, reply, emit, said, ended, starts, working, transcribed, elsewhere,
+    voice, sent, spoken, readOut, ahead, states, reply, emit, said, ended, starts, working, transcribed, elsewhere,
     /** The reply timers run out now. */
     elapse: async () => { for (const fn of timers.splice(0)) fn(); await tick(); },
     mic: () => voice.view(),
@@ -456,6 +458,35 @@ test('the live voice\'s row: every finished sentence is read as it completes, th
   await tick();
   once.emit('message.created', voiced(90, 'Alles ruhig hier, nichts Neues.', 'final'));
   assert.deepEqual(once.spoken, ['Alles ruhig hier, nichts Neues.'], 'a row that was final at once is read whole');
+});
+
+test('a voice row read to its end is reported once – the call floor waits for it, not for a guess', async () => {
+  const report = [{ callId: 'call_ch_a', events: [{ type: 'autark.read_out', messageId: 'm_voice' }] }];
+  const voiced = (body: string, state: Message['state']) => ({
+    id: 'm_voice', conversationId: 'ch_a', seq: 90, authorKind: 'agent', authorId: 'ag_ava', kind: 'text', state, body, silent: false,
+    meta: { via: 'voice', call: { id: 'call_ch_a', participant: 'agent:ag_ava', name: 'Ava', voice: 'talker' } },
+  }) as unknown as Message;
+  const listening = async () => {
+    const t = setup(['Wie weit ist der Build?']);
+    const view = await t.voice.start('ch_a');
+    await t.voice.utterance(view.id, 'file_1');
+    await tick();
+    return { t, view };
+  };
+  const { t, view } = await listening();
+  t.emit('message.created', voiced('Der Build läuft noch durch. Danach', 'streaming'));
+  t.voice.spokenDone(view.id);
+  assert.deepEqual(t.readOut, [], 'the row is still being written');
+  t.emit('message.updated', voiced('Der Build läuft noch durch. Danach schicke ich die Zahlen.', 'final'));
+  assert.deepEqual(t.readOut, [], 'the rest is being read');
+  t.voice.spokenDone(view.id);
+  assert.deepEqual(t.readOut, report);
+
+  const early = await listening();
+  early.t.emit('message.created', voiced('Alles ruhig hier. ', 'streaming'));
+  early.t.voice.spokenDone(early.view.id);
+  early.t.emit('message.updated', voiced('Alles ruhig hier.', 'final'));
+  assert.deepEqual(early.t.readOut, report, 'every sentence was read while it was written');
 });
 
 // Owner 19.11.2026: what this device shows on the call (camera, screen, a cut-out) goes with the line; a picture that cannot be

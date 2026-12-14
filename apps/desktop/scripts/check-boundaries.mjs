@@ -46,6 +46,7 @@ export const ENTRIES = [
   'src/preload/index.ts',
   'src/runtime/entry-electron.ts',
   'src/runtime/cli.ts',
+  'src/runtime/engines/codex/release.ts', // release validation imported by scripts/codex-watch.mjs
   'src/runtime/wf-cli/wf.ts',
   'src/ui/main.tsx',
   'src/ui/pwa/sw.ts',
