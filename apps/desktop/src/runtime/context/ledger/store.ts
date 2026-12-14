@@ -13,6 +13,7 @@
 import type { Db } from '../../db/database.ts';
 import { TRACE_CALL_PREFIX } from '../../../shared/model/subconscious.ts';
 import { CODE_EXEC, CODE_WAIT } from '../../engines/code-mode.ts';
+import { REPLAYABLE_ITEM } from './originals.ts';
 import { KIND_PREFIX, NESTED_CALL_PREFIX, type FileObservation, type LedgerItem, type LedgerKind, type LedgerState, type MarkBy } from '../../../shared/model/context-ledger.ts';
 
 export interface LedgerRow {
@@ -46,21 +47,36 @@ export type ReplayChange = Pick<LedgerRow, 'order' | 'tokens' | 'state' | 'appli
 
 export type NewRow = Pick<LedgerRow, 'agent_id' | 'conversation_id' | 'kind' | 'run_id' | 'created_at' | 'tokens' | 'title' | 'origin_engine' | 'origin_model' | 'ref' | 'bytes'>;
 
+// SQLite evaluates CASE lazily. Neither json_valid nor json_extract may inspect a withheld result.
+const RESULT = `ri.kind = 'tool_result' AND ri.run_id = context_items.run_id
+  AND (ri.name IS NOT NULL OR context_items.pruned_at IS NULL) AND (${REPLAYABLE_ITEM})`;
+const CALL_ID = `CASE WHEN ${RESULT} THEN CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.callId') END END`;
+const SHOW = `(CASE WHEN kind IN ('tool', 'skill', 'file') THEN ref GLOB 'item:*' AND EXISTS (
+  SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND ${RESULT})
+  WHEN ref GLOB 'item:*' THEN NOT EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
+    AND ri.kind IN ('tool_call', 'tool_result'))
+  ELSE 1 END)`;
+
 /** B-049 F9: a tool/skill/file row whose journal result names an "exec-" call id (the prefix has no LIKE wildcard). */
 const NESTED = `COALESCE(kind IN ('tool', 'skill', 'file') AND ref LIKE 'item:%' AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
-  AND (CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.callId') END) LIKE '${NESTED_CALL_PREFIX}%'), 0)`;
-const COLUMNS = `(SELECT CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.fileObservation') END FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND context_items.ref LIKE 'item:%') AS file_observation, agent_id, conversation_id, item_id, kind, run_id, "order", created_at, tokens, title, state, condensed, pinned_until, origin_engine, origin_model, ref, applied, marked_by, mark_reason, marked_at, bytes, pruned_at, ${NESTED} AS nested`;
+  AND (${CALL_ID}) LIKE '${NESTED_CALL_PREFIX}%'), 0)`;
+const COLUMNS = `(SELECT CASE WHEN ${RESULT} THEN CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.fileObservation') END END
+  FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND context_items.ref LIKE 'item:%') AS file_observation,
+  agent_id, conversation_id, item_id, kind, run_id, "order", created_at, tokens,
+  CASE WHEN ${SHOW} THEN title ELSE '' END AS title, state, CASE WHEN ${SHOW} THEN condensed END AS condensed,
+  pinned_until, origin_engine, origin_model, ref, applied, marked_by, CASE WHEN ${SHOW} THEN mark_reason END AS mark_reason,
+  marked_at, bytes, pruned_at, ${NESTED} AS nested`;
 const KEY = 'agent_id = ? AND conversation_id = ?';
 
 export const REPLAY_SQL = {
-  changed: `SELECT "order", tokens, state, applied, condensed FROM context_items WHERE ${KEY} AND state <> applied AND NOT ${NESTED} AND "order" >= ? ORDER BY "order"`,
+  changed: `SELECT "order", tokens, state, applied, CASE WHEN ${SHOW} THEN condensed END AS condensed FROM context_items WHERE ${KEY} AND state <> applied AND NOT ${NESTED} AND "order" >= ? ORDER BY "order"`,
   view: `SELECT ${COLUMNS} FROM context_items WHERE ${KEY}
         AND (state <> 'hidden' OR CASE WHEN kind = 'tool' AND COALESCE(origin_engine, '') IN ('', 'codex') AND ref GLOB 'item:*'
           THEN EXISTS (SELECT 1 FROM run_items WHERE id = substr(context_items.ref, 6) AND (name IN (?, ?) OR name IS NULL)) ELSE 0 END)
         ORDER BY "order"`,
   lines: `SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND state <> 'hidden'
         AND (kind = 'message' OR (kind = 'assistant' AND ref LIKE 'item:%'
-          AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
+          AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND ri.kind = 'note'
             AND (json_extract(ri.data, '$.messageId') IS NOT NULL OR json_extract(ri.data, '$.visibility') = 'notify' OR json_extract(ri.data, '$.messageIds') IS NOT NULL))))
         ORDER BY "order"`,
 };
@@ -120,11 +136,11 @@ export class LedgerStore {
   }
 
   /** For the rebuild notice: only id/state, plus the provenance needed to exclude an unrestorable hidden tool. */
-  noticeRows(agentId: string, conversationId: string): Array<Pick<LedgerRow, 'item_id' | 'state' | 'kind' | 'ref' | 'run_id' | 'origin_engine'> & { result_name: string | null }> {
+  noticeRows(agentId: string, conversationId: string): Array<Pick<LedgerRow, 'item_id' | 'state' | 'kind' | 'ref' | 'run_id' | 'origin_engine' | 'pruned_at'> & { result_name: string | null }> {
     return this.db.all(
-      `SELECT item_id, state, kind, ref, run_id, origin_engine,
-         CASE WHEN state = 'hidden' AND kind IN ('tool', 'skill', 'file') AND ref GLOB 'item:*' THEN
-           (SELECT name FROM run_items WHERE id = substr(context_items.ref, 6) AND kind = 'tool_result' AND run_id = context_items.run_id)
+      `SELECT item_id, state, kind, ref, run_id, origin_engine, pruned_at,
+         CASE WHEN kind IN ('tool', 'skill', 'file') AND ref GLOB 'item:*' THEN
+           (SELECT ri.name FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND ${RESULT})
          END AS result_name
        FROM context_items WHERE ${KEY} AND state <> 'keep' AND mark_reason IS NOT 'deleted by its author'
          AND NOT (state = 'hidden' AND pruned_at IS NOT NULL) AND NOT ${NESTED}
@@ -210,7 +226,7 @@ export class LedgerStore {
   postedItems(agentId: string, conversationId: string): Set<string> {
     return new Set(this.db.all<{ item_id: string }>(
       `SELECT item_id FROM context_items WHERE ${KEY} AND kind = 'assistant' AND ref LIKE 'item:%'
-         AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
+         AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND ri.kind = 'note'
            AND (json_extract(ri.data, '$.messageId') IS NOT NULL OR json_extract(ri.data, '$.visibility') = 'notify' OR json_extract(ri.data, '$.messageIds') IS NOT NULL))`,
       [agentId, conversationId],
     ).map((row) => row.item_id));
@@ -236,7 +252,7 @@ export class LedgerStore {
   traceRows(agentId: string, conversationId: string, limit: number): LedgerRow[] {
     return this.db.all<LedgerRow>(
       `SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND state <> 'hidden' AND kind IN ('tool', 'skill', 'file') AND ref LIKE 'item:%'
-         AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND (CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.callId') END) GLOB '${TRACE_CALL_PREFIX}*')
+         AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND (${CALL_ID}) GLOB '${TRACE_CALL_PREFIX}*')
        ORDER BY "order" DESC LIMIT ?`,
       [agentId, conversationId, limit],
     ).reverse();
@@ -251,15 +267,17 @@ export class LedgerStore {
   unobservedCalls(agentId: string, conversationId: string): Array<{ item_id: string; name: string; args: string | null }> {
     return this.db.all(
       `WITH wanted AS MATERIALIZED (
-         SELECT context_items.item_id, r.run_id, json_extract(r.data, '$.callId') AS call_id
-         FROM context_items CROSS JOIN run_items r ON r.id = substr(context_items.ref, 6)
+         SELECT context_items.item_id, ri.run_id, json_extract(ri.data, '$.callId') AS call_id
+         FROM context_items CROSS JOIN run_items ri ON ri.id = substr(context_items.ref, 6)
          WHERE ${KEY} AND state = 'keep' AND context_items.kind IN ('tool', 'file') AND ref LIKE 'item:%'
-           AND CASE WHEN json_valid(r.data) THEN json_extract(r.data, '$.fileObservation') IS NULL AND json_extract(r.data, '$.ok') IS NOT 0 ELSE 0 END
+           AND CASE WHEN ${RESULT} THEN CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.fileObservation') IS NULL AND json_extract(ri.data, '$.ok') IS NOT 0 END END
        ), runs AS (SELECT DISTINCT run_id FROM wanted)
        SELECT wanted.item_id, c.name, json_extract(c.data, '$.args') AS args
        FROM runs CROSS JOIN run_items c INDEXED BY run_items_run ON c.run_id = runs.run_id
-       CROSS JOIN wanted ON wanted.run_id = c.run_id AND wanted.call_id = CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.callId') END
-       WHERE c.kind = 'tool_call' AND CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.device') IS NULL ELSE 0 END`,
+       CROSS JOIN wanted ON wanted.run_id = c.run_id AND wanted.call_id = CASE WHEN c.kind = 'tool_call' AND c.name <> 'chat.search'
+         THEN CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.callId') END END
+       WHERE CASE WHEN c.kind = 'tool_call' AND c.name <> 'chat.search'
+         THEN CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.device') IS NULL END END`,
       [agentId, conversationId],
     );
   }
@@ -267,7 +285,10 @@ export class LedgerStore {
   /** Stale warnings not yet represented in the rebuilt ledger view. */
   pendingStale(agentId: string, conversationId: string, since?: number): string[] {
     return this.db.all<{ condensed: string }>(
-      `SELECT condensed FROM context_items WHERE ${KEY} AND state = 'condensed' AND (state <> applied OR (? IS NOT NULL AND marked_at >= ?)) AND marked_by = 'stale' AND NOT ${NESTED} ORDER BY "order"`,
+      `SELECT condensed FROM context_items WHERE ${KEY} AND state = 'condensed' AND (state <> applied OR (? IS NOT NULL AND marked_at >= ?))
+         AND marked_by = 'stale' AND NOT ${NESTED}
+         AND (${SHOW} OR (run_id IS NULL AND NOT EXISTS (SELECT 1 FROM run_items WHERE id = substr(context_items.ref, 6))))
+       ORDER BY "order"`,
       [agentId, conversationId, since ?? null, since ?? null],
     ).map((row) => row.condensed).filter(Boolean);
   }
