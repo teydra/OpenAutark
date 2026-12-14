@@ -5,6 +5,7 @@
 // done of all, its checklist, when it was made and since when it is stuck, and the next note its agents left themselves.
 // A click opens the task (04.12.2026: its chat – jump.ts openTask); the right-click (a long press, the phone's ⋯) the
 // task's menu (task-menu.ts: Give to…, Resume, Done, Drop, Delete).
+// 11.12.2026: the owner's face (the chat list's AgentAvatar, 28 px: portrait, else initials) above the name; "Team" has none.
 // Owns: the row's markup and how a doer is named. Never: which rows exist (page-model.ts pageLists) or a call.
 
 import type { Schedule, Task } from '../../shared/model/tasks.ts';
@@ -14,6 +15,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { hasThreadNews } from '../chat/threads.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { dayZone } from '../lib/day-store.ts';
+import { AgentAvatar } from '../lib/avatar.tsx';
 import { agentName } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { heldTask } from '../lib/working.ts';
@@ -96,7 +98,10 @@ export function WorkRow(props: { row: Row; index: ReadonlyMap<string, Task>; now
   return (
     <li class={`work-row${done ? ' done' : ''}${task.status === 'dropped' ? ' dropped' : ''}${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
       <button type="button" class="ai-line work-open" aria-current={props.selected ? 'true' : undefined} onClick={() => openTask(task.id)}>
-        <span class="ai-who">{doerName(row.who)}</span>
+        <span class="ai-who">
+          {row.who !== 'team' && <AgentAvatar agentId={row.who} size={28} />}
+          <span class="ai-who-name">{doerName(row.who)}</span>
+        </span>
         <span class="ai-what">
           <span class="ai-title">
             {news && <span class="todo-news" title="New lines in its history" />}

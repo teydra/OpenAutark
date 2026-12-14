@@ -20,6 +20,7 @@ package com.teydralab.autark.android.phoneuse;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.widget.Toast;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,6 +56,9 @@ final class Dictation {
     private final HeldAudio held = new HeldAudio();
     private final HeldAudio.Hearer hearer;
     private volatile boolean cancelled;
+    /** A piece of this take was written by the PC's small model for want of a better way: said once, with the words. */
+    private volatile boolean smallModel;
+    private final Context context;
 
     /** `full` runs on the main thread when the take reached TAKE_MAX_MS or the microphone went; the owner then finishes it. */
     Dictation(Context context, UseLink link, String language, Done done, Runnable full) {
@@ -64,10 +68,11 @@ final class Dictation {
     /** The same take recording from `source` (28.11.2026: MixedMic – the microphone with the phone's sound). */
     Dictation(Context context, UseLink link, String language, Done done, Runnable full, MicSource source) {
         this.mic = source;
+        this.context = context;
         this.german = UiLang.german(context);
         this.done = done;
         this.full = full;
-        this.hearer = hearer(link, language);
+        this.hearer = hearer(link, language, () -> smallModel = true);
     }
 
     /** The take's pieces nobody could hear (read after done: the owner keeps them with the text). */
@@ -77,7 +82,7 @@ final class Dictation {
      * The one hearing of a bubble piece (a worker thread): the person's plan from this phone first, then the PC (upload and
      * voice.transcribe in the person's language, the words before it as context); Unheard when neither could hear it now.
      */
-    static HeldAudio.Hearer hearer(UseLink link, String language) {
+    static HeldAudio.Hearer hearer(UseLink link, String language, Runnable smallModelOnly) {
         int[] pieces = { 0 };
         return (wav, before) -> {
             if (link == null) throw new HeldAudio.Unheard("no link");
@@ -86,7 +91,9 @@ final class Dictation {
             try {
                 String fileId = TodoPost.fileId(link.request("files.upload", SpokenAudio.upload(wav, ++pieces[0]), UPLOAD_MS));
                 if (fileId == null) throw new HeldAudio.Unheard("Autark did not take the recording");
-                return SpokenAudio.text(link.request("voice.transcribe", SpokenAudio.transcribe(fileId, language, before, null), HEAR_MS));
+                Object answer = link.request("voice.transcribe", SpokenAudio.transcribe(fileId, language, before, null), HEAR_MS);
+                if (SpokenAudio.smallModelOnly(answer)) smallModelOnly.run();
+                return SpokenAudio.text(answer);
             } catch (UseLink.Refused refused) {
                 throw new HeldAudio.Unheard(refused.late ? "Autark did not answer in time" : "Autark did not hear it");
             }
@@ -122,7 +129,14 @@ final class Dictation {
             }
             String heard = text;
             String why = line;
-            main.post(() -> { if (!cancelled) done.heard(heard, why); });
+            main.post(() -> {
+                if (cancelled) return;
+                // a toast, not the owner's problem line: the words are good to send, only worth a second look
+                if (smallModel && !heard.isEmpty()) Toast.makeText(context, german
+                        ? "Nur das kleine lokale Modell hat das geschrieben – bitte die Wörter prüfen."
+                        : "Only the small local model wrote this – please check the words.", Toast.LENGTH_LONG).show();
+                done.heard(heard, why);
+            });
             work.shutdown();
         });
     }

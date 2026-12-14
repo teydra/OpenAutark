@@ -16,7 +16,7 @@ import { noteKey } from '../../knowledge/search.ts';
 import { MAX_K } from '../../vectors/files.ts';
 import { NO_MODEL } from '../../vectors/meaning.ts';
 import { embeddingLockNote } from '../../models/embeddings.ts';
-import { LocalEmbedder } from '../../vectors/local-model.ts';
+import { localPossible } from '../../vectors/local-model.ts';
 import { placePath, vectorEmbed } from './vector-embed.ts';
 import '../../contracts/vectors.ts';
 
@@ -51,7 +51,7 @@ async function searchOnce(services: RuntimeServices, viewer: Agent | undefined, 
 /** Why no model ranks: the chosen one costs money while paid use is off (30.11.2026), else none is chosen. */
 function noModelNote(services: RuntimeServices): string {
   let possible = false;
-  try { possible = new LocalEmbedder({ dataDir: services.paths.data }).possible(); } catch { /* this PC runs none */ }
+  try { possible = localPossible(); } catch { /* this PC runs none */ }
   try { return embeddingLockNote(services, possible) ?? NO_MODEL; } catch { return NO_MODEL; }
 }
 

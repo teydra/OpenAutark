@@ -26,8 +26,9 @@ test('every phone row ends with it: the frame row, a chat, an agent, its Work pa
   assert.match(read('chat/ChatHeader.tsx'), /cells: \[call, tabs\('workspace'\), feedbackCell\(\)\]/);
   for (const name of ['team/AgentView.tsx', 'team/AgentWork.tsx', 'team/PersonView.tsx']) {
     const source = read(name);
-    const headers = source.match(/<Header [^\n]*\/>/g) ?? [];
-    assert.ok(headers.length >= 2, `${name}: loading and loaded rows`);
+    const headers = source.match(/<Header\b[\s\S]*? \/>(?=\s*(?:\n|$))/g) ?? [];
+    if (name === 'team/PersonView.tsx') assert.equal(headers.length, 1, 'one shared header above loading and content');
+    else assert.ok(headers.length >= 2, `${name}: loading and loaded rows`);
     for (const header of headers) assert.match(header, /cells=\{phoneFeedbackCells\(\)\}/, `${name}: the same cells while it loads, so nothing moves`);
   }
 });

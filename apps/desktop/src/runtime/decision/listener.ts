@@ -67,8 +67,9 @@ export interface ListenOptions {
   scoped?: string[];
 }
 
-function canListen(id: string, model: string, entries: ProviderEntries | undefined): boolean {
-  return servesAuto({ id }, entries, 'work', model) || servesAuto({ id }, entries, 'decision', model);
+/** Listening is a chat turn (work, decision); writing a recording down (`use` 'stt') also takes a model named for speech to text only. */
+function canListen(id: string, model: string, entries: ProviderEntries | undefined, use?: 'stt'): boolean {
+  return servesAuto({ id }, entries, 'work', model) || servesAuto({ id }, entries, 'decision', model) || (use !== undefined && servesAuto({ id }, entries, use, model));
 }
 
 function providerEntries(deps: Pick<ListenerDeps, 'settings'>): ProviderEntries | undefined {
@@ -76,13 +77,13 @@ function providerEntries(deps: Pick<ListenerDeps, 'settings'>): ProviderEntries 
 }
 
 /** What listening can run on right now (cheap: no network). `paid` holds every account that would cost money now. */
-export function listenOptions(deps: Pick<ListenerDeps, 'accounts' | 'catalog' | 'settings'> & Partial<Pick<ListenerDeps, 'clock'>>): ListenOptions {
+export function listenOptions(deps: Pick<ListenerDeps, 'accounts' | 'catalog' | 'settings'> & Partial<Pick<ListenerDeps, 'clock'>>, use?: 'stt'): ListenOptions {
   const entries = providerEntries(deps);
   const allowPaid = paidAllowed(deps.settings);
   const now = deps.clock?.now() ?? Date.now();
   // Listening is a chat turn: models scoped to other uses stay out.
   const models = deps.catalog.list().filter((model) => model.available && hearsAudio(model) &&
-    (!model.accounts.length || model.accounts.some((id) => canListen(id, model.model, entries))));
+    (!model.accounts.length || model.accounts.some((id) => canListen(id, model.model, entries, use))));
   const paid = new Map<string, Account>();
   const scoped = new Set<string>();
   const eligible = new Set<string>();
@@ -90,7 +91,7 @@ export function listenOptions(deps: Pick<ListenerDeps, 'accounts' | 'catalog' | 
   for (const model of models) {
     for (const account of deps.accounts.candidates(model.engine, model.model)) {
       if (account.provider !== model.provider || (model.accounts.length && !model.accounts.includes(account.id))) continue;
-      if (!canListen(account.id, model.model, entries)) { scoped.add(account.id); continue; }
+      if (!canListen(account.id, model.model, entries, use)) { scoped.add(account.id); continue; }
       eligible.add(account.id);
       if (accountCharge(account) === 'paid' || (!allowPaid && paidCause(account, now, model.model))) paid.set(account.id, account);
       else free = true;
@@ -110,6 +111,8 @@ export interface ListenInput {
    * router worked) is refused with PAID_OFF before anything is sent.
    */
   allowPaid: boolean;
+  /** 'stt': the turn writes the recording down (dictation, hearing a file) – a model named for speech to text only may run it. */
+  use?: 'stt';
   /** Account ids the turn may not use. */
   avoid?: readonly string[];
   signal?: AbortSignal;
@@ -133,17 +136,17 @@ export type Listener = (input: ListenInput) => Promise<Heard>;
  * engine's error with details { modelId, paid, billed } – billed: the provider reported tokens, so a paid turn was charged.
  */
 export function createListener(deps: ListenerDeps): Listener {
-  return async ({ audio, system, prompt, allowPaid, avoid = [], signal }) => {
-    const options = listenOptions(deps);
+  return async ({ audio, system, prompt, allowPaid, use, avoid = [], signal }) => {
+    const options = listenOptions(deps, use);
     const hearing = new Set(options.models.map((model) => model.id));
     if (!hearing.size) throw new WorkforceError('unavailable', NO_LISTENER, { details: { setup: true } });
     if (!options.free && options.paid.length && !paidAllowed(deps.settings)) throw paidOffError(ONLY_PAID, { purpose: 'listening' });
     const keepOut = [...(allowPaid ? avoid : [...avoid, ...options.paid.map((account) => account.id)]), ...(options.scoped ?? [])];
     const exclude = [...deps.catalog.list().filter((model) => !hearing.has(model.id)).map((model) => model.id), ...keepOut];
-    const route = await routeHelper(deps, 'listen', { exclude });
+    const route = await routeHelper(deps, 'listen', { exclude, ...(use ? { alsoUse: use } : {}) });
     const account = deps.accounts.get(route.accountId);
     const model = deps.catalog.get(route.modelId);
-    if (!account || !model || !hearing.has(model.id) || !canListen(account.id, model.model, providerEntries(deps))) throw new WorkforceError('unavailable', NO_LISTENER);
+    if (!account || !model || !hearing.has(model.id) || !canListen(account.id, model.model, providerEntries(deps), use)) throw new WorkforceError('unavailable', NO_LISTENER);
     const ran = await runOn(deps, route, {
       system, input: [{ type: 'text', text: prompt }, { type: 'audio', ...audio }], allowPaid, purpose: 'listening', only: ONLY_PAID,
       failed: 'The model could not listen to the recording.', engine: listenEngine(model), signal,

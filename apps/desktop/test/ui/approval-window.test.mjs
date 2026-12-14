@@ -66,15 +66,17 @@ test('a security approval: the notice opens the to-do with its choice, "Allow on
 
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await rpc.call('chats.create', { title: 'Sort the receipts', agentIds: [manager.id] });
-  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
+  // The person is in ANOTHER chat (in the chat that asked, its card stands there and no notice shows).
+  const other = await rpc.call('chats.create', { title: 'Something else', agentIds: [manager.id] });
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, other.id);
   await page.locator('.composer').waitFor({ timeout: 15_000 });
   await rpc.call('messages.send', { conversationId: chat.id, body: 'Move them [[tool:shell.exec {"command":"echo moved"}]]' });
 
   await until(async () => (await rpc.call('security.requests')).length === 1, 'the closed switch asks');
 
-  // The notice, while the person is in the chat: Open leads to the to-do.
+  // The notice, while the person is in another chat: Open leads to the to-do.
   // The notice says the plain sentence (3.4.26), not the raw command.
-  const line = page.locator('.status-note', { hasText: /run a command/i }).first();
+  const line = page.locator('.status-note', { hasText: /run echo on this PC/i }).first();
   await line.waitFor({ timeout: 20_000 });
   await shot('approval-01-notice');
   await line.getByRole('button', { name: 'Open', exact: true }).click();

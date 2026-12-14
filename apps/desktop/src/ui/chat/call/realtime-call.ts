@@ -81,18 +81,21 @@ export class RealtimeCall {
 
   private readonly prepared: AudioContext | null;
   private readonly callId?: string;
+  /** 21.1.69: the ring is answered only on the PC that rang (calls.realtimeOpen `there`). */
+  private readonly there: boolean;
 
   /** `output`: the audio output made in the tap (else one is made when the session opened); `callId`: the call it takes. */
-  constructor(conversationId: string, deps: RealtimeDeps, output?: AudioContext | null, callId?: string) {
+  constructor(conversationId: string, deps: RealtimeDeps, output?: AudioContext | null, callId?: string, there = false) {
     this.conversationId = conversationId;
     this.deps = deps;
     this.prepared = output ?? null;
     this.callId = callId;
+    this.there = there;
   }
 
   async start(onEnd: (reason?: string) => void): Promise<void> {
     await this.deps.arm?.();
-    const opened = await this.deps.call('calls.realtimeOpen', { conversationId: this.conversationId, ...(this.callId ? { callId: this.callId } : {}) });
+    const opened = await this.deps.call('calls.realtimeOpen', { conversationId: this.conversationId, ...(this.callId ? { callId: this.callId } : {}), ...(this.callId && this.there ? { there: true } : {}) });
     if (this.closed) { void this.deps.call('calls.realtimeClose', { sessionId: opened.sessionId }).catch(() => undefined); return; }
     this.sessionId = opened.sessionId;
     this.output = this.prepared ?? this.deps.newOutput();
@@ -208,9 +211,9 @@ export function discardRealtimeOutput(output: unknown): void {
 }
 
 /** Starts realtime voice in `conversationId` on this device (from a tap); `onEnd` runs once it stops by itself; `callId`: the call it takes. */
-export async function startRealtime(conversationId: string, onEnd: (reason?: string) => void, deps: RealtimeDeps = browserDeps, output?: AudioContext | null, callId?: string): Promise<void> {
+export async function startRealtime(conversationId: string, onEnd: (reason?: string) => void, deps: RealtimeDeps = browserDeps, output?: AudioContext | null, callId?: string, there = false): Promise<void> {
   current?.stop();
-  const call = new RealtimeCall(conversationId, deps, output, callId);
+  const call = new RealtimeCall(conversationId, deps, output, callId, there);
   current = call;
   realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
   realtimeChat.value = conversationId;
@@ -290,10 +293,10 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
  * `onEnd` runs once the leg stops by itself (no reason: the call ended; TAKEN_OVER: another device took it). Throws
  * LiveFailed (with the call it opened) when the voice cannot connect.
  */
-export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null)): Promise<void> {
+export async function startLive(conversationId: string, onEnd: (reason?: string) => void, output?: AudioContext | null, callId?: string, deps: MediaLegDeps = browserMediaDeps(output ?? null), there = false): Promise<void> {
   current?.stop();
   current = null;
-  const started = await deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}) });
+  const started = await deps.call('calls.start', { conversationId, ...(callId ? { callId } : {}), ...(callId && there ? { there: true } : {}) });
   const failed = (message: string) => new LiveFailed(message, started.callId);
   if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
   if (started.joined) throw failed('This device is in the call beside another one.');

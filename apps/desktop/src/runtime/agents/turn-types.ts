@@ -114,7 +114,7 @@ export interface TurnRequest {
  * account the turn runs on (an in-turn model switch stays on it, dispatch-runs.ts setModelInTurn), never shown; B-083:
  * `temperature`/`temperatureSent` – the turn's temperature and whether its engine sends it.
  */
-export type TurnRoute = Required<Pick<AgentActivity, 'model' | 'modelName' | 'effort' | 'engine'>> & Pick<AgentActivity, 'temperature' | 'temperatureSent'> & { accountId?: string };
+export type TurnRoute = Required<Pick<AgentActivity, 'model' | 'modelName' | 'effort' | 'engine'>> & Pick<AgentActivity, 'temperature' | 'temperatureSent' | 'local'> & { accountId?: string };
 
 export interface TurnPlan {
   staleCheck?: Promise<{ marked: number; unchecked: number; folders?: string } | void>;

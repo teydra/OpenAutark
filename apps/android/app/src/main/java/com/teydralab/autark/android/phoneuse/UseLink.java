@@ -20,7 +20,7 @@
 // The link that runs is linked() (one per paired company; the to-do button shows while one does); an attach answer tells
 // the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to
 // the live frames of the chat topic it subscribed (listen(): every live frame besides the two above, and the link's end).
-// A notice of the app sends its answer over the same link without waiting for one (the static call: CallNotice's calls.decline).
+// The app's incoming calls use it too (CallNotice: calls.live after each attach answer, calls.decline at a tap).
 // Never: acts on a request for another device, or keeps a step beyond its answer.
 package com.teydralab.autark.android.phoneuse;
 
@@ -28,6 +28,7 @@ import android.content.Context;
 import android.os.Build;
 import android.util.DisplayMetrics;
 import com.teydralab.autark.android.AppNotices;
+import com.teydralab.autark.android.CallNotice;
 import com.teydralab.autark.android.PhoneUseUpgrade;
 import com.teydralab.autark.android.UpdatePhoneGate;
 import com.teydralab.autark.android.relay.Json;
@@ -147,13 +148,18 @@ public final class UseLink {
         if (linked == this) { linked = null; tellLinked(); }
     }
 
-    /** One request to the PC with this phone's rights (any thread but the main one); `answer` hears its result or error once. */
+    /** One request to the PC with this phone's rights (any thread: the write goes out on the link's own); `answer` hears its result or error once. */
     public void call(String method, Map<String, Object> params, Answer answer) {
         if (stopped) { answer.error(UNLINKED); return; }
         link.appCall(method, params, new PageLink.Answer() {
             @Override public void result(Object result) { answer.result(result); }
             @Override public void error(String message, String code) { answer.error(message, code); }
         });
+    }
+
+    /** A request from a UI surface: queue the write on this link's step thread. */
+    public void callAsync(String method, Map<String, Object> params, Answer answer) {
+        if (!steps.post(() -> call(method, params, answer))) answer.error(UNLINKED);
     }
 
     /** call(), waited for on this (non-main) thread at most `ms`: the result, or Refused. */
@@ -234,6 +240,7 @@ public final class UseLink {
                     if (!list.isEmpty()) pcs.changed(list);
                 }
                 tellLinked(); // the link stands (again): the bubble's outbox goes out now (TodoButton.sync)
+                CallNotice.restore(context, UseLink.this); // rings missed or ended while it was away
             }
             @Override public void error(String message) { /* the next link attaches again */ }
         });
@@ -334,15 +341,6 @@ public final class UseLink {
         if (PhoneUseUpgrade.offered(context)) return "This app build carries no phone use. Autark is fetching its phone-use build by itself now "
                 + "(or after one tap on 'Let the AI use this phone'); then the person agrees and switches it on. I try again after that.";
         return "This app build (from Google Play) carries no phone use and cannot add it by itself.";
-    }
-
-    /**
-     * One RPC call over the running link (any thread: it goes out on the step thread); false without a link to a device
-     * right now (p22: a Decline then keeps its notice ringing instead of looking sent). The answer is not awaited.
-     */
-    public static boolean call(String method, Map<String, Object> params) {
-        UseLink running = linked;
-        return running != null && running.link.linked() && running.steps.post(() -> running.link.appCall(method, params, null));
     }
 
     private static String model() {

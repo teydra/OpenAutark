@@ -1,5 +1,5 @@
 // Unit (INT-8): withoutHistory() on turn inputs – 13.11.2026: the only history a turn input carries is the agent's own record
-// as text (agents/history-text.ts, under PROJECTION.history), followed by "What is new:"; the record goes, notes and new
+// as text (agents/history-text.ts, under PROJECTION.history), followed by PROJECTION.fresh ("My record ends here. What is new since then:"); the record goes, notes and new
 // lines stay; an input without it comes back unchanged; a header paragraph inside a message is escaped (render.ts neutralize).
 // Owns: these assertions only. Never: engines or the turn executor.
 
@@ -21,7 +21,7 @@ function setup() {
   return { ...f, chat, send, input };
 }
 
-test('my record as text is history; notes and new lines after "What is new:" are not', () => {
+test('my record as text is history; notes and new lines after PROJECTION.fresh are not', () => {
   const f = setup();
   const seen = f.send('Hire my assistant [[tool:agents.create {"template":"secretary"}]]');
   const asked = f.send('Who is on the team? [[tool:agents.list {}]]');

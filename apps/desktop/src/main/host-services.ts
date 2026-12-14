@@ -168,6 +168,7 @@ export class HostServices {
       case 'keepAwake': return this.keepAwake(args as Args<'keepAwake'>);
       case 'releaseAwake': return this.releaseAwake(args as Args<'releaseAwake'>);
       case 'setBadge': return this.setBadge(args as Args<'setBadge'>);
+      case 'window.show': this.deps.window.show(); return { ok: true } satisfies Result<'window.show'>;
       case 'trash': return this.trash(args as Args<'trash'>); // 10.12.2026: files.delete
       case 'media.analyze': return this.analyze(args as Args<'media.analyze'>);
       // B-058 (T2): decoding any recording/video and normalizing images on the media analyzer.

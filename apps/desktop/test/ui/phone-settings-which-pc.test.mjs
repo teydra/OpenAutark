@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 
 const root = path.resolve(import.meta.dirname, '../..');
 
-test('phone Settings: "Settings of <PC>" on top of the list; the companies are one line without buttons', { timeout: 60_000 }, async (t) => {
+test('phone Settings: "Settings on PC <PC>" on top of the list; the companies are one line without buttons', { timeout: 60_000 }, async (t) => {
   const { outputFiles } = await build({
     absWorkingDir: root,
     stdin: { contents: `
@@ -38,10 +38,10 @@ test('phone Settings: "Settings of <PC>" on top of the list; the companies are o
 
   await page.evaluate(() => window.pcIs('Office-PC'));
   const nav = page.getByRole('navigation', { name: 'Settings pages' });
-  await nav.getByText('Settings of Office-PC', { exact: true }).waitFor({ timeout: 5000 });
-  assert.match((await nav.innerText()).trim(), /^Settings of Office-PC\n/, 'above the pages');
+  await nav.getByText('Settings on PC Office-PC', { exact: true }).waitFor({ timeout: 5000 });
+  assert.match((await nav.innerText()).trim(), /^Settings on PC Office-PC\n/, 'above the pages');
   // the page moved to another PC of the company: the line follows
   await page.evaluate(() => window.pcIs('Laptop'));
-  await nav.getByText('Settings of Laptop', { exact: true }).waitFor({ timeout: 5000 });
+  await nav.getByText('Settings on PC Laptop', { exact: true }).waitFor({ timeout: 5000 });
   assert.deepEqual(errors, [], 'no page errors');
 });

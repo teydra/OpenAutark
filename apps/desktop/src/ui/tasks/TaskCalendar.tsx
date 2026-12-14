@@ -11,7 +11,7 @@
 // Owns: the grid's markup, the drag and the slot click. Never: what a day shows (calendar-model.ts) or the calls.
 
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { calendarWindow, dayZone } from '../lib/day-store.ts';
+import { calendarWindow, dayZone, type DayView } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
 import { DAY_MINUTES, HOUR_PX, aiPlaced, atMinute, clickSpan, dayView, dragged, spanClock, weekOf, type AiPlaced, type CalItem, type Laned, type Lookup } from './calendar-model.ts';
 import { openTask } from './jump.ts';
@@ -26,6 +26,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
 export interface CalendarProps {
+  view?: DayView;
   scope: PageScope;
   date: string;
   today: string;
@@ -39,7 +40,7 @@ export interface CalendarProps {
   todayButton?: boolean;
 }
 
-function Block(props: { entry: Laned; date: string; readOnly: boolean; drag: { id: string; dy: number } | null; onDrag: (id: string | null, dy: number) => void }) {
+function Block(props: { view?: DayView; entry: Laned; date: string; readOnly: boolean; drag: { id: string; dy: number } | null; onDrag: (id: string | null, dy: number) => void }) {
   const { item, lane, lanes } = props.entry;
   const start = useRef<{ y: number; moved: boolean } | null>(null);
   const dy = props.drag?.id === item.id ? props.drag.dy : 0;
@@ -72,7 +73,7 @@ function Block(props: { entry: Laned; date: string; readOnly: boolean; drag: { i
         props.onDrag(null, 0);
         if (!item.row) return;
         const to = dragged(item.row, item.span, event.clientY - began.y, props.date, dayZone.peek());
-        void moveRow(item.row, to.startAt, to.endAt);
+        void moveRow(item.row, to.startAt, to.endAt, props.view);
       }}
       onClick={(event) => { event.stopPropagation(); if (!movable) open(); }}>
       <span class="cal-block-head">
@@ -96,7 +97,7 @@ function AiMark(props: { placed: AiPlaced }) {
 }
 
 function DayGrid(props: CalendarProps) {
-  const window = calendarWindow.value;
+  const window = (props.view?.window ?? calendarWindow).value;
   const zone = dayZone.value;
   const view = dayView(window?.list.events ?? [], window?.list.agentRuns ?? [], props.date, zone, props.lookup, props.hidden);
   const scroller = useRef<HTMLDivElement>(null);
@@ -132,7 +133,7 @@ function DayGrid(props: CalendarProps) {
             <div key={`s${half}`} class="cal-slot" data-minute={half * 30} style={{ top: `${half * HOUR_PX / 2}px`, height: `${HOUR_PX / 2}px` }} />
           ))}
           <div class="cal-blocks">
-            {view.blocks.map((entry) => <Block key={entry.item.id} entry={entry} date={props.date} readOnly={!!props.readOnly} drag={drag} onDrag={(id, dy) => setDrag(id ? { id, dy } : null)} />)}
+            {view.blocks.map((entry) => <Block key={entry.item.id} view={props.view} entry={entry} date={props.date} readOnly={!!props.readOnly} drag={drag} onDrag={(id, dy) => setDrag(id ? { id, dy } : null)} />)}
           </div>
           {aiPlaced(view.ai).map((placed) => <AiMark key={placed.item.id} placed={placed} />)}
           {today && <div class="cal-now" style={{ top: `${px(nowMinute)}px` }} aria-hidden="true" />}
@@ -154,7 +155,7 @@ function WeekItem(props: { item: CalItem; timed: boolean }) {
 }
 
 function WeekGrid(props: CalendarProps) {
-  const window = calendarWindow.value;
+  const window = (props.view?.window ?? calendarWindow).value;
   const zone = dayZone.value;
   return (
     <div class="cal-scroll">

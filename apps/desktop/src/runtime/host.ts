@@ -89,6 +89,8 @@ export interface Host {
   keepAwake(reason: string): () => void;
   /** Tell the host UI something changed that only the host shows (e.g. tray badge). */
   setBadge?(count: number): void;
+  /** Brings the app's window to the front (host op 'window.show'); missing headless. */
+  showWindow?(): Promise<void>;
   /**
    * MM7: stops this runtime and starts it again (Electron: main restarts the utility process
    * after answering, so the caller's reply still goes out). Missing on hosts that cannot restart
@@ -102,8 +104,8 @@ export interface Host {
   /** Repair only: quits and opens the app again, so Chromium asks the OS keyring anew. */
   repairRelaunch?(): Promise<void>;
   repairDownloads?(): Promise<string>;
-  /** The person's Downloads, Documents and Desktop as the OS names them (host op 'user.folders'). Missing headless – the home folder's own then. */
-  userFolders?(): Promise<{ downloads: string; documents: string; desktop: string }>;
+  /** The person's Downloads, Documents and Desktop as the OS names them, `more`: Music, Pictures, Videos and home (host op 'user.folders'). Missing headless – the home folder's own then. */
+  userFolders?(): Promise<{ downloads: string; documents: string; desktop: string; more?: string[] }>;
   /** MM7: long start work is about to run before the runtime is ready (applying a staged restore); the host waits longer. */
   extendBoot?(reason: 'restore'): Promise<void>;
   /**

@@ -9,8 +9,11 @@
 //      (roster-cards.ts) and the call's last lines and answers {live, bids ≤ 2} (gate-prompt.ts, call-floor.ts
 //      ListenerAnswer) within GATE_TIMEOUT_MS. live false sets the voice quiet. Without a call floor (Settings.calls.floor 'off', or
 //      no agent besides the lead) each bid brings its agent in (by 'gate', why = the first bid's about) – today's pick.
-//      With a floor the bids go to it (calls/floor, F1) and wait as "wants to speak" until the floor is open; the bids
-//      carry the person's newest final the pass read, so a pass older than what the ear heard since is dropped there.
+//      With a floor every agent but the lead may bid, also one that is in already, and "everyone" is asked too; the bids
+//      go to the floor (calls/floor, F1) and wait as "wants to speak" until it is open. A pass for a sentence names the
+//      agents that still wait and asks about them again. The bids carry the person's newest final the pass read, so a pass
+//      older than what the ear heard since is dropped there. The names go to the floor in the same tick as the sentence
+//      (named), before any voice starts its answer to it.
 //   3. Luna slow, failing or answering nonsense: the lead keeps speaking, nobody new (by 'fallback'; logged as outcome
 //      'timeout' when the answer missed GATE_TIMEOUT_MS, else 'error').
 // Meetings with AIs F2 (workspace dev/meetings/SIMPLICITY.md §3): with a floor the pass also runs when the voice finished
@@ -31,6 +34,8 @@ import type { AudioSource, CallAgentState, CallLiveHub, CallLiveState, RosterCar
 import { FLOOR_ABOUT_CHARS, LISTENER_MAX_BIDS, type ListenerAnswer } from '../../../shared/model/call-floor.ts';
 import type { Clock } from '../../contracts.ts';
 import type { Timers } from '../../../shared/flow/timers.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
+import { PAID_FALLBACK_OFF } from '../../accounts/paid-lock.ts';
 import type { GateInput } from './gate-prompt.ts';
 import { addressesEveryone, namedAgents } from './names.ts';
 import { personSource } from './stop-detector.ts';
@@ -86,8 +91,12 @@ export interface GateDeps {
   card: (state: CallLiveState, agentId: string) => RosterCard;
   /** Why this agent may not come into the call (calls-chat.ts mayJoin), or undefined. */
   mayJoin: (state: CallLiveState, agentId: string) => string | undefined;
-  /** A call with a floor: the pass's bids and the person's newest final it read (CallFloor.bids). Without it, no floor path. */
-  bids?: (callId: string, bids: Bid[], heard: number) => void;
+  /** A call with a floor: the pass's bids, the person's newest final it read and the waiting agents it was asked about again (CallFloor.bids). Without it, no floor path. */
+  bids?: (callId: string, bids: Bid[], heard: number, asked: string[]) => void;
+  /** A call with a floor: the agents the sentence named, in the order said (CallFloor.named). */
+  named?: (callId: string, agentIds: string[]) => void;
+  /** The gate has no model to ask for this call (none usable, or paid use off): the call goes on without its floor (CallFloor.release). */
+  down?: (callId: string) => void;
   clock: Pick<Clock, 'now'>;
   timers: Timers;
   log: GateLog;
@@ -96,6 +105,8 @@ export interface GateDeps {
 
 const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 const listening = (state: CallLiveState): CallAgentState[] => state.agents.filter((agent) => agent.role === 'listening');
+/** Who the pass is asked about: the listening agents – with a floor, every agent but the lead (one brought in once may want to speak again). */
+const mayBid = (state: CallLiveState): CallAgentState[] => (state.floor ? state.agents.filter((agent) => agent.role !== 'out' && agent.agentId !== state.lead) : listening(state));
 /** The call's final lines with their speakers ("Name: text"), oldest first – the caption's (the hub's newest lines). */
 const linesOf = (state: CallLiveState): string[] => state.caption.filter((line) => !line.partial).map((line) => `${line.name}: ${line.text}`);
 /** When the newest final of the person among those lines was heard; 0 without one. */
@@ -135,6 +146,8 @@ export class Gate {
   private readonly running = new Map<string, AbortController>();
   /** The calls whose end the Gate heard: no model is asked for them – a conversation opened then would never be closed. */
   private readonly over = new Set<string>();
+  /** The calls whose gate found no model to ask: no more asks for them, one log line, and their floor is let go. */
+  private readonly noModel = new Set<string>();
 
   /** Each call's newest moment and newest sentence, by one running number. */
   private readonly newest = new Map<string, { moment: number; sentence: number }>();
@@ -149,10 +162,10 @@ export class Gate {
     return this.decide(callId, text, this.nextNumber(callId, true));
   }
 
-  /** The voice finished an answer as `agentId`: with a floor and listening agents, one pass asks whether one of them wants to add something. */
+  /** The voice finished an answer as `agentId`: with a floor and another agent besides the lead, one pass asks whether one of them wants to add something. */
   answered(callId: string, agentId: string): Promise<GateDecision | undefined> {
     const state = this.deps.hub.state(callId);
-    if (!state?.floor || !this.deps.bids || listening(state).length === 0) return Promise.resolve(undefined);
+    if (!state?.floor || !this.deps.bids || mayBid(state).every((agent) => agent.agentId === agentId)) return Promise.resolve(undefined);
     const number = this.nextNumber(callId, false);
     // a pass that waited behind a newer moment (a sentence, another answer) would read that moment's lines anyway: dropped
     return this.queue(callId, () => this.newest.get(callId)?.moment === number, () => this.after(callId, agentId, number));
@@ -161,6 +174,7 @@ export class Gate {
   /** The call opened here (again). */
   start(callId: string): void {
     this.over.delete(callId);
+    this.noModel.delete(callId);
   }
 
   /** The call ended here, or left this PC, and has not opened again. */
@@ -171,6 +185,7 @@ export class Gate {
   /** The call ended: the ask that runs stops and its Luna conversation goes. */
   end(callId: string): void {
     this.over.add(callId);
+    this.noModel.delete(callId);
     this.running.get(callId)?.abort();
     this.running.delete(callId);
     this.asks.delete(callId);
@@ -200,7 +215,7 @@ export class Gate {
 
   /** The agents Luna could bring in. With none left, a voice the Gate left quiet speaks again (it would stay so for the rest of the call). */
   private toBringIn(callId: string, state: CallLiveState): CallAgentState[] {
-    const candidates = listening(state);
+    const candidates = mayBid(state);
     if (candidates.length === 0 && state.voice?.mode === 'quiet') this.deps.hub.setVoiceMode(callId, 'live');
     return candidates;
   }
@@ -221,11 +236,12 @@ export class Gate {
       const addressed = named.filter((agentId) => isIn(agentId) || !this.deps.mayJoin(state, agentId));
       const brought = addressed.filter((agentId) => !isIn(agentId));
       for (const agentId of brought) hub.setRole(callId, agentId, 'in', 'gate', 'named in the call');
+      if (addressed.length > 0) this.deps.named?.(callId, addressed);
       this.miss(callId, named, started);
       return this.settle(callId, number, { pick: brought, live: true, why: '', by: 'name', ms: clock.now() - started, addressed }, true);
     }
-    if (candidates.length === 0) return this.unasked(callId, number, 'not asked'); // a pick call, or everyone already in: no model to ask
-    if (addressesEveryone(text)) return this.settle(callId, number, { pick: [], live: true, why: '', by: 'name', ms: clock.now() - started }, true);
+    if (candidates.length === 0) return this.unasked(callId, number, 'not asked'); // without a floor: a pick call, or everyone already in: no model to ask
+    if (!state.floor && addressesEveryone(text)) return this.settle(callId, number, { pick: [], live: true, why: '', by: 'name', ms: clock.now() - started }, true);
     // 2. the listener pass, on the call as it is when its turn comes. Fast talk: a sentence that waited and is no longer
     // the newest is not decided on its own (the caption keeps it for the next)
     return this.queue(callId, () => this.newest.get(callId)?.sentence === number, async () => {
@@ -240,21 +256,27 @@ export class Gate {
   private async after(callId: string, agentId: string, number: number): Promise<GateDecision | undefined> {
     const started = this.deps.clock.now();
     const state = this.deps.hub.state(callId);
-    const candidates = state?.floor ? listening(state) : [];
+    const candidates = state?.floor ? mayBid(state).filter((agent) => agent.agentId !== agentId) : [];
     if (!state || candidates.length === 0) return undefined;
     const answered = state.agents.find((agent) => agent.agentId === agentId)?.name ?? agentId;
     return this.pass(callId, number, state, candidates, started, { utterance: '', lines: linesOf(state), answered });
   }
 
-  /** One Luna ask for all listening agents; its bids go to the floor when the call has one, else they come in. */
+  /** One Luna ask for all agents that may speak; its bids go to the floor when the call has one, else they come in. */
   private async pass(callId: string, number: number, state: CallLiveState, candidates: CallAgentState[], started: number, moment: Pick<GateInput, 'utterance' | 'lines' | 'answered'>): Promise<GateDecision | undefined> {
     const { hub, clock } = this.deps;
     const sentence = moment.answered === undefined;
     // the person's last words reach the hub after the end (the voice drains them): the name rule has run, no model is asked
     if (this.over.has(callId)) return this.unasked(callId, number, 'not asked');
+    if (this.noModel.has(callId)) return undefined; // said once (modelGone); the lead keeps the voice, as with no floor
     hub.setGate(callId, { pending: true });
     const lead = state.agents.find((agent) => agent.agentId === state.lead);
-    const input: GateInput = { ...moment, lead: { agentId: state.lead, name: lead?.name ?? state.lead }, cards: candidates.map((agent) => this.deps.card(state, agent.agentId)) };
+    // the bids that still wait from before this sentence: the pass is asked about them again (the named keep their turn)
+    const waiting = sentence ? (state.floor?.queue ?? []).filter((bid) => !bid.named && candidates.some((agent) => agent.agentId === bid.agentId)) : [];
+    const input: GateInput = {
+      ...moment, lead: { agentId: state.lead, name: lead?.name ?? state.lead }, cards: candidates.map((agent) => this.deps.card(state, agent.agentId)),
+      ...(waiting.length ? { waiting: waiting.map((bid) => ({ agentId: bid.agentId, about: bid.about })) } : {}),
+    };
     const heard = heardOf(state);
     const { answer, late } = await this.withTimeout(callId, input);
     if (!this.newest.has(callId)) return undefined; // the call ended while Luna thought
@@ -267,11 +289,18 @@ export class Gate {
     const ms = clock.now() - started;
     if (!read) return this.settle(callId, number, { pick: [], live: true, why: '', by: 'fallback', ms, ...(late ? { late } : {}) }, sentence);
     const now = hub.state(callId);
-    const bids = read.bids.filter(({ agentId }) => now?.agents.find((agent) => agent.agentId === agentId)?.role === 'listening' && !this.deps.mayJoin(now, agentId));
+    const floor = Boolean(now?.floor && this.deps.bids);
+    const bids = read.bids.filter(({ agentId }) => {
+      const role = now?.agents.find((agent) => agent.agentId === agentId)?.role;
+      return (floor && role === 'in') || (role === 'listening' && !this.deps.mayJoin(now!, agentId));
+    });
     const why = read.bids[0]?.about ?? '';
-    if (now?.floor && this.deps.bids) {
-      if (bids.length > 0) this.deps.bids(callId, bids, heard);
-      return this.settle(callId, number, { pick: [], live: read.live, why, by: 'luna', ms, bids }, sentence);
+    if (floor) {
+      const asked = waiting.map((bid) => bid.agentId);
+      if (bids.length > 0 || asked.length > 0) this.deps.bids!(callId, bids, heard, asked);
+      // the lead stays live for "everyone", and in a call where nobody only listens (as before the pass asked there)
+      const live = read.live || addressesEveryone(moment.utterance) || listening(now!).length === 0;
+      return this.settle(callId, number, { pick: [], live, why, by: 'luna', ms, bids }, sentence);
     }
     if (!sentence) return this.settle(callId, number, { pick: [], live: true, why: '', by: 'luna', ms }, false); // the floor went meanwhile
     // no floor: a bid brings its agent in – today's pick
@@ -290,11 +319,27 @@ export class Gate {
     try {
       let ask = this.asks.get(callId);
       if (!ask) { ask = this.deps.ask(callId); this.asks.set(callId, ask); }
-      const asked = ask(input, cut.signal).then((answer) => ({ answer }), (error: unknown) => { if (!cut.signal.aborted) this.deps.log.info('gate: luna failed', { callId, error: String(error) }); return {}; });
+      const asked = ask(input, cut.signal).then((answer) => ({ answer }), (error: unknown) => { if (!cut.signal.aborted && !this.modelGone(callId, error)) this.deps.log.info('gate: luna failed', { callId, error: String(error) }); return {}; });
       return await Promise.race([asked, timeout]);
     } finally {
       this.deps.timers.clear(timer);
     }
+  }
+
+  /**
+   * An ask that failed because no model can answer it ('unavailable': no usable account, or paid use off – Sara's F3 run,
+   * 11.12.2026: every ask failed in 25 ms and the call card said nothing). The first time in a call: one log line and the
+   * call's floor is let go – today's floor-off call, where the lead keeps speaking and a name said still brings its agent in.
+   * True for that failure, so the caller does not log it again. A plain 'unavailable' (a provider blip) is not it: the floor
+   * stays and the next ask tries again (Vera on #680).
+   */
+  private modelGone(callId: string, error: unknown): boolean {
+    if (!noModel(error)) return false;
+    if (this.noModel.has(callId)) return true;
+    this.noModel.add(callId);
+    this.deps.log.info('gate: no model for the gate – this call goes on without the floor', { callId, error: String(error) });
+    try { this.deps.down?.(callId); } catch { /* the call goes on with the floor it has */ }
+    return true;
   }
 
   /** A moment that gets no decision, for the log. */
@@ -325,4 +370,10 @@ export class Gate {
     if (!last || now - last.at > MISS_WINDOW_MS || named.every((agentId) => last.pick.includes(agentId))) return;
     this.deps.log.info('gate miss', { callId, picked: last.pick, named, afterMs: now - last.at });
   }
+}
+
+/** No model can answer the gate until the setup changes: paid use is off (the cost lock) or no model fits (details.setup). */
+function noModel(error: unknown): boolean {
+  if (!(error instanceof WorkforceError) || error.code !== 'unavailable') return false;
+  return error.details?.reason === PAID_FALLBACK_OFF || error.details?.setup === true;
 }

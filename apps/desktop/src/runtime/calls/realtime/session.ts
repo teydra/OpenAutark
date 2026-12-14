@@ -34,7 +34,7 @@ import { spokenMeta } from '../../../shared/voice/conversation.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { chatWakeKey } from '../../chat/delivery.ts';
 import { attachOrRefuse, VOICE_ELSEWHERE } from '../call-attach.ts';
-import { admit } from '../call-door.ts';
+import { admit, refuseElsewhere } from '../call-door.ts';
 import type { CallLog, Taken } from '../call-log.ts';
 import { onlyAccountName } from '../call-row.ts';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';
@@ -113,11 +113,13 @@ export class RealtimeCalls {
     return (this.privateVoices ??= new VoiceCalls({ services: this.deps.services, log: this.deps.log, fetch: noFetch, connect: this.deps.connect, socketEngine: this.deps.engine }));
   }
 
-  async open(conversationId: string, device: CallDevice, signal?: AbortSignal, take?: string): Promise<{ sessionId: string; model: string; agentId: string }> {
+  /** `there` (21.1.69, calls.realtimeOpen): a ring is answered only on the PC that rang – another PC refuses before anything opens. */
+  async open(conversationId: string, device: CallDevice, signal?: AbortSignal, take?: string, there = false): Promise<{ sessionId: string; model: string; agentId: string }> {
     if (!this.s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
     admit(this.s, conversationId); // the door (call-door.ts), before the chat's history goes to a provider
     const record = take ? this.deps.log.record(conversationId, take) : undefined;
     if (take && !record) throw new WorkforceError('not_found', 'Call not found.', { details: { callId: take } });
+    if (take && record && there) refuseElsewhere(this.s, record, callState(record, this.s.clock.now()), take, device);
     const agentId = realtimeAgent(this.s, conversationId, record?.ring?.by);
     const choice = realtimeChoice(this.s);
     if (!choice) throw realtimeRefusal(this.s);

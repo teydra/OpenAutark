@@ -12,6 +12,8 @@ import { callLogOf, createCalls, stopCalls } from '../../../src/runtime/calls/wi
 import { ALREADY_NOTE, CALL_NOTE, MOVED_NOTE, RINGING_NOTE, callTools, ringingNote } from '../../../src/runtime/tools/builtin/call-tool.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeVoice } from '../calls/voice-fake.ts';
+import { FakeHub } from '../calls/live/fake-hub.ts';
+import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 
 const timers = { set: () => 0, clear: () => undefined };
 const tool = callTools.find((one) => one.name === 'chat.call')!;
@@ -108,4 +110,53 @@ test('joining a running room sets the agent role without ringing; outsiders cann
   const privateRoom = h.chats.create({ agentIds: ['ag_ben'], humans: false, createdBy: 'ag_ben' });
   assert.match((await h.call({ room: privateRoom.id })).error ?? '', /not a member/);
   assert.equal(roles.length, 1);
+});
+
+test('chat.call: the agent chooses volume and vibrate per call; they reach the ring row, and a missing choice leaves today\'s ring', async (t) => {
+  const props = (tool.inputSchema as { properties: Record<string, any> }).properties;
+  assert.deepEqual(props.alert.enum, ['sound', 'display']);
+  assert.deepEqual([props.volume.type, props.volume.minimum, props.volume.maximum], ['integer', 0, 100]);
+  assert.equal(props.vibrate.type, 'boolean');
+  const h = setup();
+  t.after(h.stop);
+  const soft = await h.call({ to: 'human', why: 'Friendly ping', volume: 35, vibrate: false });
+  assert.equal(soft.result?.state, 'ringing');
+  const row = h.ringRow(soft.result?.chatId)!;
+  assert.deepEqual([row.ring?.volume, row.ring?.vibrate, row.ring?.alert], [35, false, 'sound'], 'the choice is in the ring row (the notify, the PC window and other PCs read it from there)');
+  assert.equal(soft.result?.note, ringingNote([{ device: 'pc', name: 'This PC', alert: 'sound' }], { volume: 35, vibrate: false }));
+  assert.match(String(soft.result?.note), /This PC \(sound, volume 35, no vibration\)/);
+});
+
+test('chat.call: a volume outside 0–100 is cut to it, a display call keeps its alert, and no choice adds no field', async (t) => {
+  const loud = setup();
+  t.after(loud.stop);
+  const a = await loud.call({ to: 'human', why: 'Loud', volume: 250.4 });
+  assert.equal(loud.ringRow(a.result?.chatId)?.ring?.volume, 100);
+  const quiet = setup();
+  t.after(quiet.stop);
+  const b = await quiet.call({ to: 'human', why: 'Quiet', alert: 'display', volume: 80 });
+  assert.deepEqual(b.result?.ringing, [{ device: 'pc', name: 'This PC', alert: 'display' }]);
+  assert.match(String(b.result?.note), /This PC \(display only\)/, 'a display call says nothing of volume');
+  const plain = setup();
+  t.after(plain.stop);
+  const c = await plain.call({ to: 'human', why: 'Plain' });
+  const ring = plain.ringRow(c.result?.chatId)?.ring;
+  assert.ok(ring && !('volume' in ring) && !('vibrate' in ring), 'absent = today\'s ring');
+  assert.equal(c.result?.note, ringingNote([{ device: 'pc', name: 'This PC', alert: 'sound' }]));
+});
+
+test('chat.call: while the person is in a call the result says Busy (the agent writes or calls later), and the CALL_NOTE names the two other endings', async (t) => {
+  const h = setup();
+  t.after(h.stop);
+  const hub = new FakeHub(() => h.clock.now());
+  hub.open({ callId: 'call_busy', conversationId: h.withPerson.id, lead: 'ag_ben', agents: [{ id: 'ag_ben', name: 'Ben' }] });
+  hub.personCallId = 'call_busy';
+  useCallHub(h.services, hub);
+  const { result } = await h.call({ to: 'human', why: 'Quick question' });
+  assert.equal(result?.state, 'knocked');
+  assert.match(String(result?.note), /^Busy: they are in a call/);
+  assert.match(CALL_NOTE, /"Not answered"/);
+  assert.match(CALL_NOTE, /"Declined"/);
+  assert.match(CALL_NOTE, /"Busy"/);
+  assert.match(CALL_NOTE, /45 s/, 'one ring time, RING_MS');
 });

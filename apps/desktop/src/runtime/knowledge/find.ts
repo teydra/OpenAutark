@@ -9,13 +9,11 @@ import type { Agent } from '../../shared/model/org.ts';
 import { externalMarker } from '../../shared/text/external.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import '../contracts/vectors.ts';
-import { meaningDoc, meaningText } from '../vectors/meaning.ts';
+import { FUSE_TOP, meaningDoc, meaningText } from '../vectors/meaning.ts';
 import { catalogEntries, entryText, kickCatalog, type CatalogEntry } from './catalog.ts';
 import { WordIndex, type WordDoc } from './words.ts';
 
 const DESCRIPTION_CHARS = 240;
-/** Word hits a ranking by meaning looks at (meaning may lift one from below the first `limit`). */
-const WORD_HITS = 30;
 
 export interface CatalogHit {
   entry: CatalogEntry;
@@ -54,7 +52,7 @@ export async function findInCatalog(services: RuntimeServices, viewer: Agent | u
   const byKey = new Map(entries.filter((entry) => reachable(entry, visible)).map((entry) => [entry.key, entry]));
   const vectors = services.vectors;
   const meant = vectors?.available() === true;
-  const words = index.search(query, meant ? Math.max(limit, WORD_HITS) : limit, (key) => byKey.has(key));
+  const words = index.search(query, meant ? Math.max(limit, FUSE_TOP) : limit, (key) => byKey.has(key));
   const asWords = () => words.slice(0, limit).map((hit): CatalogHit => ({ entry: byKey.get(hit.id)!, score: hit.score, by: 'words' }));
   if (!meant) return asWords();
   let ranked: Awaited<ReturnType<typeof vectors.rank>>;

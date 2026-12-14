@@ -13,6 +13,9 @@
 // as the messages.send into `chat` it always was – as does an entry of an older app (fields {chat}). round()
 // is the one send loop's round: oldest first, one at a time, the first that waits ends it; the bubble runs it again
 // after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
+// The draft – written, not sent yet – lives here too (12.12.2026: a 16-minute dictation lived only in memory and died with the
+// app three times): one file, draft.json, beside the entries (keepDraft/draft/dropDraft; BubbleDraft writes it as it changes),
+// written whole through the same temp-file-and-rename as entry.json; a Forget drops it with the entries.
 // Pure Java (relay/Json), so a host test pins it (test/phoneuse/OutboxTest.java).
 // Never: Android classes, logs the words, keeps an entry Autark took, or names an entry whose files are not all there.
 package com.teydralab.autark.android.phoneuse;
@@ -181,9 +184,10 @@ final class Outbox {
         return out;
     }
 
+    /** Whether no entry waits (the draft beside them is no entry). */
     synchronized boolean isEmpty() {
-        String[] names = folder.list();
-        return names == null || names.length == 0;
+        File[] dirs = folder.listFiles(File::isDirectory);
+        return dirs == null || dirs.length == 0;
     }
 
     synchronized int size() { return entries().size(); }
@@ -201,6 +205,7 @@ final class Outbox {
     /** task_7h78g0xj: the phone forgot the company at `place` – its entries go unsent, so none reaches a company paired later
      *  on the same local origin (Forget's words say so before). */
     synchronized void forget(String place) {
+        dropDraft(); // the draft goes with any Forget, as the bubble's own draft does (TodoButton.forgetDraft)
         if (place == null) return;
         for (Entry entry : entries()) if (entry.place.equals(place)) remove(entry);
     }
@@ -304,8 +309,59 @@ final class Outbox {
             json.put("kind", entry.kind); json.put("fields", entry.fields);
             if (entry.event != null) json.put("event", entry.event);
         }
-        write(temp, Json.write(json).getBytes(StandardCharsets.UTF_8));
-        Files.move(temp.toPath(), new File(dir, ENTRY).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        commit(temp, new File(dir, ENTRY), Json.write(json).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** `bytes` whole into `target` or not at all: written to `temp`, then renamed over it in one step. */
+    private static void commit(File temp, File target, byte[] bytes) throws IOException {
+        write(temp, bytes);
+        Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    // ------------------------------------------------------------------ the draft: written, not sent yet
+
+    /** The bubble's draft: its words, the caret, the company's link (its device id, may be null) and the call recipient the
+     *  draft keeps (BubbleTarget: a draft keeps its recipient; may be null). */
+    static final class Draft {
+        final String text;
+        final int caret;
+        final String device;
+        final String recipient;
+        Draft(String text, int caret, String device, String recipient) {
+            this.text = text == null ? "" : text; this.caret = caret; this.device = device; this.recipient = recipient;
+        }
+    }
+
+    static final String DRAFT = "draft.json";
+
+    /** The draft on the disk now, whole (temp file and rename); an empty one removes it. */
+    synchronized void keepDraft(Draft draft) throws IOException {
+        if (draft == null || draft.text.isEmpty()) { dropDraft(); return; }
+        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("no outbox folder");
+        Map<String, Object> json = Json.map("text", draft.text, "caret", draft.caret);
+        if (draft.device != null) json.put("device", draft.device);
+        if (draft.recipient != null) json.put("recipient", draft.recipient);
+        commit(new File(folder, DRAFT + ".tmp"), new File(folder, DRAFT), Json.write(json).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The draft kept on the disk, or null (none, or unreadable). */
+    synchronized Draft draft() {
+        File file = new File(folder, DRAFT);
+        if (!file.isFile()) return null;
+        try {
+            Map<String, Object> json = Json.object(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+            String text = Json.str(json, "text");
+            if (text == null || text.isEmpty()) return null;
+            return new Draft(text, (int) Math.max(-1, Math.min(Integer.MAX_VALUE, Json.num(json, "caret", -1))), Json.str(json, "device"), Json.str(json, "recipient"));
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
+    }
+
+    /** The draft went out or was cleared: its file goes. */
+    synchronized void dropDraft() {
+        new File(folder, DRAFT).delete();
+        new File(folder, DRAFT + ".tmp").delete();
     }
 
     private static Entry read(File dir) {

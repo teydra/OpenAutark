@@ -48,6 +48,7 @@ public final class UsageCounterTest {
         withoutACounterNothingIsSent();
         aLostCountIsDroppedNotRetried();
         signalPieces();
+        anEmulatorCountsNothing();
         System.out.println(assertions + " usage count assertions passed.");
     }
 
@@ -239,6 +240,16 @@ public final class UsageCounterTest {
             "27.12 is the 7th day back, 26.12 the 8th, a day after today does not count");
         same("{\"writes\":[{\"transform\":{\"document\":\"projects/p/databases/(default)/documents/use/2026-11-25-android-07\","
             + "\"fieldTransforms\":[{\"fieldPath\":\"n\",\"increment\":{\"integerValue\":\"1\"}}]}}]}", UsageSignal.body("p", "2026-11-25T07", 0), "a later count is n alone");
+    }
+
+    /** 22.4.13: our test emulators counted as new Android devices; an emulator is a test device and counts nothing. */
+    private static void anEmulatorCountsNothing() {
+        check(UsageCounter.emulator("ranchu", "google/sdk_gphone64_x86_64/emu64xa:14/UE1A.230829.036/10872946:userdebug/dev-keys"), "the Android emulator (ranchu)");
+        check(UsageCounter.emulator("goldfish", "generic/sdk/generic:7.1.1/NYC/1:eng/test-keys"), "the old emulator (goldfish)");
+        check(UsageCounter.emulator("vbox86", "generic/vbox86p/vbox86p:9/PI/1:userdebug/test-keys"), "a generic build");
+        check(!UsageCounter.emulator("qcom", "samsung/dm1qxxx/dm1q:14/UP1A.231005.007/S911BXXU3BWK5:user/release-keys"), "a Galaxy S23 counts");
+        check(!UsageCounter.emulator("samsungexynos9810", "samsung/starltexx/starlte:10/QP1A.190711.020/G960FXXUHFVG4:user/release-keys"), "a Galaxy S9 counts");
+        check(!UsageCounter.emulator(null, null), "nothing known: a phone");
     }
 
     private static void same(Object expected, Object actual, String what) {

@@ -25,7 +25,7 @@ type SendArgs = { to?: string | string[]; text: string; level?: ChatLevel; files
 function targetsOf(to: SendArgs['to'], fallback: string | undefined): string[] | string {
   const list = to === undefined ? (fallback ? [fallback] : []) : (Array.isArray(to) ? to : [to]).flatMap((item) => String(item).split(/[\s,]+/));
   const ids = [...new Set(list.map((item) => item.trim()).filter(Boolean))];
-  if (!ids.length) return 'Give to: a chat id (ch_…) or a task id – chat.list shows my chats.';
+  if (!ids.length) return 'Give to: a chat or task id exactly as chat.list or the task list shows it (e.g. 3.1.2).';
   if (ids.length > MAX_TARGETS) return `At most ${MAX_TARGETS} chats at once.`;
   return ids;
 }
@@ -51,7 +51,7 @@ const sendMessage = defineTool<SendArgs>({
     properties: {
       to: {
         anyOf: [{ type: 'string', minLength: 1, maxLength: 200 }, { type: 'array', items: { type: 'string', minLength: 1, maxLength: 100 }, minItems: 1, maxItems: MAX_TARGETS }],
-        description: 'A chat id (ch_…) or a task id (its thread), or a list; default this chat.',
+        description: 'A chat id or a task id (its thread), exactly as My chats or the task list shows it (e.g. 3.1.2), or a list; default this chat.',
       },
       text: { type: 'string', minLength: 1, maxLength: 60_000 },
       level: { type: 'string', enum: ['normal', 'push', 'quiet'], description: 'push: a notification on phone and PC; quiet: history only, wakes nobody.' },

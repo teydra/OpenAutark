@@ -26,13 +26,13 @@ export function useDoubleConfirm(needed: boolean) {
   return { state, step: () => setState(nextLock), lock: () => setState(lockedState(needed)) };
 }
 
-/** `rest`: what it says before the first click, in place of "Edit" (the ask card's trust-switch.tsx). */
-export function LockButton(props: { state: LockState; rest?: string; onStep: () => void; onDone: () => void; busy?: boolean }) {
+/** `rest`: what it says before the first click, in place of "Edit"; `confirm`: in place of "Yes, change it" (both the ask card's trust-switch.tsx, in the ask's language). */
+export function LockButton(props: { state: LockState; rest?: string; confirm?: string; onStep: () => void; onDone: () => void; busy?: boolean }) {
   return (
     <Button variant={props.state === 'confirm' ? 'danger' : 'secondary'} class="small sec-lock" busy={props.busy}
       onMouseDown={(event) => { if (props.state === 'open') event.preventDefault(); }} // Done keeps the field's focus until it saves
       onClick={() => (props.state === 'open' ? props.onDone() : props.onStep())}>
-      {props.state === 'locked' && props.rest ? props.rest : LOCK_WORD[props.state]}
+      {props.state === 'locked' && props.rest ? props.rest : props.state === 'confirm' && props.confirm ? props.confirm : LOCK_WORD[props.state]}
     </Button>
   );
 }

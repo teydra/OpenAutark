@@ -45,11 +45,11 @@ import { PACE, againIn } from '../../shared/flow/again.ts';
 import { OPEN_LIMIT_MS, PROTOCOL_VERSION, SILENT_MS, TOPICS_PER_CALL, isEvent, isResponse } from '../../shared/api/protocol.ts';
 import type { Hello, RpcRequest, Topic } from '../../shared/api/protocol.ts';
 import type { SystemInfo } from '../../shared/model/system.ts';
-import { phoneSocket } from '../pwa/phone-link.ts';
-import { isCall, type CallFrame } from '../../shared/link/frames.ts';
+import { phoneSocket, serve, serveCall } from '../pwa/phone-link.ts';
+import { isCall } from '../../shared/link/frames.ts';
 import { onNative } from '../pwa/native-port.ts';
 import { pcFits } from './pc-floor.ts';
-import { bridge, platform } from './platform.ts';
+import { bridge, electronWindow, platform } from './platform.ts';
 import { RefusalMemory } from './refusal.ts';
 import type { Refusal } from './refusal.ts';
 import { CallQueue } from './rpc-queue.ts';
@@ -72,6 +72,9 @@ interface Transport {
 }
 
 const status = signal<ConnectionStatus>('connecting');
+/** A fresh identity for each admitted, claimed port. A socket or status alone never supplies one. */
+export const desktopPort = electronWindow ? signal<symbol | null>(null) : undefined;
+let runtimeGeneration = 0;
 /** Close code of the last socket the runtime refused (4401), revoked (4403) or did not know (4404); null once it answers. */
 const refused = signal<Refusal | null>(null);
 const refusals = new RefusalMemory();
@@ -169,6 +172,7 @@ function watchAnswer(id: number): void {
 function onClosed(): void {
   if (!transport && status.value === 'closed') return;
   transport = null;
+  if (desktopPort) desktopPort.value = null;
   status.value = 'closed';
   const error = new RpcError({ code: 'unavailable', message: LOST_TEXT });
   for (const [id, entry] of pending) { pending.delete(id); entry.reject(error); }
@@ -189,13 +193,18 @@ function scheduleReconnect(): void {
 }
 
 async function connectPort(): Promise<void> {
+  const generation = runtimeGeneration;
   const port = await requestPort();
-  port.onmessage = (event) => handleFrame(event.data);
-  port.start();
+  if (generation !== runtimeGeneration) { port.close(); throw new Error(LOST); }
   const next: Transport = { send: (frame) => port.postMessage(frame), close: () => port.close() };
+  port.onmessage = (event) => {
+    if (!desktopPort || (transport === next && generation === runtimeGeneration)) handleFrame(event.data);
+  };
+  port.start();
   // Chromium fires 'close' on a port whose other end went away (the runtime process exited).
   port.addEventListener('close', () => { if (transport === next) onClosed(); });
   epochs.opened();
+  if (desktopPort) desktopPort.value = Symbol();
   onOpen(next);
 }
 
@@ -322,6 +331,10 @@ function reconnectNow(): void {
 function watchRuntime(): void {
   if (platform !== 'desktop' || !bridge) return;
   bridge.onRuntime((runtime) => {
+    if (desktopPort && (runtime.state === 'restarting' || runtime.state === 'stopped')) {
+      runtimeGeneration++;
+      desktopPort.value = null;
+    }
     if (epochs.status(runtime, transport !== null) && !connecting) reconnectNow();
   });
 }
@@ -382,23 +395,6 @@ function on<E extends EventName>(event: E, fn: (data: EventMap[E]) => void): () 
   const wrapped = fn as (data: unknown) => void;
   set.add(wrapped);
   return () => { set.delete(wrapped); };
-}
-
-/** identity-sync P8: what this phone answers when a device of the company calls it on the link (ui/pwa/units.ts: the sync's window). */
-const served = new Map<string, (params: unknown) => Promise<unknown>>();
-
-/** Answers `method` when a device calls this phone on its link; returns the off switch. */
-function serve(method: string, handler: (params: unknown) => Promise<unknown>): () => void {
-  served.set(method, handler);
-  return () => { if (served.get(method) === handler) served.delete(method); };
-}
-
-/** One call from the device: its handler's answer, or an error frame (never thrown). */
-function serveCall(call: CallFrame, write: (frame: unknown) => void): void {
-  const handler = served.get(call.method);
-  const fail = (code: string, message: string) => { try { write({ id: call.id, error: { code, message } }); } catch { /* closed */ } };
-  if (!handler) { fail('not_found', `Unknown method ${call.method}.`); return; }
-  handler(call.params).then((result) => { try { write({ id: call.id, result: result ?? null }); } catch { /* closed */ } }, (error: unknown) => fail('conflict', String((error as Error)?.message ?? error).slice(0, 300)));
 }
 
 /** Called after every (re)connect – used by the store to reload snapshots. */

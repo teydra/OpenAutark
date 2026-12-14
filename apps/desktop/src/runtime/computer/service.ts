@@ -144,7 +144,7 @@ export class ComputerService {
 
   // ------------------------------------------------------------------ observe
 
-  async screenshot(input: { display?: number | 'all'; window?: number; region?: Rect; maxEdge?: number; quality?: number; ocr?: boolean; agentId?: string; signal?: AbortSignal } = {}): Promise<Screenshot> {
+  async screenshot(input: { display?: number | 'all'; window?: number; region?: Rect; maxEdge?: number; quality?: number; format?: 'png' | 'jpeg'; ocr?: boolean; agentId?: string; signal?: AbortSignal } = {}): Promise<Screenshot> {
     if (input.agentId && this.recording) throw new WorkforceError('conflict', recordingWait('screenshots'));
     const maxEdge = clampInt(input.maxEdge ?? 1600, 320, 2400);
     if (input.region) {

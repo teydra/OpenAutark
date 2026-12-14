@@ -74,7 +74,8 @@ test('Schedule mode: settings above the text, Once and Repeat, Edit from the lis
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' } });
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
-  const chat = await rpc.call('chats.create', { title: 'Video comments', agentIds: [manager.id] });
+  const observer = await rpc.call('agents.create', { name: 'Observer', role: 'Observe group details' });
+  const chat = await rpc.call('chats.create', { title: 'Video comments', agentIds: [manager.id, observer.id] });
   const list = () => rpc.call('schedules.list', { conversationId: chat.id });
 
   const composer = page.locator('textarea.composer-input');

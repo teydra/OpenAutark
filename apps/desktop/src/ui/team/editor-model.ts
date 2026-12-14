@@ -33,11 +33,6 @@ export interface EditorPatch {
   voice?: { name: string; speed?: number };
 }
 
-/** Quick picks of the emoji avatar (any other emoji can be typed or pasted). */
-export const EMOJI_PICKS: readonly string[] = ['🤖', '🧠', '💼', '📊', '🎬', '✍️', '🔎', '🎨', '📣', '🛠️', '📅', '💡'];
-
-const MAX_EMOJI_CHARS = 16; // what an exported agent file accepts (runtime org/avatar-files.ts)
-
 function cleanName(value: string): string {
   return value.trim().replace(/\s+/gu, ' ');
 }
@@ -100,15 +95,4 @@ export function previewLook(agents: readonly Agent[], agentId: string, name: str
 /** The color index an avatar shows (look first, then its own, then the id's hash color). */
 export function shownColor(agentId: string, avatar: Avatar, look?: Look): number {
   return look?.color ?? avatar.color ?? avatarPaletteIndex(agentId);
-}
-
-const PICTOGRAPHIC = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
-
-/** The first emoji of typed or pasted text (one grapheme), or '' when the text starts with none. */
-export function firstEmoji(text: string): string {
-  const trimmed = text.trim();
-  if (!trimmed) return '';
-  let first = Array.from(trimmed)[0] ?? '';
-  for (const part of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(trimmed)) { first = part.segment; break; }
-  return PICTOGRAPHIC.test(first) && first.length <= MAX_EMOJI_CHARS ? first : '';
 }
