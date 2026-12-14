@@ -13,8 +13,8 @@
 // Never: renders messages or reads the chat store.
 
 export const PROJECTION = {
-  history: 'My context so far – my own record, as text, because this session started without it:',
-  fresh: 'My record ends here. What is new since then:',
+  history: 'This session starts fresh. From before:',
+  fresh: 'That was before. What is new since then:',
 } as const;
 
 /** Marks the agent's own messages: "[11:05] Vic (me): …". */

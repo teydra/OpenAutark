@@ -38,7 +38,7 @@ test('one standard: the kind picks Leading or Doing my part, the mode changes no
   assert.doesNotMatch(secure, /\{\{|\n\n\n/, 'no placeholder or empty line is left by a hidden part');
   const worker = standardHow(prompts, 'worker', values);
   const lead = standardHow(prompts, 'manager', values);
-  assert.match(worker, /^# How I work\nThis company is my own work – Ada,/);
+  assert.match(worker, /^# How I work\nI work for Ada like a capable colleague/);
   assert.ok(worker.includes('\n## Doing my part\n') && !worker.includes('## Leading'));
   assert.ok(lead.includes('\n## Leading\n') && !lead.includes('## Doing my part') && !lead.includes('## My role'), 'the manager standard leads; its role part is not in it');
   assert.equal(standardHow(prompts, 'assistant', values), worker, 'an assistant reads the agent standard');

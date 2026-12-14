@@ -112,12 +112,16 @@ test('a quiet line: no unread, no notification – but an @mention of the person
   assert.deepEqual(h.notified.map((note) => note.kind), ['reply'], 'KI-Runde 17.11.2026: the @mention by an agent addresses the person and does not ring them');
 });
 
-test('a push line in a group reaches every other agent there at once', async () => {
+test('CEO 14.12.2026: a push line in a group reaches at once only the agents it names with @', async () => {
   const h = room();
   const out = new ChatOutbox(h.services, { agentId: 'ag_tom', runId: 'run_1' });
   out.segment(`<chat to="${h.group.id}" push>Stop – the API key is revoked.</chat>`, true);
   await out.done();
-  assert.deepEqual(h.urgent.map((item) => item.agentId).sort(), ['ag_lea', 'ag_max']);
+  assert.equal(h.urgent.length, 0, 'named nobody: the others read it at their next turn');
+  const named = new ChatOutbox(h.services, { agentId: 'ag_tom', runId: 'run_2' });
+  named.segment(`<chat to="${h.group.id}" push>@Lea stop – the API key is revoked.</chat>`, true);
+  await named.done();
+  assert.deepEqual(h.urgent.map((item) => item.agentId), ['ag_lea']);
 });
 
 test('"## My chats": a stable line per chat; unseen lines of others get one news mark, never in the waking chat; each line names its chat', () => {

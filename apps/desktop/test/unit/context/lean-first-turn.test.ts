@@ -1,25 +1,18 @@
-// 3.4.77a (11.12.2026, a beginner's first job on a local gemma4:12b): the first turn of a fresh company sent 20,811 prompt tokens –
-// after three minutes the model had read 47 % and the tester stopped it. A model that runs on this PC (context/lean.ts) now gets a
-// lean first turn; every other model gets exactly what it got before:
-// - runsHere: the route's account runs on this PC (engines/provider-outage.ts localRuntime) – never a model's name or catalog tier;
-// - the standard's {{^lean}} parts (How my mind works, Parts of me, Leading / Doing my part) wait, its working and writing rules stay;
-// - the task, memory, team and chat-creating tools are not offered directly (tools/core-sets.ts LEAN_DEFERRED) but stay reachable:
-//   "More tools" names each of them, tools.call runs them;
-// - a cloud route's prompt and tool offer are unchanged.
+// A model that runs on this PC (3.4.77a, context/lean.ts) – a tester's first job on a local gemma4:12b once sent 20,811 prompt
+// tokens. Since 14.12.2026 every model gets the same short prompt (standard ≤ 8 KB, ~17 direct tools, "More tools" one line),
+// so the lean rule only chooses the short block prompt:
+// - runsHere: the route's account runs on this PC (engines/provider-outage.ts localRuntime) – never a model's name or tier;
+// - a local and a cloud route read the same standard; the direct offer is small for both.
 // Owns: these assertions only.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
 import { runsHere } from '../../../src/runtime/context/lean.ts';
-import { chooseParts } from '../../../src/runtime/context/templates.ts';
-import { STANDARD_FILE } from './standard-file.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
-import { CALL_TOOL, FIND_TOOL, LEAN_DEFERRED, coreNames } from '../../../src/runtime/tools/core-sets.ts';
+import { CALL_TOOL, FIND_TOOL } from '../../../src/runtime/tools/core-sets.ts';
 import { moreToolsSection } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { ManualClock } from '../fakes.ts';
@@ -72,39 +65,18 @@ test('a cloud model the catalog tiers "local" (gpt-oss-120b on openrouter) gets 
   assert.equal(blocks(route()), 'full');
   const cloud = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route() }).stable;
   const gptOss = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: on('acc_openrouter', 'openrouter:openai/gpt-oss-120b') }).stable;
-  const local = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: on('acc_lmstudio', 'compatible:qwen') }).stable;
   assert.equal(gptOss.replace('gpt-oss-120b', 'X'), cloud.replace('gpt-oss-120b', 'X'));
-  assert.ok(cloud.includes('## How my mind works') && gptOss.includes('## How my mind works'));
-  assert.ok(!local.includes('## How my mind works'));
 });
 
-test('the cloud standard is the file without its lean marks – pinned to the text, not to this code', () => {
-  const raw = readFileSync(STANDARD_FILE, 'utf8');
-  const stripped = raw.replace(/^\{\{#lean\}\}.*\{\{\/lean\}\}\n/gm, '').replaceAll('{{^lean}}', '').replace(/\{\{\/lean\}\}/g, '');
-  for (const leads of ['yes', '']) for (const [trust, secure] of [['yes', ''], ['', 'yes']]) {
-    const parts = { leads, trust, secure };
-    assert.equal(chooseParts(raw, { ...parts, lean: '' }).replace(/<!--[\s\S]*?-->/, ''), chooseParts(stripped, parts).replace(/<!--[\s\S]*?-->/, ''));
-  }
-});
-
-test('a local route reads the standard without its {{^lean}} parts; a cloud route reads all of it, unchanged', () => {
+test('a local route reads the same standard as a cloud route', () => {
   const f = withAccounts();
   const local = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: on('acc_ollama', 'ollama:gemma') }).stable;
   const cloud = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route() }).stable;
-  const unknown = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route('nowhere:model') }).stable;
-  assert.equal(cloud, unknown, 'the cloud prompt is the prompt of a model the lean rule knows nothing about');
-  for (const part of ['## How my mind works', '## Parts of me', '\n## Leading\n']) {
-    assert.ok(cloud.includes(part), `cloud keeps ${part.trim()}`);
-    assert.ok(!local.includes(part), `local leaves out ${part.trim()}`);
-  }
-  for (const part of ['## Getting it done', '## Writing', '## Where things are', '`<idle/>`', '<chat to="ID">']) assert.ok(local.includes(part), `local keeps ${part}`);
-  assert.ok(local.includes('tools.call runs one by its name') && !cloud.includes('tools.call runs one by its name'), 'the lean line says where the deferred tools are');
-  const unsure = "- Where I don't know, I say so and look it up, instead of guessing.";
-  assert.ok(local.includes(unsure) && !cloud.includes(unsure), 'of How my mind works one line stays for a local model (Konrad 11.12.2026: a small model invents more)');
-  assert.doesNotMatch(local, /\{\{|\n\n\n/, 'no placeholder or empty line is left by a hidden part');
-  assert.ok(local.length < cloud.length * 0.7, `the local standing text is far shorter (${local.length} vs ${cloud.length})`);
+  const how = (text: string) => text.slice(text.indexOf('# How I work'), text.indexOf('## Where things are'));
+  assert.ok(how(cloud).length > 1000);
+  assert.equal(how(local), how(cloud));
+  assert.doesNotMatch(local, /\{\{|\n\n\n/, 'no placeholder or empty line is left');
 });
-
 function rig() {
   const stub = new Proxy({}, { get: () => () => undefined }) as never;
   const services = { org: { list: () => [], get: () => undefined }, log: { debug() {}, info() {}, warn() {}, error() {} } } as unknown as RuntimeServices;
@@ -114,26 +86,17 @@ function rig() {
   return { registry, mode: modes.get('general'), tom: agent('ag_general', 'X', { mode: 'general' }) };
 }
 
-test('a local model holds a third of the tool schemas; every deferred tool stays one tools.call away; cloud offers are unchanged', () => {
+test('an engine without its own tools holds the small core set plus file and web tools; the rest is one tools.call away', () => {
   const { registry, mode, tom } = rig();
-  const cloud = registry.offerFor(tom, mode, HTTP);
-  const local = registry.offerFor(tom, mode, { ...HTTP, lean: true });
-  assert.deepEqual(names(registry.offerFor(tom, mode, { ...HTTP, lean: false })), names(cloud), 'lean: false is the cloud offer');
-  assert.deepEqual([...coreNames(mode, HTTP)], [...coreNames(mode, { ownTools: false })]);
-  for (const name of Object.keys(LEAN_DEFERRED)) {
-    assert.ok(!names(local).includes(name), `${name} is not direct for a local model`);
-    assert.ok(registry.get(name), `${name} is a real tool`);
-  }
-  assert.ok(names(cloud).includes('tasks.add') && names(cloud).includes('memory.write'), 'the cloud core as before');
-  assert.ok(names(local).includes(FIND_TOOL) && names(local).includes(CALL_TOOL) && names(local).includes('files.write'), 'the meta tools and the job tools stay');
-  assert.ok(chars(local) < chars(cloud) / 2, `schemas ${chars(local)} vs ${chars(cloud)} characters`);
+  const offer = registry.offerFor(tom, mode, HTTP);
+  assert.ok(names(offer).includes(FIND_TOOL) && names(offer).includes(CALL_TOOL) && names(offer).includes('files.write') && names(offer).includes('tasks.add'));
+  assert.ok(names(offer).length <= 24, `direct: ${names(offer).join(', ')}`);
   const usable = registry.specsFor(tom, mode, HTTP);
-  const more = moreToolsSection(usable, new Set(names(local)), 'compatible', true);
-  const full = moreToolsSection(usable, new Set(names(local)), 'compatible');
-  for (const name of Object.keys(LEAN_DEFERRED)) if (names(usable).includes(name)) assert.ok(more.includes(name), `"More tools" names ${name}`);
-  assert.ok(more.length < full.length / 2, 'names only, no purpose line each – tools.find tells the rest');
+  assert.ok(chars(offer) < chars(usable) / 3, `schemas ${chars(offer)} of ${chars(usable)} characters`);
+  const more = moreToolsSection(usable, new Set(names(offer)), 'compatible');
+  assert.ok(more.startsWith('## More tools') && more.split('\n').length === 3, more);
+  assert.ok(more.includes('browser') && !more.includes('browser.open'), 'kinds, not names');
 });
-
 test('a part on a local model still learns how it comes back: its own "## My part" section does not depend on the model', () => {
   // Konrad 11.12.2026: a part may run on a model on this PC (agents.split model "same" takes its origin's, or a local model by
   // name); hiding Doing my part must not cost it its way back. The return line lives in the part's section (context/split-section.ts).

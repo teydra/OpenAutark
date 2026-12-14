@@ -127,7 +127,7 @@ test('a model.set request reaches the router as an explicit previous choice: its
   // B-083 D1: `from` – the model I am on (my newest done run); the turn stays there off a boundary and while the named one cannot run
   assert.deepEqual(asked.previous, { modelId: 'claude:claude-opus-5-5', effort: 'high', explicit: true, from: 'codex:gpt-6.1-sol' });
   assert.equal(routeRequest(asked).previous?.explicit, true);
-  assert.equal(routeRequest(asked).boundary, true, 'no session yet: the turn stands at a boundary (agents/boundary.ts)');
+  assert.equal(routeRequest(asked).boundary, undefined, 'no session yet: the router is free to choose');
 
   // 17.11.2026: an effort alone replaces my step; the model I asked for keeps waiting in its own row.
   h.clock.advance(1_000);

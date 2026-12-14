@@ -85,14 +85,14 @@ test("decision 10 (real run 18.11.2026): a part of a turn that waits for it star
 });
 
 test('B-083: a part\'s temperature goes on its plan like a model.set request\'s; without one the plan has none', () => {
-  const services = { org: { get: () => ({ id: 'ag_ava', name: 'Ava', mode: 'general' }) }, runs: { get: () => ({ model: 'claude:opus', effort: 'high' }) }, log, clock: { now: () => 0 }, db: { get: () => undefined } } as never; // db: no session of the part yet (agents/boundary.ts)
+  const services = { org: { get: () => ({ id: 'ag_ava', name: 'Ava', mode: 'general' }) }, runs: { get: () => ({ model: 'claude:opus', effort: 'high' }) }, log, clock: { now: () => 0 }, db: { get: () => undefined } } as never; // db: no session of the part yet
   const split = { splitId: 'sp_1', groupId: 'sg_1', idx: 1, of: 2, title: 'A', parentRunId: 'run_parent', parentThread: 'ch_1', context: 'fork' as const, firstTurn: true };
   const request = (temperature?: number) => ({ agentId: 'ag_ava', runId: 'run_s', reason: 'split', notes: [], split: { ...split, ...(temperature !== undefined ? { temperature } : {}) } }) as never;
   const mode = () => ({ key: 'general' }) as never;
   assert.equal(planSplit(services, request(0.3), mode)?.temperature, 0.3);
   assert.equal(planSplit(services, request(0), mode)?.temperature, 0, 'zero is a temperature too');
   assert.equal('temperature' in (planSplit(services, request(), mode) ?? {}), false);
-  assert.equal(planSplit(services, request(), mode)?.boundary, true, 'no session of its own yet: its first turn stands at a boundary');
+  assert.equal(planSplit(services, request(), mode)?.boundary, undefined, 'no session of its own yet: the router is free to choose');
 });
 
 test('S10: a split\'s policy drops the agent pin (the Work use still applies in the router) and the fixed effort when it names one', () => {

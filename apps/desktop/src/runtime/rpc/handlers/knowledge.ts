@@ -10,8 +10,6 @@
 // confirm: true) stays owner-only.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { fingerprint, mentions } from '../../privacy/mentions.ts';
-import '../../contracts/ledger.ts';
 import type { KnowledgeKind, KnowledgeListFilter, KnowledgeScope } from '../../../shared/model/knowledge.ts';
 import {
   bad, id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text,
@@ -76,10 +74,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const itemId = id(o);
     if (o.confirm !== true) bad('confirm', 'true (forgetting cannot be undone)');
-    const note = ctx.services.knowledge.memoryRead(itemId);
-    const print = fingerprint(note ? [note.title, note.text] : []);
     const ids = ctx.services.knowledge.forget(itemId).ids;
-    try { ctx.services.ledger?.forget?.((text) => mentions(text, print)); } catch (error) { ctx.services.log.warn('forget: the context ledger was not cleared', { error: String(error) }); } // what the agents' working context still holds of it
     return { ok: true, ids };
   });
 

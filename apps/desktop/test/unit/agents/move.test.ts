@@ -28,13 +28,6 @@ import type { Agent } from '../../../src/shared/model/org.ts';
 import { link, makePc, Net, settle, type Pc } from '../devices/sync-net.ts';
 import { registerHome } from '../../../src/runtime/devices/sync/kinds/homes.ts';
 
-const MARA = 'ag_mara';
-
-/** Mara now runs on `home` as `pc` sees it. */
-function homeOf(pc: Pc, home: string): void {
-  pc.h.org.add({ ...pc.h.org.get(MARA)!, deviceId: home });
-}
-
 const pc = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({
   id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra,
 });
@@ -91,44 +84,6 @@ test('noteMove: the newest line of each kind among the other notes – a newer o
   assert.deepEqual(takeRepairNotes(h.services, 'ag_tom', 'main'), [
     'A block was not posted.', 'Since 09:05 I run on Tower, moved from Attic.', 'Laptop is reachable again; I stay on Tower.',
   ], 'the newest of each kind; different kinds stand together');
-});
-
-/** Two linked PCs: Mara runs on A; an org fake that saves and announces an edit. */
-function pair() {
-  const net = new Net();
-  const a = makePc(net, 'dev_a');
-  const b = makePc(net, 'dev_b');
-  for (const pc of [a, b]) pc.h.org.add(agent(MARA, 'Mara', { deviceId: 'dev_a' }));
-  link(a, b);
-  for (const pc of [a, b]) {
-    Object.assign(pc.h.org, {
-      update: (id: string, patch: Partial<Agent>) => {
-        const next = { ...pc.h.org.require(id), ...patch };
-        pc.h.org.add(next);
-        pc.h.bus.emit('agent.upserted', next);
-        return next;
-      },
-    });
-  }
-  return { net, a, b };
-}
-
-const toolCtx = (pc: Pc): ToolContext => ({
-  agent: pc.h.org.require(MARA), services: pc.h.services, runId: 'run_move', mode: 'general', signal: new AbortController().signal, status: () => {},
-} as unknown as ToolContext);
-
-/** The fake mesh's register: a peer method on that PC's handlers. */
-const meshOf = (pc: Pc) => ({ register: (method: string, handler: PeerHandler) => { pc.handlers.set(method, (params, from) => handler(params, from, new AbortController().signal)); } });
-
-test('the app\'s "Works on": the same refusal for one of my PCs that cannot be reached', () => {
-  const { net, a, b } = pair();
-  net.pcs.delete('dev_b');
-  const ctx = { services: a.h.services } as unknown as HandlerContext;
-  assert.throws(() => updateAgent({ id: MARA, patch: { deviceId: 'dev_b' } }, ctx, 'human'), (error: Error & { code?: string }) =>
-    error.code === 'unavailable' && error.message === 'dev_b cannot be reached right now, so it cannot move there – nothing changed.');
-  assert.equal(a.h.org.require(MARA).deviceId, 'dev_a', 'nothing changed');
-  net.pcs.set('dev_b', b); // reachable again
-  assert.equal(updateAgent({ id: MARA, patch: { deviceId: 'dev_b' } }, ctx, 'human').deviceId, 'dev_b');
 });
 
 /** The dispatcher's rig with Tom on dev_a (one of my PCs) and a devices fake whose hand-over answer the test gives. */
@@ -188,103 +143,7 @@ test('arrival from a PC that is offline (the takeover): no request, the turn run
   off();
 });
 
-test('agents.update device: refused while that PC is out of reach – nothing changes', async () => {
-  const { net, a } = pair();
-  net.pcs.delete('dev_b');
-  const update = agentTools.find((tool) => tool.name === 'agents.update')!;
-  const out = await update.run({ device: 2 }, toolCtx(a));
-  assert.equal(out.isError, true);
-  assert.match(String((out.content[0] as { text: string }).text), /^dev_b cannot be reached right now, so it cannot move there – nothing changed\.$/);
-  assert.equal(a.h.org.require(MARA).deviceId, 'dev_a');
-});
-
-test('a move by the tool: the turn ends first, then the wakes go with the continue-wake; the new PC starts fresh with one line', async () => {
-  const { net, a, b } = pair();
-  const offs = [startMoves(a.h.services, { mesh: meshOf(a) }), startMoves(b.h.services, { mesh: meshOf(b) })];
-  const atAnswer: number[] = [];
-  const serve = a.handlers.get(HANDOVER_METHOD)!;
-  a.handlers.set(HANDOVER_METHOD, async (params, from) => { const out = await serve(params, from); atAnswer.push(1); return out; });
-  // Part 2: what else her homes keep the same goes at the leave (devices/sync/kinds/homes.ts homesNow) – before the wakes.
-  const shared: string[] = [];
-  const at = (what: string) => async (agentId: string) => { shared.push(`${what} ${agentId}: ${b.h.wakes.pending(MARA)} wakes on B`); };
-  const piece = async () => undefined;
-  registerHome(a.h.services, 'browser', { piece, now: at('browser') });
-  registerHome(a.h.services, 'home', { piece, now: at('project') });
-  let cut!: () => void;
-  const notes: string[] = [];
-  a.h.services.dispatcher = {
-    ...a.h.services.dispatcher,
-    leave: (agentId: string, note: string, ownRun?: string) => new Promise<boolean>((resolve) => {
-      notes.push(note, String(ownRun));
-      cut = () => { a.h.wakes.wake({ agentId, reason: 'message', conversationId: 'ch_intro', note }); resolve(true); }; // as the dispatcher does at the boundary
-    }),
-  } as RuntimeServices['dispatcher'];
-  b.h.db.run(`INSERT INTO engine_sessions (agent_id, conversation_id, engine, session_ref, updated_at) VALUES (?, 'main', 'codex', 'thread_old', 1)`, [MARA]);
-
-  const update = agentTools.find((tool) => tool.name === 'agents.update')!;
-  const out = await update.run({ device: 2 }, toolCtx(a));
-  assert.equal((out.structured as { moved?: string }).moved, 'I move to dev_b; this turn ends here, my next turn runs there.');
-  assert.equal(homeElsewhere(a.h.services, MARA), 'dev_b');
-  assert.deepEqual(notes, [CUT_NOTE, 'run_move'], 'the own turn is told to end, right after its own call');
-  assert.equal(isLeaving(a.h.services, MARA), true);
-
-  homeOf(b, 'dev_b'); // the agents row reached B
-  b.h.bus.emit('agent.upserted', b.h.org.require(MARA));
-  assert.equal(b.h.db.get('SELECT 1 AS hit FROM engine_sessions WHERE agent_id = ?', [MARA]), undefined, 'B\'s stale session went');
-  assert.match(takeRepairNotes(b.h.services, MARA, 'main').join('\n'), /I run on dev_b, moved from dev_a; my chats, tasks and memory are here\./);
-  assert.equal(isArriving(b.h.services, MARA), true, 'B waits for A\'s hand-over');
-  assert.deepEqual(net.calls.filter((call) => call.method === HANDOVER_METHOD).map((call) => [call.from, call.to, call.params]), [['dev_b', 'dev_a', { agentId: MARA }]]);
-
-  a.h.wakes.wake({ agentId: MARA, reason: 'manual', note: 'while the turn still ends' });
-  await settle();
-  assert.equal(b.h.wakes.pending(MARA), 0, 'nothing goes while the turn still ends');
-  assert.deepEqual(atAnswer, [], 'A has not answered: its turn has not ended');
-
-  saveRepairNotes(a.h.services, MARA, 'main', ['The file intro.mp4 is in my outputs.']); // what the ending turn left for my next one
-  cut();
-  await settle();
-  await settle();
-  assert.deepEqual(atAnswer, [1], 'A answered once its turn had ended');
-  assert.deepEqual(shared, [`browser ${MARA}: 0 wakes on B`, `project ${MARA}: 0 wakes on B`], 'her browser state and project changes went at the leave, before the wakes');
-  assert.equal(isArriving(b.h.services, MARA), false);
-  assert.equal(a.h.wakes.pending(MARA), 0);
-  assert.ok(b.h.wakeRows().some((wake) => wake.agent_id === MARA && wake.note?.includes(CUT_NOTE)), 'the continue-wake is on B');
-  assert.deepEqual(takeRepairNotes(b.h.services, MARA, 'main'), ['The file intro.mp4 is in my outputs.'], 'the waiting note came along');
-  assert.deepEqual(takeRepairNotes(a.h.services, MARA, 'main'), [], 'and left A');
-  assert.equal(isLeaving(a.h.services, MARA), false);
-  for (const off of offs) off();
-});
-
-test('a move by the tool: the split groups and their finished results come with the agent (feedback 0DEC6EB3)', async () => {
-  const { a, b } = pair();
-  const offs = [startMoves(a.h.services, { mesh: meshOf(a) }), startMoves(b.h.services, { mesh: meshOf(b) })];
-  for (const pc of [a, b]) pc.h.db.run(`INSERT OR IGNORE INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES (?, 'Mara', '{}', 'human', 0, 0)`, [MARA]);
-  a.h.db.run(`INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, status, created_at, ended_at) VALUES ('sg_1', ?, 'run_p', 'main', 'Review', 'settled', 10, 20)`, [MARA]);
-  a.h.db.run(`INSERT INTO splits (id, group_id, agent_id, idx, title, brief, status, created_at, ended_at) VALUES ('sp_1', 'sg_1', ?, 1, 'Read', 'Read the logs.', 'done', 10, 20)`, [MARA]);
-  a.h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, split_id, started_at, ended_at) VALUES ('run_sp1', ?, 'split', 'done', 'sp_1', 10, 20)`, [MARA]);
-  a.h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('it_1', 'run_sp1', 1, 'note', 'Answer', ?, 20)`, [JSON.stringify({ answer: true, text: 'One retry loop.' })]);
-  const update = agentTools.find((tool) => tool.name === 'agents.update')!;
-  await update.run({ device: 2 }, toolCtx(a));
-  homeOf(b, 'dev_b');
-  b.h.bus.emit('agent.upserted', b.h.org.require(MARA));
-  await settle();
-  await settle();
-  assert.deepEqual(b.h.db.all<{ id: string; status: string }>('SELECT id, status FROM splits').map((split) => ({ ...split })), [{ id: 'sp_1', status: 'done' }], 'the group and its part are on B under their ids');
-  assert.equal(b.h.db.get<{ id: string }>('SELECT id FROM split_groups WHERE agent_id = ?', [MARA])?.id, 'sg_1');
-  assert.match(String(b.h.db.get<{ data: string }>('SELECT data FROM run_items WHERE id = ?', ['it_1'])?.data), /One retry loop\./, 'the result text is on B');
-  for (const off of offs) off();
-});
-
-test('agents.update device from a part of my own work is refused – the part goes on', async () => {
-  const { a } = pair();
-  const update = agentTools.find((tool) => tool.name === 'agents.update')!;
-  const out = await update.run({ device: 2 }, { ...toolCtx(a), split: { splitId: 'sp_1' } } as unknown as ToolContext);
-  assert.equal(out.isError, true);
-  assert.equal((out.content[0] as { text: string }).text, OWN_MOVE_IN_PART);
-  assert.equal(a.h.org.require(MARA).deviceId, 'dev_a');
-});
-
-test('the environment line: where my chats, tasks and memory are; while my PC is off another of my PCs goes on with me, or I wait when it is my only home', () => {
+test('the environment line: my record goes with me; while my PC is off another of my PCs goes on with me, or I wait when it is my only home', () => {
   const h = harness();
   const repo = new DevicesRepo(h.db);
   repo.upsert(pc('dev_n', { self: true }));

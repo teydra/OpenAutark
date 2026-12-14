@@ -42,7 +42,6 @@ import { alwaysLines, alwaysSet } from '../knowledge/always.ts';
 import { homeSection } from '../agent-core/prompt.ts'; // B-044: the home project and its skills (names + descriptions)
 import { engineName, environmentNow, ownFileTools } from './environment.ts'; // disk, companies and PCs, sign-ins, connected apps
 import { workNearbySection } from '../work-presence/context-line.ts'; // B-055 G (Q11): who else is changing files near this agent's work
-import { foldSection } from './ledger/fold.ts'; // owner 29.11.2026: "## My context" past NUDGE_TOKENS
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { SessionStore } from '../agents/sessions.ts'; // Halb 21.11.2026: my context's size in "## Now"
 import { isSplitThread } from '../../shared/model/splits.ts';
@@ -156,7 +155,6 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['calendar', () => (split ? '' : calendarSection(services, agent.id, zone))],
     ['task', () => (taskId ? currentWorkSection(services, taskId, agent.id, zone) : '')],
     ['related', () => relatedSection(services, agent.id, conversationId, zone)],
-    ['context', () => (split ? '' : foldSection(services, { agentId: agent.id, thread: input.thread ?? MAIN_THREAD }))], // owner 29.11.2026: my size and how I fold it myself
   ];
   const out: VolatileSection[] = [];
   for (const [name, build] of sections) {

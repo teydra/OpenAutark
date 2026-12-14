@@ -21,7 +21,10 @@
 // Owns: the start arguments, environment and hub config. Never: widens what a turn may do or drops the hub.
 
 import { HUB_SERVER } from './stream.ts';
-import { CLAUDE_AUTOCOMPACT } from '../../agents/compaction-policy.ts';
+import { RUN_TOKENS } from '../../agents/compact.ts';
+
+/** Claude Code compacts this far below the window it is told. */
+const CLAUDE_AUTOCOMPACT = RUN_TOKENS + 33_000;
 
 /** Claude Code's built-in tools an agent turn keeps: the execution core and its own web search. Everything else comes from our hub. */
 export const CORE_TOOLS: readonly string[] = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch'];
@@ -46,7 +49,7 @@ export const AGENT_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_PROMPT_
 
 /**
  * An agent turn's own flags (Runde "Halb" 21.11.2026): its session compacts near the run ceiling inside a run, not at about 967k
- * of a 1M window (agents/compaction-policy.ts CLAUDE_AUTOCOMPACT). A helper turn is short and keeps the default.
+ * of a 1M window (agents/compact.ts RUN_TOKENS). A helper turn is short and keeps the default.
  */
 export const AGENT_ARGS: readonly string[] = ['--autocompact', String(CLAUDE_AUTOCOMPACT)];
 

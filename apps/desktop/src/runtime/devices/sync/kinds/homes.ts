@@ -40,6 +40,6 @@ export function homePiece(s: object, op: string, params: Record<string, unknown>
 export async function homesNow(s: RuntimeServices, agentId: string): Promise<void> {
   const mine = parts.get(s);
   if (!mine) return;
-  const done = Promise.all([...mine.values()].map((part) => part.now(agentId).catch(() => undefined)));
+  const done = Promise.all([...mine.values()].map((part) => part.now(agentId).catch(() => undefined))).catch(() => undefined);
   await Promise.race([done, new Promise<void>((resolve) => { (setTimeout(resolve, NOW_MS) as { unref?: () => void }).unref?.(); })]);
 }

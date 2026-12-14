@@ -80,7 +80,6 @@ import { recordTurnInput } from './interruption-context.ts';
 import { runWithNativeTimeouts } from './native-timeout.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
 import { tookInTurn } from './next-route.ts'; // FIXES-3 C1
-import { recordStart } from './session-key.ts'; // S2: with its start record
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
 
@@ -153,9 +152,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   };
   // A failover attaches again with its own engine and model.
   // The subconscious's calls stand in front of the chat lines of this turn, as the engine's own session holds them (injected before the input).
-  const journal = () => journalTrace(services, plan, request.runId);
-  if (!plan.split && services.ledger?.capture) services.ledger.capture({ runId: request.runId, agentId: plan.agent.id, thread: plan.thread, conversationId: plan.conversationId ?? '', engine: turn.engine.id, model: turn.route.modelId, seenSeq: turn.lastSeq, fromSeq: turn.session ? plan.memberCursor : 0, first: journal });
-  else journal();
+  journalTrace(services, plan, request.runId);
   let streamed = '';
   // D5: reasoning blocks are journaled live, one run item each, between the steps (reasoning-log.ts).
   const thoughts = new ReasoningLog({
@@ -310,7 +307,6 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             agentId: plan.agent.id, conversationId: plan.thread, engine: turn.engine.id, accountId: turn.account.id, ref: event.ref, generation: event.generation,
             cursorSeq: plan.memberCursor, model: turn.route.modelId, updatedAt: services.clock.now(), promptKey: fresh ? turn.promptKey : turn.session?.promptKey ?? turn.promptKey, mode: plan.mode.key,
           });
-          if (fresh && turn.sessionStart) recordStart(services.db, { agentId: plan.agent.id, thread: plan.thread, engine: turn.engine.id }, turn.sessionStart, services.clock.now());
           break;
         }
         case 'model': { // B-080: the engine runs this turn on my model.set now – the run's route, cost and the activity row take the new model

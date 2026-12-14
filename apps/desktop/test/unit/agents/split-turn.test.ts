@@ -18,8 +18,6 @@ import { DID_LEAD, TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
 import { SplitServiceImpl } from '../../../src/runtime/splits/service.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
-import { ContextLedgerService } from '../../../src/runtime/context/ledger/service.ts';
-import { recordStart, startOf } from '../../../src/runtime/agents/session-key.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { RouteRequest, RuntimeServices, SplitService } from '../../../src/runtime/contracts.ts';
 import type { SplitRunEnd } from '../../../src/runtime/contracts/splits.ts';
@@ -145,7 +143,7 @@ test('a split turn runs on its own thread, internal: no cursor, no post; cost an
   assert.equal(h.routes[0].conversationId, undefined);
   assert.deepEqual(h.routes[0].split, { splitId: 'sp_2', fresh: true });
   assert.deepEqual(h.routes[0].previous, { modelId: h.opus.id, effort: 'high' }, 'nobody asked for a model: not an explicit request');
-  assert.equal(h.routes[0].boundary, true, 'no session of its own yet');
+  assert.equal(h.routes[0].boundary, undefined, 'no session of its own yet: the router is free to choose');
 });
 
 test('the volatile split section is there; the agent\'s own turn has none', async () => {
@@ -276,21 +274,6 @@ test('FIXES-3 B1: a native fork carries its parent\'s running cost total (Claude
   assert.deepEqual(store.get(h.agentId, h.chat.id, 'claude')?.costTotal, { ref: 'parent_sess', usd: 0.237647 }, 'the parent\'s total is untouched');
 });
 
-test('S2 (FIXES-2 C.6): a native fork part starts from its parent session\'s start record and gets what changed since as lines', async () => {
-  const h = setup({ sessions: true, fork: true });
-  const store = new SessionStore(h.s.db);
-  const started = '# My SYSTEM.md\nI write tight.';
-  store.save({ agentId: h.agentId, conversationId: h.chat.id, engine: 'claude', accountId: 'acc_api', ref: 'parent_sess', generation: 1, cursorSeq: 0, contextTokens: 1000, updatedAt: 0, promptKey: 'parent-key' });
-  recordStart(h.s.db, { agentId: h.agentId, thread: h.chat.id, engine: 'claude' }, { key: 'parent-key', native: [], hub: [], sections: [{ name: 'system-md', text: started }] }, 0);
-  await h.runSplit('run_s2', h.splitTurn({ context: 'fork' }));
-  const first = h.inputs[0];
-  assert.equal(first.session?.ref, 'fork_1');
-  assert.equal(first.system.stable, started, 'the system text the forked session holds: its parent\'s start');
-  assert.match(first.system.volatile, /Parts of my standing text changed since this session began\./, 'the sections that changed since, as lines');
-  assert.equal(store.get(h.agentId, 'split:sp_2', 'claude')?.promptKey, 'parent-key', 'the part runs on that start');
-  assert.ok(startOf(h.s.db, { agentId: h.agentId, thread: 'split:sp_2', engine: 'claude' }, 'parent-key'), 'recorded on the part\'s thread');
-});
-
 test('a retry routed to another account than its earlier attempt\'s session starts as the parent again (seeded), never blind', async () => {
   const h = setup({ sessions: true, fork: true });
   const store = new SessionStore(h.s.db);
@@ -354,9 +337,6 @@ test('B-080: a done part counts as done only when it brought something back – 
 
 test('what a part did reaches its origin: a step its run made stands under its last words in the "Split results" block', async () => {
   const h = setup();
-  const ledger = new ContextLedgerService({ services: () => h.s });
-  h.s.ledger = ledger; // as composed (compose/services.ts): wired and listening to the journal
-  const stop = ledger.start();
   h.db.run(`INSERT OR IGNORE INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES (?, 'Vic', '{}', 'human', 0, 0)`, [h.agentId]);
   const started: string[] = [];
   const dispatcher = {
@@ -384,23 +364,21 @@ test('what a part did reaches its origin: a step its run made stands under its l
   await h.runSplit('run_part', splits.turnFor(started[0])!);
   await tick();
   const block = splits.pendingResults(h.agentId, 'main')?.text ?? '';
-  stop();
   const step = h.s.runs.items('run_part').find((item) => item.kind === 'tool_call');
   assert.ok(step, 'the part made a tool call');
   assert.ok(block.includes(`Part done: three cuts.\n${DID_LEAD}\n- Read: ${step.data.summary}`), block);
-  assert.deepEqual(ledger.items(h.agentId, `split:${started[0]}`), [], 'its run is still not captured into the context ledger');
 });
 
 test('B-080: a first session on a model without a catalog window forks by the window its engine reported elsewhere', async () => {
-  for (const reported of [undefined, 1_000_000]) {
+  for (const reported of [50_000, 1_000_000]) {
     const h = setup({ sessions: true, fork: true });
-    // claude:opus has no catalog window (caps {}): 300,000 tokens are past DEFAULT_WINDOW's fit, within a reported 1,000,000.
-    if (reported) {
+    // claude:opus has no catalog window (caps {}): 60,000 tokens are past a reported 50,000's share, within the hard limit else.
+    {
       new SessionStore(h.s.db).save({ agentId: h.agentId, conversationId: 'task:other', engine: 'claude', accountId: 'acc_api', ref: 'other_sess', generation: 1,
         cursorSeq: 0, model: h.opus.id, contextWindow: reported, updatedAt: 0 });
     }
-    const parentSession = { engine: 'claude' as const, accountId: 'acc_api', ref: 'parent_sess', contextTokens: 300_000 };
+    const parentSession = { engine: 'claude' as const, accountId: 'acc_api', ref: 'parent_sess', contextTokens: 60_000 };
     await h.runSplit('run_s2', h.splitTurn({ context: 'fork', parentSession }));
-    assert.equal(h.forks.length, reported ? 1 : 0, reported ? 'native fork' : 'text seed');
+    assert.equal(h.forks.length, reported > 50_000 ? 1 : 0, reported > 50_000 ? 'native fork' : 'text seed');
   }
 });

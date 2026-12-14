@@ -34,7 +34,7 @@ async function fixture(t: TestContext) {
   const log: unknown[] = [], blobs: string[] = [];
   h.services.files = { put: (bytes: Uint8Array) => { blobs.push(Buffer.from(bytes).toString('utf8')); throw new Error('Unexpected blob write'); } } as unknown as typeof h.services.files;
   h.services.log = { warn: (...args: unknown[]) => log.push(args), info: (...args: unknown[]) => log.push(args) } as unknown as typeof h.services.log;
-  const journal = new Journal({ db: h.db, bus: h.bus, clock: h.clock, keepOutput: async (body) => { blobs.push(body); return undefined; } });
+  const journal = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
   h.services.runs = journal;
   const { services: _services, ...ctx } = ctxFor(h);
   journal.start({ id: ctx.runId, agentId: ctx.agent.id, conversationId: h.chat.id, trigger: 'manual' });

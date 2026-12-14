@@ -23,7 +23,6 @@ import type { ActionCategory, ToolSpec } from '../tools/types.ts';
 import { CODE_EXEC, CODE_WAIT } from '../engines/code-mode.ts'; // B-080: the script wrapper is no work in itself
 import type { SessionBinding } from './sessions.ts';
 import type { Held } from './volatile-delta.ts';
-import type { SessionStart } from './session-key.ts'; // S2
 
 /** One tool call of a turn: our tools with their category, engine-native ones by name. */
 export interface ToolUse {
@@ -95,8 +94,6 @@ export interface TurnRequest {
   /** B-054 fix: the note of the outside event that origin came from (WakeGroup.originNote). */
   originNote?: string;
   notes: Array<{ text: string; at: number; reason?: WakeReason }>;
-  /** Runde „Halb“ 21.11.2026: other chats due at the turn's start, riding along – their notes; their unseen lines come with them (agents/turn-riders.ts). */
-  riders?: Array<{ conversationId: string; notes: Array<{ text: string; at: number; reason?: WakeReason }> }>;
   /** An earlier attempt in this same run failed; the next input can explain its retry. */
   interruption?: { at: number; reason: string; /** The restart line the retry reads (agents/restart-note.ts). */ note?: string };
   signal: AbortSignal;
@@ -119,7 +116,6 @@ export interface TurnRequest {
 export type TurnRoute = Required<Pick<AgentActivity, 'model' | 'modelName' | 'effort' | 'engine'>> & Pick<AgentActivity, 'temperature' | 'temperatureSent' | 'local'> & { accountId?: string };
 
 export interface TurnPlan {
-  staleCheck?: Promise<{ marked: number; unchecked: number; folders?: string } | void>;
   agent: Agent;
   mode: ModeInfo;
   task?: TaskView;
@@ -137,8 +133,8 @@ export interface TurnPlan {
   trace?: SubconsciousTrace;
   /** The model I am on with my last effort there; `explicit` when a request is in force on it (model.set, my task's or my subconscious's effort), `asked`/`category` as in RouteRequest. */
   previous?: RouteRequest['previous'];
-  /** 17.11.2026: whether the turn's context starts anew anyway (agents/boundary.ts, asked once in planTurn) – RouteRequest.boundary; absent on a part's later plans that did not ask. */
-  boundary?: boolean;
+  /** The thread has a live session: the turn stays on its model (routing/router.ts). */
+  boundary?: false;
   /** The `at` of the model I asked for (next-route.ts) when this turn could apply it – at a boundary, or at once with now; turn.ts ends that one as its engine starts. */
   nextModelAt?: number;
   /** B-078/B-080: the temperature (0..2) the agent's model.set request in force asked for (next step over task) – engines that take one send it. */
@@ -167,12 +163,12 @@ export interface RoutedTurn {
   hubTools?: string[];
   /** sha256 of the stable prompt + sorted offered tool names; saved with the session (SES2). */
   promptKey?: string;
-  /** S2: what the session that starts (or is accepted) this turn holds – recorded with its binding once it exists (turn-finish.ts). */
-  sessionStart?: SessionStart;
   input: Array<{ type: 'text'; text: string } | { type: 'image'; path: string; mime: string }>;
   lastSeq: number;
-  /** B-049 F6: the volatile sections – and (S2) the stable texts – the session holds once this turn finishes (turn-finish records them; volatile-delta.ts). */
+  /** The volatile sections the session holds once this turn finishes (turn-finish records them; volatile-delta.ts). */
   volatileSent?: Held;
+  /** The fold this turn's fresh session reads (agents/compact.ts); applied when the turn ends done. */
+  foldAt?: number;
   /** B-057 S6: the split parts whose results ("Split results") are in this turn's input (gathered when it ends 'done'). */
   splitParts?: string[];
   /** The subconscious's calls for this turn (TurnPlan.trace), handed to the engine (EngineTurnInput.trace). */

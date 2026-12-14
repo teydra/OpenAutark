@@ -194,19 +194,21 @@ test('"My environment now" names the linked phone, its phone use and the PC it h
 });
 
 test('the core set holds the tools every agent looked up by name; the More-tools list opens with how a name is called', () => {
-  for (const name of ['tasks.list', 'shell.exec', 'tasks.remind', 'memory.write', 'agents.split', 'agents.split_tell']) {
-    assert.ok(Object.hasOwn(BASE_CORE, name), name);
+  for (const name of ['tasks.list', 'shell.exec', 'compact', 'memory.write', 'agents.split', 'agents.split_tell']) {
+    assert.ok(BASE_CORE.includes(name), name);
     assert.ok(coreNames({ key: 'writing', tools: ['files.*'] }).has(name), `${name} in writing mode`);
   }
-  assert.ok(!Object.hasOwn(NO_OWN_TOOLS_CORE, 'shell.exec'), 'once, in the base core');
+  assert.ok(!NO_OWN_TOOLS_CORE.includes('shell.exec'), 'once, in the base core');
   const one = [{ name: 'web.fetch', description: 'Reads a page.', inputSchema: {} }];
   const hub = moreToolsSection(one, new Set(['tools.call']), 'claude');
-  assert.equal(hub.split('\n').slice(0, 2).join('\n'), `${MORE_TOOLS_HEADER}\n${howToCall('claude')}`);
+  const [header, kinds, how] = hub.split('\n');
+  assert.deepEqual([header, how], [MORE_TOOLS_HEADER, howToCall('claude')]);
+  assert.match(kinds, /tools\.find finds one .* Kinds here: web\.$/, 'kinds of tools, no list of names');
   // The engine's own name for a tool, so a name from the list is never called as it is written here: Claude Code
   // knows ours under mcp__workforce__, every other engine by the wire name alone.
-  assert.match(howToCall('claude'), /mcp__workforce__web__fetch\b.*mcp__workforce__tools__call/);
+  assert.match(howToCall('claude'), /is mcp__workforce__web__fetch\b/);
   for (const engine of ['codex', 'acp', 'anthropic', undefined]) {
-    assert.match(howToCall(engine), /is web__fetch\b.*[^_]tools__call/, String(engine));
+    assert.match(howToCall(engine), /is web__fetch\b/, String(engine));
     assert.doesNotMatch(howToCall(engine), /mcp__workforce__/, String(engine));
   }
   assert.doesNotMatch(MORE_TOOLS_HEADER, /tools\.call/, 'the call line says it once');

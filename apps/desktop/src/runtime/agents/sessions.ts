@@ -10,43 +10,12 @@
 // (costTotal – Claude Code's total_cost_usd counts the whole session; agents/turn-cost.ts turnOwnCost takes the difference);
 // only setCostTotal writes it, a save leaves it, and it counts only for the ref it names.
 // newest(): the agent's newest session of a thread on any engine.
-// B-048 E2: a ref replaced by another (renewal, rebuild, account switch) or removed is recorded as superseded
-// (kv 'superseded-sessions': who, which engine/account/ref, when) – only refs of rows the app wrote, i.e. sessions
-// it created; agents/session-sweep.ts deletes them later. A newly bound ref tells the db's bind listeners.
 // Never: treats a session as the agent's identity – it is disposable; when missing or
 // mismatched the turn sends the full projection and a new session starts. Never deletes a provider session.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { EngineId } from '../../shared/model/providers.ts';
-import { KvRepo } from '../store/kv.ts';
-
-/** kv namespace of superseded sessions (agents/session-sweep.ts deletes them). */
-export const SUPERSEDED_NS = 'superseded-sessions';
-
-export interface SupersededSession {
-  agentId: string; conversationId: string; engine: EngineId; accountId?: string; ref: string;
-  /** When it was superseded. */
-  at: number;
-  /** Failed deletion attempts so far. */
-  attempts?: number;
-}
-
-/** The kv key of a superseded session. */
-export function supersededKey(session: Pick<SupersededSession, 'engine' | 'accountId' | 'ref'>): string {
-  return `${session.engine}:${session.accountId ?? ''}:${session.ref}`;
-}
-
-type BindListener = (binding: SessionBinding) => void;
-const bindListeners = new WeakMap<Db, Set<BindListener>>();
-
-/** Calls `listener` whenever a new ref is bound in this database (not on a save of the same ref); returns the unsubscribe. */
-export function onSessionBound(db: Db, listener: BindListener): () => void {
-  let set = bindListeners.get(db);
-  if (!set) bindListeners.set(db, set = new Set());
-  set.add(listener);
-  return () => { set!.delete(listener); };
-}
 
 export interface SessionBinding {
   agentId: string;
@@ -100,10 +69,8 @@ export class SessionStore {
     return row ? this.get(agentId, thread, row.engine as EngineId) : undefined;
   }
 
-  /** Upsert. Without `contextWindow` the stored window is kept while the model stays the same. A replaced ref is recorded as superseded (B-048). */
+  /** Upsert. Without `contextWindow` the stored window is kept while the model stays the same. */
   save(binding: SessionBinding): void {
-    const before = this.get(binding.agentId, binding.conversationId, binding.engine);
-    if (before && before.ref !== binding.ref) this.supersede(before, binding.updatedAt);
     this.db.run(
       `INSERT INTO engine_sessions (agent_id, conversation_id, engine, account_id, session_ref, cursor_seq, generation, context_tokens, context_window, model, prompt_key, mode, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -116,19 +83,6 @@ export class SessionStore {
         binding.generation, binding.contextTokens ?? null, binding.contextWindow ?? null, binding.model ?? null,
         binding.promptKey ?? null, binding.mode ?? null, binding.updatedAt],
     );
-    if (before?.ref === binding.ref) return;
-    for (const listener of [...(bindListeners.get(this.db) ?? [])]) { try { listener(binding); } catch { /* a listener never breaks a save */ } }
-  }
-
-  /** B-048: records a ref the app created that no row binds any more (the sweep deletes it after the successor's first finished turn and 24 h). */
-  private supersede(binding: SessionBinding, at: number): void {
-    try {
-      const record: SupersededSession = {
-        agentId: binding.agentId, conversationId: binding.conversationId, engine: binding.engine, ref: binding.ref, at,
-        ...(binding.accountId ? { accountId: binding.accountId } : {}),
-      };
-      new KvRepo(this.db).set(SUPERSEDED_NS, supersededKey(record), record, at);
-    } catch { /* bookkeeping only: the binding change goes on */ }
   }
 
   /**
@@ -153,15 +107,13 @@ export class SessionStore {
       [Math.round(contextWindow), agentId, thread ?? '', engine]);
   }
 
-  /** Drops the binding; its ref is recorded as superseded (B-048; `at`: when, default the row's last update). */
-  remove(agentId: string, thread: string | undefined, engine: EngineId, at?: number): void {
-    const before = this.get(agentId, thread, engine);
-    if (before) this.supersede(before, at ?? before.updatedAt);
+  /** Drops the binding. */
+  remove(agentId: string, thread: string | undefined, engine: EngineId): void {
     this.db.run('DELETE FROM engine_sessions WHERE agent_id = ? AND conversation_id = ? AND engine = ?', [agentId, thread ?? '', engine]);
   }
 }
 
-/** The agent's native sessions here go: its next turn rebuilds them from the record (a move here, a record that changed under them). */
+/** The agent's native sessions here go: its next turn starts fresh (a move here). */
 export function dropSessions(db: Db, agentId: string): void {
   const sessions = new SessionStore(db);
   for (const row of db.all<{ conversation_id: string; engine: string }>('SELECT conversation_id, engine FROM engine_sessions WHERE agent_id = ?', [agentId])) {
@@ -171,7 +123,7 @@ export function dropSessions(db: Db, agentId: string): void {
 
 const waiting = new WeakMap<object, Map<string, () => void>>();
 
-/** The agent's native sessions here go once no turn of it runs here (its runs' final status), so its next turn rebuilds them from the record. */
+/** The agent's native sessions here go once no turn of it runs here (its runs' final status), so its next turn starts fresh. */
 export function dropSessionsAfterTurn(s: Pick<RuntimeServices, 'db' | 'bus'>, agentId: string): void {
   const open = () => s.db.all<{ id: string }>(`SELECT id FROM runs WHERE agent_id = ? AND status IN ('queued', 'running')`, [agentId]).map((run) => run.id);
   if (!open().length) { dropSessions(s.db, agentId); return; }

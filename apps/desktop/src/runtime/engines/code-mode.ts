@@ -21,7 +21,8 @@ import type { EngineEvent } from './types.ts';
 import type { ToolOutput } from '../tools/types.ts';
 import { isRecord, str } from './shared.ts';
 import { boundOutput } from './output.ts';
-import { isNestedCall } from '../../shared/model/context-ledger.ts';
+/** A call a code-mode script made inside one engine call (Codex `exec`): its id starts with "exec-". */
+const isNestedCall = (callId: string | undefined | null): boolean => typeof callId === 'string' && callId.startsWith('exec-');
 
 export const CODE_EXEC = 'exec';
 /** Ids a calls line names at most. */

@@ -318,9 +318,9 @@ export class ChatServiceImpl implements ChatService {
     if (moved) this.emitConversation(conversationId);
   }
 
-  search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[] } = {}): Array<{ message: Message; snippet: string }> {
+  search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean } = {}): Array<{ message: Message; snippet: string }> {
     // Agent tool and RPC searches supply a member. People and owner searches keep their existing query.
-    const ranked = 'memberId' in options && this.s.settings?.get().chat?.rankedSearch === true;
+    const ranked = options.ranked === true || ('memberId' in options && this.s.settings?.get().chat?.rankedSearch === true);
     return this.msgs.search(text, options, ranked).map(message => ({ message, snippet: snippet(message.body, text) }));
   }
 

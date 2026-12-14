@@ -28,7 +28,7 @@
 // For the agent's own (non-split) turns: the "Split results" block of its parts that came back joins the turn input, and the
 // turn's end lets the split service start the groups it created (afterParentTurn) and gather the parts it showed ('done').
 // Owns: those split rules of the pipeline. Never: runs or stops a turn, touches the parent's session, ledger or chat
-// cursor (F26: only the part's own copy of that ledger is condensed), or decides a split's lifecycle (runtime/splits/service.ts does).
+// cursor, or decides a split's lifecycle (runtime/splits/service.ts does).
 
 import { isDeclined } from '../engines/shared.ts';
 import type { RouteRequest, RuntimeServices } from '../contracts.ts';
@@ -45,9 +45,7 @@ import { SHUTDOWN_CUT } from '../splits/reconcile.ts';
 import { resultOf } from '../splits/results.ts';
 import { SPLIT_NEED, needsOfModel, workNeeds } from '../routing/split-route.ts';
 import { isPaidLock } from '../accounts/paid-lock.ts';
-import { boundaryOf } from './boundary.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
-import { recordStart, startOf, type SessionStart, type ToolOffer } from './session-key.ts';
 import type { AttemptResult, RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 
 const FOCUS_CHARS = 4000;
@@ -60,16 +58,16 @@ export function planSplit(services: RuntimeServices, request: TurnRequest, resol
   const agent = services.org.get(request.agentId);
   if (!split || !agent || agent.archivedAt || agent.status === 'paused') return undefined;
   const thread = splitThread(split.splitId);
-  const boundary = boundaryOf(services, agent.id, thread); // its own session: none before its first turn
   // The model the origin is on while its splitting run still runs (agents.split with wait: true): a run's row gets its model
   // only when it ends, so its session there says it (measured 18.11.2026: parts of a waiting Terra turn ran on Sonnet).
   let origin: string | undefined;
   try { origin = new SessionStore(services.db).newest(agent.id, split.parentThread)?.model; } catch { origin = undefined; }
-  const previous = splitPrevious(services, split, boundary.on?.modelId, origin);
+  const live = new SessionStore(services.db).newest(agent.id, thread);
+  const previous = splitPrevious(services, split, live?.model, origin);
   return {
     agent, mode: resolveMode(services, [split.modeKey, agent.mode]), ...(request.origin ? { origin: request.origin } : {}),
     thread, memberCursor: 0, focus: request.notes.map((note) => note.text).join('\n').slice(-FOCUS_CHARS),
-    ...(previous ? { previous } : {}), boundary: boundary.at, ...(split.temperature !== undefined ? { temperature: split.temperature } : {}), // B-083
+    ...(previous ? { previous } : {}), ...(live ? { boundary: false as const } : {}), ...(split.temperature !== undefined ? { temperature: split.temperature } : {}), // B-083
     needsVision: false, split,
   };
 }
@@ -139,12 +137,12 @@ export function splitCwd(services: Pick<RuntimeServices, 'splits' | 'log'>, spli
   }
 }
 
-/** What seeding needs besides the plan (turn-prepare.ts buildTurn's rebuild context). */
-export interface SeedContext { account: Account; model: string; offer: ToolOffer; prompt: { stable: string; volatile: string } }
+/** What seeding needs besides the plan. */
+export interface SeedContext { account: Account; model: string }
 
 /**
  * A split's first turn without a session on its thread: seeded from its parent (splits/fork.ts). A seeded ref is bound
- * under (agent, split thread, engine) – a native fork on its parent's start, else with this turn's prompt key; `prefix` goes before the turn's input. Undefined =
+ * under (agent, split thread, engine) with this turn's prompt key; `prefix` goes before the turn's input. Undefined =
  * the usual path (no split, not its first turn, or seeding failed – the split then starts fresh).
  */
 export async function seedSplit(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, engine: Engine, route: RouteDecision, promptKey: string, native: SeedContext | undefined): Promise<{ session?: SessionBinding; prefix?: string } | undefined> {
@@ -154,8 +152,7 @@ export async function seedSplit(services: RuntimeServices, plan: TurnPlan, reque
   try {
     seed = await seedSplitSession(services, {
       plan, split, route: { route, engine, account: native.account, model: native.model, effort: route.effort },
-      tools: native.offer.native, toolNames: native.offer.names, system: native.prompt, promptKey, cwd: splitCwd(services, split), runId: request.runId,
-      brief: request.notes.map((note) => note.text).join('\n\n'), signal: request.signal, // F26: what wakes the part's condense call
+      cwd: splitCwd(services, split), runId: request.runId,
     });
   } catch (error) {
     services.log.warn('seeding the split session failed; it starts fresh', { splitId: split.splitId, error: String(error) });
@@ -163,19 +160,15 @@ export async function seedSplit(services: RuntimeServices, plan: TurnPlan, reque
   }
   const prefix = seed.inputPrefix?.trim() ? seed.inputPrefix : undefined;
   if (!seed.ref || !engine.caps.sessions) return prefix ? { prefix } : {};
-  // A native fork holds its parent session's start: the part's thread records that start beside its binding, so the part runs
-  // on it like a resume (turn-prepare.ts) and gets what changed since as was/now lines. Without the parent's record: this turn's.
   const store = new SessionStore(services.db);
   const parent = seed.parentRef ? parentBinding(store, plan.agent.id, split.parentThread, engine.id, seed.parentRef) : undefined;
-  const start = parent ? parentStart(services, plan.agent.id, split.parentThread, engine.id, parent) : undefined;
   const session: SessionBinding = {
     agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id, accountId: native.account.id, ref: seed.ref,
-    generation: seed.generation ?? 1, cursorSeq: 0, model: route.modelId, promptKey: start?.key ?? promptKey, mode: plan.mode.key, updatedAt: services.clock.now(),
+    generation: seed.generation ?? 1, cursorSeq: 0, model: route.modelId, promptKey, mode: plan.mode.key, updatedAt: services.clock.now(),
   };
   store.save(session);
   // FIXES-3 B1 (measured 18.11.2026): Claude Code's fork carries its parent's running cost total – the part's own count starts there
   if (parent?.costTotal && parent.costTotal.ref === parent.ref) store.setCostTotal(plan.agent.id, plan.thread, engine.id, { ref: seed.ref, usd: parent.costTotal.usd });
-  if (start) recordStart(services.db, { agentId: plan.agent.id, thread: plan.thread, engine: engine.id }, start, services.clock.now());
   return { session, ...(prefix ? { prefix } : {}) };
 }
 
@@ -185,11 +178,6 @@ function parentBinding(store: SessionStore, agentId: string, thread: string, eng
     const parent = store.get(agentId, thread, engine);
     return parent?.ref === ref ? parent : undefined;
   } catch { return undefined; }
-}
-
-/** The start record of that parent session. */
-function parentStart(services: Pick<RuntimeServices, 'db'>, agentId: string, thread: string, engine: Engine['id'], parent: SessionBinding): SessionStart | undefined {
-  try { return startOf(services.db, { agentId, thread, engine }, parent.promptKey); } catch { return undefined; }
 }
 
 /** S6: the "Split results" block of the agent's own turn on this thread (its parts that ended and did not reach it yet); never a split's. */

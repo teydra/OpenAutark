@@ -3,7 +3,7 @@
 // 1. @mentioned agents are woken; 2. an important line wakes and steers EVERY agent and notifies EVERY human member;
 // 3. a normal un-addressed line in a chat with two or more agents wakes the top agents (manager not a member; none → the
 // lead) with a note, no model call; 4. one agent: woken; 5. a quiet line wakes and notifies nobody; 6. every human member
-// gets what the owner gets; 7. an agent's un-addressed line: the top agents minus the author.
+// gets what the owner gets; 7. CEO 14.12.2026: an agent's line wakes only the agents it names with @ (a push: urgently).
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -68,18 +68,18 @@ test('rule 3: no top found (a cycle) wakes the chat lead', () => {
   assert.deepEqual(t.woken(), ['ag_tom']);
 });
 
-test('rule 7: an agent\'s un-addressed line wakes the tops minus its author; a manager own line wakes its reports', () => {
+test('rule 7 (CEO 14.12.2026): an agent\'s line in a group wakes only the agents it names with @ – a manager\'s too', () => {
   const t = team();
   t.clear();
   t.post('ag_mara', 'Draft is done.');
-  assert.deepEqual(t.woken(), ['ag_lin', 'ag_tom']);
+  assert.deepEqual(t.woken(), [], 'named nobody: the others read it at their next turn');
   const hier = team({ ag_mara: 'ag_tom', ag_lin: 'ag_tom' });
   hier.clear();
   hier.post('ag_tom', 'Draft is done.');
-  assert.deepEqual(hier.woken(), ['ag_lin', 'ag_mara'], 'Tom is the top and wrote it: the agents right under it are woken (they may stay silent), never Tom');
-  hier.clear();
-  hier.post('ag_lin', 'Done too.');
-  assert.deepEqual(hier.woken(), ['ag_tom'], 'a report\'s line reaches its top');
+  assert.deepEqual(hier.woken(), []);
+  hier.post('ag_tom', '@Lin please review it.');
+  assert.deepEqual(hier.woken(), ['ag_lin']);
+  assert.deepEqual(hier.urgent, []);
 });
 
 test('rule 1: @mentioned agents are woken – only them', () => {
@@ -90,7 +90,7 @@ test('rule 1: @mentioned agents are woken – only them', () => {
   assert.ok(t.wakeRows().every((row) => row.note === null), 'a plain wake: no group note');
 });
 
-test('rule 2: an important line wakes and steers every agent – idle ones too – whoever wrote it, never its author', () => {
+test('rule 2: a person\'s important line wakes and steers every agent – idle ones too – never its author', () => {
   const t = team({ ag_mara: 'ag_tom', ag_lin: 'ag_tom' });
   t.clear();
   t.post(HUMAN_ID, 'Stop everything, the client cancelled!', { priority: 'important' });
@@ -98,8 +98,10 @@ test('rule 2: an important line wakes and steers every agent – idle ones too �
   assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_lin', 'ag_mara', 'ag_tom']);
   t.clear();
   t.post('ag_lin', 'The build is broken for everyone.', { priority: 'important' });
-  assert.deepEqual(t.woken(), ['ag_mara', 'ag_tom']);
-  assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_mara', 'ag_tom']);
+  assert.deepEqual(t.woken(), [], "an agent's push wakes only whom it names");
+  t.post('ag_lin', '@Tom the build is broken for everyone.', { priority: 'important' });
+  assert.deepEqual(t.woken(), ['ag_tom']);
+  assert.deepEqual(t.urgent.map((item) => item.agentId), ['ag_tom']);
   t.clear();
   const withLisa = team({}, ['ag_tom', 'ag_mara'], [LISA]);
   withLisa.clear();
@@ -109,11 +111,11 @@ test('rule 2: an important line wakes and steers every agent – idle ones too �
 
 test('rule 2: the colleague brake stays – the 6th important line of an agent counts as normal', () => {
   const t = team({ ag_mara: 'ag_tom', ag_lin: 'ag_tom' });
-  for (let i = 0; i < 5; i++) { t.post('ag_lin', `now ${i}`, { priority: 'important' }); t.clock.advance(60_000); }
+  for (let i = 0; i < 5; i++) { t.post('ag_lin', `@Tom now ${i}`, { priority: 'important' }); t.clock.advance(60_000); }
   t.clear();
-  t.post('ag_lin', 'now 5', { priority: 'important' });
+  t.post('ag_lin', '@Tom now 5', { priority: 'important' });
   assert.deepEqual(t.urgent, [], 'no steering past the brake');
-  assert.deepEqual(t.woken(), ['ag_tom'], 'a normal line: the top agent');
+  assert.deepEqual(t.woken(), ['ag_tom'], 'a normal line to Tom: a plain wake');
 });
 
 test('rule 4: in a chat with one agent that agent is woken', () => {

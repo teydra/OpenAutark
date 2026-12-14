@@ -36,7 +36,7 @@ import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum,
 import { asCaller, byThePerson, callingAgent } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { returnChoice } from '../../agents/next-route.ts';
-import { boundaryOf } from '../../agents/boundary.ts';
+import { SessionStore } from '../../agents/sessions.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -406,16 +406,14 @@ export function register(table: HandlerTable): void {
     const mode = ctx.services.modes.get(optText(o, 'mode', { max: 80 }) ?? agent.mode);
     const conversationId = optId(o, 'conversationId');
     // RT5: like a turn (agents/turn-prepare.ts), the model the agent is on (its session's, else its last done run's – any
-    // chat, one context) is where the preview starts, and – 17.11.2026, the model settles – it asks like the turn whether
-    // the agent's context starts anew anyway (agents/boundary.ts): in a live session the next turn stays on that model (a
-    // pending model.set request is not consumed by a preview); a chat's model choice never routes (13.11.2026), so a
-    // chat's preview is what Auto runs. `ignorePin` = what the agent page's "nothing chosen" option would run: without a
-    // chat the agent's own pin does not answer. 0.3.20 (no PC outranks another): the answer is for the PC this connection is to –
+    // chat, one context) is where the preview starts (a pending model.set request is not consumed by a preview); a chat's
+    // model choice never routes, so a chat's preview is what Auto runs. `ignorePin` = what the agent page's "nothing chosen"
+    // option would run: without a chat the agent's own pin does not answer. The answer is for the PC this connection is to –
     // its accounts, its limits, its cooling-down plans; a turn that runs on another PC routes with that PC's own.
     const ignorePin = optBool(o, 'ignorePin');
     const { pin: _pin, ...unpinned } = agent.modelPolicy ?? {};
-    const boundary = conversationId ? boundaryOf(ctx.services, agent.id, MAIN_THREAD) : undefined;
-    const previous = conversationId ? returnChoice(ctx.services.runs.list(agent.id, PREVIEW_RUNS), undefined, { on: boundary?.on?.modelId }) : undefined;
+    const live = conversationId ? new SessionStore(ctx.services.db).newest(agent.id, MAIN_THREAD) : undefined;
+    const previous = conversationId ? returnChoice(ctx.services.runs.list(agent.id, PREVIEW_RUNS), undefined, { on: live?.model }) : undefined;
     return ctx.services.router.route({
       agent: ignorePin && !conversationId ? { ...agent, modelPolicy: unpinned } : agent,
       conversationId,
@@ -423,7 +421,8 @@ export function register(table: HandlerTable): void {
       // 3.1.223 p10: a turn always has a line, so its category comes from it (categories.ts resolveCategory: the manager mode's
       // 'manager-planner' stays only without text) – a preview that sends none named another model than the turn ran on
       text: optText(o, 'text', { max: 20_000, multiline: true, allowEmpty: true }) ?? '',
-      ...(previous ? { previous } : {}), ...(boundary ? { boundary: boundary.at } : {}),
+      ...(previous ? { previous } : {}),
+      ...(live ? { boundary: false } : {}),
     });
   });
 }

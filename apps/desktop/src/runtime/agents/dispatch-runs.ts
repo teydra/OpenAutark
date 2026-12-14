@@ -27,8 +27,6 @@
 // settled as its abort said, the slot handed on; the late end of the hung work changes no bookkeeping here. B-057: a split
 // lane too – its run closed; after the person's Stop the split service is told (turnEndedEarly: stopped), after a
 // shutdown's cut it hears the hung turn's own late end.
-// Runde „Halb“ 21.11.2026: the wakes of groups riding along in a turn (TurnRequest.riders) are done only when it ended done –
-// every other end (failed, cut, skipped, crashed, released) leaves them due again, unspent, for a turn of their own.
 // 04.12.2026 (check-in, DESIGN-2 §3): every end of a main-lane turn – done, failed, skipped, cut, crashed or released – goes to
 // runtime/idle/turn-end.ts turnEnded in finish, once its wakes are settled: its outcome (RunEntry.outcome: idle, worked,
 // unanswered, call, error; a crash is 'failed', a turn released or never started 'interrupted'), the person's Stop, whether
@@ -100,10 +98,6 @@ export interface RunEntry {
   /** B-054: what started the run (the group's origin). */
   origin?: Origin;
   wakeIds: string[];
-  /** Runde „Halb“ 21.11.2026: the wakes of the groups riding along (TurnRequest.riders) – done once the turn ended done, else due again. */
-  riderWakeIds?: string[];
-  /** The turn ended done: its riders were seen. */
-  ridden?: boolean;
   /** 04.12.2026: every wake of its group was a check-in and none rode along (runtime/idle counts such turns). */
   checkIn?: boolean;
   /** A person waits on this turn (awaited-line.ts personWaits): the turn gate lets it go first. */
@@ -204,8 +198,8 @@ export class RunningTurns {
     return this.lanes(agentId).find((entry) => entry.runId === runId);
   }
 
-  /** Starts the turn of `group` for an agent that has none running (the dispatcher checked); `riders` ride along in it (dispatch-groups.ts ridersOf). */
-  start(services: RuntimeServices, agent: Agent, group: WakeGroup, riders: WakeGroup[] = []): void {
+  /** Starts the turn of `group` for an agent that has none running (the dispatcher checked). */
+  start(services: RuntimeServices, agent: Agent, group: WakeGroup): void {
     let conversationId = group.conversationId; // a task's run works in the task's room (agents/turn-prepare.ts makes it): its live bar shows there
     if (!mailMarker(group.origin) && !conversationId && group.taskId) {
       try { const task = services.tasks.get(group.taskId); conversationId = task ? roomOf(task) : undefined; } catch { conversationId = undefined; }
@@ -215,15 +209,13 @@ export class RunningTurns {
       runId: newId('run', now), agentId: agent.id, lane: agent.id, conversationId, taskId: group.taskId, reason: group.reason,
       ...(group.origin ? { origin: group.origin } : {}), wakeIds: wakeIds([group]),
       attempts: Math.max(0, ...group.wakes.map((wake) => wake.attempts ?? 0)), startedAt: now,
-      ...(riders.length ? { riderWakeIds: wakeIds(riders) } : {}),
     });
-    if (!riders.length && group.wakes.length && group.wakes.every(isCheckInWake)) entry.checkIn = true;
+    if (group.wakes.length && group.wakes.every(isCheckInWake)) entry.checkIn = true;
     if (personWaits(services, agent.id, group, conversationId)) entry.person = true;
     let snapshot: ClaimedWakeInitiator | undefined;
     try {
-      snapshot = services.wakes.takeRunInitiator?.([...entry.wakeIds, ...(entry.riderWakeIds ?? [])], source =>
+      snapshot = services.wakes.takeRunInitiator?.(entry.wakeIds, source =>
         !!group.conversationId && !group.taskId && !group.origin && group.reason === 'message'
-        && !riders.length // a single exact message cannot be the source of a second chat's wake
         && verifyWakeInitiator(services, agent.id, group.conversationId, source));
     } catch { /* The turn still owns its claims and settles them normally. */ }
     this.launch(services, entry, {
@@ -231,7 +223,6 @@ export class RunningTurns {
       ...(snapshot && group.conversationId ? { initiator: { ...snapshot, runId: entry.runId, agentId: agent.id, conversationId: group.conversationId } } : {}),
       reason: group.reason, ...(group.origin ? { origin: group.origin } : {}), ...(group.originNote ? { originNote: group.originNote } : {}),
       notes: notesOf(group),
-      ...(riders.length ? { riders: riders.map((rider) => ({ conversationId: rider.conversationId!, notes: notesOf(rider) })) } : {}),
     });
   }
 
@@ -277,7 +268,6 @@ export class RunningTurns {
       entry.outcome = outcome;
       // Finished work is never re-run, even when a shutdown/urgent abort arrived too late.
       if (outcome.status === 'done' || outcome.status === 'skipped') entry.settle = 'done';
-      entry.ridden = outcome.status === 'done'; // a skipped turn showed its riders nothing
       if (outcome.status === 'skipped' && entry.split) turnEndedEarly(services, entry.runId, entry.split, 'skipped'); // B-057: no run, no finish
       if (outcome.status === 'failed') services.log.info('turn failed', { agentId: entry.agentId, runId: entry.runId, error: outcome.error });
       if ((outcome.status === 'failed' || outcome.wait) && !this.mailReplyAttempted(services, entry)) this.markRetry(services, entry, outcome.wait?.note);
@@ -317,10 +307,6 @@ export class RunningTurns {
         if (entry.settle === 'release') services.wakes.release(entry.wakeIds);
         else if (entry.retryAt !== undefined) services.wakes.release(entry.wakeIds, entry.retryAt, false, entry.restart);
         else services.wakes.done(entry.wakeIds);
-        if (entry.riderWakeIds) { // riders: seen in a done turn, else due again as if never claimed (their own turn follows)
-          if (entry.ridden) services.wakes.done(entry.riderWakeIds);
-          else services.wakes.release(entry.riderWakeIds, undefined, true);
-        }
       } catch (error) {
         services.log.warn('wake bookkeeping failed', { agentId: entry.agentId, error: String(error) });
       }
@@ -385,7 +371,7 @@ export class RunningTurns {
 
 /** A fresh record of a turn on `lane` (the main lane is the agent id; B-057: a split's `<agentId>#<splitId>`). */
 export function runEntry(fields: Pick<RunEntry, 'runId' | 'agentId' | 'lane' | 'reason' | 'wakeIds' | 'attempts' | 'startedAt'>
-  & Partial<Pick<RunEntry, 'conversationId' | 'taskId' | 'origin' | 'split' | 'riderWakeIds'>>): RunEntry {
+  & Partial<Pick<RunEntry, 'conversationId' | 'taskId' | 'origin' | 'split'>>): RunEntry {
   const control: TurnControl = { lastSeq: 0, steeredSeq: 0 };
   return { ...fields, controller: new AbortController(), control, note: '', boundary: new ToolBoundary(), settle: 'done', finished: Promise.resolve() };
 }

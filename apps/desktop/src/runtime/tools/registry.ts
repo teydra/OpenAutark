@@ -43,7 +43,6 @@ import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
 import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
 import { CALL_TOOL, coreNames } from './core-sets.ts';
-import { noteLearned } from './learned.ts';
 import { callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
 import { missed } from '../devices/back-wake.ts'; // B-080
@@ -155,10 +154,9 @@ export class Registry implements ToolRegistry {
       .map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
   }
 
-  /** B-049 F4: the engine's direct offer – the mode's core set, `learned` and the meta tools, out of specsFor (same order). */
-  offerFor(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native'; lean?: boolean }, learned: readonly string[] = []): ToolSpec[] {
+  /** The engine's direct offer – the mode's core names and the meta tools, out of specsFor (same order). */
+  offerFor(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[] {
     const direct = coreNames(mode, engine);
-    for (const name of learned) direct.add(name);
     return this.specsFor(agent, mode, engine).filter((spec) => direct.has(spec.name));
   }
 
@@ -298,12 +296,7 @@ export class Registry implements ToolRegistry {
     if ('error' in target) return this.refuse(services, base, CALL_TOOL, args, callId, target.error);
     const refused = callRefusal({ ...base, services, callId: callId || undefined }, target.name);
     if (refused) return this.refuse(services, base, target.name, target.args, callId, refused);
-    const output = await this.call(target.name, target.args, base, callId, target.company);
-    if (output.isError) return output; // a wrong or failed call never takes a learned slot
-    try {
-      if (!coreNames(services.modes.get(base.mode), { ownTools: false }).has(target.name)) noteLearned(services, base.agent.id, target.name); // a part learns for its agent, like every turn
-    } catch { /* unknown mode or no store: nothing learned */ }
-    return output;
+    return this.call(target.name, target.args, base, callId, target.company);
   }
 
   /** A call refused before it runs, journaled as a failed call with its reason (once per call id; without one, only answered). */

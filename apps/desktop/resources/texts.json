@@ -22,24 +22,24 @@
    "minApp": "0.3.36"
   },
   "prompts/onboarding.md": {
-   "v": 10,
-   "sha256": "4c58a3e0ed93cf3959f3f4af193dbf88e52759782dc3ebc47f32b0bd8e7b7595",
+   "v": 11,
+   "sha256": "0c3e2c7ffd645923891fcc9a2b591e93f33c5ff037c3b457bcc24c86dad9562e",
    "minApp": "0.3.42"
   },
   "prompts/router.md": {
-   "v": 6,
-   "sha256": "d60df65b24c99d6db19772a59a3253b7de72128230ff72a71562255e0f5c58b0",
-   "minApp": "0.3.40"
+   "v": 7,
+   "sha256": "ef3d663ccf95896dcc19835cab9aa5ec0e7ee3b1701699ec639aa081e1a95ac6",
+   "minApp": "0.3.37"
   },
   "prompts/skills.md": {
-   "v": 4,
-   "sha256": "080c451af46069fec14a144649e1ae2a0fcfdee3fa28ba90288cea553d3330e9",
-   "minApp": "0.3.34"
+   "v": 5,
+   "sha256": "3de9ab052e2e06721556f83a35873114529072c9503a64b0c2cbb6d25e422916",
+   "minApp": "0.3.57"
   },
   "prompts/standard.md": {
-   "v": 47,
-   "sha256": "71a8714eea600dcf72b08a68a1e54f609a67f0f35e3196064f18e7331982e134",
-   "minApp": "0.3.53"
+   "v": 50,
+   "sha256": "f07618dbdd6e40450402e3cae1150ba88c29f81a4345f4ec86d614e704798578",
+   "minApp": "0.3.57"
   },
   "prompts/subconscious.md": {
    "v": 3,

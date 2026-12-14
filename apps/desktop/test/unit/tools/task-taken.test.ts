@@ -25,7 +25,7 @@ import { ctxFor, setup, tool } from './helpers.ts';
 function rig() {
   const h = setup();
   h.org.add(agent('ag_lea', 'Lea'));
-  const journal = new Journal({ db: h.db, bus: h.bus, clock: h.clock, keepOutput: async () => undefined });
+  const journal = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
   h.services.runs = journal;
   journal.start({ id: 'run_1', agentId: 'ag_tom', conversationId: h.chat.id, trigger: 'task' });
   const ran: string[] = [];

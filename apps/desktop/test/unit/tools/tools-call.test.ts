@@ -4,7 +4,6 @@
 // - it runs every tool that can work here, in every mode (KI-Runde 17.11.2026), never itself; phone.* without a linked
 //   phone is refused with the reason and the refusal is journaled; B-080: every engine reaches the same tools – Codex
 //   runs files.write and, in browser mode, shell.exec with a handle in its env (the value masked in what comes back);
-// - a non-core target is noted for this agent and chat and joins the offer only at promotion (never mid-session);
 // - tools.find ranks by name, keywords and description, shows a full schema for an exact name, marks direct tools
 //   and lists the families when nothing fits; name normalisation accepts wire and hub names.
 
@@ -15,7 +14,6 @@ import path from 'node:path';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { metaTools, callTarget, calledTool, normalizeName, compactArgs, purpose } from '../../../src/runtime/tools/builtin/tools-meta.ts';
-import { MAX_LEARNED, learnedTools, noteLearned, promoteLearned } from '../../../src/runtime/tools/learned.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -128,35 +126,11 @@ test('Codex in browser mode finds shell.exec by name and by "secret env", and ru
   assert.ok(!textOf(out).includes('pw-imap-0042-secret') && textOf(out).includes(`value secret://${key.id}`), 'what comes back has it masked');
 });
 
-test('learned from use: a non-core target that succeeded waits for the next promotion; failed and core targets are not noted; bounded', BOUNDED, async () => {
-  const { h, registry, base, services } = rig();
-  const chat = h.chat.id;
-  assert.ok((await registry.call('tools.call', { name: 'notes.jot', args: { text: '' } }, base, 'l0')).isError, 'invalid arguments');
-  assert.equal(promoteLearned(services, 'ag_tom'), false, 'a failed call takes no learned slot');
-  await registry.call('tools.call', { name: 'notes.jot', args: { text: 'x' } }, base, 'l1');
-  await registry.call('tools.call', { name: 'chat.read', args: {} }, base, 'l2');
-  assert.deepEqual(learnedTools(h.db, 'ag_tom'), [], 'nothing joins mid-session');
-  const offer = () => registry.offerFor(base.agent, services.modes.get('general'), { ownTools: true, via: 'native' }, learnedTools(h.db, 'ag_tom')).map((spec) => spec.name);
-  const before = offer();
-  assert.ok(!before.includes('notes.jot'));
-  assert.equal(promoteLearned(services, 'ag_tom'), true);
-  assert.deepEqual(learnedTools(h.db, 'ag_tom'), ['notes.jot'], 'chat.read is core: not noted');
-  assert.deepEqual(offer(), [...before, 'notes.jot'].sort(), 'it joins the offer from the next fresh session on');
-  assert.equal(promoteLearned(services, 'ag_tom'), false, 'nothing new');
-  assert.deepEqual(learnedTools(h.db, 'ag_other'), [], 'per agent');
-
-  for (let index = 0; index < MAX_LEARNED + 3; index++) noteLearned(services, 'ag_tom', `x.tool${index}`);
-  promoteLearned(services, 'ag_tom');
-  const kept = learnedTools(h.db, 'ag_tom');
-  assert.equal(kept.length, MAX_LEARNED);
-  assert.equal(kept.at(-1), `x.tool${MAX_LEARNED + 2}`, 'the newest kept');
-});
-
 test('tools.find: best fit first, direct tools marked, full schema for a name, families when nothing fits; every tool that can work here', BOUNDED, async () => {
   const { registry, base } = rig();
   const remind = textOf(await registry.call('tools.find', { query: 'remind me tomorrow to call the bank' }, base, 'f1'));
   const lines = remind.split('\n');
-  assert.equal(lines[1], '- tasks.remind (in my list): Private reminder: at that time you get a turn with your own note (no chat post).');
+  assert.equal(lines[1], '- tasks.remind: Private reminder: at that time you get a turn with your own note (no chat post).');
   assert.match(lines[2], /^ {2}Arguments: \{"type":"object","properties":\{"at":/, 'one find is enough: the best hit with its whole schema');
   assert.ok(lines.slice(3).every((line) => line.includes(' Arguments: ')), 'every other hit with its arguments');
   assert.ok(!remind.includes('computer.click'));

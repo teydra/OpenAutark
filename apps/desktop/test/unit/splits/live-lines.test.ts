@@ -21,7 +21,6 @@ import {
   BATCH_MS, ORIGIN_CHARS, ORIGIN_HEADER, PartLinesRelay, RELAY_HEAD, SIBLING_CHARS, SIBLING_HEADER, SIBLING_LEAD,
   originLines, relayGap, saidLine, saidText, withinBudget, type Said,
 } from '../../../src/runtime/splits/live-lines.ts';
-import { tokensOf } from '../../../src/runtime/context/ledger/window.ts';
 import { CHAT, part, splitAndEnd, world, type World } from './fixture.ts';
 
 const AVA = { id: 'ag_ava', name: 'Ava' } as Agent;
@@ -32,6 +31,8 @@ function sections(w: World, thread: string) {
   const services = { splits: w.splits, runs: w.runs, chats: w.services.chats, clock: w.clock, log: { debug() {} } } as unknown as RuntimeServices;
   return volatileSections(services, { agent: AVA, conversationId: thread === CHAT ? CHAT : undefined, thread, route: { modelId: 'codex:gpt-6.1-sol', effort: 'high' } as never });
 }
+
+const tokensOf = (chars: number) => Math.ceil(chars / 2);
 
 test('the origin\'s next turn holds exactly what its 3 parts said since its last turn – words, not tool noise', () => {
   const w = world();

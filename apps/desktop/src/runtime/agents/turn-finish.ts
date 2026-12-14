@@ -68,9 +68,9 @@ import { clockText, profileZone } from '../context/time.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { SessionStore } from './sessions.ts';
 import { recordTurn } from './native-turns.ts';
-import { recordStart } from './session-key.ts'; // S2
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
 import { forgetSent, recordSent } from './volatile-delta.ts'; // B-049 F6
+import { markApplied } from './compact.ts';
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
@@ -154,24 +154,18 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
 
   // Native session: keep it even for failed turns (the next turn resumes it with the same input).
   if (result.session && turn.engine.caps.sessions) {
-    // S2: a session that was there before its start record (accepted from an older version) takes this turn's prompt as its
-    // start only once a turn ran through on it, as its sent lines count; until then it keeps the key it was bound with. A session
-    // rebuilt in this turn is bound with this turn's key already: it has its start whatever the turn's end.
-    const unproven = turn.sessionStart !== undefined && stop !== 'done' && result.session.ref === turn.session?.ref && turn.session.promptKey !== turn.sessionStart.key;
     new SessionStore(services.db).save({
       agentId, conversationId: thread, engine: turn.engine.id, accountId: turn.account.id,
       ref: result.session.ref, generation: result.session.generation,
       cursorSeq: stop === 'done' ? Math.max(had, readTo) : plan.memberCursor,
       contextTokens: attempt.usage.contextTokens, model: turn.route.modelId, updatedAt: services.clock.now(),
-      promptKey: unproven ? turn.session?.promptKey ?? turn.promptKey : turn.promptKey, mode: plan.mode.key, // SES2: the prompt and tools this session runs with
+      promptKey: turn.promptKey, mode: plan.mode.key,
     });
     // Package C: the engine's running total of this session, kept with its binding – a session bound only now had no row to keep it in.
     if (attempt.costTotal?.ref === result.session.ref) new SessionStore(services.db).setCostTotal(agentId, thread, turn.engine.id, attempt.costTotal);
-    // S2: what this session holds from its start – written here, where its binding is saved, so a turn that ended without a
-    // session leaves the record of the session that still stands (agents/session-key.ts).
-    if (turn.sessionStart && !unproven) recordStart(services.db, { agentId, thread, engine: turn.engine.id }, turn.sessionStart, services.clock.now());
-    // The run's native turn on that session (a later rebuild that only sheds work can cut before it, agents/rebuild-revert.ts).
+    // The run's native turn on that session (a split's fork starts after it).
     if (result.session.turn) recordTurn(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, request.runId, result.session.turn, services.clock.now());
+    if (turn.foldAt && stop === 'done') markApplied(services.db, agentId, thread, turn.foldAt);
     if (result.compacted) forgetSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }); // B-049 F6: compacted by the engine – nothing certain
     else if (stop === 'done' && turn.volatileSent) recordSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, turn.volatileSent, services.clock.now());
   }
