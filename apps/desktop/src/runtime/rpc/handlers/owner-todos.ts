@@ -6,42 +6,26 @@ import type { OwnerTick, OwnerTodo } from '../../../shared/api/methods-owner-tod
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { dayZone } from '../../day/clock.ts';
-import { DevicesRepo } from '../../devices/repo.ts';
-import { userByNumber } from '../../numbers/store.ts';
-import { PeopleRepo } from '../../people/repo.ts';
+import { storedOwnerPc } from '../../devices/owner-pc.ts';
 import { validateSpec } from '../../schedules/spec.ts';
 import { TaskRepo, type OwnerTickRow } from '../../tasks/repo.ts';
 import { repeatOf } from '../../tasks/timers.ts';
 import { isIdLike } from '../params.ts';
 import { ownerWindow, type HandlerContext, type HandlerTable } from '../table.ts';
 
-/** A member's PC has a renderer port and a local 'human' too. Require the device the running
- *  mesh identifies, its unique numbered self row and the company's founding human to agree.
- *  Older employee seats can still have founder numbers until their first lists exchange. */
 export function ownerPc(ctx: HandlerContext): string | undefined {
-  if (ctx.attached !== true || !ownerWindow(ctx.scope) || ctx.signal?.aborted !== false) return;
+  if (!ctx.ownerPc || !ownerWindow(ctx.scope) || ctx.signal?.aborted !== false) return;
   try {
     const { host, devices, numbers, db } = ctx.services;
-    if (host.kind !== 'electron' || !numbers) return;
+    if (host.kind !== 'electron' || storedOwnerPc(db) !== ctx.ownerPc) return;
     const here = devices.self();
-    const self = numbers.self();
-    if (!self || !Number.isSafeInteger(self.user) || self.user < 1 || !Number.isSafeInteger(self.device) || self.device < 1
-      || here.self !== true || here.kind !== 'pc' || here.role !== 'home' || here.status !== 'online' || here.revokedAt !== undefined
-      || !here.id || here.n !== self.device || here.user !== self.user) return;
-    // Read the numbered record directly. The display list fills in missing numbers and roles.
-    const user = userByNumber(db, self.user);
-    if (user?.kind !== 'human' || user.ref !== HUMAN_ID
-      || (user.facts && (user.facts.role !== 'ceo' || user.facts.status !== 'active'))) return;
-    const device = numbers.device(self.device);
-    const owner = new PeopleRepo(db).get(HUMAN_ID);
-    if (!device?.key || device.n !== self.device || device.ref !== here.id || device.kind !== 'pc' || device.user !== self.user || device.removedAt !== undefined
-      || !owner?.owner || owner.status !== 'active' || owner.revokedAt !== undefined) return;
-    const records = new DevicesRepo(db).list({ includeRevoked: true });
-    if (records.filter(row => row.self).length !== 1 || records.some(row => row.joinedAs === 'employee' || row.joinedAs === 'colleague')) return;
-    return JSON.stringify([here.id, self.device, self.user]);
-  } catch {
-    return undefined; // Session discovery must still work when identity is incomplete.
-  }
+    const self = numbers?.self();
+    if (self?.user !== 1 || self.device !== 1 || here.self !== true || here.kind !== 'pc' || here.role !== 'home'
+      || here.n !== self.device || here.user !== self.user || here.status !== 'online' || here.revokedAt !== undefined) return;
+    const device = numbers?.device(self.device);
+    if (device?.ref === here.id && device.user === self.user && device.removedAt === undefined
+      && JSON.stringify([here.id, device.key, here.fingerprint]) === ctx.ownerPc) return ctx.ownerPc;
+  } catch { /* Session discovery still works without this list. */ }
 }
 
 function requireOwner(ctx: HandlerContext): string {
@@ -60,7 +44,7 @@ function occurrence(task: OwnerTickRow, zone: string): number | null | undefined
   if (repeat && !repeat.watch && !validateSpec(repeat) && valid(task.doneCount)) return task.doneCount;
 }
 
-interface Offer { command: OwnerTick; confirmed: boolean }
+interface Offer { command: OwnerTick; binding: string; confirmed: boolean }
 interface Listing { owner: string; offers: Map<string, Offer> }
 
 function changed(): never {
@@ -83,7 +67,7 @@ export function registerOwnerTodos(table: HandlerTable): void {
       const count = occurrence(task, zone);
       if (count === undefined) continue;
       const command = { id: task.id, rev: task.rev, occurrence: count, clientId: randomUUID() };
-      offers.set(task.id, { command, confirmed: false });
+      offers.set(task.id, { command, binding: task.binding, confirmed: false });
       rows.push({ ...command, title: task.title.trim() });
     }
     listings.set(ctx.signal, { owner, offers });
@@ -105,17 +89,23 @@ export function registerOwnerTodos(table: HandlerTable): void {
     if (command.clientId !== tick.clientId || command.rev !== tick.rev || command.occurrence !== tick.occurrence) changed();
     if (!offer.confirmed) {
       const { db, clock, tasks } = ctx.services;
+      if (db.raw.isTransaction) changed(); // A savepoint release would not be a commit.
+      const pending = { rev: command.rev, effects: [] as Array<() => void> };
       db.tx(() => {
+        if (requireOwner(ctx) !== owner) changed();
         const [task] = new TaskRepo(db).ownerTicks(clock.now(), tick.id);
-        if (!task || task.rev !== tick.rev || occurrence(task, dayZone(ctx.services)) !== tick.occurrence) changed();
+        if (!task || task.binding !== offer.binding || task.rev !== tick.rev || occurrence(task, dayZone(ctx.services)) !== tick.occurrence) changed();
         const result = task.widget
-          ? tasks.answer({ taskId: task.id, by: HUMAN_ID, expectedRev: tick.rev, clientId: tick.clientId,
+          ? tasks.answer({ taskId: task.id, by: HUMAN_ID, tick: pending, clientId: tick.clientId,
             answer: task.widget.type === 'timer' ? { event: 'done' } : { done: true } })
-          : tasks.finish(task.id, { status: 'done', summary: 'Done', expectedRev: tick.rev }, HUMAN_ID);
+          : tasks.finish(task.id, { status: 'done', summary: 'Done', tick: pending }, HUMAN_ID);
         if (!result || result.id !== task.id || result.rev !== tick.rev + 1
           || (tick.occurrence === null ? result.status !== 'done' : result.status !== 'open' || result.ledger.doneCount !== tick.occurrence + 1)) changed();
       });
       offer.confirmed = true;
+      for (const publish of pending.effects) {
+        try { publish(); } catch { ctx.services.log.warn('A committed personal to-do update could not be published.'); }
+      }
     }
     return { ...command, confirmed: true };
   });

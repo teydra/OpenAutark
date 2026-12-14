@@ -11,15 +11,16 @@ import { h, render } from 'preact';
 import { IPC, PORT_MESSAGE } from '../../../src/shared/api/desktop.ts';
 import { registerIpc } from '../../../src/main/ipc.ts';
 import { installMainWorld } from '../../../src/preload/main-world.ts';
-import { ownerFixture, renderer } from '../rpc/owner-pc.ts';
+import { ownerFixture } from '../rpc/owner-pc.ts';
 
 const source = (path: string) => readFileSync(new URL('../../../src/' + path, import.meta.url), 'utf8');
-test('the production boot claims the renderer connector and reaches the personal control on Tasks', () => {
+test('source wiring from the claimed renderer connector and utility entry to Tasks', () => {
   assert.match(source('ui/main.tsx'), /claimConnector\(bridge\)[\s\S]*render\(<App \/>[\s\S]*wireEvents\(\)[\s\S]*rpc.start\(\)/);
   assert.match(source('ui/lib/store-events.ts'), /rpc.onOpen\(.*loadAll\(\)/);
   assert.match(source('ui/shell/views.ts'), /h\(TasksPage, null\)/);
   assert.match(source('ui/tasks/TasksPage.tsx'), /<OwnerTodos available=\{scope === 'main'/);
-  assert.match(source('runtime/entry-electron.ts'), /client === 'main' \? \{ kind: 'owner', main: true, person: true \} : \{ kind: 'owner', desktop: true, person: true \}/);
+  assert.match(source('runtime/entry-electron.ts'), /runtime\.network\.rpc\.attachElectron\(portConnection\(port\), client, runtime\.core\.ownerPc\)/);
+  assert.match(source('runtime/compose/services.ts'), /storedOwnerPc\(db\)[\s\S]*DeviceIdentity\.load[\s\S]*bootOwnerPc\(previousOwner, identity\)/);
 });
 
 // Only the DOM operations the component uses. Preact installs and handles the real click listeners.
@@ -47,7 +48,7 @@ class Element extends EventTarget {
 }
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
 
-test('only a current verified port offers My to-dos, keeps unconfirmed rows, retries once and drops stale controls', async t => {
+test('mounted OwnerTodos on an invented IPC bridge keeps unconfirmed rows, retries and drops stale controls', async t => {
   const f = ownerFixture(t);
   const item = f.plain('Sort envelopes');
   const root = new Element('root');
@@ -85,7 +86,7 @@ test('only a current verified port offers My to-dos, keeps unconfirmed rows, ret
       const { port1, port2 } = new MessageChannel();
       t.after(() => { port1.unref(); port2.unref(); });
       const methods = new Map<number, string>();
-      f.server.attach({
+      f.server.attachElectron({
         onClose(fn) { port2.on('close', fn); }, close() {},
         onMessage(fn) { port2.on('message', request => {
           asks.push(request);
@@ -107,7 +108,7 @@ test('only a current verified port offers My to-dos, keeps unconfirmed rows, ret
           if (method === hold) holds.push(send);
           else send();
         },
-      }, renderer);
+      }, 'desktop', f.ownerPc);
       return port1;
     } },
   } as never);
@@ -168,7 +169,7 @@ test('only a current verified port offers My to-dos, keeps unconfirmed rows, ret
   assert.equal(ticks().length, 2);
   assert.deepEqual(ticks()[1].params, ticks()[0].params);
   assert.equal(f.tasks.get(item.id)?.rev, item.rev + 1);
-  assert.ok(root.text.includes('No to-dos due now.'));
+  assert.ok(root.text.includes('No standalone to-dos to tick right now.'));
   holds.shift()!();
   await settle();
   assert.equal(taskViews.peek(), ordinary, 'no shared snapshot write');
@@ -231,4 +232,15 @@ test('only a current verified port offers My to-dos, keeps unconfirmed rows, ret
   assert.equal(root.text, 'Ordinary tasks', 'restoring an old answer cannot restore the personal list');
   assert.equal(ticks().length, 4);
   assert.equal(can('todos.tick'), false);
+
+  // The actual server answer on a now-ambiguous installation leaves ordinary Tasks intact.
+  f.repo.upsert({ ...f.local, id: 'dev_peer', fingerprint: 'peer', self: false, publicKey: 'peer', n: undefined });
+  f.db.run("UPDATE devices SET allow = '{' WHERE id = 'dev_peer'");
+  await loadAll();
+  await settle();
+  assert.equal(session.peek()?.kind, 'owner');
+  assert.equal(can('tasks.list'), true);
+  assert.equal(can('todos.personal'), false);
+  assert.equal(find('My to-dos'), undefined);
+  assert.equal(root.text, 'Ordinary tasks');
 });

@@ -106,6 +106,7 @@ import { createSplits } from './splits.ts'; // B-057: an agent split into parall
 import { Mcp } from '../mcp/hub.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
 import { createApps } from '../apps/index.ts'; // connectors: MCP servers and mailboxes from <data>/connectors
+import { bootOwnerPc, storedOwnerPc } from '../devices/owner-pc.ts';
 import { DeviceIdentity } from '../devices/identity.ts';
 import { DeviceMesh } from '../devices/mesh.ts';
 import { deviceLoad } from '../devices/load.ts';
@@ -148,6 +149,7 @@ export interface Core {
   mcp: Mcp;
   mesh: DeviceMesh;
   identity: DeviceIdentity;
+  ownerPc?: string;
   secrets: SecretVault;
   knowledge: KnowledgeStore;
   org: Org;
@@ -166,6 +168,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // A large database takes longer to copy than main waits for ready: ask for the long boot wait (as for a restore).
   if (upgradePending(databasePath(paths))) await host.extendBoot?.('restore').catch(() => undefined);
   const db = openDatabase({ file: databasePath(paths), dataDir: paths.data, version: options.version, now: () => clock.now(), log });
+  const previousOwner = host.kind === 'electron' ? storedOwnerPc(db) : undefined;
   // Check the required OS-protected key before starting watchers or any service.
   const identity = await DeviceIdentity.load({ db, host, clock, log }).catch((error: unknown) => {
     db.close();
@@ -409,5 +412,5 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.relogin = relogin;
   relogin.watch();
 
-  return { services: s, supervisor, finder, engines, catalog, dispatcher, scheduler, mcp, mesh, identity, secrets, knowledge, org, chats, media, refreshDetection, accountMonitor: accounts.monitor };
+  return { services: s, supervisor, finder, engines, catalog, dispatcher, scheduler, mcp, mesh, identity, ownerPc: bootOwnerPc(previousOwner, identity), secrets, knowledge, org, chats, media, refreshDetection, accountMonitor: accounts.monitor };
 }

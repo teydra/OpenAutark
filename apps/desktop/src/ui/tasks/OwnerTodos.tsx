@@ -91,7 +91,7 @@ export function OwnerTodos({ available, children }: { available: boolean; childr
         {list.pending === row && <span class="todo-meta">Saving…</span>}
         {list.retry === row && <button type="button" class="tasks-fold" onClick={() => void model.tick(list, row)}>Retry</button>}
       </li>)}
-      {!list.rows.length && <li class="tasks-empty">{list.error ?? (list.loading ? 'Loading…' : 'No to-dos due now.')}</li>}
+      {!list.rows.length && <li class="tasks-empty">{list.error ?? (list.loading ? 'Loading…' : 'No standalone to-dos to tick right now.')}</li>}
     </ul>
   </>;
 }
