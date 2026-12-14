@@ -62,10 +62,12 @@ export const ENTRIES = [
   'src/runtime/secrets/browser-export-guided.ts', // … the same wait the app runs
 ];
 
+// Synthetic range graph: checked separately, not in any app entry or bundle.
+const HELD_SYNTHETIC_ENTRY = 'src/runtime/ranges/service.ts';
+
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
 export const KNOWN_ORPHANS = {
   'src/runtime/scope.ts': 'Rebuild A step 0: tested tag API only; remove when a production tag reader lands',
-  'src/shared/model/scope.ts': 'Rebuild A step 0: tag types and format helpers; remove with the first production tag reader',
 };
 
 const MODULE = /\.(?:ts|tsx|mjs|css)$/;
@@ -233,7 +235,16 @@ export function checkTree(files, options = {}) {
   const { problems, warnings } = layerProblems(files);
   warnings.push(...bridgeWarnings(files, options.version));
   for (const entry of entries) if (!files.has(entry)) problems.push(`${entry}: entry not found (update ENTRIES in scripts/check-boundaries.mjs)`);
-  const orphans = orphanModules(files, entries);
+  const held = !options.entries && files.has(HELD_SYNTHETIC_ENTRY);
+  if (held) {
+    const appOrphans = new Set(orphanModules(files, entries));
+    for (const file of files.keys()) {
+      if ((file.startsWith('src/runtime/ranges/') || file === 'src/runtime/store/ranges.ts') && !appOrphans.has(file)) {
+        problems.push(`${file}: synthetic-only history tagging must not be reachable from an app entry (provenance hold)`);
+      }
+    }
+  }
+  const orphans = orphanModules(files, held ? [...entries, HELD_SYNTHETIC_ENTRY] : entries);
   for (const file of orphans) {
     if (known[file]) warnings.push(`${file}: imported by nothing (known: ${known[file]})`);
     else problems.push(`${file}: imported by nothing – import it where it is used, or add it to ENTRIES if something loads it by path`);
