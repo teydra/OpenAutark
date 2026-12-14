@@ -10,7 +10,7 @@
 // migration changes none of them), runs a restore while the database is open (normal mode
 // refuses), or counts an agent's call as the person's (the methods are owner-only).
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { needsKeyring, type DiagnosticsExport, type RepairState, type StartProblem } from '../../shared/model/repair.ts';
 import { MIN_UPGRADE_SCHEMA, OLD_FOLDER } from '../../shared/model/old-profile.ts';
@@ -23,6 +23,7 @@ import type { Host } from '../host.ts';
 import { SCHEMA_VERSION } from '../db/migrate.ts';
 import { listUpgradeBackups, upgradeBackupFile } from '../db/upgrade.ts';
 import { stamp } from '../portability/backup.ts';
+import { installSnapshot } from '../portability/machine-bound.ts';
 import { writeDiagnostics } from './diagnostics.ts';
 import type { BootJournal } from './journal.ts';
 import { pruneReplaced, REPLACED_PREFIX } from './safety-copies.ts';
@@ -34,7 +35,7 @@ declare module '../contracts.ts' {
   }
 }
 
-const DB_FILES = ['workforce.db', 'workforce.db-wal', 'workforce.db-shm'] as const;
+const DB_FILES = ['workforce.db', 'workforce.db-wal', 'workforce.db-shm', 'workforce.db-journal'] as const;
 const ONLY_REPAIR = 'This works only on the repair screen.';
 
 export interface RepairDeps {
@@ -146,7 +147,8 @@ export class RepairService {
           renameSync(file, path.join(kept, name));
           moved.push(name);
         }
-        copyFileSync(source, path.join(this.deps.dataDir, 'workforce.db'));
+        // The failed live database cannot attest to a current decision. Repair starts off.
+        installSnapshot(source, path.join(this.deps.dataDir, 'workforce.db'));
       } catch (error) {
         // Put back what was moved; the live data stays as it was.
         for (const name of moved) { try { renameSync(path.join(kept, name), path.join(this.deps.dataDir, name)); } catch { /* reported below */ } }

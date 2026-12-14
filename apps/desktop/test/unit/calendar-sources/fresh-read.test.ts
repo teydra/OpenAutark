@@ -1,5 +1,5 @@
-// Connected calendars an agent is about to read (task 24.4.73): old sources are synced first with a short cap, Google's
-// refusals and a lost network say their cause, and sign-in failures say their cause.
+// Connected calendars an agent is about to read (task 24.4.73): old sources are synced first with a short cap – never a
+// Google one –, Google's refusals and a lost network say their cause, and sign-in failures say their cause.
 // Owns: checks of freshen, googleFailureText, the sign-in sentences. Never: the network.
 
 import { test } from 'node:test';
@@ -7,34 +7,39 @@ import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { googleFailureText } from '../../../src/runtime/calendar/sources/google-api.ts';
 import { HttpFailure, type FetchFn } from '../../../src/runtime/calendar/sources/http.ts';
-import { answer, tick } from './fixture.ts';
-import { setup, timed, until, CLIENT } from './google-world.ts';
+import { answer, tick, world } from './fixture.ts';
+import { person, setup, until, CLIENT } from './google-world.ts';
+import { GOOGLE_EXPORT } from './ics-fixtures.ts';
 
 const MIN = 60_000;
+const LINK = 'https://example.com/family.ics';
+
+/** A calendar by link – a kind an agent's read may refresh. */
+async function linked() {
+  const w = world();
+  w.feeds.set(LINK, answer(200, GOOGLE_EXPORT));
+  const source = await w.sources.addIcs({ url: LINK }, HUMAN_ID);
+  const fetches = () => w.calls.filter((call) => call.url === LINK).length;
+  return { w, source, fetches };
+}
 
 test('freshen: a source older than 2 minutes is read again, a younger one is not', async () => {
-  const { google, w, connect } = await setup();
-  const { source } = await connect();
-  google.put(timed('later', '2026-10-28', '10:00', '11:00'));
-  const calls = google.calls.length;
+  const { w, source, fetches } = await linked();
+  w.feeds.set(LINK, answer(200, GOOGLE_EXPORT.replace('SUMMARY:Pills', 'SUMMARY:Vitamins')));
   w.clock.advance(MIN);
   assert.equal(await w.sources.freshen([HUMAN_ID]), undefined);
-  assert.equal(google.calls.length, calls, 'read a minute ago: nothing asked');
+  assert.equal(fetches(), 1, 'read a minute ago: nothing asked');
   w.clock.advance(2 * MIN);
   assert.equal(await w.sources.freshen([HUMAN_ID]), undefined);
-  assert.ok(w.sources.rows.calendar.byExternal(source.id, 'later'), 'the new appointment is there');
+  assert.ok(w.eventRows(source.id).some((row) => row.title === 'Vitamins'), 'the change is there');
 });
 
 test('freshen: a provider that does not answer holds the read for 8 s at most, which then says how old the rows are', async () => {
-  const { google, w, connect } = await setup();
-  await connect();
+  const { w } = await linked();
   const readAt = w.clock.now();
   w.clock.advance(37 * MIN);
-  const real = google.fetch;
   let release: () => void = () => undefined;
-  google.fetch = (async (url, init) => { await new Promise<void>((done) => { release = done; }); return real(url, init); }) as FetchFn;
-  (w.sources as unknown as { fetchFn: FetchFn }).fetchFn = google.fetch;
-  (w.sources.googleClient.d as { fetch: FetchFn }).fetch = google.fetch;
+  (w.sources as unknown as { fetchFn: FetchFn }).fetchFn = async () => { await new Promise<void>((done) => { release = done; }); return answer(200, GOOGLE_EXPORT); };
   let said: { since?: number } | undefined | 'waiting' = 'waiting';
   const reading = w.sources.freshen([HUMAN_ID]).then((value) => { said = value; });
   await tick();
@@ -47,14 +52,12 @@ test('freshen: a provider that does not answer holds the read for 8 s at most, w
 });
 
 test('freshen: a sign-in that expired is not tried again, and the read says since when the rows are', async () => {
-  const { google, w, connect } = await setup();
-  const { source } = await connect();
+  const { w, source, fetches } = await linked();
   const readAt = w.clock.now();
   w.sources.repo.patch(source.id, { status: 'reconnect' });
   w.clock.advance(5 * MIN);
-  const calls = google.calls.length;
   assert.deepEqual(await w.sources.freshen([HUMAN_ID]), { since: readAt });
-  assert.equal(google.calls.length, calls);
+  assert.equal(fetches(), 1);
 });
 
 test("Google's refusals say their cause and the way out", async () => {
@@ -74,7 +77,7 @@ test("a sync of a project with the API off puts that sentence on the calendar (G
   const refusing: FetchFn = async (url, init) => (new URL(url).host === 'www.googleapis.com' ? answer(403, body) : real(url, init));
   (w.sources.googleClient.d as { fetch: FetchFn }).fetch = refusing;
   w.clock.advance(5 * MIN);
-  await w.sources.sync(source.id);
+  await person(w).sync(source.id);
   assert.match(w.sources.list(HUMAN_ID)[0].error ?? '', /switched off .*\?project=987/);
 });
 

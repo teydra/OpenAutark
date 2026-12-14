@@ -19,6 +19,7 @@ import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { isOnlineUrl, type CalendarEvent, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf } from '../../../shared/text/when.ts';
 import type { SourceOccurrence } from './apply.ts';
+import { checkProvider } from './consent.ts';
 import { builtInClients } from './built-in-clients.ts';
 import { accountOfIdToken } from './google-account.ts';
 import { GoogleApi } from './google-api.ts';
@@ -116,6 +117,7 @@ export class GoogleCalendar implements SignInProvider {
         return send(token);
       } catch (error) {
         // Even callers that wrap a failed request (e.g. ambiguous mirror creation) must lose the grant.
+        checkProvider();
         if (error instanceof ReconnectNeeded) {
           if (!this.invalidate(source)) throw new WorkforceError('conflict', 'Calendar connection changed.');
           this.d.changed();
@@ -143,7 +145,8 @@ export class GoogleCalendar implements SignInProvider {
     const state = this.d.repo.state(source.id);
     if (state.scopes && !state.scopes.includes(SCOPE_READ)) return { upserts: [], removals: [] }; // the person granted the to-do calendar only
     const api = this.api(source);
-    if (source.syncToken && state.horizon !== undefined && state.horizon >= window.to) {
+    // A cursor from a wider window must not keep importing that window after range sync is switched off.
+    if (source.syncToken && state.horizon !== undefined && state.horizon >= window.to && state.horizon <= window.to + HORIZON_EXTRA_MS) {
       try {
         const changes = await api.listEvents('primary', {}, source.syncToken);
         const upserts: SourceOccurrence[] = [];

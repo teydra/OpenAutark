@@ -108,6 +108,7 @@ export function createNetwork(options: NetworkOptions): Network {
     adb: { supervisor: core.supervisor, finder: core.finder }, port: () => port, peerMode: options.peer,
     rpc: () => rpc, // P8: a linked phone's calls run on the RPC server (made below; a phone links only after the start)
   });
+  const offConsent = core.calendarConsent.bind(devices.company.keys, () => s.bus.emit('settings.updated', s.settings.get()));
   createPeople(s); // F-52: people of the organisation – person tokens, revocation
 
   const onboarding = new Onboarding({ services });
@@ -125,6 +126,7 @@ export function createNetwork(options: NetworkOptions): Network {
   });
   const cpuMark = { cpuMs: 0, uptimeMs: 0 }; // the previous system.resources read (MM9 runtime usage)
   const extras: RpcExtras = {
+    setCalendarRangeSync: core.calendarConsent.set,
     media: core.media,
     portability,
     bridges,
@@ -196,7 +198,7 @@ export function createNetwork(options: NetworkOptions): Network {
   return Object.assign(network, {
     rpc, http, pwa: devices.pwa, computer, browser, portability, bridges, extras,
     peer: devices.peer,
-    devices: { stop: devices.stop },
+    devices: { stop: () => { offConsent(); devices.stop(); } },
     restartPause,
     /** What this PC offers linked PCs (computer use, browser); phones are probed on request only. */
     announceCaps: devices.announceCaps,

@@ -8,8 +8,7 @@
 
 import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
-import type { Settings } from '../../shared/model/system.ts';
-import { ONBOARDING_STEPS, TEAM_LANGUAGES } from '../../shared/model/system.ts';
+import { ONBOARDING_STEPS, TEAM_LANGUAGES, type Settings } from '../../shared/model/system.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
@@ -183,7 +182,7 @@ export const SECTIONS: readonly SectionDef[] = [
     clock('planAt', 'End of the night: from workEnd until then the PC stays awake while agent work is queued (with preferences.keepPcAwake)', DEFAULT_DAY_SETTINGS.planAt),
     flag('aiHelps', 'Autark picks who does each line of the Tasks page that names nobody – a line with a time you confirmed stays yours (false: every line is "Only me" – yours, never handed to an agent)', DEFAULT_DAY_SETTINGS.aiHelps),
   ] },
-  { key: 'calendar', title: 'Calendar – your own Google or Microsoft app (calendars are connected with the tool calendar.connect)', optional: true, keys: [
+  { key: 'calendar', title: 'Calendar – your own Google or Microsoft app', optional: true, keys: [
     text('googleClientId', 'Your own Google OAuth client id for Google Calendar', 'a client id, or null (none)', { pattern: PATTERNS.googleClientId }),
     text('googleSecretId', 'The vault id of that client\'s secret – never the secret itself', 'a secret id, or null (none)', { maxLength: 80 }),
     text('microsoftClientId', 'Your own Microsoft app (client) id for Outlook / Microsoft 365 calendars (a public client, no secret)', 'a GUID, or null (none)', { pattern: PATTERNS.microsoftClientId }),

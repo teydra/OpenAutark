@@ -12,7 +12,7 @@ import { SourcesRepo } from '../../../src/runtime/calendar/sources/repo.ts';
 import { mirrorId } from '../../../src/runtime/calendar/sources/google-events.ts';
 import { tick } from './fixture.ts';
 import { BOTH_SCOPES } from './google-fake.ts';
-import { setup, until } from './google-world.ts';
+import { person, setup, until } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 
 const iso = (date: string, hhmm: string) => new Date(vienna(date, hhmm)).toISOString();
@@ -22,6 +22,7 @@ type World = Awaited<ReturnType<typeof setup>>['w'];
 /** A to-do's time (its own at/minutes); its calendar row is read from it. */
 function place(w: World, taskId: string, startAt: number, endAt: number) {
   w.tasks.update(taskId, { at: startAt, minutes: Math.round((endAt - startAt) / 60_000) }, 'human');
+  person(w).saved(); // as calendar.add / calendar.move do for the person
   return w.calendar.repo.get(taskId)!;
 }
 
@@ -39,12 +40,15 @@ test('a to-do with a time goes to the Workforce calendar and follows its moves, 
   assert.deepEqual(first.extendedProperties!.private, { eventId: block.id, taskId: task.id, autark: '1' });
   assert.deepEqual([first.start!.dateTime, first.end!.dateTime, first.start!.timeZone], [iso(DAY, '10:00'), iso(DAY, '10:30'), 'Europe/Vienna']);
   const moved = w.calendar.move(block.id, vienna(DAY, '11:00'), vienna(DAY, '11:30'), block.rev, 'human');
+  person(w).saved();
   await until(() => google.mirrors()[0].start!.dateTime === iso(DAY, '11:00'));
   w.clock.set(vienna(DAY, '12:00'));
   w.tasks.finish(task.id, { status: 'done' as const, summary: 'Done' }, 'human');
+  person(w).saved();
   await until(() => google.mirrors()[0].summary === '✓ Küche aufräumen');
   assert.equal(w.calendar.repo.get(moved.id)!.state, 'done');
   w.tasks.remove(task.id, 'human');
+  person(w).saved();
   await until(() => google.mirrors().length === 0);
 });
 
@@ -54,6 +58,7 @@ test('an "Only me" to-do shows by its title (it hides nothing); an event made in
   const secret = w.todo('Termin beim Psychologen', { private: true });
   place(w, secret.id, vienna(DAY, '14:00'), vienna(DAY, '15:00'));
   const { event } = await w.calendar.add({ text: 'Lunch with Tom', startAt: vienna(DAY, '12:00'), endAt: vienna(DAY, '13:00'), kind: 'event' }, 'human');
+  person(w).saved();
   await until(() => google.mirrors().length === 2);
   const byRow = new Map(google.mirrors().map((mirror) => [mirror.extendedProperties!.private!.eventId, mirror]));
   assert.equal([...byRow.values()].find((mirror) => mirror.extendedProperties!.private!.taskId === secret.id)!.summary, 'Termin beim Psychologen');
@@ -89,12 +94,12 @@ test('a sync repairs failed writes, deletes the mirrors of to-do blocks that wen
     extendedProperties: { private: { eventId: 'cev_other', autark: '1' }  /* an event another PC made: not a row here, not this sync's to judge */ },
   });
   w.clock.advance(60_000);
-  const [repaired] = await w.sources.sync(source.id);
+  const [repaired] = await person(w).sync(source.id);
   assert.equal(repaired.status, 'ok');
   assert.deepEqual(google.mirrors().map((mirror) => mirror.extendedProperties!.private!.eventId).sort(), [block.id, 'cev_other'].sort(), 'the gone to-do block is deleted, the other PC event stays');
   google.calendars.clear(); // the person deleted the Workforce calendar in Google
   w.clock.advance(60_000);
-  await w.sources.sync(source.id);
+  await person(w).sync(source.id);
   assert.equal(google.calendars.size, 0);
   assert.equal(w.sourceRows()[0].write_calendar_id, calendarId, 'a 404 does not discard the known id');
 });

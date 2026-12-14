@@ -11,7 +11,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { mirrorId } from '../../../src/runtime/calendar/sources/google-events.ts';
 import type { Peer } from './fixture.ts';
 import { FakeGoogle } from './google-fake.ts';
-import { setup, until } from './google-world.ts';
+import { person, setup, until } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 import { changes, DAY, exchange, unitKeyOf, pcsOf, place, settle, type Pc } from './writer-world.ts';
 
@@ -40,7 +40,7 @@ test('two PCs choose a writer at the same time: both read only, nothing is made 
   place(a, 'Steuern', '10:00');
   place(b, 'Wäsche', '11:00');
   await settle();
-  for (const [w, id] of [[a, sourceA], [b, sourceB]] as const) { w.clock.advance(60_000); assert.equal((await w.sources.sync(id))[0].status, 'ok', 'reading still works'); }
+  for (const [w, id] of [[a, sourceA], [b, sourceB]] as const) { w.clock.advance(60_000); assert.equal((await person(w).sync(id))[0].status, 'ok', 'reading still works'); }
   assert.deepEqual(changes(google), [], 'no mirror calendar and no event was made by either PC');
   assert.equal(google.calendars.size, 0);
   b.sources.chooseWriter(sourceB, 'Desk'); // the explicit re-choice settles it
@@ -57,7 +57,7 @@ test('one proposal that every PC acked: only the writer makes the mirror calenda
   assert.match(a.sources.whyNot(sourceA)!, /confirm/i);
   exchange(a, b);
   assert.deepEqual([a.sources.writerStatus(sourceA).state, b.sources.writerStatus(sourceB).state], ['confirmed', 'confirmed']);
-  for (const [w, id] of [[b, sourceB], [a, sourceA], [b, sourceB], [a, sourceA]] as const) { w.clock.advance(60_000); await w.sources.sync(id); }
+  for (const [w, id] of [[b, sourceB], [a, sourceA], [b, sourceB], [a, sourceA]] as const) { w.clock.advance(60_000); await person(w).sync(id); }
   assert.equal(google.calendars.size, 1, 'one Workforce calendar for the account');
   assert.equal(google.apiCalls().filter((call) => call === 'POST /calendars').length, 1);
   const blockA = place(a, 'Steuern', '10:00');
@@ -75,14 +75,14 @@ test('the writer is off: the other PC reads and says why it cannot write; when i
   a.sources.chooseWriter(sourceA);
   exchange(a, b);
   a.clock.advance(60_000);
-  await a.sources.sync(sourceA);
+  await person(a).sync(sourceA);
   assert.equal(google.calendars.size, 1);
   const writesBefore = changes(google).length;
   bSees.online = false; // Desk, the writer, is off
   aSees.online = false;
   google.put({ id: 'dentist', summary: 'Dentist', start: { dateTime: new Date(vienna(DAY, '09:00')).toISOString() }, end: { dateTime: new Date(vienna(DAY, '10:00')).toISOString() } });
   b.clock.advance(60_000);
-  assert.equal((await b.sources.sync(sourceB))[0].status, 'ok');
+  assert.equal((await person(b).sync(sourceB))[0].status, 'ok');
   assert.equal(b.eventRows(sourceB).length, 1, 'it reads what is in Google');
   assert.match(b.sources.whyNot(sourceB)!, /Desk, which is off right now/);
   const row = { title: 'Offsite', startAt: vienna(DAY, '14:00'), endAt: vienna(DAY, '15:00') };
@@ -95,7 +95,7 @@ test('the writer is off: the other PC reads and says why it cannot write; when i
   const block = place(a, 'Steuern', '10:00');
   await until(() => google.mirrors().length === 1);
   a.clock.advance(60_000);
-  await a.sources.sync(sourceA);
+  await person(a).sync(sourceA);
   assert.equal(google.calendars.size, 1, 'no second mirror calendar');
   assert.equal(google.mirrors()[0].id, mirrorId(block.id));
   assert.match(b.sources.whyNot(sourceB)!, /run on Desk\. Reading still works/);
@@ -109,7 +109,7 @@ test('a lost answer to the calendar create: the next sync finds the calendar in 
   assert.equal(google.calendars.size, 1, 'the insert reached Google');
   assert.equal(w.sourceRows()[0].write_calendar_id, null, 'but the answer was lost');
   w.clock.advance(60_000);
-  await w.sources.sync(first.source.id);
+  await person(w).sync(first.source.id);
   assert.equal(google.apiCalls().filter((call) => call === 'POST /calendars').length, 1, 'the claim stops a second insert while the list is silent');
   await w.sources.remove(first.source.id, 'human'); // the same account comes back as a new source row
   w.clock.advance(60_000);
@@ -117,7 +117,7 @@ test('a lost answer to the calendar create: the next sync finds the calendar in 
   assert.equal(google.apiCalls().filter((call) => call === 'POST /calendars').length, 1, 'the journal belongs to the account, not to a row');
   google.hideFromList = false;
   w.clock.advance(60_000);
-  const [again] = await w.sources.sync(w.sources.list(HUMAN_ID).find((one) => one.kind === 'google')!.id);
+  const [again] = await person(w).sync(w.sources.list(HUMAN_ID).find((one) => one.kind === 'google')!.id);
   assert.equal(again.status, 'ok');
   assert.equal(google.calendars.size, 1, 'no duplicate');
   assert.equal(w.sourceRows()[0].write_calendar_id, [...google.calendars.keys()][0], 'the calendar Google lists is taken');

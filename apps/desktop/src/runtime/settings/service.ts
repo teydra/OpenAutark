@@ -1,4 +1,5 @@
-// SettingsStore: every setting of the app – <data>/settings.json, the one store. The app writes the file whole:
+// SettingsStore: <data>/settings.json holds the editable settings. Only get() adds the local calendar decision.
+// The app writes the file whole:
 // every key with its current value and a comment line above it (what it does, the allowed values, the default –
 // schema.ts), and settings.schema.json beside it. The person, an agent or a script edits the file with any editor;
 // the data folder watcher hands the edit over (fromDisk) and it applies like an update (a missing key or null: the
@@ -42,6 +43,8 @@ const SECURITY_KEY = 'applied';
 export const SETTINGS_FILE_MAX_BYTES = 1024 * 1024;
 
 export interface SettingsDeps {
+  /** Read-only local consent, separate from the file and every generic patch. */
+  calendarRangeDecision?: () => symbol | undefined;
   bus: Bus;
   clock: Clock;
   /** Where the security section last applied is kept (kv; absent: not kept – tests, fakes). */
@@ -95,9 +98,19 @@ export class SettingsStore implements SettingsService {
     }
   }
 
+  calendarRangeEnabled(): boolean {
+    return this.calendarRangeDecision() !== undefined;
+  }
+
+  calendarRangeDecision(): symbol | undefined {
+    return this.deps.calendarRangeDecision?.();
+  }
+
   get(): Settings {
     this.cache ??= this.load();
-    return structuredClone(this.cache);
+    const result = structuredClone(this.cache);
+    if (this.calendarRangeEnabled()) result.calendar = { ...result.calendar, rangeSync: true };
+    return result;
   }
 
   /** The quiet notice of settings.json (a part not applied), when there is one. */
@@ -124,7 +137,8 @@ export class SettingsStore implements SettingsService {
       this.deps.root?.ensure();
       if (this.cache && this.changedOnDisk()) this.cache = this.load(); // an edit on disk not handed over yet comes first
     }
-    const next = deepMerge(this.get(), patch, this.defaults); // null: the key's default, as the file and a restart read it
+    this.cache ??= this.load();
+    const next = deepMerge(structuredClone(this.cache), patch, this.defaults); // keep the display-only opt-in out of the file
     validateSettings(next);
     settled(next, this.pc);
     for (const section of Object.keys(patch)) delete this.rejected[section]; // the change replaces what was not applied

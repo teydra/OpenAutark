@@ -36,6 +36,8 @@ export const DEFAULT_DAY_SETTINGS: Readonly<DaySettings> = Object.freeze({
 
 /** Settings › calendar: the person's own Google OAuth client (Desktop app type) and Microsoft app (a public client: no secret). */
 export interface CalendarSettings {
+  /** This PC only. Absent or false keeps the existing event-driven sync. */
+  rangeSync?: boolean;
   googleClientId?: string;
   googleSecretId?: string; // vault id of the client secret – never the secret itself
   /** 29.11.2026: the application (client) id of the person's own Microsoft Entra app (Outlook, Microsoft 365, Teams). */

@@ -20,7 +20,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { RestoreStatus } from '../../shared/model/restore.ts';
 import type { Logger } from '../contracts.ts';
 import { AGENT_SKILLS, DB_FILE, EXPORT_SECRETS, MACHINE_KEY_FILE, MANIFEST_FILE, WORKSPACE_SKILLS, checkBackup, stamp } from './backup.ts';
-import { carryOver, forgetBound } from './machine-bound.ts';
+import { carryOver, forgetBound, installSnapshot } from './machine-bound.ts';
 
 export const RESTORE_MARKER = 'restore-from.json';
 const RESTORE_FAILED = 'restore-failed.json';
@@ -30,7 +30,7 @@ const MARKER_FORMAT = 'workforce-restore';
  * Always moved aside: the database files, the settings, the look, the agent folders and the memory tree (the backup's copies
  * come back; a backup from before the folders gets them written from its database at the start).
  */
-const ALWAYS = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, 'settings.json', 'theme.css', 'agents', 'memory'];
+const ALWAYS = [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, `${DB_FILE}-journal`, 'settings.json', 'theme.css', 'agents', 'memory'];
 /** Backup entries that are not data-folder entries (the manifest, the workspace's and its agents' skills, a v2 backup's own skills
  *  layout) or never put back (another PC's runtime.key, in a backup made before it was left out; an export's readable secrets). */
 const NOT_DATA = new Set([MANIFEST_FILE, WORKSPACE_SKILLS, AGENT_SKILLS, 'skills', MACHINE_KEY_FILE, EXPORT_SECRETS]);
@@ -111,7 +111,9 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
   }
 
   const fallback = path.join(dataDir, `before-restore-${stamp(now, true)}`);
-  const entries = readdirSync(folder).filter((name) => !NOT_DATA.has(name));
+  // Snapshots are single files. Never replay a sidecar over the sanitized database.
+  const entries = readdirSync(folder).filter((name) => !NOT_DATA.has(name) && !/^workforce\.db(?:-(?:wal|shm|journal))?$/i.test(name));
+  entries.unshift(DB_FILE);
   const replaced = [...new Set([...ALWAYS, ...entries])];
   const moved: string[] = [];
   const copied: string[] = [];
@@ -130,7 +132,8 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
     }
     for (const name of entries) {
       copied.push(name);
-      cpSync(path.join(folder, name), path.join(dataDir, name), { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
+      if (name === DB_FILE) installSnapshot(path.join(folder, name), path.join(dataDir, name));
+      else cpSync(path.join(folder, name), path.join(dataDir, name), { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
     }
     if (skills && existsSync(path.join(folder, WORKSPACE_SKILLS))) {
       if (existsSync(skills)) { renameSync(skills, path.join(fallback, WORKSPACE_SKILLS)); skillsMoved = true; }

@@ -15,14 +15,15 @@
 // 08.12.2026 (bridge for profiles 0.3.29–0.3.38 set aside): "Bring back all my old data" in the old-data to-do stages the
 // same one-use token as Start fresh; the next start swaps the folder the note names back in (bringBackOld).
 // Owns: the decision to set a profile aside, the rename, the note and its one log line (the folder's name only).
-// Never: deletes, copies or changes the old data (a rename that failed leaves one line in its logs, as the repair start
-// after it does), overwrites a folder, or touches another company's folder.
+// Only an explicit bring-back discards the incoming profile's local Calendar consent.
+// Never: overwrites a folder or copies the profile.
 
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DATABASE, openableAside, readSchema } from '../host/aside-profile.ts';
+import { forgetRestoredCalendarConsent } from '../host/calendar-restore.ts';
 import { isElectronProfileEntry } from '../shared/model/electron-profile.ts';
 import { MIN_UPGRADE_SCHEMA, OLD_FOLDER, OLD_PROFILE_FILE, parseOldProfileNote, type OldProfileNote, type OldProfileReason } from '../shared/model/old-profile.ts';
 
@@ -254,6 +255,12 @@ function bringBackOld(input: MoveAsideInput, dataDir: string, now: number, appSc
   if (!old || !openableAside(dataDir, old, appSchema)) {
     return refuse('Your old data could not be brought back: this Autark can no longer open it. Nothing was moved.');
   }
+  try {
+    if (!lstatSync(old).isDirectory() || !lstatSync(path.join(old, DATABASE)).isFile() || heldByRunningApp(old, input.platform)) {
+      return refuse('Close other Autark windows and try again.');
+    }
+    forgetRestoredCalendarConsent(path.join(old, DATABASE));
+  } catch { return refuse('Could not reset calendar consent. Nothing was moved.'); }
   const aside = asideName(dataDir, now);
   const schema = readSchema(path.join(dataDir, DATABASE));
   const note: OldProfileNote = { reason: 'restored', path: aside, at: now, ...(typeof schema === 'number' && schema > 0 ? { schema } : {}) };

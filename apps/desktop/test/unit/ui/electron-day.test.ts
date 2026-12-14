@@ -18,7 +18,7 @@ class NativePort {
   asks: { method: string; id: number; params?: unknown }[] = [];
   constructor() {
     this.channel.port2.on('message', (frame: NativePort['asks'][number]) => {
-      if (['session.info', 'settings.get', 'calendar.list', 'calendar.sync', 'calendar.move'].includes(frame.method)) this.asks.push(frame);
+      if (['session.info', 'settings.get', 'calendar.list', 'calendar.view', 'calendar.sync', 'calendar.move'].includes(frame.method)) this.asks.push(frame);
       else this.send({ id: frame.id, result: frame.method === 'ui.state' ? { drafts: {} } : [] });
     });
   }
@@ -146,7 +146,7 @@ test('Electron calendar follows the current authentication and each mounted sele
   staleSnapshot(profile('stale'));
   late(list('A-late'));
   port.take('calendar.move')(row('A-move'));
-  port.take('calendar.sync')([]);
+  port.take('calendar.view')(false); // a late focus answer must not start a sync under the replacement session
   frames.splice(0).forEach((fn) => fn());
   await moving;
   await settle();

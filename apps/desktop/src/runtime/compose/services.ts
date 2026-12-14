@@ -21,6 +21,7 @@ import { systemClock } from '../system/clock.ts';
 import { databasePath, enginePromptDir } from '../system/paths.ts';
 import { Supervisor } from '../system/supervisor.ts';
 import { SettingsStore } from '../settings/service.ts';
+import { calendarConsent } from '../settings/calendar-consent.ts';
 import { watchRemovedChats } from '../root/side-tabs.ts';
 import { watchTheme } from '../root/theme.ts';
 import { watchPages } from '../root/pages.ts';
@@ -148,6 +149,7 @@ export interface Core {
   mcp: Mcp;
   mesh: DeviceMesh;
   identity: DeviceIdentity;
+  calendarConsent: ReturnType<typeof calendarConsent>;
   secrets: SecretVault;
   knowledge: KnowledgeStore;
   org: Org;
@@ -185,8 +187,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.rootWatcher = new RootWatcher({ root: paths.data, clock, log });
   s.rootWatcher.start();
 
-  // <data>/settings.json is the only settings store (settings/service.ts; the AI edits it – skill app-settings). `db`: the security section last applied (kv).
-  const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher });
+  // The editable settings file never stores calendar consent. Only RPC gets the writer.
+  const consent = calendarConsent(db, identity, clock, paths.data);
+  const settings = new SettingsStore({ db, bus, clock, log, dataDir: paths.data, root: s.rootWatcher, calendarRangeDecision: consent.current });
   s.settings = settings;
   // identity-sync P4: users and devices by number, this device's stamps, the legend (runtime/numbers) – before any hire or pairing.
   // stampIds (P6, on everywhere since 02.12.2026): the sync takes the lists first at every link (devices/sync/lists.ts), so
@@ -409,5 +412,5 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.relogin = relogin;
   relogin.watch();
 
-  return { services: s, supervisor, finder, engines, catalog, dispatcher, scheduler, mcp, mesh, identity, secrets, knowledge, org, chats, media, refreshDetection, accountMonitor: accounts.monitor };
+  return { services: s, supervisor, finder, engines, catalog, dispatcher, scheduler, mcp, mesh, identity, calendarConsent: consent, secrets, knowledge, org, chats, media, refreshDetection, accountMonitor: accounts.monitor };
 }

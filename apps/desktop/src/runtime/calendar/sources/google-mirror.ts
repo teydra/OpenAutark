@@ -14,6 +14,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CalendarEvent } from '../../../shared/model/calendar.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { CalendarRepo } from '../repo.ts';
+import { checkProvider, providerCall, SharedProviderCalls, type Current } from './consent.ts';
 import type { GoogleApi } from './google-api.ts';
 import { WriteRefused, type CalendarWriter } from '../writer.ts';
 import { ReconnectNeeded } from './google-auth.ts';
@@ -38,10 +39,11 @@ export interface MirrorDeps {
 export class GoogleMirror {
   readonly d: MirrorDeps;
   private readonly calendar: CalendarRepo;
-  private readonly queue = new Set<string>();
+  // The worker can outlive a sync and drain changes from different schedules and independent saves.
+  private readonly queue = new Map<string, Current | undefined>();
   private running = false;
   private stopped = false;
-  private readonly creates = new Map<string, Promise<string>>();
+  private readonly creates = new SharedProviderCalls<string>();
 
   constructor(d: MirrorDeps) {
     this.d = d;
@@ -59,11 +61,11 @@ export class GoogleMirror {
   }
 
   /** onLocalChange: queues the row (its mirror is written as the row is when its turn comes). */
-  changed(change: CalendarEvent | { removed: string }): void {
+  changed(change: CalendarEvent | { removed: string }, current?: Current): void {
     if (this.stopped) return;
-    if ('removed' in change) this.queue.add(change.removed);
-    else if (mirrored(change) && change.ownerId === HUMAN_ID) this.queue.add(change.id);
-    else return;
+    if (!('removed' in change) && (!mirrored(change) || change.ownerId !== HUMAN_ID)) return;
+    const id = 'removed' in change ? change.removed : change.id;
+    this.queue.set(id, current);
     if (!this.writer()) { this.queue.clear(); return; } // nothing to write to: the next connect reconciles
     void this.drain();
   }
@@ -79,9 +81,12 @@ export class GoogleMirror {
 
   /** Writes the window's mirrors (called by the source's sync after reading). */
   async reconcile(source: SourceRecord, api: GoogleApi, window: SyncWindow): Promise<void> {
+    checkProvider();
     if (!this.writes(source)) return;
     const calendarId = await this.calendarOf(source, api);
+    checkProvider();
     const remote: GoogleEvent[] = (await api.listEvents(calendarId, { timeMin: new Date(window.from).toISOString(), timeMax: new Date(window.to).toISOString(), singleEvents: 'true' })).items;
+    checkProvider();
     const byRow = new Map<string, GoogleEvent[]>(); // every mirror of the app, whichever PC made it
     for (const event of remote) {
       const rowId = event.extendedProperties?.private?.eventId;
@@ -112,11 +117,7 @@ export class GoogleMirror {
     const generation = source.generation;
     if (!generation || !this.d.repo.current(source, live)) throw new WriteRefused('Calendar connection changed.');
     if (live?.writeCalendarId) return live.writeCalendarId;
-    const pending = this.creates.get(generation);
-    if (pending) return pending;
-    const create = this.createCalendar(source, api);
-    this.creates.set(generation, create);
-    try { return await create; } finally { this.creates.delete(generation); }
+    return this.creates.run(generation, () => this.createCalendar(source, api));
   }
 
   /**
@@ -129,6 +130,7 @@ export class GoogleMirror {
     const key = this.d.repo.mirrorKey(source);
     if (!key) throw new WriteRefused('Autark does not know yet which Google account this is, so it only reads for now.');
     const existing = await this.findCalendar(api);
+    checkProvider();
     if (!this.d.repo.current(source)) throw new WriteRefused('Calendar connection changed.');
     if (existing) { this.d.repo.finishMirrorCreate(source, key, existing); return existing; }
     const now = this.d.s.clock.now();
@@ -140,9 +142,11 @@ export class GoogleMirror {
     if (!this.d.repo.beginMirrorCreate(key, now)) throw new Error(UNSURE);
     try {
       const id = await api.createCalendar(WORKFORCE_CALENDAR, this.d.zone());
+      checkProvider(); // leave the claim for a later lookup if consent ended during the POST
       this.d.repo.finishMirrorCreate(source, key, id);
       return id;
     } catch (error) {
+      checkProvider();
       if (error instanceof WriteRefused) { this.d.repo.clearMirrorCreate(key); throw error; } // refused before anything was sent
       throw new Error(UNSURE, { cause: error });
     }
@@ -159,11 +163,13 @@ export class GoogleMirror {
     this.running = true;
     try {
       while (this.queue.size && !this.stopped) {
-        const id = this.queue.values().next().value as string;
+        const [id, current] = this.queue.entries().next().value!;
         this.queue.delete(id);
+        if (current && !current()) continue;
         const source = this.writer();
         if (!source) { this.queue.clear(); break; }
-        try { await this.write(source, id); } catch (error) {
+        try { await providerCall(current, () => this.write(source, id)); } catch (error) {
+          if (current && !current()) continue;
           if (error instanceof ReconnectNeeded) { this.d.reconnect(source); this.queue.clear(); break; }
           this.d.s.log?.warn('google calendar: a to-do block was not written (the next sync repairs it)', { error: error instanceof Error ? error.message.slice(0, 120) : 'error' });
         }
@@ -174,6 +180,7 @@ export class GoogleMirror {
   private async write(source: SourceRecord, rowId: string): Promise<void> {
     const api = this.d.google.api(source);
     const calendarId = await this.calendarOf(source, api);
+    checkProvider();
     const row = this.calendar.get(rowId);
     const eventId = mirrorId(rowId);
     if (!row || !mirrored(row) || row.ownerId !== source.ownerId) { await api.deleteEvent(calendarId, eventId); return; }

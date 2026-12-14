@@ -16,6 +16,7 @@ import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { CalendarService } from '../contracts/calendar.ts';
 import { addFromSlot } from './add.ts';
+import { agentRows } from './agent-view.ts';
 import { agentRuns } from './agent-runs.ts';
 import { CalendarRepo, todoOwner, todoRow } from './repo.ts';
 import { busySpans, conflicts, setByOf, type Span } from './rules.ts';
@@ -111,7 +112,7 @@ export class CalendarServiceImpl implements CalendarService {
   }
 
   busy(ownerId: string, from: number, to: number): Array<{ startAt: number; endAt: number }> {
-    return busySpans(this.repo.inRange(ownerId, from, to).filter((row) => row.state !== 'done'));
+    return busySpans(agentRows(this.s.db, this.repo.inRange(ownerId, from, to)).filter((row) => row.state !== 'done'));
   }
 
   onLocalChange(listener: (event: LocalChange) => void): () => void {
@@ -133,9 +134,10 @@ export class CalendarServiceImpl implements CalendarService {
     };
   }
 
-  /** Refuses `span` when it covers a timed event or a to-do the person placed ('conflict', with the first one's time). */
+  /** Refuses an agent's `span` when it covers a timed event or a to-do the person placed ('conflict', with the first
+   *  one's time – so never one of Google's, agent-view.ts). */
   refuseFixed(ownerId: string, span: Span, taskId?: string): void {
-    const hit = conflicts(this.repo.inRange(ownerId, span.startAt, span.endAt).filter((row) => row.state !== 'done'), span, taskId)[0];
+    const hit = conflicts(agentRows(this.s.db, this.repo.inRange(ownerId, span.startAt, span.endAt)).filter((row) => row.state !== 'done'), span, taskId)[0];
     if (hit) {
       throw new WorkforceError('conflict', hit.kind === 'event' ? 'That time is taken by an appointment in the calendar.' : 'That time is taken by a to-do the person placed.',
         { details: { eventId: hit.id, startAt: hit.startAt, endAt: hit.endAt } });

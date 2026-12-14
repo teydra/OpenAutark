@@ -13,6 +13,7 @@ import type { Clock, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import { KvRepo } from '../store/kv.ts';
+import { RANGE_CONSENT } from '../../host/calendar-restore.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { b64url, exportPrivate, fingerprintOf, fromB64url, generateEd25519, rawPublic, signEd25519 } from '../devices/keys.ts';
 import { remoteIdOf } from '../remote/id.ts';
@@ -91,6 +92,11 @@ export class CompanyKeys {
   }
 
   pub(): string | undefined { return this.key?.pub; }
+  /** Only a key opened on this device and still current in this database. */
+  verifiedPub(): string | undefined {
+    const pub = this.key?.pub;
+    return pub && this.storedRow()?.pub === pub ? pub : undefined;
+  }
   /** The Company ID (9 digits), once this device holds the key. */
   companyId(): string | undefined { return this.key?.id; }
   /** The Company ID of the key stored here, read from its public half – also while the keychain has not opened it (yet). */
@@ -166,11 +172,16 @@ export class CompanyKeys {
     const row: Stored = { pub: grant.pub, cipher, gen: grant.gen, madeAt: grant.madeAt };
     const kv = new KvRepo(this.deps.db);
     const at = this.deps.clock.now();
-    if (onlyIfMissing) {
-      if (!kv.insert(NS, KEY, row, at)) return false;
-    } else {
-      kv.set(NS, KEY, row, at);
-    }
+    const saved = this.deps.db.tx(() => {
+      const previous = this.storedRow()?.pub;
+      if (onlyIfMissing) {
+        if (!kv.insert(NS, KEY, row, at)) return false;
+      } else kv.set(NS, KEY, row, at);
+      // An in-place join or rotation ends the old decision, even if the old key later returns.
+      if (previous !== grant.pub) kv.delete(...RANGE_CONSENT);
+      return true;
+    });
+    if (!saved) return false;
     this.hold(opened, grant.pkcs8, grant.gen, grant.madeAt, 'company key kept');
     return true;
   }
