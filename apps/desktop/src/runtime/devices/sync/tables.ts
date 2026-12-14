@@ -312,8 +312,11 @@ const accounts: Table = {
   drop: (id, { s }) => {
     // 17.11.2026: the login files this PC copied for it go with the row (login-cleanup.ts), so no token stays where the person did not want it
     const account = s.accounts.get(id);
-    const files = account ? droppedLoginFiles(s.host?.app, s.paths.accounts, account, s.accounts.list()) : [];
-    void s.accounts.remove(id, { synced: true }).then(() => removeLoginFiles(files)).catch((error: unknown) => s.log.warn('synced account not removed', { id, error: String(error) }));
+    void s.accounts.remove(id, { synced: true }).then(async () => {
+      if (!account) return;
+      using leases = new DisposableStack();
+      await removeLoginFiles(droppedLoginFiles(s.host?.app, s.paths.accounts, account, s.accounts.list(), leases));
+    }).catch((error: unknown) => s.log.warn('synced account not removed', { id, error: String(error) }));
   },
   emit: (id, { s }) => { const account = s.accounts.get(id); if (account) s.bus.emit('account.upserted', account); },
   // 22.11.2026 (owner: plans "für alle in der Firma aktiviert … auf jedem PC"): a plan on all PCs of this company goes to every

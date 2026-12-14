@@ -8,6 +8,7 @@
 // Owns: the restore call at start and the stop order. Never: business logic, timers, polling or
 // starting anything.
 
+import { startupOwnership } from '../../host/company-ownership.ts';
 import type { Logger, Paths } from '../contracts.ts';
 import type { Host } from '../host.ts';
 import { applyPendingRestore, restorePending } from '../portability/restore.ts';
@@ -19,18 +20,20 @@ import type { Core } from './services.ts';
 
 /**
  * Applies a restore staged by system.restore (before createCore opens the database); true when
- * applied (applyPendingRestore logs the outcome with its details). Never throws.
+ * applied (applyPendingRestore logs the outcome with its details). Ownership conflicts stop startup with the marker intact.
  */
 export async function restoreAtStart(paths: Pick<Paths, 'data' | 'workspace'>, log: Logger, host: Pick<Host, 'extendBoot'>): Promise<boolean> {
+  startupOwnership(paths.data).close();
   // MM7: copying a large backup in may take longer than the host's normal wait for 'ready'.
   if (restorePending(paths.data)) await host.extendBoot?.('restore').catch(() => undefined);
-  let applied = false;
+
   try {
-    applied = applyPendingRestore(paths.data, log, { workspace: paths.workspace });
+    return applyPendingRestore(paths.data, log, { workspace: paths.workspace });
   } catch (error) {
     log.error('staged restore failed', { error: String(error) });
+    // Do not accept new writes that a still-pending restore would replace on retry.
+    throw error;
   }
-  return applied;
 }
 
 /** How long the stop waits for the subconscious's calls in flight (the host kills the runtime after 8 s). */

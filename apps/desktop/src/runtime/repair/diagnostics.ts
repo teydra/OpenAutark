@@ -5,6 +5,7 @@
 // Owns: the text and where it is written (<data>/diagnostics/diagnostics-<time>.txt, last 5 kept).
 // Never: reads the database's content, chat text, secrets or account homes, or uploads the file.
 
+import { companyOwnership } from '../../host/company-ownership.ts';
 import { closeSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,15 +30,13 @@ export interface DiagnosticsInput {
 
 /** The data's schema, read-only (undefined when the file is missing or unreadable). */
 export function dataSchema(dataDir: string): number | undefined {
-  let db: DatabaseSync | undefined;
   try {
-    db = new DatabaseSync(path.join(dataDir, 'workforce.db'), { readOnly: true });
+    using ownership = companyOwnership(dataDir, 'shared');
+    using db = new DatabaseSync(path.join(dataDir, 'workforce.db'), { readOnly: true });
     const row = db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value?: string } | undefined;
     return row?.value === undefined ? undefined : Number(row.value);
   } catch {
     return undefined;
-  } finally {
-    try { db?.close(); } catch { /* closed */ }
   }
 }
 

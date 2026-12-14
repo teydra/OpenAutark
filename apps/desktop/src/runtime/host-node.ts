@@ -4,6 +4,7 @@
 // Never: pretends to have a screen – `capture` is absent, so computer use reports
 // "unavailable" honestly on a headless host; B-080: nor `install` – app.install and system.install say so there.
 
+import { startupOwnership } from '../host/company-ownership.ts';
 import { spawnDesktopApp } from '../host/child-process.ts';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -75,6 +76,7 @@ export interface NodeHostOptions {
 }
 
 export function createNodeHost(options: NodeHostOptions): Host {
+  using startup = startupOwnership(options.dataDir);
   const key = loadKey(options.dataDir);
   return {
     kind: 'node',

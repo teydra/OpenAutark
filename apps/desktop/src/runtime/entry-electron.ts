@@ -7,6 +7,7 @@
 // runtime instead (repair screen: retry, restore data from before the update, diagnostics).
 // Never: imports electron (the parent port is reached through `process.parentPort`).
 
+import { startupOwnership } from '../host/company-ownership.ts';
 import path from 'node:path';
 import { HOST_BRIDGE_PROTOCOL, parseMainMessage } from '../shared/api/host-bridge.ts';
 import type { AppInfo } from '../shared/api/host-bridge.ts';
@@ -66,6 +67,7 @@ function serve(port: PortMainLike, client: 'desktop' | 'main'): void {
 }
 
 async function boot(token: string, app: AppInfo, personToken?: string): Promise<void> {
+  startupOwnership(app.dataDir).close();
   const host = createElectronHost(bridge, app);
   journal = new BootJournal({ dataDir: app.dataDir });
   let startLog: FileLogger | undefined; // only a start that does not reach the full runtime writes here

@@ -16,6 +16,7 @@
 // Never: imports electron, reads a company's settings (the runtime names them: runtime/root/companies.ts), quits
 // anything, logs or keeps a token.
 
+import { startupOwnership } from '../host/company-ownership.ts';
 import { spawnDesktopApp } from '../host/child-process.ts';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { request } from 'node:http';
@@ -133,7 +134,9 @@ export function openCompany(args: HostOps['company.open']['args'], deps: Company
   let id = (raw.id ?? null) as string | null;
   if (raw.create === true) {
     id ??= nextCompanyId(folders(deps.dir));
-    mkdirSync(path.join(deps.dir, id), { recursive: true });
+    const folder = path.join(deps.dir, id);
+    using startup = startupOwnership(folder);
+    mkdirSync(folder, { recursive: true });
   } else if (id !== null && (!isDir(path.join(deps.dir, id)) || isRemoved(path.join(deps.dir, id)))) {
     throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
   }

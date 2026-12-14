@@ -1,5 +1,6 @@
 // A private, streaming ZIP of a stopped company's local data. No traversal of links or junctions.
 // Owns: The per-company archive and its transient-file exclusions.
+import { companyOwnership } from '../../host/company-ownership.ts';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rename, rm } from 'node:fs/promises';
@@ -21,6 +22,7 @@ const PARTITION_CACHES = new Set(['Cache', 'Code Cache', 'GPUCache', 'DawnGraphi
 export async function exportCompanyData(source: string, downloads: string, now: number, signal?: AbortSignal): Promise<DiagnosticsExport> {
   if (!(await lstat(source)).isDirectory()) throw new WorkforceError('conflict', 'The data folder is not a local folder.');
   const root = await realpath(source);
+  using ownership = companyOwnership(root, 'shared');
   const targetDir = await realpath(downloads).catch(async (error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
     const candidate = path.join(await realpath(path.dirname(downloads)), path.basename(downloads));

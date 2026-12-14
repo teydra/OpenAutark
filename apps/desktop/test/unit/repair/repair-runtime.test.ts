@@ -4,6 +4,8 @@
 // restore moves the live database aside (kept), puts the copy back, clears the problem and
 // restarts; retry clears it and restarts; on a normal runtime retry/restore are refused.
 
+import '../db/synthetic-replacement.ts';
+import { assertRejected, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -107,6 +109,12 @@ test('restore: the live database moves aside, the copy comes back, the problem i
   const repair = startRepairRuntime({ dataDir: setup.dir, version: '0.9.0', host: setup.host, journal: setup.journal, problem: setup.problem });
   t.after(() => repair.close());
   const call = client((connection) => repair.attach(connection));
+  if (windows) {
+    for (const id of ['../../etc', '0.9.0-s113']) await assertRejected(setup.dir, () => call('repair.restore', { id }));
+    assert.equal(setup.restarts(), 0);
+    assert.deepEqual(setup.journal.problem('0.9.0'), setup.problem);
+    return;
+  }
   await assert.rejects(call('repair.restore', { id: '../../etc' }), /no longer there/);
   const result = await call<{ ok: true; kept: string }>('repair.restore', { id: '0.9.0-s113' });
   assert.equal(setup.restarts(), 1);
@@ -187,7 +195,7 @@ test('export and fresh start affect only the confirmed company and cannot run to
   const runtime = startRepairRuntime({ dataDir: dir, version: problem.version, host, journal, problem });
   t.after(() => runtime.close());
   const call = client(connection => runtime.attach(connection));
-  assert.equal((await call<RepairState>('repair.state')).canStartFresh, true);
+  assert.equal((await call<RepairState>('repair.state')).canStartFresh, !windows);
   await assert.rejects(call('repair.startFresh', { folder: downloads }), /Confirm this company/);
   const pending = call<{ path: string; bytes: number }>('repair.exportData');
   await assert.rejects(call('repair.startFresh', { folder: dir }), /Already working/);
@@ -203,6 +211,11 @@ test('export and fresh start affect only the confirmed company and cannot run to
   assert.ok(entries.has('workspace/logs/work.txt'));
   assert.ok(entries.has('backups/pre-upgrade/0.9.0-s113.db'));
   assert.ok([...entries.keys()].every(name => !/^(?:logs|Cache|link-out|workforce.db-shm)(?:\/|$)/.test(name)));
+  if (windows) {
+    await assertRejected(dir, () => call('repair.startFresh', { folder: dir }));
+    assert.deepEqual(resets, []);
+    return;
+  }
   assert.deepEqual(await call('repair.startFresh', { folder: dir }), { ok: true });
   assert.deepEqual(resets, [problem.dataSchema]);
   await assert.rejects(call('repair.startFresh', { folder: dir }), /Already working/);

@@ -7,39 +7,49 @@
 // Owns: which login files are removed with a dropped account. Never: removes the account row (accounts.remove does), a folder,
 // or a note, and never writes into another company's data.
 
-import { existsSync } from 'node:fs';
+import { companyOwnership, REPLACING } from '../../../host/company-ownership.ts';
+import { existsSync, readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { homeKey, loginDir, loginFiles } from '../../accounts/cli-homes.ts';
 import { DB_FILE } from '../../portability/backup.ts';
-import { companyFolder, listCompanies } from '../../root/companies.ts';
+import { isCompanyId, REMOVED_FILE } from '../../../shared/model/companies.ts';
 import type { AppInfo } from '../../../shared/api/host-bridge.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 
 type CompanyApp = Pick<AppInfo, 'dataDir' | 'companies'>;
 
 /** Whether another company on this PC has a plan account on `home` – also true when its accounts cannot be read. */
-function usedByAnotherCompany(app: CompanyApp, home: string): boolean {
-  return listCompanies(app).some((company) => {
-    const file = company.current ? undefined : path.join(companyFolder(app, company.id)!, DB_FILE);
-    if (!file || !existsSync(file)) return false;
-    let db: DatabaseSync | undefined;
-    try {
-      db = new DatabaseSync(file, { readOnly: true });
-      return db.prepare("SELECT home FROM accounts WHERE auth = 'cli' AND home IS NOT NULL").all().some((row) => homeKey(String(row.home)) === homeKey(home));
-    } catch {
-      return true; // in doubt the sign-in stays
-    } finally {
-      db?.close();
+function usedByAnotherCompany(app: CompanyApp, home: string, leases: DisposableStack): boolean {
+  const info = app.companies;
+  if (!info) return false;
+  try {
+    // The UI list omits absent folders and swallows enumeration errors. A
+    // secondary company can be between renames with only its marker visible.
+    const folders = [info.first];
+    for (const entry of readdirSync(info.dir, { withFileTypes: true })) {
+      if (entry.name.endsWith(REPLACING)) return true;
+      if (isCompanyId(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())) folders.push(path.join(info.dir, entry.name));
     }
-  });
+    for (const folder of folders) {
+      if (path.resolve(folder) === path.resolve(app.dataDir)) continue;
+      leases.use(companyOwnership(folder, 'shared'));
+      if (existsSync(path.join(folder, REMOVED_FILE))) continue;
+      using db = new DatabaseSync(path.join(folder, DB_FILE), { readOnly: true });
+      if (db.prepare("SELECT home FROM accounts WHERE auth = 'cli' AND home IS NOT NULL").all().some(row => homeKey(String(row.home)) === homeKey(home))) return true;
+    }
+    return false;
+  } catch {
+    return true; // missing DB, lock conflict or unreadable accounts: keep the sign-in
+  }
 }
 
 /** What goes with a dropped account on this PC: its own login files, unless another company here is signed in with that home. */
-export function droppedLoginFiles(app: CompanyApp | undefined, accounts: string, account: Pick<Account, 'id' | 'provider' | 'auth' | 'home'>, others: ReadonlyArray<Pick<Account, 'id' | 'home'>>): string[] {
+export function droppedLoginFiles(app: CompanyApp | undefined, accounts: string, account: Pick<Account, 'id' | 'provider' | 'auth' | 'home'>, others: ReadonlyArray<Pick<Account, 'id' | 'home'>>, leases?: DisposableStack): string[] {
+  using local = leases ? undefined : new DisposableStack();
   const files = ownLoginFiles(accounts, account, others);
-  return files.length && app && usedByAnotherCompany(app, account.home!) ? [] : files;
+  return files.length && app && usedByAnotherCompany(app, account.home!, leases ?? local!) ? [] : files;
 }
 
 /** The login files this PC wrote for `account` when it arrived by sync (its own folder in the accounts folder), else none. */

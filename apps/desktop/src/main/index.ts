@@ -16,6 +16,7 @@
 // before anything else and ends – no window, no lock, no company, no run state.
 // Owns: process-level lifecycle hooks. Never: business logic or long synchronous work (that elevated job aside).
 
+import { startupOwnership } from '../host/company-ownership.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
@@ -50,11 +51,23 @@ const picked = brokerRun ? undefined : testData ? null : startingCompany(company
 const company = picked ?? null;
 if (company) app.setPath('userData', companyDir(firstData, company));
 // 04.12.2026: data this version cannot open goes aside as a whole folder before anything opens a file in it (old-profile.ts).
-const freshArg = process.argv.find(arg => arg.startsWith(FRESH_FLAG));
-const profile = { dataDir: app.getPath('userData'), version: app.getVersion() };
-const fresh = picked !== undefined && freshArg ? applyFreshStart(profile, freshArg.slice(FRESH_FLAG.length)) : undefined;
-// The isolated UI harness can show the fallback screen without forcing a real rename failure.
-if (picked !== undefined && !fresh && !(testData && process.env.WORKFORCE_TEST_KEEP_PROFILE === '1')) moveAsideOldProfile(profile);
+let fresh: ReturnType<typeof applyFreshStart> | undefined;
+let profileFailed = false;
+if (picked !== undefined) {
+  const freshArg = process.argv.find(arg => arg.startsWith(FRESH_FLAG));
+  const profile = { dataDir: app.getPath('userData'), version: app.getVersion() };
+  try {
+    startupOwnership(profile.dataDir).close();
+    fresh = freshArg ? applyFreshStart(profile, freshArg.slice(FRESH_FLAG.length)) : undefined;
+    // The isolated UI harness can show the fallback screen without forcing a real rename failure.
+    if (!fresh && !(testData && process.env.WORKFORCE_TEST_KEEP_PROFILE === '1')) moveAsideOldProfile(profile);
+    startupOwnership(profile.dataDir).close();
+  } catch (error) {
+    // Leave dismissal and exit to failStart. Never start the launcher, run state or tray.
+    profileFailed = true;
+    reportStartFailure(error);
+  }
+}
 const companies = testData ? null : { first: company ? firstData : app.getPath('userData'), dir: companiesDir(firstData) };
 
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null); // macOS gets a minimal Edit menu after ready
@@ -93,7 +106,7 @@ const updated = companies !== null && (process.platform !== 'win32' || process.a
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs ends here, before it starts anything from the
 // install folder (launcher.ts installHoldOff).
 const holdOff = flags.launcher && installHoldOff(installLockTime(), now);
-const allowLauncher = !holdOff && (!flags.launcher || (windowsTask
+const allowLauncher = !profileFailed && !holdOff && (!flags.launcher || (windowsTask
   ? launchWindowsCompanies({ companies, current: picked, dataDir: app.getPath('userData'), bootAt, peer: process.argv.includes(LAUNCHER_PEER_FLAG) })
   : !testData));
 const launch = allowLauncher && picked !== undefined && app.requestSingleInstanceLock()
@@ -101,7 +114,7 @@ const launch = allowLauncher && picked !== undefined && app.requestSingleInstanc
   : null;
 
 if (!launch) {
-  if (!brokerRun) app.quit(); // the app is running: a second launch shows it (unless --background), see 'second-instance'
+  if (!profileFailed && !brokerRun) app.quit(); // the app is running: a second launch shows it (unless --background), see 'second-instance'
 } else if (launch.handoff) {
   handOff(launch.notice);
 } else if (!launch.start) {
@@ -236,9 +249,11 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
       if (showWhenStarted) desktop.show();
       if (restarted) launchNotice(restarted, show);
     })
-    .catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : 'Unknown error.';
-      console.error('Could not start:', message);
-      void failStart({ ...inWindows(), exit: code => app.exit(code), onQuit: listener => { app.on('before-quit', listener); } }, 'Could not start', message);
-    });
+    .catch(reportStartFailure);
+}
+
+function reportStartFailure(error: unknown): void {
+  const message = error instanceof Error ? error.message : 'Unknown error.';
+  console.error('Could not start:', message);
+  void failStart({ ...inWindows(), exit: code => app.exit(code), onQuit: listener => { app.on('before-quit', listener); } }, 'Could not start', message);
 }

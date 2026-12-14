@@ -10,7 +10,9 @@
 // migration changes none of them), runs a restore while the database is open (normal mode
 // refuses), or counts an agent's call as the person's (the methods are owner-only).
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { replaceDatabase } from '../db/replacement.ts';
+import { companyOwnership, replacementEnabled, requireReplacement } from '../../host/company-ownership.ts';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { needsKeyring, type DiagnosticsExport, type RepairState, type StartProblem } from '../../shared/model/repair.ts';
 import { MIN_UPGRADE_SCHEMA, OLD_FOLDER } from '../../shared/model/old-profile.ts';
@@ -34,7 +36,6 @@ declare module '../contracts.ts' {
   }
 }
 
-const DB_FILES = ['workforce.db', 'workforce.db-wal', 'workforce.db-shm'] as const;
 const ONLY_REPAIR = 'This works only on the repair screen.';
 
 export interface RepairDeps {
@@ -96,7 +97,7 @@ export class RepairService {
         problem: { ...problem, ...(legacy ? { legacyFolder: true as const } : {}), bridgeVersions: bridgeVersions(problem, !!legacy) },
         ...(legacy ? { legacyDataFolder: legacy } : {}),
         dataFolder: this.deps.dataDir,
-        canStartFresh: !!this.deps.host.repairFresh,
+        canStartFresh: replacementEnabled() && !!this.deps.host.repairFresh,
         canExportData: !!this.deps.host.repairDownloads,
         platformAsset: !!downloadName(process.platform, process.arch),
       } : {}),
@@ -130,35 +131,26 @@ export class RepairService {
       this.assertActive();
       if (needsKeyring(this.deps.problem?.code)) throw new WorkforceError('conflict', 'Set up the system keyring before restoring data.');
       if (this.deps.problem?.code === 'device_key_unavailable') throw new WorkforceError('conflict', 'Restoring a copy does not recover the device identity key.');
-      const source = typeof id === 'string' ? upgradeBackupFile(this.deps.dataDir, id) : undefined;
-      if (!source) throw new WorkforceError('not_found', 'This copy is no longer there.', { details: { id } });
-      const copy = listUpgradeBackups(this.deps.dataDir).find((info) => info.id === id);
-      if (copy && copy.schema > SCHEMA_VERSION) {
-        throw new WorkforceError('conflict', 'This copy is from a newer version of Autark and cannot be opened here. Install that version to use it.', { details: { id, schema: copy.schema, appSchema: SCHEMA_VERSION } });
-      }
-      const kept = path.join(this.deps.dataDir, `${REPLACED_PREFIX}${stamp(this.now(), true)}`);
-      mkdirSync(kept, { recursive: true, mode: 0o700 });
-      const moved: string[] = [];
-      try {
-        for (const name of DB_FILES) {
-          const file = path.join(this.deps.dataDir, name);
-          if (!existsSync(file)) continue;
-          renameSync(file, path.join(kept, name));
-          moved.push(name);
-        }
-        copyFileSync(source, path.join(this.deps.dataDir, 'workforce.db'));
-      } catch (error) {
-        // Put back what was moved; the live data stays as it was.
-        for (const name of moved) { try { renameSync(path.join(kept, name), path.join(this.deps.dataDir, name)); } catch { /* reported below */ } }
-        const code = (error as NodeJS.ErrnoException).code;
-        throw new WorkforceError('conflict', code === 'EBUSY' || code === 'EPERM' ? 'The data is in use. Close other Autark windows and try again.' : 'The copy could not be put back. Nothing was changed.', { cause: error });
-      }
-      this.deps.journal.clearRepair();
-      const pruned = pruneReplaced(this.deps.dataDir, kept);
-      this.deps.log?.info('repair: copy restored', { id, kept: path.basename(kept), pruned });
+      const kept = this.replaceDatabase(id);
       await this.restart();
       return { ok: true as const, kept };
     });
+  }
+
+  private replaceDatabase(id: string): string {
+    requireReplacement();
+    using ownership = companyOwnership(this.deps.dataDir, 'exclusive');
+    const source = typeof id === 'string' ? upgradeBackupFile(this.deps.dataDir, id) : undefined;
+    if (!source) throw new WorkforceError('not_found', 'This copy is no longer there.', { details: { id } });
+    const copy = listUpgradeBackups(this.deps.dataDir).find((info) => info.id === id);
+    if (copy && copy.schema > SCHEMA_VERSION) {
+      throw new WorkforceError('conflict', 'This copy is from a newer version of Autark and cannot be opened here. Install that version to use it.', { details: { id, schema: copy.schema, appSchema: SCHEMA_VERSION } });
+    }
+    const kept = path.join(this.deps.dataDir, `${REPLACED_PREFIX}${stamp(this.now(), true)}`);
+    replaceDatabase(ownership, kept, source, 'repair', () => this.deps.journal.clearRepair(true));
+    const pruned = pruneReplaced(this.deps.dataDir, kept);
+    this.deps.log?.info('repair: copy restored', { id, kept: path.basename(kept), pruned });
+    return kept;
   }
 
   async releases(page: number, signal?: AbortSignal) {
@@ -187,6 +179,7 @@ export class RepairService {
       this.assertActive();
       if (folder !== this.deps.dataDir) throw new WorkforceError('bad_request', 'Confirm this company’s data folder first.');
       if (!this.deps.host.repairFresh) throw new WorkforceError('unavailable', 'Starting fresh here needs the desktop app.');
+      requireReplacement();
       await this.deps.host.repairFresh(this.deps.problem?.dataSchema);
       this.relaunching = true;
       return { ok: true as const };
