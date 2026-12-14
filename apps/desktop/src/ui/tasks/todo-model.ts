@@ -1,15 +1,12 @@
 // Pure helpers behind the person's to-dos (split out of tasks/model.ts): a to-do's label (the notice band's words too),
-// where a widget's answer goes, widget icons (a mini-app to-do, F01: own icon) and the "Show as…" choices (none for
-// mini-apps or host-bound cards).
+// where a widget's answer goes and widget icons (a mini-app to-do, F01: own icon).
 // Owns: these rules (unit-tested in test/unit/ui/tasks-model.test.ts and todo-model.test.ts).
 // Never: imports the store, rpc or the DOM – callers pass data in, so tests run in Node.
 
-import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
-import { isHostBoundTodo } from '../../shared/blocks/catalog.ts';
 import type { Task, TodoWidget } from '../../shared/model/tasks.ts';
 import type { IconName } from '../lib/icons.tsx';
 
-// ------------------------------------------------------------------ labels, icons, "Show as…"
+// ------------------------------------------------------------------ labels, icons
 
 /** Row label of a to-do: its title (the same words on the Tasks page, a chip and the notice band). identity-sync P5: a
  *  person joins with the Company ID and Accept, so there is no join-request to-do to say as a sentence any more. */
@@ -35,24 +32,4 @@ export function widgetIcon(widget: TodoWidget | undefined): IconName {
     case 'review': return 'magnifying-glass';
     default: return 'check-circle';
   }
-}
-
-export const SHOW_AS: ReadonlyArray<{ type: string; label: string }> = [
-  { type: 'confirm', label: 'Confirm' },
-  { type: 'checklist', label: 'Checklist' },
-  { type: 'timer', label: 'Reminder' },
-  { type: 'record', label: 'Recording' },
-  { type: 'upload', label: 'Upload' },
-  { type: 'choice', label: 'Choice' },
-  { type: 'form', label: 'Text' },
-  { type: 'review', label: 'Review' },
-]; // B-078: no "Approval" – a yes/no is a Choice
-
-/**
- * "Show as…" choices; none for mini-apps or cards the host bound to the person (approvals,
- * permission setups, access requests) – switching would drop them.
- */
-export function showAsOptions(task: Pick<Task, 'widget' | 'createdBy' | 'assigneeKind'>): ReadonlyArray<{ type: string; label: string }> {
-  if (task.assigneeKind !== 'human' || isHostBoundTodo(task) || appWidgetOf(task.widget)) return [];
-  return SHOW_AS;
 }

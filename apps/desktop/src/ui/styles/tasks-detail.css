@@ -2,7 +2,7 @@
    the time field of TaskEdit.tsx) wherever it stands – under the task's start message (chat.css .task-start-tool), in the
    facts, in a part's fold. Notes' headings are never larger than the title (markdown.css .task-notes). The record
    widget's big teleprompter shows only while it records; before, its script reads like the notes. An ask away from its
-   line is one card wherever it stands (blocks/AskCard.tsx: a list row, a waiting card – tasks.css .wcard frames both).
+   line is one card wherever it stands (blocks/AskCard.tsx: a list row, a held step – tasks.css .wcard frames it).
    04.12.2026 (owner: a task opens as the normal chat): the Tasks page's own task view and its rules went – a task is its
    room's chat (chat.css); its facts are the first rows of the details panel, above the chat's own sections.
    Owns: task-facts, facts-*, detail-age, detail-label, detail-created, time-field, todo-tool, quest-* of the facts,
@@ -57,7 +57,6 @@ button.ask-card-q:hover { text-decoration: underline; text-decoration-color: var
 .ask-card-context { color: var(--secondary); font-size: calc(13.5px * var(--ui-text, 1)); }
 .ask-card-context.folded { max-height: 4.8em; overflow: hidden; } /* three lines of .md's 1.6 */
 .ask-card-more { width: fit-content; padding: 0; }
-.ask-card-notice { margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--hover); color: var(--text); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45; }
 .ask-card > .ask-block, .ask-card > .ask-receipt { margin: 4px 0 0; }
 .ask-card > .wcard-actions { margin-top: 4px; }
 .todo-rows > .ask-row { margin: 6px 0; list-style: none; }

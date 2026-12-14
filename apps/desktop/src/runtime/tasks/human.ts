@@ -7,7 +7,7 @@
 // and wake the authoring agent as for a line they typed; F06: the answer's stored files ride on that line –
 // tasks/answer-files.ts, tasks/answer-receipt.ts; the person's decline {declined, reason} drops the to-do instead –
 // tasks/decline.ts, never a mini-app's own data),
-// widget switching ("Show as…"; mini-apps keep theirs; a typed line is tasks/quick.ts), "Later" (F03: the
+// a typed line is tasks/quick.ts, "Later" (F03: the
 // to-do's `at` moves – it rings then; no receipt, nobody woken) and repeating timers
 // (Done posts a receipt and the to-do's `at` moves to its next time; the author hears only the first Done; "Stop repeating"
 // ends it); every widget goes through tasks/timers.ts (validated when an agent wrote it, a timer's time is the to-do's `at`). B-054: a to-do needs no chat – one typed into the
@@ -80,7 +80,7 @@ type AskLineDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pic
  * own (tasks/thread.ts): the notes, then the ```ui block with an id (the to-do's own when the agent set none); a normal
  * line, not quiet – except `quiet` (04.12.2026: the repair at start, TaskWatcher.recover, gives an ask that has no line its
  * line without a push: silent). The to-do is anchored to it (messageId – the line names its room), so the one chat-block path
- * serves it: blockTodo, the answer as the person's line there (postAnswer with a chat), receipts, snooze, "Show as…", the
+ * serves it: blockTodo, the answer as the person's line there (postAnswer with a chat), receipts, snooze, the
  * cards. Its message is not ingested (ingestBlocks finds the same to-do by its block id when it is). Undefined when no line
  * could be posted (logged): the to-do stays as it is and its answer still reaches the asker (answer() tries its room again).
  */

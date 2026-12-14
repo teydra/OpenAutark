@@ -2,7 +2,7 @@
 // pushes the person then, tasks/watch.ts – and no schedule row rings any more):
 //  * prepareWidget (pure): an agent's widget goes through the catalog's validation with coercion (invalid → a precise
 //    'bad_request' the agent gets back, with the type's catalog signature); widgets the runtime built itself (typed
-//    to-dos, "Show as…", the verifier's review to-do) are kept as they are. A timer's duration ("PT10M") becomes an
+//    to-dos, the verifier's review to-do) are kept as they are. A timer's duration ("PT10M") becomes an
 //    absolute `at` from the creation time (the duration stays for display), a wall time is read in the person's zone
 //    (tools/builtin/util.ts parseWhen), and that time is the to-do's `at`;
 //  * one repeat form (rebuild tasks P8, 30.11.2026): a timer's `repeat` is a ScheduleSpec – a preset word (daily · weekdays ·
