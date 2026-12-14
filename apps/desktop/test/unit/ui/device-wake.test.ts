@@ -1,6 +1,6 @@
 // W (19.11.2026, owner: "vom Handy … die PCs updaten … und natürlich auch erwachen lassen"): Settings › Devices on a
-// phone session – the owner's paired phone on its secure way (meeting server, tunnel → the PC's loopback) holds Update and
-// Wake like the desktop, plain LAN http does not; the kept list shows every own PC with a wake key as wakeable while no PC
+// phone session – the owner's paired phone on its secure way (meeting server, tunnel → the PC's loopback) may Wake like the
+// desktop, plain LAN http may not; the kept list shows every own PC with a wake key as wakeable while no PC
 // answers; a Wake goes through the connected PC first and the phone's own link (Android port / iPhone shell) otherwise.
 // Owns: these assertions (pure parts and the port, no window). Never: a real phone or meeting server (hosted/phone-wake.test.ts).
 
@@ -13,8 +13,7 @@ import type { Device } from '../../../src/shared/model/devices.ts';
 import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
 import { can, session } from '../../../src/ui/lib/session.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
-import { rowAction } from '../../../src/ui/settings/device-version.ts';
-import { askAndroid, ownWay, readDevicesCopy, unreachableView, wakePc, wakesFromHere, type WakeDeps } from '../../../src/ui/settings/device-wake.ts';
+import { askAndroid, canWake, ownWay, shownDevices, readDevicesCopy, unreachableView, wakePc, wakesFromHere, type WakeDeps } from '../../../src/ui/settings/device-wake.ts';
 
 const phone = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_phone', secure });
 
@@ -23,7 +22,7 @@ const pc = (id: string, extra: Partial<Device> = {}): Device => ({
   status: 'online', self: false, ...extra,
 });
 
-test('my phone on its secure way holds Update and Wake as the desktop does; plain LAN http does not', () => {
+test('my phone on its secure way may update and wake as the desktop does; plain LAN http does not', () => {
   const table = createHandlerTable();
   const secure = sessionInfo(table, phone(true));
   for (const method of ['system.update', 'devices.wake', 'devices.list'] as const) assert.ok(secure.allowedMethods.includes(method), method);
@@ -36,13 +35,14 @@ test('my phone on its secure way holds Update and Wake as the desktop does; plai
   } finally { session.value = null; }
 });
 
-test('the kept list while no PC answers: every own PC with a wake key offers Wake, none offers Update', () => {
+test('the kept list while no PC answers: every own PC with a wake key offers Wake', () => {
   const list = [pc('desk', { self: true }), pc('tower', { status: 'connecting' }), pc('staff', { personId: 'pe_1', status: 'offline' }),
     pc('old', { caps: { version: '0.3.4' }, status: 'offline' }), { ...pc('phone'), kind: 'phone' as const, role: 'client' as const }];
   const shown = unreachableView(list);
   assert.deepEqual(shown.map((device) => [device.id, device.self, device.status]), [
     ['desk', false, 'offline'], ['tower', false, 'offline'], ['staff', false, 'offline'], ['old', false, 'offline'], ['phone', false, 'online']]);
-  assert.deepEqual(shown.map((device) => rowAction(device, shown)), ['wake', 'wake', undefined, undefined, undefined]);
+  assert.deepEqual(shown.map((device) => canWake(device)), [true, true, false, false, false], 'not an employee\'s PC, not one without a wake key, not a phone');
+  assert.deepEqual(shownDevices([pc('b'), pc('a'), { ...pc('gone'), status: 'revoked' as const }, pc('me', { self: true })]).map((device) => device.id), ['me', 'a', 'b'], 'this device first, removed rows left out');
   assert.equal(wakesFromHere(false, undefined), false, 'a browser with no PC: no Wake');
   assert.equal(wakesFromHere(false, 'android'), true);
   assert.equal(wakesFromHere(true, undefined), true);

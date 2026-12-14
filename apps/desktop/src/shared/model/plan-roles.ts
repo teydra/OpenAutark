@@ -18,5 +18,5 @@ export function accountUsable(account: Pick<Account, 'enabled' | 'state'>): bool
 
 /** accountUsable, and its prepaid credit is not held back for another owner. */
 export function isUsableState(account: Account): boolean {
-  return accountUsable(account) && !account.prepaidCreditHeld;
+  return accountUsable(account);
 }

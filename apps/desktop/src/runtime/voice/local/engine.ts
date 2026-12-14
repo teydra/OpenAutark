@@ -37,7 +37,7 @@ export const SMALL_MODEL_MB = 600;
 /** A larger model is refused when less than this share of its memory estimate is free. */
 export const MIN_FREE_SHARE = 0.25;
 export { RATE };
-const VOICES = 'Settings › Models';
+const VOICES = 'ask the AI to download it';
 
 export type { HeardSegment, HeardWord };
 export interface LocalHeard { text: string; segments: HeardSegment[]; words: HeardWord[] }
@@ -316,7 +316,7 @@ export class LocalSpeechEngine {
     if (model.ramMb <= SMALL_MODEL_MB) return;
     const left = free();
     if (left < model.ramMb * MIN_FREE_SHARE) {
-      throw new WorkforceError('unavailable', `Not enough free memory for ${model.label}: it needs about ${model.ramMb} MB, ${left} MB are free. Close some programs or choose a smaller model (${VOICES}).`, { details: { memory: true } });
+      throw new WorkforceError('unavailable', `Not enough free memory for ${model.label}: it needs about ${model.ramMb} MB, ${left} MB are free. Close some programs or ask the AI for a smaller model.`, { details: { memory: true } });
     }
   }
 

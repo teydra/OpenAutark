@@ -1,6 +1,5 @@
-// Settings search (ui/settings/sections.ts searchSections): the words of rows that are still on a page find it – the
-// Devices page's "Accept connection requests" row by "connection" (B-078 review). F20 (16.11.2026): what a page holds finds
-// it too (settings-words.ts – a secret's or an app's name; a page this session may not use stays out, and only the lists it
+// Settings search (ui/settings/sections.ts searchSections): the words of rows that are still on a page find it. F20
+// (16.11.2026): what a page holds finds it too (settings-words.ts – a secret's or an app's name; a page this session may not use stays out, and only the lists it
 // may call load), the open page's rows that hold every word get their words marked (search-marks.ts), and a settings page on
 // the phone carries the settings search in its top row instead of the palette (shell/views.ts).
 // Owns: these assertions only. Never: a DOM or a runtime (rpc.call and the session are stubbed).
@@ -22,12 +21,6 @@ import type { SkillInfo } from '../../../src/shared/model/knowledge.ts';
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const ids = (list: ReadonlyArray<{ id: string }>) => list.map((section) => section.id);
 
-test('"connection" and "connection requests" find the Devices page', () => {
-  for (const text of ['connection', 'connection requests', 'accept connection requests', 'meeting server']) {
-    assert.ok(searchSections(text).some((section) => section.id === 'devices'), text);
-  }
-});
-
 const secrets = [
   { id: 'sec_gh', label: 'GitHub CI token', kind: 'token', description: 'Releases from CI.', tags: ['deploy'], createdAt: 1 },
   { id: 'sec_app', label: 'Feedback receiver', kind: 'api_key', createdBy: 'system', createdAt: 1 },
@@ -39,8 +32,7 @@ const skills = [{ name: 'invoice-check', description: 'Checks open invoices', so
 
 test('F20: what a page holds finds it – a secret\'s name, purpose or source, an app\'s name or address, a skill – beside the fixed keywords', () => {
   const words = { secrets: secretWords(secrets, groups), apps: appWords(apps), skills: skillWords(skills) };
-  assert.deepEqual(ids(searchSections('github', SECTIONS, words)), ['secrets', 'ai', 'apps'], 'the Apps page keeps its keyword github (the AI page too: its texts come from GitHub)');
-  assert.deepEqual(ids(searchSections('system prompt')), ['ai'], 'KI-Texte: the AI page is found by its words');
+  assert.deepEqual(ids(searchSections('github', SECTIONS, words)), ['secrets', 'apps'], 'the Apps page keeps its keyword github');
   assert.deepEqual(ids(searchSections('sparkasse', SECTIONS, words)), ['secrets'], 'a login\'s purpose and source');
   assert.deepEqual(ids(searchSections('mcp.linear', SECTIONS, words)), ['apps']);
   assert.deepEqual(ids(searchSections('invoice check', SECTIONS, words)), ['skills'], 'a skill by its name\'s words');

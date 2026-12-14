@@ -218,7 +218,7 @@ test('a joining PC keeps a pointer speed only it had', async () => {
  */
 const SECTION_FORM: Record<string, string[]> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
-  preferences: ['theme', 'enterSends', 'openAtLogin', 'autoDownloadUpdates'], // the window layout never travels
+  preferences: ['theme', 'enterSends', 'openAtLogin'], // the window layout never travels
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
   voice: ['ttsVoice', 'vocabulary', 'realtime', 'talker', 'localStt', 'localTts'],
   routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'embeddings', 'costMode', 'allowPaidFallback'],

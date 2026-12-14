@@ -4,16 +4,17 @@
 // happens at night (the quiet hours, else 22:00–07:00: display only, or phones may ring for urgent calls), the stop and
 // continue words (prefilled with every language's, editable; empty = those again) and the Audio Port (off by
 // default; on shows its address and a token to copy – never printed on the page).
-// The per-account switch "Live voice with my ChatGPT plan" lives at that account (the voice package), not here.
+// The ChatGPT plan's Live voice switch (Account.planVoice, unofficial) stands here, one per ChatGPT login.
 // Owns: this page's rows. Never: decides a ring or a stop (the runtime reads these keys, runtime/settings/call-keys.ts).
 
 import { useEffect, useState } from 'preact/hooks';
 import { CALL_SETTINGS_DEFAULT, RESUME_WORDS, STOP_WORDS, defaultCallWords, type CallSettings, type VoiceEngineId } from '../../shared/model/call-live.ts';
 import { FREE_VOICE_NAME } from '../../shared/model/free-voice.ts';
+import { canPlanVoice, PLAN_VOICE_HINT, PLAN_VOICE_LABEL, planVoiceOffLine, planVoiceSwitchName } from '../../shared/model/plan-voice.ts';
 import { runtimeNote } from '../calls/call-live-store.ts';
 import { useDevices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
-import { settings, updateSettings } from '../lib/store.ts';
+import { accounts, settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { ActionButton, CLEAR, Group, Note, Row, Segmented, Select, TextField, Toggle, act, type Option } from './controls.tsx';
 
@@ -55,7 +56,12 @@ export function CallsSection() {
         <Row label="Voice" hint={ENGINES.find((option) => option.value === engine)?.hint}>
           <Select label="Voice for calls" value={engine} options={ENGINES} onChange={(value) => void act(() => updateSettings({ voice: { engine: value } }), 'Could not save')} />
         </Row>
-        <Note tone="muted">A paid or unofficial voice runs only when you switch it on: the ChatGPT plan at its account (Settings › Models), an API key engine with realtime voice on.</Note>
+        {accounts.value.filter(canPlanVoice).map((account) => (
+          <Row key={account.id} label={PLAN_VOICE_LABEL} hint={planVoiceOffLine(account) ?? [account.email, PLAN_VOICE_HINT].filter(Boolean).join(' · ')}>
+            <Toggle label={planVoiceSwitchName(account)} checked={account.planVoice === true}
+              onChange={(planVoice) => void act(() => rpc.call('accounts.update', { id: account.id, planVoice }), 'Could not save')} />
+          </Row>
+        ))}
       </Group>
       <Group title="Ringing" hint="How each device may ring when an agent calls you">
         {ringing.map((device) => (
@@ -69,14 +75,13 @@ export function CallsSection() {
           <Segmented label="At night" value={calls.ringNight} options={NIGHT} onChange={(value) => save({ ringNight: value })} />
         </Row>
       </Group>
-      <Group title="Stop words" hint="Say one of these in a call, on its own, and the agents' work stops. Then explain; a continue word lets them go on.">
+      <Group title="Stop words" hint="Said on its own in a call: stop halts the agents' work, continue lets them go on">
         <Row label="Stop" stack>
           <TextField wide label="Stop words" value={stop.join(', ')} onCommit={(text) => save({ stopWords: listOf(text).length ? listOf(text) : CLEAR })} />
         </Row>
         <Row label="Continue" stack>
           <TextField wide label="Continue words" value={resume.join(', ')} onCommit={(text) => save({ resumeWords: listOf(text).length ? listOf(text) : CLEAR })} />
         </Row>
-        <Note tone="muted">Separate words with commas. Empty: the built-in German and English words again.</Note>
       </Group>
       <AudioPortGroup on={calls.audioPort} />
     </>

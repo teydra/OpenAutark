@@ -102,16 +102,7 @@ export class AnthropicEngine extends HttpEngine {
     const step = async (key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep> => {
       input.beforeDispatch?.();
       const url = `${base}/messages`;
-      const hold = this.deps.creditRequest?.(input.account, key, url);
-      const refuseCredit = () => {
-        hold?.();
-        throw new HttpEngineError({ code: 'forbidden', message: 'Anthropic credits ran out. Check the balance and confirm it in Settings › Models.' });
-      };
-      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal, undefined, input.explain && { key })
-        .catch((error: unknown) => {
-          if (hold && error instanceof HttpEngineError && error.data.details?.anthropicCreditExhausted === true) refuseCredit();
-          throw error;
-        });
+      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal, undefined, input.explain && { key });
       const current = round++;
       const thought = (index: number) => `r${current}:${index}`;
       const blocks: Array<Record<string, unknown>> = [];
@@ -158,7 +149,6 @@ export class AnthropicEngine extends HttpEngine {
             break;
           }
           case 'error': {
-            if (hold && anthropicCreditError(data)) refuseCredit();
             const type = isRecord(data.error) ? String(data.error.type ?? '') : '';
             if (type === 'rate_limit_error') throw new HttpEngineError({ code: 'rate_limited', message: 'The usage limit of this account was reached.' });
             if (type === 'overloaded_error') throw new HttpEngineError({ code: 'unavailable', message: 'The provider is overloaded. Retry later.' });

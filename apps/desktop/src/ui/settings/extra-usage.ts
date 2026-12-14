@@ -50,6 +50,6 @@ export function foundText(found: FoundLogin, cli?: Pick<Cli, 'method'>): { label
   }
   return {
     label: `Found: ${name} (${who}) – use in this company?`,
-    hint: 'Not used, and not shared with this company\'s other PCs, until you say Use.',
+    hint: 'Not used until you say Use',
   };
 }

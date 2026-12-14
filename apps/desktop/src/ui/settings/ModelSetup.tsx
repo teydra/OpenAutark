@@ -22,7 +22,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { envKeyProvider, PROVIDER_NAMES, type DetectionReport, type FoundLogin } from '../../shared/model/providers.ts';
-import { choose } from '../lib/dialog.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
@@ -99,28 +98,12 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: (
   const [busy, run] = useBusy();
   const text = foundText(found, props.cli);
   const name = PROVIDER_NAMES[found.provider] ?? found.provider;
-  const from = found.where === 'this-pc' ? 'It is signed in on this PC.'
-    : found.declined ? 'The sign‑in is on this PC.' : 'Another company on this PC made this sign‑in.';
-  // 17.11.2026 (Konrad #109): "Use" asks where the login goes; only "On all PCs of this company" syncs it.
-  // 0.3.20 (Konrad #830, 24.11.2026): they are the person's own PCs \u2013 "On all PCs of this company" is the preselected answer.
-  const use = async () => {
-    const where = await choose({
-      title: `Use ${name} in this company?`,
-      body: `${found.email ? `Login: ${found.email}. ` : ''}${from} Where should it be used?`,
-      choices: [
-        { value: 'company', label: 'On all PCs of this company', hint: 'The account and its sign\u2011in go to every PC of this company' },
-        { value: 'pc', label: 'Only on this PC', hint: 'The company\'s other PCs get neither the account nor the sign\u2011in' },
-      ],
-      value: 'company', confirmLabel: 'Use',
-    });
-    if (where === null) return;
-    await run(async () => {
-      const added = await rpc.call('accounts.useFound', { key: found.key, thisPcOnly: where === 'pc' });
-      accounts.value = await rpc.call('accounts.list');
-      props.onChanged();
-      pushToast({ title: `${name}: ${stateLabel(added)}`, body: where === 'pc' ? 'Used on this PC only.' : 'Used on all PCs of this company.' });
-    });
-  };
+  // one click: the person's own PCs always have it; sharing with other people is the switch on its row
+  const use = () => void run(async () => {
+    await rpc.call('accounts.useFound', { key: found.key });
+    accounts.value = await rpc.call('accounts.list');
+    props.onChanged();
+  });
   const decline = () => void run(async () => {
     await rpc.call('accounts.declineFound', { key: found.key });
     props.onChanged();
@@ -129,7 +112,7 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: (
   return (
     <Row class={`found-row${found.declined ? ' declined' : ''}`} label={text.label} hint={text.hint}>
       <span class="found-actions">
-        <ActionButton variant={found.declined ? 'secondary' : 'primary'} label="Use" busy={busy} onClick={() => void use()} />
+        <ActionButton variant={found.declined ? 'secondary' : 'primary'} label="Use" busy={busy} onClick={use} />
         {!found.declined && <ActionButton label="Not here" disabled={busy} onClick={decline} />}
         {props.signIn && <PlanSignIn provider={props.signIn} />}
       </span>

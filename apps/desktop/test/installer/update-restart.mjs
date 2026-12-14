@@ -185,7 +185,7 @@ try {
     runtimeToken = info.token;
     rpc = await connect(info.port, info.token);
     assert.ok((await stat(path.join(profile, 'workspace'))).isDirectory());
-    await rpc.call('settings.update', { onboarding: { completed: true, step: 'done' }, preferences: { autoDownloadUpdates: true } });
+    await rpc.call('settings.update', { onboarding: { completed: true, step: 'done' } });
     await page.locator('.update-button.status-downloaded:visible').first().waitFor({ timeout: 180_000 });
     await page.evaluate(() => window.workforce.updates.defer());
     return page;

@@ -90,7 +90,7 @@ export function aboutUpdateAction(state: UpdateState | null, notice?: { text: st
   }
 }
 
-/** "Download updates automatically" does something only where the app installs updates itself. */
+/** A downloaded update installs by itself only where the app installs updates itself. */
 export function autoDownloadApplies(state: UpdateState | null): boolean {
   return state?.automaticInstall !== false;
 }

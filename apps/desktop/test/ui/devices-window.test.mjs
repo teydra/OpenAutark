@@ -1,15 +1,12 @@
 // Electron window check of Settings › Devices – the one pairing surface (identity-sync §3.4, P5 30.11.2026: one flow, two
 // codes) – with the demo engine in an isolated profile and a second headless runtime ("Tower") on this machine:
 //   * #/settings/devices (and the old #/settings/remote link) scrolls to the Devices group: the "Company ID" and "My ID"
-//     rows (groups of three, Copy, QR on demand – the QR opens in its fixed box), "Enter a code" (a Company ID or a My ID,
-//     no role, no address) and one row per device; no list of devices on this network, no phone QR of one device;
+//     rows (groups of three, Copy, each QR on show) and one row per device; no code field, no list of devices on this network;
 //   * the Company ID hint says "only this network (meeting server off)" – no meeting server is set in a test profile;
-//   * a mistyped code is caught before anything is sent (Join stays off, the row's line says so), a valid one nobody has
-//     says why in the same reserved line – the row does not move;
 //   * Tower enters My ID → "<Tower> asks to join" with "as <me>'s device" and the same 4-digit code big, Accept… / Decline;
 //     Accept opens the small form with the device's name prefilled; Accept there makes Tower a device row – with its
 //     number before its name and its user's name in the line under it (identity-sync P4);
-//   * a device row's right-click menu: Rename (inline) saves devices.rename;
+//   * a device row's "…" menu: Rename (inline) saves devices.rename;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
 // Discovery stays on loopback (WORKFORCE_DISCOVERY_TARGETS, each runtime on its own 127.0.0.x).
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
@@ -23,15 +20,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect, startRuntime } from '../e2e/lib/runtime-client.mjs';
-import { expectStable } from './lib/stable.mjs';
-import { luhnDigit } from '../../src/shared/model/remote.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const grouped = (digits) => digits.replace(/(\d{3})(?=\d)/g, '$1 ');
 
-test('Settings › Devices: Company ID and My ID, Enter a code, a request with the same code, Accept, Rename', { timeout: 240_000 }, async (t) => {
+test('Settings › Devices: Company ID and My ID with their QR, a request with the same code, Accept, Rename', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-devices-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -74,41 +69,13 @@ test('Settings › Devices: Company ID and My ID, Enter a code, a request with t
   assert.equal(await row('My ID').getByRole('button', { name: 'Copy' }).count(), 1);
   assert.equal((await row('My ID').locator('.remote-id').textContent()).trim(), grouped(myId));
   await row('Company ID').locator('.set-row-hint', { hasText: 'only this network (meeting server off)' }).waitFor({ timeout: 10_000 });
-  assert.equal(await devices.locator('.remote-qr').count(), 0, 'no QR until one is asked for');
-  assert.equal(await devices.getByText('On this network', { exact: false }).count(), 0, 'no list of devices on this network');
-  const enter = devices.locator('.remote-enter-row');
-  const field = enter.getByRole('textbox', { name: 'Company ID or My ID' });
-  assert.equal(await field.count(), 1);
-  assert.equal((await enter.locator('.set-row-label').textContent())?.trim(), 'Enter a code');
-  assert.equal(await enter.getByRole('combobox').count(), 0, 'no role to pick: the code decides');
-  await shot('devices-01-light');
-
-  // My ID's QR on demand, in its fixed box.
-  await row('My ID').getByRole('button', { name: 'QR' }).click();
+  // both QR codes are on show, no button asks for them
+  await row('Company ID').locator('.remote-qr img.remote-qr-code').waitFor({ timeout: 15_000 });
   await row('My ID').locator('.remote-qr img.remote-qr-code').waitFor({ timeout: 15_000 });
-  await shot('devices-01b-my-id-qr');
-  await row('My ID').getByRole('button', { name: 'QR' }).click();
-  await row('My ID').locator('.remote-qr').waitFor({ state: 'detached', timeout: 5_000 });
-
-  // A mistyped code: caught before anything is sent – Join stays off, the line says so; the row does not move.
-  const typo = companyId.slice(0, 8) + String((Number(companyId[8]) + 1) % 10);
-  await expectStable(page, ['#settings-add-device .remote-enter-row'], async () => {
-    await field.fill(typo);
-    await enter.locator('.remote-error', { hasText: 'A digit is off' }).waitFor({ timeout: 5_000 });
-  });
-  assert.equal(await enter.getByRole('button', { name: 'Join' }).isDisabled(), true);
-  await shot('devices-02-typo');
-  // A valid code nobody has: the runtime's reason in the same line.
-  const nobody = `12345678${luhnDigit('12345678')}`;
-  await field.fill(nobody);
-  await expectStable(page, ['#settings-add-device .remote-enter-row'], async () => {
-    await enter.getByRole('button', { name: 'Join' }).click();
-    await enter.locator('.remote-error').waitFor({ timeout: 30_000 });
-  });
-  // a long reason stays in the one reserved line (cut with an ellipsis); its whole text is the tooltip
-  const reason = enter.locator('.remote-error');
-  assert.equal(await reason.getAttribute('title'), (await reason.textContent()).trim(), 'the whole reason as tooltip');
-  await shot('devices-02b-nobody');
+  assert.equal(await devices.getByRole('button', { name: 'QR' }).count(), 0);
+  assert.equal(await devices.getByRole('textbox').count(), 0, 'no code field inside a company');
+  assert.equal(await devices.getByText('On this network', { exact: false }).count(), 0, 'no list of devices on this network');
+  await shot('devices-01-light');
 
   // Tower enters My ID: the request row with the same code; Accept… opens the form, Accept there makes Tower a device row.
   const out = await tower.client.call('remote.connect', { code: myId }).catch((error) => { t.diagnostic(`Tower found nobody: ${error.message}`); return undefined; });
@@ -142,12 +109,12 @@ test('Settings › Devices: Company ID and My ID, Enter a code, a request with t
     t.diagnostic('Tower did not find this device on loopback – the request part is not run');
   }
 
-  // A device row's right-click menu: Rename inline.
+  // A device row's "…" menu: Rename inline.
   const deviceRow = linked.locator('.device-row').first();
   if (await deviceRow.count()) {
     const id0 = (await rpc.call('devices.list')).filter((device) => device.status !== 'revoked' && device.status !== 'pairing')
       .sort((a, b) => Number(b.self) - Number(a.self) || Number(b.kind === 'pc') - Number(a.kind === 'pc') || a.name.localeCompare(b.name))[0];
-    await deviceRow.click({ button: 'right' });
+    await deviceRow.locator('.device-more').click();
     await page.locator('.menu[aria-label="Context menu"]').getByRole('menuitem', { name: 'Rename' }).click();
     const name = deviceRow.getByRole('textbox', { name: 'Device name' });
     await name.fill('Studio PC');

@@ -69,7 +69,7 @@ export function routesFor(s: RouteServices, kind: GenerationKind, use: ModelUse 
   if (off) return { error };
   if (target) {
     const included = kind === 'image' && target.paid && !target.chosen && free.length > 0;
-    if (included) return { ...inOrder(free), wayOut: `To use your key instead, choose ${target.model} for Images in Settings › Models.` };
+    if (included) return { ...inOrder(free), wayOut: `To use your key instead, ask the AI to choose ${target.model} for images.` };
     return inOrder([{ via: 'model', target }, ...free]);
   }
   if (!free.length && kind === 'speech' && (!error || error.message === notSetUp(kind).message)) {

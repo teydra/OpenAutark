@@ -99,7 +99,7 @@ const clock = (key: string, about: string, value: string): KeyDef => text(key, a
 const fromPc = (name: keyof PcDefaults) => (pc: PcDefaults) => pc[name];
 /** One model use of the Models section (shared/model/models-uses.ts): "auto" (the app takes what is connected; Settings › Models and, for decision and embeddings the tool app.status, else wf call models.uses, name that model) or a model id; work also a plan, media also "off", tts, speech, embeddings and voice also "local", image also "codex"; speech "auto" = Text to speech's choice. */
 const useKey = (use: ModelUse): KeyDef => {
-  const names = use === 'decision' || use === 'embeddings' ? 'Settings › Models and the tool app.status name that model' : 'Settings › Models and wf call models.uses name that model';
+  const names = use === 'decision' || use === 'embeddings' ? 'the tool app.status names that model' : 'wf call models.uses names that model';
   const auto = use === 'embeddings' ? `"auto" (this PC's own model by RAM, Large from 28,000 MB, Standard from 7,000 MB, otherwise Small. ${names})`
     : use === 'speech' ? '"auto" (speaks with what Text to speech takes)' : `"auto" (the app takes what is connected; ${names})`;
   const local = use === 'voice' ? ', or "local" (calls on this PC\'s speech)' : use === 'embeddings' ? ', or "large" / "standard" / "small"' : use === 'tts' || use === 'speech' ? ', or "local" (this PC)' : '';
@@ -133,7 +133,6 @@ export const SECTIONS: readonly SectionDef[] = [
     int('workspaceWidth', 'Width of the side pane in pixels', 280, 1200, 420),
     flag('enterSends', 'Enter sends a message, Shift+Enter starts a new line (false: Ctrl+Enter sends)', true),
     flag('openAtLogin', 'Whether the app starts with the PC', false),
-    flag('autoDownloadUpdates', 'New versions download by themselves', false),
     flag('relistCodexOnQuickRestart', 'Ask Codex for models on this PC even when Autark restarts within ten minutes of the last full refresh', false),
     flag('memoryAwareTurns', 'Hold additional turns when this PC is low on available memory or Autark itself is falling behind; never stop a running turn.', true),
     flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true),
@@ -215,7 +214,7 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('publish', 'Skills and notes worth sharing go to the public library (free for everyone, no sign-in), after the checks find nothing internal or secret', true),
   ] },
   // KI-Texte 02.12.2026: how the AI works (Settings › AI); the texts themselves are files (prompts/language.md beside this file).
-  { key: 'ai', title: 'How the AI works (Settings › AI)', optional: true, keys: [
+  { key: 'ai', title: 'How the AI works', optional: true, keys: [
     choice('language', 'The language agreement every agent reads: same = the team writes in your language too, english = inside the team (notes, tasks, briefs, code) English and with you your language; a file prompts/language.md beside this one stands whatever this says', TEAM_LANGUAGES, 'same'),
     // Owner 07.12.2026 ("Machen wir mal 100, dem Maximum"): how many parts of an agent run at once (shared/model/splits.ts PARTS_AT_ONCE)
     int('partsAtOnce', 'How many parts of itself an agent runs at once (agents.split); more wait for one to end. Each part is an engine of its own: while this PC is low on memory, a part waits for it before it starts', PARTS_AT_ONCE.min, PARTS_AT_ONCE.max, PARTS_AT_ONCE.default),

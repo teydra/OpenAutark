@@ -110,9 +110,7 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   assert.equal((await off.locator('.state-chip').textContent())?.trim(), 'Switched off');
   // 3.1.234 (Sara): one control per thing – the On/Off switch brings it back, no "Switch on" button beside it
   assert.equal(await off.locator('.account-slot button').count(), 0, 'no second control in the action slot');
-  assert.equal((await off.locator('.account-power').textContent())?.trim(), 'Off');
-  assert.equal(await off.locator('.account-power input, .account-power [role="switch"]').count(), 1, 'the one switch');
-  assert.equal((await page.locator('#settings-models .set-group-hint').textContent())?.trim(), 'On and Off are for this company only. Every company on this PC has its own switch for each account.', 'visible at every width, not only as a hover title');
+  assert.equal(await off.locator('.account-power [role="switch"]').getAttribute('aria-checked'), 'false', 'the one switch');
   assert.match((await group.locator('.account-row.provider-claude').nth(3).locator('.state-chip').textContent()) ?? '', /^Used up until /);
   assert.deepEqual(await page.evaluate(() => window.__wfView.calls), [], 'looking changes nothing');
   assert.deepEqual(errors, [], 'no renderer errors');

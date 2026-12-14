@@ -4,7 +4,7 @@
 // still completes the handshake – it cannot do otherwise – but its link is an update-only link (mesh.ts): it does not
 // count as online (no sync, no tools, no takeover through it), only the methods registered with `floor` pass in either
 // direction – ping, device.caps (so its own updater sees this PC's newer version and checks at once), device.addresses,
-// device.bye and system.update (Settings › Devices › Update still works for it) – and every other call either way is
+// device.bye and system.update (an update can still be asked for from here) – and every other call either way is
 // refused with the text below. Settings › Devices, devices.list and STATUS.md name the PC and its version
 // (Device.outdated). Raised with the change that drops what an older PC needs; phone apps send `p` from this release on
 // and are not held to the floor yet (their own updater runs on the store's pace).
@@ -29,7 +29,7 @@ const versionText = (version: string | undefined) => (version ? `Autark ${versio
 /** This PC's words for a linked PC below the floor (Settings › Devices, devices.list, STATUS.md, a refused call). */
 export function outdatedText(name: string, version: string | undefined): string {
   const pc = plainLabel(name) || 'That PC';
-  return `${pc} runs ${versionText(version)}, older than this PC links with – it links only for its update. Update Autark on ${pc} (Settings › Devices › Update, or on that PC).`;
+  return `${pc} runs ${versionText(version)}, older than this PC links with – it links only for its update. Update Autark on ${pc} (on that PC: Settings › About).`;
 }
 
 /** A call to a linked PC below the floor that is not one of the update-only methods. */

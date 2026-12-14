@@ -44,21 +44,17 @@ test('noneditors see the saved choice disabled and cannot save through the callb
   control.onChange('same');
 });
 
-test('General alone exposes the gated control and AI keeps the language text editor', () => {
+test('General exposes the gated control', () => {
   const page = (name: string) => readFileSync(new URL(`../../../src/ui/settings/${name}Page.tsx`, import.meta.url), 'utf8');
   const general = page('General');
-  const ai = page('Ai');
   assert.equal((general.match(/<Segmented label="Team language"/g) ?? []).length, 1);
   assert.match(general, /can\('texts.company'\) && \(\s*<Row label="Team language">/);
   assert.match(general, /const locked = !canEditOwnerSettings\(\)/);
   assert.match(general, /teamLanguageControl\(value, locked,[^}]*updateSettings\(patch\)/);
-  assert.doesNotMatch(ai, /label="Team language"|teamLanguageControl/);
-  assert.ok(ai.includes("block('language')"));
 });
 
-test('Team language searches find General and language instructions still find AI', () => {
+test('Team language searches find General', () => {
   for (const query of ['Team language', 'Same as with you', 'English inside the team']) {
     assert.deepEqual(searchSections(query).map(({ id }) => id), ['general'], query);
   }
-  assert.deepEqual(searchSections('language instructions').map(({ id }) => id), ['ai']);
 });

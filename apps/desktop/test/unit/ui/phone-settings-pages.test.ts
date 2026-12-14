@@ -118,7 +118,7 @@ test('the pages gate their rows by what the session may call, not by the desktop
   assert.match(about, /\{can\('system\.backup'\) && <BackupRows \/>\}/);
   assert.match(about, /\{can\('chats\.export'\) && <ChatExportRow \/>\}/);
   assert.doesNotMatch(about, /platform === 'desktop'|'files\.openPath'/, 'no desktop-only rows, no PC file manager call of its own');
-  assert.match(about, /!updates && pcUpdateLine\(update, preferences\.value\.autoDownloadUpdates\)/, 'the phone says what the PC does with a waiting update');
+  assert.match(about, /!updates && pcUpdateLine\(update\)/, 'the phone says what the PC does with a waiting update');
   assert.match(about, /reserve=\{updates \? true : 2\}/, 'its two lines are reserved, nothing moves');
   const add = read('apps-add.tsx');
   assert.match(add, /const onPc = \(\): boolean => can\('files\.writePath'\)/);
