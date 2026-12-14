@@ -67,33 +67,30 @@ interface JournalReader {
 
 // Check the result and its original keyed call before any JSON access, including in the ledger
 // store. A registry result has a :result suffix. A trace uses :call on its corresponding call.
-// An unnamed keyed result cannot be authorized from a preview, arguments or embedded callId.
-// Old engine-native pairs lack keys and sometimes a result name. Never attempt the legacy
-// callId join for an unnamed result if search is a possible source in that run.
+// A result must name its tool before we read its payload. Another call in the same run
+// cannot establish the result's origin, and the embedded callId is itself payload.
 const RESULT_KEY_BASE = "substr(ri.idem_key, 1, length(ri.idem_key) - length(':result'))";
 const CALL_KEY = `CASE WHEN instr(${RESULT_KEY_BASE}, ':') = 0 THEN ${RESULT_KEY_BASE} || ':call' ELSE ${RESULT_KEY_BASE} END`;
 export const REPLAYABLE_ITEM = `CASE
   WHEN ri.kind = 'tool_call' OR ri.name = 'chat.search' THEN 0
   WHEN ri.kind <> 'tool_result' THEN 1
-  WHEN ri.idem_key IS NOT NULL THEN length(trim(ri.name)) > 0 AND NOT EXISTS (
+  WHEN ri.name IS NULL OR length(trim(ri.name)) = 0 THEN 0
+  WHEN ri.idem_key IS NULL THEN 1
+  ELSE NOT EXISTS (
     SELECT 1 FROM run_items c WHERE c.idem_key = ${CALL_KEY}
       AND (c.kind <> 'tool_call' OR c.run_id <> ri.run_id OR c.name IS NOT ri.name))
-  WHEN ri.name IS NOT NULL THEN length(trim(ri.name)) > 0
-  WHEN EXISTS (SELECT 1 FROM run_items c WHERE c.run_id = ri.run_id AND c.name = 'chat.search') THEN 0
-  ELSE EXISTS (SELECT 1 FROM run_items c WHERE c.run_id = ri.run_id AND c.kind = 'tool_call'
-    AND c.idem_key IS NULL AND length(trim(c.name)) > 0)
   END`;
 
 const ORIGIN = `ri.id, ri.run_id, ri.kind, ri.name, ${REPLAYABLE_ITEM} AS allowed`;
 type Origin = Pick<JournalRow, 'id' | 'run_id' | 'kind' | 'name'> & { allowed: number | null };
 
-type Source = Pick<LedgerRow, 'ref' | 'kind' | 'run_id' | 'pruned_at'>;
+type Source = Pick<LedgerRow, 'ref' | 'kind' | 'run_id'>;
 
 function blocked(origin: Origin, row: Source): boolean {
   if (!origin.allowed) return true;
   const tool = row.kind === 'tool' || row.kind === 'skill' || row.kind === 'file';
   if (origin.kind !== 'tool_result') return tool;
-  return !tool || origin.run_id !== row.run_id || (!origin.name && row.pruned_at !== null);
+  return !tool || origin.run_id !== row.run_id;
 }
 
 export type RawJournalCall = RawJournalRow & { call_id: string };
@@ -239,9 +236,8 @@ export function withheldTool(deps: Pick<OriginalDeps, 'db' | 'journal'>, row: So
   if (origin?.name && !legacyNativeShell({ name: origin.name }, row.origin_engine ?? undefined)) return undefined;
   const item = id && (origin || deps.journal) ? readItem(deps, id) : undefined;
   const result = item?.kind === 'tool_result' && item.run_id === row.run_id ? item : undefined;
-  // The persisted result's name is authoritative when present (the capture uses the same order).
   const call = result && typeof result.data.callId === 'string' ? readCall(deps, result.run_id, result.data.callId) : undefined;
-  const name = result?.name || call?.name;
+  const name = result?.name;
   if (name && legacyNativeShell({ name, ...managedRows(result, call) }, row.origin_engine ?? undefined)) return { text: legacyShellOmission(1), name, reason: 'blocked' };
   if (!name) return { text: '[Earlier tool call omitted: its origin could not be verified.]', reason: 'unverified' };
   return undefined;

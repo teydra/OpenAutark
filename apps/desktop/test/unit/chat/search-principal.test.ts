@@ -83,6 +83,19 @@ function replayFixture(t: TestContext) {
   db.run('UPDATE context_items SET pruned_at = 1 WHERE item_id = ?', [unknown]);
   db.run("UPDATE context_items SET pc = 'fixture' WHERE item_id = ?", [alone]);
 
+  // No named search rows here. Even a matching callId inside the payload cannot establish origin.
+  const legacyRun = 'run_legacy';
+  journal.start({ id: legacyRun, agentId: agent.id, trigger: 'manual' });
+  journal.item(legacyRun, { kind: 'tool_call', name: 'ordinary', data: { callId: 'legacy', args: {} } });
+  const legacyResult = (name?: string) => {
+    const result = journal.item(legacyRun, { kind: 'tool_result', name,
+      data: { callId: 'legacy', output: name ? 'visible output' : 'private output' } });
+    if (!name) denied.add(result.id);
+    return ledger.record(agent.id, 'legacy', { kind: 'tool', runId: legacyRun, ref: `item:${result.id}`, title: name ?? 'private title' }).itemId;
+  };
+  const unresolved = legacyResult();
+  const named = legacyResult('ordinary');
+
   // A virtual column sees actual reads, including SELECT *, JSON extraction in SQLite and reads
   // hidden by best-effort journal catches. Allowed rows in the same run exercise the spy too.
   const reads: string[] = [];
@@ -105,7 +118,7 @@ function replayFixture(t: TestContext) {
     assert.equal(search.mock.callCount(), 0);
     assert.equal(run.mock.callCount(), 0);
   };
-  return { registry, services, turn, ledger, ids: [pair, alone, unknown, conflict, unkeyed, mislabeled], ordinary, ordinarySolo, check, reads };
+  return { registry, services, turn, ledger, ids: [pair, alone, unknown, conflict, unkeyed, mislabeled], ordinary, ordinarySolo, unresolved, named, check, reads };
 }
 
 test('registry refuses or withholds search pairs and lone results before opening either journal row', async t => {
@@ -146,6 +159,18 @@ test('a concurrent resend under another tool cannot join a running search or exe
   assert.doesNotMatch(JSON.stringify(retry), /private/);
   assert.equal(search.mock.callCount(), 1);
   assert.equal(run.mock.callCount(), 0);
+});
+
+test('ledger never reads an unnamed unkeyed result even when the run has only an ordinary call', t => {
+  const { ledger, unresolved, named, check, reads } = replayFixture(t);
+  assert.ok(ledger.original(agent.id, 'legacy', unresolved)?.withheld);
+  assert.equal(reads.length, 0);
+  const view = ledger.view(agent.id, 'legacy');
+  assert.doesNotMatch(JSON.stringify([view, ledger.items(agent.id, 'legacy')]), /private/);
+  assert.equal(view.find(row => row.itemId === named)?.call?.output, 'visible output');
+  assert.equal(ledger.original(agent.id, 'legacy', named)?.text, 'visible output');
+  assert.ok(reads.length > 0);
+  check();
 });
 
 test('ledger withholds search pairs, lone and unresolved results before original, bulk or sidecar reads', async t => {
