@@ -31,7 +31,6 @@ export function rig(options: { scopeOf?: ScopeOf; started?: boolean } = {}) {
   applyRangeSchema(h.db);
   const services = h.services as unknown as RuntimeServices;
   const settings = { profile: { name: 'Alex' } };
-  const controls = { backfill: false };
   const journal = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
   Object.assign(services, {
     settings: { get: () => settings },
@@ -52,8 +51,7 @@ export function rig(options: { scopeOf?: ScopeOf; started?: boolean } = {}) {
   };
   const make = (injectRunner = true): RangeTagger => new RangeTagger({
     services: () => services,
-    backfillEnabled: () => controls.backfill,
-    ...(injectRunner ? { helper: () => ({ run, local: false }) } : {}),
+    ...(injectRunner ? { syntheticRunner: run } : {}),
     scopeOf: options.scopeOf ?? (() => 'company'), // synthetic test fixture, never a production default
   });
   const tagger = make();
@@ -70,5 +68,5 @@ export function rig(options: { scopeOf?: ScopeOf; started?: boolean } = {}) {
     h.clock.advance(1000);
     return { id, items };
   };
-  return { ...h, controls, journal, tagger, make, calls, replies, turn, repo: new RangeRepo(h.db), kv: new KvRepo(h.db) };
+  return { ...h, journal, tagger, make, calls, replies, turn, repo: new RangeRepo(h.db, h.clock.now()), kv: new KvRepo(h.db) };
 }

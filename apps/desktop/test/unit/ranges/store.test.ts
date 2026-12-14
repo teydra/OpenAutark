@@ -18,7 +18,7 @@ test('a range, its tags and its examples come back as they were written, and go 
   const db = new Db(':memory:');
   migrate(db);
   applyRangeSchema(db);
-  const repo = new RangeRepo(db);
+  const repo = new RangeRepo(db, 0);
   const range: Range = {
     id: 'ep_1', stream: 'agent:ag_alpha', fromItem: 'ri_1', toItem: 'ri_2', tFrom: 10, tTo: 20, by: 'Alpha', agentId: 'ag_alpha',
     kind: 'result', tags: ['mosaics'], keywords: ['grout'], gist: 'Shaped the clay pawns', scope: 'company', origins: [], closed: false, size: 2,
@@ -26,11 +26,10 @@ test('a range, its tags and its examples come back as they were written, and go 
   assert.deepEqual(repo.save(range), range);
   assert.deepEqual(repo.list('agent:ag_alpha'), [range]);
   assert.equal(repo.save({ ...range, gist: '' }).gist, 'Shaped the clay pawns', 'an empty gist keeps the stored one');
-  assert.deepEqual(repo.open('agent:ag_alpha', {}), range);
-  assert.equal(repo.open('agent:ag_alpha', { before: 20 }), undefined);
-  assert.equal(repo.open('agent:ag_alpha', { since: 21 }), undefined);
+  assert.deepEqual(repo.open('agent:ag_alpha'), range);
+  assert.equal(new RangeRepo(db, 20).open('agent:ag_alpha'), undefined, 'a new session cannot continue a prior range');
   repo.close('ep_1');
-  assert.equal(repo.open('agent:ag_alpha', {}), undefined);
+  assert.equal(repo.open('agent:ag_alpha'), undefined);
 
   const tag = { name: 'mosaics', kind: 'topic' as const, aliases: ['tilework'], uses: 2, scope: 'company' as const };
   repo.saveTag('mosaics', tag, 5);
@@ -55,7 +54,7 @@ test('Forget takes the ranges, tags and examples whose words match', () => {
   const db = new Db(':memory:');
   migrate(db);
   applyRangeSchema(db);
-  const repo = new RangeRepo(db);
+  const repo = new RangeRepo(db, 0);
   const range = (id: string, gist: string): Range => ({
     id, stream: 'agent:ag_alpha', fromItem: 'ri_1', toItem: 'ri_1', tFrom: 1, tTo: 1, by: 'Alpha', kind: 'fact', tags: [], keywords: [],
     gist, scope: 'company', origins: [], closed: true, size: 1,

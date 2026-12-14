@@ -45,13 +45,12 @@ export function listTags(tags: readonly Tag[], text: string, limit = LISTED_TAGS
   return [...unique].sort((a, b) => Number(named(b)) - Number(named(a)) || b.uses - a.uses).slice(0, limit);
 }
 
-/** The tags one call offers the model as candidates, each with the line of the first piece it was put on. */
+/** Only offer tags with an eligible gist from this session. */
 export function candidates(repo: RangeRepo, scope: RangeScope, text: string): (Tag & { about?: string })[] {
   const first = repo.firstGists(scope);
-  return listTags(repo.tags(scope), text).map((tag) => {
-    const about = first.get(`${tag.scope}\n${tag.name}`);
-    return about ? { ...tag, about } : tag;
-  });
+  const key = (tag: Tag) => `${tag.scope}\n${tag.name}`;
+  const eligible = repo.tags(scope).filter((tag) => first.has(key(tag)));
+  return listTags(eligible, text).map((tag) => ({ ...tag, about: first.get(key(tag)) }));
 }
 
 /**

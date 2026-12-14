@@ -46,7 +46,17 @@ export interface TagExample { words: string; tags: string[]; gist: string }
 export class RangeRepo {
   private readonly db: Db;
   private readonly self: string;
-  constructor(db: Db, self = '') { this.db = db; this.self = self; }
+  readonly start: { at: number; messages: number; runs: number; ranges: number };
+
+  constructor(db: Db, at: number, self = '') {
+    this.db = db;
+    this.self = self;
+    // Capture only the last rowids. Timestamps alone cannot distinguish same-tick rows, edits or late finishes.
+    this.start = db.get<RangeRepo['start']>(`SELECT ? AS at,
+      COALESCE((SELECT MAX(rowid) FROM messages), 0) AS messages,
+      COALESCE((SELECT MAX(rowid) FROM runs), 0) AS runs,
+      COALESCE((SELECT MAX(rowid) FROM ranges), 0) AS ranges`, [at])!;
+  }
 
   get(id: string): Range | undefined {
     const row = this.db.get(`${SELECT} WHERE r.id = ?`, [id]);
@@ -58,12 +68,10 @@ export class RangeRepo {
     return this.db.all(`${SELECT} WHERE r.stream = ? ORDER BY r.t_from, r.rowid`, [stream]).map(toRange);
   }
 
-  /** The piece a stream may go on with: its newest one that is not closed. `since`/`before` keep the live tagger and the
-   *  backfill on their own side of the moment tagging began. */
-  open(stream: string, span: { since?: number; before?: number }): Range | undefined {
-    // Model continuation uses only the model's own gist, never the canonical task result used by get/list.
-    const row = this.db.get(`SELECT * FROM ranges WHERE stream = ? AND closed = 0 AND t_to >= ? AND t_to < ? ORDER BY t_to DESC, rowid DESC LIMIT 1`,
-      [stream, span.since ?? 0, span.before ?? Number.MAX_SAFE_INTEGER]);
+  /** Continue only a range created since this tagger started. Use its own gist, never the canonical task result. */
+  open(stream: string): Range | undefined {
+    const row = this.db.get(`SELECT * FROM ranges NOT INDEXED WHERE stream = ? AND closed = 0 AND rowid > ? ORDER BY t_to DESC, rowid DESC LIMIT 1`,
+      [stream, this.start.ranges]);
     return row ? toRange(row) : undefined;
   }
 
@@ -76,9 +84,9 @@ export class RangeRepo {
     let rows: Array<{ source: string; at: number }>;
     if (kind === 'chat') {
       rows = this.db.all(
-        `SELECT meta AS source, created_at AS at FROM messages WHERE conversation_id = ?
+        `SELECT meta AS source, created_at AS at FROM messages WHERE conversation_id = ? AND rowid > ? AND created_at >= ?
            AND seq BETWEEN (SELECT seq FROM messages WHERE id = ?) AND (SELECT seq FROM messages WHERE id = ?)
-           AND (json_type(meta, '$.origins') IS NOT NULL OR json_type(meta, '$.origin') IS NOT NULL)`, [id, fromItem, toItem]);
+           AND (json_type(meta, '$.origins') IS NOT NULL OR json_type(meta, '$.origin') IS NOT NULL)`, [id, this.start.messages, this.start.at, fromItem, toItem]);
     } else {
       const end = (item: string) => this.db.get<{ ended: number; pos: number; seq: number }>(
         'SELECT runs.ended_at AS ended, runs.rowid AS pos, i.seq AS seq FROM run_items i JOIN runs ON runs.id = i.run_id WHERE i.id = ?', [item]);
@@ -88,10 +96,11 @@ export class RangeRepo {
       const whose = kind === 'agent' ? 'runs.agent_id = ? AND runs.split_id IS NULL' : 'runs.split_id = ?';
       rows = this.db.all(
         `SELECT i.data AS source, i.created_at AS at FROM runs JOIN run_items i ON i.run_id = runs.id
-           WHERE ${whose} AND ${OWN_TURNS} AND runs.ended_at BETWEEN ? AND ?
+           WHERE ${whose} AND ${OWN_TURNS} AND runs.rowid > ? AND runs.started_at >= ? AND runs.ended_at BETWEEN ? AND ?
+           AND i.created_at >= ?
            AND (runs.ended_at, runs.rowid, i.seq) BETWEEN (?, ?, ?) AND (?, ?, ?)
            AND (json_type(i.data, '$.origins') IS NOT NULL OR json_type(i.data, '$.origin') IS NOT NULL)`,
-        [id, this.self, from.ended, to.ended, from.ended, from.pos, from.seq, to.ended, to.pos, to.seq]);
+        [id, this.self, this.start.runs, this.start.at, from.ended, to.ended, this.start.at, from.ended, from.pos, from.seq, to.ended, to.pos, to.seq]);
     }
     const origins = new Set<string>();
     let oldestGoogle: number | undefined;
@@ -139,8 +148,8 @@ export class RangeRepo {
 
   /** Whether the same decision is already there: the same words in the same scope within a week (a yes reported twice). */
   hasDecision(scope: RangeScope, gist: string, at: number): boolean {
-    return Boolean(this.db.get(`SELECT 1 FROM ranges WHERE scope = ? AND t_to BETWEEN ? AND ? AND kind IN ('decision', 'rule') AND lower(gist) = lower(?) LIMIT 1`,
-      [scope, at - 7 * 86_400_000, at + 7 * 86_400_000, gist]));
+    return Boolean(this.db.get(`SELECT 1 FROM ranges WHERE rowid > ? AND scope = ? AND t_to BETWEEN ? AND ? AND kind IN ('decision', 'rule') AND lower(gist) = lower(?) LIMIT 1`,
+      [this.start.ranges, scope, at - 7 * 86_400_000, at + 7 * 86_400_000, gist]));
   }
 
   removeStream(stream: string): number {
@@ -177,10 +186,10 @@ export class RangeRepo {
   firstGists(scope: RangeScope): Map<string, string> {
     // SQLite takes the bare `gist` from the row that holds the MIN.
     return new Map(this.db.all(
-      `SELECT r.scope, j.value AS name, r.gist, MIN(r.t_from) FROM ranges r, json_each(r.tags) j
-         WHERE r.scope IN ('company', ?) AND r.gist <> ''
+      `SELECT r.scope, j.value AS name, r.gist, MIN(r.t_from) FROM ranges r NOT INDEXED, json_each(r.tags) j
+         WHERE r.rowid > ? AND r.scope IN ('company', ?) AND r.gist <> ''
            AND NOT EXISTS (SELECT 1 FROM json_each(r.origins) o WHERE o.value = ? OR substr(o.value, 1, ?) = ?)
-         GROUP BY r.scope, j.value`, [scope, UNKNOWN_ORIGIN, GOOGLE_ORIGIN.length, GOOGLE_ORIGIN])
+         GROUP BY r.scope, j.value`, [this.start.ranges, scope, UNKNOWN_ORIGIN, GOOGLE_ORIGIN.length, GOOGLE_ORIGIN])
       .map((row) => [`${row.scope}\n${row.name}`, String(row.gist)]));
   }
 

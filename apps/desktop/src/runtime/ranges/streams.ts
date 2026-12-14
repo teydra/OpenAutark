@@ -6,15 +6,16 @@
 
 import type { Db } from '../db/database.ts';
 import type { Run } from '../../shared/model/runs.ts';
-import { parseStream, streamKey, type Range, type RangeScope } from '../../shared/model/ranges.ts';
+import { parseStream, type Range, type RangeScope } from '../../shared/model/ranges.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
-import { OWN_TURNS } from '../store/ranges.ts';
+import { OWN_TURNS, type RangeRepo } from '../store/ranges.ts';
 import { RunItemRepo, RunRepo } from '../store/runs.ts';
 import { chatLines, cut, runLines, type Line } from './lines.ts';
 import type { ScopeOf } from './scope.ts';
 
 export interface StreamContext {
   db: Db;
+  start: RangeRepo['start'];
   scopeOf: ScopeOf;
   /** This PC's device id. */
   self: string;
@@ -48,24 +49,18 @@ export interface Read {
 const CHAT_ROWS = 200;
 const RUNS_A_READ = 20;
 
-/** The position just before everything from `at` on. */
-export function startAt(db: Db, stream: string, at: number): number[] {
+/** Every page stays above the session's initial rowids, including the first read of a newly marked stream. */
+export function readStream(ctx: StreamContext, stream: string, after: readonly number[], limit: number): Read {
   const parsed = parseStream(stream)!;
-  if (parsed.kind !== 'chat') return [at, 0, 0];
-  const row = db.get<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM messages WHERE conversation_id = ? AND created_at < ?', [parsed.id, at]);
-  return [Number(row?.seq ?? 0)];
+  return parsed.kind === 'chat' ? readChat(ctx, parsed.id, after) : readRuns(ctx, parsed.kind, parsed.id, after, limit);
 }
 
-/** The next rows after `after`, older than `until`, until there are `limit` lines or none are left. */
-export function readStream(ctx: StreamContext, stream: string, after: readonly number[], until: number, limit: number): Read {
-  const parsed = parseStream(stream)!;
-  return parsed.kind === 'chat' ? readChat(ctx, parsed.id, after, until) : readRuns(ctx, parsed.kind, parsed.id, after, until, limit);
-}
-
-function readChat(ctx: StreamContext, conversationId: string, after: readonly number[], until: number): Read {
-  const rows = ctx.db.all<{ id: string; seq: number; state: string; kind: string; created_at: number }>(
-    'SELECT id, seq, state, kind, created_at FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq LIMIT ?',
-    [conversationId, after[0] ?? 0, CHAT_ROWS]);
+function readChat(ctx: StreamContext, conversationId: string, after: readonly number[]): Read {
+  // Seek past the startup rowid. The conversation/seq index would walk the chat from its first message.
+  const rows = ctx.db.all<{ id: string; seq: number; state: string; kind: string }>(
+    `SELECT id, seq, state, kind FROM messages NOT INDEXED WHERE conversation_id = ? AND rowid > ? AND created_at >= ?
+       AND seq > ? ORDER BY seq LIMIT ?`,
+    [conversationId, ctx.start.messages, ctx.start.at, after[0] ?? 0, CHAT_ROWS]);
   const messages = new MessageRepo(ctx.db);
   const room = ctx.db.get<{ id: string }>('SELECT id FROM tasks WHERE id = ?', [conversationId])?.id;
   const entries: Entry[] = [];
@@ -73,8 +68,7 @@ function readChat(ctx: StreamContext, conversationId: string, after: readonly nu
   let scanned: RangeScope | undefined;
   const finish = (more: boolean): Read => ({ entries, end, more, ...(!entries.length && scanned ? { skippedScope: scanned } : {}) });
   for (const row of rows) {
-    // a line still being written, or one past this pass: read on from here next time (never step over it)
-    if (row.state === 'streaming' || row.created_at >= until) return finish(false);
+    if (row.state === 'streaming') return finish(false);
     const at = [Number(row.seq)];
     const message = row.kind === 'text' || row.kind === 'answer' ? messages.get(row.id) : undefined;
     if (message) {
@@ -104,13 +98,15 @@ function aboutOf(run: Run): string {
   return run.taskId ? 'task turn' : run.conversationId ? 'chat turn' : '';
 }
 
-function readRuns(ctx: StreamContext, kind: 'agent' | 'part', id: string, after: readonly number[], until: number, limit: number): Read {
-  const [ended = 0, rowid = 0, seq = 0] = after;
+function readRuns(ctx: StreamContext, kind: 'agent' | 'part', id: string, after: readonly number[], limit: number): Read {
+  const [ended = ctx.start.at, rowid = 0, seq = 0] = after;
   const own = kind === 'agent' ? 'agent_id = ? AND split_id IS NULL' : 'split_id = ?';
   const rows = ctx.db.all<{ pos: number; id: string; ended_at: number }>(
     `SELECT rowid AS pos, id, ended_at FROM runs WHERE ${own} AND ended_at IS NOT NULL AND status NOT IN ('queued', 'running')
-       AND ${OWN_TURNS} AND ended_at < ? AND (ended_at > ? OR (ended_at = ? AND rowid >= ?)) ORDER BY ended_at, rowid LIMIT ?`,
-    [id, ctx.self, until, ended, ended, rowid, RUNS_A_READ]);
+       AND ${OWN_TURNS} AND rowid > ? AND started_at >= ?
+       AND NOT EXISTS (SELECT 1 FROM run_items WHERE run_id = runs.id AND created_at < ?)
+       AND (ended_at > ? OR (ended_at = ? AND rowid >= ?)) ORDER BY ended_at, rowid LIMIT ?`,
+    [id, ctx.self, ctx.start.runs, ctx.start.at, ctx.start.at, ended, ended, rowid, RUNS_A_READ]);
   const runs = new RunRepo(ctx.db);
   const items = new RunItemRepo(ctx.db);
   const entries: Entry[] = [];
@@ -151,7 +147,8 @@ export function tailOf(ctx: StreamContext, range: Pick<Range, 'stream' | 'fromIt
     const last = messages.get(range.toItem);
     if (first?.conversationId === parsed.id && last?.conversationId === parsed.id) {
       const rows = ctx.db.all<{ id: string }>(`SELECT id FROM messages WHERE conversation_id = ? AND seq BETWEEN ? AND ?
-        AND kind IN ('text', 'answer') ORDER BY seq DESC LIMIT ?`, [parsed.id, first.seq, last.seq, lines]);
+        AND rowid > ? AND created_at >= ? AND kind IN ('text', 'answer') ORDER BY seq DESC LIMIT ?`,
+        [parsed.id, first.seq, last.seq, ctx.start.messages, ctx.start.at, lines]);
       const inScope = rows.reverse().map((row) => messages.get(row.id))
         .filter((message): message is NonNullable<typeof message> => Boolean(message && ctx.scopeOf(ctx.db, message) === range.scope));
       found = chatLines(inScope);
@@ -176,13 +173,4 @@ export function headerOf(db: Db, stream: string): string {
   if (parsed.kind === 'agent') return 'an agent work log';
   if (parsed.kind === 'part') return 'a split-part work log';
   return db.get('SELECT 1 FROM tasks WHERE id = ?', [parsed.id]) ? 'a task thread' : 'a chat';
-}
-
-/** The streams with something said or a turn ended in [since, until). */
-export function activeStreams(db: Db, self: string, since: number, until: number): string[] {
-  const chats = db.all<{ id: string }>(`SELECT DISTINCT conversation_id AS id FROM messages WHERE created_at >= ? AND created_at < ? AND kind IN ('text', 'answer')`, [since, until]);
-  const runs = db.all<{ agent_id: string; split_id: string | null }>(
-    `SELECT DISTINCT agent_id, split_id FROM runs WHERE ${OWN_TURNS} AND ended_at >= ? AND ended_at < ?`, [self, since, until]);
-  return [...chats.map((row) => streamKey('chat', row.id)),
-    ...new Set(runs.map((row) => (row.split_id ? streamKey('part', row.split_id) : streamKey('agent', row.agent_id))))];
 }

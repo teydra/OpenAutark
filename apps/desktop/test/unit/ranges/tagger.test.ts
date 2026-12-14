@@ -1,5 +1,5 @@
 // The history tagger with a scripted small model: how streams become ranges, what the model may point at,
-// whose scope a range takes, what a finished task and Google data do to it, what never reaches the model, and the backfill.
+// whose scope a range takes, what a finished task and Google data do to it and what never reaches the model.
 
 // The example messages and identities in these tests are invented.
 import test from 'node:test';
@@ -219,11 +219,7 @@ test('a page of ended empty runs moves the cursor and cannot starve the next rea
   for (let i = 0; i < 21; i += 1) h.turn('ag_alpha', []);
   const nonempty = h.turn('ag_alpha', [said('event after empty runs')]);
   const stream = 'agent:ag_alpha';
-  const pass = { key: 'live:' + stream, from: () => [0, 0, 0], until: Number.MAX_SAFE_INTEGER, span: {} };
-  assert.equal(await h.tagger.step(stream, pass), 'more');
-  const position = h.kv.get<number[]>('ranges', pass.key)!;
-  assert.ok(position[1]! > 0);
-  assert.equal(await h.tagger.step(stream, pass), 'done');
+  await h.tagger.drain();
   assert.equal(h.calls.length, 1);
   assert.equal(h.repo.list(stream)[0]!.fromItem, nonempty.items[0]!.id);
   await h.tagger.stop();
@@ -421,47 +417,92 @@ test('with no account the stretch waits; a call that keeps failing is skipped af
   await h.tagger.stop();
 });
 
-test('production-style tagger without an injected runner never starts, even if backfill was enabled', async () => {
-  const h = rig({ started: false });
-  h.controls.backfill = true;
-  h.turn('ag_alpha', [said('older work')]);
+test('without an injected runner the tagger stays idle', async () => {
+  let reads = 0;
+  const h = rig({ started: false, scopeOf: () => { reads++; return 'company'; } });
   const held = h.make(false);
   held.start();
   h.turn('ag_alpha', [said('new work')]);
+  h.clock.advance(HOUR);
   await held.tick();
-  assert.equal(h.kv.get('ranges', 'since'), undefined);
-  assert.equal(h.kv.get('ranges', 'backfill'), undefined);
+  await held.drain();
+  assert.equal(reads, 0);
+  assert.deepEqual(h.kv.list('ranges'), []);
   assert.deepEqual(h.repo.list('agent:ag_alpha'), []);
   await held.stop();
 });
 
-test('the backfill is off until switched on, reads the old history bucket by bucket and resumes from its cursor', async () => {
+test('a late insert with an old message or run item stays out of the fresh batch', async () => {
+  const h = rig();
+  const chat = h.chats.create({ agentIds: ['ag_alpha'], createdBy: HUMAN_ID }).id;
+  const earlier = h.clock.now() - HOUR;
+  const message = h.chats.send({ conversationId: chat, authorId: HUMAN_ID, body: 'Late copy' });
+  h.db.run('UPDATE messages SET created_at = ? WHERE id = ?', [earlier, message.id]);
+  const turn = h.turn('ag_alpha', [['tasks.add', {}]]);
+  h.db.run('UPDATE run_items SET created_at = ? WHERE run_id = ?', [earlier, turn.id]);
+  await h.tagger.drain();
+  assert.equal(h.calls.length, 0);
+  assert.deepEqual(h.repo.tags('company'), []);
+  await h.tagger.stop();
+});
+
+test('only fresh chat and run events are tagged, even at the startup timestamp or with stale cursors', async () => {
   const h = rig({ started: false });
+  const chat = h.chats.create({ agentIds: ['ag_alpha'], createdBy: HUMAN_ID }).id;
   h.turn('ag_alpha', [['tasks.add', {}]]);
-  h.clock.advance(7 * HOUR);
-  h.turn('ag_alpha', [['chat.send', {}]]);
-  h.clock.advance(HOUR);
+  const old = h.chats.send({ conversationId: chat, authorId: HUMAN_ID, body: 'Earlier chat line' });
+  h.journal.start({ id: 'in_flight', agentId: 'ag_alpha', trigger: 'message', engine: 'claude' });
+  h.journal.item('in_flight', { kind: 'tool_call', name: 'chat.send', data: {} });
+  h.kv.set('ranges', 'since', 0, 0);
+  h.kv.set('ranges', 'live:agent:ag_alpha', [0, 0, 0], 0);
+  h.kv.set('ranges', `live:chat:${chat}`, [0], 0);
+  const stale = h.kv.list('ranges');
+
   h.tagger.start();
-  await h.tagger.tick();
+  await h.tagger.drain();
+  h.bus.emit('message.updated', old);
+  h.journal.finish('in_flight', { status: 'done' });
+  await h.tagger.drain();
   assert.equal(h.calls.length, 0);
 
-  h.controls.backfill = true;
+  const sent = h.chats.send({ conversationId: chat, authorId: HUMAN_ID, body: 'Fresh chat line' });
+  const fresh = h.turn('ag_alpha', [said('fresh turn')]);
+  h.clock.advance(HOUR);
   await h.tagger.tick();
-  assert.equal(h.calls.length, 1);
-  assert.equal(h.calls[0]!.allowPaid, false, 'a job that runs by itself never uses a paid account');
-  assert.match(h.calls[0]!.prompt, /tasks\.add/);
-  assert.doesNotMatch(h.calls[0]!.prompt, /chat\.send/);
+  assert.equal(h.calls.length, 2);
+  assert.ok(h.calls.every((call) => call.allowPaid === false));
+  const prompts = h.calls.map((call) => call.prompt).join('\n');
+  assert.match(prompts, /Fresh chat line/);
+  assert.match(prompts, /tasks\.update/);
+  assert.doesNotMatch(prompts, /Earlier chat line|tasks\.add|chat\.send/);
+  assert.deepEqual(h.repo.list(`chat:${chat}`).map((r) => [r.fromItem, r.toItem]), [[sent.id, sent.id]]);
+  assert.deepEqual(h.repo.list('agent:ag_alpha').map((r) => [r.fromItem, r.toItem]), [[fresh.items[0]!.id, fresh.items[0]!.id]]);
+  assert.deepEqual(h.repo.tags('company').map((tag) => [tag.name, tag.uses]), [['mosaics', 2]]);
+  assert.deepEqual(h.kv.list('ranges'), stale);
   await h.tagger.stop();
+});
 
-  const again = h.make(); // the app started anew
-  again.start();
-  await again.tick();
+test('a restart skips offline work and leaves the prior open range and its context behind', async () => {
+  const h = rig();
+  const chat = h.chats.create({ agentIds: ['ag_alpha'], createdBy: HUMAN_ID }).id;
+  const send = (body: string) => h.chats.send({ conversationId: chat, authorId: HUMAN_ID, body });
+  const prior = send('Prior session line');
+  h.replies.push(answer([piece(1, 1, { gist: 'Prior session gist', tags: [{ name: 'prior topic', kind: 'topic' }] })]));
+  await h.tagger.drain();
+  await h.tagger.stop();
+  send('Offline line');
+  const next = h.make();
+  next.start();
+  h.clock.advance(HOUR);
+  await next.tick();
+  assert.equal(h.calls.length, 1);
+  const fresh = send('Next session line');
+  await next.drain();
   assert.equal(h.calls.length, 2);
-  assert.match(newLines(h.calls[1]!.prompt), /chat\.send/);
-  assert.doesNotMatch(newLines(h.calls[1]!.prompt), /tasks\.add/);
-  await again.tick();
-  await again.tick();
-  assert.equal(h.calls.length, 2);
-  assert.equal(h.kv.get<{ done?: true }>('ranges', 'backfill')!.done, true);
-  await again.stop();
+  assert.match(h.calls[1]!.prompt, /Next session line/);
+  assert.match(h.calls[1]!.prompt, /OPEN PIECE: none/);
+  assert.doesNotMatch(h.calls[1]!.prompt, /Prior session|Offline line|prior topic/);
+  assert.deepEqual(h.repo.list(`chat:${chat}`).map((r) => [r.fromItem, r.toItem]), [[prior.id, prior.id], [fresh.id, fresh.id]]);
+  assert.deepEqual(h.kv.list('ranges'), []);
+  await next.stop();
 });
