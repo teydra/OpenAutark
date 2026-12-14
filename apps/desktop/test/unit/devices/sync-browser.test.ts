@@ -135,7 +135,7 @@ test('a home that was off for several states still hears the sign-out', async ()
   onA.state = state(cookie('a', '2'));
   await hooks(a).closing(sessionOf(onA, 3000)); // one more state after it
   await calm();
-  for (const other of [a, b]) { net.together(other, c); other.sync.engine.online('C'); c.sync.engine.online(other.id); }
+  for (const other of [a, b]) { net.together(other, c); other.sync.core.online('C'); c.sync.core.online(other.id); }
   await arrived(c, 'the latest state on C', 2);
   await hooks(c).opened(sessionOf(onC, 0));
   assert.deepEqual(onC.state.cookies, [cookie('a', '2')]);

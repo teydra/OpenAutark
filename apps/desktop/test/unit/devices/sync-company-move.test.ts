@@ -1,8 +1,8 @@
 // Konrad 26.11.2026 (company move, ORENDA #854 point 2): a company agent the company moves to an employee's PC takes along
-// what it runs with – its setup (SETUP in its row) and its record (ledger.ts); the plans that PC shares are units of the sync from the start (kinds/logins.ts) – and
+// what it runs with – its setup (SETUP in its row); the plans that PC shares travel from the start (kinds/logins.ts) – and
 // what it writes there in the company's chats comes back to the company. Two simulated PCs: the company's (CEO) PC dev_a
 // and Lena's PC dev_e. Only for the agent moved there; a company PC or an employee's PC of an older release keeps working
-// as before (setup stripped, lines dropped quietly, no record, the move goes on).
+// as before (setup stripped, lines dropped quietly, the move goes on).
 // Owns: these assertions only. Never: a real mesh, engine or login file outside a temporary folder.
 
 import { test } from 'node:test';
@@ -14,7 +14,6 @@ import { agent } from '../chat/harness.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { asPerson, takenFrom } from '../../../src/runtime/devices/sync/employee.ts';
 import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
-import { receiveLedger } from '../../../src/runtime/devices/sync/ledger.ts';
 import { isArriving, noteMove, startMoves } from '../../../src/runtime/agents/move.ts';
 import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import { loginFiles } from '../../../src/runtime/accounts/cli-homes.ts';
@@ -25,7 +24,6 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { memoryDb, recordingBus, silentLog } from './fakes.ts';
-import { record as ledgerRecord, row as ledgerRow } from './sync-ledger-rig.ts';
 import { link, makePc, Net, record, settle, type Pc } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
@@ -52,18 +50,17 @@ const systemMd = (pc: Pc, id: string): string => pc.h.org.instructions(id);
 
 type MovePc = Pc;
 
-/** A PC with the record sync and the moves on its mesh (`old`: an older release – no record sync, no hand-over for this link). */
+/** A PC with the sync and the moves on its mesh (`old`: an older release – no hand-over for this link). */
 function pcOf(net: Net, id: string, old = false): MovePc {
-  const pc = makePc(net, id, 0, { kinds: { note: noteMove } }); // the records are units of its sync (kinds/record.ts)
+  const pc = makePc(net, id);
   dbOrg(pc);
   const refuse = async () => { throw new WorkforceError('forbidden', 'This link does not run that method on this PC.'); }; // an older mesh: method for 'ceo' links only
-  pc.handlers.set('sync.ledger', old ? refuse : (params, from) => receiveLedger(pc.h.services, params, from));
   Object.assign(pc.h.services.dispatcher, { leave: async () => true });
   startMoves(pc.h.services, { mesh: { register: (method, handler) => { pc.handlers.set(method, old ? refuse : (params, from) => handler(params, from, new AbortController().signal)); } } });
   return pc;
 }
 
-/** The company PC with Mira and Tom, their records, and Lena's PC joined as her employee PC; both linked and caught up. */
+/** The company PC with Mira and Tom, and Lena's PC joined as her employee PC; both linked and caught up. */
 async function company(options: { oldCompany?: boolean; oldEmployee?: boolean } = {}) {
   const net = new Net();
   const a = pcOf(net, 'dev_a', options.oldCompany);
@@ -74,9 +71,6 @@ async function company(options: { oldCompany?: boolean; oldEmployee?: boolean } 
     a.h.org.add(one);
     a.h.bus.emit('agent.upserted', one); // hired: the moves know where it runs
   }
-  ledgerRow(a, 'message', { agentId: MIRA, ref: 'msg:msg_m1', title: 'Mira one' });
-  ledgerRow(a, 'message', { agentId: MIRA, ref: 'msg:msg_m2', title: 'Mira two' });
-  ledgerRow(a, 'message', { agentId: TOM, ref: 'msg:msg_t1', title: 'Tom one' });
   link(a, e, LENA);
   assert.ok(await a.sync.catchUp('dev_e', undefined));
   await settle();
@@ -86,7 +80,7 @@ async function company(options: { oldCompany?: boolean; oldEmployee?: boolean } 
 const agentRow = (pc: Pc, id: string) => pc.h.db.get<{ instructions: string; model_policy: string; device_id: string | null }>(
   'SELECT instructions, model_policy, device_id FROM agents WHERE id = ?', [id]);
 
-/** Waits until `check` holds (a move's leave, hand-over and record go in steps), at most 2 s. */
+/** Waits until `check` holds (a move's leave and hand-over go in steps), at most 2 s. */
 async function until(check: () => boolean): Promise<void> {
   for (const end = Date.now() + 2_000; !check() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 5));
 }
@@ -113,28 +107,6 @@ test('setup: an agent moved to her PC takes its SYSTEM.md and model choice along
   assert.equal(homeElsewhere(a.h.services, MIRA), 'dev_e', 'the company PC gave her up (point 1)');
 });
 
-test('record: the moved agent\'s record goes to her PC before its first turn there, no other agent\'s; her PC takes only the company\'s agents', async () => {
-  const { net, a, e } = await company();
-  const note = await moveMira(a, e);
-  assert.deepEqual(ledgerRecord(e, 'main', MIRA).map((item) => item.title), ['Mira one', 'Mira two'], 'her record is on Lena\'s PC');
-  assert.ok(ledgerRecord(e, 'main', MIRA).every((item) => item.pc === 'dev_a'), 'written as the company PC wrote it');
-  assert.deepEqual(ledgerRecord(e, 'main', TOM), [], 'Tom\'s record never goes there');
-  assert.match(note, /moved from dev_a; my record came with me/, 'she reads that her record came');
-  const sent = net.calls.filter((call) => call.method === 'sync.units' && call.to === 'dev_e').flatMap((call) => ((call.params as { units?: Array<{ k: string; id: string; s: unknown }> }).units ?? []).filter((unit) => unit.k === 'record'));
-  assert.ok(sent.length > 0 && sent.every((unit) => unit.id.startsWith(`${MIRA}/`)), 'only her record entries went there');
-
-  // From the employer only the company's own agents' entries are taken; nothing comes back from her PC.
-  e.h.org.add(agent('ag_own', 'Own'));
-  const forged = { ...sent[0], id: sent[0].id.replace(MIRA, 'ag_own'), v: '1.1.999', s: { ...(sent[0].s as { row: Record<string, unknown> }), row: { ...(sent[0].s as { row: Record<string, unknown> }).row, agent_id: 'ag_own' } } };
-  await e.handlers.get('sync.units')!({ units: [forged] }, 'dev_a');
-  assert.deepEqual(ledgerRecord(e, 'main', 'ag_own'), [], 'an entry for her own agent from the company is left out');
-  await assert.rejects(receiveLedger(e.h.services, { op: 'fetch', agentId: MIRA, ids: [] }, 'dev_a'), /takes no record/);
-  ledgerRow(e, 'assistant', { agentId: MIRA, title: 'learnt there' });
-  await new Promise((resolve) => setTimeout(resolve, 1_200)); // the record kind looks every second
-  await settle();
-  assert.deepEqual(ledgerRecord(a, 'main', MIRA).map((item) => item.title), ['Mira one', 'Mira two'], 'nothing comes back from her PC');
-});
-
 test('lines back: what the moved agent writes in a company chat on her PC reaches the company and is delivered there', async () => {
   const { a, e } = await company();
   await moveMira(a, e);
@@ -155,8 +127,8 @@ test('lines back: what the moved agent writes in a company chat on her PC reache
   const tom = e.h.chats.send({ conversationId: chat.id, authorId: TOM, body: 'Not from here.' });
   await settle();
   assert.equal(a.h.chats.message(tom.id), undefined, 'her PC never sends it');
-  const forged = { t: 'messages', id: tom.id, at: Date.now(), row: { ...e.h.db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', [tom.id]) } };
-  await a.sync.receive({ items: [forged] }, 'dev_e');
+  const forged = { k: 'messages', id: tom.id, l: 999, at: Date.now(), by: e.device.n, s: { ...e.h.db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', [tom.id]) } };
+  await a.sync.receive([forged], 'dev_e');
   assert.equal(a.h.chats.message(tom.id), undefined, 'the company takes an agent\'s line only from the PC its row names');
 });
 
@@ -178,16 +150,16 @@ test('an older company PC: the setup stays stripped and an agent\'s line from he
   assert.equal(takenFrom({ ...line, row: { ...line.row, state: 'streaming' } }, LENA, db, 'dev_e'), false, 'only a finished line');
 });
 
-test('an older company PC: the agent still moves to her PC and goes on there, its arrival line says the record did not come', async () => {
+test('an older company PC: the agent still moves to her PC and goes on there, its arrival line says what stays there', async () => {
   const { a, e } = await company({ oldCompany: true });
   const note = await moveMira(a, e);
   assert.equal(homeElsewhere(e.h.services, MIRA), undefined, 'it runs on her PC');
   assert.equal(isArriving(e.h.services, MIRA), false, 'not left waiting for a hand-over');
-  assert.match(note, /my record did not come with me/);
+  assert.match(note, /what I did on dev_a stays there/);
 });
 
 test('an older employee\'s PC: the move goes on, the company PC keeps working, nothing is owed in a loop', async () => {
-  const { net, a, e } = await company({ oldEmployee: true });
+  const { a, e } = await company({ oldEmployee: true });
   const next = { ...a.h.org.require(MIRA), deviceId: 'dev_e', updatedAt: a.h.clock.now() + 1 } as Agent;
   a.h.org.add(next);
   a.h.bus.emit('agent.upserted', next);

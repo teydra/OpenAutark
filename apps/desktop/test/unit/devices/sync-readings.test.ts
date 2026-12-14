@@ -45,8 +45,8 @@ test('a reading reaches my other PC and is shown there; the newer one wins, an o
   b.set({ ...b.accounts[0] }); // the account changed, its reading did not
   await settle();
   assert.equal(unitCalls(net, 'readings').length, before, 'an event that changed no reading sends nothing');
-  const older = { units: [{ k: 'readings', id: 'acc_cx', v: `1.${b.device.n}.99`, at: now + 9_000, s: { limits: limits(10, now + 1_000) } }] };
-  await a.handlers.get('sync.units')!(older, 'dev_b');
+  const older = [{ k: 'readings', id: 'acc_cx', l: 1_000_000, by: b.id, at: now + 9_000, s: { limits: limits(10, now + 1_000) } }];
+  await a.sync.receive(older, 'dev_b');
   assert.equal(used(a), 55, 'an older reading never replaces a newer one, whatever its version');
 });
 
@@ -87,7 +87,8 @@ test('only readings: anything malformed is left out, a clock far ahead counts as
   assert.equal(planShared(db, key, ceo, { user: { n: 3, role: 'ceo' } }), true, 'the CEO users\' PCs share every plan');
   assert.equal(planShared(db, key, ceo, member), false, 'an API key is no plan a member\'s PC runs');
   assert.equal(planShared(db, plan('acc_cx'), ceo, member), true, 'the company\'s CLI plan goes to the member');
-  assert.equal(planShared(db, plan('acc_cx', { thisPcOnly: true }), ceo, ceo), false, 'a plan kept on its PC is no one\'s');
+  assert.equal(planShared(db, plan('acc_cx', { thisPcOnly: true }), ceo, ceo), true, 'a person\'s own PCs share it, shared with others or not');
+  assert.equal(planShared(db, plan('acc_cx', { thisPcOnly: true }), ceo, member), false, 'not shared with others');
   assert.equal(planShared(db, plan('acc_own'), member, ceo), false, 'the person\'s own plan never goes to the company');
 });
 

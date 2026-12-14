@@ -1,8 +1,8 @@
 // This device's copy (src/ui/pwa/device-copy.ts, Einfach-Runde 29.11.2026 – the one module that replaced offline-cache.ts,
 // chat-copies.ts and the task details' own handling; Sicher-Runde 19.11.2026 D1/D2 for the snapshot): ONE version for every stored
 // shape (another version or a broken value is not used, and removed); ONE restore at start – the app snapshot with its task
-// details, and the RESTORE_MAX chats written last (never over a list that has lines or live data); ONE watcher that writes only
-// from live data – the snapshot when the page is hidden or left or the connection goes and something changed, a chat's newest KEEP
+// details, and every chat (never over a list that has lines or live data); ONE watcher that writes only
+// from live data – the snapshot when the page is hidden or left or the connection goes and something changed, a chat's
 // lines a second after they changed, never a line on its way – and ONE handler for 4403 (this device was removed): everything
 // is forgotten at once and nothing is written until a PC answers again.
 // Owns: these assertions only. Never: a real IndexedDB, socket or phone (the store is a fake).
@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import {
-  APP_KEY, CHAT_PREFIX, COPY_VERSION, KEEP, RESTORE_MAX, applyCopy, currentCopy, keepDeviceCopy, readAppCopy, readChatCopy, restoreDeviceCopy,
+  APP_KEY, CHAT_PREFIX, COPY_VERSION, applyCopy, currentCopy, keepDeviceCopy, readAppCopy, readChatCopy, restoreDeviceCopy,
 } from '../../../src/ui/pwa/device-copy.ts';
 import type { AppCopy, ChatCopy, CopyStore } from '../../../src/ui/pwa/device-copy.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -98,11 +98,11 @@ test('readChatCopy: only a copy of this version with a time and a list; unusable
   assert.equal(copy.v, COPY_VERSION);
 });
 
-test('restore at start: one call brings the app snapshot (data, session, calendar, task details) and the chats written last; marked by cachedAt', async () => {
+test('restore at start: one call brings the app snapshot (data, session, calendar, task details) and every chat; marked by cachedAt', async () => {
   reset();
   try {
     const entries: Array<[string, unknown]> = [];
-    for (let index = 0; index < RESTORE_MAX + 2; index++) {
+    for (let index = 0; index < 42; index++) {
       entries.push([`${CHAT_PREFIX}r${index}`, { v: COPY_VERSION, at: 1000 + index, list: lines(`r${index}`, 2) } satisfies ChatCopy]);
     }
     entries.push([`${CHAT_PREFIX}broken`, { v: 99, at: 9_999, list: lines('broken', 1) }]);
@@ -111,7 +111,7 @@ test('restore at start: one call brings the app snapshot (data, session, calenda
     messagesFor('r41').value = [line('r41', 9)]; // the newest copy, but this chat already has a line (from the PC)
     const store = fakeStore({ readApp: async () => stored(), readChats: async () => entries });
     const restored = await restoreDeviceCopy(store);
-    assert.deepEqual(restored, { app: true, chats: RESTORE_MAX }, 'the snapshot and at most RESTORE_MAX chats');
+    assert.deepEqual(restored, { app: true, chats: 42 }, 'the snapshot and every chat');
     // the snapshot
     assert.equal(loaded.value, true);
     assert.equal(cachedAt.value, 1_700_000_000_000);
@@ -122,9 +122,7 @@ test('restore at start: one call brings the app snapshot (data, session, calenda
     assert.equal(draftText('ch_main'), 'Hello', 'the saved draft is the field again (composer/draft.ts – no store copy)');
     assert.equal(taskViews.value.get('ta_detail')?.status, 'done', 'a finished task the copy held comes back into the one map');
     // the chats
-    assert.equal(messages.has('r0'), false, 'the oldest copies stay on the device until their chat opens');
-    assert.equal(messages.has('r1'), false);
-    assert.deepEqual(ids('r2'), ['r2_m1', 'r2_m2'], 'the oldest of the kept ones');
+    assert.deepEqual(ids('r0'), ['r0_m1', 'r0_m2'], 'the chat written longest ago is there too');
     assert.deepEqual(ids('r40'), ['r40_m1', 'r40_m2']);
     assert.deepEqual(ids('r41'), ['r41_m9'], 'lines that are there stay');
     for (const id of ['broken', 'empty', 'foreign']) assert.equal(messages.has(id), false, `${id} is no copy`);
@@ -204,12 +202,12 @@ test('the snapshot is written from live data only when the page is hidden or lef
   } finally { stop(); Object.assign(globalThis, before); reset(); }
 });
 
-test('a chat\'s newest KEEP lines are written once, a second after the change – never a line on its way; a forgotten chat loses its copy', async (t) => {
+test('all of a chat\'s lines are written once, a second after the change – never a line on its way; a forgotten chat loses its copy', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   const store = fakeStore();
   const stop = keepDeviceCopy({ store, now: () => 77 });
   t.after(() => { stop(); mock.timers.reset(); rpc.refused.value = null; });
-  for (const message of lines('k_a', KEEP + 10)) putMessage(message, true);
+  for (const message of lines('k_a', 70)) putMessage(message, true);
   putMessage(line('k_b', 1), true);
   mock.timers.tick(999);
   assert.equal(store.chats.length, 0, 'nothing is written while lines still come');
@@ -218,9 +216,9 @@ test('a chat\'s newest KEEP lines are written once, a second after the change �
   const copy = store.chats.find(([id]) => id === 'k_a')![1];
   assert.equal(copy.v, COPY_VERSION);
   assert.equal(copy.at, 77);
-  assert.equal(copy.list.length, KEEP);
-  assert.equal(copy.list[0].seq, 11, 'the newest lines');
-  assert.equal(copy.list.at(-1)!.seq, KEEP + 10);
+  assert.equal(copy.list.length, 70, 'no cap');
+  assert.equal(copy.list[0].seq, 1);
+  assert.equal(copy.list.at(-1)!.seq, 70);
   assert.deepEqual(store.removed, []);
 
   putMessage(line('k_b', 2));

@@ -56,9 +56,9 @@ export function readingOf(value: unknown, now: number): Reading | undefined {
   return { account: item.account, limits: { windows: windows as LimitWindow[], readAt: Math.min(limits.readAt, now + AHEAD_MS), ...(resets ? { resets } : {}) } };
 }
 
-/** A plan whose readings travel: it has a reading, is a plan and is no plan kept on its device. */
+/** A plan whose readings travel: it has a reading and is a plan (who gets them: plan-peers.ts). */
 export const isSharedPlan = (account: Account | undefined): account is Account & { limits: AccountLimits } =>
-  Boolean(account?.limits) && isPlanProvider(account!.provider) && !account!.thisPcOnly;
+  Boolean(account?.limits) && isPlanProvider(account!.provider);
 
 export function readingsKind(s: RuntimeServices): Kind {
   return {

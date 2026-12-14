@@ -22,7 +22,7 @@ import { KvRepo } from '../../../store/kv.ts';
 import { selfId } from '../home.ts';
 import { announcePane } from '../tabs.ts';
 import { closedBetween, mergeSpace, sharedSpace, withoutClosed, withoutIds } from '../tabs-map.ts';
-import { hashOf } from '../units.ts';
+import { hashOf } from '../feed.ts';
 import type { Changed, Kind, State } from './kind.ts';
 
 const NS = 'sync.tabs';

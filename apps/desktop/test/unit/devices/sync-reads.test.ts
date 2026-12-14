@@ -58,10 +58,10 @@ test('a cursor naming a message that comes in the same batch waits for it, and a
   const later = b.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'Later on B' });
   b.h.chats.markRead(chat.id, 'human', later.seq);
   // The read marks are a unit of their own ('reads', kinds/rows.ts): a newer version naming an older message moves nothing.
-  const reads = (readId: string, at: number, counter: number) => ({ k: 'reads', id: chat.id, v: `1.${a.device.n}.${counter}`, at, s: { reads: [['human', readId]] } });
-  await b.sync.receive({ units: [reads(line.id, 9e12, 9000)] }, 'dev_a');
+  const reads = (readId: string, at: number, counter: number) => ({ k: 'reads', id: chat.id, l: counter, at, by: a.id, s: { reads: [['human', readId]] } });
+  await b.sync.receive([reads(line.id, 9e12, 9000)], 'dev_a');
   assert.equal(ownerRead(b, chat.id), later.seq, 'an older cursor never moves it back');
-  await b.sync.receive({ units: [reads('msg_missing', 9e12 + 1, 9001)] }, 'dev_a');
+  await b.sync.receive([reads('msg_missing', 9e12 + 1, 9001)], 'dev_a');
   assert.equal(ownerRead(b, chat.id), later.seq, 'an unknown message changes nothing (it waits)');
 });
 

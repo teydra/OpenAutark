@@ -1,16 +1,17 @@
-// A phone's page reads only its local store (phone-local 02.12.2026; identity-sync §3.7): a PC's sync engine fills the phone's
-// window (ui/pwa/units.ts), and the page's chats with their summaries, each chat's lines, the tasks and the agents come from
-// those units (ui/pwa/local-page.ts, the per-kind step ui/pwa/unit-views.ts) – the same views the PC makes of the same rows,
-// a line's place by its time – and follow every arriving unit; no call loads them. A line on its way is replaced by the
-// PC's row with its id when the phone links again; what fell out of the window goes; a reload shows everything without a
-// call; the one store (ui/pwa/device-copy.ts) keeps no list of its own there and forgets the units on 4403.
+// A phone's page reads only its local store (phone-local 02.12.2026; the CEO 14.12.2026: messages are stored on the device
+// and new ones appended): the phone pulls a PC's change list (ui/pwa/units.ts), and the page's chats with their summaries,
+// each chat's lines, the tasks and the agents come from that store (ui/pwa/local-page.ts, the per-kind step
+// ui/pwa/unit-views.ts) – the same views the PC makes of the same rows, a line's place by its time. A line on its way is
+// replaced by the PC's row with its id when the phone links again; nothing ever falls out; a reload shows everything without
+// a call; the one store (ui/pwa/device-copy.ts) keeps no list of its own there and forgets the rows on 4403.
 // Owns: these assertions. Never: a real channel or IndexedDB (the rig's net and a map).
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { makePc, Net, record, settle, type Pc } from '../devices/sync-net.ts';
-import { PhoneUnits, unitHandlers, type UnitBackend } from '../../../src/ui/pwa/units.ts';
+import { PhoneUnits, type Ask, type UnitBackend } from '../../../src/ui/pwa/units.ts';
+import type { FeedPage } from '../../../src/shared/api/methods-receipts.ts';
 import { LocalPage } from '../../../src/ui/pwa/local-page.ts';
 import { APP_KEY, COPY_VERSION, keepDeviceCopy, restoreDeviceCopy, type AppCopy, type CopyStore } from '../../../src/ui/pwa/device-copy.ts';
 import { readLocal } from '../../../src/ui/lib/local-store.ts';
@@ -18,7 +19,6 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { allAgents, cachedAt, conversationMap, conversations, forgetChat, loadMessages, loadOlder, loaded, markRead, messages, messagesFor, putMessage, settings } from '../../../src/ui/lib/store.ts';
 import { dropTask, taskViews } from '../../../src/ui/lib/task-map.ts';
-import { WINDOW_MS } from '../../../src/shared/window.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { newId } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
@@ -35,10 +35,17 @@ function memoryBackend(): UnitBackend & { data: Map<string, unknown> } {
   };
 }
 
-/** The owner's phone on `net` (device 2 of user 1), answering the PC's sync calls with its store. */
-function phoneOn(net: Net, pc: Pc, backend: UnitBackend): PhoneUnits {
-  const units = new PhoneUnits(backend, () => pc.h.clock.now());
-  const handlers = new Map(Object.entries(unitHandlers(units)).map(([method, handler]) => [method, (params: unknown) => handler(params)]));
+/** What the phone asks `pc` for, as it travels. */
+const askOf = (pc: Pc, pages: FeedPage[] = []) => async (ask: Ask): Promise<FeedPage> => {
+  const page = JSON.parse(JSON.stringify(await pc.sync.core.serve(ask, 'dev_phone'))) as FeedPage;
+  pages.push(page);
+  return page;
+};
+
+/** The owner's phone on `net` (device 2 of user 1): it pulls when the PC says something changed. */
+function phoneOn(net: Net, pc: Pc, backend: UnitBackend, pages?: FeedPage[]): PhoneUnits {
+  const units = new PhoneUnits(backend, askOf(pc, pages));
+  const handlers = new Map([['feed.changed', async () => { await units.pull(); return { ok: true }; }]]);
   net.pcs.set('dev_phone', { id: 'dev_phone', handlers } as unknown as Pc);
   pc.repo.upsert(record('dev_phone', { kind: 'phone' }));
   pc.numbers.know({ list: 'devices', entry: { n: 2, user: 1, kind: 'phone', name: 'Pixel', key: 'key_dev_phone', commOnly: false, addedAt: pc.h.clock.now() } });
@@ -77,7 +84,7 @@ function office(net: Net) {
   new AgentRepo(a.h.db).save(mara); // its row: what travels
   const chat = a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
   const old = a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'weeks ago' });
-  a.h.clock.advance(WINDOW_MS + DAY);
+  a.h.clock.advance(15 * DAY);
   a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'Plan the launch' });
   const read = a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'On it' });
   a.h.clock.advance(1_000);
@@ -90,9 +97,9 @@ function office(net: Net) {
 test('the page reads its store: the chat with its summary, its lines in order, the task and the agent – as the PC shows them, without a call', async (t) => {
   const calls = asPhone(t);
   const net = new Net();
-  const { a, chat, old, task } = office(net);
+  const { a, chat, task } = office(net);
   const units = phoneOn(net, a, memoryBackend());
-  a.sync.engine.online('dev_phone');
+  a.sync.core.online('dev_phone');
   await settle();
   const page = new LocalPage(units);
   t.after(() => page.stop());
@@ -107,14 +114,13 @@ test('the page reads its store: the chat with its summary, its lines in order, t
   assert.equal(shown.importantUnread, pc.importantUnread);
   assert.equal(shown.openTasks, pc.openTasks, 'its open tasks');
   assert.equal(shown.lastMessageAt, pc.last?.createdAt, 'the newest line\'s time');
-  const window = a.h.chats.messages(chat.id).filter((line) => line.id !== old.id);
-  assert.deepEqual(lines(chat.id).map((line) => line.body), window.map((line) => line.body), 'the lines of the window in the PC\'s order – not the old one (it comes by RPC)');
+  assert.deepEqual(lines(chat.id).map((line) => line.body), a.h.chats.messages(chat.id).map((line) => line.body), 'every line in the PC\'s order, old ones too');
   assert.ok(lines(chat.id).every((line) => line.seq === line.createdAt), 'a line\'s place on the phone is its time (a PC\'s seq is that PC\'s own)');
   assert.equal(taskViews.peek().get(task.id)?.title, 'Review the draft');
   assert.equal(taskViews.peek().get(task.id)?.rev, a.h.tasks.get(task.id)?.rev);
   assert.deepEqual(allAgents.peek().find((one) => one.id === 'ag_mara'), new AgentRepo(a.h.db).get('ag_mara'), 'the agent as the PC reads its row');
 
-  // A new line on the PC arrives as a unit: the list and the summary follow.
+  // A new line on the PC arrives as a row: the list and the summary follow.
   a.h.clock.advance(1_000);
   a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'One more thing' });
   await settle();
@@ -136,13 +142,13 @@ test('a chat read on the phone shows 0 there at once – also while the sync lin
   const net = new Net();
   const { a, chat } = office(net);
   const units = phoneOn(net, a, memoryBackend());
-  a.sync.engine.online('dev_phone');
+  a.sync.core.online('dev_phone');
   await settle();
   const page = new LocalPage(units);
   t.after(() => page.stop());
   await page.start();
   assert.equal(conversationMap.peek().get(chat.id)?.unread, 1, 'Mara\'s draft is unread');
-  a.sync.engine.offline('dev_phone'); // the link broke ("The phone did not answer in time"); the call still reaches the PC
+  a.sync.core.offline('dev_phone'); // the link broke ("The phone did not answer in time"); the call still reaches the PC
 
   // The PC's handler (rpc/handlers/chats.ts): the line the phone names, onto its seq there.
   const call = rpc.call as unknown as { mock: { mockImplementation(fn: (method: string, params: { id: string; messageId: string }) => Promise<unknown>): void } };
@@ -159,7 +165,7 @@ test('a chat read on the phone shows 0 there at once – also while the sync lin
   await settle();
   assert.equal(conversationMap.peek().get(chat.id)?.unread, 0, 'still 0 while no unit can come');
 
-  a.sync.engine.online('dev_phone');
+  a.sync.core.online('dev_phone');
   await settle();
   assert.equal(conversationMap.peek().get(chat.id)?.unread, 0, 'the PC\'s unit names the same line: one mark again');
 
@@ -180,12 +186,12 @@ test('a line written offline stands as one on its way; the next link-up brings t
   const net = new Net();
   const { a, chat } = office(net);
   const units = phoneOn(net, a, memoryBackend());
-  a.sync.engine.online('dev_phone');
+  a.sync.core.online('dev_phone');
   await settle();
   const page = new LocalPage(units);
   t.after(() => page.stop());
   await page.start();
-  a.sync.engine.offline('dev_phone');
+  a.sync.core.offline('dev_phone');
 
   const id = newId('msg', a.h.clock.now());
   const sending: Message = {
@@ -203,7 +209,7 @@ test('a line written offline stands as one on its way; the next link-up brings t
   assert.equal(lines(chat.id).filter((line) => line.id === id).length, 1);
   assert.equal(lines(chat.id).find((line) => line.id === id)?.state, 'sending', 'offline: nothing arrived yet');
 
-  a.sync.engine.online('dev_phone');
+  a.sync.core.online('dev_phone');
   await settle();
   const after = lines(chat.id);
   assert.equal(after.filter((line) => line.id === id).length, 1, 'one line, not two');
@@ -212,43 +218,45 @@ test('a line written offline stands as one on its way; the next link-up brings t
   assert.deepEqual(calls, [], 'no page was asked for');
 });
 
-test('the window: lines and finished tasks that fell out of it go from the store and the page; open work stays', async (t) => {
+test('nothing falls out of the store: a year without a link, then only the new line travels and is appended to what the phone has', async (t) => {
   asPhone(t);
   const net = new Net();
   const { a, chat, task } = office(net);
   const done = a.h.tasks.create({ title: 'Old errand', assigneeKind: 'human', createdBy: 'human' });
   a.h.tasks.finish(done.id, { status: 'done', summary: 'Done' }, 'human');
-  const backend = memoryBackend();
-  const units = phoneOn(net, a, backend);
-  a.sync.engine.online('dev_phone');
+  const pages: FeedPage[] = [];
+  const units = phoneOn(net, a, memoryBackend(), pages);
+  a.sync.core.online('dev_phone');
   await settle();
   const page = new LocalPage(units);
   t.after(() => page.stop());
   await page.start();
-  assert.ok(taskViews.peek().has(done.id), 'a task finished today is in the window');
-  const held = lines(chat.id).length;
-  assert.ok(held >= 3);
+  const held = lines(chat.id).map((line) => line.body);
+  assert.ok(held.includes('weeks ago'));
 
-  a.h.clock.advance(WINDOW_MS + DAY); // two weeks later, without a new line
-  const stored = [...backend.data.keys()].filter((key) => key.startsWith('unit:messages/')).length; // this chat's lines and the finished task's room line
-  assert.equal(await units.prune(), stored + 1, 'every line and the finished task fell out of the window');
+  a.sync.core.offline('dev_phone');
+  a.h.clock.advance(365 * DAY);
+  a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'A year later' });
   await settle();
-  assert.equal(lines(chat.id).length, 0, 'the page lets them go too');
-  assert.ok(!taskViews.peek().has(done.id));
-  assert.ok(taskViews.peek().has(task.id), 'open work stays, however old');
-  assert.ok(conversationMap.peek().has(chat.id), 'the chat stays (only its lines are windowed)');
-  assert.ok(![...backend.data.keys()].some((key) => key.startsWith('unit:messages/')), 'gone from the store as well');
-});
+  assert.deepEqual(lines(chat.id).map((line) => line.body), held, 'offline: the phone shows what it has');
 
+  const before = pages.length;
+  a.sync.core.online('dev_phone');
+  await settle();
+  assert.deepEqual(lines(chat.id).map((line) => line.body), [...held, 'A year later'], 'appended – nothing twice, nothing gone');
+  assert.deepEqual(pages.slice(before).flatMap((one) => one.rows).filter((row) => row.k === 'messages').map((row) => row.s?.body), ['A year later'], 'nothing old is sent again');
+  assert.ok(taskViews.peek().has(done.id), 'a task finished a year ago is still there');
+  assert.ok(taskViews.peek().has(task.id));
+});
 test('a reload shows everything from the store at once, without a call; the one store keeps no list of its own and forgets the units on 4403', async (t) => {
   const calls = asPhone(t);
   const net = new Net();
   const { a, chat, task } = office(net);
   const backend = memoryBackend();
   const units = phoneOn(net, a, backend);
-  a.sync.engine.online('dev_phone');
+  a.sync.core.online('dev_phone');
   await settle();
-  a.sync.engine.offline('dev_phone'); // the page is closed and opened again with no PC around
+  a.sync.core.offline('dev_phone'); // the page is closed and opened again with no PC around
 
   blank();
   const snapshot = { v: COPY_VERSION, at: 1_700_000_000_000, session: { kind: 'device', capabilities: ['todo', 'chat'], secure: true, allowedMethods: [] }, settings: { profile: { name: 'Alex' } }, systemInfo: null, conversations: [{ id: 'ch_from_a_browser', title: 'Old copy' }], agents: [], tasks: [], accounts: [], drafts: {}, secretDrafts: {}, draftFiles: {}, calendarWindow: null };
@@ -260,11 +268,11 @@ test('a reload shows everything from the store at once, without a call; the one 
     writeApp: async (copy) => { written.push(copy); }, writeChat: async () => { throw new Error('no chat copy in a phone app'); },
     removeChat: async (id) => { removed.push(id); }, forget: async () => { forgot++; },
   };
-  const page = new LocalPage(new PhoneUnits(backend, () => a.h.clock.now())); // a new page on the same store
+  const page = new LocalPage(new PhoneUnits(backend, askOf(a))); // a new page on the same store
   t.after(() => page.stop());
   const restored = await restoreDeviceCopy(store, page);
   assert.deepEqual(restored, { app: true, chats: 1 });
-  assert.equal(settings.peek()?.profile?.name, 'Alex', 'what no unit carries comes from the snapshot');
+  assert.equal(settings.peek()?.profile?.name, 'Alex', 'what the list does not carry comes from the snapshot');
   assert.deepEqual(conversations.peek().map((one) => one.id), [chat.id], 'the chats are the store\'s – never a list a copy kept');
   assert.ok(lines(chat.id).length >= 3, 'each chat opens with its lines');
   assert.ok(taskViews.peek().has(task.id));
@@ -285,29 +293,7 @@ test('a reload shows everything from the store at once, without a call; the one 
   rpc.refused.value = 4403;
   await settle();
   assert.equal(forgot, 1);
-  assert.equal([...backend.data.keys()].filter((key) => key.startsWith('unit:') || key === 'units.seen').length, 0, 'the units and the vector are gone with the copy');
+  assert.equal([...backend.data.keys()].filter((key) => key.startsWith('unit:') || key === 'units.pos').length, 0, 'the rows and the position are gone with the copy');
   rpc.refused.value = null;
   assert.equal(APP_KEY, 'offline');
-});
-
-test('older lines outside the window come by one call before the oldest line, by its id, and take their place by time; opening a chat asks for nothing', async (t) => {
-  asPhone(t);
-  const net = new Net();
-  const { a, chat, old } = office(net);
-  const units = phoneOn(net, a, memoryBackend());
-  a.sync.engine.online('dev_phone');
-  await settle();
-  const page = new LocalPage(units);
-  t.after(() => page.stop());
-  await page.start();
-  const asked: unknown[] = [];
-  t.mock.restoreAll();
-  t.mock.method(rpc, 'call', async (method: string, params: unknown) => { asked.push({ method, params }); return a.h.chats.messages(chat.id).filter((line) => line.id === old.id); });
-  await loadMessages(chat.id); // opening the chat: its lines are here
-  assert.deepEqual(asked, [], 'no page for an opened chat');
-  const oldest = lines(chat.id)[0];
-  assert.equal(await loadOlder(chat.id), 1);
-  assert.deepEqual(asked, [{ method: 'messages.list', params: { conversationId: chat.id, before: oldest.id, limit: 60 } }]);
-  assert.equal(lines(chat.id)[0].id, old.id, 'the older line stands first');
-  assert.equal(lines(chat.id)[0].seq, old.createdAt, 'at its time, like every line on the phone');
 });

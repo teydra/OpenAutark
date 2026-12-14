@@ -1,16 +1,13 @@
 // identity-sync P8 (30.11.2026): a phone's link is the same link as PC ↔ PC – the real handshake and channel over a
 // simulated tunnel, then only the one frame set: a call answered with the scope the phone's row gives (no token), a live
 // frame for a topic it holds, a file read in pieces of at most 1 MiB, phone use as the PC's call to the phone (the driver's
-// bus request → call → bus reply, an 'off' refusal too), the PC's sync calls answered by the phone's window
-// (ui/pwa/units.ts), the beat, devices.call reaching the phone, and a reconnect: the old link's calls end, the new one
+// bus request → call → bus reply, an 'off' refusal too), the beat, devices.call reaching the phone, and a reconnect: the old link's calls end, the new one
 // serves again. Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { PIECE } from '../../../src/runtime/devices/files/index.ts';
-import { PhoneUnits, unitHandlers, type UnitBackend } from '../../../src/ui/pwa/units.ts';
-import { WINDOW_MS } from '../../../src/shared/window.ts';
 import { RECORD_WAIT_MS } from '../../../src/runtime/secrets/input-sequence.ts';
 import { phoneUseWait } from '../../../src/runtime/devices/phones/link.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
@@ -86,36 +83,6 @@ test('phone use: the driver\'s request is a call to the phone, its answer the bu
   desk.bus.emit('phoneUse.request', { deviceId: 'dev_other', id: 'pu_3', op: 'tap', args: {} });
   await settle();
   assert.equal(desk.events.filter((event) => event.event === 'phoneUse.reply').length, 2, 'a request for a phone not linked here is not answered here');
-});
-
-test('the PC\'s sync calls are answered by the phone\'s window: in-window units kept, an old line not, the claim raises its vector', async (t) => {
-  const desk = await pc();
-  t.after(() => desk.stop());
-  const data = new Map<string, unknown>();
-  const backend: UnitBackend = {
-    get: async (key) => data.get(key), set: async (key, value) => { data.set(key, value); }, delete: async (key) => { data.delete(key); },
-    entries: async (prefix) => [...data].filter(([key]) => key.startsWith(prefix)),
-  };
-  const now = Date.now();
-  const units = new PhoneUnits(backend, () => now);
-  await link(desk, await pairedPhone(desk), unitHandlers(units));
-  assert.deepEqual(await desk.links.call(PHONE_ID, 'sync.lists', { users: [], devices: [] }), { users: [], devices: [] }, 'no lists of its own');
-  assert.deepEqual(await desk.links.call(PHONE_ID, 'sync.have', { seen: {} }), { seen: {}, all: {} });
-  const answer = await desk.links.call(PHONE_ID, 'sync.units', {
-    units: [
-      { k: 'messages', id: 'msg_new', v: '1.1.7', at: now - 1000, s: { id: 'msg_new', conversation_id: 'ch_a', created_at: now - 1000, body: 'hi' } },
-      { k: 'messages', id: 'msg_old', v: '1.1.3', at: now - WINDOW_MS - 1000, s: { id: 'msg_old', conversation_id: 'ch_a', created_at: now - WINDOW_MS - 1000, body: 'old' } },
-      { k: 'tasks', id: 'task_1', v: '1.1.8', at: now, s: { id: 'task_1', status: 'open', updated_at: now } },
-    ],
-    seen: { '1.1': 8 },
-  }) as { seen: Record<string, number> };
-  assert.deepEqual(answer.seen, { '1.1': 8 }, 'the receipt: the claim raised its vector');
-  assert.deepEqual((await units.read('messages')).map((unit) => unit.id), ['msg_new'], 'only the window');
-  assert.equal((await units.read('tasks')).length, 1);
-  const older = await desk.links.call(PHONE_ID, 'sync.units', { units: [{ k: 'messages', id: 'msg_new', v: '1.1.2', at: now - 5000, s: { body: 'stale', created_at: now } }] });
-  assert.deepEqual((older as { seen: object }).seen, { '1.1': 8 });
-  assert.equal((await units.read('messages'))[0].s?.body, 'hi', 'an older version of a unit changes nothing');
-  assert.deepEqual(await desk.links.call(PHONE_ID, 'sync.have', { seen: {} }), { seen: { '1.1': 8 }, all: {} }, 'its next link-up starts from its vector');
 });
 
 test('devices.call reaches the linked phone; the beat comes while nothing else goes; a reconnect ends the old link\'s calls and serves again', async (t) => {

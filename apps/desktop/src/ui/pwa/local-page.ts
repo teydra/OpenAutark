@@ -1,7 +1,7 @@
 // The page reads only its local store (phone-local 02.12.2026; identity-sync §3.7 and the owner's chat design: "views read only
-// the device's local store"). Inside a phone app the store's units (pwa/units.ts – the window a device of the company syncs to
-// this phone) are read into the page's signals at start – the chats with their summaries, each chat's lines, the tasks, the
-// agents, the people (pwa/unit-views.ts, per kind) – and every change a sync batch or a pruning makes is applied as it comes; a
+// the device's local store"). Inside a phone app the store's units (pwa/units.ts – everything this phone took from the
+// PCs of the company) are read into the page's signals at start – the chats with their summaries, each chat's lines, the tasks, the
+// agents, the people (pwa/unit-views.ts, per kind) – and every change a page of rows brings is applied as it comes; a
 // chat's summary is made again when its row, its read mark, its lines or its tasks change. So a reload shows everything without
 // a call, a line that arrived while the page was closed is there, and nothing is kept twice. Lines on their way (the outbox's)
 // stand in the same lists; the PC's row with the same id replaces them when its unit (or the send's answer) comes. A member's
@@ -27,6 +27,7 @@ import { session } from '../lib/session.ts';
 import { idbUnitBackend, PhoneUnits, type UnitChange } from './units.ts';
 import { PAGE_KINDS, agentOf, chatOf, chatTitleOf, lineOf, marksOf, personOf, taskOf } from './unit-views.ts';
 import { onPhoneLink } from './phone-link.ts';
+import { rpc } from '../lib/rpc.ts';
 
 type Row = Record<string, unknown>;
 
@@ -53,10 +54,9 @@ export class LocalPage {
     this.units = units;
   }
 
-  /** At start: what fell out of the window goes, the rest is read into the signals, and every later change is applied. Returns the chats with lines. */
+  /** At start: the store is read into the signals, and every later change is applied. Returns the chats with lines. */
   async start(): Promise<number> {
     this.stops.push(this.units.onChange((changes) => { if (this.ready) this.apply(changes); else this.early.push(...changes); }));
-    await this.units.prune().catch(() => 0);
     const chats = await this.read().catch((error: unknown) => { console.warn('[local] the store could not be read', error); return 0; }); // its changes still come: the page fills as units arrive
     this.ready = true;
     const early = this.early.splice(0);
@@ -104,7 +104,7 @@ export class LocalPage {
     else restoreList(id, list);
   }
 
-  /** The changes of a batch or a pruning, into the signals. */
+  /** The changes of a page of rows, into the signals. */
   apply(changes: readonly UnitChange[]): void {
     this.applying = true;
     try {
@@ -193,6 +193,6 @@ let page: LocalPage | undefined;
 /** A phone app's one store – its units and the page that reads them; undefined outside a phone app. */
 export function localPage(): LocalPage | undefined {
   if (!onPhoneLink()) return undefined;
-  page ??= new LocalPage(new PhoneUnits(idbUnitBackend));
+  page ??= new LocalPage(new PhoneUnits(idbUnitBackend, (ask) => rpc.call('feed.pull', ask)));
   return page;
 }

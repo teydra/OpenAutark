@@ -1,6 +1,6 @@
 // The rig of the one-company switch tests: devices in one process, each with the chat harness on its own database (a new
 // one, or a copy of a real company), the REAL numbers island (runtime/numbers – stamps as ids on, as compose wires it) and
-// the version-vector sync over the users and devices lists and the shared tables' rows; calls pass JSON like the channel.
+// the sync (devices/sync/pull.ts) over the users and devices lists and the shared tables' rows; calls pass JSON like the channel.
 // Each device row's relation follows the lists as the sync service wires it (company/rows.ts settleAll).
 // Owns: the rig only.
 
@@ -9,8 +9,7 @@ import type { Db } from '../../../src/runtime/db/database.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
-import { SyncEngine, HAVE_METHOD, SEEN_METHOD, UNITS_METHOD } from '../../../src/runtime/devices/sync/engine.ts';
-import { receiveHave, receiveSeen, receiveUnits } from '../../../src/runtime/devices/sync/apply.ts';
+import { CHANGED_METHOD, DeviceSync, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
@@ -48,29 +47,26 @@ export function device(world: World, id: string, options: { key?: string; db?: D
       return JSON.parse(JSON.stringify(await handler(JSON.parse(JSON.stringify(params ?? null)), self) ?? null));
     },
   } as unknown as DeviceService;
-  const engine = new SyncEngine(h.services, numbers, [...numberKinds(h.services, numbers), ...rowKinds(h.services)], { flushMs: 0, tellMs: 0, retry: { first: 20, max: 80 } });
-  engine.onLists = () => { settleAll(h.db, numbers); };
+  const core = new DeviceSync(h.services, numbers, [...numberKinds(h.services, numbers), ...rowKinds(h.services)], { pokeMs: 0 });
+  core.onLists = () => { settleAll(h.db, numbers); };
   h.bus.on('numbers.changed', () => { settleAll(h.db, numbers); }); // as the sync service wires it
-  handlers.set(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from));
-  handlers.set(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from));
-  handlers.set(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from));
-  handlers.set(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from));
-  const detach = engine.attach();
-  const pc = { id: self, h, repo, numbers, engine, handlers, stop: () => { detach(); engine.stop(); } };
+  handlers.set(LISTS_METHOD, async (params, from) => receiveLists(core, params, from));
+  handlers.set(PULL_METHOD, async (params, from) => core.serve(params, from));
+  handlers.set(CHANGED_METHOD, async (_params, from) => { void core.pull(from); return { ok: true }; });
+  const detach = core.attach();
+  const pc = { id: self, h, repo, numbers, core, handlers, stop: () => { detach(); core.stop(); } };
   world.devices.set(pc.id, pc);
   return pc;
 }
 
-/** Until the links are quiet (gathered pushes and passed-on vectors fire on 0 ms timers). */
+/** Until the links are quiet (switching, pulls and notices run on their own). */
 export async function quiet(world: World, rounds = 40): Promise<void> {
   for (let i = 0, still = 0; i < 600 && still < rounds; i++) {
     const before = world.calls.length;
     await new Promise((resolve) => setTimeout(resolve, i < 50 ? 0 : 3));
-    const linking = [...world.devices.values()].some((pc) => [...pc.engine.links.values()].some((link) => link.alive && !link.steady));
-    still = world.calls.length === before && !linking ? still + 1 : 0;
+    still = world.calls.length === before && ![...world.devices.values()].some((pc) => pc.core.busy) ? still + 1 : 0;
   }
 }
-
 /** Every row of a table as text, by id (what "no data loss" compares). */
 export function rowsOf(db: Db, table: string): Map<string, string> {
   const out = new Map<string, string>();

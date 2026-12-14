@@ -81,3 +81,31 @@ test('the version order: the larger logical time, then the later clock, then the
   assert.ok(compareVersions({ v: '1.5.5', at: 9_000, l: 1_004 }, { v: '1.1.1', at: 1_200 }) < 0, 'a version from before at 1200 beats one made knowing up to 1003');
   assert.equal(compareVersions(stayed, { ...stayed }), 0);
 });
+
+// Feedback 116E0DB2 (task 23.4.114): an outdated PC takes over the company on its frozen copy. A takeover is the newer row,
+// but when the agent's PC ran a turn of it after that change, it never stopped holding it: the agent stays there.
+test('a PC that was cut off and takes an agent over does not get it while its own PC went on working with it', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a'); // Mara runs here
+  const b = makePc(net, 'dev_b');
+  link(a, b);
+  for (const pc of [a, b]) {
+    pc.h.services.org = new Org({ db: pc.h.db, bus: pc.h.bus, clock: pc.h.clock, templatesDir: path.join(RESOURCES, 'agents') });
+    new AgentRepo(pc.h.db).save(agent('ag_mara', 'Mara', pc === a ? {} : { deviceId: 'dev_a' }));
+  }
+  await settle();
+  const home = (pc: typeof a) => pc.h.db.get<{ device_id: string | null }>(`SELECT device_id FROM agents WHERE id = 'ag_mara'`)!.device_id;
+
+  net.part(a, b);
+  b.h.db.run(`UPDATE agents SET device_id = NULL WHERE id = 'ag_mara'`); // B: "A is gone, she runs here now"
+  a.h.clock.advance(5 * 60_000);
+  a.h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at) VALUES ('run_on_a', 'ag_mara', 'message', 'done', ?)`, [a.h.clock.now()]);
+
+  net.together(a, b);
+  a.sync.core.online('dev_b');
+  b.sync.core.online('dev_a');
+  await settle();
+  await settle();
+  assert.equal(home(a), null, 'A keeps her');
+  assert.equal(home(b), 'dev_a', 'and B learns that she is still on A');
+});

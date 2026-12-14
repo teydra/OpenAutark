@@ -27,7 +27,7 @@ import type { ContextLike, StorageStateLike } from '../../../browser/page.ts';
 import { profileHooks, type Session } from '../../../browser/sessions.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { ROOTS, homePeers, isState, joinRemoved, mergeStates, pieceOf, pullBytes, putIn, removals, without, writeWhole, type SharedState } from '../../files/index.ts';
-import { hashOf } from '../units.ts';
+import { hashOf } from '../feed.ts';
 import { registerHome } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
 

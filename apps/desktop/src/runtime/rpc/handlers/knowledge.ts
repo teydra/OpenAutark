@@ -11,7 +11,6 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { fingerprint, mentions } from '../../privacy/mentions.ts';
-import { forgetOnMyPcs } from '../../devices/sync/ledger-forget.ts';
 import '../../contracts/ledger.ts';
 import type { KnowledgeKind, KnowledgeListFilter, KnowledgeScope } from '../../../shared/model/knowledge.ts';
 import {
@@ -81,7 +80,6 @@ export function register(table: HandlerTable): void {
     const print = fingerprint(note ? [note.title, note.text] : []);
     const ids = ctx.services.knowledge.forget(itemId).ids;
     try { ctx.services.ledger?.forget?.((text) => mentions(text, print)); } catch (error) { ctx.services.log.warn('forget: the context ledger was not cleared', { error: String(error) }); } // what the agents' working context still holds of it
-    try { forgetOnMyPcs(ctx.services, print); } catch (error) { ctx.services.log.warn('forget: not sent to my other PCs', { error: String(error) }); } // Umzug 21.11.2026: their copies of the records too
     return { ok: true, ids };
   });
 

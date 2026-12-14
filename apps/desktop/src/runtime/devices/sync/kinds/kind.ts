@@ -1,34 +1,26 @@
-// What a kind of unit tells the version-vector sync (identity-sync §3.5, P6): how its state is read as it leaves this
-// device, written when an arriving change wins, removed, announced, and which local events name a changed unit. Every
-// synced thing is a kind – users and devices (numbers.ts), the rows of the shared tables (rows.ts), the owner's read marks
-// (rows.ts 'reads'), the secrets (secrets.ts, read and written through the keychain), the settings sections
-// (settings.ts), the side pane's spaces (tabs.ts), plan readings and logins (readings.ts, logins.ts), the data files' manifest
-// (files.ts), an agent's home projects and browser sign-ins (home.ts, browser.ts), push subscriptions and their keys
-// (push.ts) – so the engine has one way to stamp, select, send and apply them all. A kind's merge rule lives in its write
-// (Written 'kept').
-// Owns: the kind contract, the wire form of a unit and how units are cut into calls. Never: versions, vectors or access
-// (units.ts, vector.ts, access.ts).
+// What a kind of synced thing tells the sync: how its state is read as it leaves this device, written when a newer one
+// arrives, removed and announced. Every synced thing is a kind – users and devices (numbers.ts), the rows of the shared
+// tables and the read marks (rows.ts), secrets, settings, side pane, plan readings and logins, the data files' manifest,
+// an agent's home projects and browser sign-ins, push subscriptions – so pull.ts has one way to select, send and apply
+// them all. A kind's own merge rule lives in its write (Written 'kept').
+// Owns: the kind contract and the wire form. Never: versions or access (feed.ts, access.ts).
 
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { EventName } from '../../../../shared/api/events.ts';
-import type { Stamp } from '../../../../shared/stamp.ts';
 import type { DeviceEntry, UserEntry } from '../../../numbers/types.ts';
 
-/** A unit's state: a JSON object (a row as it travels, a user entry …). */
+/** A state: a JSON object (a row as it travels, a user entry …). */
 export type State = Record<string, unknown>;
 
-/** A unit as it travels: kind, key, the stamp and time of its newest change, its state (null: removed). */
+/** A thing as it travels: kind, key, the logical time, time and device of its newest change, its state (null: removed). */
 export interface Wire {
   k: string;
   id: string;
-  v: Stamp;
+  l: number;
   at: number;
-  /** Its logical time (stamp.ts compareVersions); none from before 23.1.110. */
-  l?: number;
+  by: string;
   s: State | null;
-  /** Part of a device's first link-up history (it counts as read there, wakes nobody). */
-  f?: 1;
-  /** The company device a unit came from, passed between a member's own devices (access.ts: the origin marks of the member rules). */
+  /** The company device it came from, passed between a member's own devices (access.ts: the origin marks of the member rules). */
   o?: string;
 }
 
@@ -36,76 +28,48 @@ export interface Wire {
 export interface Peer { id: string; device: DeviceEntry; user: UserEntry }
 
 /**
- * How a winning change is written: `first` – part of a first link-up's history; `from` – the device it came from; `at`
- * – the arriving change's time; `local` – the version here it replaces (none: the unit is new here).
+ * How a newer change is written: `first` – part of the first catch-up's history; `from` – the device it came from; `at` –
+ * the arriving change's time; `local` – the version here it replaces (none: it is new here).
  */
-export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; local?: { v: Stamp; at: number } }
+export interface Ctx { s: RuntimeServices; first: boolean; from: Peer; at: number; local?: { at: number } }
 
 export interface Kind {
   name: string;
-  /**
-   * The kind reads and writes asynchronously (a secret's value through the keychain): `read` and `write` return promises,
-   * its writes run outside a transaction and one change of a unit is looked at a time.
-   */
+  /** The kind reads and writes asynchronously (keychain, files): its writes run outside a transaction, one look per key at a time. */
   async?: true;
-  /** The unit's state as it leaves this device; undefined: not here, or it stays here. */
+  /** The state as it leaves this device; undefined: not here, or it stays here. */
   read(key: string): State | undefined | Promise<State | undefined>;
   /** What of a state counts as a change (default: all of it). */
   compared?(state: State): unknown;
-  /** Whether the unit is here at all (a row that stays here still is). */
+  /** Whether it is here at all (a row that stays here still is). */
   has(key: string): boolean;
-  /** Every key here not stamped yet (at least those; local.ts checks) – the first stamping of what was here before the sync. */
+  /** Every key here – the first noting of what is no table row (tables are noted by feed.ts). */
   keys(): string[];
   /**
-   * A kind with many units (the agents' records): its units never stamped, as slices of their states read in bulk – set up
-   * when called (before the kind listens), read as iterated, stamped in the background (local.ts); the kind itself must
-   * tell a change made meanwhile from what was there (the record: its look starts where this ends). Default: `keys` and
-   * `read` per key, stamped before the kind listens.
-   */
-  existing?(): Iterable<Existing[]>;
-  /**
-   * Writes a change that won here; true when a reference it names is not here yet (it was left out); 'kept' when the
-   * kind's merge rule kept (part of) what was here – what is here now then travels back as this device's own change, to
-   * the sender too (a joiner's own websites, a login newer here, a file saved here while its pull ran). Throws: not applied.
+   * Writes a change that won; true when a reference it names is not here yet (it was left out); 'kept' when the kind's
+   * merge rule kept (part of) what was here – that then travels back as this device's own change. Throws: not applied.
    */
   write(key: string, state: State, ctx: Ctx, existed: boolean): Written | Promise<Written>;
-  /** A kind read through files: looks at them again before a link-up selects (a scan); what changed is a local change. */
+  /** A kind read through files: looks at them again (a scan); what changed is a local change. */
   refresh?(changed: Changed): Promise<void>;
-  /** Removes the unit (a removal that won here); a kind that is `async` may return a promise. */
   drop(key: string, ctx: Ctx): void | Promise<void>;
-  /**
-   * A state that stands for a removal and still says what it removed (a home file's vector: the 'keep both' rule needs it
-   * to tell a removal that saw a change from one that did not). It is indexed as a tombstone but travels with its state,
-   * and arrives through `write`, never `drop`; one whose state is gone here travels as a plain removal (null).
-   */
+  /** A state that stands for a removal and still says what it removed (a home file's vector): it travels and arrives through `write`. */
   removal?(state: State): boolean;
-  /** The tombstone of `key` went (every device passed it, tombstones.ts): what the kind kept of that removal may go. */
-  forget?(key: string): void;
   /** The service event after a write. */
   emit(key: string, ctx: Ctx, existed: boolean): void;
-  /** A unit that became one that stays here (read says undefined while it is here) is a removal for the other devices. */
+  /** A thing that became one that stays here (read says undefined while it is here) is a removal for the other devices. */
   retract?: true;
-  /** This device's own fix-up before a local change leaves (a schedule that fires elsewhere). */
-  settle?(key: string): void;
-  /** Local events that name changed units: [event, whether they say "removed", the field with the key or keys (default id)]. */
+  /** Local events that name changed keys: [event, whether they say "removed", the field with the key or keys (default id)]. */
   events?: ReadonlyArray<readonly [EventName, boolean, string?]>;
-  /** Other local signals that name changed units of this kind (settings naming stored files …); returns the off switch. */
+  /** Other local signals that name changed keys of this kind; returns the off switch. */
   listen?(changed: Changed): () => void;
-  /** Units this state names that go first (a stored file's row before the row that names it). */
-  along?(state: State): Array<{ kind: string; key: string }>;
 }
 
-/** Characters of one call (the channel takes frames up to 8 MiB). */
-export const MAX_CALL = 1_000_000;
-
-/** A unit from before the sync, for its first stamping. */
-export interface Existing { key: string; state: State }
-
-/** A local change of a unit, as the engine hears it. */
+/** A local change of a thing, as the sync hears it. */
 export type Changed = (kind: string, key: string, gone?: boolean) => void;
 
 /** What a write says (Kind.write). */
 export type Written = boolean | void | 'kept';
 
-/** A kind's write throws this when the unit as it is can never be applied here (a refusal that retrying will not change); the message names no value (apply.ts keeps that version out until a newer one comes). */
+/** A kind's write throws this when the state as it is can never be applied here; the message names no value. */
 export class Refused extends Error {}

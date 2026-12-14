@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import type { Stamp } from '../../../src/shared/stamp.ts';
 import { linkOf } from '../../../src/runtime/devices/sync/home.ts';
 import { record } from './sync-net.ts';
 import { device, quiet, rowsOf, World, type Device } from './switch-rig.ts';
@@ -62,6 +63,7 @@ function before() {
   send(e, own.id, 'human', 'Mein eigenes');
   // The CEO's own chat under the same stamp (both devices were user 1 on device 1 of their own lists): what P6 feared.
   const ceoOnly = c.h.chats.create({ id: own.id, title: 'CEO only', agentIds: ['ag_olga'], createdBy: 'human' });
+  c.numbers.atLeast(own.id as Stamp); // the CEO PC's own counter handed it out
   return { world, c, e, ceoOnly, own };
 }
 
@@ -70,12 +72,12 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
   t.after(() => { c.stop(); e.stop(); });
   assert.equal(ceoOnly.id, own.id, `before: two different chats under one stamp (${own.id}) – why stamps waited`);
   assert.deepEqual(e.numbers.self(), { user: 1, device: 1 }, 'before: a company of its own');
-  assert.equal(e.engine.peer('dev_orenda'), undefined, 'the employer\'s PC has no number here yet');
+  assert.equal(e.core.peer('dev_orenda'), undefined, 'the employer\'s PC has no number here yet');
   const tables = ['conversations', 'messages', 'members', 'agents', 'people', 'tasks'];
   const kept = new Map(tables.map((table) => [table, rowsOf(e.h.db, table)]));
 
-  e.engine.online('dev_orenda'); // the employer's PC came online: the switch first, then the link-up
-  c.engine.online('dev_alex');
+  e.core.online('dev_orenda'); // the employer's PC came online: the switch first, then the link-up
+  c.core.online('dev_alex');
   await quiet(world);
 
   const alex = c.numbers.userOf(ALEX)!.n;
@@ -109,15 +111,15 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
     }
   }
   for (const [kind, key] of [['conversations', ownNow], ['agents', 'ag_martin']]) {
-    assert.equal(e.h.db.get<{ src: string }>('SELECT src FROM sync_units WHERE kind = ? AND key = ?', [kind, key])?.src, `${alex}.${mine}`, `the sync's own version of ${key} moved with its numbers (1.1 is the CEO PC's now)`);
+    assert.ok(e.h.db.get('SELECT 1 FROM feed WHERE kind = ? AND id = ?', [kind, key]), `the line of ${key} in the change list moved with its numbers`);
   }
 
   // Each link is one company's: by the numbers list, access by user. The CEO PC's own link-up, refused while the employee's
   // PC had not switched, starts again as soon as the switched PC's link-up reaches it (lists.ts linkBack) – not after its
   // pause (PACE.link, a second and more), which a line the CEO writes meanwhile would wait for.
-  assert.deepEqual([e.engine.peer('dev_orenda')?.user.role, c.engine.peer('dev_alex')?.user.ref], ['ceo', ALEX]);
-  assert.ok(e.engine.steady('dev_orenda'), 'the employee\'s PC\'s link-up went to its end');
-  assert.ok(c.engine.steady('dev_alex'), 'and the CEO PC\'s, at once');
+  assert.deepEqual([e.core.peer('dev_orenda')?.user.role, c.core.peer('dev_alex')?.user.ref], ['ceo', ALEX]);
+  assert.ok(new KvRepo(e.h.db).get('sync.pos', 'dev_orenda'), 'the employee\'s PC pulled from the CEO PC');
+  assert.ok(new KvRepo(c.h.db).get('sync.pos', 'dev_alex'), 'and the CEO PC from it, at once');
   assert.equal(linkOf(c.repo.get('dev_note'))?.kind, 'employee', 'the person\'s notebook came with the lists: the person\'s PC on the CEO\'s, never one of the CEO\'s own');
   assert.equal(c.repo.get('dev_note')?.personId, ALEX);
   assert.equal(linkOf(e.repo.get('dev_note'))?.kind, 'ceo', 'on the person\'s PC: one of their own');
@@ -126,8 +128,8 @@ test('an employee\'s PC from before switches at its first link: the company\'s l
 test('after the switch the person sees exactly their part, in their own terms; the CEO and the person\'s agents are named on the other side', async (t) => {
   const { world, c, e } = before();
   t.after(() => { c.stop(); e.stop(); });
-  e.engine.online('dev_orenda');
-  c.engine.online('dev_alex');
+  e.core.online('dev_orenda');
+  c.core.online('dev_alex');
   await quiet(world);
   const alex = c.numbers.userOf(ALEX)!.n;
 
@@ -164,13 +166,13 @@ test('after the switch the person sees exactly their part, in their own terms; t
 test('a member\'s device cannot place the company\'s CEO PC: a join answer from a device that may not place this one is not taken', async (t) => {
   const { world, c, e } = before();
   t.after(() => { c.stop(); e.stop(); });
-  e.engine.online('dev_orenda');
-  c.engine.online('dev_alex');
+  e.core.online('dev_orenda');
+  c.core.online('dev_alex');
   await quiet(world);
   const lists = { users: e.numbers.users(), devices: e.numbers.devices({ withRemoved: true }) };
   // The member's PC answers the CEO PC's lists with a forged join (as if the CEO PC were its own) – the CEO PC keeps its place.
   e.handlers.set('sync.lists', async () => ({ ...lists, me: { user: e.numbers.self()!.user, device: c.numbers.self()!.device } }));
-  c.engine.online('dev_alex');
+  c.core.online('dev_alex');
   await quiet(world);
   assert.deepEqual(c.numbers.self(), { user: 1, device: 1 }, 'still the CEO\'s device 1');
 });

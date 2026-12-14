@@ -174,7 +174,7 @@ const updateAgent = defineTool<UpdateArgs>({
       if (ctx.split && targetId === ctx.agent.id) return failure(OWN_MOVE_IN_PART); // review L3: a part never moves (and so stops) itself
       const pc = resolveDevice(ctx.services, args.device);
       if ('error' in pc) return failure(pc.error);
-      const refused = pc.self ? undefined : moveRefused(ctx.services, targetId, pc.id); // its record goes with it (agents/move.ts)
+      const refused = pc.self ? undefined : moveRefused(ctx.services, targetId, pc.id); // it moves there (agents/move.ts)
       if (refused) return failure(refused);
       patch.deviceId = pc.self ? undefined : pc.id; // this PC is the default (no deviceId)
     }
@@ -236,8 +236,8 @@ const updateAgent = defineTool<UpdateArgs>({
     if (args.avatar?.fileId !== undefined && target.avatar.value !== updated.avatar.value) portraitLine(ctx, updated);
     const runsOn = turnsRunOn(ctx, targetId);
     const moved = args.device === undefined || runsOn === ranOn ? undefined : targetId === ctx.agent.id
-      ? `I move to ${deviceName(ctx, runsOn)}; this turn ends here, my next turn runs there with my record.`
-      : `${updated.name} moves to ${deviceName(ctx, runsOn)}; a turn of ${updated.name} that runs now ends at its next step and goes on there with the record.`;
+      ? `I move to ${deviceName(ctx, runsOn)}; this turn ends here, my next turn runs there.`
+      : `${updated.name} moves to ${deviceName(ctx, runsOn)}; a turn of ${updated.name} that runs now ends at its next step and goes on there.`;
     return json({
       ok: true, agentId: updated.id, ...(args.device !== undefined ? { worksOn: deviceName(ctx, updated.deviceId) } : {}), ...(moved ? { moved } : {}),
       ...(args.homes === undefined ? {} : { homes: homesOf(ctx.services.db, updated).map((id) => deviceName(ctx, id)) }),

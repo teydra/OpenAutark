@@ -18,7 +18,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
-import { copiedRun } from '../devices/sync/ledger-wire.ts';
+import { copiedRun } from '../devices/sync/home.ts';
 
 export const RECAP_LIMITS = { lines: 15, chars: 3000, runs: 30, action: 180 } as const;
 export const RECAP_TITLE = 'What it already did:';

@@ -248,11 +248,11 @@ export function companiesLine(services: RuntimeServices, offered: ReadonlySet<st
     const how = companies.length > 1 && offered.has(CALL_TOOL) ? ' – tools.call with company: "<name>" runs a tool in another one' : '';
     parts.push(`Companies on this PC: ${named(companies.map((company) => `${cleanLabel(company.label)}${company.current ? ' (this one)' : ''}`))}${how}`);
   }
-  // Umzug 21.11.2026: one clause on where I run – my record goes with me, and what happens while my PC is off: another of
-  // my homes goes on with me (devices/sync/home.ts homesOf), or I wait when that PC is my only one.
+  // Umzug 21.11.2026: one clause on where I run – I move with my chats, tasks and memory, and what happens while my PC is off:
+  // another of my homes goes on with me (devices/sync/home.ts homesOf), or I wait when that PC is my only one.
   const another = agent && safe(() => homesOf(services.db, agent).some((id) => id !== (agent.deviceId || selfId(services.db))), false);
-  const moves = !agent ? '' : ` – my record goes with me to the PC I work on; while mine is off ${another
-    ? 'a PC I am at home on goes on with me from my complete record'
+  const moves = !agent ? '' : ` – my chats, tasks and memory are on the PC I work on; while mine is off ${another
+    ? 'a PC I am at home on goes on with me'
     : "I wait for it – agents.update homes names the PCs that go on with me ([] = all of the person's own)"}`;
   if (pcs.length) parts.push(`Linked PCs: ${named(pcs.map((pc) => `${pc.n !== undefined ? `${pc.n} ` : ''}${cleanLabel(pc.name)} (${pc.online ? 'online' : 'offline'})`))}${moves}`);
   return `${parts.join(' · ')}.`;

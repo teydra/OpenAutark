@@ -20,6 +20,7 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Device } from '../../../shared/model/devices.ts';
+import type { Db } from '../../db/database.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { UPDATE_GRACE_MS } from '../../../shared/model/launch.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
@@ -236,4 +237,9 @@ export function companyHere(services: PcDeps): boolean {
  */
 export function scheduleFiresHere(services: Parameters<typeof firesHere>[0], ownerId: string): boolean {
   return ownerId === HUMAN_ID || firesHere(services, ownerId);
+}
+
+/** A run of another of my PCs (kept from earlier releases, which copied runs): never this PC's own turn. */
+export function copiedRun(db: Db, deviceId: string | null | undefined): boolean {
+  return Boolean(deviceId) && deviceId !== selfId(db) && isCeoPc(db, deviceId!);
 }
