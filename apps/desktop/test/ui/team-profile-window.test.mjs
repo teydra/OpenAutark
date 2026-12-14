@@ -67,6 +67,9 @@ test('team list, agent page and person page: added and edited in place, desktop 
   await list.getByLabel('New agent – its role').fill('Video editor');
   await list.getByLabel('New agent – its role').press('Enter');
   await until(async () => (await agents()).some((agent) => agent.role === 'Video editor'), 'the agent is added');
+  // Enter also opens the new agent's page (TeamNav: go.agent after the create): wait for it, or that late jump lands on top of ours
+  const editor = (await agents()).find((agent) => agent.role === 'Video editor');
+  await until(async () => (await page.evaluate(() => location.hash)).includes(editor.id), 'the new agent\'s page opens');
 
   // The agent page: name and role edited in place.
   await go(`#/team/${lena.id}`);
