@@ -17,7 +17,8 @@ import { go } from '../lib/router.ts';
 import { agentName, todoClock } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { AgentAvatar } from '../lib/ui.tsx';
-import { menuOfTask, TodoWidget } from '../tasks/TodoWidget.tsx';
+import { menuOfTask } from '../tasks/task-menu.ts';
+import { TodoWidget } from '../tasks/TodoWidget.tsx';
 import { AttachmentList } from './Attachments.tsx';
 import { startOf } from './task-start.ts';
 

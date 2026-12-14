@@ -1,15 +1,8 @@
-// One row of the person's own task on the Tasks page (Needs you, Yours, Done today, Found): the round check (one tick finishes a plain
-// to-do, a confirmation, a reminder or a checklist – tasks/todo-actions.ts; a to-do that needs its tool opens it
-// instead), the title (14 px, two lines at most; "!" before it when the person marked it Important), one meta
-// line – its quest's dot and name, who asked ("from Mira"), its time ("since Wed" in the warning tone, "Today 15:00–18:00"), "Only me", "done 09:05" – the
-// tool's icon at the end and a dot while its thread holds lines the person has not read. A click opens it (04.12.2026:
-// its chat – jump.ts openTask); nothing in the list moves. The right-click (a long press, the phone's ⋯) opens the one
-// to-do menu (todo-menu.ts).
-// 04.12.2026 (A3 rule 4): an open ask someone made of the person is its card instead (blocks/AskCard.tsx: who asks,
-// about which task, the whole question, its context) – a few buttons (a choice, a confirmation, yes/no) answer it in the
-// list, anything richer has "Open", which opens the ask at its line (openTask), as a click on the question does. The answer
-// is the person's line in the ask's room; the row then leaves the list (Done today), so one toast says what they answered.
-// A permission ask answered here opens the chat or task that asked (11.12.2026, task 24.1.16: jump.ts openAskedIn).
+// One row of the person's Tasks page: the round check (one tick finishes a plain to-do, a confirmation, a reminder or a
+// checklist – todo-actions.ts; a to-do that needs its tool opens it), the title and one meta line (who asks, its time,
+// "Only me"). A click opens the task (its chat); the right-click (a long press, the phone's ⋯) opens its menu.
+// An open ask someone made of the person is its card instead (blocks/AskCard.tsx: the whole question, answered in place
+// when a few buttons can). Work of an agent that waits for the person is a row that says what it waits for.
 // Owns: the row's markup. Never: the menu's items or the calls.
 
 import type { Task } from '../../shared/model/tasks.ts';
@@ -21,71 +14,58 @@ import { hasThreadNews } from '../chat/threads.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { dayZone } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
+import { taskViews } from '../lib/task-map.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
-import { PlanSummary } from './TaskPlan.tsx';
-import { MoreButton } from './parts.tsx';
 import { openAskedIn, openTask } from './jump.ts';
 import { tick } from './page-actions.ts';
-import { taskIndex } from './page-data.ts';
-import { questHue } from './page-model.ts';
-import { menuOfTask } from './TodoWidget.tsx';
+import { isMine } from './page-model.ts';
+import { MoreButton } from './parts.tsx';
+import { menuOfTask } from './task-menu.ts';
 import { checkAnswer } from './todo-actions.ts';
-import { todoLabel, widgetIcon } from './todo-model.ts';
+import { todoLabel } from './todo-model.ts';
 import { doneText, whenOf } from './when-text.ts';
 
-export interface TodoRowProps {
-  task: Task;
-  /** Its quest (for the dot and name), when it is in one. */
-  quest?: Task;
-  now: number;
-  selected: boolean;
-}
-
-export function TodoRow(props: TodoRowProps) {
-  const { task, quest, now } = props;
+export function TodoRow(props: { task: Task; now: number }) {
+  const { task, now } = props;
   const zone = dayZone.value;
   const build = () => menuOfTask(task);
   const menu = useContextMenu(build);
-  const finished = task.status === 'done' || task.status === 'dropped';
-  const checkable = !finished && Boolean(checkAnswer(task));
-  const asker = task.createdBy !== HUMAN_ID ? task.createdBy : undefined;
-  const when = finished ? undefined : whenOf(task, now, zone);
   const open = () => openTask(task.id);
-  const news = hasThreadNews(task.parentId ?? task.id); // its room: a part's is its task's (one log per task)
-  if (isAskTask(task)) {
-    const view = askView(task, { nameOf: agentName, titleOf: (id) => quest?.id === id ? quest.title : taskIndex.peek().get(id)?.title });
+  if (isMine(task) && isAskTask(task)) {
+    const view = askView(task, { nameOf: agentName, titleOf: (id) => taskViews.peek().get(id)?.title });
     return (
-      <li class={`wcard ask-row${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
+      <li class="wcard ask-row" data-task-id={task.id} {...menu}>
         <AskCard view={view} now={now} onOpen={open} meta={<MoreButton build={build} />}
           controls={answersInPlace(view.block) ? undefined : <div class="wcard-actions"><button type="button" class="wcard-btn primary" onClick={open}>Open</button></div>}
           onAnswered={(summary) => { pushToast({ title: youAnswered(summary), body: view.question, taskId: task.id, tone: 'info' }, 4000); openAskedIn(task.id); }} />
       </li>
     );
   }
+  const finished = task.status === 'done' || task.status === 'dropped';
+  const theirs = !isMine(task); // an agent's work that waits for the person's answer
+  const checkable = !finished && !theirs && Boolean(checkAnswer(task));
+  const asker = theirs ? task.assigneeId : task.createdBy !== HUMAN_ID ? task.createdBy : undefined;
+  const when = finished || theirs ? undefined : whenOf(task, now, zone);
   return (
-    <li class={`todo-row${finished ? ' done' : ''}${task.status === 'dropped' ? ' dropped' : ''}${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
+    <li class={`todo-row${finished ? ' done' : ''}`} data-task-id={task.id} {...menu}>
       <button type="button" class="todo-check" aria-label={checkable ? `Done: ${todoLabel(task)}` : finished ? 'Done' : `Open: ${todoLabel(task)}`}
         title={checkable ? 'Done' : finished ? undefined : 'Open it to answer'} disabled={finished}
         onClick={() => { if (checkable) void tick(task); else open(); }}>
-        <Icon name="check" size={12} />
+        <Icon name={theirs ? 'chat-circle-dots' : 'check'} size={12} />
       </button>
-      <button type="button" class="todo-open" aria-current={props.selected ? 'true' : undefined} onClick={open}>
+      <button type="button" class="todo-open" onClick={open}>
         <span class="todo-title">
-          {news && <span class="todo-news" title="New lines in its history" />}
-          {task.priority > 0 && !finished && <span class="todo-important" title="Important">!</span>}
+          {hasThreadNews(task.parentId ?? task.id) && <span class="todo-news" title="New messages" />}
           {todoLabel(task)}
         </span>
         <span class="todo-meta">
-          {quest && <span class="todo-quest" style={{ '--qc': `var(--wf-c${questHue(quest.id)})` }}><span class="task-dot" aria-hidden="true" />{quest.title}</span>}
-          {asker && <span>from {agentName(asker)}</span>}
+          {asker && <span>{theirs ? `${agentName(asker)} waits for you: ${task.waitingOn?.why ?? ''}` : `from ${agentName(asker)}`}</span>}
           {when && <span class={when.late ? 'late' : ''}>{when.text}</span>}
           {task.private && <span class="todo-only" title="You do this one; the AI keeps it in view"><Icon name="user" size={12} />Only me</span>}
-          {finished && task.completedAt && <span>{task.status === 'dropped' ? 'dropped' : doneText(task.completedAt, now, zone)}</span>}
+          {finished && task.completedAt && <span>{doneText(task.completedAt, now, zone)}</span>}
         </span>
-        <PlanSummary task={task} />
       </button>
-      <span class="todo-kind" aria-hidden="true">{task.widget && task.widget.type !== 'confirm' && <Icon name={widgetIcon(task.widget)} size={16} />}</span>
       <MoreButton build={build} />
     </li>
   );

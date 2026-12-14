@@ -1,22 +1,20 @@
-// CalendarService (B-041 track A1, Quests round 20.11.2026): the members' local calendar – appointments (stored rows),
-// the to-dos with a time read from their tasks (calendar/repo.ts todoRow: the person's own, and on the owner's calendar
-// the agents' to-dos on the AI lane), slot clicks (calendar.add, runtime/calendar/add.ts – an appointment, or the
-// person's line as a to-do at that time), moves (rev-checked; an event moved by the person is pinned: setBy 'person'; a
-// to-do row moved moves the to-do's `at`/`minutes`), removal (an event goes; a to-do only loses its time), the busy spans
-// of a member, the window with the agents' runs (calendar/agent-runs.ts), the zone and the sources not synced for > 24 h.
-// Every change of a row – a to-do's time too (a task.upserted listener) – is sent as 'calendar.upserted' /
-// 'calendar.removed' and handed to the sources' mirror hook (onLocalChange). Built by compose/calendar.ts.
+// CalendarService: each person's private calendar and the company's – appointments (stored rows) and the person's to-dos
+// with a time, read from their tasks (calendar/repo.ts todoRow) –, slot clicks (calendar/add.ts: an appointment, or the
+// person's line as a to-do at that time), moves (rev-checked; an event moved by a person is pinned: setBy 'person'; a
+// to-do row moved moves the to-do's `at`/`minutes`), removal (an event goes; a to-do only loses its time), busy spans,
+// the zone and the sources not synced for > 24 h. Every change of a row – a to-do's time too (a task.upserted
+// listener) – is sent as 'calendar.upserted' / 'calendar.removed' and handed to the sources' mirror hook (onLocalChange).
 // Owns: calendar rows and their events. Never: task text copies (a to-do row has no title), writes a read-only source's
 // row, or polls.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
-import { LOCAL_SOURCE_ID, type CalendarAddInput, type CalendarEvent, type CalendarList, type CalendarSetBy } from '../../shared/model/calendar.ts';
+import { isPersonId } from '../../shared/model/people.ts';
+import { COMPANY_CALENDAR, LOCAL_SOURCE_ID, type CalendarAddInput, type CalendarEvent, type CalendarList, type CalendarSetBy } from '../../shared/model/calendar.ts';
 import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import type { CalendarService } from '../contracts/calendar.ts';
+import type { CalendarService, LocalEntry, MovePatch } from '../contracts/calendar.ts';
 import { addFromSlot } from './add.ts';
-import { agentRuns } from './agent-runs.ts';
 import { CalendarRepo, todoOwner, todoRow } from './repo.ts';
 import { busySpans, conflicts, setByOf, type Span } from './rules.ts';
 
@@ -73,39 +71,41 @@ export class CalendarServiceImpl implements CalendarService {
     this.offs = [];
   }
 
-  list(ownerId: string, from: number, to: number, agentId?: string): CalendarList {
-    const now = this.s.clock.now();
-    const todos = agentId !== undefined ? this.repo.todosInRange(agentId, from, to) // one agent's lane: its to-dos and runs
-      : ownerId === HUMAN_ID ? this.repo.todosInRange(null, from, to) : []; // the agents work for the owner: their lane
-    const events = agentId === undefined ? this.repo.inRange(ownerId, from, to) : [];
-    const tasks = new Map<string, Task>(todos.map((entry) => [entry.task.id, entry.task]));
-    for (const row of events) if (row.kind === 'todo' && !tasks.has(row.id)) { const task = this.s.tasks.get(row.id); if (task) tasks.set(task.id, task); }
-    return {
-      events: [...events, ...todos.map((entry) => entry.row)].sort((a, b) => a.startAt - b.startAt || a.id.localeCompare(b.id)),
-      tasks: [...tasks.values()],
-      agentRuns: ownerId === HUMAN_ID ? agentRuns(this.s, from, to, agentId) : [],
-      tz: profileZone(this.s), staleSources: this.repo.staleSources(ownerId, now - STALE_MS),
-    };
+  /** The owner's rows and the company calendar's, with the tasks the to-do rows show. */
+  list(ownerId: string, from: number, to: number): CalendarList {
+    const events = [...this.repo.inRange(ownerId, from, to), ...this.repo.inRange(COMPANY_CALENDAR, from, to)]
+      .sort((a, b) => a.startAt - b.startAt || a.id.localeCompare(b.id));
+    const tasks = events.flatMap((row) => (row.kind === 'todo' ? this.s.tasks.get(row.id) ?? [] : []));
+    return { events, tasks, tz: profileZone(this.s), staleSources: this.repo.staleSources(ownerId, this.s.clock.now() - STALE_MS) };
+  }
+
+  create(entry: LocalEntry, by: string): CalendarEvent {
+    const { ownerId, title, notes, startAt, endAt, allDay } = entry;
+    return this.insert({ ...this.fresh(ownerId, 'event', setByOf(by), by, startAt, endAt), title, ...(notes ? { notes } : {}), ...(allDay ? { allDay } : {}) });
   }
 
   add(input: CalendarAddInput, by: string): Promise<{ event: CalendarEvent; task?: TaskView }> {
     try { return addFromSlot(this, input, by); } catch (error) { return Promise.reject(error); }
   }
 
-  move(id: string, startAt: number, endAt: number, rev: number, by: string): CalendarEvent {
+  move(id: string, startAt: number, endAt: number, rev: number, by: string, patch: MovePatch = {}): CalendarEvent {
     if (!(endAt > startAt)) throw new WorkforceError('bad_request', 'An entry ends after it starts.');
-    const row = this.writable(id);
+    const row = this.writable(id, by);
     if (row.rev !== rev) throw new WorkforceError('conflict', 'This entry changed meanwhile. Reload and try again.', { details: { id, rev: row.rev } });
     if (row.kind === 'todo') {
       if (row.state === 'done') throw new WorkforceError('bad_request', 'A done to-do stays at the time it was done.');
       const task = this.s.tasks.update(id, { at: startAt, minutes: Math.max(1, Math.round((endAt - startAt) / MIN)) }, by, rev);
       return todoRow(task, this.zone()) ?? row;
     }
-    return this.save({ ...row, startAt, endAt, setBy: setByOf(by), rev: row.rev + 1, updatedAt: this.s.clock.now() }, rev);
+    const next: CalendarEvent = { ...row, startAt, endAt, setBy: setByOf(by), rev: row.rev + 1, updatedAt: this.s.clock.now() };
+    if (patch.title !== undefined) next.title = patch.title;
+    if (patch.notes !== undefined) next.notes = patch.notes;
+    if (patch.allDay !== undefined) next.allDay = patch.allDay;
+    return this.save(next, rev);
   }
 
   remove(id: string, by: string): void {
-    const row = this.writable(id);
+    const row = this.writable(id, by);
     if (row.kind === 'todo') { this.s.tasks.update(id, { at: null }, by); return; } // the to-do stays, without its time
     this.drop(row);
   }
@@ -119,7 +119,7 @@ export class CalendarServiceImpl implements CalendarService {
     return () => { this.listeners.delete(listener); };
   }
 
-  // ------------------------------------------------------------- shared by add.ts, team.ts and the agent tools
+  // ------------------------------------------------------------- shared by add.ts and the agent tools
 
   /** The zone all day math uses. */
   zone(): string { return profileZone(this.s); }
@@ -159,10 +159,14 @@ export class CalendarServiceImpl implements CalendarService {
 
   // ------------------------------------------------------------- internals
 
-  /** A row the person may move or remove: it exists and is not from a read-only source. */
-  private writable(id: string): CalendarEvent {
+  /** A row `by` may move or remove: their own or the company's, and not from a read-only source. */
+  private writable(id: string, by: string): CalendarEvent {
     const row = this.repo.get(id);
-    if (!row) throw new WorkforceError('not_found', 'Calendar entry not found.', { details: { id } });
+    // another person's calendar is private: the same answer as for a row that is not there (agents act for the owner)
+    const mine = isPersonId(by) ? by : HUMAN_ID;
+    if (!row || (row.ownerId !== mine && row.ownerId !== COMPANY_CALENDAR)) {
+      throw new WorkforceError('not_found', 'Calendar entry not found.', { details: { id } });
+    }
     if (row.readOnly) throw new WorkforceError('bad_request', 'This entry comes from a connected calendar that is read-only. Change it there.');
     return row;
   }

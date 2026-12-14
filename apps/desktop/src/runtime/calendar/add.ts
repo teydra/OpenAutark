@@ -9,7 +9,7 @@
 // text on a row.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { CalendarAddInput, CalendarEvent } from '../../shared/model/calendar.ts';
+import { COMPANY_CALENDAR, type CalendarAddInput, type CalendarEvent } from '../../shared/model/calendar.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
@@ -40,17 +40,18 @@ export function readSlot(input: CalendarAddInput): Slot {
 export async function addFromSlot(calendar: CalendarServiceImpl, input: CalendarAddInput, by: string): Promise<{ event: CalendarEvent; task?: TaskView }> {
   const s = calendar.s;
   const slot = readSlot(input);
-  const ownerId = ownerOf(by);
+  const ownerId = input.company ? COMPANY_CALENDAR : ownerOf(by);
   const setBy = setByOf(by);
   const text = input.text.trim();
   if (slot.kind === 'event') {
-    const notes = text.includes('\n') ? { notes: text } : {}; // several lines: the whole text stays with it
+    const rest = text.slice(text.indexOf('\n') + 1).trim();
+    const notes = text.includes('\n') && rest ? { notes: rest } : {}; // the lines after the title
     const sent = input.clientId ? calendar.recentEvents.get(`${by}:${input.clientId}`) : undefined;
     const before = sent ? calendar.repo.get(sent) : undefined;
     if (before) return { event: before };
     const endAt = slot.endAt ?? slot.startAt + DEFAULT_EVENT_MIN * MIN;
     if (setBy === 'agent') calendar.refuseFixed(ownerId, { startAt: slot.startAt, endAt });
-    const event = calendar.insert({ ...calendar.fresh(ownerId, 'event', setBy, by, slot.startAt, endAt), title: slot.title, ...notes });
+    const event = calendar.insert({ ...calendar.fresh(ownerId, 'event', setBy, by, slot.startAt, endAt), title: slot.title, ...notes, ...(input.allDay ? { allDay: true } : {}) });
     if (input.clientId) remember(calendar.recentEvents, `${by}:${input.clientId}`, event.id);
     return { event };
   }

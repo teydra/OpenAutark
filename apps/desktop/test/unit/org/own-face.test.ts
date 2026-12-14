@@ -23,7 +23,7 @@ import { VOICE_CATALOG, freeVoice, offeredVoices } from '../../../src/shared/mod
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { RESOURCES } from '../store/helpers.ts';
 import { peopleRig } from '../people/rig.ts';
-import { pageLists } from '../../../src/ui/tasks/page-model.ts';
+import { myLists } from '../../../src/ui/tasks/page-model.ts';
 
 const PHOTO = 'b'.repeat(64);
 
@@ -94,7 +94,7 @@ test('a face task 0.3.44 left waiting after its follow-up opens after the next c
   assert.equal(h.tasks.get(ownId)!.status, 'waiting', 'what the agent waits on stays its own call');
 });
 
-test('waiting for an image model it does not stand in the person\'s Waiting list – it read as their job; the agent\'s tasks keep it', () => {
+test('waiting for an image model it does not stand in the person\'s to-dos – it read as their job', () => {
   const { h, org, manager, faceTasks } = rig();
   const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
   const id = faceTasks(dev.id)[0].id;
@@ -102,10 +102,8 @@ test('waiting for an image model it does not stand in the person\'s Waiting list
   const task = h.tasks.get(id)!;
   assert.equal(task.status, 'waiting');
   const now = h.clock.now();
-  const lists = (owner?: string) => pageLists({ index: new Map([[id, task]]), todos: [], finished: [], cards: [], running: new Set(), schedules: [], now, dayStart: now - 3_600_000, dayEnd: now + 3_600_000, ...(owner ? { owner } : {}) });
-  assert.deepEqual(lists().waiting, []);
-  assert.deepEqual(lists().working, []);
-  assert.deepEqual(lists(dev.id).waiting.map((row) => row.task.id), [id]);
+  const lists = myLists([task], [], now, now - 3_600_000, now + 3_600_000);
+  assert.deepEqual([lists.todo, lists.later, lists.done], [[], [], []]);
 });
 
 test('run twice, one task: the key is stable per agent; a finished task is answered once more only when the agent has lost its face or voice (once)', () => {

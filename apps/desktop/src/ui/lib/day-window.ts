@@ -1,20 +1,18 @@
 // The calendar window, pure updates (B-041 §6, split out of lib/day-store.ts): the window after an upserted
 // or removed row, and after a burst of them in one pass (a sync or a calendar switched on or off sends hundreds of
 // rows – one window update and one sort, not one per row), and the buffer that collects the rows of one frame. The
-// window holds the caller's rows and the agents' to-dos (the Tasks page's AI lane).
+// window holds the person's own rows and the company calendar's.
 // Owns: these updates and the buffer. Never: the signals themselves (day-store.ts passes read and write in).
 
-import type { CalendarEvent, CalendarList } from '../../shared/model/calendar.ts';
+import { COMPANY_CALENDAR, type CalendarEvent, type CalendarList } from '../../shared/model/calendar.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isStamp } from '../../shared/stamp.ts';
 
 export interface DayRange { from: number; to: number }
 export interface CalendarWindow extends DayRange { list: CalendarList }
 
-/** Appointments belong to the owner. Only to-dos also appear on the agents' lane. */
+/** The person's own rows and the company calendar's – nobody else's. */
 export function inDayScope(event: CalendarEvent): boolean {
-  const owner = event?.ownerId;
-  return owner === HUMAN_ID || (event?.kind === 'todo' && typeof owner === 'string' && (owner.startsWith('ag_') || isStamp(owner)));
+  return event?.ownerId === HUMAN_ID || event?.ownerId === COMPANY_CALENDAR;
 }
 
 const belongs = (event: CalendarEvent, range: DayRange): boolean =>

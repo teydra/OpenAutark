@@ -17,7 +17,7 @@ import { focusMessage } from '../../../src/ui/lib/shell-state.ts';
 import { conversations, route } from '../../../src/ui/lib/store.ts';
 import { dropTask, putTask } from '../../../src/ui/lib/task-map.ts';
 import { canOpenChat, closeTask, jumpToMessage, openAskedIn, openTask } from '../../../src/ui/tasks/jump.ts';
-import { declining, showDay, shownDay } from '../../../src/ui/tasks/page-state.ts';
+import { declining } from '../../../src/ui/tasks/page-state.ts';
 import { autarkBack } from '../../../src/ui/pwa/back.ts';
 
 function chat(id: string, system?: SystemChat): ConversationSummary {
@@ -135,7 +135,6 @@ test('on the page: a row opens #/tasks/<id> as a new entry (the day kept), anoth
   openTask(A);
   (globalThis as unknown as { history: History }).history.back();
   assert.equal(open(), null, 'Back closes it the same way');
-  assert.equal(shownDay('main'), '2026-11-21');
 });
 
 test('a cold start straight into a task (a notification, a link from outside): closeTask shows the Tasks page in place', () => {
@@ -174,17 +173,6 @@ test('the phone\'s Back (the Android app and the iPhone edge swipe call window.a
   assert.equal(autarkBack(), true);
   assert.deepEqual([...entries], ['#/tasks'], 'a cold start: the Tasks page in place');
   assert.equal(autarkBack(), false, 'on the Tasks page nothing is left: the app goes to the background');
-});
-
-test('the day: shown in the route (today drops it); the side pane keeps its own day', () => {
-  startAt('#/tasks');
-  showDay('main', '2026-11-22');
-  assert.equal(location.hash, '#/tasks?date=2026-11-22');
-  showDay('main', null);
-  assert.equal(location.hash, '#/tasks');
-  showDay('pane', '2026-11-23');
-  assert.equal(shownDay('pane'), '2026-11-23');
-  assert.equal(location.hash, '#/tasks', 'the main zone does not move');
 });
 
 test('openAskedIn: an answered permission ask opens the room that asked; every other to-do stays where it is', () => {

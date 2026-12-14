@@ -3,13 +3,12 @@
 // link never –, with invitations sent by that calendar; a change, a cancellation or an answer goes to the calendar the
 // row is a copy of. Every entry is checked before anything is sent (title, times, addresses). The calendar's answer
 // becomes that source's row at once (apply.ts change) – the calendar stays the one source, the next sync renews the
-// row. A sign-in that expired marks the source 'reconnect'; every failure is a user-safe refusal. Other people's
-// free/busy goes through the first calendar that can tell it (Microsoft).
+// row. A sign-in that expired marks the source 'reconnect'; every failure is a user-safe refusal.
 // Owns: choosing the calendar, checking the entry, landing the answer. Never: a provider's protocol, a retry (the
 // agent sees the refusal and decides), or a write into the app's own calendar.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { MEETING_LIMITS, WRITABLE_CALENDARS, type CalendarEvent, type CalendarSource, type CalendarSourceKind, type FreeBusy, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
+import { MEETING_LIMITS, WRITABLE_CALENDARS, type CalendarEvent, type CalendarSource, type CalendarSourceKind, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
 import type { Logger } from '../../contracts.ts';
 import type { SourceOccurrence, SourceRows } from './apply.ts';
 import { googleFailureText } from './google-api.ts';
@@ -24,7 +23,6 @@ const LONGEST_DAYS = 31;
 const ADDRESS = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
 /** The way out of every "cannot write here": said where that is decided (whyNot, writer), never worked out again by a caller. */
 export const CONNECT_TO_WRITE = `Connect ${WRITABLE_CALENDARS} first: calendar.connect with google, microsoft or caldav.`;
-const NO_FREE_BUSY = 'No connected calendar here tells other people\'s free/busy (Outlook / Microsoft 365 does).';
 
 /** How each kind is named in a user-safe sentence. */
 const NAMES: Readonly<Record<CalendarSourceKind, string>> = { ics: 'The calendar link', google: 'Google Calendar', microsoft: 'Outlook', caldav: 'The calendar server' };
@@ -149,18 +147,6 @@ export class SourceWrites {
       return undefined;
     }
     return this.landed(record, after, row);
-  }
-
-  async freeBusy(ownerId: string, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]> {
-    const record = this.d.repo.list(ownerId).find((one) => this.d.providers[one.kind]?.freeBusy && one.status !== 'reconnect');
-    if (!record) return addresses.map((address) => ({ address, unknown: NO_FREE_BUSY }));
-    try {
-      return await this.d.providers[record.kind].freeBusy!(record, addresses, from, to);
-    } catch (error) {
-      if (error instanceof ReconnectNeeded) this.d.needsReconnect(record);
-      const why = error instanceof ReconnectNeeded ? signInExpired(record.kind) : failureText(error, record.kind, 'read');
-      return addresses.map((address) => ({ address, unknown: why }));
-    }
   }
 
   // ------------------------------------------------------------- internals

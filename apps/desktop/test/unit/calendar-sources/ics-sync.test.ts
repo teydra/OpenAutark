@@ -153,13 +153,3 @@ test('triggers: one timer after start, resume and unlock; a sync runs once per s
   assert.equal(w.timers.pending.length, 0);
 });
 
-test('B-078: a room\'s calendar is listed for the owner with its room, so it can be removed (with its secret)', async () => {
-  const w = setup();
-  const mine = await w.sources.addIcs({ url: LINK }, 'human');
-  const room = await w.sources.addIcs({ url: LINK, label: 'Meeting room 2', room: 'room:meeting-room-2' }, 'human');
-  assert.deepEqual(w.sources.list('human').map((source) => source.id), [mine.id], 'my own list stays mine');
-  assert.deepEqual(w.sources.listWithRooms('human').map((source) => [source.id, source.ownerId]), [[mine.id, 'human'], [room.id, 'room:meeting-room-2']]);
-  await w.sources.remove(room.id, 'human');
-  assert.deepEqual(w.sources.listWithRooms('human').map((source) => source.id), [mine.id]);
-  assert.equal(w.secretRows().length, 1, 'the room link left the vault');
-});

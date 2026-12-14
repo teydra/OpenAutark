@@ -84,7 +84,7 @@ test('in a chat colleagues read along the calendar is free/busy only (B-078)', a
   const list = await w.call('calendar.list', { from: DAY, to: DAY });
   assert.equal(list.error, false);
   assert.doesNotMatch(list.text, /Weber/);
-  assert.equal((list.data!.members as Array<{ busy: unknown[] }>)[0].busy.length, 1);
+  assert.equal((list.data!.busy as unknown[]).length, 1);
   assert.equal((await w.call('calendar.list', { from: DAY, to: DAY, minutes: 30 })).error, false, 'shared gaps still answer');
   assert.ok(task.id);
   assert.match((await w.call('calendar.list', { from: DAY, to: DAY }, { conversationId: undefined })).text, /Weber/, 'without a chat it is the owner\'s turn');
