@@ -63,9 +63,9 @@ test('Team › People: add as a plain form, no invite, rights, remove one who ne
   const contextMenu = page.locator('.menu[aria-label="Context menu"]');
   await size(1280, 820);
 
-  // 1. Team: Add › Person (one Add cell in the Team side header) opens the Add person page – a plain form; Add makes her.
+  // 1. Team: Add › Person (one Add button in Settings › Team) opens the Add person page – a plain form; Add makes her.
   await page.evaluate(() => { location.hash = '#/team'; });
-  const add = page.locator('.sidebar [data-cell="add"]');
+  const add = page.locator('.team-nav');
   await add.waitFor({ timeout: 15_000 });
   await add.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Person', exact: true }).click();

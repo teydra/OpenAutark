@@ -14,6 +14,7 @@ import { closeSettings, route, type SettingsPage } from '../lib/router.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { can } from '../lib/session.ts';
 import { accounts, isMobile } from '../lib/store.ts';
+import { TeamNav } from '../team/TeamNav.tsx';
 import { AboutPage } from './AboutPage.tsx';
 import { AiPage } from './AiPage.tsx';
 import { AccountRow } from './AccountRow.tsx';
@@ -79,8 +80,11 @@ function CalendarPage() {
   );
 }
 
+function TeamSettingsPage() { return <TeamNav query={settingsSearch.value} showAdd />; }
+
 const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   general: GeneralPage,
+  team: TeamSettingsPage,
   models: ModelsPage,
   calendar: CalendarPage,
   scheduled: ScheduledPage,

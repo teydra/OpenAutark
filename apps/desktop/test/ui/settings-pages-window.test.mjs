@@ -35,7 +35,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-const PAGES = ['General', 'Models', 'Calendar', 'Scheduled', 'Secrets', 'Security', 'AI', 'Apps', 'Skills & memory', 'Calls', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
+const PAGES = ['General', 'Team', 'Models', 'Calendar', 'Scheduled', 'Secrets', 'Security', 'AI', 'Apps', 'Skills & memory', 'Calls', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
 
 test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));

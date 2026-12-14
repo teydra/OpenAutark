@@ -70,8 +70,8 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
   await writeFile(path.join(project, 'agent.json'), JSON.stringify({ name: 'Site developer', role: 'Build the site' }));
   await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }); }, project);
   await go('#/team');
-  await page.locator('.sidebar [data-cell="add"]').getByRole('button', { name: 'Add' }).click();
-  await page.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Agent', exact: true }).click();
+  await page.locator('.team-nav').getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('menu', { name: 'Context menu' }).getByRole('menuitem', { name: 'Agent', exact: true }).click();
   const hire = page.getByRole('dialog', { name: 'New agent' });
   assert.equal(await hire.getByRole('button', { name: 'Create' }).isDisabled(), true);
   await hire.getByRole('button', { name: 'Home folder…' }).click();

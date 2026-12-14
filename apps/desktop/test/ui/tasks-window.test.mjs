@@ -9,7 +9,7 @@
 //     the calendar and under Yours › Later on another day; a line without a time goes to Autark to place (no agent is fixed
 //     as the default): it leaves "Yours" and its view shows the person's words as the first line of its log;
 //   * text in the line and a click into a free time of the calendar: the to-do at that time;
-//   * one Tasks destination: the rail's entries are Tasks · Chats · Calls · Team (the phone's tabs too);
+//   * one Tasks destination: the rail's entries are Tasks · Chats · Meetings (the phone's tabs too);
 //   * a row's right-click: Later ›, Repeat › Daily · Weekdays · Weekly, Only me, Important, Rename…, Undo last change,
 //     Remove; "In 1 hour" moves its time;
 //   * a click on a row opens the task as the normal chat (04.12.2026) – its name in the chat header, its start message
@@ -104,7 +104,7 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
   const chooser = '.task-input [aria-haspopup], .task-input select, .task-input-chips button'; // the row under the field holds times and files only
   assert.equal(await view.locator(chooser).count(), 0, 'nothing to choose in the add-task box: no owner chooser');
   await view.locator('.tasks-side .task-cal .cal-grid').waitFor({ timeout: 15_000 });
-  assert.deepEqual(await page.locator('.rail .rail-top .icon-button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Tasks', 'Chats', 'Meetings', 'Team'], 'one Tasks destination'); // Calls since 07.12.2026
+  assert.deepEqual(await page.locator('.rail .rail-top .icon-button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Tasks', 'Chats', 'Meetings'], 'one Tasks destination'); // Calls since 07.12.2026
   assert.equal(await page.locator('.rail .rail-top .icon-button[aria-label="Tasks"]').getAttribute('aria-current'), 'page');
   await shot('tasks-01-empty-light');
 
@@ -312,7 +312,7 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
   assert.deepEqual(label, { ellipsis: true, truncated: true, fits: true }, 'long quest title ends inside its chip with an ellipsis');
   await until(async () => (await overflow()) <= 1, `no horizontal page scroll at 390 px (${await overflow()}px)`, 5_000);
   assert.equal(await phone.locator(chooser).count(), 0, 'on the phone too: no owner chooser');
-  assert.deepEqual((await page.locator('.mobile-shell .tab-bar .tab-label').allTextContents()).map((text) => text.trim()), ['Tasks', 'Chats', 'Meetings', 'Team'], 'one Tasks tab');
+  assert.deepEqual((await page.locator('.mobile-shell .tab-bar .tab-label').allTextContents()).map((text) => text.trim()), ['Tasks', 'Chats', 'Meetings'], 'one Tasks tab');
   await shot('tasks-10-phone-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('tasks-10-phone-dark');

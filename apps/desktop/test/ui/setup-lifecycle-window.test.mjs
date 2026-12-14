@@ -123,10 +123,10 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
 
   // Team's Add › Start setup again asks first (Cancel keeps everything).
   await go('#/team');
-  const add = page.locator('.sidebar [data-cell="add"]');
+  const add = page.locator('.team-nav');
   await add.waitFor({ timeout: 15_000 });
   await add.getByRole('button', { name: 'Add' }).click();
-  const addMenu = page.getByRole('menu', { name: 'Add' });
+  const addMenu = page.getByRole('menu', { name: 'Context menu' });
   assert.equal(await addMenu.getByRole('menuitem', { name: 'Set up with AI…', exact: true }).count(), 1);
   assert.equal(await addMenu.getByRole('menuitem', { name: /Import an agent team|Agent from a folder/ }).count(), 0);
   await addMenu.getByRole('menuitem', { name: 'Start setup again' }).click();
