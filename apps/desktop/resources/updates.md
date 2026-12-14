@@ -8,6 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.59
 On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
 The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
+The Codex worker now waits for account and model checks to finish before shutting down due to inactivity.
 
 ## 0.3.58
 Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
