@@ -31,7 +31,6 @@
 @import "./mobile.css";
 @import "./phone-swipe.css"; /* B-078: swipe between a chat and its area on the phone */
 @import "./first-run.css"; /* B-044: the first-run layer */
-@import "./tour.css";
 @import "./tasks.css";
 @import "./tasks-page.css"; /* Quests round 20.11.2026: the Tasks page */
 @import "./tasks-detail.css"; /* a task's facts (TaskFacts) and the Tasks page's quest detail */

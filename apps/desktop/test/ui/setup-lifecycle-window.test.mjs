@@ -3,7 +3,7 @@
 //   * the first-run layer goes card by card (AI → About you) and each card writes its step; "Back" goes to the card
 //     before; another window moving the step on is followed;
 //   * About you's Start is enabled without a company name (the company is optional), then creates nobody, completes the onboarding and opens the Manager's first chat with the app's
-//     start text as the person's line, once (the spotlight tour over it is skipped); the Tasks page shows no setup line;
+//     start text as the person's line, once; the Tasks page shows no setup line;
 //   * Team's Add menu offers "Start setup again" (its confirm's Cancel changes nothing); the command palette's
 //     "Set up team again" asks the same confirm, then resets onboarding (step 'ai', not completed) and shows the layer
 //     on the Tasks page from its first card;
@@ -105,11 +105,6 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   assert.equal(human.length, 1, "the start text, once, as the person's line");
   // F07: the start line says the app sent it at Start (resources/prompts/onboarding.md, in the profile's language)
   assert.match(human[0].body, /^(Sent by Autark when I clicked Start|Von Autark gesendet, als ich auf Start geklickt habe|Envoyé par Autark quand j'ai cliqué sur Start|Enviado por Autark cuando hice clic en Start) ?: /);
-  // B-085 T2: the spotlight tour opens over that chat once (a modal dialog over the window); Skip ends it
-  const spotlight = page.locator('dialog.spotlight');
-  await spotlight.waitFor({ timeout: 15_000 });
-  await spotlight.getByRole('button', { name: 'Skip' }).click();
-  await spotlight.waitFor({ state: 'detached', timeout: 5_000 });
 
   // The Tasks page: no "is setting up your team with you" line.
   await go('#/tasks');

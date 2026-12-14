@@ -18,7 +18,7 @@
 //   * About you: its status line names the model the Manager answers with; name, company and the "Your PC" radio rows (Whole PC checked; typing moves nothing); Start saves the
 //     profile, creates nobody, completes the onboarding and opens the Manager's chat with the app's start line as the
 //     person's own line (F07, once) and the Manager's first message directly below it, no model run until the person
-//     answers – that first turn reads the start line and the answer; the spotlight tour then opens over that chat (Skip ends it);
+//     answers – that first turn reads the start line and the answer;
 //   * the Tasks page after the first run while no model can answer: the status line says so with Connect → Settings › Models,
 //     which shows the same four buttons; the line goes as soon as a model can answer;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
@@ -427,11 +427,6 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.deepEqual(done.onboarding, { completed: true, step: 'done' });
   assert.equal(done.security?.mode, 'secure', 'Start writes the Secure defaults');
   assert.equal(done.library?.publish, false, 'unticked: sharing in the public library is off');
-  // The spotlight tour opens over the Manager's chat once; Skip ends it (it is a modal dialog over the window).
-  const spotlight = page.locator('dialog.spotlight');
-  await spotlight.waitFor({ timeout: 15_000 });
-  await spotlight.getByRole('button', { name: 'Skip' }).click();
-  await spotlight.waitFor({ state: 'detached', timeout: 5_000 });
   assert.equal((await rpc.call('agents.list')).filter((agent) => !agent.archivedAt).length, agentsBefore, 'only the Manager: nobody was created');
   await page.locator('article.message.agent').first().waitFor({ timeout: 20_000 }); // the Manager's first message
   let messages = await rpc.call('messages.list', { conversationId: chatId, limit: 20 });
