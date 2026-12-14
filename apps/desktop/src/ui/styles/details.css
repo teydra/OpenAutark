@@ -4,6 +4,10 @@
 
 .chat-details { display: flex; flex-direction: column; padding: 12px var(--panel-x, 16px) 28px; container-type: inline-size; } /* the side panels' one inset (chat.css .chat-panel) */
 
+.group-info-header { display: grid; justify-items: center; gap: 8px; padding: 16px 0; text-align: center; }
+.group-info-header h2 { min-width: 0; margin: 0; font-size: calc(20px * var(--ui-text, 1)); line-height: 1.25; overflow-wrap: anywhere; }
+.group-info-header p { margin: 0; color: var(--muted); }
+
 /* search */
 .details-search {
   display: flex; align-items: center; gap: 8px; height: 34px; margin-bottom: 4px; padding: 0 10px;

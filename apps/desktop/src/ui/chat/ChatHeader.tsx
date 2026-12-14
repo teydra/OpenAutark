@@ -24,7 +24,7 @@ import type { HeaderCell, HeaderProps } from '../lib/header.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { isMobile, knownAgentMap, route } from '../lib/store.ts';
 import { back, go } from '../lib/router.ts';
-import { chatAreaOpen, chatPanel, setChatPanel, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
+import { chatAreaOpen, chatPanel, setChatPanel, showsGroupInfo, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { askFor } from '../tasks/asks.ts';
 import { AskLine } from '../tasks/AskLine.tsx';
@@ -42,8 +42,9 @@ import { feedbackCell } from '../feedback/cell.tsx';
 import { profilePartner } from '../team/profile-model.ts';
 import { connectionAway } from '../shell/connection-line.ts';
 
-/** The details panel's name: a task's room's is the task's. */
-export const panelTitle = (chat: Pick<ConversationSummary, 'task'>): string => (chat.task ? 'Task details' : 'Chat details');
+/** The details panel's name in the desktop header and the phone sheet. */
+export const panelTitle = (chat: Pick<ConversationSummary, 'task' | 'settings'>): string =>
+  showsGroupInfo(chat) ? 'Group info' : chat.task ? 'Task details' : 'Chat details';
 
 /** Back from the open task – after "Discard recording?" when its tool holds a take not sent yet. */
 function leaveTask(): void {
