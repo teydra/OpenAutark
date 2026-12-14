@@ -21,8 +21,8 @@ export interface EventPage { items?: GoogleEvent[]; nextPageToken?: string; next
 export interface CalendarEntry { id: string; summary?: string; accessRole?: string }
 export interface ListResult { items: GoogleEvent[]; nextSyncToken?: string; summary?: string; complete: boolean }
 
-/** The access token of the source; `fresh` after a 401. */
-export type TokenSource = (fresh?: boolean) => Promise<string>;
+/** Dispatch synchronously after the last grant check, including a fresh attempt after a 401. */
+export type TokenSource = <T>(fresh: boolean, send: (token: string) => Promise<T>) => Promise<T>;
 
 const API_OFF = new Set(['accessNotConfigured', 'SERVICE_DISABLED']);
 const NO_PERMISSION = new Set(['insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT']);
@@ -56,7 +56,8 @@ export class GoogleApi {
 
   private async call<T>(url: string, init: { method?: string; json?: unknown } = {}): Promise<T> {
     const done = init.method && init.method !== 'GET' ? this.guard() : undefined;
-    const run = async (fresh: boolean) => callJson<T>(this.fetchFn, url, { ...init, headers: { authorization: `Bearer ${await this.token(fresh)}` } }, 'Google Calendar');
+    const run = (fresh: boolean) => this.token(fresh, (token) =>
+      callJson<T>(this.fetchFn, url, { ...init, headers: { authorization: `Bearer ${token}` } }, 'Google Calendar'));
     try { return await run(false); } catch (error) {
       if (error instanceof HttpFailure && error.status === 401) return await run(true);
       throw error;
