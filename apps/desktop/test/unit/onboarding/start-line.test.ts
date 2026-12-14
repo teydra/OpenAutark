@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
-import { BRIEF_MAX, cardsText, setupLines, welcomeLanguage } from '../../../src/runtime/onboarding/brief.ts';
+import { BRIEF_MAX, cardsText, setupLines } from '../../../src/runtime/onboarding/brief.ts';
 import { unansweredMessages } from '../../../src/runtime/chat/delivery-recovery.ts';
 import { groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
@@ -25,14 +25,9 @@ import { flush, setup as dispatcherSetup } from '../dispatcher/fakes.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
-/** The optional list in every shipped language: "one small job" first, then four questions (07.12.2026: the language is
- *  chosen on the About card, so its question went). */
-const QUESTIONS: Record<string, RegExp[]> = {
-  de: [/\*\*Oder gib mir einfach eine kleine erste Aufgabe\*\*/, /\*\*Arbeitsweise:\*\*/, /\*\*Einrichten:\*\*/, /\*\*Namen:\*\*/, /\*\*Aufbau:\*\*/],
-  fr: [/\*\*Ou donne-moi simplement une petite première tâche\*\*/, /\*\*Façon de travailler :\*\*/, /\*\*Installation :\*\*/, /\*\*Noms :\*\*/, /\*\*Structure :\*\*/],
-  es: [/\*\*O simplemente dame una pequeña primera tarea\*\*/, /\*\*Forma de trabajar:\*\*/, /\*\*Configuración:\*\*/, /\*\*Nombres:\*\*/, /\*\*Estructura:\*\*/],
-  en: [/\*\*Or just give me one small job to start\*\*/, /\*\*Way of working:\*\*/, /\*\*Setup:\*\*/, /\*\*Names:\*\*/, /\*\*Structure:\*\*/],
-};
+/** App text is English only (CEO 13.12.2026): one greeting for every profile language – a first job (typed or spoken),
+ *  then the optional points in one short paragraph; the Manager answers in the person's language from its first turn. */
+const GREETING = [/^Hi Lena Hess, I'm your Manager – your right hand in Autark\. Give me a first job/, /microphone/, /how independently we should work/, /human names or role names/, /Whatever stays open, I decide\./];
 
 /** The chat harness (real chats, delivery, wakes) with real settings and the shipped prompts – as service.test.ts. */
 function withServices<H extends ReturnType<typeof harness>>(h: H) {
@@ -51,15 +46,10 @@ function withServices<H extends ReturnType<typeof harness>>(h: H) {
 const managerLines = (h: ReturnType<typeof withServices>, conversationId: string) => h.chats.messages(conversationId).filter((message) => message.authorId === h.manager.id);
 /** The person's lines in a chat. */
 const personLines = (h: ReturnType<typeof withServices>, conversationId: string) => h.chats.messages(conversationId).filter((message) => message.authorId === HUMAN_ID);
-/** What every shipped start line begins with: it says the app sent it. */
-const START: Record<string, RegExp> = {
-  de: /^Von Autark gesendet, als ich auf Start geklickt habe: /,
-  fr: /^Envoyé par Autark quand j'ai cliqué sur Start : /,
-  es: /^Enviado por Autark cuando hice clic en Start: /,
-  en: /^Sent by Autark when I clicked Start: /,
-};
+/** What the shipped start line begins with: it says the app sent it. */
+const START = /^Sent by Autark when I clicked Start: /;
 
-test("start(): the start line as the person's, the Manager's greeting right below it, in the profile's language; nobody wakes", () => {
+test("start(): the start line as the person's, the Manager's greeting right below it, in English for a German profile too; nobody wakes", () => {
   const h = withServices(harness());
   const { conversationId } = h.onboarding.start();
 
@@ -69,16 +59,14 @@ test("start(): the start line as the person's, the Manager's greeting right belo
   assert.equal(opener.authorId, HUMAN_ID, "the start line is the person's");
   assert.equal(opener.authorKind, 'human');
   assert.equal(opener.meta.via, 'start', 'marked: the chat shows it as a small note, the agent still reads it as the person\'s line');
-  assert.match(opener.body, START.de, 'it says the app sent it at Start');
+  assert.match(opener.body, START, 'it says the app sent it at Start');
   assert.ok(opener.body.length < 200, 'a short line: the plan is the Manager\'s');
   assert.equal(greeting.seq, opener.seq + 1, 'the greeting directly below it');
   assert.equal(greeting.authorId, h.manager.id, "the Manager's own message");
   assert.equal(greeting.authorKind, 'agent');
-  assert.match(greeting.body, /^Hallo Lena Hess, ich bin dein Manager – deine rechte Hand in Autark\./);
-  for (const question of QUESTIONS.de) assert.match(greeting.body, question);
-  assert.match(greeting.body, /Dieser PC steht uns ganz offen\./, 'whole PC: the full setup question');
-  assert.match(greeting.body, /Soll ich noch warten, sag es einfach/, 'the person decides when the work starts');
-  assert.doesNotMatch(greeting.body, START.de, 'the start line is not repeated in the greeting');
+  for (const point of GREETING) assert.match(greeting.body, point);
+  assert.match(greeting.body, /set this PC up right away/, 'whole PC: the full setup offer');
+  assert.doesNotMatch(greeting.body, START, 'the start line is not repeated in the greeting');
   assert.equal(h.wakeRows().length, 0, 'no turn at Start');
   assert.deepEqual(unansweredMessages(h.services), [], 'the startup sweep finds nothing to answer either');
   const managerCursor = h.chats.members(conversationId).find((member) => member.memberId === h.manager.id)?.readSeq ?? 0;
@@ -126,16 +114,12 @@ test('an own prompt without a start part posts the greeting alone; the shipped p
   assert.deepEqual(fallback, { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" });
 });
 
-const PASSWORD_IMPORT = {
-  de: [/^Soll ich die in deinem Browser gespeicherten Passwörter übernehmen\? Sie landen ungelesen/, 'Ja, Passwörter übernehmen', 'Nein, keine Passwörter'],
-  fr: [/^Veux-tu que j’importe les mots de passe enregistrés dans ton navigateur \? Ils vont sans être lus/, 'Oui, importer les mots de passe', 'Non, sans mots de passe'],
-  es: [/^¿Importo las contraseñas guardadas en tu navegador\? Se guardan sin leerlas/, 'Sí, importar contraseñas', 'No, sin contraseñas'],
-  en: [/^Shall I import the passwords saved in your browser\? They go unread/, 'Yes, import passwords', 'No, skip passwords'],
-} as const;
+const PASSWORD_IMPORT = [/^Shall I import the passwords saved in your browser\? They go unread/, 'Yes, import passwords', 'No, skip passwords'] as const;
 
-test('all four greetings ask for explicit permission to import browser passwords in both modes', () => {
+test('every profile language gets the explicit question to import browser passwords, in both modes', () => {
   const h = withServices(harness());
-  for (const [language, [question, yes, no]] of Object.entries(PASSWORD_IMPORT)) {
+  const [question, yes, no] = PASSWORD_IMPORT;
+  for (const language of ['de', 'fr', 'es', 'en']) {
     for (const mode of ['secure', 'trust'] as const) {
       h.settings.update({ profile: { language }, security: { mode } });
       assert.equal(parseMessage(setupLines(h.services).answer).some((part) => part.kind === 'ui'), false, language + ': the greeting asks nothing before the first useful answer');
@@ -150,50 +134,31 @@ test('all four greetings ask for explicit permission to import browser passwords
   }
 });
 
-test('every shipped language has the optional list; other languages get English; Secure mode asks for its own area', () => {
+test('one English greeting for every profile language; Secure mode asks for its own area', () => {
   const h = withServices(harness());
-  for (const [code, expected] of [['de-AT', 'de'], ['fr', 'fr'], ['es-MX', 'es'], ['en-GB', 'en'], ['it', 'en'], ['', 'en'], [undefined, 'en']] as const) assert.equal(welcomeLanguage(code), expected, String(code));
-  for (const code of ['de', 'fr', 'es', 'en']) {
+  for (const code of ['de', 'fr', 'es', 'en', 'it']) {
     for (const careful of [false, true]) {
       h.settings.update({ profile: { language: code }, security: { mode: careful ? 'secure' : 'trust' } });
       const { start, answer: text } = setupLines(h.services);
-      assert.match(start, START[code], `${code}: its own start line`);
+      assert.match(start, START, `${code}: the start line`);
       assert.doesNotMatch(start, /\{\{|<!--|\u0000|\n/, `${code}: one clean line`);
-      for (const question of QUESTIONS[code]) assert.doesNotMatch(start, question, `${code}: the questions are the Manager's`);
-      for (const question of QUESTIONS[code]) assert.match(text, question, `${code} ${careful}`);
-      for (const other of Object.keys(QUESTIONS).filter((key) => key !== code)) assert.doesNotMatch(text, QUESTIONS[other][3], `${code}: only its own section`);
-      assert.match(text, /Lena Hess/);
-      assert.doesNotMatch(text, /\*\*(Sprache|Langue|Idioma|Language) ?:\*\*/, `${code}: the language is chosen on the About card`);
+      for (const point of GREETING) assert.doesNotMatch(start, point, `${code}: the questions are the Manager's`);
+      // b2 (10.12.2026): the greeting says the first job can be spoken (the composer's mic) – GREETING names it
+      for (const point of GREETING) assert.match(text, point, `${code} ${careful}`);
       assert.doesNotMatch(text, /\{\{|<!--|\u0000/, 'no placeholder, maintainer note or gap left');
       assert.ok(text.length < BRIEF_MAX, `${code}: ${text.length}`);
-      assert.match(text, careful ? /(eigenen Bereich|propre espace|propio espacio|own area)/ : /(ganz offen|entièrement ouvert|totalmente abierto|fully open)/, `${code} ${careful}`);
+      assert.match(text, careful ? /own area/ : /set this PC up right away/, `${code} ${careful}`);
     }
   }
   h.settings.update({ profile: { language: 'it', name: '' }, security: { mode: 'trust' } });
   assert.match(setupLines(h.services).answer, /^Hi, I'm your Manager/, 'no name leaves no gap');
 });
 
-// b2 (10.12.2026, tool benchmark): a new person learns from the first greeting that they can just speak (the composer's mic).
-const SPEAK: Record<string, RegExp> = {
-  de: /\*\*Oder gib mir einfach eine kleine erste Aufgabe\*\*[^\n]*Mikrofon[^\n]*\n/,
-  fr: /\*\*Ou donne-moi simplement une petite première tâche\*\*[^\n]*\bmicro\b[^\n]*\n/,
-  es: /\*\*O simplemente dame una pequeña primera tarea\*\*[^\n]*micrófono[^\n]*\n/,
-  en: /\*\*Or just give me one small job to start\*\*[^\n]*microphone[^\n]*\n/,
-};
-
-test('every shipped language says the small job can be spoken: the start line of the list names the microphone', () => {
-  const h = withServices(harness());
-  for (const [code, expected] of Object.entries(SPEAK)) {
-    h.settings.update({ profile: { language: code } });
-    assert.match(setupLines(h.services).answer, expected, code);
-  }
-});
-
 test('the fallback is one short line, not a second copy of the shipped text; an own prompt replaces them and is cut when far too long', () => {
   const h = withServices(harness());
   h.settings.update({ profile: { language: 'en' } });
   const fallback = { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" };
-  assert.match(setupLines(h.services).answer, /optional/, 'the shipped text is the long one');
+  assert.match(setupLines(h.services).answer, /Whatever stays open, I decide/, 'the shipped text is the long one');
   assert.deepEqual(setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices), fallback, 'the fallback');
   assert.deepEqual(setupLines({ ...h.services, prompts: { text: () => { throw new Error('locked'); } } } as unknown as RuntimeServices), fallback, 'an unreadable prompt');
   const own = (text: string) => setupLines({ ...h.services, prompts: { text: () => text } } as unknown as RuntimeServices).answer;
