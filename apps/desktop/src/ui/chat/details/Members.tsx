@@ -8,7 +8,7 @@
 // with Copy, until Done – together with the `/ws` address(es) it can use (the PC: pwa.state through
 // shared externalSocketUrls, read again after every reconnect – lib/use-load.ts; a phone: the address it reached the PC on).
 // F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries).
-// B-078 D7: a 1:1 stays two – it has no "Add"; "Start a group with them" opens New chat with its members chosen.
+// B-078 D7: a 1:1 stays two – it has no "Add".
 // Owns: member rows, the picker and the connect form. Never: deletes agents (only membership),
 // hides historical authors (their messages stay in the chat) or keeps a token after Done.
 
@@ -23,9 +23,7 @@ import { errorText, rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { agents, knownAgentMap } from '../../lib/store.ts';
 import { workingIn } from '../../lib/working.ts';
-import { HUMAN_ID } from '../../../shared/ids.ts';
-import { newChatOpen, openMemberProfile } from '../../lib/shell-state.ts';
-import { canStartChat } from '../../shell/gates.ts';
+import { openMemberProfile } from '../../lib/shell-state.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { AgentAvatar, Button, confirm, Icon, Popover } from '../../lib/ui.tsx';
 import { useLoad } from '../../lib/use-load.ts';
@@ -212,17 +210,6 @@ function ConnectExternal(props: { chat: ConversationSummary; onClose: () => void
   );
 }
 
-/** D7: in a 1:1 – a group with its members instead of a third one here (New chat, its members chosen). */
-function StartGroup(props: { chat: ConversationSummary }) {
-  const ids = props.chat.members.filter((member) => !member.leftAt && member.memberId !== HUMAN_ID && member.kind !== 'external').map((member) => member.memberId);
-  return (
-    <button type="button" class="details-add" onClick={() => { newChatOpen.value = { agentIds: ids }; }}>
-      <span class="details-add-icon"><Icon name="users-three" size={16} /></span>
-      <span>Start a group with them</span>
-    </button>
-  );
-}
-
 export function visibleMemberRows(chat: ConversationSummary) {
   const members = chat.members.filter((member) => member.kind === 'agent' && !member.leftAt);
   const external = chat.members.filter((member) => member.kind === 'external' && isExternalAgent(member.memberId) && !member.leftAt);
@@ -239,7 +226,6 @@ export function Members(props: { chat: ConversationSummary; rows: ReturnType<typ
     <section class="details-section" aria-label="Members">
       <h3 class="details-heading">{props.heading}</h3>
       {canEdit && !chat.settings.direct && <AddMember chat={chat} />}
-      {chat.settings.direct && canStartChat() && <StartGroup chat={chat} />}
       {connectVisible && !connecting && (
         <button type="button" class="details-add" onClick={() => setConnecting(true)}>
           <span class="details-add-icon"><Icon name="plugs" size={16} /></span>

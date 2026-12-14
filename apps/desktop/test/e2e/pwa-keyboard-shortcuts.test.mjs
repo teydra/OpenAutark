@@ -34,6 +34,9 @@ test('the palette opens the list of keyboard shortcuts, and Escape gives the key
   await page.keyboard.type('half a sentence');
 
   await page.keyboard.press('ControlOrMeta+k');
+  const newChat = page.locator('.palette-row', { hasText: 'New chat' });
+  await page.locator('.palette-row', { hasText: 'Watch how it works' }).waitFor();
+  assert.equal(await newChat.count(), 0);
   await page.locator('.palette-input').fill('shortcut');
   const entry = page.locator('.palette-row', { hasText: 'Keyboard shortcuts' });
   await entry.waitFor();
@@ -43,7 +46,7 @@ test('the palette opens the list of keyboard shortcuts, and Escape gives the key
   const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
   await dialog.waitFor();
   const rows = Object.fromEntries(await dialog.locator('.shortcut-row').evaluateAll((all) => all.map((row) => [row.querySelector('dt').textContent, row.querySelector('dd').textContent])));
-  // a web page: no New chat (the browser keeps that key), text size, feedback key or system-wide keys
+  // a web page: no text size, feedback key or system-wide keys
   assert.deepEqual(rows, {
     'Search and commands': mac ? '⌘K' : 'Ctrl+K',
     'Open or close Settings': mac ? '⌘,' : 'Ctrl+,',
@@ -63,4 +66,9 @@ test('the palette opens the list of keyboard shortcuts, and Escape gives the key
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('.palette-row', { hasText: 'Watch how it works' }).waitFor(); // no query: every action is listed
   assert.equal(await entry.count(), 0, 'the phone layout does not offer it');
+  assert.equal(await newChat.count(), 0);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { location.hash = '#/chats'; });
+  await page.locator('.mobile-shell .chat-list .chat-rows').first().waitFor();
+  assert.equal(await page.locator('.mobile-shell').getByRole('button', { name: 'New chat' }).count(), 0);
 });

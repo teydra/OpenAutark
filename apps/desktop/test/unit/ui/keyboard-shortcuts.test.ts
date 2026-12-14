@@ -16,19 +16,20 @@ const windows: Here = { mac: false, desktopApp: true, enterSends: true, feedback
 const rows = (here: Here) => Object.fromEntries(shortcutGroups(here).groups.flatMap((group) => group.rows.map((row) => [row.label, row.keys])));
 
 test('the list reads the registry: only named shortcuts that work here, gone once unregistered', () => {
-  let chats = true;
+  let hasSidebar = true;
   let pressed = 0;
   const off = [
     hotkey('mod+k', () => { pressed++; }, { label: 'Search and commands' }),
-    hotkey('mod+n', () => {}, { label: 'New chat', shown: () => chats }),
+    hotkey('mod+b', () => {}, { label: 'Show or hide sidebar', shown: () => hasSidebar }),
     hotkey('mod+j', () => {}), // unnamed: works, not listed
   ];
-  assert.deepEqual(listHotkeys(), [{ combo: 'mod+k', label: 'Search and commands' }, { combo: 'mod+n', label: 'New chat' }]);
+  assert.deepEqual(listHotkeys(), [{ combo: 'mod+k', label: 'Search and commands' }, { combo: 'mod+b', label: 'Show or hide sidebar' }]);
+  assert.equal(rows(windows)['Show or hide sidebar'], 'Ctrl+B');
   keydown({ key: 'k', ctrlKey: true, metaKey: true, altKey: false, shiftKey: false, target: null, preventDefault: () => {} });
   assert.equal(pressed, 1, 'a named shortcut still runs');
-  chats = false;
+  hasSidebar = false;
   assert.deepEqual(listHotkeys().map((key) => key.combo), ['mod+k']);
-  assert.equal(rows(windows)['New chat'], undefined);
+  assert.equal(rows(windows)['Show or hide sidebar'], undefined);
   assert.equal(rows(windows)['Search and commands'], 'Ctrl+K');
   off.forEach((fn) => fn());
   assert.deepEqual(listHotkeys(), []);
@@ -73,7 +74,16 @@ test('every app shortcut registered in the UI names itself, so the list cannot m
   const root = new URL('../../../src/ui/', import.meta.url);
   const calls = readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter((file) => /\.tsx?$/.test(file))
-    .flatMap((file) => readFileSync(new URL(file.replaceAll('\\', '/'), root), 'utf8').split('\n').filter((line) => /(^|[\s[(])hotkey\('/.test(line)));
-  assert.ok(calls.length >= 4);
-  for (const line of calls) assert.match(line, /label: '/, line.trim());
+    .flatMap((file) => [...readFileSync(new URL(file.replaceAll('\\', '/'), root), 'utf8').matchAll(/\bhotkey\(\s*['"`]([^'"`]+)['"`].*/g)]);
+  const shortcuts = new Map<string, string>();
+  for (const [line, combo] of calls) {
+    const label = line.match(/\blabel:\s*['"]([^'"]+)['"]/);
+    assert.ok(label, line);
+    assert.notEqual(combo, 'mod+n');
+    assert.notEqual(label[1], 'New chat');
+    shortcuts.set(combo, label[1]);
+  }
+  assert.equal(shortcuts.get('mod+k'), 'Search and commands');
+  assert.equal(shortcuts.get('mod+,'), 'Open or close Settings');
+  assert.equal(shortcuts.get('mod+b'), 'Show or hide sidebar');
 });

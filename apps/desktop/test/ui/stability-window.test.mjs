@@ -74,14 +74,18 @@ test('nothing moves: searches, rail, workspace cell, details panel, chat area, c
   await page.locator('.chat-header [data-cell="call"]').waitFor({ timeout: 15_000 });
   const sideScroll = () => page.evaluate(() => [document.querySelector('.sidebar').scrollLeft, document.querySelector('.sidebar-body').scrollLeft]);
 
-  // Search chats: the field replaces the title in place; the magnifier, "+ Chat" and the rows stay.
-  const side = ['.sidebar .frame-header', '.sidebar .frame-header-title', '.sidebar [data-cell="search"]', '.sidebar .sidebar-action', '.sidebar .chat-rows', '.main-slot .chat-header'];
+  // Search chats: the field replaces the title in place; the magnifier and the rows stay.
+  assert.equal(await page.locator('.sidebar').getByRole('button', { name: 'New chat' }).count(), 0);
+  await page.keyboard.press('ControlOrMeta+n');
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+  assert.equal(await page.getByRole('dialog', { name: 'New chat' }).count(), 0);
+  const side = ['.sidebar .frame-header', '.sidebar .frame-header-title', '.sidebar [data-cell="search"]', '.sidebar .chat-rows', '.main-slot .chat-header'];
   await expectStable(page, side, () => page.getByRole('button', { name: 'Search chats' }).click());
   const field = page.locator('.sidebar .frame-header-search');
   assert.ok(await field.evaluate((element) => element === document.activeElement), 'the field has the focus');
   assert.deepEqual(await sideScroll(), [0, 0], 'the focus scrolled nothing sideways');
   assert.equal(await page.locator('.sidebar [data-cell="search"] button').getAttribute('aria-pressed'), 'true', 'the magnifier is marked');
-  await expectStable(page, ['.sidebar .frame-header-title', '.sidebar [data-cell="search"]', '.sidebar .sidebar-action'], () => field.fill('Steady'));
+  await expectStable(page, ['.sidebar .frame-header-title', '.sidebar [data-cell="search"]'], () => field.fill('Steady'));
   await shot('stable-01-search-chats');
   await expectStable(page, side.filter((selector) => selector !== '.sidebar .chat-rows'), () => page.keyboard.press('Escape'));
   assert.equal(await page.locator('.sidebar .frame-header-search').count(), 0, 'Esc closes the field');

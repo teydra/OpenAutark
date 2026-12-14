@@ -1,4 +1,4 @@
-// B-078: one Back on the phone, layer by layer – an open dialog (search, new chat, feedback, plans, a context menu, a
+// B-078: one Back on the phone, layer by layer – an open dialog (search, feedback, plans, a context menu, a
 // confirm), the global sheet, the chat's Profile page or Details sheet, the chat's
 // area, a pushed screen (a chat → Chats, a Group info member → Group info, other Team details → Settings › Team, an open task → where the person came from, the
 // Tasks page only on a cold start – the task header's one rule, tasks/jump.ts closeTask), a settings section →
@@ -13,7 +13,7 @@ import { effect } from '@preact/signals';
 import type { Route } from '../lib/router.ts';
 import { back, fromGroupInfo, navigate, teamDirectory } from '../lib/router.ts';
 import { backLayerOpen, chatHistoryLayer, closeBackLayer } from '../lib/back-layers.ts';
-import { chatPanel, feedbackOpen, isChatAreaOpen, newChatOpen, paletteOpen, setChatArea, setChatPanel, usageOpen } from '../lib/shell-state.ts';
+import { chatPanel, feedbackOpen, isChatAreaOpen, paletteOpen, setChatArea, setChatPanel, usageOpen } from '../lib/shell-state.ts';
 import { isMobile, route } from '../lib/store.ts';
 import { phonePaneOpen } from '../workspace/phone-pane.ts';
 import { closeTask } from '../tasks/jump.ts';
@@ -48,7 +48,7 @@ const panelOpen = (current: Route, panel = chatPanel.peek()) => current.view ===
 
 function layers(current: Route): Layers {
   return {
-    overlay: paletteOpen.peek() || newChatOpen.peek() !== null || feedbackOpen.peek() !== null || usageOpen.peek() || backLayerOpen(),
+    overlay: paletteOpen.peek() || feedbackOpen.peek() !== null || usageOpen.peek() || backLayerOpen(),
     sheet: phonePaneOpen.peek(),
     panel: panelOpen(current),
     area: current.view === 'chat' && isChatAreaOpen(current.id),
@@ -62,7 +62,7 @@ export function autarkBack(): boolean {
   if (step === false) return false;
   if (step === 'overlay') {
     if (backLayerOpen()) { closeBackLayer(); return true; } // a menu or a confirm is the topmost
-    paletteOpen.value = false; newChatOpen.value = null; feedbackOpen.value = null; usageOpen.value = false; return true;
+    paletteOpen.value = false; feedbackOpen.value = null; usageOpen.value = false; return true;
   }
   if (step === 'sheet') { phonePaneOpen.value = false; return true; }
   if (step === 'panel') { if (current.view === 'chat') setChatPanel(current.id, null); return true; }

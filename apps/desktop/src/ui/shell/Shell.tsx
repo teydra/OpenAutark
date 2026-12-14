@@ -12,7 +12,7 @@
 // and feedback cells, WindowBar.tsx). The status line (StatusLine.tsx) lies over the top of the main zone.
 // In full view (workspace/full-view.ts) the pane lies over the main zone's body. A chat's own tabs are its area
 // in the chat column (chat/ChatArea.tsx), not here.
-// Plus the global overlays (palette, new chat, feedback, confirm, Mark a region). The phone layout
+// Plus the global overlays (palette, feedback, confirm, Mark a region). The phone layout
 // (MobileShell) is the same frame as a stack; the global tabs are a pushed sheet there instead of the pane. 19.11.2026 (D1):
 // the frame shows from the first paint, also before data and with the PC away – views show their empty states, the
 // status line says why (connection-line.ts).
@@ -31,8 +31,7 @@ import { hotkey } from '../lib/hotkeys.ts';
 import { toggleSettings } from '../lib/router.ts';
 import { ConfirmHost } from '../lib/dialog.tsx';
 import { RememberWhyHost } from '../chat/RememberWhy.tsx';
-import { newChatOpen, paletteOpen } from '../lib/shell-state.ts';
-import { canStartChat } from './gates.ts';
+import { paletteOpen } from '../lib/shell-state.ts';
 import { FeedbackCell, toggleSidebar, WorkspaceCell } from './WindowBar.tsx';
 import { Rail } from './Rail.tsx';
 import { Sidebar, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from './Sidebar.tsx';
@@ -41,7 +40,6 @@ import { StatusLine, registerShellNotices } from './StatusLine.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
 import { ShortcutsDialog } from './ShortcutsDialog.tsx';
 import { MobileShell } from './MobileShell.tsx';
-import { NewChatDialog } from '../chat/NewChatDialog.tsx';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { watchWorkspaceAttention } from '../workspace/attention.ts'; // B-044: the cells' dots, browser.show, where ways in land
 import { fullView } from '../workspace/full-view.ts';
@@ -61,8 +59,6 @@ function useGlobalHotkeys(): void {
       hotkey('mod+k', () => { paletteOpen.value = !paletteOpen.value; }, { label: 'Search and commands' }),
       hotkey('mod+,', toggleSettings, { label: 'Open or close Settings' }),
       hotkey('mod+b', toggleSidebar, { label: 'Show or hide sidebar', shown: () => !isMobile.value }), // the phone stack has no sidebar
-      // never a dialog whose Create is refused; a web browser keeps this key for its own new window, so it is not listed there
-      hotkey('mod+n', () => { if (canStartChat()) newChatOpen.value = {}; }, { label: 'New chat', shown: () => platform === 'desktop' && canStartChat() }),
     ];
     return () => off.forEach((fn) => fn());
   }, []);
@@ -97,7 +93,6 @@ function Overlays() {
     <>
       <CommandPalette />
       <ShortcutsDialog />
-      <NewChatDialog />
       <FeedbackMenu />
       <ConfirmHost />
       <RememberWhyHost />
