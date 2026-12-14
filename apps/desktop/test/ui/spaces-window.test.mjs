@@ -67,7 +67,7 @@ test('spaces: created by hiring, named on the Team rows; rename/add/archive thro
   assert.equal(editor.managerId, manager.id, 'the video editor reports to the Manager');
   assert.equal(secretary.managerId, undefined, 'the secretary reports to the person (template reportsTo: human)');
 
-  // The Team sidebar: the Manager's group with the video editor under the Manager (its row names its space); the
+  // The Settings Team directory: the Manager's group with the video editor under the Manager (its row names its space); the
   // secretary, a top agent, in her space's own group.
   const groups = page.locator('.team-nav .team-space:not(.team-people):not(.team-archived)');
   const heading = (name) => page.locator('.team-nav .team-space-title', { hasText: name });
@@ -90,14 +90,13 @@ test('spaces: created by hiring, named on the Team rows; rename/add/archive thro
   assert.equal(await row('Ella').locator('.team-row-space').count(), 0, "the secretary's row repeats no space: its group names it");
   assert.equal((await row('Jonas').locator('.team-row-space').textContent())?.trim(), 'Personal brand', "the video editor's row names its space");
   assert.equal(await page.locator('.team-nav').count(), 1, 'the Team page shows only one tree');
-  assert.equal(await page.locator('.team-view .team-row').count(), 0, 'no duplicate alongside the sidebar');
   await shot('spaces-01-team-light');
   const toggle = process.platform === 'darwin' ? 'Meta+B' : 'Control+B';
   await page.keyboard.press(toggle);
-  await page.locator('.team-view .team-nav').waitFor();
+  await page.locator('.main-slot .team-nav').waitFor();
   assert.equal(await page.locator('.team-nav').count(), 1, 'the same navigation is available with the sidebar closed');
   await page.keyboard.press(toggle);
-  await page.locator('.sidebar .team-nav').waitFor();
+  await page.locator('.sidebar .settings-nav').waitFor();
 
   // Spaces are system data (renamed by managers through spaces.save, archived through spaces.archive).
   const brand = (await rpc.call('spaces.list')).find((space) => space.name === 'Personal brand');
