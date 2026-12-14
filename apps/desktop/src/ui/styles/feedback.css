@@ -2,10 +2,10 @@
 .feedback-page { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
 .feedback-field { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
 .feedback-shot { display: flex; align-items: flex-start; gap: 6px; }
-.feedback-shot img { max-width: 260px; max-height: 180px; border: 1px solid var(--border); border-radius: 6px; }
+.feedback-shot img { max-width: 260px; max-height: 180px; border: 1px solid var(--line); border-radius: 6px; }
 .feedback-actions { display: flex; align-items: center; gap: 8px; }
 .feedback-actions .button.primary { margin-left: auto; }
-.feedback-unsent { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
+.feedback-unsent { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .feedback-unsent p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .feedback-unsent p:first-child { max-height: 3em; overflow: hidden; }
 .feedback-error { color: var(--danger); }

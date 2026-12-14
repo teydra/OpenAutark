@@ -2,16 +2,16 @@
 // yet and why.
 // Owns: the page's layout. Never: storage or the sending.
 
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { Icon } from '../lib/icons.tsx';
 import { MicCell } from '../lib/field/MicCell.tsx';
+import { pickFiles } from '../lib/field/pick-files.ts';
 import { useFieldDictation } from '../tasks/use-dictation.ts';
 import { joinSaid } from '../tasks/when-text.ts';
 import { TEXT_MAX } from '../../shared/feedback.ts';
 import { canSendFeedback, discardFeedback, draftImage, draftText, sending, shrink, submitFeedback, unsent } from '../feedback/feedback.ts';
 
 export function FeedbackPage() {
-  const picker = useRef<HTMLInputElement>(null);
   const mic = useFieldDictation('feedback', (said) => { draftText.value = joinSaid(draftText.peek(), said); });
   const [note, setNote] = useState('');
   if (!canSendFeedback()) return <p class="muted">Feedback cannot be sent from this version.</p>;
@@ -23,6 +23,7 @@ export function FeedbackPage() {
     catch { setNote('This image could not be opened.'); }
     finally { URL.revokeObjectURL(url); }
   };
+  const pick = async () => { await attach((await pickFiles({ accept: 'image/*' }))[0]); };
   const send = async () => {
     const said = await mic.settle();
     if (said) draftText.value = joinSaid(draftText.peek(), said);
@@ -49,8 +50,7 @@ export function FeedbackPage() {
         </div>
       )}
       <div class="feedback-actions">
-        <button type="button" class="button ghost small" onClick={() => picker.current?.click()}>Add screenshot</button>
-        <input ref={picker} type="file" accept="image/*" hidden onChange={(event) => { void attach(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
+        <button type="button" class="button ghost small" onClick={() => { void pick(); }}>Add screenshot</button>
         <MicCell draftKey="feedback" size="small" onToggle={() => { void mic.toggle(); }} />
         <button type="button" class="button primary" disabled={!draftText.value.trim() && !mic.active} onClick={() => { void send(); }}>Send</button>
       </div>
