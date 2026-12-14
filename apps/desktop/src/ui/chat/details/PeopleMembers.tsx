@@ -8,7 +8,7 @@
 import { useRef, useState } from 'preact/hooks';
 import type { ConversationSummary, Member } from '../../../shared/model/chat.ts';
 import type { Person } from '../../../shared/model/people.ts';
-import { go } from '../../lib/router.ts';
+import { openMemberProfile } from '../../lib/shell-state.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { colleagues, peopleMap } from '../../lib/people.ts';
 import { toastError } from '../../lib/toasts.ts';
@@ -32,7 +32,7 @@ export function PersonMemberRow(props: { chat: ConversationSummary; member: Memb
   const { chat, member } = props;
   const person = peopleMap.value.get(member.memberId);
   const name = person?.name ?? 'Former colleague';
-  const openPage = person ? () => go.person(member.memberId) : undefined;
+  const openPage = person ? () => openMemberProfile(chat, member) : undefined;
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const items: MenuItem[] = [{

@@ -5,9 +5,10 @@
 // runtime: settings.preferences, drafts) – except the per-chat panel and area choices in localStorage.
 
 import { computed, signal } from '@preact/signals';
-import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
 import { profilePartner } from '../team/profile-model.ts';
+import { navigate } from './router.ts';
 import { conversationMap, shownConversationId } from './store.ts';
 
 export type ChatPanel = 'details' | 'profile';
@@ -43,6 +44,13 @@ export const chatPanel = computed<ChatPanel | null>(() => {
 
 export function setChatPanel(conversationId: string, panel: ChatPanel | null): void {
   panels.set(conversationId, panel);
+}
+
+/** Members share one profile push. The source entry already remembers its own details panel. */
+export function openMemberProfile(chat: ConversationSummary, member: Member): void {
+  const profile = member.kind === 'agent' ? { agentId: member.memberId } : { personId: member.memberId };
+  const fromGroupInfo = showsGroupInfo(chat) && shownConversationId.peek() === chat.id && chatPanel.peek() === 'details';
+  navigate({ view: 'team', ...profile }, { fromGroupInfo });
 }
 
 export function toggleChatPanel(conversationId: string, panel: ChatPanel): void {
