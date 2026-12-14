@@ -1,6 +1,6 @@
 // Old data takeover (product wish 05.12.2026, built 07.12.2026): after a start that set the earlier data aside (main/old-profile.ts
 // – its note OLD_PROFILE_FILE names the folder), what still means the same here is taken over from that folder, read-only:
-// memory notes, shared skills and theme.css (files.ts), the profile and window settings that are still the defaults here,
+// shared skills and theme.css (files.ts), the profile and window settings that are still the defaults here,
 // and each secret this app's own key can still decrypt (on Windows the key lived in the old folder, so usually none – on
 // macOS and Linux the keyring's key stays the same). Chats and open tasks are not imported as rows (their ids, numbers and
 // sync units would collide, and old open work would wake agents that no longer exist): they are written as readable
@@ -16,7 +16,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { OLD_PROFILE_FILE, parseOldProfileNote, type OldProfileNote } from '../../shared/model/old-profile.ts';
 import { parseText } from '../settings/schema.ts';
 import { readTotp, toOtpauth } from '../secrets/totp.ts';
-import { agentFolders, copyMemory, copySkills, copyTheme, leftEntries, workspaceInside, type CopyCount } from './files.ts';
+import { agentFolders, copySkills, copyTheme, leftEntries, workspaceInside, type CopyCount } from './files.ts';
 import { OldDb, type OldSecret } from './read-db.ts';
 import { reportText, writeTranscripts } from './report.ts';
 
@@ -40,7 +40,6 @@ export interface Takeover {
   at: number;
   database: 'read' | 'missing' | 'unreadable';
   problem?: string;
-  memory: CopyCount & { keyed: Record<string, number> };
   skills: CopyCount & { names: string[] };
   theme: boolean;
   settings: string[];
@@ -158,12 +157,11 @@ export async function takeOverOldData(s: Services): Promise<Takeover | undefined
   const oldDir = note.path;
   const result: Takeover = {
     version: 1, source: oldDir, reason: note.reason, ...(note.schema !== undefined ? { schema: note.schema } : {}), at: s.clock.now(),
-    database: 'missing', memory: { copied: 0, skipped: 0, failed: 0, keyed: {} }, skills: { copied: 0, skipped: 0, failed: 0, names: [] }, theme: false,
+    database: 'missing', skills: { copied: 0, skipped: 0, failed: 0, names: [] }, theme: false,
     settings: [], secrets: { taken: [], unreadable: [], existing: [], failed: [] }, agents: [], chats: { count: 0, messages: 0, cut: 0 }, tasks: 0,
     left: [], workspaceInside: false,
   };
   if (existsSync(oldDir)) {
-    result.memory = copyMemory(oldDir, dataDir);
     result.workspaceInside = workspaceInside(oldDir);
     if (result.workspaceInside) result.skills = copySkills(oldDir, s.paths.workspace);
     result.theme = copyTheme(oldDir, dataDir);
@@ -179,7 +177,7 @@ export async function takeOverOldData(s: Services): Promise<Takeover | undefined
     s.log.warn('old data report not written', { error: error instanceof Error ? error.message : String(error) });
     return undefined; // tried again at the next start (each step skips what it already did)
   }
-  s.log.info('old data taken over', { memory: result.memory.copied, skills: result.skills.copied, settings: result.settings.length, secrets: result.secrets.taken.length, unreadableSecrets: result.secrets.unreadable.length, chats: result.chats.count, database: result.database });
+  s.log.info('old data taken over', { skills: result.skills.copied, settings: result.settings.length, secrets: result.secrets.taken.length, unreadableSecrets: result.secrets.unreadable.length, chats: result.chats.count, database: result.database });
   return result;
 }
 
