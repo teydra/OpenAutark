@@ -17,7 +17,7 @@ import { exactId } from '../knowledge/query-rewrite.ts';
 import { savedText } from '../knowledge/age.ts';
 import { profileZone } from '../context/time.ts';
 import { findReferences } from '../references/references.ts';
-import { lexicalRelevance } from '../subconscious/text.ts';
+import { lexicalRelevance } from '../knowledge/text-match.ts';
 
 /** Who asks: the agent (absent = the person on this PC), the turn's chat and thread, its mode. */
 export interface FindCaller {

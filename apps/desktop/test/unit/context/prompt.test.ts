@@ -237,11 +237,11 @@ test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 ch
 });
 
 /** Owner 04.11.2026 (B-075): the AI's own voice; 13.11.2026: the person by name or "the person". */
-test('both standards, identity, subconscious and every mode text: first person, no permission wording, the person by name', () => {
+test('both standards, identity and every mode text: first person, no permission wording, the person by name', () => {
   const shipped = (file: string) => cleanTemplate(readFileSync(path.join(RESOURCES, file), 'utf8'));
   const voice = /\byou\b|\byour\b|yourself|allowed|allows|only if|ask only|\bmust\b|\bnever\b/i;
   const texts: Record<string, string> = {
-    'standard (an agent)': HOW, 'standard (one who leads)': LEAD, identity: shipped('prompts/identity.md'), subconscious: shipped('prompts/subconscious.md'),
+    'standard (an agent)': HOW, 'standard (one who leads)': LEAD, identity: shipped('prompts/identity.md'),
   };
   for (const mode of ['browser', 'computer', 'finance', 'general', 'manager', 'research', 'secretary', 'social', 'video', 'web', 'writing']) {
     texts[`mode ${mode}`] = shipped(`modes/${mode}.md`).replace(/^---[\s\S]*?---/, '').replace('`human`', '');

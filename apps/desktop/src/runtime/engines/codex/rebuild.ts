@@ -23,14 +23,10 @@
 // function_call pair) when this version's probe saw such items injected (`custom`; live 29.10., codex-cli 0.165: accepted,
 // output as text or as content items) – else as a note with the script; a call made inside a script (nested) is never
 // replayed. The probe injects an exec pair after its first items and reports `custom`.
-// injectTrace: the subconscious's calls of a turn as function_call + function_call_output pairs on the open thread (owner
-// 01.11.2026; a refusal returns its reason and the turn takes them as text).
 // Never: starts a turn, injects a call that did not run (every function_call is a real earlier call with its real,
-// bounded output; the trace's pairs are the calls the subconscious made), or keeps a new thread whose rebuild failed (thread/delete).
+// bounded output), or keeps a new thread whose rebuild failed (thread/delete).
 
 import type { RebuildItem, RebuildProbe } from '../types.ts';
-import type { TraceCall } from '../../../shared/model/subconscious.ts';
-import { traceItems } from '../trace-text.ts';
 import type { RpcClient } from './rpc.ts';
 import { RpcError } from './rpc.ts';
 import { HIDDEN_THREAD, THREAD_OPEN_MS, untilStopped } from './helper-thread.ts';
@@ -185,22 +181,6 @@ export async function revertThread(rpc: RpcClient, threadId: string, beforeTurnI
   }
   try { await injectHistory(rpc, threadId, items, verify); } catch (error) {
     throw Object.assign(error instanceof Error ? error : new Error('inject failed'), { cut: true });
-  }
-}
-
-/**
- * The subconscious's calls injected into `threadId` as real pairs; undefined when done, else why Codex refused them. B-080: no
- * timer – Codex queues the inject behind the thread's running turn; `signal` (the turn's) ends the wait, so a late inject is
- * never also sent as text. Before a turn engine.ts passes its open's `rpc` (helper-thread.ts untilStopped: the turn's signal,
- * the server held against its idle shutdown).
- */
-export async function injectTrace(rpc: Pick<RpcClient, 'request'>, threadId: string, calls: readonly TraceCall[], runId: string, signal?: AbortSignal): Promise<string | undefined> {
-  const items = responseItems(traceItems(calls, runId), { offered: new Set(), accountId: '', model: '' });
-  try {
-    await (signal ? untilStopped(rpc, signal) : rpc).request('thread/inject_items', { threadId, items }, 0);
-    return undefined;
-  } catch (error) {
-    return error instanceof Error ? error.message.slice(0, 200) : 'refused';
   }
 }
 

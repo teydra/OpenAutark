@@ -1,7 +1,7 @@
 // Settings › Models › Voice (B-078: was the Voice page): the reading voice (this device's own pick among its voices for the profile language, voice-list.ts) and
 // the learned words (voice.vocabulary; Edit opens
 // the list in a dialog of fixed height: the field on top, the list filling the rest, Done – adding a word moves nothing).
-// A word is added by the one rule the subconscious's voice.words follows too (shared/voice/vocabulary.ts withWords): a full list drops its oldest.
+// A word is added by the one shared rule (shared/voice/vocabulary.ts withWords): a full list drops its oldest.
 // Owns: these two rows and the dialog. Never: keeps a voice that is not offered here as if it were.
 
 import { useEffect, useState } from 'preact/hooks';

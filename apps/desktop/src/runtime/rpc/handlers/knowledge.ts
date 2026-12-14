@@ -11,7 +11,6 @@
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { fingerprint, mentions } from '../../privacy/mentions.ts';
 import type { KnowledgeKind, KnowledgeListFilter, KnowledgeScope } from '../../../shared/model/knowledge.ts';
 import {
   bad, id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text,
@@ -79,9 +78,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const itemId = id(o);
     if (o.confirm !== true) bad('confirm', 'true (forgetting deletes every version and cannot be undone)');
-    const print = fingerprint(ctx.services.knowledge.history(itemId).flatMap((item) => [item.title, item.body]));
     const ids = ctx.services.knowledge.forget(itemId, HUMAN_ID).ids;
-    ctx.services.subconscious?.forget?.((text) => mentions(text, print)); // what still waits to be shown to them
     return { ok: true, ids };
   });
 

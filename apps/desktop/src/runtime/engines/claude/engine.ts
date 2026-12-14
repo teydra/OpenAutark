@@ -32,8 +32,6 @@
 //
 // Native rebuild (rebuild.ts, transcript.ts): rebuild() writes the ledger's history as a fresh transcript; the next turn resumes it by
 // its path (or by id in the app's own project folder); a first turn refused is reported as ended (details.rebuild 'failed').
-// input.trace goes in as real tool_use + tool_result records before the resume (rebuilder.ts injectTrace; when that fails: a
-// tool-call-shaped block in the input, result.traceAsText).
 // deleteSession() deletes superseded sessions the app created: for a path ref our transcript, for an id ref the CLI's
 // transcript of that session id (rebuild.ts, found by listing folder names).
 // Agent turns ask for summarized thinking (`--thinking-display summarized`, 2.1.303 on) so reasoning can be shown.
@@ -58,9 +56,7 @@ import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../manag
 import * as path from 'node:path';
 import type { Account, Effort, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, Engine, EngineCaps, EngineEvent, EngineForkInput, EngineForkResult, EngineModel, EngineRebuildInput, EngineRebuildResult, EngineTurnInput, EngineTurnResult, KeepOpenInput, RebuildProbe } from '../types.ts';
-import { hasTrace } from '../../../shared/model/subconscious.ts';
 import { rebuiltTurnFailed } from '../rebuild-text.ts';
-import { traceInput } from '../trace-text.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
 import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
@@ -112,7 +108,7 @@ export interface ClaudeEngineDeps {
 
 export class ClaudeEngine implements Engine {
   readonly id: EngineId = 'claude';
-  readonly caps: EngineCaps = { sessions: true, dynamicTools: false, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, rebuild: true, trace: true };
+  readonly caps: EngineCaps = { sessions: true, dynamicTools: false, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, rebuild: true };
   private readonly deps: ClaudeEngineDeps;
   private readonly files: FileOps;
   private readonly rebuilds: ClaudeRebuilder; // session refs, CLI version, delete (rebuilder.ts)
@@ -183,16 +179,9 @@ export class ClaudeEngine implements Engine {
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { text: '', stop: 'error', error: ERR.unavailable('Claude Code is not installed.') };
     if (kept) return this.keptTurn(exe, input);
-    let resume = input.session?.ref;
+    const resume = input.session?.ref;
     const ranIn = resume ? this.folders.get(resume) : undefined;
     if (ranIn !== undefined && !sameFolder(ranIn, input.cwd)) return { text: '', stop: 'error', error: ERR.folder('Claude Code') };
-    let traceRefused: string | undefined;
-    if (hasTrace(input.trace)) {
-      if (resume && this.forks.target(resume).fork) traceRefused = 'a forked session has no transcript yet';
-      else {
-        try { resume = await this.rebuilds.injectTrace(input, resume); } catch (error) { traceRefused = error instanceof Error ? error.message.slice(0, 200) : 'refused'; }
-      }
-    }
     const generation = input.session?.generation ?? 1;
     const sessionId = resume ?? this.uuid();
     // A transcript-path session resumes from its path (or by id in the app's own project folder); B-057: a fork's first turn its parent.
@@ -226,7 +215,7 @@ export class ClaudeEngine implements Engine {
       }
       if (input.outputSchema) args.push('--json-schema', JSON.stringify(input.outputSchema));
       args.push(...(target ? ['--resume', target.resume, ...(target.fork ? ['--fork-session', '--session-id', target.fork] : [])] : ['--session-id', sessionId]));
-      const content = await this.content(traceRefused ? { ...input, input: [traceInput(input.trace!.calls), ...input.input] } : input);
+      const content = await this.content(input);
       const plain = asAgent({ ...this.status.envFor(input.account), ...LEAN_ENV, ...(agentTurn ? AGENT_ENV : {}), ...target?.env }, agentTurn ? input.agentId : undefined); // B-085: its wf writes as the agent; AGENT_ENV: a one-hour cache for an agent's session
       const env = secure ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
       const fresh = !resume && agentTurn ? { ref: sessionId, generation } : undefined; // B-080: announced at the CLI's system/init
@@ -247,7 +236,6 @@ export class ClaudeEngine implements Engine {
     };
     if (ran.started && (agentTurn || resume) && result.session) void this.trust.sealed(input.account, result.session.ref, s.version);
     if (input.outputSchema && s.structured !== undefined) result.structured = s.structured;
-    if (traceRefused) result.traceAsText = traceRefused;
     if (s.compacted) result.compacted = true; // B-049 F6: the next turn sends every volatile section again
     if (input.mcp || input.tools.length || resume) this.ranIn(result.session!.ref, input.cwd); // helper turns keep no session
     if (interrupted || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
@@ -287,7 +275,7 @@ export class ClaudeEngine implements Engine {
     const s = line.parser.state;
     this.rememberWindows(input.account.id, s.contextWindows);
     const result: EngineTurnResult = { text: line.parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens, session: { ref, generation: input.session?.generation ?? 1 } };
-    if (input.outputSchema && s.structured !== undefined) result.structured = s.structured; // 03.12.2026: the subconscious's lines have an answer form
+    if (input.outputSchema && s.structured !== undefined) result.structured = s.structured; // 03.12.2026: the call gate's lines have an answer form
     if (line.interrupted || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     if (line.parser.limited()) { this.kept.close(ref); return { ...result, stop: 'limit', error: ERR.limit(s.resetsAt ? Math.max(0, s.resetsAt - this.now()) : undefined) }; }
     if (line.parser.billing()) { this.kept.close(ref); return { ...result, stop: 'error', error: billingError('Anthropic', s.errorText || s.text) }; }
@@ -309,7 +297,7 @@ export class ClaudeEngine implements Engine {
    * A new kept process (kept.ts) as a helper turn starts (our prompt only, no tools, nothing on disk); its ref is its session id.
    * 03.12.2026: a kept conversation's answer form goes in at the start (Claude Code takes --json-schema once, for every result of
    * the process), and its prompt cache is asked for an hour like an agent session's – a kept conversation is read again on every
-   * line (the subconscious's lines of an agent come minutes apart: 66 % within 10 min, 92 % within an hour, measured 23.11.–03.12.).
+   * line.
    */
   private async startKept(exe: NonNullable<Awaited<ReturnType<ExecutableFinder['find']>>>, input: KeepOpenInput): Promise<string> {
     for (let purge = this.purging.get(input.account.id); purge; purge = this.purging.get(input.account.id)) await purge.catch(() => undefined);

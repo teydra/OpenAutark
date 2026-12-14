@@ -27,7 +27,7 @@ import type { ActionDescription, ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { clip, defineTool } from './util.ts';
-import { commandAction, ENV_SCHEMA, runCommand } from './command.ts';
+import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand } from './command.ts';
 import { searchTool } from './files-search.ts';
 import { printPage, printsAsPdf } from '../../files/print-page.ts';
 import { missText } from './file-miss.ts'; // B-080: a miss shows what is there
@@ -298,7 +298,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         command: { type: 'string', minLength: 1, maxLength: 8000 },
         why: { type: 'string', maxLength: 200, description: 'What it does, one sentence in the first person and the person\'s language ("Ich möchte Chrome nach deinem Lebenslauf durchsuchen.") – shown to them when the app asks first.' },
         cwd: { type: 'string', description: 'Default the workspace; a split part: its own folder.' },
-        timeoutSeconds: { type: 'integer', minimum: 1, maximum: 1800, description: 'Until the first timeout review, which extends or ends it; default estimated.' }, env: { ...ENV_SCHEMA },
+        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `The app stops the command after this many seconds; default ${DEFAULT_COMMAND_SECONDS}.` }, env: { ...ENV_SCHEMA },
       },
       required: ['command'], additionalProperties: false,
     },

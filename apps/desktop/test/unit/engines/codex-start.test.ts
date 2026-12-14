@@ -1,8 +1,8 @@
 // B-080 (live 08.11.2026, a starved PC: Codex took 2.4–9.5 min to abort a turn, and every request on that thread queued
 // behind it): a request Codex queues behind the thread's running turn waits as long as the turn lives – turn/start, an agent
-// turn's thread open and the subconscious's inject have no timer; the turn's signal (a Stop, the stall watch, a helper call's
+// turn's thread open have no timer; the turn's signal (a Stop, the stall watch, a helper call's
 // limit) ends the wait, and a turn Codex starts after that is interrupted at once, so none runs with nobody listening (a thread
-// a late thread/start opened leaves again). The open and the inject hold the app-server against its idle shutdown; a connection
+// a late thread/start opened leaves again). The open holds the app-server against its idle shutdown; a connection
 // that closes while turn/start or the open waits is our own engine process (details.local): one failover, no account cools.
 // Owns: these assertions only. Never: a real Codex (scripted app-server over fakes.ts, mock timers).
 
@@ -11,12 +11,10 @@ import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { RpcClient } from '../../../src/runtime/engines/codex/rpc.ts';
 import { recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
-import { runWithNativeTimeouts } from '../../../src/runtime/agents/native-timeout.ts';
 import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { STALL_IDLE_MS } from '../../../src/runtime/agents/stall-watch.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
-import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
 import { FakeChild, account, fakeFinder, fakeSpawn, testSupervisor, tick, turnInput } from './fakes.ts';
 import { setup } from '../agents/fixture.ts';
@@ -124,56 +122,6 @@ test('the signal ends a pending turn/start: interrupted; the turn Codex starts a
   assert.deepEqual(fake.sent('turn/interrupt').map((r) => r.params), [{ threadId: 'thr_1', turnId: 'turn_x' }]);
   await tick();
   assert.equal(events.length, seen, 'none of turn_x\'s notifications reach the ended turn');
-  await e.dispose();
-});
-
-test('an interrupt Codex does not confirm in 10 s, then the native-timeout continuation: it waits for Codex and ends done', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  const fake = appServer({
-    hold: ['turn/interrupt', 'thread/inject_items'],
-    onTurn: (child, msg, turnId) => {
-      if (turnId === 'turn_1') child.send({ method: 'item/started', params: { threadId: msg.params.threadId, turnId, item: { id: 'c1', type: 'commandExecution', command: 'npm install', cwd: '/work' } } });
-      else answered('Continued.')(child, msg, turnId);
-    },
-  });
-  const e = engine(fake.spawn);
-  const { input, events } = turnInput();
-  const ctx = { signal: input.signal, services: { secrets: { redact: (text: string) => text } } } as unknown as ToolContext;
-  const running = runWithNativeTimeouts(e, input, ctx, { initial: () => 1, review: async () => ({ action: 'abort', reason: 'No progress' }) });
-  await until(() => events.some((event: any) => event.type === 'tool_start'));
-  mock.timers.tick(1000); // the call's deadline: the review stops it
-  await until(() => fake.sent('turn/interrupt').length > 0);
-  mock.timers.tick(10_000); // Codex never confirms: the turn counts as ended
-  await until(() => fake.held('thread/inject_items').length > 0);
-  mock.timers.tick(5 * 60_000); // minutes later Codex has aborted the old turn
-  fake.child().send({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 'turn_1', status: 'interrupted' } } });
-  fake.answer('thread/inject_items');
-  const result = await running;
-  assert.deepEqual([result.stop, result.text], ['done', 'Continued.']);
-  assert.ok(events.some((event: any) => event.type === 'text' && event.delta === 'Continued.'), 'the continuation\'s events reach the turn');
-  const second = fake.sent('turn/start')[1].params.input.map((part: any) => part.text ?? '').join('\n');
-  assert.doesNotMatch(second, /<tool_call/, 'the decision went in as the real call, not also as text');
-  mock.timers.reset();
-  await e.dispose();
-});
-
-test('the subconscious\'s inject answered after 11 min lands once: the app-server is held past its idle shutdown, nothing goes as text', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  const fake = appServer({ hold: ['thread/inject_items'], onTurn: answered('Done.') });
-  const e = engine(fake.spawn);
-  openedBefore(e, 'thr_9'); // 0.3.19: a thread resumes only with provenance – this runtime opened it before
-  const trace = { calls: [{ tool: 'subconscious', args: {}, output: 'The search found the invoice.' }] };
-  const running = e.run(turnInput({ session: { ref: 'thr_9', generation: 1 }, trace }).input);
-  await until(() => fake.held('thread/inject_items').length > 0);
-  mock.timers.tick(11 * 60_000); // past the app-server's 10-min idle shutdown (server.ts)
-  await tick();
-  assert.equal(fake.child().exitCode, null, 'the waiting inject keeps the app-server up');
-  fake.answer('thread/inject_items');
-  const result = await running;
-  assert.equal(result.stop, 'done');
-  assert.equal(result.traceAsText, undefined);
-  assert.doesNotMatch(JSON.stringify(fake.sent('turn/start')[0].params.input), /found the invoice/);
-  mock.timers.reset();
   await e.dispose();
 });
 

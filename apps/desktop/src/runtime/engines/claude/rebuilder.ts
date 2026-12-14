@@ -1,8 +1,6 @@
 // The Claude Code engine's native rebuild state (B-048 E2): rebuilt sessions before their first turn, the
 // CLI version (a turn's system/init, else `claude --version` once per process), the session ref after a
-// turn on a rebuilt session, the engine's rebuild, probe and delete calls (rebuild.ts, transcript.ts), and the subconscious's
-// calls as real tool_use + tool_result records before a resume (injectTrace: appended to the session's own transcript, so the
-// prefix keeps its prompt cache; without a session a fresh transcript holding only them).
+// turn on a rebuilt session, the engine's rebuild, probe and delete calls (rebuild.ts, transcript.ts).
 // Owns: that state.
 // Never: spawns a turn, reads any file of an account home but the transcript of a session the app created, or writes anything
 // else into a home that is not the app's own.
@@ -10,21 +8,13 @@
 import { homedir } from 'node:os';
 import * as path from 'node:path';
 import type { Account } from '../../../shared/model/providers.ts';
-import type { EngineRebuildInput, EngineRebuildResult, EngineTurnInput, RebuildProbe } from '../types.ts';
-import { traceItems } from '../trace-text.ts';
+import type { EngineRebuildInput, EngineRebuildResult, RebuildProbe } from '../types.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
 import { runCli } from '../../accounts/cli.ts';
 import { claudeTranscript } from './transcript.ts';
 import { cliModel } from './models.ts';
 import { PROJECT_DIR_NAME, PROJECT_REF, deleteTranscripts, inside, lastRecord, probeClaudeRebuild, resumeTarget, sessionIdOf, writeTranscript, type FileOps } from './rebuild.ts';
-
-/** How much of a transcript's end is read for its last record (a record can hold a long tool output). */
-const TAIL_BYTES = 2 * 1024 * 1024;
-/** The closing record behind the subconscious's calls (Claude Code reads a transcript ending on the user side as an interrupted turn). */
-export const TRACE_END = '[End of these tool results]';
-/** The hub offers tools.call in every agent turn, the tools a trace shows only once learned: its calls stand as tools.call, as in a rebuilt transcript (a model that reads one under its own name tries that name and fails, live 02.11.2026). */
-const THROUGH_TOOLS_CALL: ReadonlySet<string> = new Set(['tools.call']);
 
 /** 2.1.303 is the first version known to take `--thinking-display` (read from its CLI). */
 export function takesThinkingDisplay(version: string | undefined): boolean {
@@ -110,31 +100,6 @@ export class ClaudeRebuilder {
     const ref = await writeTranscript(this.files, { tier, transcriptsDir: this.transcriptsDir, home: input.account.home }, sessionId, lines);
     this.fresh.add(ref);
     return { ref, generation: input.generation, items: records };
-  }
-
-  /**
-   * input.trace as real tool pairs before the turn: appended to the transcript of session `ref`, chained to its last record; without a
-   * session a fresh transcript holding only them, resumed by its path. Returns the ref to resume; throws when it cannot (the turn then
-   * takes the calls as text). Its callers never run it on a session a turn is running on (one turn per agent and chat).
-   */
-  async injectTrace(input: Pick<EngineTurnInput, 'trace' | 'runId' | 'cwd' | 'model' | 'account'>, ref: string | undefined): Promise<string> {
-    const items = traceItems(input.trace?.calls ?? [], input.runId);
-    const base = { cwd: input.cwd, model: cliModel(input.model), accountId: input.account.id, offered: THROUGH_TOOLS_CALL, uuid: this.deps.uuid, now: this.deps.now() };
-    if (!ref) {
-      const sessionId = this.deps.uuid();
-      const { lines } = claudeTranscript(items, { ...base, sessionId, version: (await this.cliVersion()) ?? 'unknown' });
-      const written = await writeTranscript(this.files, { tier: 'path', transcriptsDir: this.transcriptsDir }, sessionId, lines);
-      this.fresh.add(written);
-      return written;
-    }
-    const file = await this.transcriptOf(input.account, ref);
-    if (!file) throw new Error('the session transcript was not found');
-    const tail = await this.files.tail(file, TAIL_BYTES);
-    const last = tail === undefined ? undefined : lastRecord(tail);
-    if (!last) throw new Error('the session transcript has no record to continue');
-    const { lines } = claudeTranscript(items, { ...base, sessionId: last.sessionId ?? sessionIdOf(ref), version: last.version ?? (await this.cliVersion()) ?? 'unknown', parentUuid: last.uuid, closing: TRACE_END });
-    await this.files.append(file, `${tail!.endsWith('\n') ? '' : '\n'}${lines.join('\n')}\n`);
-    return ref;
   }
 
   /** Where the transcript of a session ref lives: our path, the app's project folder, or the CLI's folders of the account's home (also the managed-shell mark's file, engine.ts). */

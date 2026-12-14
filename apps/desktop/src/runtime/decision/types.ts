@@ -20,7 +20,7 @@ export interface DecisionBackend {
  * and headless setups can replace it.
  */
 export type StructuredRunner = (input: {
-  purpose: string; // 'decision' | 'verify' | 'subconscious' | …
+  purpose: string; // 'decision' | 'verify' | …
   system: string;
   prompt: string;
   schema?: Record<string, unknown>;

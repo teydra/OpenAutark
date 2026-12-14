@@ -198,51 +198,54 @@ test('member RPC delivers once and attributes only an unchanged, verified messag
         }
         if (denyWrite === 'capture') db.exec(`CREATE TEMP TRIGGER unavailable BEFORE UPDATE OF initiator_person_id ON runs
           BEGIN SELECT RAISE(ABORT, 'metadata unavailable'); END;`);
-        const resume = Promise.withResolvers<undefined>();
+        // Between planning and the run's insertion: what another writer does then is done as runs.start is called.
         let planning = false;
         let denied = false;
-        if (duringPlan) services.subconscious.beforeTurn = async () => {
-          planning = true;
-          return resume.promise;
-        };
-        w.start();
+        let failed: unknown;
         if (duringPlan) {
-          try {
-            await w.settle(8);
-            assert.ok(planning);
-            assert.equal(w.runs.list('ag_reader', 10).length, 0, 'dispatch reserved an ID but the run does not exist');
-            assert.equal(db.get('SELECT 1 FROM temp.wake_initiator'), undefined, 'the claim was consumed');
-            if (duringPlan === 'replace') db.tx(() => table.write!({ ...wire, body: replacement }, { s: services, first: false }, true));
-            if (duringPlan === 'delete') w.chats.removeMessage(sent.id, person.id);
-            if (duringPlan === 'recreate') db.tx(() => {
-              const messages = new MessageRepo(db);
-              messages.delete(original.id);
-              messages.insert(original);
-              assert.deepEqual(messages.get(original.id), original);
-            });
-            if (duringPlan === 'keep') clock.advance(-1000);
-            if (duringPlan === 'missing claim') {
-              const [claim] = w.wakes.list('ag_reader');
-              assert.ok(claim.claimedAt);
-              w.wakes.done([claim.id]);
-            }
-            if (duringPlan === 'replaced claim') {
-              const before = w.wakes.list('ag_reader');
-              assert.equal(db.run('INSERT OR REPLACE INTO wakes SELECT * FROM wakes WHERE claimed_at IS NOT NULL').changes, 1);
-              assert.deepEqual(w.wakes.list('ag_reader'), before, 'even the full claim ID and claim time were reused');
-            }
-            if (duringPlan === 'changed claim') db.exec(`CREATE TEMP TRIGGER change_input AFTER INSERT ON runs
-              BEGIN UPDATE wakes SET note = 'Changed input' WHERE agent_id = NEW.agent_id AND claimed_at IS NOT NULL; END;`);
-            if (duringPlan === 'read error') db.raw.setAuthorizer((action, table, column) => {
-              if (!denied && action === constants.SQLITE_READ && table === 'wakes' && column === 'ROWID') {
-                denied = true;
-                return constants.SQLITE_DENY;
+          const start = services.runs.start.bind(services.runs);
+          services.runs.start = (run, candidate) => {
+            services.runs.start = start;
+            planning = true;
+            try {
+              assert.equal(w.runs.list('ag_reader', 10).length, 0, 'dispatch reserved an ID but the run does not exist');
+              assert.equal(db.get('SELECT 1 FROM temp.wake_initiator'), undefined, 'the claim was consumed');
+              if (duringPlan === 'replace') db.tx(() => table.write!({ ...wire, body: replacement }, { s: services, first: false }, true));
+              if (duringPlan === 'delete') w.chats.removeMessage(sent.id, person.id);
+              if (duringPlan === 'recreate') db.tx(() => {
+                const messages = new MessageRepo(db);
+                messages.delete(original.id);
+                messages.insert(original);
+                assert.deepEqual(messages.get(original.id), original);
+              });
+              if (duringPlan === 'keep') clock.advance(-1000);
+              if (duringPlan === 'missing claim') {
+                const [claim] = w.wakes.list('ag_reader');
+                assert.ok(claim.claimedAt);
+                w.wakes.done([claim.id]);
               }
-              return constants.SQLITE_OK;
-            });
-          } finally { resume.resolve(undefined); }
+              if (duringPlan === 'replaced claim') {
+                const before = w.wakes.list('ag_reader');
+                assert.equal(db.run('INSERT OR REPLACE INTO wakes SELECT * FROM wakes WHERE claimed_at IS NOT NULL').changes, 1);
+                assert.deepEqual(w.wakes.list('ag_reader'), before, 'even the full claim ID and claim time were reused');
+              }
+              if (duringPlan === 'changed claim') db.exec(`CREATE TEMP TRIGGER change_input AFTER INSERT ON runs
+                BEGIN UPDATE wakes SET note = 'Changed input' WHERE agent_id = NEW.agent_id AND claimed_at IS NOT NULL; END;`);
+              if (duringPlan === 'read error') db.raw.setAuthorizer((action, table, column) => {
+                if (!denied && action === constants.SQLITE_READ && table === 'wakes' && column === 'ROWID') {
+                  denied = true;
+                  return constants.SQLITE_DENY;
+                }
+                return constants.SQLITE_OK;
+              });
+            } catch (error) { failed = error; }
+            return start(run, candidate);
+          };
         }
+        w.start();
         await w.settle();
+        if (duringPlan) assert.ok(planning);
+        if (failed) throw failed;
         if (duringPlan === 'read error') assert.ok(denied, 'the persisted revision was read again after planning');
         assert.equal(w.turns.length, 1);
         assert.ok(w.wakes.list('ag_reader').every(wake => wake.claimedAt === undefined && wake.reason !== 'message'),

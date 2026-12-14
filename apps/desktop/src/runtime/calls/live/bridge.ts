@@ -87,7 +87,7 @@ export class Bridge {
   }
 
   private stepped(item: RunItem): void {
-    if (item.data.subconscious || !(STEPS.has(item.kind) || (item.kind === 'note' && item.name === 'Update'))) return;
+    if (!(STEPS.has(item.kind) || (item.kind === 'note' && item.name === 'Update'))) return;
     for (const section of this.sections.values()) if (section.runId === item.runId) section.read = true;
   }
 

@@ -1,8 +1,7 @@
 ﻿// Skill tools: knowledge.find lists skills and knowledge.open loads one (find.ts); a skill is a plain folder with SKILL.md
 // (skills/service.ts) an agent may also write or change like any file.
 // Owns: skills.save (its security need: over a shared skill, setup for that folder; with the skill's modes; main: true writes one of the agent's own main skills; a built-in name becomes
-// an own copy; from: a public library entry's files written beside it and derived-from "library:<id>@<version>" recorded) and
-// loadedSkillText (a skill's text as the subconscious's own skill opener gives it).
+// an own copy; from: a public library entry's files written beside it and derived-from "library:<id>@<version>" recorded).
 // 04.12.2026: from: carries documents only; scripts and code only with scripts: true (the gate's setup, each file's sha256
 // answered, what was left out always listed – keepFiles); a library skill's own front matter is never written; the entry
 // counts as "used" for the later rating (library/used.ts).
@@ -27,11 +26,6 @@ import { markUsed } from '../../library/used.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-
-/** A library skill's whole text – the subconscious's skill opener (subconscious/tools.ts). */
-export function loadedSkillText(skill: { info: SkillInfo; body: string }): string {
-  return `# Skill: ${skill.info.name}\n(folder: ${skill.info.path})\n\n${skill.body}`;
-}
 
 /**
  * The shared library folder a skills.save writes over – a skill of that name that is neither mine nor read-only, saved

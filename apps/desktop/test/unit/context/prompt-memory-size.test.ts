@@ -1,10 +1,6 @@
-// The first prompt does not grow with memory (owner 01.11.2026, B-066 wishes): the main AI's stable and volatile prompt and
-// the subconscious's first system and step prompt are the same at 0, 100 and 2,000 real memory files (every second with a
-// description, a _folder.md in every folder), and no title or description of them is in any of them. A pinned file shows
-// its title and text, never its description.
-// Before the wishes, measured by hand with a one-off script (03.11.2026, manager mode, the same at 0, 100
-// and 2,000 files): main stable 11,457 / volatile 1,389 characters (codex), 11,232 / 1,393 (claude); subconscious system
-// 7,857, step 804, schema 576.
+// The first prompt does not grow with memory (owner 01.11.2026, B-066 wishes): the AI's stable and volatile prompt are the
+// same at 0, 100 and 2,000 real memory files (every second with a description, a _folder.md in every folder), and no title
+// or description of them is in either. A pinned file shows its title and text, never its description.
 // Owns: these assertions only. Never: real models, network or timers.
 
 import { test } from 'node:test';
@@ -14,8 +10,6 @@ import path from 'node:path';
 import { RESOURCES, fixture, route } from './fixture.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
-import { runFlow } from '../../../src/runtime/subconscious/flow.ts';
-import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
 
 const TITLE = 'Kolibri';
 const DESCRIPTION = 'Wendeltreppe';
@@ -39,26 +33,22 @@ function world(t: { after(fn: () => void): void }) {
       writeFileSync(path.join(root, folders[written % folders.length], `note-${written}.md`), `---\ntitle: ${TITLE} ${written}\n${description}kind: fact\nupdated: 2026-10-01T00:00:00.000Z\n---\n\nText ${written} of a note.\n`);
     }
   };
-  /** The main AI's prompt and the subconscious's first request, with a brain that records it and ends. */
-  const first = async () => {
+  /** The AI's first prompt. */
+  const first = async (): Promise<{ stable: string; volatile: string }> => {
     const { stable, volatile } = f.context.prompt({ agent: f.vid, conversationId: chat.id, mode: GENERAL_MODE, route: route() });
-    const calls: Array<Parameters<StructuredRunner>[0]> = [];
-    const decision: StructuredRunner = async (call) => { calls.push(call); return { text: '', structured: { tool: 'done', args: '{}' }, by: 'fake' }; };
-    await runFlow(f.services, decision, { agent: f.vid, conversationId: chat.id, thread: chat.id, context: 'The person: Wer ist unser Steuerberater?' });
-    return { stable, volatile, system: calls[0].system, step: calls[0].prompt };
+    return { stable, volatile };
   };
   return { f, root, grow, first };
 }
 
 const bytes = (texts: Record<string, string>) => Object.fromEntries(Object.entries(texts).map(([name, text]) => [name, Buffer.byteLength(text)]));
 
-test('the first prompt of the main AI and of the subconscious is the same at 0, 100 and 2,000 memory files and names none of them', async (t) => {
+test('the first prompt is the same at 0, 100 and 2,000 memory files and names none of them', async (t) => {
   const w = world(t);
   const sizes: Array<Record<string, number>> = [];
   for (const count of [0, 100, 2000]) {
     w.grow(count);
     const texts = await w.first();
-    assert.ok(texts.system && texts.step, 'the subconscious ran');
     sizes.push(bytes(texts));
     for (const [name, text] of Object.entries(texts)) {
       assert.ok(!text.includes(TITLE) && !text.includes(DESCRIPTION), `${name} at ${count} files names no memory file`);

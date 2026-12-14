@@ -8,8 +8,6 @@
 //            bound under (agent, split thread, engine) – a native fork with its parent session's start record and key, any
 //            other seed with this turn's prompt key; the seed's text goes before the input; FIXES-3 B1: a native fork's
 //            binding keeps its parent's running cost total as its own start (Claude Code's fork carries it);
-//            F26: a 'fork' part's subconscious first condenses its copy of the parent's record with the part's notes (its
-//            brief) as what wakes it – the turn's stop ends that call;
 //            the tool offer is its agent's, like its parent's (the agent's learned tools – S8; what a part finds through
 //            tools.call is learned for its agent too, tools/registry.ts callThrough);
 //   attempt – ToolContext.split, the parent's chat for reach, its folder (its worktree, else the group's), and on a warm
