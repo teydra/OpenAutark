@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { NativeHistory } from '../../../src/runtime/privacy/native-history.ts';
 import { homeRoots } from '../../../src/runtime/system/paths.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
@@ -99,4 +100,30 @@ test('Claude Code: a turn of the account that starts during the purge waits for 
   const other = claude.run(turnInput({ runId: 'run_2', account: account({ id: 'acc_other', provider: 'claude' }), model: 'claude-sonnet-4-5' }).input);
   await other;
   assert.deepEqual(order, ['purge', 'turn', 'turn'], 'other accounts never wait');
+});
+
+test('account purge retires every binding before awaiting a failed cleanup; storage failure rolls the entire batch back', async () => {
+  const own = account({ id: 'acc_own', provider: 'claude', home: path.join(ROOT, 'owned') });
+  let calls = 0;
+  const pending = Promise.withResolvers<{ purged: boolean }>();
+  const w = world({ claude: { purgeHistories: () => { calls++; return pending.promise; } } }, [own]);
+  const sessions = new SessionStore(w.db);
+  for (const id of ['one', 'two']) w.session(id, 'claude', id, own.id);
+  const old = sessions.get('one', 'chat_1', 'claude')!;
+  w.db.exec("CREATE TRIGGER refused BEFORE DELETE ON engine_sessions WHEN OLD.agent_id = 'two' BEGIN SELECT RAISE(IGNORE); END");
+  await assert.rejects(w.history.purgeClaude(own.id), /Session removal failed/);
+  assert.equal(calls, 0);
+  assert.deepEqual(sessions.get('one', 'chat_1', 'claude'), old);
+  assert.ok(sessions.save(old), 'retirement also rolled back');
+  w.db.exec('DROP TRIGGER refused');
+  const purge = w.history.purgeClaude(own.id);
+  assert.equal(calls, 1);
+  assert.equal(w.db.all('SELECT 1 FROM engine_sessions').length, 0);
+  assert.equal(sessions.fresh('claude', 'one'), false);
+  assert.equal(sessions.fresh('claude', 'two'), false);
+  pending.reject(new Error('purge failed'));
+  await assert.rejects(purge, /purge failed/);
+  w.db.run("DELETE FROM kv WHERE ns = 'superseded-sessions'");
+  assert.equal(new SessionStore(w.db).save({ ...old, conversationId: 'other' }), false);
+  assert.ok(sessions.save({ ...old, ref: 'new' }));
 });

@@ -8,6 +8,10 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { agent, harness } from '../chat/harness.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
+import { approvalAttempt, gateNative } from '../../../src/runtime/engines/codex/native-gate.ts';
+import { GuardedReply } from '../../../src/runtime/engines/line-rpc.ts';
+import { approvalResponse } from '../../../src/runtime/engines/codex/approvals.ts';
+import { permissionOutcome } from '../../../src/runtime/engines/acp/updates.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { securityDefaults, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import { securityOf } from '../../../src/shared/model/system.ts';
@@ -31,7 +35,8 @@ function setup(security: Partial<SecuritySettings> = {}, waitMs = 5_000) {
   return { ...h, settings, sec, todos, services };
 }
 
-const req = (extra: Partial<Parameters<Security['gate']>[0]> = {}) => ({ agentId: 'ag_tom', capability: 'commands' as const, summary: 'Run: npm install', fingerprint: 'fp_1', ...extra });
+const commandRequest = { agentId: 'ag_tom', capability: 'commands' as const, summary: 'Run: npm install', fingerprint: 'fp_1' };
+const req = (extra: Partial<Parameters<Security['gate']>[0]> = {}) => ({ ...commandRequest, ...extra });
 
 test('a closed switch asks: a request and a to-do with the choice; "once" lets the waiting call go on', async () => {
   const h = setup();
@@ -198,4 +203,76 @@ test('the to-do notes the room that asked – the chat, else the task – so ans
   await h.sec.gate(req({ fingerprint: 'fp_none', summary: 'Run: npm audit' }));
   const noted = Object.fromEntries(h.todos().map((todo) => [todo.ledger.askDetail, todo.ledger.askedIn]));
   assert.deepEqual(noted, { 'Run: npm install': chat, 'Run: npm test': 'task_room000001', 'Run: npm audit': undefined });
+});
+
+test('native approval authority follows one live registration, not a run or matching fingerprint', async t => {
+  const h = setup();
+  t.after(() => h.db.close());
+  const input = { signal: new AbortController().signal };
+  let generation = 1;
+  const guard = { ...input, beforeDispatch: (_opening?: string, bound?: { ref: string; generation: number }) => {
+    if (bound?.ref !== 'fixture' || bound.generation !== generation) throw new Error('registration ended');
+  } };
+  const make = () => approvalAttempt(guard, { ref: 'fixture', generation }, () => true);
+  const old = make();
+  const ask = (owner: ReturnType<typeof make>) => gateNative(h.sec, { ...commandRequest, runId: 'r', signal: owner.signal, attempt: owner.current });
+  const a = ask(old);
+  const id = h.sec.requests()[0].id;
+  const independent = h.sec.gate(req({ runId: 'r' }));
+  const ordinary = h.sec.requests().find(row => row.id !== id)!;
+  generation++;
+  const live = make();
+  const b = ask(live);
+  assert.throws(() => h.sec.answer(id, 'once'), /no longer waiting/);
+  assert.equal((await a).ok, false);
+  assert.equal(old.signal.aborted, true);
+  assert.equal(h.sec.requests().length, 2);
+  h.sec.answer(ordinary.id, 'once');
+  assert.equal((await independent).ok, true);
+  h.sec.answer(h.sec.requests()[0].id, 'once');
+  assert.equal((await b).ok, true);
+  const c = ask(live);
+  const pending = h.sec.requests()[0].id;
+  live.revoke();
+  assert.equal((await c).ok, false);
+  assert.throws(() => h.sec.answer(pending, 'once'), /no longer waiting/);
+  const fresh = make();
+  const d = ask(fresh);
+  assert.equal(h.sec.requests().length, 1, 'no late authority carried to the next registration');
+  h.sec.answer(h.sec.requests()[0].id, 'decline');
+  assert.equal((await d).ok, false);
+});
+
+test('native asks expire without a waiter or live registration, including after restart', async t => {
+  const h = setup({}, 10);
+  t.after(() => h.db.close());
+  const owner = approvalAttempt({ signal: new AbortController().signal }, { ref: 'fixture', generation: 1 }, () => true);
+  const pending = h.sec.gate(req({ attempt: owner.current, signal: owner.signal }));
+  const id = h.sec.requests()[0].id;
+  const restarted = new Security({ services: () => h.services });
+  assert.throws(() => restarted.answer(id, 'setting'), /no longer waiting/);
+  assert.equal(securityOf(h.settings.get()).commands, 'ask');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await pending).ok, false);
+  assert.equal(h.sec.requests().length, 0);
+  assert.throws(() => h.sec.answer(id, 'once'), /no longer waiting/);
+});
+
+test('last synchronous reply selection is fail-closed after a wait, including immediate decisions', async () => {
+  const options = [{ kind: 'allow_once', optionId: 'ok' }];
+  const method = 'item/commandExecution/requestApproval';
+  for (const [yes, no] of [
+    [permissionOutcome(options, 'allow'), permissionOutcome(options, 'cancel')],
+    [approvalResponse(method, {}, true), approvalResponse(method, {}, false)],
+  ]) {
+    let attached = true;
+    const owner = approvalAttempt({ signal: new AbortController().signal }, { ref: 'fixture', generation: 1 }, () => attached);
+    const reply = new GuardedReply(yes, no, owner.current);
+    assert.deepEqual(reply.select(yes, no), yes);
+    await Promise.resolve();
+    attached = false;
+    assert.deepEqual(reply.select(yes, no), no);
+    attached = true;
+    assert.deepEqual(reply.select(yes, no), no, 'cannot revive an ended attempt');
+  }
 });

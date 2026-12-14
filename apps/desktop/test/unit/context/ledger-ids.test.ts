@@ -49,13 +49,14 @@ test('items: in order, since is inclusive, kinds filter; titles are one capped l
   const t = ledgerSetup();
   try {
     const { ledger, tom, chat } = t;
-    ledger.record(tom.id, 'main', { kind: 'message', ref: 'msg:a', title: 'Alex: start' });
-    ledger.record(tom.id, 'main', { kind: 'tool', ref: 'item:x', title: `shell:\n${'long '.repeat(60)}` });
-    ledger.record(tom.id, 'main', { kind: 'assistant', ref: 'item:y', text: 'done' });
+    const asked = t.say('start');
+    const run = t.turn(asked.seq);
+    t.ourCall(run, 'shell.exec', { command: `shell:\n${'long '.repeat(60)}` }, 'done');
+    t.journal.item(run, { kind: 'note', name: 'Answer', data: { answer: true, text: 'done' }, effectStatus: 'none' });
     assert.deepEqual(ledger.items(tom.id, 'main', { since: 2 }).map((item) => item.itemId), ['t1', 'a2']);
     assert.deepEqual(ledger.items(tom.id, 'main', { kinds: ['message', 'assistant'] }).map((item) => item.itemId), ['m1', 'a2']);
     const title = ledger.items(tom.id, 'main', { kinds: ['tool'] })[0].title;
-    assert.ok(title.length <= 120 && !title.includes('\n'), title);
+    assert.ok(title.startsWith('shell.exec') && title.length <= 120 && !title.includes('\n'), title);
   } finally { t.cleanup(); }
 });
 

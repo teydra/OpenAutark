@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
+import { outputProof } from '../../../src/runtime/tools/outputs.ts';
 import { journalResult } from '../../../src/runtime/tools/journal.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { clock, memoryDb, recordingBus } from '../store/helpers.ts';
@@ -41,9 +42,9 @@ test('ours through tools/journal.ts: the whole text reaches the blob, the previe
   const { journal } = setup(async (text) => { kept.push(text); return BLOB; });
   const services = { runs: journal, secrets: { redact: (text: string) => text }, log: { warn() {} } } as unknown as RuntimeServices;
   const long = 'x'.repeat(9_000);
-  journalResult(services, 'run_1', 'files.read', 'c1', 'run_1:c1', { content: [{ type: 'text', text: long }] }, []);
-  journalResult(services, 'run_1', 'chat.read', 'c2', 'run_1:c2', { content: [{ type: 'text', text: 'short' }] }, []);
-  journalResult(services, 'run_1', 'web.fetch', 'c3', 'run_1:c3', { content: [{ type: 'text', text: 'y'.repeat(6_100) }] }, ['b'.repeat(64)]);
+  journalResult(services, 'run_1', 'files.read', 'c1', 'run_1:c1', { content: [{ type: 'text', text: long }] }, [], outputProof([long]));
+  journalResult(services, 'run_1', 'chat.read', 'c2', 'run_1:c2', { content: [{ type: 'text', text: 'short' }] }, [], outputProof(['short']));
+  journalResult(services, 'run_1', 'web.fetch', 'c3', 'run_1:c3', { content: [{ type: 'text', text: 'y'.repeat(6_100) }] }, ['b'.repeat(64)], outputProof(['y'.repeat(6_100)], undefined, true));
   await journal.settled();
   assert.deepEqual(kept, [long], 'only the long one without a registry blob');
   const [first, second, third] = journal.items('run_1');

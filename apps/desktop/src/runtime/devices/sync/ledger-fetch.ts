@@ -1,15 +1,11 @@
 // Originals of an agent's record that live on another of my PCs (Umzug 21.11.2026): op 'fetch' of 'sync.ledger' serves
 // the named run items of an agent's runs (with their calls and runs, within one page); pullItems asks my online CEO
-// PCs for them. A restore of an item whose original is not here (a hidden row's never travels; a row from a linked PC
-// names it in `pc`) first fetches it from that PC – and then from my other online PCs, since a row passed on by a later
-// writer names that writer – bounded by RESTORE_WAIT_MS (fetchAway, context/ledger/restore.ts restoreFetched); what
-// still is not here says where it is (awayLine).
+// PCs for them. This is a standalone sync path. V1 context.restore never calls it.
 // Owns: these fetches and that line. Never: sends anything unasked, logs content, writes over a run item another run holds.
 
 import { existsSync } from 'node:fs';
 import type { RuntimeServices } from '../../contracts.ts';
-import { blobIdsOf, withheldTool } from '../../context/ledger/originals.ts';
-import type { LedgerRow } from '../../context/ledger/store.ts';
+import { fetchBlobIds, RUN_ACCESS, RUN_MEMBER, type Source } from '../../context/ledger/originals.ts';
 import { DevicesRepo } from '../repo.ts';
 import { needBlob } from './blobs.ts';
 import { links } from './home.ts';
@@ -50,15 +46,32 @@ export async function pullItems(s: RuntimeServices, agentId: string, ids: readon
 }
 
 /** The blobs a run item names that are not here (none without a file store). */
-function blobsMissing(s: Pick<RuntimeServices, 'files'>, data: string): string[] {
+function blobsMissing(s: Pick<RuntimeServices, 'files'>, ids: string[]): string[] {
   if (!s.files) return [];
-  let parsed: Record<string, unknown> = {};
-  try { parsed = JSON.parse(data) as Record<string, unknown>; } catch { return []; }
-  return blobIdsOf(parsed).filter((id) => { try { return !existsSync(s.files.path(id)); } catch { return false; } });
+  return ids.filter((id) => { try { return !existsSync(s.files.path(id)); } catch { return false; } });
 }
 
-type PeerLedgerRow = Pick<LedgerRow, 'kind' | 'ref' | 'run_id' | 'origin_engine' | 'pruned_at'> & Pick<LocalRow, 'pc'>;
-const PEER_ROW = 'SELECT pc, kind, ref, run_id, origin_engine, pruned_at FROM context_items WHERE agent_id = ? AND conversation_id = ? AND item_id = ?';
+type PeerLedgerRow = Source & Pick<LocalRow, 'pc'>;
+
+/** Peer restore only serves journal references. Recheck after awaiting a peer, including for a background retry. */
+function peerRow(s: RuntimeServices, agentId: string, thread: string, itemId: string): PeerLedgerRow | undefined {
+  return s.db.get(`SELECT agent_id, conversation_id, item_id, state, pruned_at, kind, ref, run_id, origin_engine, pc FROM context_items
+    WHERE agent_id = ? AND conversation_id = ? AND item_id = ?
+      AND kind <> 'message' AND pruned_at IS NULL AND ref GLOB 'item:?*' AND pc IS NOT NULL
+      AND run_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = context_items.run_id
+        AND (r.agent_id <> context_items.agent_id OR NOT ${RUN_ACCESS}))`, [agentId, thread, itemId]);
+}
+
+/** Visible, merged rows only. For record arrival also bind the exact
+ * destination key and writer; extra originals in the envelope grant nothing. */
+export function visibleBlobs(s: RuntimeServices, agentId: string, record?: { thread: string; item: string; pc: string }) {
+  const rows = s.db.all<Source>(`SELECT agent_id, conversation_id, item_id, state, pruned_at, kind, ref, run_id, origin_engine, pc
+     FROM context_items WHERE agent_id = ? AND state IN ('keep', 'condensed') AND pruned_at IS NULL
+       AND kind IN ('tool','skill','file') AND ref GLOB 'item:?*'
+       ${record ? 'AND conversation_id = ? AND item_id = ? AND pc = ?' : ''}`,
+    record ? [agentId, record.thread, record.item, record.pc] : [agentId]);
+  return fetchBlobIds(s.db, rows);
+}
 
 interface Away { itemId: string; runItem: string; pc: string }
 
@@ -66,16 +79,14 @@ interface Away { itemId: string; runItem: string; pc: string }
 function awayRows(s: RuntimeServices, agentId: string, thread: string, itemIds: readonly string[]): Away[] {
   const out: Away[] = [];
   for (const itemId of itemIds) {
-    const row = s.db.get<PeerLedgerRow>(PEER_ROW, [agentId, thread, itemId]);
+    const row = peerRow(s, agentId, thread, itemId);
     if (!row?.pc || !row.ref?.startsWith('item:')) continue;
     const runItem = row.ref.slice(5);
-    const held = withheldTool({ db: s.db }, row);
-    if (held) {
-      if (held.reason === 'unverified' && !s.db.get('SELECT 1 FROM run_items WHERE id = ?', [runItem])) out.push({ itemId, runItem, pc: row.pc });
-      continue;
+    if (s.db.get('SELECT 1 FROM run_items WHERE id = ?', [runItem])) {
+      const data = fetchBlobIds(s.db, [row], true);
+      if (!blobsMissing(s, data).length) continue;
     }
-    const item = s.db.get<{ data: string }>('SELECT data FROM run_items WHERE id = ?', [runItem]);
-    if (!item || blobsMissing(s, item.data).length) out.push({ itemId, runItem, pc: row.pc });
+    out.push({ itemId, runItem, pc: row.pc });
   }
   return out;
 }
@@ -89,12 +100,12 @@ export async function fetchAway(s: RuntimeServices, agentId: string, thread: str
       await pullItems(s, agentId, away.filter((row) => row.pc === pc).map((row) => row.runItem), onlinePeers(s, pc));
     }
     if (!s.paths) return;
-    for (const { itemId, runItem } of away) {
+    for (const { itemId, runItem, pc } of away) {
       // A peer may have just supplied the name that identifies a withheld item. Do not fetch its body.
-      const row = s.db.get<PeerLedgerRow>(PEER_ROW, [agentId, thread, itemId]);
-      if (row?.ref !== `item:${runItem}` || withheldTool({ db: s.db }, row)) continue;
-      const data = s.db.get<{ data: string }>('SELECT data FROM run_items WHERE id = ?', [runItem])?.data;
-      for (const blob of data ? blobsMissing(s, data) : []) await needBlob(s, blob);
+      const row = peerRow(s, agentId, thread, itemId);
+      if (row?.ref !== `item:${runItem}` || row.pc !== pc) continue;
+      const data = fetchBlobIds(s.db, [row], true);
+      for (const blob of blobsMissing(s, data)) await needBlob(s, blob);
     }
   })().catch((error: unknown) => s.log.info('restore originals not fetched', { agentId, error: String((error as Error)?.message ?? error) }));
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -107,6 +118,11 @@ export async function fetchAway(s: RuntimeServices, agentId: string, thread: str
  * online the fetch starts (again) in the background, so asking once more finds it.
  */
 export function awayLine(s: RuntimeServices, agentId: string, thread: string, itemId: string): string | undefined {
+  // A location is itself a disclosure. Fetching may establish an exact pair;
+  // an opaque row alone cannot produce even an offline/online distinction.
+  const row = peerRow(s, agentId, thread, itemId);
+  if (!row || (row.state !== 'keep' && row.state !== 'condensed')) return;
+  if (!s.db.get(`SELECT 1 FROM runs r WHERE r.id = ? AND r.agent_id = ? AND ${RUN_MEMBER}`, [row.run_id, agentId])) return;
   const away = awayRows(s, agentId, thread, [itemId])[0];
   if (!away) return undefined;
   const name = new DevicesRepo(s.db).get(away.pc)?.name ?? away.pc;

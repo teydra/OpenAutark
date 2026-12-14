@@ -48,6 +48,7 @@ import { quote, speechNotes } from './speech-notes.ts';
 import { viaNote } from './via-note.ts';
 import { externalMemberLabel } from '../../shared/model/external-agents.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
+import { isStatusEcho } from '../../shared/model/status-echo.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
 import { isPersonId } from '../../shared/model/people.ts';
@@ -86,6 +87,8 @@ export function neutralize(text: string): string {
 export interface RenderContext {
   services: RuntimeServices;
   agentId: string;
+  /** A ledger render can quote only other live lines in its thread. */
+  readQuote?(id: string, conversationId: string): Message | undefined;
   humanName: string;
   zone: string | undefined;
   now: number;
@@ -276,9 +279,10 @@ export function attachmentLines(ctx: RenderContext, attachments: Attachment[], t
 
 /** A message of the same chat by id (another chat's never). */
 function sameChat(ctx: RenderContext, id: string, conversationId: string, byId: ReadonlyMap<string, Message>): Message | undefined {
-  let found = byId.get(id);
-  if (!found) { try { found = ctx.services.chats.message(id); } catch { /* not wired */ } }
-  return found?.conversationId === conversationId ? found : undefined;
+  try {
+    const found = ctx.readQuote ? ctx.readQuote(id, conversationId) : byId.get(id) ?? ctx.services.chats.message(id);
+    return found?.id === id && found.conversationId === conversationId ? found : undefined;
+  } catch { return undefined; }
 }
 
 /** C6: the lines by id and each edited message's newest notice among them (for replyLine, changeNotice). */
@@ -301,6 +305,7 @@ export function replyLine(ctx: RenderContext, message: Message, byId: ReadonlyMa
   if (!message.replyTo) return asked ? `(answer to the ask ${quote(asked)})` : undefined;
   if (!isLine(message) && byId.has(message.replyTo)) return undefined;
   const quoted = sameChat(ctx, message.replyTo, message.conversationId, byId);
+  if (quoted && isStatusEcho(quoted)) return undefined; // never repeat an omitted status echo through a reply
   // Review fix (two asks in one message): an answer names the ask it answers (its stored question), not the asking
   // message's first line.
   if (quoted && asked) return `(answer to ${quoted.authorId === ctx.agentId ? 'my' : `${authorName(ctx, quoted)}'s`} ask ${quote(asked)})`;
@@ -423,6 +428,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
   let legend = false; // the dictation marks are explained once, at the first person's line that holds them
   for (const message of messages) {
     if (message.kind === 'status') {
+      if (!options.whole && isStatusEcho(message)) continue; // the task says its state; a line asked for by its number comes as it is
       const notice = changeNotice(ctx, message, byId, latest);
       if (notice === null) continue; // nothing to add: the lines go on as if it were not there
       const text = notice ?? excerpt(message.meta.status?.text ?? message.body, 300);

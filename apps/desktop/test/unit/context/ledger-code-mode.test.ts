@@ -7,10 +7,17 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { outputProof } from '../../../src/runtime/tools/outputs.ts';
 import { ledgerSetup } from './ledger-fixture.ts';
 import { KEEP_PIN } from '../../../src/runtime/context/ledger/service.ts';
 import { LedgerStore } from '../../../src/runtime/context/ledger/store.ts';
 import { liveTokens } from '../../../src/shared/model/context-ledger.ts';
+import { chooseSession } from '../../../src/runtime/agents/session-choice.ts';
+import { resetRebuildMemory } from '../../../src/runtime/agents/rebuild.ts';
+import { responseItems } from '../../../src/runtime/engines/codex/rebuild.ts';
+import { claudeTranscript } from '../../../src/runtime/engines/claude/transcript.ts';
+import { rebuildingEngine } from '../agents/rebuild-harness.ts';
+import { account } from '../models/harness.ts';
 import { rebuildItems } from '../../../src/runtime/agents/rebuild-items.ts';
 
 const SOURCE = '// @exec: {"yield_time_ms": 10000}\nconst r = await tools.files__read({path:"notes/build.log"});\ntext(r.split("\\n").filter((l) => l.includes("ERROR")).length);\n';
@@ -24,7 +31,7 @@ const PRINTED = 'Script completed\nWall time 0.4 seconds\nOutput:\n6';
 function script(h: ReturnType<typeof ledgerSetup>, runId: string, callId: string, source: string, output: string, marked = true) {
   const mark = marked ? { managed: true } : {};
   h.journal.item(runId, { kind: 'tool_call', name: 'exec', data: { callId, own: true, args: JSON.stringify({ source }), summary: 'Ran a command', ...mark }, effectStatus: 'none' });
-  h.journal.item(runId, { kind: 'tool_result', name: 'exec', data: { callId, ok: true, summary: 'Script completed', output, ...mark }, effectStatus: 'none' });
+  h.journal.item(runId, { kind: 'tool_result', name: 'exec', data: { callId, ok: true, summary: 'Script completed', outputProof: outputProof([output]), output, ...mark }, effectStatus: 'none' });
 }
 
 test('a script call is a t item from its first line, estimated from source and printed output; its nested calls are kept but cost nothing live', async () => {
@@ -63,7 +70,7 @@ test('a long script whose journaled preview is cut: estimated at its full length
     const full = JSON.stringify({ source: long });
     // As agents/turn-attempt.ts journals it: a 2,000-char preview ending in "…" plus the full length.
     h.journal.item(runId, { kind: 'tool_call', name: 'exec', data: { callId: 'call_long', own: true, args: `${full.slice(0, 2_000)}…`, argsChars: full.length, summary: 'Ran a command', managed: true }, effectStatus: 'none' });
-    h.journal.item(runId, { kind: 'tool_result', name: 'exec', data: { callId: 'call_long', ok: true, summary: 'Script completed', output: PRINTED, managed: true }, effectStatus: 'none' });
+    h.journal.item(runId, { kind: 'tool_result', name: 'exec', data: { callId: 'call_long', ok: true, summary: 'Script completed', outputProof: outputProof([PRINTED]), output: PRINTED, managed: true }, effectStatus: 'none' });
     await h.journal.settled();
     const [item] = h.ledger.items(h.tom.id, 'main');
     assert.equal(item.title, 'exec: const rows = await tools.files__read({path:"data.csv"});');
@@ -183,4 +190,75 @@ test('an unnamed unkeyed result beside a managed exec gets only a generic notice
     assert.equal(items[0].call, undefined);
     assert.deepEqual(reads, []);
   } finally { h.cleanup(); }
+});
+
+test('managed script evidence belongs to the actual paired output or user record, not another call or an omission', async t => {
+  for (const id of ['codex', 'claude'] as const) {
+    resetRebuildMemory();
+    const h = ledgerSetup();
+    t.after(() => { resetRebuildMemory(); h.cleanup(); h.db.close(); });
+    const { tom, services, ledger, db } = h;
+    const run = h.turn();
+    script(h, run, 'first', 'text(1)', 'kept output');
+    script(h, run, 'second', 'text(2)', 'not in the condensed history');
+    script(h, run, 'old', 'text(3)', 'unverified output', false);
+    h.done(run);
+    await h.journal.settled();
+    const request = h.turn();
+    ledger.mark(tom.id, 'main', [{ itemId: 't2', by: 'fold', state: 'condensed', condensed: 'two lines', reason: 'short' }]);
+    const projection = ledger.projection(tom.id, 'main');
+    assert.equal(projection.complete, true);
+    assert.deepEqual(projection.view.map(row => row.call?.managed), [true, true, undefined]);
+    const expected = projection.view[1].text;
+    assert.ok(expected.startsWith('two lines\n') && expected.includes('context.restore'));
+    const acc = account('fixture', id);
+    const { engine } = rebuildingEngine(id);
+    Object.assign(services, { paths: { workspace: '.' } });
+    const choose = () => chooseSession(services, { agent: tom, thread: 'main', mode: { key: 'general' }, memberCursor: 0 } as never,
+      { runId: request } as never, engine, acc.id, { modelId: 'fixture' } as never, 200_000, 'same',
+      { account: acc, model: 'fixture', offer: { names: [], hub: [], native: [] }, prompt: { stable: '', volatile: '' } });
+    let mode = '';
+    let wire = '';
+    let rendered: string[] = [];
+    engine.rebuild = async input => {
+      // Render a separate copy. The sealed dispatch array itself stays intact.
+      const copy = structuredClone(input.items);
+      const second = copy.find(item => item.itemId === 't2')!;
+      if (mode === 'omitted') delete second.call!.managed;
+      if (mode === 'args') second.call!.args = { source: 'text(99)' };
+      if (mode === 'other') second.itemId = 't99';
+      if (mode === 'text') second.call!.output = 'other output';
+      if (mode === 'repeat') copy.push(second);
+      const target = { offered: new Set<string>(), accountId: acc.id, model: 'fixture', projectedCall: input.projectedCall };
+      if (id === 'codex') {
+        wire = JSON.stringify(responseItems(copy, { ...target, custom: true }));
+        const items = JSON.parse(wire) as Array<{ type: string; call_id: string; output: string; input: string }>;
+        rendered = items.filter(item => item.type === 'custom_tool_call_output').map(item => item.call_id + ':' + item.output);
+      } else {
+        let n = 0;
+        const { lines } = claudeTranscript(copy, { ...target, cwd: '.', now: 0, version: 'test', sessionId: 'session', uuid: () => String(++n) });
+        wire = lines.join('\n');
+        rendered = lines.flatMap(line => {
+          const { message } = JSON.parse(line);
+          if (message.role !== 'user') return [];
+          return typeof message.content === 'string' ? [message.content] : message.content.flatMap((block: { type: string; text: string }) => block.type === 'text' ? [block.text] : []);
+        });
+      }
+      return { ref: 'new', generation: input.generation, items: copy.length };
+    };
+    for (mode of ['omitted', 'other', 'args', 'text', 'repeat', 'valid']) {
+      const chosen = await choose();
+      assert.ok(wire.includes('kept output') && !wire.includes('unverified output') && !wire.includes('not in the condensed history'));
+      if (mode === 'omitted') assert.ok(wire.includes('calls omitted: 2') && !wire.includes('two lines'));
+      assert.equal(chosen.session?.ref, mode === 'valid' ? 'new' : undefined, id + ' ' + mode);
+      assert.equal(db.get("SELECT applied FROM context_items WHERE item_id = 't2'")?.applied, mode === 'valid' ? 'condensed' : 'keep');
+    }
+    if (id === 'codex') assert.deepEqual(rendered, ['first:kept output', 'second:' + expected]);
+    else assert.ok(rendered.some(text => text.includes('text(2)') && text.endsWith('[its output]\n' + expected)));
+    ledger.mark(tom.id, 'main', [{ itemId: 't3', by: 'fold', state: 'condensed', condensed: 'not evidence', reason: 'legacy' }]);
+    const refused = ledger.projection(tom.id, 'main');
+    assert.equal(refused.complete, false, 'a visible pending legacy call cannot be applied as a notice');
+    assert.throws(() => ledger.rebuilt(tom.id, 'main', refused), /incomplete/);
+    assert.equal(db.get("SELECT applied FROM context_items WHERE item_id = 't3'")?.applied, 'keep');
+  }
 });

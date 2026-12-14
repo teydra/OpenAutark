@@ -33,6 +33,8 @@ async function seedOn(modelId: string, parentTokens: number, setup: { reported?:
     new SessionStore(w.db).save({ agentId: 'ag_ben', conversationId: 'task:other', engine: 'codex', accountId: 'acc_2', ref: 'thr_ben', generation: 1,
       cursorSeq: 0, model: modelId, contextWindow: setup.reported, updatedAt: T - 60_000 });
   }
+  new SessionStore(w.db).save({ agentId: 'ag_ava', conversationId: CHAT, engine: 'codex', accountId: 'acc_1',
+    ref: 'thr_parent', generation: 1, cursorSeq: 0, updatedAt: T });
   const split: SplitTurn = {
     splitId: 'spl_w', groupId: 'sgr_w', idx: 1, of: 1, title: 'Repair run', parentRunId: PARENT, parentThread: CHAT, parentConversationId: CHAT,
     context: 'fork', firstTurn: true, parentSession: { engine: 'codex', accountId: 'acc_1', ref: 'thr_parent', contextTokens: parentTokens },

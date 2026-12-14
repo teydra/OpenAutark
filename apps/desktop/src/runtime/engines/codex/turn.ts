@@ -23,7 +23,8 @@
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import type { EngineEvent, EngineFile, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import type { RpcClient } from './rpc.ts';
-import type { RpcNote } from '../line-rpc.ts';
+import { GuardedReply, type RpcNote } from '../line-rpc.ts';
+import { approvalAttempt } from './native-gate.ts';
 import { RpcError } from './rpc.ts';
 import type { CodexServer } from './server.ts';
 import { APPROVAL_METHODS, approvalResponse, declineUserInput, gateSteer, type CodexSecure } from './approvals.ts';
@@ -31,7 +32,7 @@ import { turnPermissions, type TurnAccess } from './isolation.ts';
 import { ERR, ToolNames, contextText, isRecord, nearestEffort, num, outputImages, outputText, safeCall, str, tryJson, declinedError } from '../shared.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
-import { boundOutput } from '../output.ts';
+import { eventOutput } from '../output.ts';
 import { CodeCalls, hostFullText, hostMissingText, nestedImageSteer } from '../code-mode.ts'; // B-049 F9; B-058 G10 nested images; R63
 import { codexHearsAudioNow } from './reads.ts'; // B-058 G7: recordings as localAudio for a model that hears them
 import { codexDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
@@ -51,10 +52,12 @@ const OWN_ITEMS: Record<string, (item: Record<string, unknown>) => { name: strin
  * B-048 E1/E2: a completed native item's full output for the ledger (tool_end.output, bounded): a command's
  * aggregated output, a file change's diffs, an MCP call's result text. None when Codex sent nothing.
  */
-export function nativeOutput(type: string, item: Record<string, unknown>): { output?: string } {
+export function nativeOutput(type: string, item: Record<string, unknown>): ReturnType<typeof eventOutput> {
   let text = '';
+  let complete = true;
   if (type === 'commandExecution') text = str(item.aggregatedOutput) ?? '';
   else if (type === 'fileChange' && Array.isArray(item.changes)) {
+    complete = item.changes.every(isRecord);
     text = item.changes.filter(isRecord).map((change) => {
       const kind = isRecord(change.kind) ? str(change.kind.type) : str(change.kind);
       return `${kind ?? 'change'} ${str(change.path) ?? ''}${str(change.diff) ? `\n${change.diff as string}` : ''}`;
@@ -62,10 +65,11 @@ export function nativeOutput(type: string, item: Record<string, unknown>): { out
   } else if (type === 'mcpToolCall') {
     const result = isRecord(item.result) ? item.result : undefined;
     const content = Array.isArray(result?.content) ? result.content : [];
+    complete = content.every(part => isRecord(part) && typeof part.text === 'string' && part.text.length > 0);
     text = content.map((part) => (isRecord(part) && typeof part.text === 'string' ? part.text : '')).filter(Boolean).join('\n')
       || (isRecord(item.error) ? str(item.error.message) ?? '' : '');
   }
-  return text ? { output: boundOutput(text) } : {};
+  return eventOutput(text, complete);
 }
 
 /** A web search item's query (or the page it opens); Codex fills it only when the item completes. */
@@ -83,7 +87,7 @@ export const codexInput = (input: EngineTurnInput['input'], hears = false): Arra
 });
 
 /** A running turn's handles for steer and (B-080) setTurnModel: its thread, its turn once started, its events; B-080: its signal (engine.ts tell). */
-export interface TurnControl { threadId: string; turnId?: string; rpc: RpcClient; emit?: (event: EngineEvent) => void; signal?: AbortSignal }
+export interface TurnControl { beforeDispatch?: () => void; threadId: string; turnId?: string; rpc: RpcClient; emit?: (event: EngineEvent) => void; signal?: AbortSignal }
 
 /**
  * B-080 (model.set now): Codex's experimental turn/settings/update – the running turn goes on with `model` and `effort`
@@ -92,6 +96,7 @@ export interface TurnControl { threadId: string; turnId?: string; rpc: RpcClient
  */
 export async function setTurnModel(control: TurnControl | undefined, model: string, effort: Effort, supported: string[] = []): Promise<boolean> {
   if (!control?.turnId) return false;
+  control.beforeDispatch?.();
   const wire = supported.length ? nearestEffort(effort, supported) : effort === 'max' ? 'xhigh' : effort;
   let status: string | undefined;
   try {
@@ -212,7 +217,10 @@ export async function runCodexTurn(args: {
   const code = new CodeCalls(emit, (wire) => names.ours(wire) !== undefined, !args.helper && verifiedCli('codex', server.cliVersion));
 
   let finish!: (status: string, error: unknown) => void;
-  const completed = new Promise<{ status: string; error: unknown }>((resolve) => { finish = (status, error) => resolve({ status, error }); });
+  const ready = Promise.withResolvers<void>();
+  const completed = new Promise<{ status: string; error: unknown }>((resolve) => {
+    finish = (status, error) => { owner.revoke(); resolve({ status, error }); };
+  });
 
   const handle = (note: RpcNote) => {
     const p = note.params;
@@ -320,7 +328,20 @@ export async function runCodexTurn(args: {
   };
 
   const serve = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
-    if (method === 'item/tool/call') {
+    const tool = method === 'item/tool/call';
+    const decline = tool ? { success: false, contentItems: [] } : approvalResponse(method, params, false);
+    if (tool || APPROVAL_METHODS.has(method)) {
+      // A request may share a batch with the turn/start response. Wait
+      // for our own confirmed id, never adopt the peer request's id.
+      if (!turnId) await ready.promise;
+      const legacy = method === 'execCommandApproval' || method === 'applyPatchApproval';
+      if (!turnId || ((!legacy || params.turnId !== undefined) && params.turnId !== turnId)
+        || (params.threadId !== undefined && params.threadId !== threadId)
+        || (params.conversationId !== undefined && params.conversationId !== threadId)
+        || !owner.current()) return decline;
+    }
+    const guarded = (result: unknown) => owner.current() ? new GuardedReply(result, decline, owner.current) : decline;
+    if (tool) {
       const wire = str(params.tool) ?? '';
       const ns = str(params.namespace);
       const name = names.ours(ns ? `${ns}__${wire}` : wire) ?? names.ours(wire);
@@ -329,15 +350,16 @@ export async function runCodexTurn(args: {
       emit({ type: 'tool_start', callId, name, args: params.arguments, own: false, ...code.nested(callId) });
       const output = await safeCall(input.callTool, name, params.arguments ?? {}, callId);
       const shown = nestedImageSteer(name, callId, output); // B-058 G10: a nested call's images reach the model
+      if (!owner.current()) return decline;
       if (shown && turnId) await rpc.request('turn/steer', { threadId, expectedTurnId: turnId, input: shown }, 10_000).catch(() => undefined);
       emit({ type: 'tool_end', callId, ok: !output.isError, summary: outputText(output, 120) });
-      return {
+      return guarded({
         success: !output.isError,
         contentItems: [
           { type: 'inputText', text: outputText(output) || (output.isError ? 'failed' : 'ok') },
           ...outputImages(output).map((img) => ({ type: 'inputImage', imageUrl: `data:${img.mime};base64,${img.dataBase64}` })),
         ],
-      };
+      });
     }
     if (APPROVAL_METHODS.has(method)) {
       // Fallback for an unexpected native tool, not a pre-exec hook: Codex may run without asking.
@@ -345,22 +367,30 @@ export async function runCodexTurn(args: {
       const phone = (method === 'item/commandExecution/requestApproval' || method === 'execCommandApproval') &&
         params.kind !== 'humanCommand' && (typeof command === 'string' || (Array.isArray(command) && command.every((arg) => typeof arg === 'string'))) ?
         shellPhoneRefusal(command) : undefined;
-      if (!phone && !args.secure) return approvalResponse(method, params, args.access !== 'read');
+      if (!phone && !args.secure) return args.access === 'read' ? decline : guarded(approvalResponse(method, params, true));
       // 25.11.2026: a refused step's reason (11.12.2026: a wait's note) reaches the model as a steered line – Codex's decline carries none of ours.
       const { response, steer } = phone ? { response: approvalResponse(method, params, false), steer: phone } :
-        await args.secure!.gate.decide(method, params);
-      const approvalTurn = turnId ?? str(params.turnId); // a server request can arrive with the turn/start response
+        await args.secure!.gate.decide(method, params, owner);
+      if (!owner.current()) return decline;
+      const approvalTurn = turnId;
       if (steer && approvalTurn) await rpc.request('turn/steer', { threadId, expectedTurnId: approvalTurn, input: [{ type: 'text', text: gateSteer(steer), text_elements: [] }] }, 10_000).catch(() => undefined);
-      return response;
+      return guarded(response);
     }
     if (method === 'item/tool/requestUserInput') return declineUserInput();
     if (method === 'mcpServer/elicitation/request') return { action: 'decline' };
     throw new RpcError(-32601, 'This action is not available.');
   };
 
-  const unregister = server.register(threadId, { onNotification: handle, onServerRequest: serve });
+  const owner = approvalAttempt(input, { ref: threadId, generation: input.session?.generation ?? 1 },
+    (): boolean => !!turnId && server.owns(threadId, handler, rpc));
+  const handler = { onNotification: handle, onServerRequest: serve, revoke: owner.revoke };
+  input.beforeDispatch?.();
+  if (server.current !== rpc) throw new Error('Codex registration expired');
+  const unregister = server.register(threadId, handler);
   const endTurn = server.beginTurn();
   const onAbort = () => {
+    owner.revoke();
+    ready.resolve();
     if (turnId) void rpc.request('turn/interrupt', { threadId, turnId }).catch(() => {});
     // If Codex never confirms, do not hang the executor.
     setTimeout(() => finish('interrupted', undefined), 10_000).unref?.();
@@ -393,6 +423,7 @@ export async function runCodexTurn(args: {
       quiet.unref?.();
     }
     for (const note of early.splice(0)) handle(note);
+    ready.resolve();
     if (input.signal.aborted) onAbort();
     const { status, error } = await completed;
     code.flush(); // B-049 F9: a script call still open ends with what it printed
@@ -428,6 +459,7 @@ export async function runCodexTurn(args: {
     clearTimeout(quiet);
     input.signal.removeEventListener('abort', onAbort);
     unregister();
+    ready.resolve();
     endTurn();
   }
 }

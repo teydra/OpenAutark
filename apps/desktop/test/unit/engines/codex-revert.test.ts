@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import type { EngineRebuildInput, RebuildItem } from '../../../src/runtime/engines/types.ts';
+import type { EngineRebuildInput, EngineRevertFailure, RebuildItem } from '../../../src/runtime/engines/types.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 
 interface Options { refuseRevert?: boolean; refuseInject?: boolean }
@@ -60,7 +60,7 @@ function revertInput(ref: string, patch: Partial<EngineRebuildInput> = {}): Engi
   return {
     runId: 'run_9', agentId: 'ag_1', account: account(), model: 'gpt-test', cwd: '/work', items: TAIL, tools: input.tools, toolNames: ['tasks.create'],
     system: { stable: 'STABLE', volatile: 'VOLATILE' }, generation: 3, probe: { version: 'v', ok: true, verify: 'accepted', at: 1 },
-    revert: { ref, beforeTurn: 'turn_2' }, ...patch,
+    revert: { thread: 'main', ref, generation: 1, beforeTurn: 'turn_2' }, ...patch,
   };
 }
 
@@ -135,20 +135,58 @@ test('a refused revert throws with the thread untouched; a failed tail after the
   await e.run(turnInput({ runId: 'run_1' }).input);
   await assert.rejects(e.rebuild(revertInput('thr_1')), /thread\/revert refused/);
   assert.equal(refused.sent('thread/inject_items').length, 0);
-  assert.equal((await e.run(turnInput({ runId: 'run_2', session: { ref: 'thr_1', generation: 1 } }).input)).stop, 'done', 'the thread goes on as it was');
+  assert.equal((await e.run(turnInput({ runId: 'run_2', thread: 'main', session: { ref: 'thr_1', generation: 1 } }).input)).stop, 'done', 'the thread goes on as it was');
   await e.dispose();
 
   const broken = appServer({ refuseInject: true });
   const b = engineOf(broken.spawn);
   await b.run(turnInput({ runId: 'run_1' }).input);
   await assert.rejects(b.rebuild(revertInput('thr_1')), /inject_items refused/);
-  const next = await b.run(turnInput({ runId: 'run_2', session: { ref: 'thr_1', generation: 1 } }).input);
+  const next = await b.run(turnInput({ runId: 'run_2', thread: 'main', session: { ref: 'thr_1', generation: 1 } }).input);
   assert.equal(next.stop, 'error');
   assert.equal(next.error?.details?.rebase, true, 'cut without its tail: renewed, never continued');
   assert.equal(broken.sent('turn/start').length, 1, 'no turn on the cut thread');
-  const again = await b.run(turnInput({ runId: 'run_3', session: { ref: 'thr_1', generation: 1 } }).input);
+  const again = await b.run(turnInput({ runId: 'run_3', thread: 'main', session: { ref: 'thr_1', generation: 1 } }).input);
   assert.equal(again.stop, 'done', 'reported once');
   await b.dispose();
+});
+
+test('a failed tail belongs to one exact binding, even when other bindings reuse the account and ref', async t => {
+  const fake = appServer({ refuseInject: true });
+  const e = engineOf(fake.spawn);
+  t.after(() => e.dispose());
+  await e.run(turnInput().input);
+  const ref = 'thr_1';
+  const fail = async (thread: string) => {
+    let retired: (() => void) | undefined;
+    await assert.rejects(e.rebuild(revertInput(ref, { revert: { thread, ref, generation: 2, beforeTurn: 'turn_2' } })), (error: unknown) => {
+      const failure = error as EngineRevertFailure;
+      assert.equal(failure.cut, true);
+      retired = failure.retired;
+      return true;
+    });
+    assert.ok(retired);
+    return retired;
+  };
+  const resume = (thread: string, generation = 2, agentId = 'ag_1') =>
+    e.run(turnInput({ thread, agentId, session: { ref, generation } }).input);
+  await fail('main');
+  assert.equal((await resume('main', 2, 'ag_2')).stop, 'done', 'another agent');
+  assert.equal((await resume('split:1')).stop, 'done', 'another local thread');
+  assert.equal((await resume('main', 1)).stop, 'done', 'a restarted generation below the proposed generation');
+  assert.equal((await resume('main', 3)).stop, 'done', 'a newer generation');
+
+  assert.equal((await resume('main')).error?.details?.rebase, true, 'none consumed the failed binding’s refusal');
+
+  const first = await fail('main');
+  await fail('main');
+  first(); // stale acknowledgement for the same key
+  const other = await fail('split:1');
+  other(); // releases only that binding; production also has the durable fence
+  assert.equal((await resume('split:1')).stop, 'done');
+  const before = fake.sent('turn/start').length;
+  assert.equal((await resume('main')).error?.details?.rebase, true, 'the second failure still owns its refusal');
+  assert.equal(fake.sent('turn/start').length, before);
 });
 
 test('a thread open in another folder is never reverted', async () => {
@@ -158,4 +196,22 @@ test('a thread open in another folder is never reverted', async () => {
   await assert.rejects(e.rebuild(revertInput('thr_1')), /another folder/);
   assert.equal(fake.sent('thread/revert').length, 0);
   await e.dispose();
+});
+
+test('Codex checks rebuild ownership after every step: no late cut, tail injection or mutation of a refused target', async t => {
+  for (const stage of ['prepared', 'cut', 'started']) {
+    const fake = appServer();
+    const e = engineOf(fake.spawn);
+    t.after(() => e.dispose());
+    await e.run(turnInput().input);
+    const beforeWrite = (fresh?: string) => {
+      if (stage === 'prepared' || (stage === 'cut' && fake.sent('thread/revert').length) || fresh)
+        throw Object.freeze(new Error('projection changed'));
+    };
+    await assert.rejects(e.rebuild(revertInput('thr_1', { beforeWrite, ...(stage === 'started' ? { revert: undefined } : {}) })), /projection changed/);
+    assert.equal(fake.sent('thread/revert').length, Number(stage === 'cut'));
+    assert.equal(fake.sent('thread/start').length, stage === 'started' ? 2 : 1);
+    assert.equal(fake.sent('thread/inject_items').length, 0);
+    assert.equal(fake.sent('thread/delete').length, 0);
+  }
 });

@@ -120,9 +120,9 @@ export class CodexGate {
    * words of ours, the model only reads Codex's own "rejected" – or, for a step that waited and was let through (11.12.2026),
    * the wait's note; the turn steers this text in (turn.ts).
    */
-  async decide(method: string, params: Record<string, unknown>): Promise<{ response: Record<string, unknown>; steer?: string }> {
+  async decide(method: string, params: Record<string, unknown>, owner?: { current(): boolean; signal: AbortSignal }): Promise<{ response: Record<string, unknown>; steer?: string }> {
     const step = this.step(method, params);
-    const result = step ? await gateNative(this.security, { ...step, ...this.turn, signal: this.signal }) : { ok: false as const, text: UNKNOWN_STEP };
+    const result = step ? await gateNative(this.security, { ...step, ...this.turn, signal: owner?.signal ?? this.signal, ...(owner ? { attempt: owner.current } : {}) }) : { ok: false as const, text: UNKNOWN_STEP };
     this.waited.note(str(params.itemId) ?? str(params.callId), result); // the item's id is the call id its result comes under
     const steer = result.ok ? result.note : result.text;
     return { response: approvalResponse(method, params, result.ok, true), ...(steer ? { steer } : {}) };

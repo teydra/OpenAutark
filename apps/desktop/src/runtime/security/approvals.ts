@@ -8,6 +8,8 @@
 // navigates) is answered for the whole run that asked – "once" becomes a job grant for that agent and run, in memory only,
 // ended with the run; a 'use' grant holds for one app only (JobScope) and covers 'look' –, and a request lives only as long as its run: when the run ends (or the app restarts) nobody waits
 // for it any more, so it leaves the person's to-dos (endRun, service.ts).
+// Native registration-owned asks differ: no matching across attempts, no
+// late grant, and no authority without the live registration and waiter.
 // Owns: the pending list, the waiters, the once grants and the job grants. Never: decides, asks, writes settings or wakes (service.ts).
 
 import type { ApprovalAnswer, JobKind, JobScope } from '../../shared/model/security-settings.ts';
@@ -27,6 +29,10 @@ export interface StoredRequest extends ApprovalRequest {
   fingerprint: string;
   /** Job step with unknown scope: a late answer cannot be reused. */
   noLateGrant?: boolean;
+  /** Persist the restriction, never the live registration. After restart
+   * no request with this flag has authority. */
+  liveOnly?: true;
+  attempt?: () => boolean;
   /** The agent's task when it asked (its wake goes there). */
   taskId?: string;
   /** Secure mode itself held the step (Trust AI would not): the to-do says so (service.ts bySecure). */
@@ -83,9 +89,17 @@ export class Approvals {
   }
 
   /** The request this agent already has for the same step. */
-  find(agentId: string, fingerprint: string, runId?: string): StoredRequest | undefined {
-    for (const request of this.pending.values()) if (request.agentId === agentId && request.fingerprint === fingerprint && request.runId === runId) return request;
+  find(agentId: string, fingerprint: string, runId?: string, attempt?: () => boolean): StoredRequest | undefined {
+    for (const request of this.pending.values()) if (request.agentId === agentId && request.fingerprint === fingerprint && request.runId === runId
+      && request.attempt === attempt && !!request.liveOnly === !!attempt) return request;
     return undefined;
+  }
+
+  /** An ordinary ask can outlive its waiter. A native approval cannot.
+   * Check on use too: a durable retirement need not abort the local turn. */
+  expired(request: StoredRequest): boolean {
+    if (!request.liveOnly) return false;
+    try { return !this.waiters.get(request.id)?.size || !request.attempt?.(); } catch { return true; }
   }
 
   /** Adds a request; returns the requests pushed out to make room (their to-dos close). */
@@ -204,7 +218,7 @@ export class Approvals {
     const now = this.deps.now();
     for (const [fingerprint, at] of this.grants) if (now - at > GRANT_MS) this.grants.delete(fingerprint);
     try {
-      this.deps.kv?.set(NS, 'pending', this.list(), now);
+      this.deps.kv?.set(NS, 'pending', this.list().map(({ attempt: _attempt, ...data }) => data), now);
       this.deps.kv?.set(NS, 'grants', [...this.grants], now);
     } catch { /* memory keeps them for this run */ }
   }

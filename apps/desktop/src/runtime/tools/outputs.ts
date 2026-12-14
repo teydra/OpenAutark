@@ -9,6 +9,7 @@
 // output is stored on the PC whose registry finalised it, also for a call another PC ran); without a stored copy the
 // note says how much was cut and names no way.
 
+import { createHash } from 'node:crypto';
 import type { FileStore, SecretService } from '../contracts.ts';
 import type { ToolOutput } from './types.ts';
 import type { Numbers } from '../numbers/types.ts';
@@ -66,7 +67,37 @@ function cutNote(value: string, head: string, nextLine: number, stored?: string,
 /** Journal entries keep only short previews (big data lives in blobs). */
 export const JOURNAL_CHARS = 2_000;
 
-export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> }, name: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
+// The redacted text at the producer, before any presentation cut. Never infer
+// completeness from the surviving ids, the preview or a truncation marker.
+export interface OutputProof {
+  version: 1;
+  via: 'text' | 'parts' | 'lost';
+  count: number;
+  bytes: number[];
+  chars: number;
+  refs?: string;
+}
+
+export function partSeal(ids: string[]) {
+  return createHash('sha256').update(JSON.stringify(ids)).digest('hex');
+}
+
+export function outputProof(parts: string[], stored?: string[], lost = false): OutputProof {
+  const count = parts.length;
+  const bytes = parts.map(text => Buffer.byteLength(text));
+  const chars = parts.reduce((n, text) => n + text.length, Math.max(0, count - 1));
+  const via = lost || !count || (stored && stored.length !== count) ? 'lost' : stored ? 'parts' : 'text';
+  return { version: 1, via, count, bytes, chars, ...(via === 'parts' ? { refs: partSeal(stored!) } : {}) };
+}
+
+/** For uncut producers only (guest redaction and local refusals). */
+export function uncutProof(output: ToolOutput): OutputProof {
+  return outputProof(output.content.flatMap(p => p.type === 'text' ? [p.text] : []), undefined, output.producerLoss === true || output.content.some(p => p.type !== 'text'));
+}
+
+export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> }, name: string, waited?: string): Promise<{ output: ToolOutput; blobIds: string[]; proof: OutputProof }> {
+  const originals: string[] = waited ? [waited] : [];
+  let shortened = false;
   const blobIds: string[] = [];
   const device = (() => { try { return deps.numbers?.self()?.device; } catch { return undefined; } })();
   const here = device === undefined ? '' : `, device: ${device}`; // the copy lies on this PC (identity-sync P4: PCs by number)
@@ -74,8 +105,10 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
   for (const part of output.content ?? []) {
     if (part.type !== 'text') { content.push(part); continue; }
     let value = safeRedact(deps.secrets, part.text);
+    originals.push(value);
     const whole = WHOLE.has(output);
     if (value.length > (whole ? WHOLE_CHARS + LABEL_CHARS : MAX_TEXT_CHARS)) {
+      shortened = true;
       let stored: string | undefined;
       try {
         const ref = await deps.files.put(new TextEncoder().encode(value), `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`, 'text/plain');
@@ -91,7 +124,9 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
     content.push({ type: 'text', text: value });
   }
   const structured = output.structured === undefined ? undefined : redactDeep(deps.secrets, output.structured);
-  return { output: { ...output, content, structured }, blobIds };
+  // A mixed result not wholly represented by the stored parts is preview-only.
+  const proof = outputProof(originals, shortened ? blobIds : undefined, output.producerLoss === true || content.some(p => p.type !== 'text'));
+  return { output: { ...output, content, structured }, blobIds, proof };
 }
 
 /** `output` with every text part and its structured data redacted and nothing cut – a guest call's (tools/guest.ts): the

@@ -400,6 +400,7 @@ test('B-080: a first session on a model without a catalog window forks by the wi
         cursorSeq: 0, model: h.opus.id, contextWindow: reported, updatedAt: 0 });
     }
     const parentSession = { engine: 'claude' as const, accountId: 'acc_api', ref: 'parent_sess', contextTokens: 300_000 };
+    new SessionStore(h.s.db).save({ ...parentSession, agentId: h.agentId, conversationId: h.chat.id, generation: 1, cursorSeq: 0, updatedAt: 0 });
     await h.runSplit('run_s2', h.splitTurn({ context: 'fork', parentSession }));
     assert.equal(h.forks.length, reported ? 1 : 0, reported ? 'native fork' : 'text seed');
   }

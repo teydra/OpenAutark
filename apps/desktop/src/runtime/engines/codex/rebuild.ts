@@ -28,7 +28,7 @@
 // Never: starts a turn, injects a call that did not run (every function_call is a real earlier call with its real,
 // bounded output; the trace's pairs are the calls the subconscious made), or keeps a new thread whose rebuild failed (thread/delete).
 
-import type { RebuildItem, RebuildProbe } from '../types.ts';
+import type { EngineRebuildInput, RebuildItem, RebuildProbe } from '../types.ts';
 import type { TraceCall } from '../../../shared/model/subconscious.ts';
 import { traceItems } from '../trace-text.ts';
 import type { RpcClient } from './rpc.ts';
@@ -60,7 +60,7 @@ function argumentsText(args: unknown): string {
  * app-server runs – a shell call names its shell when it is not that platform's default; `custom`: the probe saw
  * custom_tool_call items injected – exec replays natively). A nested item (a call inside a script) is skipped.
  */
-export function responseItems(items: RebuildItem[], target: { offered: ReadonlySet<string>; accountId: string; model: string; platform?: string; custom?: boolean }): ResponseItem[] {
+export function responseItems(items: RebuildItem[], target: { projectedCall?: EngineRebuildInput['projectedCall']; offered: ReadonlySet<string>; accountId: string; model: string; platform?: string; custom?: boolean }): ResponseItem[] {
   const out: ResponseItem[] = [];
   const callIds = new Set<string>();
   const mapTarget = { engine: 'codex' as const, offered: target.offered, native: CODEX_NATIVE, platform: target.platform ?? process.platform, custom: target.custom === true };
@@ -78,20 +78,25 @@ export function responseItems(items: RebuildItem[], target: { offered: ReadonlyS
       const mapped: Mapped | undefined = oursCall(call) ? undefined : mapNativeCall(call, item.origin?.engine, mapTarget);
       if (mapped?.as === 'note') {
         // 17.11.2026 (BEFUND §3): one user-side record, never assistant text the model would imitate
-        out.push(message('user', recordText(call, { ...(mapped.detail ? { detail: mapped.detail } : {}), ...(item.calls ? { calls: item.calls } : {}), ...(item.stamp ? { stamp: item.stamp } : {}) })));
+        const text = recordText(call, { ...(mapped.detail ? { detail: mapped.detail } : {}), ...(item.calls ? { calls: item.calls } : {}), ...(item.stamp ? { stamp: item.stamp } : {}) });
+        out.push(message('user', text));
+        target.projectedCall?.(item, text, true);
         continue;
       }
       let callId = call.callId?.trim() || `call_${item.itemId}`;
       if (callIds.has(callId)) callId = `${callId}_${item.itemId}`;
       callIds.add(callId);
+      const output = withStamp(boundOutput(call.output || (call.ok === false ? 'failed' : 'ok')), item.stamp);
       if (mapped?.as === 'custom') { // B-049 F9: code mode's exec, as Codex holds it
         out.push({ type: 'custom_tool_call', name: mapped.name, input: mapped.input, call_id: callId });
-        out.push({ type: 'custom_tool_call_output', call_id: callId, output: withStamp(boundOutput(call.output || (call.ok === false ? 'failed' : 'ok')), item.stamp) });
+        out.push({ type: 'custom_tool_call_output', call_id: callId, output });
+        target.projectedCall?.(item, output, false);
         continue;
       }
       const name = !mapped ? toWireName(call.name) : mapped.as === 'hub' ? toWireName(mapped.name) : mapped.name;
       out.push({ type: 'function_call', name, arguments: argumentsText(mapped ? mapped.args : call.args), call_id: callId });
-      out.push({ type: 'function_call_output', call_id: callId, output: withStamp(boundOutput(call.output || (call.ok === false ? 'failed' : 'ok')), item.stamp) });
+      out.push({ type: 'function_call_output', call_id: callId, output });
+      target.projectedCall?.(item, output, false);
       continue;
     }
     if (item.kind === 'r') {
@@ -125,11 +130,12 @@ export function chunks<T>(list: T[], maxItems = CHUNK_ITEMS, maxChars = CHUNK_CH
 }
 
 /** How many items thread/items/list shows for a thread; undefined when this Codex cannot list them. */
-export async function listedCount(rpc: RpcClient, threadId: string): Promise<number | undefined> {
+export async function listedCount(rpc: RpcClient, threadId: string, before?: () => void): Promise<number | undefined> {
   let count = 0;
   let cursor: string | undefined;
   for (let page = 0; page < LIST_PAGES; page++) {
     let result: unknown;
+    before?.();
     try { result = await rpc.request('thread/items/list', { threadId, limit: 200, ...(cursor ? { cursor } : {}) }, 30_000); } catch { return undefined; }
     const data = isRecord(result) && Array.isArray(result.data) ? result.data : undefined;
     if (!data) return undefined;
@@ -144,15 +150,16 @@ export async function listedCount(rpc: RpcClient, threadId: string): Promise<num
  * Injects `items` into `threadId` in chunks; with verify 'count' checks that thread/items/list shows at least
  * every injected message (a call and its output may show as one item). Throws on a refusal or a mismatch.
  */
-export async function injectHistory(rpc: RpcClient, threadId: string, items: ResponseItem[], verify: RebuildProbe['verify']): Promise<void> {
+export async function injectHistory(rpc: RpcClient, threadId: string, items: ResponseItem[], verify: RebuildProbe['verify'], before?: () => void): Promise<void> {
   for (const [index, chunk] of chunks(items).entries()) {
+    before?.();
     try { await rpc.request('thread/inject_items', { threadId, items: chunk }, THREAD_OPEN_MS); } catch (error) { // B-080: the thread still opens on the account's shared, busy app-server
       throw new Error(`thread/inject_items refused chunk ${index + 1}: ${error instanceof Error ? error.message.slice(0, 200) : 'failed'}`);
     }
   }
   if (verify !== 'count') return;
   const expected = items.filter((item) => item.type === 'message').length;
-  const listed = await listedCount(rpc, threadId);
+  const listed = await listedCount(rpc, threadId, before);
   if (listed === undefined || listed < expected) throw new Error(`item mismatch: ${listed ?? 'no'} listed, at least ${expected} expected`);
 }
 
@@ -163,11 +170,15 @@ export async function injectHistory(rpc: RpcClient, threadId: string, items: Res
 export async function startRebuiltThread(
   rpc: RpcClient, start: Record<string, unknown>, items: ResponseItem[], verify: RebuildProbe['verify'],
   open: (params: Record<string, unknown>) => Promise<{ thread?: { id?: string } }> = (params) => rpc.request('thread/start', { ...params, ...HIDDEN_THREAD }, THREAD_OPEN_MS),
+  beforeWrite?: (freshRef?: string) => void,
 ): Promise<string> {
+  beforeWrite?.();
   const started = await open(start);
   const threadId = str(started?.thread?.id);
   if (!threadId) throw new Error('Codex did not start a session.');
-  try { await injectHistory(rpc, threadId, items, verify); } catch (error) {
+  const before = () => beforeWrite?.(threadId);
+  try { await injectHistory(rpc, threadId, items, verify, before); } catch (error) {
+    before(); // Never delete a target whose freshness or ownership was refused.
     await rpc.request('thread/delete', { threadId }, 30_000).catch(() => undefined);
     throw error;
   }
@@ -179,12 +190,14 @@ export async function startRebuiltThread(
  * prefix stay) and injects `items`, the tail. A refused revert throws with the thread unchanged; a failed injection
  * throws `cut: true` – the thread lost its tail and must not continue as it is.
  */
-export async function revertThread(rpc: RpcClient, threadId: string, beforeTurnId: string, items: ResponseItem[], verify: RebuildProbe['verify']): Promise<void> {
+export async function revertThread(rpc: RpcClient, threadId: string, beforeTurnId: string, items: ResponseItem[], verify: RebuildProbe['verify'], before?: () => void): Promise<void> {
+  before?.();
   try { await rpc.request('thread/revert', { threadId, beforeTurnId }, 60_000); } catch (error) {
     throw new Error(`thread/revert refused: ${error instanceof Error ? error.message.slice(0, 200) : 'failed'}`);
   }
-  try { await injectHistory(rpc, threadId, items, verify); } catch (error) {
-    throw Object.assign(error instanceof Error ? error : new Error('inject failed'), { cut: true });
+  try { await injectHistory(rpc, threadId, items, verify, before); } catch (error) {
+    // The adapter attaches a binding-specific release. Never tag a shared (or frozen) guard error itself.
+    throw Object.assign(new Error(error instanceof Error ? error.message : 'inject failed', { cause: error }), { cut: true });
   }
 }
 

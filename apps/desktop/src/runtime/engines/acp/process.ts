@@ -34,6 +34,7 @@ const SILENT_AUTH_MS = 30_000;
 
 /** The running turn of a session. */
 export interface SessionTurn {
+  revoke(): void;
   update(update: Record<string, unknown>): void;
   permission(params: Record<string, unknown>): Promise<unknown>;
 }
@@ -124,6 +125,7 @@ export class AcpProcess {
     this.conn.onClose(() => {
       this.idle.clear();
       try { this.options.onExit?.(this); } catch { /* isolate */ }
+      for (const session of this.sessions.values()) session.turn?.revoke();
       this.sessions.clear();
       void this.lease.release();
     });
@@ -134,14 +136,16 @@ export class AcpProcess {
   /** Records a session opened by session/new|load|resume (its answer carries the config offers). */
   addSession(id: string, result: unknown, proxyKey?: string): LiveSession {
     const session: LiveSession = { id, config: parseConfig(result), proxyKey };
+    this.sessions.get(id)?.turn?.revoke();
     this.sessions.set(id, session);
     return session;
   }
 
   /** Routes the session's updates and permission requests to `turn` until the returned detach. */
   attachTurn(session: LiveSession, turn: SessionTurn): () => void {
+    session.turn?.revoke();
     session.turn = turn;
-    return () => { if (session.turn === turn) session.turn = undefined; };
+    return () => { turn.revoke(); if (session.turn === turn) session.turn = undefined; };
   }
 
   /** A sign-in runs in this process and opens the browser: whenever the process is ended later, browsers stay. */

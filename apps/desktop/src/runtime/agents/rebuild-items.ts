@@ -10,7 +10,7 @@
 // engines' own counts; a call counts its arguments and output once).
 // Owns: that mapping, the grouping and the estimate. Never: reads the ledger itself, invents a call, or replays a nested one.
 
-import type { RebuildItem } from '../engines/types.ts';
+import type { EngineRebuildInput, RebuildItem } from '../engines/types.ts';
 import { KIND_PREFIX, type LedgerViewItem } from '../../shared/model/context-ledger.ts';
 import { callsLine, isScriptCall } from '../engines/code-mode.ts';
 import { tokensOf } from '../context/ledger/window.ts';
@@ -64,7 +64,7 @@ export function rebuildItems(view: readonly LedgerViewItem[]): { items: RebuildI
     const calls = inside.get(index);
     items.push({
       itemId: entry.itemId, kind, role: entry.role, text: entry.text,
-      ...(entry.call ? { call: { name: entry.call.name, args: entry.call.args, callId: entry.call.callId, output: entry.call.output, ...(entry.call.own ? { own: true } : {}), ...(entry.call.ok === false ? { ok: false } : {}), ...(entry.call.managed ? { managed: true as const } : {}) } } : {}),
+      ...(entry.call ? { call: { ...entry.call } } : {}),
       origin,
       ...(calls ? { calls: callsLine(calls) } : {}),
     });
@@ -72,6 +72,26 @@ export function rebuildItems(view: readonly LedgerViewItem[]): { items: RebuildI
   let end = items.length;
   while (end > 0 && items[end - 1].kind === 'm' && items[end - 1].role === 'user') end--;
   return { items: items.slice(0, end) };
+}
+
+/** Every authorized script in this scope needs its own native output or
+ * user-side record, in order. A notice, nested call or unrelated text with
+ * the same words cannot attest it. A fresh fallback gets a new witness. */
+export function scriptProjection(view: readonly LedgerViewItem[], from = 0) {
+  const expected = view.filter(entry => entry.order >= from && entry.call?.managed && isScriptCall(entry.call.name, entry.origin.engine));
+  let seen = 0;
+  let valid = true;
+  const projectedCall: NonNullable<EngineRebuildInput['projectedCall']> = (item, rendered, asRecord) => {
+    const call = item.call;
+    if (!call?.managed || !isScriptCall(call.name, item.origin?.engine)) return;
+    const source = expected[seen++];
+    const label = call.ok === false ? '[its output (failed)]' : '[its output]';
+    if (!source || source.itemId !== item.itemId || !source.call || source.call.callId !== call.callId || source.call.name !== call.name
+      || source.origin.engine !== item.origin?.engine || source.call.ok !== call.ok || JSON.stringify(source.call.args) !== JSON.stringify(call.args)
+      || !call.own || item.nested || item.role !== 'tool' || source.text !== call.output || source.text !== item.text
+      || !(asRecord ? rendered.endsWith(`\n${label}\n${source.text}`) : rendered === source.text)) valid = false;
+  };
+  return { projectedCall, complete: () => valid && seen === expected.length };
 }
 
 /** In the platform's token unit (window.ts tokensOf, B-080 wave 3): a call's arguments and output (its text is that output), else the text. */

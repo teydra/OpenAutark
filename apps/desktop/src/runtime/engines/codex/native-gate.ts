@@ -14,13 +14,34 @@ import type { SecuritySwitch } from '../../../shared/model/security-settings.ts'
 import type { AskAbout } from '../../../shared/text/permission-words.ts';
 import type { GateResult, SecurityService } from '../../security/service.ts';
 import { isRecord } from '../shared.ts';
-import type { EngineEvent } from '../types.ts';
+import type { EngineEvent, EngineTurnInput } from '../types.ts';
 
 /** How an engine reaches the service: built after the engines, so it is looked up at each turn (undefined: Trust mode as today). */
 export type SecurityLookup = () => SecurityService | undefined;
 
 /** Whose turn a native step belongs to: the agent and its run (the service finds the run's chat and task). */
-export interface NativeTurn { agentId: string; runId?: string }
+export interface NativeTurn { agentId: string; runId?: string; attempt?: () => boolean }
+
+/** One registration, including all its in-flight asks. Revocation is final;
+ * a successor may reuse the same provider id or run, never this authority. */
+export function approvalAttempt(input: Pick<EngineTurnInput, 'signal' | 'beforeDispatch'>,
+  bound: { ref: string; generation: number }, registered: () => boolean) {
+  const end = new AbortController();
+  const signal = AbortSignal.any([input.signal, end.signal]);
+  const revoke = () => end.abort();
+  const current = () => {
+    if (signal.aborted) return false;
+    try {
+      if (registered()) {
+        input.beforeDispatch?.(undefined, bound);
+        if (!signal.aborted && registered()) return true;
+      }
+    } catch { /* a failed fence is a refusal */ }
+    revoke();
+    return false;
+  };
+  return { signal, revoke, current };
+}
 
 /** The service when the company runs in Secure mode; undefined in Trust mode or without a service (today's flags). */
 export function secureService(lookup: SecurityLookup | undefined): SecurityService | undefined {
@@ -127,6 +148,7 @@ export async function gateNative(security: SecurityService, step: NativeStep): P
     return await security.gate({
       agentId: step.agentId, capability: step.capability, summary: step.summary.slice(0, 300), fingerprint: step.fingerprint,
       ...(path ? { path } : {}), ...(step.site ? { site: step.site } : {}), ...(step.web ? { web: step.web } : {}), ...(step.ask ? { ask: step.ask } : {}),
+      ...(step.attempt ? { attempt: step.attempt, noLateGrant: true } : {}),
       ...(step.runId ? { runId: step.runId } : {}), ...(step.signal ? { signal: step.signal } : {}),
     });
   } catch {

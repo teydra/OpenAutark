@@ -46,7 +46,8 @@ import { resultOf } from '../splits/results.ts';
 import { SPLIT_NEED, needsOfModel, workNeeds } from '../routing/split-route.ts';
 import { isPaidLock } from '../accounts/paid-lock.ts';
 import { boundaryOf } from './boundary.ts';
-import { SessionStore, type SessionBinding } from './sessions.ts';
+import { LedgerStore } from '../context/ledger/store.ts';
+import { SessionStore, type SessionBinding, type SessionFence } from './sessions.ts';
 import { recordStart, startOf, type SessionStart, type ToolOffer } from './session-key.ts';
 import type { AttemptResult, RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 
@@ -147,7 +148,7 @@ export interface SeedContext { account: Account; model: string; offer: ToolOffer
  * under (agent, split thread, engine) – a native fork on its parent's start, else with this turn's prompt key; `prefix` goes before the turn's input. Undefined =
  * the usual path (no split, not its first turn, or seeding failed – the split then starts fresh).
  */
-export async function seedSplit(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, engine: Engine, route: RouteDecision, promptKey: string, native: SeedContext | undefined): Promise<{ session?: SessionBinding; prefix?: string } | undefined> {
+export async function seedSplit(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, engine: Engine, route: RouteDecision, promptKey: string, native: SeedContext | undefined, fence: SessionFence): Promise<{ session?: SessionBinding; prefix?: string } | undefined> {
   const split = plan.split;
   if (!split?.firstTurn || !native) return undefined;
   let seed: SeedResult;
@@ -172,7 +173,8 @@ export async function seedSplit(services: RuntimeServices, plan: TurnPlan, reque
     agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id, accountId: native.account.id, ref: seed.ref,
     generation: seed.generation ?? 1, cursorSeq: 0, model: route.modelId, promptKey: start?.key ?? promptKey, mode: plan.mode.key, updatedAt: services.clock.now(),
   };
-  store.save(session);
+  if (seed.parentRef && new LedgerStore(services.db).generation(plan.agent.id, split.parentThread)) return undefined;
+  if (!store.save(session, fence)) return undefined;
   // FIXES-3 B1 (measured 18.11.2026): Claude Code's fork carries its parent's running cost total – the part's own count starts there
   if (parent?.costTotal && parent.costTotal.ref === parent.ref) store.setCostTotal(plan.agent.id, plan.thread, engine.id, { ref: seed.ref, usd: parent.costTotal.usd });
   if (start) recordStart(services.db, { agentId: plan.agent.id, thread: plan.thread, engine: engine.id }, start, services.clock.now());

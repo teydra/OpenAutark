@@ -1,6 +1,12 @@
 // Native timeout integration with scripted engines and a manual clock.
 // Owns: actual continuation and cancellation assertions. Never: starts a provider or waits in real time.
 
+import { setup as acp, until } from '../engines/acp-fixture.ts';
+import { turnInput } from '../engines/fakes.ts';
+import { ledgerSetup } from '../context/ledger-fixture.ts';
+import { approvalAttempt } from '../../../src/runtime/engines/codex/native-gate.ts';
+import { SessionFence, SessionStore } from '../../../src/runtime/agents/sessions.ts';
+import { LedgerStore } from '../../../src/runtime/context/ledger/store.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Engine, EngineEvent, EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
@@ -18,7 +24,7 @@ function setup() {
   const input = { runId: 'r1', input: [{ type: 'text', text: 'Original request' }], signal: stop.signal, onEvent: (event: EngineEvent) => events.push(event) } as unknown as EngineTurnInput;
   const ctx = { signal: stop.signal, services: { secrets: { redact: (text: string) => text } } } as unknown as ToolContext;
   const options: NativeTimeoutOptions = {
-    now: () => time, initial: () => 1,
+    allows: () => true, now: () => time, initial: () => 1,
     timers: {
       set: (fn, ms) => { const entry = { fn, at: time + ms }; pending.add(entry); return entry; },
       clear: (handle) => { pending.delete(handle as { fn: () => void; at: number }); },
@@ -338,4 +344,114 @@ test('package C: a continuation keeps the latest reported cost (a running total)
   assert.equal(result.usage?.costUsd, 10.8, 'the session total after the continuation, not 10.50 + 10.80');
   const calls = h.events.filter((event) => event.type === 'usage').map((event) => (event as { modelCalls?: number }).modelCalls);
   assert.deepEqual(calls, [2, 3], 'the second process counts on from the first');
+});
+
+test('timeout continuation requires the original thread generation and the exact still-bound ref', async t => {
+  for (const phase of ['pending', 'confirmed', 'unknown', 'wrong', 'warm']) {
+    const h = setup();
+    const l = ledgerSetup();
+    t.after(() => { l.cleanup(); l.db.close(); });
+    const run = l.turn();
+    l.ourCall(run, 'fixture', {}, 'only for the original turn');
+    l.done(run);
+    await l.journal.settled();
+    const key = { agentId: l.tom.id, conversationId: 'main', engine: 'codex' as const };
+    const previous = { ...key, ref: 'before', generation: 1, cursorSeq: 0, updatedAt: 1 };
+    const sessions = new SessionStore(l.db);
+    sessions.save(previous);
+    const fence = new SessionFence(l.db, l.tom.id, 'main', 'codex');
+    if (phase === 'unknown') delete h.options.allows;
+    else {
+      h.options.allows = session => fence.allows(l.db, session);
+      h.input.session = previous;
+    }
+    h.options.review = async () => ({ action: 'abort', reason: 'fixture' });
+    let calls = 0;
+    const engine = { run: async (input: EngineTurnInput) => {
+      if (++calls > 1) return { text: 'continued', stop: 'done' };
+      input.onEvent(start);
+      await new Promise<void>(resolve => input.signal.addEventListener('abort', () => resolve(), { once: true }));
+      return { text: '', stop: 'interrupted', session: { ref: 'before', generation: phase === 'wrong' ? 2 : 1 } };
+    } } as unknown as Engine;
+    const running = runWithNativeTimeouts(engine, h.input, h.ctx, h.options);
+    if (phase === 'pending' || phase === 'confirmed') {
+      l.ledger.mark(l.tom.id, 'main', [{ itemId: 't1', by: 'fold', state: 'hidden', reason: 'fixture' }]);
+      const policy = new LedgerStore(l.db);
+      const nonce = policy.replacement(l.tom.id, 'main');
+      assert.ok(nonce);
+      if (phase === 'confirmed') l.db.tx(() => {
+        sessions.replaceThread({ ...previous, ref: 'after', generation: 2 }, previous);
+        policy.applied(l.tom.id, 'main', l.ledger.projection(l.tom.id, 'main'), nonce);
+      });
+    }
+    h.tick(1000);
+    const result = await running;
+    assert.equal(calls, phase === 'warm' ? 2 : 1, phase);
+    assert.equal(result.stop, phase === 'warm' ? 'done' : 'interrupted');
+    assert.equal(result.session, undefined);
+  }
+});
+
+test('ACP first-session timeout continues only with this attempt’s checked session/new binding', async t => {
+  for (const proof of [false, true]) {
+    const l = ledgerSetup();
+    t.after(() => { l.cleanup(); l.db.close(); });
+    const h = setup();
+    const sent: string[] = [];
+    const fixture = acp({ onPrompt: turn => {
+      sent.push(turn.sessionId);
+      if (sent.length === 1) turn.update({ sessionUpdate: 'tool_call', toolCallId: 'native', kind: 'read', status: 'in_progress' });
+      else turn.end();
+    } });
+    t.after(() => fixture.engine.dispose());
+    const fence = new SessionFence(l.db, l.tom.id, 'main', 'acp');
+    const store = new SessionStore(l.db);
+    const input = turnInput({
+      agentId: l.tom.id,
+      onEvent: (event: EngineEvent) => {
+        if (proof && event.type === 'session') store.save({
+          agentId: l.tom.id, conversationId: 'main', engine: 'acp', accountId: 'acc_test',
+          ref: event.ref, generation: event.generation, cursorSeq: 0, updatedAt: 1,
+        }, fence);
+      },
+    }).input;
+    const running = runWithNativeTimeouts(fixture.engine, input, h.ctx, {
+      ...h.options, allows: (session, opening) => fence.allows(l.db, session, opening),
+      review: async () => ({ action: 'abort', reason: 'fixture' }),
+    });
+    await until(() => h.pending.size > 0);
+    h.tick(1000);
+    const result = await running;
+    assert.equal(fixture.requests('session/new').length, 1);
+    assert.deepEqual(sent, proof ? ['sess_1', 'sess_1'] : ['sess_1']);
+    assert.equal(result.stop, proof ? 'done' : 'interrupted');
+    assert.equal(result.session?.ref, proof ? 'sess_1' : undefined);
+  }
+});
+
+test('approval registration checks the actual fresh binding, generation, retirement and segment lifetime', async t => {
+  for (const phase of ['unconfirmed', 'wrong', 'retired', 'ended']) {
+    const l = ledgerSetup();
+    t.after(() => { l.cleanup(); l.db.close(); });
+    const h = setup();
+    const store = new SessionStore(l.db);
+    const fence = new SessionFence(l.db, l.tom.id, 'main', 'codex');
+    const bound = { agentId: l.tom.id, conversationId: 'main', engine: 'codex' as const, ref: 'new', generation: 1, cursorSeq: 0, updatedAt: 1 };
+    h.options.allows = (session, opening) => fence.allows(l.db, session, opening);
+    let owner!: ReturnType<typeof approvalAttempt>;
+    const engine = { run: async (input: EngineTurnInput) => {
+      input.beforeDispatch!('new');
+      if (phase !== 'unconfirmed') assert.equal(store.save(bound, fence), true);
+      owner = approvalAttempt(input, { ref: 'new', generation: phase === 'wrong' ? 2 : 1 }, () => true);
+      assert.equal(owner.current(), phase === 'retired' || phase === 'ended');
+      if (phase === 'retired') {
+        store.remove(l.tom.id, 'main', 'codex');
+        await Promise.resolve();
+        assert.equal(owner.current(), false);
+      }
+      return { text: '', stop: 'done' };
+    } } as unknown as Engine;
+    await runWithNativeTimeouts(engine, h.input, h.ctx, h.options);
+    assert.equal(owner.current(), false);
+  }
 });

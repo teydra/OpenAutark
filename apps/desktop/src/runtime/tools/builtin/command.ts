@@ -24,7 +24,7 @@ import type { ShellSpawn } from './files.ts';
 import { commandCapNote, initialTimeoutSeconds, MAX_COMMAND_SECONDS, reviewToolTimeout, timeoutDecisionText } from '../timeout.ts';
 
 import { maskKeyShapes } from '../../secrets/redact.ts';
-import { ShellOutput, WITHHELD } from './shell-output.ts';
+import { ShellOutput } from './shell-output.ts';
 
 /** The `env` argument of a command tool. */
 export const ENV_SCHEMA = Object.freeze({
@@ -65,7 +65,8 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
   const tool = 'shell.exec';
   let seconds = Math.min(initialTimeoutSeconds(tool, input), MAX_COMMAND_SECONDS);
   const streams = [new ShellOutput(), new ShellOutput()];
-  const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));
+  let producerLoss = false;
+  const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value, () => { producerLoss = true; })));
   let printed = 0;
   let looked = 0;
   let lookedAt = started;
@@ -87,6 +88,7 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
       const data = ctx.services.paths?.data;
       const agent = ctx.fromPc ? undefined : ctx.agent?.id; // B-085: a linked PC's agent is no agent of this runtime
       const child = shell(input.command, { cwd: input.cwd, signal: controller.signal, env: { ...(data ? agentEnv(data, { agent }) : asAgent(process.env, agent)), ...extra } });
+      if (!child.stdout || !child.stderr) producerLoss = true;
       child.stdout?.on('data', collect(0));
       child.stderr?.on('data', collect(1));
       child.stdout?.on('error', abort);
@@ -107,7 +109,7 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
         if (done || ctx.signal.aborted) return;
         decisions.push(timeoutDecisionText(observation, decision));
         reviews++;
-        if (decisions.length > 20) decisions.shift();
+        if (decisions.length > 20) { decisions.shift(); producerLoss = true; }
         ctx.status(decisions.at(-1)!.slice(0, 140));
         if (decision.action === 'wait') { seconds = Math.max(1, Math.min(decision.seconds!, Math.ceil((started + MAX_COMMAND_SECONDS * 1000 - Date.now()) / 1000))); timer = setTimeout(() => { void timeout(); }, seconds * 1000); }
         else { timedOut = true; abort(); }
@@ -118,12 +120,11 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
     });
     decoders.forEach((decoder, index) => take(index, decoder.end()));
     const completed = code !== null && !controller.signal.aborted;
-    const parts = streams.map((stream) => stream.safe(completed, redact));
-    const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
+    const { body, lost } = ShellOutput.release(streams, completed, redact);
     const earlier = reviews > decisions.length ? [`${reviews - decisions.length} earlier timeout decisions are recorded in the run journal.`] : [];
-    return { content: [{ type: 'text', text: [...earlier, ...decisions, `exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}`].join('\n') }], isError: timedOut || code !== 0 };
+    return { ...(lost || producerLoss ? { producerLoss: true as const } : {}), content: [{ type: 'text', text: [...earlier, ...decisions, `exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}`].join('\n') }], isError: timedOut || code !== 0 };
   } catch {
-    return { content: [{ type: 'text', text: 'Could not run the command.' }], isError: true };
+    return { producerLoss: true, content: [{ type: 'text', text: 'Could not run the command.' }], isError: true };
   } finally {
     clearTimeout(timer);
     review?.abort();

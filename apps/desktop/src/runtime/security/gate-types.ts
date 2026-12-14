@@ -26,6 +26,8 @@ export interface GateRequest {
   /** Same tool + same arguments → same fingerprint ("once" lets one later identical call through). */
   fingerprint: string;
   noLateGrant?: boolean;
+  /** A native registration: the answer can only go to this live attempt. */
+  attempt?: () => boolean;
   chatId?: string;
   /** The agent's task, when the call belongs to one (the wake after a late answer goes there). */
   taskId?: string;

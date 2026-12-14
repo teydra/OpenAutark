@@ -1,7 +1,6 @@
 // The main AI's hold on its own working context (owner 28.10. / 29.11.2026): context.fold takes items out, puts its own short
-// text in an item's place or leaves a hand-over (context/ledger/fold.ts – it applies at the next turn, on the same model and
-// session start), context.list shows the items with their ids and sizes, context.restore {ids, keep?} brings condensed or
-// hidden parts back as this tool's output (context/ledger/restore.ts). Reached through tools.find / tools.call; the stamp
+// text in an item's place or leaves a hand-over (context/ledger/fold.ts – applies on a successful rebuild), context.list shows the items with their ids and sizes, context.restore {ids, keep?} is disabled
+// in this build (context/ledger/restore.ts). Reached through tools.find / tools.call; the stamp
 // under a condensed text and the live block's "## My context" name them.
 // Owns: the definitions and their short specs. Never: another agent's or thread's ledger.
 
@@ -10,35 +9,34 @@ import { text } from '../types.ts';
 import { threadKey } from '../../../shared/model/origin.ts';
 import { MAX_RESTORE_IDS, restoreFetched } from '../../context/ledger/restore.ts';
 import { CONDENSE_IDS, HANDOVER_CHARS, HIDE_IDS, foldContext, listContext, type FoldInput } from '../../context/ledger/fold.ts';
-import { PIN_TURNS } from '../../../shared/model/context-ledger.ts';
 import { defineTool, internal } from './util.ts';
 
 const ID = { type: 'string', minLength: 1, maxLength: 16, description: 'An item id such as t17 or m4.' };
 
 const restore = defineTool<{ ids: string[]; keep?: boolean }>({
   name: 'context.restore',
-  description: `Brings condensed or hidden parts of my context back for ${PIN_TURNS} turns, as the output.`,
+  description: 'Restoring context is unavailable in this build.',
   inputSchema: {
     type: 'object',
     properties: {
       ids: { type: 'array', minItems: 1, maxItems: MAX_RESTORE_IDS, items: { type: 'string', minLength: 2, maxLength: 16 }, description: 'From their stamps.' },
-      keep: { type: 'boolean', description: 'true: for good; false lets a kept one go.' },
+      keep: { type: 'boolean', description: 'No effect while restore is unavailable.' },
     },
     required: ['ids'], additionalProperties: false,
   },
   category: 'read',
-  needs: {},
+  needs: {}, freshOnly: true,
   describe: (args) => internal(`Restore ${args.ids.slice(0, 5).join(', ')}${args.keep ? ' (keep)' : ''}`),
   async run(args, ctx) {
-    return text(await restoreFetched(ctx.services, ctx.agent.id, threadKey(ctx), { ids: args.ids, ...(args.keep !== undefined ? { keep: args.keep } : {}) }));
+    return text(await restoreFetched(ctx, { ids: args.ids, ...(args.keep !== undefined ? { keep: args.keep } : {}) }));
   },
 });
 
 const fold = defineTool<FoldInput>({
   name: 'context.fold',
-  description: 'Makes my context smaller from my next turn on: takes items out (hide, or hideBefore an id but keep), puts my own '
+  description: 'Makes my context smaller on a successful rebuild: takes items out (hide, or hideBefore an id but keep), puts my own '
     + 'short text in an item\'s place (condense – shown as condensed; a person\'s line becomes keywords) or leaves a hand-over '
-    + 'to myself that stays whole. Nothing is lost: context.restore brings any item back; context.list shows the ids. '
+    + 'to myself that stays whole. context.list shows visible ids. '
     + 'My newest turn and the person\'s open words stay as they are.',
   inputSchema: {
     type: 'object',
@@ -55,7 +53,7 @@ const fold = defineTool<FoldInput>({
     additionalProperties: false,
   },
   category: 'think',
-  needs: {},
+  needs: {}, freshOnly: true,
   describe: (args) => internal(`Fold my context${args.hide?.length ? ` · hide ${args.hide.length}` : ''}${args.hideBefore !== undefined ? ` · before ${args.hideBefore}` : ''}${args.condense?.length ? ` · condense ${args.condense.length}` : ''}${args.handover ? ' · hand-over' : ''}`),
   async run(args, ctx) {
     return text(foldContext(ctx.services, { agentId: ctx.agent.id, thread: threadKey(ctx), runId: ctx.runId }, args));
@@ -64,7 +62,7 @@ const fold = defineTool<FoldInput>({
 
 const list = defineTool<{ after?: string; minTokens?: number }>({
   name: 'context.list',
-  description: 'My older context items, oldest first: id, kind, tokens, condensed or hidden, first words – what context.fold and context.restore take.',
+  description: 'My older context items, oldest first: id, kind, tokens, condensed or hidden, first words – what context.fold takes.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -74,7 +72,7 @@ const list = defineTool<{ after?: string; minTokens?: number }>({
     additionalProperties: false,
   },
   category: 'read',
-  needs: {},
+  needs: {}, freshOnly: true,
   describe: () => internal('List my context'),
   async run(args, ctx) {
     return text(listContext(ctx.services, { agentId: ctx.agent.id, thread: threadKey(ctx) }, args));

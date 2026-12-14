@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { TraceCall } from '../../../src/shared/model/subconscious.ts';
 import { traceCallId } from '../../../src/shared/model/subconscious.ts';
+import { outputProof } from '../../../src/runtime/tools/outputs.ts';
 import { carriedCalls, marksOf, CARRIED_TOKENS } from '../../../src/runtime/context/ledger/marks.ts';
 import { rebuildItems } from '../../../src/runtime/agents/rebuild-items.ts';
 import { mid, ledgerSetup } from '../context/ledger-fixture.ts';
@@ -27,25 +28,32 @@ test('a condensed item whose original is gone: the stamp no longer promises the 
     t.ourCall(run, 'shell.exec', { command: 'a' }, 'a'.repeat(9000), 'c1');
     t.ourCall(run, 'shell.exec', { command: 'b' }, 'b'.repeat(9000), 'c2');
     t.done(run);
+    await t.journal.settled();
     t.ledger.mark(t.tom.id, 'main', [
       { itemId: 't1', state: 'condensed', condensed: 'a log', reason: 'old', by: 'subconscious' },
+    ]);
+    assert.match(t.ledger.view(t.tom.id, 'main').find((item) => item.itemId === 't1')!.text, /"restore":"context\.restore"/, 'the complete visible pair has a stamp');
+    t.ledger.mark(t.tom.id, 'main', [
       { itemId: 't2', state: 'hidden', reason: 'old', by: 'subconscious' },
     ]);
-    assert.match(t.ledger.view(t.tom.id, 'main').find((item) => item.itemId === 't1')!.text, /"restore":"context\.restore"/, 'kept 14 days: the way back holds');
-    assert.ok(marksOf(t.services, t.tom.id, 'main').some((item) => item.itemId === 't2'));
+    assert.equal(t.ledger.view(t.tom.id, 'main').find(item => item.itemId === 't1')!.text, 'Original unavailable');
+    assert.ok(t.db.get("SELECT 1 FROM context_items WHERE item_id = 't2' AND state = 'hidden' AND pruned_at IS NULL"));
+    assert.ok(!marksOf(t.services, t.tom.id, 'main').some(item => item.itemId === 't2'));
     t.clock.advance(15 * 24 * 3600_000);
     t.ledger.mark(t.tom.id, 'main', [{ itemId: 'm1', state: 'hidden', reason: 'a later mark runs the retention', by: 'subconscious' }]);
     assert.equal(t.ledger.original(t.tom.id, 'main', 't1')?.pruned, true, 'retention took the condensed original');
-    assert.equal(t.ledger.original(t.tom.id, 'main', 't2')?.pruned, true, 'and the hidden one');
+    assert.ok(t.db.get("SELECT 1 FROM context_items WHERE item_id = 't2' AND state = 'hidden' AND pruned_at IS NOT NULL"));
+    assert.equal(t.ledger.original(t.tom.id, 'main', 't2'), undefined, 'no hidden preview');
     assert.equal(marksOf(t.services, t.tom.id, 'main').some((item) => item.itemId === 't2'), false, 'nothing to get back: not named');
     const view = t.ledger.view(t.tom.id, 'main').find((item) => item.itemId === 't1')!;
     assert.doesNotMatch(view.text, /"restore"/);
-    assert.match(view.text, /a log\n\{"compacted":"t1","was":"\d+ tokens","original":"gone"\}/);
-    assert.equal(rebuildItems([view]).items[0].call?.output, view.text);
+    assert.deepEqual([view.text, view.stamp, view.call], ['a log', undefined, undefined]);
+    const rebuilt = rebuildItems([view]).items[0];
+    assert.deepEqual([rebuilt.text, rebuilt.call], [view.text, undefined]);
   } finally { t.cleanup(); }
 });
 
-test('a condensed chat line whose message is gone from retention keeps a stamp without the way back', () => {
+test('a pruned chat line exposes neither a stamp nor retained words', () => {
   const t = ledgerSetup({ budget: 1 });
   try {
     const said = t.say(`A long request. ${'words '.repeat(200)}`);
@@ -53,7 +61,7 @@ test('a condensed chat line whose message is gone from retention keeps a stamp w
     t.ledger.mark(t.tom.id, 'main', [{ itemId: mid(t.db, said), state: 'condensed', condensed: 'a request', reason: 'old', by: 'subconscious' }]);
     t.db.run(`UPDATE context_items SET pruned_at = 1 WHERE item_id = ?`, [mid(t.db, said)]);
     const line = t.ledger.view(t.tom.id, 'main').find((item) => item.itemId === mid(t.db, said))!;
-    assert.match(line.text, /a request\n\{"compacted":"m\d+","was":"\d+ tokens","original":"gone"\}/);
+    assert.deepEqual([line.text, line.stamp], ['[Earlier message unavailable.]', undefined]);
   } finally { t.cleanup(); }
 });
 
@@ -61,7 +69,7 @@ test('a condensed chat line whose message is gone from retention keeps a stamp w
 function journalCall(t: ReturnType<typeof ledgerSetup>, runId: string, index: number, call: TraceCall): void {
   const callId = traceCallId(runId, index);
   t.journal.item(runId, { kind: 'tool_call', name: call.tool, idemKey: `${callId}:call`, effectStatus: 'none', data: { callId, args: JSON.stringify(call.args), summary: 'x', subconscious: true } });
-  t.journal.item(runId, { kind: 'tool_result', name: call.tool, idemKey: `${callId}:result`, effectStatus: 'none', data: { callId, ok: true, summary: 'x', output: { content: [{ type: 'text', text: call.output }] } } });
+  t.journal.item(runId, { kind: 'tool_result', name: call.tool, idemKey: `${callId}:result`, effectStatus: 'none', data: { callId, ok: true, summary: 'x', outputProof: outputProof([call.output]), output: { content: [{ type: 'text', text: call.output }] } } });
 }
 
 test('stateless engine: a trace stays in the next turns, follows the marks, leaves out this run and stays bounded', () => {

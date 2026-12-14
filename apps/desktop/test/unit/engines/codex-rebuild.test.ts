@@ -212,10 +212,10 @@ test('codex rebuild probe: model-free (no turn), the version from initialize, ve
 });
 
 test('codex native output: command output and file diffs ride on tool_end.output, bounded to 64k (head and tail)', () => {
-  assert.deepEqual(nativeOutput('commandExecution', { aggregatedOutput: '12 passing\n' }), { output: '12 passing\n' });
+  assert.deepEqual(nativeOutput('commandExecution', { aggregatedOutput: '12 passing\n' }), { outputComplete: true, output: '12 passing\n' });
   assert.deepEqual(nativeOutput('fileChange', { changes: [{ path: 'a.ts', kind: { type: 'update' }, diff: '@@ -1 +1 @@\n-a\n+b' }, { path: 'b.ts', kind: 'add' }] }),
-    { output: 'update a.ts\n@@ -1 +1 @@\n-a\n+b\nadd b.ts' });
-  assert.deepEqual(nativeOutput('mcpToolCall', { result: { content: [{ type: 'text', text: 'found 3' }] } }), { output: 'found 3' });
+    { outputComplete: true, output: 'update a.ts\n@@ -1 +1 @@\n-a\n+b\nadd b.ts' });
+  assert.deepEqual(nativeOutput('mcpToolCall', { result: { content: [{ type: 'text', text: 'found 3' }] } }), { outputComplete: true, output: 'found 3' });
   assert.deepEqual(nativeOutput('commandExecution', {}), {});
   const long = `HEAD${'x'.repeat(100_000)}TAIL`;
   const cut = nativeOutput('commandExecution', { aggregatedOutput: long }).output!;
@@ -235,7 +235,7 @@ test('codex turn: a completed command item emits tool_end with its aggregated ou
   });
   const { input, events } = turnInput();
   await engine(fake.spawn).run(input);
-  assert.deepEqual(events.filter((event: any) => event.type === 'tool_end'), [{ type: 'tool_end', callId: 'c1', ok: true, summary: 'exit 0', output: '12 passing' }]);
+  assert.deepEqual(events.filter((event: any) => event.type === 'tool_end'), [{ type: 'tool_end', callId: 'c1', ok: true, summary: 'exit 0', outputComplete: true, output: '12 passing' }]);
 });
 
 test('B-080: every inject_items chunk of a rebuild waits THREAD_OPEN_MS (the thread still opens on the account\'s shared app-server)', async () => {

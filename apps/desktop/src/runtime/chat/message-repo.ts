@@ -12,12 +12,12 @@
 
 import { taskDoneNewsSql } from './task-done-news.ts';
 import { createHash } from 'node:crypto';
-import { int, toJson, type Db } from '../db/database.ts';
+import { int, json, toJson, type Db } from '../db/database.ts';
 import { CALL_ITEM_SQL, CALL_LINE_SQL } from '../../shared/model/call.ts';
 import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery, ftsWordTerms } from '../../shared/text/normalize.ts';
 import { isId, newId } from '../../shared/ids.ts';
-import type { Message } from '../../shared/model/chat.ts';
+import type { Message, StatusLine } from '../../shared/model/chat.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 
 type Row = Record<string, unknown>;
@@ -35,6 +35,44 @@ export function messageIdFor(conversationId: string, clientId: string | undefine
 
 /** A row as its Message – the one reading every device uses (shared/model/from-row.ts). */
 export { toMessage };
+
+export const ACTIVE_AGENT_MEMBER = "mb.kind = 'agent' AND mb.left_at IS NULL";
+const ACTIVE_AGENT = `mb.member_id = ? AND ${ACTIVE_AGENT_MEMBER}`;
+const LEDGER_MEMBER = `mb.conversation_id = m.conversation_id AND ${ACTIVE_AGENT} AND m.state IN ('final', 'failed', 'stopped')
+  AND m.kind IN ('text', 'answer', 'task', 'status')`;
+
+export function activeChatAgent(db: Db, agentId: string, chatId: string): boolean {
+  return Boolean(db.get(`SELECT 1 FROM members mb WHERE ${ACTIVE_AGENT} AND mb.conversation_id = ?`, [agentId, chatId]));
+}
+
+export type MessageInputMeta = Pick<Message, 'id' | 'kind' | 'meta' | 'conversationId' | 'state' | 'seq'> & { reply: boolean };
+
+/** Ledger eligibility only. A missing row returns undefined, a row outside the agent's reach returns null. */
+export function messageInputMeta(db: Db, agentId: string, id: string, chatId?: string): MessageInputMeta | null | undefined {
+  const row = db.get<{ kind: Message['kind']; state: Message['state']; conversation_id: string; seq: number; reply: number; member_id: string | null; status: string | null }>(
+    `SELECT m.kind, m.state, m.conversation_id, m.seq, m.reply_to IS NOT NULL AS reply, mb.member_id,
+         CASE WHEN mb.member_id IS NOT NULL AND m.kind = 'status' THEN m.meta -> 'status' END AS status
+       FROM messages m LEFT JOIN members mb ON ${LEDGER_MEMBER} AND (? IS NULL OR m.conversation_id = ?)
+       WHERE m.id = ?`, [agentId, chatId ?? null, chatId ?? null, id]);
+  if (!row) return undefined;
+  if (!row.member_id || !row.conversation_id) return null;
+  const source = { id, kind: row.kind, state: row.state, conversationId: row.conversation_id, seq: row.seq, reply: Boolean(row.reply) };
+  if (row.kind !== 'status') return { ...source, meta: {} };
+  const status = json<StatusLine | undefined>(row.status, undefined);
+  if (!status || typeof status.type !== 'string' || !status.type || typeof status.text !== 'string') return null;
+  const details = status.details;
+  if (details !== undefined && (!details || typeof details !== 'object' || Array.isArray(details))) return null;
+  return { ...source, meta: { status } };
+}
+
+/** Rebuild a condensed line under its original speaker without loading the original body or attachments. */
+export function condensedMessage(db: Db, agentId: string, source: MessageInputMeta, condensed: string): Message | undefined {
+  const row = db.get(`SELECT m.id, m.conversation_id, m.seq, m.author_id, m.author_kind, m.created_at, m.silent, m.priority, m.task_id
+    FROM messages m JOIN members mb ON ${LEDGER_MEMBER}
+    WHERE m.id = ? AND m.conversation_id = ? AND m.kind = ? AND m.state = ?`,
+    [agentId, source.id, source.conversationId, source.kind, source.state]);
+  return row && toMessage({ ...row, body: condensed, kind: 'text', state: 'final' });
+}
 
 /** Text that goes into the FTS index (folded); status lines and rows still streaming (B-075) are not indexed. */
 function indexText(message: Pick<Message, 'kind' | 'body' | 'attachments' | 'state'>): string {

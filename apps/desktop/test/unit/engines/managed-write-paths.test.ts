@@ -105,11 +105,11 @@ test('Codex: turn, resumed turn, fork, revert and rebuild each seal the mark; af
     sealedAt(db, 'codex', acc, thread, home.file(thread));
     assert.ok(statSync(home.file(thread)).size > after, 'the resumed turn wrote, and the seal followed it');
 
-    const fork = (await e.fork({ runId: 'run_w1', agentId: 'ag_1', account: account(), parentRef: thread, cwd: '/work', model: 'gpt-test' })).ref;
+    const fork = (await e.fork({ beforeFork() {}, runId: 'run_w1', agentId: 'ag_1', account: account(), parentRef: thread, cwd: '/work', model: 'gpt-test' })).ref;
     await settled(e);
     sealedAt(db, 'codex', acc, fork, home.file(fork));
 
-    await e.rebuild(rebuildInput({ revert: { ref: thread, beforeTurn: 'turn_2' } }));
+    await e.rebuild(rebuildInput({ revert: { thread: 'main', ref: thread, generation: 1, beforeTurn: 'turn_2' } }));
     await settled(e);
     sealedAt(db, 'codex', acc, thread, home.file(thread));
 
@@ -194,9 +194,9 @@ test('Claude Code: turn, resumed turn, a fork\'s first turn and a rebuild each s
     await settled(e);
     sealedAt(db, 'claude', 'acc_claude', session, cli.transcript(session));
 
-    const forked = (await e.fork({ runId: 'run_w1', agentId: 'ag_1', account: cli.claudeAccount(), parentRef: session, cwd: '/work', model: 'claude-opus-5-5' })).ref;
+    const forked = (await e.fork({ beforeFork() {}, runId: 'run_w1', agentId: 'ag_1', account: cli.claudeAccount(), parentRef: session, cwd: '/work', model: 'claude-opus-5-5' })).ref;
     assert.equal(rowOf(db, 'claude', 'acc_claude', forked)?.state, 'pending', 'no transcript before its first turn');
-    const unrun = (await e.fork({ runId: 'run_w2', agentId: 'ag_1', account: cli.claudeAccount(), parentRef: session, cwd: '/work', model: 'claude-opus-5-5' })).ref;
+    const unrun = (await e.fork({ beforeFork() {}, runId: 'run_w2', agentId: 'ag_1', account: cli.claudeAccount(), parentRef: session, cwd: '/work', model: 'claude-opus-5-5' })).ref;
     const ran = await e.run(input({ runId: 'run_w1', session: { ref: forked, generation: 1 } }));
     assert.equal(ran.stop, 'done');
     await settled(e);

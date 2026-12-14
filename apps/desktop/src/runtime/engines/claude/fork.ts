@@ -23,7 +23,8 @@
 // only), writes into one, or touches the parent's transcript.
 
 import * as path from 'node:path';
-import type { EngineForkInput, EngineForkResult } from '../types.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
+import type { EngineForkInput, EngineForkResult, EngineTurnInput } from '../types.ts';
 import { sameFolder } from '../shared.ts';
 import { PROJECT_DIR_NAME, PROJECT_REF, isTranscriptPath, resumeTarget, type FileOps } from './rebuild.ts';
 
@@ -34,7 +35,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** How a turn resumes a session ref: resumeTarget()'s answer, plus `fork` – the new session id on a fork's first turn. */
 export type ResumeAt = ReturnType<typeof resumeTarget> & { fork?: string };
 
-interface PendingFork { resume: string; env: Record<string, string>; sessionId: string }
+interface PendingFork { agentId: string; accountId: string; beforeFork: () => void; resume: string; env: Record<string, string>; sessionId: string }
 
 export interface ClaudeForksDeps {
   /** The rebuilder's file operations (folder names and sizes). */
@@ -52,6 +53,8 @@ export class ClaudeForks {
 
   /** Reserves a fork of `input.parentRef`; `ranIn`: the folder the parent's turns ran in, when this process saw one. */
   async fork(input: EngineForkInput, ranIn: string | undefined): Promise<EngineForkResult> {
+    const owner = { agentId: input.agentId, accountId: input.account.id, beforeFork: input.beforeFork };
+    owner.beforeFork();
     const sessionId = this.deps.uuid();
     const parent = input.parentRef;
     const home = input.account.home;
@@ -59,24 +62,37 @@ export class ClaudeForks {
       const target = resumeTarget(parent);
       const file = home ? path.join(home, 'projects', PROJECT_DIR_NAME, `${target.resume}.jsonl`) : undefined;
       if (!file || (await this.deps.files().size(file)) === undefined) throw new Error("the parent session's transcript is gone");
-      return this.keep(`${PROJECT_REF}${sessionId}`, { resume: target.resume, env: target.env, sessionId });
+      return this.keep(`${PROJECT_REF}${sessionId}`, { ...owner, resume: target.resume, env: target.env, sessionId });
     }
     if (isTranscriptPath(parent)) {
       if ((await this.deps.files().size(parent)) === undefined) throw new Error("the parent session's transcript is gone");
-      return this.keep(sessionId, { resume: parent, env: {}, sessionId });
+      return this.keep(sessionId, { ...owner, resume: parent, env: {}, sessionId });
     }
     if (ranIn !== undefined && input.cwd !== undefined && sameFolder(ranIn, input.cwd)) {
       if (home && !(await this.transcriptOf(home, parent))) throw new Error("the parent session's transcript is gone");
-      return this.keep(sessionId, { resume: parent, env: {}, sessionId });
+      return this.keep(sessionId, { ...owner, resume: parent, env: {}, sessionId });
     }
     const file = await this.transcriptOf(home, parent);
     if (!file) throw new Error("the parent session's transcript was not found in this account's home");
-    return this.keep(sessionId, { resume: file, env: {}, sessionId });
+    return this.keep(sessionId, { ...owner, resume: file, env: {}, sessionId });
   }
 
   /** The session `ref` is deleted (engine.deleteSession): a fork still pending on it never runs. */
   drop(ref: string): void {
     this.pending.delete(ref);
+  }
+
+  /** Capture the reservation as well as its parent check. A dropped or
+   * consumed reservation cannot authorize a second spawn after an await. */
+  guard(ref: string, input: Pick<EngineTurnInput, 'agentId' | 'account'>): () => void {
+    const fork = this.pending.get(ref);
+    return () => {
+      if (fork && this.pending.get(ref) === fork && input.agentId === fork.agentId && input.account.id === fork.accountId) {
+        try { fork.beforeFork(); return; } catch { /* parent no longer available */ }
+      }
+      // The executor's normal rebase restarts on the split's filtered text.
+      throw new WorkforceError('conflict', 'The parent session changed before the fork.', { details: { rebase: true } });
+    };
   }
 
   /** How a turn on `ref` resumes: a pending fork's parent with the new id, else as resumeTarget() says. */
@@ -103,6 +119,7 @@ export class ClaudeForks {
   }
 
   private keep(ref: string, fork: PendingFork): EngineForkResult {
+    fork.beforeFork();
     this.pending.delete(ref);
     this.pending.set(ref, fork);
     if (this.pending.size > MAX_PENDING) this.pending.delete(this.pending.keys().next().value!);

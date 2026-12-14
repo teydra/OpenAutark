@@ -4,9 +4,11 @@
 // shell.exec call is kept. Ported from the reviewed draft's fixture tests (fixture-tests/projection.test.mjs), unchanged in
 // substance; the row mark that lets a marked script replay is covered in context/ledger-code-mode.test.ts.
 // Owns: these assertions only. Never: a real key or a real transcript.
+import { unbound } from '../context/restore-fixture.ts';
 import { test } from 'node:test';
+import { outputProof } from '../../../src/runtime/tools/outputs.ts';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
+import { memoryDb } from '../store/helpers.ts';
 import { historyText } from '../../../src/runtime/agents/history-text.ts';
 import { carriedCalls } from '../../../src/runtime/context/ledger/marks.ts';
 import { leanMarks } from '../../../src/runtime/context/ledger/window.ts';
@@ -71,53 +73,46 @@ const unnamedNotice = '[Earlier tool result withheld. Its authorization cannot b
 type Fixture = { services: Record<string, unknown> & { ledger: ContextLedgerService }; opened: () => number; restored: () => string[] | undefined };
 
 async function originalsFixture(fn: (f: Fixture) => unknown): Promise<void> {
-  const sqlite = new DatabaseSync(':memory:');
+  const db = memoryDb();
   try {
-    // An unnamed result cannot borrow the call's identity, even to classify a legacy shell.
-    let unnamedReads = 0;
-    sqlite.function('observe_read', { deterministic: true }, (run, value) => {
-      if (run === 'rt2') unnamedReads++;
-      return value;
-    });
-    sqlite.exec(`CREATE TABLE run_items (id TEXT, run_id TEXT, kind TEXT, name TEXT, seq INTEGER, stored_data TEXT, idem_key TEXT,
-      data TEXT GENERATED ALWAYS AS (observe_read(run_id, stored_data)) VIRTUAL)`);
-    sqlite.exec('CREATE INDEX run_items_run ON run_items(run_id, seq)'); // Matches the baseline schema used by the bulk journal query.
-    const journal = sqlite.prepare('INSERT INTO run_items (id, run_id, kind, name, seq, stored_data) VALUES (?, ?, ?, ?, ?, ?)');
-    const rows: Array<Record<string, unknown>> = [];
+    db.exec(`INSERT INTO conversations (id, title, created_by, created_at, updated_at) VALUES ('source', 'Fixture', 'human', 1, 1);
+      INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES ('source','agent','agent',1)`);
+    const journal = db.raw.prepare('INSERT INTO run_items(id, run_id, kind, name, seq, data, created_at) VALUES (?, ?, ?, ?, ?, ?, 1)');
+    let order = 0;
     const insert = (id: string, resultName: string | null, callName: string | null, { origin = 'codex' as string | null, pruned = false, missing = false, blob = false, state = 'keep' } = {}) => {
       const safe = callName === 'shell.exec';
       const prefix = safe ? 'managed' : 'archived';
       const run = `r${id}`;
-      const callId = `call${id}`;
+      db.run("INSERT INTO runs (id, agent_id, conversation_id, trigger, status) VALUES (?, 'agent', 'source', 'message', 'done')", [run]);
+      const callId = id === 't6' || id === 't7' ? `sc_fixture_${id}` : `call${id}`;
       if (!missing) {
         journal.run(callId, run, 'tool_call', callName, 1, JSON.stringify({ callId, args: { sample: `${prefix} argument` }, own: !safe }));
-        journal.run(`result${id}`, run, 'tool_result', resultName, 2, JSON.stringify({ callId, output: `${prefix} body`, ...(blob ? { outputBlob: 'a'.repeat(64) } : {}) }));
+        journal.run(`result${id}`, run, 'tool_result', resultName, 2, JSON.stringify({ callId, output: `${prefix} body`, ...(safe ? { outputProof: outputProof([`${prefix} body`]) } : {}), ...(blob ? { outputBlob: 'a'.repeat(64) } : {}) }));
       }
-      rows.push({
-        agent_id: 'agent', conversation_id: 'thread', item_id: id, run_id: run, kind: 'tool', order: rows.length + 1,
-        created_at: 1, tokens: 500, title: `${prefix} title`, state, condensed: `${prefix} summary`, pinned_until: null, origin_engine: origin,
-        origin_model: null, ref: `item:result${id}`, applied: 'keep', marked_by: null, mark_reason: null, marked_at: null, bytes: 50, pruned_at: pruned ? 2 : null, nested: 0,
-      });
+      db.run(`INSERT INTO context_items (agent_id, conversation_id, item_id, run_id, kind, "order", created_at, tokens,
+          title, state, condensed, origin_engine, ref, applied, bytes, pruned_at)
+        VALUES ('agent','thread',?,?,'tool',?,1,500,?,?,?,?,?,'keep',50,?)`,
+        [id, run, ++order, `${prefix} title`, state, `${prefix} summary`, origin, `item:result${id}`, pruned ? 2 : null]);
     };
     insert('t1', 'shell', 'shell', { blob: true });
     insert('t2', null, 'PowerShell', { origin: 'claude', state: 'condensed' });
     insert('t3', 'wait', 'wait', { origin: null, pruned: true });
     insert('t4', null, null, { missing: true, state: 'condensed' });
     insert('t5', 'shell.exec', 'shell.exec');
-    unnamedReads = 0; // Ignore generated-column evaluation during fixture writes.
-    const db = {
-      get(sql: string, params: unknown[]) {
-        if (sql.includes('FROM context_items')) {
-          if (sql.includes('item_id = ?')) return rows.find((row) => row.item_id === params[2]);
-          return { n: 0, turns: 0 };
-        }
-        return sqlite.prepare(sql).get(...(params as never[]));
-      },
-      all(sql: string, params: unknown[]) {
-        if (sql.includes('FROM context_items')) return rows;
-        return sqlite.prepare(sql).all(...(params as never[]));
-      },
-    };
+    // The real trace query selects only sc_ calls. Keep the ordinary t5 control too.
+    insert('t6', 'shell.exec', 'shell.exec');
+    insert('t7', null, 'PowerShell', { origin: 'claude', blob: true });
+    // Observe both sides, including SQLite JSON expressions and ledger words.
+    let unnamedReads = 0;
+    db.raw.function('observe_read', { deterministic: true }, (run, value) => {
+      if (run === 'rt2' || run === 'rt7') unnamedReads++;
+      return value;
+    });
+    for (const [table, column] of [['run_items', 'data'], ['context_items', 'title'], ['context_items', 'condensed']]) {
+      db.exec(`ALTER TABLE ${table} RENAME COLUMN ${column} TO stored_${column};
+        ALTER TABLE ${table} ADD COLUMN ${column} TEXT GENERATED ALWAYS AS (observe_read(run_id, stored_${column})) VIRTUAL`);
+    }
+    unnamedReads = 0;
     let opened = 0;
     let restored: string[] | undefined;
     const services = { db, files: { path() { opened++; throw Error('fixture output blob unavailable'); } }, chats: {}, log: { warn() {}, debug() {} } } as unknown as Record<string, unknown> & { ledger: ContextLedgerService };
@@ -125,16 +120,17 @@ async function originalsFixture(fn: (f: Fixture) => unknown): Promise<void> {
     services.ledger.mark = ((_agent: string, _thread: string, marks: Array<{ itemId: string }>) => { restored = marks.map((mark) => mark.itemId); }) as never;
     await fn({ services, opened: () => opened, restored: () => restored });
     assert.equal(unnamedReads, 0, 'neither payload of the unnamed pair was opened');
-  } finally { sqlite.close(); }
+  } finally { db.close(); }
 }
 
 test('journal originals withhold native shell and aggregate text before touching blobs or arguments', () => originalsFixture(({ services: { ledger }, opened }) => {
-  for (const id of ['t1', 't2', 't3', 't4']) {
+  assert.equal(ledger.original('agent', 'thread', 't4'), undefined, 'no journal evidence');
+  for (const id of ['t1', 't2', 't3', 't7']) {
     const original = ledger.original('agent', 'thread', id)!;
-    if (id === 't2') assert.equal(original.text, unnamedNotice);
+    if (id === 't2' || id === 't7') assert.equal(original.text, unnamedNotice);
     else assert.match(original.text, /omitted/);
     assert.doesNotMatch(original.text, /archived/);
-    assert.deepEqual([original.pruned, original.withheld, original.args], [true, id === 't4' ? 'unverified' : 'blocked', undefined]);
+    assert.deepEqual([original.pruned, original.withheld, original.args], [true, 'blocked', undefined]);
   }
   assert.equal(opened(), 0, 'a withheld output blob is never opened');
   assert.match(ledger.original('agent', 'thread', 't5')!.text, /managed body/);
@@ -143,12 +139,14 @@ test('journal originals withhold native shell and aggregate text before touching
 
 test('context.restore and the ledger item list no longer reproduce old titles or condensed text', () => originalsFixture(({ services, opened, restored }) => {
   const items = services.ledger.items('agent', 'thread');
+  assert.ok(!items.some(item => item.itemId === 't4'));
   assert.doesNotMatch(JSON.stringify(items), /archived/);
   assert.match(JSON.stringify(items), /managed title/);
-  const text = restoreItems(services as never, 'agent', 'thread', { ids: ['t1', 't2', 't3', 't4', 't5'] });
+  const text = restoreItems(unbound(services as never, 'agent', 'thread'), { ids: ['t1', 't2', 't3', 't4', 't5'] });
   assert.doesNotMatch(text, /archived|original is gone/);
-  assert.match(text, /managed body/);
-  assert.deepEqual(restored(), ['t5']);
+  assert.match(text, /No such item in my context: t1, t2, t3, t4, t5/);
+  assert.doesNotMatch(text, /managed body|managed title/);
+  assert.equal(restored(), undefined);
   assert.equal(opened(), 0);
 }));
 
@@ -157,6 +155,7 @@ test('the ledger view and trace never emit legacy args, condensed excerpts or bo
     const output = JSON.stringify(view);
     assert.doesNotMatch(output, /archived/);
     assert.match(output, /managed body/);
+    assert.ok(!view.some(row => row.itemId === 't4'), 'no fallback for a missing journal row');
   }
   assert.equal(opened(), 0);
 }));

@@ -140,7 +140,7 @@ test('ledger.forget (14.11.2026): a value a pruned row\'s lean text took from pa
   } finally { t.cleanup(); }
 });
 
-test('ledger.forget: a fact only in a call\'s arguments (knowledge.remember) leaves a rebuild too, its pair stays', async () => {
+test('ledger.forget: a fact only in a call\'s arguments (knowledge.remember) leaves a rebuild too, only the forgotten marker stays', async () => {
   const t = ledgerSetup();
   try {
     const run = t.turn();
@@ -151,8 +151,9 @@ test('ledger.forget: a fact only in a call\'s arguments (knowledge.remember) lea
     t.ledger.forget((text) => mentions(text, print));
     const view = t.ledger.view(t.tom.id, 'main');
     assert.doesNotMatch(JSON.stringify(view), /INV-55821|Brightwave/);
-    assert.equal(view[0].call?.callId, 'c1', 'the pair stays whole');
-    assert.equal(typeof view[0].call?.output, 'string');
+    assert.equal(view.length, 1);
+    assert.deepEqual([view[0].itemId, view[0].text, view[0].call], ['t1', LEDGER_FORGOTTEN, undefined]);
+    assert.ok(t.db.get('SELECT pruned_at FROM context_items WHERE item_id = ?', ['t1'])?.pruned_at != null);
     assert.equal(t.ledger.original(t.tom.id, 'main', view[0].itemId)?.pruned, true);
   } finally { t.cleanup(); }
 });

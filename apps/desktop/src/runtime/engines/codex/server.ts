@@ -32,6 +32,7 @@ import { pwshDir, withTools } from '../wf-shim.ts';
 import { ENV_KEY_PROVIDERS } from '../../../shared/model/providers.ts';
 
 export interface ThreadHandler {
+  revoke?(): void;
   onNotification(note: RpcNote): void;
   onServerRequest(method: string, params: Record<string, unknown>): Promise<unknown>;
 }
@@ -186,9 +187,14 @@ export class CodexServer {
     this.recycling.unref?.();
   }
 
+  owns(threadId: string, handler: ThreadHandler, client: RpcClient): boolean {
+    return this.current === client && this.threads.get(threadId) === handler;
+  }
+
   register(threadId: string, handler: ThreadHandler): () => void {
+    this.threads.get(threadId)?.revoke?.();
     this.threads.set(threadId, handler);
-    return () => { if (this.threads.get(threadId) === handler) this.threads.delete(threadId); };
+    return () => { handler.revoke?.(); if (this.threads.get(threadId) === handler) this.threads.delete(threadId); };
   }
 
   /** Marks a turn as running (prevents idle shutdown; its process now counts as one that carried a turn). Returns the end function. */
@@ -263,7 +269,8 @@ export class CodexServer {
     const client = new RpcClient(lease.child);
     const usage = { readers: 0, quiet: use === 'reading' };
     this.usage.set(client, usage);
-    client.handler = (method, params) => this.route(method, params);
+    client.handler = (method, params) => this.current === client
+      ? this.route(method, params) : Promise.reject(new RpcError(-32601, 'No active Autark turn for this request.'));
     client.onNotification((note) => this.dispatch(note));
     client.onClose((closed) => {
       if (this.client === client) { this.idle.clear(); this.client = undefined; this.lease = undefined; }
@@ -273,8 +280,13 @@ export class CodexServer {
       void lease.release().catch(() => undefined);
       if (usage.quiet) return; // a reading's process (ended after it, or failed to start): no threads, no warning
       if (!/disposed/.test(closed.message)) this.options.log?.('codex connection closed', { account: this.key, reason: closed.message });
-      for (const handler of this.threads.values()) handler.onNotification({ method: 'workforce/closed', params: {} });
-      this.threads.clear();
+      if (!this.client) {
+        for (const handler of this.threads.values()) {
+          handler.revoke?.();
+          handler.onNotification({ method: 'workforce/closed', params: {} });
+        }
+        this.threads.clear();
+      }
       this.options.onExit?.();
     });
     try {

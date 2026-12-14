@@ -117,7 +117,7 @@ test('an agent thread opens lean on thread/start and on thread/resume; its turns
   assert.equal((await e.run(turnInput({ runId: 'run_2', session: fresh.session }).input)).stop, 'done');
   assertLeanAgent(fake.sent('thread/resume')[0].params, 'thread/resume');
   assert.equal(fake.sent('thread/resume')[0].params.threadId, fresh.session!.ref);
-  const fork = await e.fork({ runId: 'run_fork', agentId: start.agentId, parentRef: fresh.session!.ref, cwd: start.cwd, account: start.account, model: start.model });
+  const fork = await e.fork({ beforeFork() {}, runId: 'run_fork', agentId: start.agentId, parentRef: fresh.session!.ref, cwd: start.cwd, account: start.account, model: start.model });
   assertLeanAgent(fake.sent('thread/fork')[0].params, 'thread/fork');
   assert.notEqual(fork.ref, fresh.session!.ref);
   assert.equal(fake.sent('thread/start').length + fake.sent('thread/resume').length + fake.sent('thread/fork').length, 3);

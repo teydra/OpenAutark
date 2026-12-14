@@ -11,7 +11,7 @@ import type { EngineForkInput, EngineTurnInput } from '../../../src/runtime/engi
 import type { ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { account } from '../models/harness.ts';
 
-const forkInput = (parentRef: string): EngineForkInput => ({ runId: 'run_w1', agentId: 'ag_ada', account: account('acc_1', 'codex'), parentRef, cwd: '/ws', model: 'fake-1' });
+const forkInput = (parentRef: string): EngineForkInput => ({ beforeFork() {}, runId: 'run_w1', agentId: 'ag_ada', account: account('acc_1', 'codex'), parentRef, cwd: '/ws', model: 'fake-1' });
 
 function turn(engine: FakeEngine, ref: string, text: string) {
   const calls: string[] = [];

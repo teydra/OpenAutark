@@ -203,3 +203,28 @@ test('acp: "Stop all work" while a stopped turn still opens its session ends it 
   assert.equal(result.error?.code, 'cancelled');
   await engine.dispose();
 });
+
+test('ACP rechecks before reopening and again before falling back from resume to load', async t => {
+  for (const stage of ['open', 'fallback']) {
+    let owned = true;
+    const { engine, requests } = setup({
+      init: { agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } } },
+      handle: (message, reply) => {
+        if (message.method !== 'session/resume') return false;
+        owned = false;
+        reply.error(-32601, 'not supported');
+        return true;
+      },
+    });
+    t.after(() => engine.dispose());
+    const running = engine.run(turnInput({
+      session: { ref: 'old', generation: 1 },
+      beforeDispatch: () => { if (!owned) throw new Error('retired'); },
+    }).input);
+    if (stage === 'open') owned = false;
+    await assert.rejects(running, /retired/);
+    assert.equal(requests('session/resume').length, Number(stage === 'fallback'));
+    assert.equal(requests('session/load').length, 0);
+    assert.equal(requests('session/prompt').length, 0);
+  }
+});

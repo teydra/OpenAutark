@@ -21,7 +21,7 @@ async function four(budget: number) {
 }
 
 const blobOf = (t: Awaited<ReturnType<typeof four>>, itemId: string): string => {
-  const ref = t.ledger.items(t.tom.id, 'main').find((item) => item.itemId === itemId)!.ref!;
+  const ref = t.db.get<{ ref: string }>("SELECT ref FROM context_items WHERE agent_id = ? AND conversation_id = 'main' AND item_id = ?", [t.tom.id, itemId])!.ref;
   return journalRow(t.db, ref.slice(5))!.data.outputBlob as string;
 };
 
@@ -35,21 +35,30 @@ test('over the budget: oldest hidden first, then the oldest condensed, never bef
   try {
     const { ledger, tom, chat } = t;
     assert.equal(ledger.items(tom.id, 'main')[0].tokens > 1500, true);
+    const retained = blobOf(t, 't1');
     ledger.mark(tom.id, 'main', [
       { itemId: 't1', state: 'condensed', condensed: 'step 0 ok', reason: 'log', by: 'subconscious' },
       { itemId: 't2', state: 'hidden', reason: 'noise', by: 'subconscious' },
       { itemId: 't3', state: 'hidden', reason: 'noise', by: 'subconscious' },
     ]);
     assert.ok(ledger.items(tom.id, 'main').every((item) => !item.pruned), 'younger than 14 days: kept although over the budget');
+    assert.deepEqual(ledger.original(tom.id, 'main', 't1'), { text: 'Original unavailable', pruned: false, withheld: 'unverified' });
+    assert.equal(t.reclaimed.length, 0);
     t.clock.advance(15 * DAY);
     ledger.mark(tom.id, 'main', [{ itemId: 't4', state: 'keep', reason: 'still needed', by: 'agent' }]);
     const after = ledger.items(tom.id, 'main');
-    assert.deepEqual(after.map((item) => [item.itemId, Boolean(item.pruned)]), [['t1', false], ['t2', true], ['t3', true], ['t4', false]],
+    assert.deepEqual(after.map((item) => [item.itemId, Boolean(item.pruned)]), [['t1', false], ['t4', false]]);
+    assert.deepEqual(t.db.all('SELECT item_id FROM context_items WHERE pruned_at IS NOT NULL ORDER BY item_id').map(row => row.item_id), ['t2', 't3'],
       '18,000 held: the two hidden go (oldest first) until 6,000 ≤ 10,000; the condensed one and the kept one stay');
     assert.deepEqual(t.reclaimed.sort(), [blobOf(t, 't2'), blobOf(t, 't3')].sort(), 'their blobs go back to the clean-up');
-    assert.equal(ledger.original(tom.id, 'main', 't1')!.text, 'a'.repeat(6_000), 'the condensed one is still whole');
-    assert.deepEqual(ledger.original(tom.id, 'main', 't2'), { text: after[1].title, pruned: true });
-    assert.ok(after[1].title, 'the row keeps its title, so t2 never dangles');
+    assert.deepEqual(ledger.original(tom.id, 'main', 't1'), { text: 'Original unavailable', pruned: false, withheld: 'unverified' });
+    assert.ok(!t.reclaimed.includes(retained), 'the condensed blob was retained');
+    assert.equal(after[0].title, 'Original unavailable');
+    assert.equal(after[0].condensed, undefined);
+    assert.equal(ledger.original(tom.id, 'main', 't4')!.text, 'd'.repeat(6_000), 'the later kept call is independently readable');
+    assert.equal(t.db.get("SELECT pruned_at FROM context_items WHERE item_id = 't1'")?.pruned_at, null);
+    assert.equal(ledger.original(tom.id, 'main', 't2'), undefined, 'no hidden historical preview');
+    assert.ok(t.db.get("SELECT title FROM context_items WHERE item_id = 't2'")?.title, 'the internal row keeps its title');
   } finally { t.cleanup(); }
 });
 
@@ -83,7 +92,7 @@ test('a blob another unpruned ledger row holds (same bytes) is not given back', 
     t.ledger.mark(t.tom.id, 'main', [{ itemId: 'f1', state: 'hidden', reason: 'dup', by: 'subconscious' }]);
     t.clock.advance(15 * DAY);
     t.ledger.mark(t.tom.id, 'main', [{ itemId: 'f2', state: 'keep', reason: 'needed', by: 'agent' }]);
-    assert.equal(t.ledger.items(t.tom.id, 'main')[0].pruned, true);
+    assert.ok(t.db.get("SELECT pruned_at FROM context_items WHERE item_id = 'f1'")?.pruned_at);
     assert.deepEqual(t.reclaimed, [], 'f2 still holds the same bytes');
     assert.equal(t.ledger.original(t.tom.id, 'main', 'f2')!.text.length, 8_000);
   } finally { t.cleanup(); }
@@ -98,8 +107,8 @@ test('the start-up pass prunes threads over the budget; a removed chat leaves th
     const stop = ledger.start();
     await new Promise<void>((resolve) => setImmediate(resolve));
     stop();
-    assert.equal(ledger.items(tom.id, 'main')[0].pruned, true, 'the bounded start-up pass');
-    assert.equal(ledger.items(tom.id, 'main')[1].pruned, undefined, '6,000 ≤ 10,000 after one');
+    assert.ok(t.db.get("SELECT pruned_at FROM context_items WHERE item_id = 't1'")?.pruned_at, 'the bounded start-up pass');
+    assert.equal(t.db.get("SELECT pruned_at FROM context_items WHERE item_id = 't2'")?.pruned_at, null, '6,000 ≤ 10,000 after one');
     const before = ledger.items(tom.id, 'main').length;
     t.chats.remove(chat.id);
     assert.equal(ledger.items(tom.id, 'main').length, before);

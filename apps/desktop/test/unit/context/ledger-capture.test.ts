@@ -12,6 +12,7 @@ import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { ContextLedgerService } from '../../../src/runtime/context/ledger/service.ts';
+import { outputProof } from '../../../src/runtime/tools/outputs.ts';
 import { journalResult } from '../../../src/runtime/tools/journal.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
@@ -34,7 +35,7 @@ function wired() {
 
 const ours = (h: ReturnType<typeof wired>, runId: string, name: string, args: Record<string, unknown>, text: string, callId: string) => {
   h.journal.item(runId, { kind: 'tool_call', name, data: { callId, args: JSON.stringify(args), summary: `${name} ${Object.values(args).join(' ')}` }, effectStatus: 'none', idemKey: `${runId}:${callId}` });
-  journalResult(h.services, runId, name, callId, `${runId}:${callId}`, { content: [{ type: 'text', text }] }, []);
+  journalResult(h.services, runId, name, callId, `${runId}:${callId}`, { content: [{ type: 'text', text }] }, [], outputProof([text]));
 };
 
 test('one attempt: m, r, a, native t with its full output, ours as t/s/f, the answer – in order, with origin', async () => {
@@ -51,7 +52,7 @@ test('one attempt: m, r, a, native t with its full output, ours as t/s/f, the an
       // 0.3.19: an engine-native shell row is withheld from the ledger (rebuild-text.ts legacyNativeShell); the engine's own
       // native output is shown here with a native tool that is no shell – its full output, redacted, kept in a blob.
       input.onEvent({ type: 'tool_start', callId: 'c1', name: 'Read', args: { file_path: 'out/build.log' }, own: true });
-      input.onEvent({ type: 'tool_end', callId: 'c1', ok: true, summary: 'exit 0', output: log });
+      input.onEvent({ type: 'tool_end', callId: 'c1', ok: true, summary: 'exit 0', outputComplete: true, output: log });
       ours(h, 'run_1', 'knowledge.open', { id: 'deploy' }, '# Skill: deploy\n' + 'step '.repeat(1200), 'c2');
       ours(h, 'run_1', 'files.read', { path: 'docs/notes.md' }, 'notes', 'c3');
       ours(h, 'run_1', 'chat.read', { limit: 5 }, 'lines', 'c4');

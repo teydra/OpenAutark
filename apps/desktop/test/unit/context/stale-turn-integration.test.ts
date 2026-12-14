@@ -14,6 +14,7 @@ import { Blobs } from '../../../src/runtime/files/store.ts';
 import { ContextLedgerService } from '../../../src/runtime/context/ledger/service.ts';
 import { markStaleFileReads } from '../../../src/runtime/context/ledger/stale-files.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
+import { uncutProof } from '../../../src/runtime/tools/outputs.ts';
 import { journalResult } from '../../../src/runtime/tools/journal.ts';
 import type { ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
@@ -41,7 +42,7 @@ function world() {
     journal.start({ id: 'run_1', agentId: h.tom.id, conversationId: h.chat.id, trigger: 'message' });
     h.state.script = async (input) => {
       input.onEvent({ type: 'tool_start', callId: 'read1', name: 'Read', args: { file_path: path }, own: true });
-      input.onEvent({ type: 'tool_end', callId: 'read1', ok: true, summary: 'read', output: 'old' });
+      input.onEvent({ type: 'tool_end', callId: 'read1', ok: true, summary: 'read', outputComplete: true, output: 'old' });
       return { text: 'done', stop: 'done' };
     };
     await runAttempt(h.services, plan(h.chat.id), h.routed(), h.request(), undefined);
@@ -133,7 +134,7 @@ test('files.read with a relative path records the resolved file and its versions
     const ctx = { services: { paths: { workspace: w.folder } }, agent: w.tom, runId: 'run_9', mode: 'general', signal: new AbortController().signal, status: () => undefined } as never;
     const output = await read.run({ path: 'note.md' } as never, ctx) as ToolOutput;
     w.journal.item('run_9', { kind: 'tool_call', name: 'files.read', data: { callId: 'c1', args: JSON.stringify({ path: 'note.md' }) }, effectStatus: 'none', idemKey: 'run_9:c1' });
-    journalResult(w.services, 'run_9', 'files.read', 'c1', 'run_9:c1', output, []);
+    journalResult(w.services, 'run_9', 'files.read', 'c1', 'run_9:c1', output, [], uncutProof(output));
     await w.journal.settled();
     assert.match(w.tool().fileObservation!.path, /user[\\/]note\.md$/);
     assert.ok(w.tool().fileObservation!.version && w.tool().fileObservation!.parentVersion);
@@ -186,7 +187,7 @@ test('returning to an older engine session warns about a stale mark applied on a
     writeFileSync(path, 'changed externally');
     assert.equal((await markStaleFileReads(w.ledger, w.tom.id, 'main')).marked, 1);
     // Engine B rebuilt the ledger, making the mark globally applied, but A still has the old copy.
-    w.ledger.rebuilt(w.tom.id, 'main', Number.MAX_SAFE_INTEGER);
+    w.ledger.rebuilt(w.tom.id, 'main', w.ledger.projection(w.tom.id, 'main'));
     sessions.save({ agentId: w.tom.id, conversationId: 'main', engine: 'codex', ref: 'engine-b', generation: 1, cursorSeq: 0, updatedAt: at + 20 });
     assert.deepEqual(w.ledger.pendingStale(w.tom.id, 'main'), []);
     const turn = await buildTurn(w.services, w.plan(w.chat.id), w.request({ runId: 'run_resume' }), w.route, []);

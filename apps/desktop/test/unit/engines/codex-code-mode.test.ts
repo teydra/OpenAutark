@@ -106,7 +106,7 @@ test('a raw exec call becomes a native tool call; calls inside it are nested und
   assert.equal(command.nested, true);
   assert.equal(command.parent, 'call_x1');
   const end = tools.find((event: any) => event.type === 'tool_end' && event.callId === 'call_x1');
-  assert.deepEqual(end, { type: 'tool_end', callId: 'call_x1', ok: true, summary: 'Script completed', output: `${HEADER}created\nsecond line` });
+  assert.deepEqual(end, { type: 'tool_end', callId: 'call_x1', ok: true, summary: 'Script completed', outputComplete: true, output: `${HEADER}created\nsecond line` });
   assert.equal(tools.filter((event: any) => event.callId === 'call_inj' || event.callId === 'call_top').length, 0, 'no duplicates, no injected items');
 });
 
@@ -157,7 +157,7 @@ test('CodeCalls: a notify output keeps the call open, a failed script is not ok,
   calls.raw({ type: 'custom_tool_call_output', call_id: 'c1', output: 'half' });
   assert.equal(events.filter((e) => e.type === 'tool_end').length, 0, 'a notify output is not the end');
   calls.raw({ type: 'custom_tool_call_output', call_id: 'c1', output: 'Script error\nOutput:\nTypeError: x' });
-  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c1', ok: false, summary: 'Script error', output: 'half\nScript error\nOutput:\nTypeError: x' });
+  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c1', ok: false, summary: 'Script error', outputComplete: true, output: 'half\nScript error\nOutput:\nTypeError: x' });
   calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c2', input: 'yield_control()' });
   calls.raw({ type: 'custom_tool_call_output', call_id: 'c2', output: 'Script running with cell ID 3\nOutput:\n' });
   assert.deepEqual(calls.nested('exec-n1'), { nested: true, parent: 'c2' }, 'a yielded cell still runs: the newest script is the parent');
@@ -233,7 +233,7 @@ test('CodeCalls: "too many active cells" ends the call as failed with what happe
   calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c1', input: 'text(1)' });
   calls.raw({ type: 'custom_tool_call_output', call_id: 'c1', output: 'code-mode host has too many active cells' });
   assert.equal(calls.hostFull, true);
-  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c1', ok: false, summary: hostFullText, output: 'code-mode host has too many active cells' });
+  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c1', ok: false, summary: hostFullText, outputComplete: true, output: 'code-mode host has too many active cells' });
   const reading = new CodeCalls(() => {}, () => false);
   reading.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c2', input: 'text(log)' });
   reading.raw({ type: 'custom_tool_call_output', call_id: 'c2', output: `${HEADER}code-mode host has too many active cells` });
@@ -273,7 +273,7 @@ test('CodeCalls: a script the interrupt cut ("aborted by user after …", as in 
   const calls = new CodeCalls((event) => events.push(event), () => false);
   calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c1', input: 'await tools.exec_command({cmd:"sleep 60"})' });
   calls.raw({ type: 'custom_tool_call_output', call_id: 'c1', output: 'aborted by user after 1.6s' });
-  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c1', ok: false, summary: 'aborted by user after 1.6s', output: 'aborted by user after 1.6s' });
+  assert.deepEqual(events.at(-1), { type: 'tool_end', callId: 'c1', ok: false, summary: 'aborted by user after 1.6s', outputComplete: true, output: 'aborted by user after 1.6s' });
   calls.raw({ type: 'custom_tool_call', name: 'exec', call_id: 'c2', input: 'text(1)' });
   calls.raw({ type: 'custom_tool_call_output', call_id: 'c2', output: 'aborted before dispatch' });
   assert.equal((events.at(-1) as any).ok, false);

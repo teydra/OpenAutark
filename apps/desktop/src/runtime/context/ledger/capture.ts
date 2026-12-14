@@ -30,10 +30,12 @@ import type { Message } from '../../../shared/model/chat.ts';
 import type { Run, RunItem } from '../../../shared/model/runs.ts';
 import { ledgerTitle, type LedgerItem, type LedgerKind, type LedgerMark, type NewLedgerItem } from '../../../shared/model/context-ledger.ts';
 import type { Db } from '../../db/database.ts';
-import { blobIdsOf, callRow, journalRow, outputTextOf } from './originals.ts';
+import { blobIdsOf, capturePair, ORIGINAL_UNAVAILABLE, RUN_ACCESS, type Source, readJournal, neutralTitle, outputTextOf } from './originals.ts';
 import type { LedgerStore } from './store.ts';
 import { scriptLine } from '../../engines/rebuild-text.ts'; // B-049 F9
 import { tokensOf } from './window.ts';
+import { inputLines } from '../input-lines.ts';
+import { activeChatAgent } from '../../chat/message-repo.ts';
 
 /** Messages recorded per turn at most (the delta's own window, context/delta.ts DELTA_LIMIT). */
 export const SYNC_LIMIT = 60;
@@ -50,10 +52,10 @@ export interface CaptureDeps {
   db: Db;
   store: LedgerStore;
   chats: Pick<ChatService, 'messages'>;
-  files?: Pick<FileStore, 'get'>;
+  files?: Pick<FileStore, 'get' | 'path'>;
   record(agentId: string, conversationId: string, item: NewLedgerItem): LedgerItem;
   mark(agentId: string, conversationId: string, marks: LedgerMark[]): void;
-  renderMessage(message: Message, agentId: string): string;
+  renderMessage(message: Message, agentId: string, thread: string): string;
   log?: Logger;
 }
 
@@ -139,11 +141,16 @@ export class LedgerCapture {
     const run = this.runs.get(item.runId);
     if (!run) return;
     try {
+      // A call-start observation belongs to this attached writer, not a
+      // lookup by call id. Only consume it after verifying the result pair.
+      if (!this.deps.db.get(`SELECT 1 FROM runs r JOIN run_items ri ON ri.run_id = r.id
+        WHERE r.agent_id = ? AND r.id = ? AND ri.id = ? AND ri.kind = ? AND ${RUN_ACCESS}`,
+        [run.agentId, run.runId, item.id, item.kind])) return;
       if (item.kind === 'tool_call') {
+        if (this.deps.store.byRef(run.agentId, run.thread, `item:${item.id}`)) return;
         const obs = observation(item.name ?? '', item.data.args);
-        const id = str(item.data.callId);
-        if (obs && id) {
-          this.beforeFiles.set(item.runId + ':' + id, withVersions(obs));
+        if (obs) {
+          this.beforeFiles.set(item.id, withVersions(obs));
           if (this.beforeFiles.size > 2000) this.beforeFiles.delete(this.beforeFiles.keys().next().value!);
         }
       }
@@ -159,16 +166,17 @@ export class LedgerCapture {
   syncMessages(run: LedgerRun, conversationId: string, fromSeq: number, seenSeq: number): number {
     const { agentId, thread } = run;
     if (!conversationId || !seenSeq || seenSeq <= fromSeq) return 0;
+    if (!activeChatAgent(this.deps.db, agentId, conversationId)) return 0;
     let count = 0;
-    for (const message of this.deps.chats.messages(conversationId, { beforeSeq: seenSeq + 1, limit: SYNC_LIMIT })) {
-      if (message.seq <= fromSeq || message.seq > seenSeq || message.state === 'streaming') continue;
+    for (const message of inputLines(this.deps.chats, conversationId, { beforeSeq: seenSeq + 1, limit: SYNC_LIMIT }).lines) {
+      if (message.conversationId !== conversationId || message.seq <= fromSeq || message.seq > seenSeq || message.state === 'streaming') continue;
       if (message.authorId === agentId && message.runId && this.deps.store.hasOwnWords(agentId, thread, message.runId)) continue;
       if (this.deps.store.byRef(agentId, thread, `msg:${message.id}`)) continue;
       let line = '';
-      try { line = this.deps.renderMessage(message, agentId); } catch { line = message.body; }
+      try { line = this.deps.renderMessage(message, agentId, thread); } catch { line = message.body; }
       this.deps.record(agentId, thread, {
         kind: 'message', runId: run.runId, ref: `msg:${message.id}`, createdAt: message.createdAt,
-        title: ledgerTitle(line.replace(/^\[[^\]\n]{1,200}\]\s*/, ''), `Message #${message.seq}`), text: line,
+        title: neutralTitle(message) ?? ledgerTitle(line.replace(/^\[[^\]\n]{1,200}\]\s*/, ''), `Message #${message.seq}`), text: line,
       });
       count++;
     }
@@ -179,13 +187,26 @@ export class LedgerCapture {
     return { engine: run.engine, model: run.model };
   }
 
-  private toolResult(run: LedgerRun, item: RunItem): void {
-    const callId = str(item.data.callId);
-    const call = callRow(this.deps.db, item.runId, callId);
-    const name = item.name ?? call?.name ?? 'tool';
-    const key = item.runId + ':' + callId;
-    const beforeFile = this.beforeFiles.get(key);
-    this.beforeFiles.delete(key);
+  private toolResult(run: LedgerRun, event: RunItem): void {
+    const ref = `item:${event.id}`;
+    const before = this.deps.store.byRef(run.agentId, run.thread, ref);
+    const source: Source = before ?? {
+      agent_id: run.agentId, conversation_id: run.thread, item_id: '', kind: 'tool',
+      ref, run_id: run.runId, origin_engine: run.engine ?? null, state: 'keep', pruned_at: null,
+    };
+    if (source.run_id !== run.runId || source.pruned_at !== null || source.state === 'hidden') return;
+    const pair = capturePair(this.deps.db, source, this.deps.files);
+    if (!pair?.item || !pair.name || pair.callId === undefined) {
+      // Preserve id allocation without copying an event preview, title, size or arguments.
+      if (!before) this.deps.record(run.agentId, run.thread, {
+        kind: 'tool', runId: run.runId, ref, origin: this.origin(run), title: ORIGINAL_UNAVAILABLE, tokens: 0,
+      });
+      return;
+    }
+    const { call, name, callId } = pair;
+    const item = { id: pair.item.id, runId: run.runId, data: pair.item.data };
+    const beforeFile = call && this.beforeFiles.get(call.id);
+    if (call) this.beforeFiles.delete(call.id);
     if (item.data.ok !== false && !call?.data.device) {
       const provided = item.data.fileObservation as FileObservation | undefined;
       const current = provided ?? observation(name, call?.data.args);
@@ -201,7 +222,9 @@ export class LedgerCapture {
           if (before && before.path === after.path && before.version && after.version && after.kind !== 'write' && JSON.stringify(before.version) !== JSON.stringify(after.version)) after.changedDuringRead = true;
           // A folder that changed after the result may hold a name the read never saw: no version, so the row's own time judges it.
           if (after.kind === 'read' && after.parentVersion && Math.max(after.parentVersion.mtimeMs, after.parentVersion.ctimeMs) > resultAt) delete after.parentVersion;
-          save(after);
+          const currentRow = this.deps.store.byRef(run.agentId, run.thread, ref);
+          const verified = currentRow && readJournal(this.deps.db, [currentRow], false, { files: this.deps.files }).get(currentRow);
+          if (verified?.callId === callId && verified.callKey === pair.callKey) save(after);
         }).catch(() => { /* journal may have closed; time-based fallback remains */ });
       }
     }
@@ -227,13 +250,16 @@ export class LedgerCapture {
     const bytes = blobs.length
       ? blobs.reduce((sum, id) => sum + (this.deps.files?.get(id)?.size ?? 0), 0) || chars
       : chars > KEPT_IN_JOURNAL ? chars : 0;
-    const before = this.deps.store.byRef(run.agentId, run.thread, `item:${item.id}`);
     const recorded = this.deps.record(run.agentId, run.thread, {
       kind, runId: item.runId, ref: `item:${item.id}`, origin: this.origin(run), title: ledgerTitle(what, name),
       tokens: tokensOf(argsChars) + tokensOf(chars), bytes, // B-080 wave 3: the unit of the engines' own counts (window.ts)
     });
     const first = visible.split('\n')[0].trim();
-    const nestedBack = (line: string) => restoredIds(line).some((id) => Number(this.deps.store.row(run.agentId, run.thread, id)?.nested));
+    const nestedBack = (line: string) => restoredIds(line).some((id) => {
+      const row = this.deps.store.row(run.agentId, run.thread, id);
+      if (row) readJournal(this.deps.db, [row], false, { files: this.deps.files });
+      return row?.nested;
+    });
     const back = before || item.data.ok === false ? undefined
       : name === RESTORE ? (/^Restored /.test(visible) && !nestedBack(first) ? first : undefined)
       : script ? this.restoredInScript(run, recorded.itemId, chars, nestedBack) : undefined;
@@ -252,11 +278,12 @@ export class LedgerCapture {
    */
   private restoredInScript(run: LedgerRun, scriptId: string, chars: number, nestedBack: (line: string) => boolean): string | undefined {
     const rows = this.deps.store.rows(run.agentId, run.thread).filter((row) => row.run_id === run.runId && row.item_id !== scriptId);
+    const journal = readJournal(this.deps.db, rows, false, { files: this.deps.files });
     const firsts: string[] = [];
     let restored = 0;
     for (const row of [...rows].reverse()) {
       if (!Number(row.nested)) break; // the calls of this script are the nested rows right before it
-      const result = row.ref?.startsWith('item:') ? journalRow(this.deps.db, row.ref.slice(5)) : undefined;
+      const result = journal.get(row)?.name === RESTORE ? capturePair(this.deps.db, row, this.deps.files)?.item : undefined;
       if (result?.name !== RESTORE || result.data.ok === false) continue;
       const text = outputTextOf(result.data.output);
       const line = text.split('\n')[0].trim();

@@ -130,3 +130,18 @@ test('another engine or account, or a group without a recorded session, starts f
   assert.deepEqual(before.fellBack, ["native: the parent's splitting turn left no session on this engine"]);
   assert.match(before.inputPrefix ?? '', /Lena: Check the release notes\./);
 });
+
+test('Claude forks carry the exact binding check until spawn; absent ownership takes the text seed', async () => {
+  const w = world();
+  const { turn, runId } = waitOn(w, 'claude', T - 60_000);
+  const { forks, result } = seed(w, turn, runId, { engine: 'claude' });
+  assert.equal((await result).how, 'native');
+  assert.doesNotThrow(forks[0].beforeFork);
+  const store = new SessionStore(w.db);
+  store.save({ ...binding('thr_changed', T), engine: 'claude' });
+  assert.throws(forks[0].beforeFork, /parent session unavailable/);
+  Object.assign(w.services, { ledger: RECORD });
+  const retry = seed(w, turn, runId, { engine: 'claude' });
+  assert.equal((await retry.result).how, 'text');
+  assert.equal(retry.forks.length, 0);
+});

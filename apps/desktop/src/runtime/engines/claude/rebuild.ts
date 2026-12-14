@@ -113,16 +113,18 @@ export function lastRecord(tail: string): { uuid: string; sessionId?: string; ve
 }
 
 /** A rebuilt transcript written for its tier; returns the session ref. */
-export async function writeTranscript(files: FileOps, where: { tier: 'path' | 'project'; transcriptsDir: string; home?: string }, sessionId: string, lines: string[]): Promise<string> {
+export async function writeTranscript(files: FileOps, where: { tier: 'path' | 'project'; transcriptsDir: string; home?: string }, sessionId: string, lines: string[], beforeWrite?: (ref: string) => void): Promise<string> {
   if (where.tier === 'project') {
     if (!where.home) throw new Error('no app-owned Claude home for the project tier');
     const dir = path.join(where.home, 'projects', PROJECT_DIR_NAME);
     await files.mkdir(dir);
+    beforeWrite?.(`${PROJECT_REF}${sessionId}`);
     await files.writeFile(path.join(dir, `${sessionId}.jsonl`), `${lines.join('\n')}\n`);
     return `${PROJECT_REF}${sessionId}`;
   }
   await files.mkdir(where.transcriptsDir);
   const file = path.join(where.transcriptsDir, `${sessionId}.jsonl`);
+  beforeWrite?.(file);
   await files.writeFile(file, `${lines.join('\n')}\n`);
   return file;
 }

@@ -25,6 +25,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { newId } from '../../shared/ids.ts';
 import type { Run, RunItem, RunStatus } from '../../shared/model/runs.ts';
 import { CRASH_ERROR, RunItemRepo, RunRepo } from '../store/runs.ts';
+import { partSeal } from '../tools/outputs.ts';
 import { KvRepo } from '../store/kv.ts';
 
 /** B-059 #16: the error of a run a graceful stop cut off that was still running when the app ended – no crash. */
@@ -138,12 +139,18 @@ export class Journal implements RunJournal {
     // B-048 E1: a long tool output is kept whole (keep below); the row knows its full length.
     const full = input.kind === 'tool_result' ? fullOutput(input.data) : undefined;
     const long = full !== undefined && full.length > MAX_STRING;
+    const proof = input.data?.outputProof as { via?: unknown; chars?: unknown } | undefined;
+    // A shortened model response never becomes a journal "original", even
+    // when the registry wrote zero parts. Unattested legacy writes stay
+    // unattested. A long text always needs a separate whole blob.
+    const original = proof?.via === 'text' && full !== undefined && proof.chars === full.length;
+    const data = original && long ? { ...input.data, outputProof: { ...proof, via: 'journal' } } : input.data;
     const item: RunItem = {
       ...input,
       id: newId('ri', now),
       runId,
       seq: 0,
-      data: boundedData(long ? { ...input.data, outputChars: full.length } : input.data ?? {}),
+      data: boundedData(long ? { ...data, outputChars: proof?.chars ?? full.length } : data ?? {}),
       createdAt: now,
     };
     this.deps.db.tx(() => {
@@ -153,12 +160,12 @@ export class Journal implements RunJournal {
     const saved = this.itemsRepo.get(item.id)!;
     this.deps.bus.emit('run.item', saved);
     const blobIds = input.data?.blobIds;
-    if (long && !(Array.isArray(blobIds) && blobIds.length > 0)) this.keep(saved.id, full, input.name, runId);
+    if (long && (original || !proof) && !(Array.isArray(blobIds) && blobIds.length > 0)) this.keep(saved.id, full, input.name, runId, original);
     return saved;
   }
 
   /** B-048 E1: writes the whole output to a blob and names it on the row (data.outputBlob); best effort, never fails the item. */
-  private keep(itemId: string, text: string, name: string | undefined, runId: string): void {
+  private keep(itemId: string, text: string, name: string | undefined, runId: string, original: boolean): void {
     const keepOutput = this.deps.keepOutput;
     if (!keepOutput) return;
     let pending: Promise<string | undefined>;
@@ -166,7 +173,9 @@ export class Journal implements RunJournal {
     const write = pending.then((blobId) => {
       if (!blobId) return;
       // json_set, not updateItem: the row's strings are truncated already and stay as they are.
-      this.deps.db.run(`UPDATE run_items SET data = json_set(data, '$.outputBlob', ?) WHERE id = ?`, [blobId, itemId]);
+      if (original) this.deps.db.run(`UPDATE run_items SET data = json_set(data, '$.outputBlob', ?, '$.outputProof.refs', ?)
+        WHERE id = ? AND data ->> '$.outputProof.via' = 'journal'`, [blobId, partSeal([blobId]), itemId]);
+      else this.deps.db.run(`UPDATE run_items SET data = json_set(data, '$.outputBlob', ?) WHERE id = ?`, [blobId, itemId]);
       const updated = this.itemsRepo.get(itemId);
       if (updated) this.deps.bus.emit('run.item', updated);
     }).catch((error: unknown) => {

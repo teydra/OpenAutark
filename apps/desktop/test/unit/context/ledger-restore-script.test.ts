@@ -7,9 +7,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { outputProof } from '../../../src/runtime/tools/outputs.ts';
 import { ledgerSetup } from './ledger-fixture.ts';
 import { foldContext, listContext } from '../../../src/runtime/context/ledger/fold.ts';
-import { restoreItems } from '../../../src/runtime/context/ledger/restore.ts';
+
 import { rebuildItems } from '../../../src/runtime/agents/rebuild-items.ts';
 
 const FILE = `# Kundenakte Probe\n${'Zeile mit Inhalt der Akte.\n'.repeat(700)}`;
@@ -17,10 +18,10 @@ const RESTORE_SOURCE = 'text(await tools.tools__call({name:"context.restore",arg
 
 type Setup = ReturnType<typeof ledgerSetup>;
 
-/** A named native pair without the managed marks. Capture can condense it, but replay must withhold it. */
-function script(h: Setup, runId: string, callId: string, source: string, output: string): void {
-  h.journal.item(runId, { kind: 'tool_call', name: 'exec', data: { callId, own: true, args: JSON.stringify({ source }), summary: 'Ran a command' }, effectStatus: 'none' });
-  h.journal.item(runId, { kind: 'tool_result', name: 'exec', data: { callId, ok: true, summary: 'Script completed', output }, effectStatus: 'none' });
+/** A script call as agents/turn-attempt.ts journals an engine-native call (tool_call own, then its tool_result). */
+function script(h: Setup, runId: string, callId: string, source: string, output: string, managed: boolean): void {
+  h.journal.item(runId, { kind: 'tool_call', name: 'exec', data: { managed, callId, own: true, args: JSON.stringify({ source }), summary: 'Ran a command' }, effectStatus: 'none' });
+  h.journal.item(runId, { kind: 'tool_result', name: 'exec', data: { managed, callId, ok: true, summary: 'Script completed', outputProof: outputProof([output]), output }, effectStatus: 'none' });
 }
 
 /** Turns 1–4: the file read first (t1), then three short turns; t1 condensed by the subconscious and that applied to the session. */
@@ -36,15 +37,19 @@ async function fileThenThree(h: Setup): Promise<void> {
   }
   await h.journal.settled();
   h.ledger.mark(h.tom.id, 'main', [{ itemId: 'f1', state: 'condensed', condensed: 'Kundenakte Probe: Zeilen mit Inhalt.', reason: 'asked run', by: 'subconscious' }]);
-  h.ledger.rebuilt(h.tom.id, 'main', Math.max(...h.ledger.items(h.tom.id, 'main').map((item) => item.order)));
+  h.ledger.rebuilt(h.tom.id, 'main', h.ledger.projection(h.tom.id, 'main'));
 }
 
 /** The main AI's restore of f1 inside a script, as Codex code mode runs it: the nested call (an "exec-" id) and the script around it. */
-async function restoreInScript(h: Setup, extra = ''): Promise<string> {
+async function restoreInScript(h: Setup, extra = '', managed = true): Promise<string> {
   const run = h.turn(h.say('Welche Zeile stand am Anfang der Akte?').seq);
-  const output = restoreItems(h.services, h.tom.id, 'main', { ids: ['f1'] });
+  // Seed the historical script transcript and pin. V1 cannot produce this file restore.
+  const original = h.ledger.original(h.tom.id, 'main', 'f1')!;
+  assert.equal(original.text, FILE);
+  h.ledger.mark(h.tom.id, 'main', [{ itemId: 'f1', state: 'keep', by: 'restore', reason: 'historical fixture' }]);
+  const output = `Restored f1 – kept in my context for the next 3 turns.\n[f1] File akten/probe.md\n${original.text}`;
   h.ourCall(run, 'context.restore', { ids: ['f1'] }, output, 'exec-restore-1');
-  script(h, run, 'call_script_1', RESTORE_SOURCE.replace('t1', 'f1'), `Script completed\nWall time 0.1 seconds\nOutput:\n${output}${extra}`);
+  script(h, run, 'call_script_1', RESTORE_SOURCE.replace('t1', 'f1'), `Script completed\nWall time 0.1 seconds\nOutput:\n${output}${extra}`, managed);
   h.done(run);
   await h.journal.settled();
   return run;
@@ -81,7 +86,7 @@ test('a script that only restored is condensed like a direct restore: the rebuil
     await fileThenThree(h);
     const runId = await restoreInScript(h);
     const item = scriptRow(h, runId);
-    assertWithheld(h, item.itemId);
+    assert.equal(byId(h).get(item.itemId)?.state, 'condensed');
     assert.equal(item.state, 'condensed', 'its output was the whole file again');
     assert.match(item.condensed ?? '', /^Restored f1 – kept in my context for the next 3 turns\. They are back in place in my context\.$/);
     assert.equal(byId(h).get('f1')?.state, 'keep');
@@ -91,11 +96,22 @@ test('a script that only restored is condensed like a direct restore: the rebuil
   } finally { h.cleanup(); }
 });
 
+test('a blocked legacy script gets no capture preview even if it did only a restore', async () => {
+  const h = ledgerSetup();
+  try {
+    await fileThenThree(h);
+    const item = scriptRow(h, await restoreInScript(h, '', false));
+    assertWithheld(h, item.itemId);
+    assert.equal(item.condensed, null);
+    assert.equal(h.db.get('SELECT tokens FROM context_items WHERE item_id = ?', [item.itemId])?.tokens, 0);
+  } finally { h.cleanup(); }
+});
+
 test('an ambiguous legacy script with extra text stays stored but its output is withheld', async () => {
   const h = ledgerSetup();
   try {
     await fileThenThree(h);
-    const runId = await restoreInScript(h, `\n${'andere Ausgabe\n'.repeat(100)}`);
+    const runId = await restoreInScript(h, `\n${'andere Ausgabe\n'.repeat(100)}`, false);
     const item = scriptRow(h, runId);
     assert.equal(item.state, 'keep');
     assertWithheld(h, item.itemId);
@@ -113,7 +129,9 @@ test('a restore and its condensed result about balance; a mark after it counts i
     assert.ok(Math.abs(alone.saves) < 500, `the restore and its condensed result about balance: ${alone.saves}`);
     h.ledger.mark(h.tom.id, 'main', [{ itemId: 't2', state: 'hidden', reason: 'asked run', by: 'subconscious' }]);
     const withHide = h.ledger.needsRebuild(h.tom.id, 'main')!;
-    assert.ok(withHide.saves > 0, `a small hide after a restore takes something off: ${withHide.saves}`);
+    assert.deepEqual(withHide, alone, 'an opaque hidden name supplies no savings');
+    h.ledger.mark(h.tom.id, 'main', [{ itemId: 't3', state: 'condensed', condensed: 'done', reason: 'asked run', by: 'subconscious' }]);
+    assert.ok(h.ledger.needsRebuild(h.tom.id, 'main')!.saves > 0, 'a visible verified mark still saves its tokens');
   } finally { h.cleanup(); }
 });
 
@@ -139,7 +157,8 @@ test('a pinned item: the main AI\'s own context.list sees it and context.fold ta
     const place = { agentId: h.tom.id, thread: 'main' };
     assert.match(listContext(h.services, place), /\nf1 file \d+t File akten\/probe\.md/);
     assert.match(foldContext(h.services, { ...place, runId: 'run_fold' }, { hide: ['f1'] }), /^hidden: f1/);
-    assert.equal(byId(h).get('f1')?.state, 'hidden', 'the main AI asked: its own hold does not stop it');
+    assert.equal(byId(h).has('f1'), false);
+    assert.equal(h.db.get("SELECT state FROM context_items WHERE item_id = 'f1'")?.state, 'hidden', 'the main AI asked: its own hold does not stop it');
     const history = rebuildItems(h.ledger.view(h.tom.id, 'main')).items;
     assert.ok(!history.some((entry) => (entry.call?.output ?? entry.text).includes('Zeile mit Inhalt der Akte.')), 'nothing of the file is left in the history');
   } finally { h.cleanup(); }

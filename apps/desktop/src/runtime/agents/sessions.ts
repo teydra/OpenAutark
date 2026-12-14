@@ -16,9 +16,11 @@
 // Never: treats a session as the agent's identity – it is disposable; when missing or
 // mismatched the turn sends the full projection and a new session starts. Never deletes a provider session.
 
+import { createHash } from 'node:crypto';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { EngineId } from '../../shared/model/providers.ts';
+import { LedgerStore } from '../context/ledger/store.ts';
 import { KvRepo } from '../store/kv.ts';
 
 /** kv namespace of superseded sessions (agents/session-sweep.ts deletes them). */
@@ -35,6 +37,17 @@ export interface SupersededSession {
 /** The kv key of a superseded session. */
 export function supersededKey(session: Pick<SupersededSession, 'engine' | 'accountId' | 'ref'>): string {
   return `${session.engine}:${session.accountId ?? ''}:${session.ref}`;
+}
+
+// A cleanup queue is not proof of freshness: the sweep drops even failed
+// cleanups. Keep only a one-way identity, never an account, path or transcript.
+// Clean renewals may rebind on a clean thread. Once fenced, a previous ref
+// cannot count as new, and a quarantined ref cannot move to another thread.
+const HISTORY = 'native-session-history';
+const identity = (engine: EngineId, ref: string) => createHash('sha256').update(JSON.stringify([engine, ref])).digest('hex');
+function unavailable(db: Db, engine: EngineId, ref: string, requireFresh: boolean): boolean {
+  const prior = new KvRepo(db).get<'previous' | 'retired'>(HISTORY, identity(engine, ref));
+  return prior === 'retired' || (requireFresh && prior !== undefined);
 }
 
 type BindListener = (binding: SessionBinding) => void;
@@ -78,6 +91,57 @@ interface Row {
   cost_total?: number | null; cost_ref?: string | null; // package C (migration 108)
 }
 
+type Ref = Pick<SessionBinding, 'ref' | 'generation'>;
+function same(a?: Ref, b?: Ref) {
+  return a?.ref === b?.ref && a?.generation === b?.generation;
+}
+
+/** One choice/attempt. Private fields never travel with the engine input or notes.
+ * Advance only on this attempt's own successful binding write. */
+export class SessionFence {
+  #stamp: string | undefined;
+  #expected: SessionBinding | undefined;
+  #key: [string, string, EngineId];
+
+  constructor(db: Db, agent: string, thread: string, engine: EngineId) {
+    this.#key = [agent, thread, engine];
+    this.#stamp = new LedgerStore(db).generation(agent, thread);
+    this.#expected = new SessionStore(db).get(...this.#key);
+  }
+
+  /** A fresh-text fallback must not adopt a racing successor's write authority. */
+  replaced(db: Db): boolean {
+    const current = new SessionStore(db).get(...this.#key);
+    return !!current && (!same(current, this.#expected) || current.accountId !== this.#expected?.accountId);
+  }
+
+  matches(db: Db, allowPending = false): boolean {
+    const [agent, thread] = this.#key;
+    if (!allowPending && this.#stamp && !this.#stamp.startsWith('done:')) return false;
+    const current = new SessionStore(db).get(...this.#key);
+    return same(current, this.#expected) && current?.accountId === this.#expected?.accountId
+      && (!current || !unavailable(db, current.engine, current.ref, false))
+      && this.#stamp === new LedgerStore(db).generation(agent, thread);
+  }
+
+  allows(db: Db, session?: Ref, opening?: string): boolean {
+    if (!this.matches(db, !session)) return false;
+    if (opening !== undefined) return !session && !!opening.trim() && !unavailable(db, this.#key[2], opening, !!this.#stamp)
+      && !db.get('SELECT 1 FROM engine_sessions WHERE engine = ? AND session_ref = ?', [this.#key[2], opening]);
+    return !session || (!!session.ref.trim() && same(session, this.#expected));
+  }
+
+  canWrite(db: Db, binding: SessionBinding): boolean {
+    const [agent, thread, engine] = this.#key;
+    if (binding.agentId !== agent || binding.conversationId !== thread || binding.engine !== engine || !this.matches(db)) return false;
+    return !unavailable(db, engine, binding.ref, !!this.#stamp && this.#expected?.ref !== binding.ref);
+  }
+
+  accept(binding: SessionBinding): void {
+    this.#expected = { ...binding };
+  }
+}
+
 export class SessionStore {
   private db: Db;
   constructor(db: Db) { this.db = db; }
@@ -100,8 +164,27 @@ export class SessionStore {
     return row ? this.get(agentId, thread, row.engine as EngineId) : undefined;
   }
 
+  /** Check a proposed fresh replacement before native injection and at commit. */
+  fresh(engine: EngineId, ref: string): boolean {
+    return !!ref.trim() && !this.db.get('SELECT 1 FROM engine_sessions WHERE engine = ? AND session_ref = ?', [engine, ref])
+      && !unavailable(this.db, engine, ref, true);
+  }
+
   /** Upsert. Without `contextWindow` the stored window is kept while the model stays the same. A replaced ref is recorded as superseded (B-048). */
-  save(binding: SessionBinding): void {
+  save(binding: SessionBinding, fence?: SessionFence): boolean {
+    return this.db.tx(() => {
+      if (!binding.ref.trim() || !Number.isSafeInteger(binding.generation)
+        || !(fence ? fence.canWrite(this.db, binding) : !new LedgerStore(this.db).generation(binding.agentId, binding.conversationId)
+          && !unavailable(this.db, binding.engine, binding.ref, false))) return false;
+      this.write(binding);
+      const current = this.get(binding.agentId, binding.conversationId, binding.engine);
+      if (!same(current, binding) || current?.accountId !== binding.accountId) return false;
+      fence?.accept(binding);
+      return true;
+    });
+  }
+
+  private write(binding: SessionBinding): void {
     const before = this.get(binding.agentId, binding.conversationId, binding.engine);
     if (before && before.ref !== binding.ref) this.supersede(before, binding.updatedAt);
     this.db.run(
@@ -120,8 +203,31 @@ export class SessionStore {
     for (const listener of [...(bindListeners.get(this.db) ?? [])]) { try { listener(binding); } catch { /* a listener never breaks a save */ } }
   }
 
+  /** Inside the ledger replacement transaction. A failed switch back must
+   * never resume a pre-hide prefix, even on a different engine. */
+  replaceThread(binding: SessionBinding, previous?: SessionBinding): void {
+    const { agentId, conversationId, engine, ref, generation, accountId } = binding;
+    const current = this.get(agentId, conversationId, engine);
+    if (current?.ref !== previous?.ref || current?.generation !== previous?.generation
+      || !this.fresh(engine, ref)) throw new Error('Replacement is not fresh');
+    this.write(binding);
+    const others = this.db.all<{ engine: EngineId }>(
+      'SELECT engine FROM engine_sessions WHERE agent_id = ? AND conversation_id = ? AND engine <> ?', [agentId, conversationId, engine]);
+    for (const other of others) this.remove(agentId, conversationId, other.engine, binding.updatedAt);
+    const selected = this.get(agentId, conversationId, engine);
+    if (selected?.ref !== ref || selected.generation !== generation || selected.accountId !== accountId
+      || others.some(other => this.get(agentId, conversationId, other.engine))) throw new Error('Replacement not bound');
+  }
+
   /** B-048: records a ref the app created that no row binds any more (the sweep deletes it after the successor's first finished turn and 24 h). */
-  private supersede(binding: SessionBinding, at: number): void {
+  private supersede(binding: SessionBinding, at: number, purge = false): void {
+    const kv = new KvRepo(this.db);
+    const key = identity(binding.engine, binding.ref);
+    const fenced = purge || !!new LedgerStore(this.db).generation(binding.agentId, binding.conversationId);
+    if (fenced) kv.set(HISTORY, key, 'retired', at);
+    else kv.insert(HISTORY, key, 'previous', at);
+    if (!unavailable(this.db, binding.engine, binding.ref, !fenced)) throw new Error('Session retirement was not recorded');
+    if (purge) return; // the account purge owns cleanup, even when it fails
     try {
       const record: SupersededSession = {
         agentId: binding.agentId, conversationId: binding.conversationId, engine: binding.engine, ref: binding.ref, at,
@@ -155,9 +261,60 @@ export class SessionStore {
 
   /** Drops the binding; its ref is recorded as superseded (B-048; `at`: when, default the row's last update). */
   remove(agentId: string, thread: string | undefined, engine: EngineId, at?: number): void {
+    this.db.tx(() => this.retire(agentId, thread ?? '', engine, at));
+  }
+
+  /** An in-place cut requires sole ownership of the provider reference. */
+  shared(binding: SessionBinding): boolean {
+    return !!this.db.get(`SELECT 1 FROM engine_sessions WHERE engine = ? AND session_ref = ?
+      AND NOT (agent_id = ? AND conversation_id = ?)`, [binding.engine, binding.ref, binding.agentId, binding.conversationId]);
+  }
+
+  /** Native history changed, but its projection did not commit. The provider
+   * cannot participate in rollback. Quarantine the attempted ref even on a
+   * clean thread and after a switch, never a successor using the same key. */
+  retireRevert(expected: SessionBinding, at: number): void {
+    this.db.tx(() => {
+      const { agentId, conversationId, engine, ref } = expected;
+      const current = this.get(agentId, conversationId, engine);
+      if (current?.ref === ref && (!same(current, expected) || current.accountId !== expected.accountId)) return;
+      // A new owner of the same ref must not inherit a global tombstone
+      // or a sweep request. Remove only our exact old binding in that case.
+      if (this.shared(expected)) {
+        if (current?.ref === ref) this.unbind(current);
+        return;
+      }
+      new KvRepo(this.db).set(HISTORY, identity(engine, ref), 'retired', at);
+      if (!unavailable(this.db, engine, ref, false)) throw new Error('Revert retirement was not recorded');
+      if (current?.ref === ref) {
+        // Cleanup failure cannot roll back the durable refusal.
+        try { this.remove(agentId, conversationId, engine, at); } catch { /* the fence still rejects the retired ref */ }
+      }
+    });
+  }
+
+  /** The explicit account purge retires even clean references before the first await. */
+  retireAccount(engine: EngineId, account: string, at: number): number {
+    return this.db.tx(() => {
+      const rows = this.db.all<{ agent_id: string; conversation_id: string }>(
+        'SELECT agent_id, conversation_id FROM engine_sessions WHERE engine = ? AND account_id = ?', [engine, account]);
+      for (const row of rows) this.retire(row.agent_id, row.conversation_id, engine, at, true);
+      return rows.length;
+    });
+  }
+
+  private retire(agentId: string, thread: string, engine: EngineId, at?: number, purge = false): void {
     const before = this.get(agentId, thread, engine);
-    if (before) this.supersede(before, at ?? before.updatedAt);
-    this.db.run('DELETE FROM engine_sessions WHERE agent_id = ? AND conversation_id = ? AND engine = ?', [agentId, thread ?? '', engine]);
+    if (!before) return;
+    this.supersede(before, at ?? before.updatedAt, purge);
+    this.unbind(before);
+  }
+
+  private unbind(before: SessionBinding): void {
+    if (this.db.run(`DELETE FROM engine_sessions WHERE agent_id = ? AND conversation_id = ? AND engine = ?
+      AND session_ref = ? AND generation = ? AND account_id IS ?`,
+      [before.agentId, before.conversationId, before.engine, before.ref, before.generation, before.accountId ?? null]).changes !== 1)
+      throw new Error('Session removal failed');
   }
 }
 

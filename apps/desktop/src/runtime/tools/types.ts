@@ -29,6 +29,8 @@ export type ToolContent =
   | { type: 'image'; mime: string; dataBase64: string };
 
 export interface ToolOutput {
+  /** Producer discarded output before presentation. Propagate across waits and guest redaction; never attest this copy. */
+  producerLoss?: true;
   /** Internal local-file observation, never rendered to the model. */
   fileObservation?: import('../../shared/model/context-ledger.ts').FileObservation;
   content: ToolContent[];
@@ -212,6 +214,8 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   watches?: SurfaceWatch;
   /** Withhold a prior result that may have been recorded before the current output policy. Never re-run it. */
   suppressResultReplay?(): boolean;
+  /** A snapshot of current access. An occupied call id can never supply it again, even in flight. */
+  freshOnly?: true;
   /**
    * Why this call cannot run as things stand – a priced app tool while paid use is off, a hard rule the call breaks (shell.exec:
    * adb from an agent's shell): refused before anyone is asked to approve it, with the rule's own sentence.

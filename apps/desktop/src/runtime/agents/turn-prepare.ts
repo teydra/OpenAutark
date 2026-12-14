@@ -350,7 +350,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const bound = engine.caps.sessions ? new SessionStore(services.db).get(plan.agent.id, plan.thread, engine.id) : undefined;
   const note = bound?.mode && bound.mode !== plan.mode.key ? modeChangeNote(services, bound.mode, plan.mode) : undefined;
   const staleResult = await staleCheck;
-  const { session, contextWindow, sinceSeq, seeded: rebuilt, prefix } = await chooseSession(services, plan, request, engine, account.id, route, info?.caps.contextTokens, key, native);
+  const { fence, session, contextWindow, sinceSeq, seeded: rebuilt, prefix } = await chooseSession(services, plan, request, engine, account.id, route, info?.caps.contextTokens, key, native);
   if (!session && !rebuilt) anew(); // a fresh session takes my learned tools here; a rebuilt one took them as it was built
   // S2 (session-key.ts): a resumed session runs on the system text and tools it started with – its "More tools" counted
   // against those – and gets its changed stable sections below; a session that starts now records what it starts with.
@@ -435,7 +435,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
 
   const trace = turnTrace(services, plan, session, engine, request.runId);
   return {
-    route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, stable: system, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
+    route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, fence, prompt: { ...prompt, stable: system, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
     ...(sessionStart ? { sessionStart } : {}),
     input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor), ...(shown ? { volatileSent: { sections: shown.sections, ...(changed ? { stable: changed.stable } : {}) } } : {}), ...(trace ? { trace } : {}),
     ...(results ? { splitParts: results.splitIds } : {}), // B-057: these parts are gathered when this turn ends done

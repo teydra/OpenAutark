@@ -140,8 +140,8 @@ test('claude stream: visible work updates, final answer, subagent isolation, too
   ]);
   assert.deepEqual(of('status'), [{ type: 'status', note: 'running npm test' }], 'a status line for the engine\'s own tools only');
   assert.deepEqual(of('tool_end'), [ // B-048: the full tool_result content rides along as output
-    { type: 'tool_end', callId: 'tu_1', ok: true, summary: 'All tests passed', output: 'All tests passed' },
-    { type: 'tool_end', callId: 'tu_2', ok: false, summary: 'Refused by policy', output: 'Refused by policy' },
+    { type: 'tool_end', callId: 'tu_1', ok: true, summary: 'All tests passed', outputComplete: true, output: 'All tests passed' },
+    { type: 'tool_end', callId: 'tu_2', ok: false, summary: 'Refused by policy', outputComplete: true, output: 'Refused by policy' },
   ]);
   assert.deepEqual(of('usage'), [{ type: 'usage', inputTokens: 1000, outputTokens: 40, cacheReadTokens: 900, contextTokens: 1000, costUsd: 0.12, modelCalls: 1 }], 'package C: one main-thread message_start, one model call');
 });

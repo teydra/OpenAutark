@@ -3,18 +3,23 @@
 // Owns: the SQL of context_items: row ↔ LedgerItem, id allocation (m<n> counting the thread's messages, t/s/r/a/f/c from one
 // counter per agent and thread – each the highest number used plus one, and rows are never deleted one by one, so a number is never used twice), the monotonic order, the agent's turn count in the chat (distinct runs –
 // the unit of a pin), pins, marks and the applied state of a rebuild, the copy that starts a fork's record (F26). B-049 F9: whether a row is NESTED (a call made
-// inside a code-mode script) is read with every row from its journal row – the call id there starts with "exec-"
+// inside a code-mode script) is derived only from admitted journal keys – the call id there starts with "exec-"
 // (shared NESTED_CALL_PREFIX) – so rows captured before F9 count too, without a column; a pin's room counts no nested row
 // and no checkpoint (a hand-over is pinned by the fold, not out of the room the agent keeps things in). KI-Runde 17.11.2026:
 // the rows of one tool by its journal name (callItems – the fold leaves the tasks.update calls that finished a task, Quests
 // round 20.11.2026: their arguments hold status done or dropped) and a pin set directly (pin).
 // Never: decides what to capture or mark, reads originals or deletes rows other than a removed chat's.
 
+import { randomUUID } from 'node:crypto';
+import { KvRepo } from '../../store/kv.ts';
+import { isSplitThread } from '../../../shared/model/splits.ts';
+import type { LedgerProjection } from '../../contracts/ledger.ts';
+import type { FileStore } from '../../contracts.ts';
 import type { Db } from '../../db/database.ts';
+import { RUN_ACCESS, readJournal, omission, unresolved, type JournalReader } from './originals.ts';
 import { TRACE_CALL_PREFIX } from '../../../shared/model/subconscious.ts';
 import { CODE_EXEC, CODE_WAIT } from '../../engines/code-mode.ts';
-import { REPLAYABLE_ITEM } from './originals.ts';
-import { KIND_PREFIX, NESTED_CALL_PREFIX, type FileObservation, type LedgerItem, type LedgerKind, type LedgerState, type MarkBy } from '../../../shared/model/context-ledger.ts';
+import { KIND_PREFIX, type FileObservation, type LedgerItem, type LedgerKind, type LedgerState, type MarkBy } from '../../../shared/model/context-ledger.ts';
 
 export interface LedgerRow {
   agent_id: string;
@@ -41,43 +46,39 @@ export interface LedgerRow {
   /** B-049 F9: 1 when the row is a call made inside a code-mode script (read from its journal row, not stored). */
   nested?: number;
   file_observation?: string | null;
+  pc?: string | null;
 }
 
 export type ReplayChange = Pick<LedgerRow, 'order' | 'tokens' | 'state' | 'applied' | 'condensed'>;
 
 export type NewRow = Pick<LedgerRow, 'agent_id' | 'conversation_id' | 'kind' | 'run_id' | 'created_at' | 'tokens' | 'title' | 'origin_engine' | 'origin_model' | 'ref' | 'bytes'>;
 
-// SQLite evaluates CASE lazily. Neither json_valid nor json_extract may inspect a withheld result.
-const RESULT = `ri.kind = 'tool_result' AND ri.run_id = context_items.run_id
-  AND (ri.name IS NOT NULL OR context_items.pruned_at IS NULL) AND (${REPLAYABLE_ITEM})`;
-const CALL_ID = `CASE WHEN ${RESULT} THEN CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.callId') END END`;
-const SHOW = `(CASE WHEN kind IN ('tool', 'skill', 'file') THEN ref GLOB 'item:*' AND EXISTS (
-  SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND ${RESULT})
-  WHEN ref GLOB 'item:*' THEN NOT EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
-    AND ri.kind IN ('tool_call', 'tool_result'))
-  ELSE 1 END)`;
-
-/** B-049 F9: a tool/skill/file row whose journal result names an "exec-" call id (the prefix has no LIKE wildcard). */
-const NESTED = `COALESCE(kind IN ('tool', 'skill', 'file') AND ref LIKE 'item:%' AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
-  AND (${CALL_ID}) LIKE '${NESTED_CALL_PREFIX}%'), 0)`;
-const COLUMNS = `(SELECT CASE WHEN ${RESULT} THEN CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.fileObservation') END END
-  FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND context_items.ref LIKE 'item:%') AS file_observation,
-  agent_id, conversation_id, item_id, kind, run_id, "order", created_at, tokens,
-  CASE WHEN ${SHOW} THEN title ELSE '' END AS title, state, CASE WHEN ${SHOW} THEN condensed END AS condensed,
-  pinned_until, origin_engine, origin_model, ref, applied, marked_by, CASE WHEN ${SHOW} THEN mark_reason END AS mark_reason,
-  marked_at, bytes, pruned_at, ${NESTED} AS nested`;
+const COLUMNS = `agent_id, conversation_id, item_id, kind, run_id, "order", created_at, tokens, title, state, condensed, pinned_until, origin_engine, origin_model, ref, applied, marked_by, mark_reason, marked_at, bytes, pruned_at`;
+// Stage local and PC previews alike. Even a mislabeled row can point at a
+// denied tool. SQLite CASE keeps its title, condensation and reason unread.
+const DEFER = `kind IN ('tool','skill','file') OR (ref GLOB 'item:*' AND EXISTS (
+  SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
+    AND (ri.kind IN ('tool_call','tool_result') OR ri.name = 'chat.search')))`;
+const PROJECTED = COLUMNS.replace('title', `CASE WHEN ${DEFER} THEN '' ELSE title END AS title`)
+  .replace('condensed', `CASE WHEN ${DEFER} THEN NULL ELSE condensed END AS condensed`)
+  .replace('mark_reason', `CASE WHEN ${DEFER} THEN NULL ELSE mark_reason END AS mark_reason`) + ', pc';
+const PIN_FIELDS = COLUMNS.replace('title', "'' AS title").replace('condensed', 'NULL AS condensed').replace('mark_reason', 'NULL AS mark_reason');
+const SOURCE = 'agent_id, conversation_id, item_id, kind, run_id, ref, state, origin_engine, pruned_at';
+const POSTED = `kind = 'assistant' AND ref GLOB 'item:?*' AND pruned_at IS NULL AND state IN ('keep','condensed')
+  AND EXISTS (SELECT 1 FROM run_items ri JOIN runs r ON r.id = ri.run_id AND r.agent_id = context_items.agent_id
+    WHERE ri.id = substr(context_items.ref, 6) AND CASE WHEN ri.kind = 'note' AND ri.name IS NOT 'chat.search' AND ri.run_id = context_items.run_id AND ${RUN_ACCESS}
+      THEN CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.messageId') IS NOT NULL OR json_extract(ri.data, '$.visibility') = 'notify' OR json_extract(ri.data, '$.messageIds') IS NOT NULL END END)`;
+const REPLACEMENT = 'ledger-pending-replacement';
 const KEY = 'agent_id = ? AND conversation_id = ?';
 
 export const REPLAY_SQL = {
-  changed: `SELECT "order", tokens, state, applied, CASE WHEN ${SHOW} THEN condensed END AS condensed FROM context_items WHERE ${KEY} AND state <> applied AND NOT ${NESTED} AND "order" >= ? ORDER BY "order"`,
-  view: `SELECT ${COLUMNS} FROM context_items WHERE ${KEY}
+  changed: `SELECT ${SOURCE}, "order", tokens, applied, CASE WHEN ${DEFER} THEN NULL ELSE condensed END AS condensed, pc FROM context_items WHERE ${KEY} AND state <> applied AND "order" >= ? ORDER BY "order"`,
+  view: `SELECT ${PROJECTED} FROM context_items WHERE ${KEY}
         AND (state <> 'hidden' OR CASE WHEN kind = 'tool' AND COALESCE(origin_engine, '') IN ('', 'codex') AND ref GLOB 'item:*'
           THEN EXISTS (SELECT 1 FROM run_items WHERE id = substr(context_items.ref, 6) AND (name IN (?, ?) OR name IS NULL)) ELSE 0 END)
         ORDER BY "order"`,
-  lines: `SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND state <> 'hidden'
-        AND (kind = 'message' OR (kind = 'assistant' AND ref LIKE 'item:%'
-          AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND ri.kind = 'note'
-            AND (json_extract(ri.data, '$.messageId') IS NOT NULL OR json_extract(ri.data, '$.visibility') = 'notify' OR json_extract(ri.data, '$.messageIds') IS NOT NULL))))
+  lines: `SELECT ${PROJECTED} FROM context_items WHERE ${KEY} AND state <> 'hidden'
+        AND (kind = 'message' OR (${POSTED}))
         ORDER BY "order"`,
 };
 
@@ -108,22 +109,53 @@ export function toItem(row: LedgerRow, turns: number): LedgerItem {
 export class LedgerStore {
   private readonly db: Db;
 
-  constructor(db: Db) {
+  private readonly files?: Pick<FileStore, 'path'>;
+
+  constructor(db: Db, files?: Pick<FileStore, 'path'>) {
     this.db = db;
+    this.files = files;
   }
 
-  row(agentId: string, conversationId: string, itemId: string): LedgerRow | undefined {
-    return this.db.get<LedgerRow>(`SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND item_id = ?`, [agentId, conversationId, itemId]);
+  row(agentId: string, conversationId: string, itemId: string, restoring = false): LedgerRow | undefined {
+    // A pin needs no preview, even for an authorized reply with a stored quote.
+    const fields = restoring ? PIN_FIELDS : PROJECTED;
+    const filter = restoring ? " AND kind = 'message' AND pc IS NULL" : '';
+    return this.db.get<LedgerRow>(`SELECT ${fields} FROM context_items WHERE ${KEY} AND item_id = ?${filter}`, [agentId, conversationId, itemId]);
+  }
+
+  /** A PC mark is no authority to read a preview. Load those words only for an admitted, visible fallback. */
+  originalRow(agentId: string, thread: string, id: string): LedgerRow | undefined {
+    const fields = PROJECTED.replaceAll(DEFER, `pc IS NOT NULL OR ${DEFER}`);
+    return this.db.get(`SELECT ${fields} FROM context_items WHERE ${KEY} AND item_id = ?`, [agentId, thread, id]);
+  }
+
+  /** Only rows for which a preview has been admitted, never the rest of the thread. */
+  previews(rows: LedgerRow[]): void {
+    if (!rows.length) return;
+    const ids = rows.map(row => [row.agent_id, row.conversation_id, row.item_id]);
+    for (const { idx, title, condensed, mark_reason } of this.db.all<Pick<LedgerRow, 'title' | 'condensed' | 'mark_reason'> & { idx: number }>(
+      `SELECT j.key AS idx, c.title, c.condensed, c.mark_reason FROM json_each(?) j CROSS JOIN context_items c
+       ON c.agent_id = j.value ->> 0 AND c.conversation_id = j.value ->> 1 AND c.item_id = j.value ->> 2`,
+      [JSON.stringify(ids)])) Object.assign(rows[idx], { title, condensed, mark_reason });
+  }
+
+  /** A quote needs one unambiguous kept source in this thread. Never select its stored preview. */
+  quoteMeta(agentId: string, thread: string, id: string) {
+    const matches = this.db.all<Pick<LedgerRow, 'agent_id' | 'kind' | 'ref' | 'state' | 'pruned_at'>>(
+      `SELECT agent_id, kind, ref, state, pruned_at FROM context_items WHERE ${KEY} AND ref = ? LIMIT 2`,
+      [agentId, thread, `msg:${id}`]);
+    const row = matches[0];
+    return matches.length === 1 && row.state === 'keep' && row.pruned_at === null ? { ...row, mark_reason: null } : undefined;
   }
 
   byRef(agentId: string, conversationId: string, ref: string): LedgerRow | undefined {
-    return this.db.get<LedgerRow>(`SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND ref = ?`, [agentId, conversationId, ref]);
+    return this.db.get<LedgerRow>(`SELECT ${PROJECTED} FROM context_items WHERE ${KEY} AND ref = ?`, [agentId, conversationId, ref]);
   }
 
   rows(agentId: string, conversationId: string, since?: number, kinds?: readonly LedgerKind[]): LedgerRow[] {
     const kindFilter = kinds?.length ? ` AND kind IN (${kinds.map(() => '?').join(', ')})` : '';
     return this.db.all<LedgerRow>(
-      `SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND "order" >= ?${kindFilter} ORDER BY "order"`,
+      `SELECT ${PROJECTED} FROM context_items WHERE ${KEY} AND "order" >= ?${kindFilter} ORDER BY "order"`,
       [agentId, conversationId, since ?? 0, ...(kinds?.length ? kinds : [])],
     );
   }
@@ -135,17 +167,29 @@ export class LedgerStore {
     );
   }
 
-  /** For the rebuild notice: only id/state, plus the provenance needed to exclude an unrestorable hidden tool. */
-  noticeRows(agentId: string, conversationId: string): Array<Pick<LedgerRow, 'item_id' | 'state' | 'kind' | 'ref' | 'run_id' | 'origin_engine' | 'pruned_at'> & { result_name: string | null }> {
-    return this.db.all(
-      `SELECT item_id, state, kind, ref, run_id, origin_engine, pruned_at,
-         CASE WHEN kind IN ('tool', 'skill', 'file') AND ref GLOB 'item:*' THEN
-           (SELECT ri.name FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND ${RESULT})
-         END AS result_name
-       FROM context_items WHERE ${KEY} AND state <> 'keep' AND mark_reason IS NOT 'deleted by its author'
-         AND NOT (state = 'hidden' AND pruned_at IS NOT NULL) AND NOT ${NESTED}
+  /** The notice never reads ledger previews or hidden originals. */
+  noticeRows(agentId: string, conversationId: string) {
+    return this.db.all<LedgerRow>(
+      `SELECT ${SOURCE} FROM context_items WHERE ${KEY} AND state <> 'keep' AND CASE WHEN kind = 'message' THEN mark_reason IS NOT 'deleted by its author' ELSE 1 END
+         AND NOT (state = 'hidden' AND pruned_at IS NOT NULL)
        ORDER BY "order" DESC`, [agentId, conversationId],
     );
+  }
+
+  private topLevel(rows: LedgerRow[]) {
+    const journal = readJournal(this.db, rows, false, { files: this.files });
+    return rows.filter(row => !row.nested && !unresolved(journal, row));
+  }
+
+  observations(journal: JournalReader) {
+    const wanted = [...journal].filter(([row, meta]) => meta.callId !== undefined && !omission(journal, row));
+    if (!wanted.length) return;
+    for (const { idx, observation } of this.db.all<{ idx: number; observation: string | null }>(
+      `SELECT j.key AS idx, json_extract(ri.data, '$.fileObservation') AS observation
+       FROM json_each(?) j CROSS JOIN run_items ri ON ri.id = j.value`,
+      [JSON.stringify(wanted.map(([, meta]) => meta.id))])) {
+      (wanted[idx][0] as LedgerRow).file_observation = observation;
+    }
   }
 
   /** Only the lines relevant to chat reach; hidden history cannot spend this budget. */
@@ -156,10 +200,12 @@ export class LedgerStore {
   }
 
   pinnedIds(agentId: string, conversationId: string, since: number, turns: number): string[] {
-    return this.db.all<{ item_id: string }>(
-      `SELECT item_id FROM context_items WHERE ${KEY} AND "order" >= ? AND pinned_until >= ?`,
+    const rows = this.db.all<LedgerRow>(
+      `SELECT ${SOURCE} FROM context_items WHERE ${KEY} AND "order" >= ? AND pinned_until >= ?`,
       [agentId, conversationId, since, turns],
-    ).map(({ item_id }) => item_id);
+    );
+    const journal = readJournal(this.db, rows, false, { files: this.files });
+    return rows.filter(row => !unresolved(journal, row)).map(row => row.item_id);
   }
 
   /** The agent's turns in the chat so far (distinct runs that captured items) – pins count in these. */
@@ -177,10 +223,14 @@ export class LedgerStore {
     return this.db.get(`SELECT 1 AS hit FROM context_items WHERE ${KEY} AND run_id = ? AND kind IN ('assistant', 'tool', 'checkpoint') LIMIT 1`, [agentId, conversationId, runId]) !== undefined;
   }
 
+  lastOrder(agentId: string, conversationId: string): number {
+    return Number(this.db.get<{ n: number | null }>(`SELECT MAX("order") AS n FROM context_items WHERE ${KEY}`, [agentId, conversationId])?.n ?? 0);
+  }
+
   /** Inserts a new row with the next order and id; returns it. Call inside a transaction. */
   insert(input: NewRow): LedgerRow {
     const { agent_id: agentId, conversation_id: conversationId } = input;
-    const order = Number(this.db.get<{ n: number | null }>(`SELECT MAX("order") AS n FROM context_items WHERE ${KEY}`, [agentId, conversationId])?.n ?? 0) + 1;
+    const order = this.lastOrder(agentId, conversationId) + 1;
     const message = input.kind === 'message'; // messages count apart (m1, m2 …); t/s/r/a/f/c share one counter
     const last = this.db.get<{ n: number | null }>(`SELECT MAX(CAST(substr(item_id, 2) AS INTEGER)) AS n FROM context_items WHERE ${KEY} AND kind ${message ? '=' : '<>'} 'message'`, [agentId, conversationId])?.n;
     const itemId = `${KIND_PREFIX[input.kind]}${Number(last ?? 0) + 1}`;
@@ -189,7 +239,7 @@ export class LedgerStore {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [agentId, conversationId, itemId, input.kind, input.run_id, order, input.created_at, input.tokens, input.title, input.ref, input.origin_engine, input.origin_model, input.bytes],
     );
-    return this.row(agentId, conversationId, itemId)!;
+    return { ...this.row(agentId, conversationId, itemId)!, title: input.title };
   }
 
   /** A capture seen again (a journal update): fresher title, tokens and size. */
@@ -202,16 +252,21 @@ export class LedgerStore {
     return { ...row, title, tokens, bytes };
   }
 
-  setMark(row: LedgerRow, mark: { state: LedgerState; condensed: string | null; by: MarkBy; reason: string; at: number; pinnedUntil?: number }): void {
+  setMark(row: LedgerRow, mark: { state: LedgerState; condensed: string | null | undefined; by: MarkBy; reason: string; at: number; pinnedUntil?: number }): void {
+    const summary = mark.condensed === undefined ? [] : [mark.condensed];
     this.db.run(
-      `UPDATE context_items SET state = ?, condensed = ?, marked_by = ?, mark_reason = ?, marked_at = ?, pinned_until = COALESCE(?, pinned_until) WHERE ${KEY} AND item_id = ?`,
-      [mark.state, mark.condensed, mark.by, mark.reason, mark.at, mark.pinnedUntil ?? null, row.agent_id, row.conversation_id, row.item_id],
+      `UPDATE context_items SET state = ?, ${summary.length ? 'condensed = ?, ' : ''}marked_by = ?, mark_reason = ?, marked_at = ?, pinned_until = COALESCE(?, pinned_until) WHERE ${KEY} AND item_id = ?`,
+      [mark.state, ...summary, mark.by, mark.reason, mark.at, mark.pinnedUntil ?? null, row.agent_id, row.conversation_id, row.item_id],
     );
   }
 
   /** B-050 K5: the tokens of the items pinned at least until `atLeast` (KEEP_PIN: the items kept for good) – B-049 F9: nested rows cost none. */
-  pinnedTokens(agentId: string, conversationId: string, atLeast: number): number {
-    return Number(this.db.get<{ n: number | null }>(`SELECT SUM(tokens) AS n FROM context_items WHERE ${KEY} AND pinned_until >= ? AND kind <> 'checkpoint' AND NOT ${NESTED}`, [agentId, conversationId, atLeast])?.n ?? 0);
+  pinnedTokens(agentId: string, conversationId: string, atLeast: number, metadataOnly = false): number {
+    // Restore cannot inspect historical calls even to discount nested pins.
+    if (metadataOnly) return this.db.get<{ n: number }>(`SELECT total(max(0, tokens)) AS n FROM context_items
+      WHERE ${KEY} AND pinned_until >= ? AND kind <> 'checkpoint'`, [agentId, conversationId, atLeast])!.n;
+    return this.topLevel(this.db.all<LedgerRow>(`SELECT ${SOURCE}, tokens FROM context_items WHERE ${KEY} AND pinned_until >= ? AND kind <> 'checkpoint'`, [agentId, conversationId, atLeast]))
+      .reduce((n, row) => n + Number(row.tokens), 0);
   }
 
   /** Pins a row until the turn count `until` (the fold pins its hand-over for good). */
@@ -225,9 +280,7 @@ export class LedgerStore {
    */
   postedItems(agentId: string, conversationId: string): Set<string> {
     return new Set(this.db.all<{ item_id: string }>(
-      `SELECT item_id FROM context_items WHERE ${KEY} AND kind = 'assistant' AND ref LIKE 'item:%'
-         AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND ri.kind = 'note'
-           AND (json_extract(ri.data, '$.messageId') IS NOT NULL OR json_extract(ri.data, '$.visibility') = 'notify' OR json_extract(ri.data, '$.messageIds') IS NOT NULL))`,
+      `SELECT item_id FROM context_items WHERE ${KEY} AND ${POSTED}`,
       [agentId, conversationId],
     ).map((row) => row.item_id));
   }
@@ -237,69 +290,127 @@ export class LedgerStore {
    * target's name); `argsLike`: only those whose journaled arguments match one of these LIKE patterns.
    */
   callItems(agentId: string, conversationId: string, name: string, argsLike: readonly string[] = []): Set<string> {
-    // A row may point at the call or at its result: the arguments are read from the call with the same callId in that run.
-    const like = (alias: string) => argsLike.map(() => `CAST(json_extract(${alias}.data, '$.args') AS TEXT) LIKE ?`).join(' OR ');
-    const args = argsLike.length ? ` AND EXISTS (SELECT 1 FROM run_items c WHERE c.run_id = ri.run_id AND c.kind = 'tool_call'
-         AND json_extract(c.data, '$.callId') = json_extract(ri.data, '$.callId') AND (${like('c')}))` : '';
-    return new Set(this.db.all<{ item_id: string }>(
-      `SELECT item_id FROM context_items WHERE ${KEY} AND kind = 'tool' AND ref LIKE 'item:%'
-         AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND ri.name = ?${args})`,
-      [agentId, conversationId, name, ...argsLike],
-    ).map((row) => row.item_id));
+    const journal = this.toolJournal(agentId, conversationId, "kind = 'tool' AND state IN ('keep','condensed')");
+    const wanted = [...journal].filter(([row, meta]) => meta.name === name && !omission(journal, row));
+    if (!wanted.length || !argsLike.length) return new Set(wanted.map(([row]) => row.item_id));
+    const like = argsLike.map(() => "CAST(json_extract(c.data, '$.args') AS TEXT) LIKE ?").join(' OR ');
+    return new Set(this.db.all<{ idx: number }>(
+      `SELECT j.key AS idx FROM json_each(?) j CROSS JOIN run_items c ON c.id = j.value WHERE ${like}`,
+      [JSON.stringify(wanted.map(([, meta]) => meta.callKey)), ...argsLike],
+    ).map(({ idx }) => wanted[idx][0].item_id));
   }
 
-  /** The newest `limit` rows of the subconscious's calls (their journal call id starts with TRACE_CALL_PREFIX), hidden ones left out. */
-  traceRows(agentId: string, conversationId: string, limit: number): LedgerRow[] {
+  private toolJournal(agentId: string, conversationId: string, filter: string) {
+    return readJournal(this.db, this.db.all<LedgerRow>(
+      `SELECT ${SOURCE} FROM context_items WHERE ${KEY} AND ${filter} AND ref GLOB 'item:?*' AND pruned_at IS NULL`,
+      [agentId, conversationId]), false, { files: this.files });
+  }
+
+  /** Select the trace page by admitted keys before fetching its ledger previews. */
+  traceRows(agentId: string, conversationId: string, limit: number) {
+    const journal = this.toolJournal(agentId, conversationId, "state <> 'hidden' AND kind IN ('tool','skill','file')");
+    const ids = [...journal].filter(([, meta]) => meta.callId?.startsWith(TRACE_CALL_PREFIX)).map(([row]) => row.item_id);
     return this.db.all<LedgerRow>(
-      `SELECT ${COLUMNS} FROM context_items WHERE ${KEY} AND state <> 'hidden' AND kind IN ('tool', 'skill', 'file') AND ref LIKE 'item:%'
-         AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND (${CALL_ID}) GLOB '${TRACE_CALL_PREFIX}*')
-       ORDER BY "order" DESC LIMIT ?`,
-      [agentId, conversationId, limit],
+      `SELECT ${PROJECTED} FROM context_items WHERE ${KEY} AND item_id IN (SELECT value FROM json_each(?))
+       ORDER BY "order" DESC LIMIT ?`, [agentId, conversationId, JSON.stringify(ids), limit],
     ).reverse();
   }
 
   /** Items whose state differs from what the native session holds. */
-  changed(agentId: string, conversationId: string, from = 0): ReplayChange[] {
-    return this.db.all<ReplayChange>(REPLAY_SQL.changed, [agentId, conversationId, from]);
+  changed(agentId: string, conversationId: string, from = 0): LedgerRow[] {
+    return this.topLevel(this.db.all<LedgerRow>(REPLAY_SQL.changed, [agentId, conversationId, from]));
   }
 
   /** The journaled calls behind kept rows that carry no file observation (rows from before it was recorded). Local calls that did not fail. */
   unobservedCalls(agentId: string, conversationId: string): Array<{ item_id: string; name: string; args: string | null }> {
+    const journal = this.toolJournal(agentId, conversationId, "state = 'keep' AND kind IN ('tool','file')");
+    const wanted = [...journal].flatMap(([row, meta]) => meta.callKey && !omission(journal, row)
+      ? [[row.item_id, meta.id, meta.callKey]] : []);
+    if (!wanted.length) return [];
     return this.db.all(
-      `WITH wanted AS MATERIALIZED (
-         SELECT context_items.item_id, ri.run_id, json_extract(ri.data, '$.callId') AS call_id
-         FROM context_items CROSS JOIN run_items ri ON ri.id = substr(context_items.ref, 6)
-         WHERE ${KEY} AND state = 'keep' AND context_items.kind IN ('tool', 'file') AND ref LIKE 'item:%'
-           AND CASE WHEN ${RESULT} THEN CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.fileObservation') IS NULL AND json_extract(ri.data, '$.ok') IS NOT 0 END END
-       ), runs AS (SELECT DISTINCT run_id FROM wanted)
-       SELECT wanted.item_id, c.name, json_extract(c.data, '$.args') AS args
-       FROM runs CROSS JOIN run_items c INDEXED BY run_items_run ON c.run_id = runs.run_id
-       CROSS JOIN wanted ON wanted.run_id = c.run_id AND wanted.call_id = CASE WHEN c.kind = 'tool_call' AND c.name <> 'chat.search'
-         THEN CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.callId') END END
-       WHERE CASE WHEN c.kind = 'tool_call' AND c.name <> 'chat.search'
-         THEN CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.device') IS NULL END END`,
-      [agentId, conversationId],
-    );
+      `SELECT j.value ->> 0 AS item_id, c.name, json_extract(c.data, '$.args') AS args
+       FROM json_each(?) j CROSS JOIN run_items r ON r.id = j.value ->> 1 CROSS JOIN run_items c ON c.id = j.value ->> 2
+       WHERE json_extract(r.data, '$.fileObservation') IS NULL AND json_extract(r.data, '$.ok') IS NOT 0
+         AND json_extract(c.data, '$.device') IS NULL`, [JSON.stringify(wanted)]);
   }
 
   /** Stale warnings not yet represented in the rebuilt ledger view. */
-  pendingStale(agentId: string, conversationId: string, since?: number): string[] {
-    return this.db.all<{ condensed: string }>(
-      `SELECT condensed FROM context_items WHERE ${KEY} AND state = 'condensed' AND (state <> applied OR (? IS NOT NULL AND marked_at >= ?))
-         AND marked_by = 'stale' AND NOT ${NESTED}
-         AND (${SHOW} OR (run_id IS NULL AND NOT EXISTS (SELECT 1 FROM run_items WHERE id = substr(context_items.ref, 6))))
-       ORDER BY "order"`,
+  pendingStale(agentId: string, conversationId: string, since?: number): LedgerRow[] {
+    return this.topLevel(this.db.all<LedgerRow>(
+      `SELECT ${PROJECTED} FROM context_items WHERE ${KEY} AND state = 'condensed' AND (state <> applied OR (? IS NOT NULL AND marked_at >= ?)) AND marked_by = 'stale' ORDER BY "order"`,
       [agentId, conversationId, since ?? null, since ?? null],
-    ).map((row) => row.condensed).filter(Boolean);
+    ));
+  }
+
+  // A verified, visible tool becomes opaque on hide. Preserve the need to
+  // replace the native prefix, not its name, size, id or original. Rotate on
+  // subsequent marks too: a view read before them cannot acknowledge them.
+  // One local row, never exported. No row = initial generation; a bare UUID
+  // is pending. Acknowledgement preserves its identity for late continuations.
+  generation(agentId: string, thread: string): string | undefined {
+    const row = this.db.get<{ value: string }>('SELECT value FROM kv WHERE ns = ? AND key = ?', [REPLACEMENT, JSON.stringify([agentId, thread])]);
+    if (!row) return;
+    const value: unknown = JSON.parse(row.value);
+    if (typeof value !== 'string' || !/^(?:done:)?[0-9a-f-]{36}$/.test(value)) throw new Error('Invalid replacement generation');
+    return value;
+  }
+
+  replacement(agentId: string, thread: string): string | undefined {
+    const value = this.generation(agentId, thread);
+    return value?.startsWith('done:') ? undefined : value;
+  }
+
+  beforeMarks(agentId: string, thread: string, hides: string[], at: number): void {
+    if (isSplitThread(thread)) return;
+    if (!this.replacement(agentId, thread)) {
+      if (!hides.length) return;
+      const rows = this.db.all<LedgerRow>(`SELECT ${SOURCE} FROM context_items WHERE ${KEY}
+        AND kind IN ('tool','skill','file') AND state IN ('keep','condensed')
+        AND item_id IN (SELECT value FROM json_each(?))`, [agentId, thread, JSON.stringify(hides)]);
+      const journal = readJournal(this.db, rows, false, { files: this.files });
+      if (!rows.some(row => !row.nested && journal.get(row)?.callKey && !omission(journal, row))) return;
+    }
+    new KvRepo(this.db).set(REPLACEMENT, JSON.stringify([agentId, thread]), randomUUID(), at);
+  }
+
+  /** Insert/update triggers assign a new monotonic changed value even to
+   * same-state edits; count catches deletes that don't touch the newest row. */
+  revision(agentId: string, thread: string) {
+    return this.db.get<{ through: number; version: number; count: number }>(
+      `SELECT coalesce(max("order"),0) AS through, coalesce(max(changed),0) AS version, count(*) AS count
+       FROM context_items WHERE ${KEY}`, [agentId, thread])!;
+  }
+
+  pendingRevisions(agentId: string, thread: string): LedgerProjection['changes'] {
+    return this.db.all<LedgerProjection['changes'][number]>(
+      `SELECT item_id AS itemId, state, changed, "order" FROM context_items WHERE ${KEY} AND state <> applied ORDER BY "order"`,
+      [agentId, thread]);
+  }
+
+  /** Inside the binding transaction. No numeric-only acknowledgement. */
+  applied(agentId: string, thread: string, proof: LedgerProjection, nonce?: string): void {
+    this.db.tx(() => {
+      if (!proof.complete || !proof.through || proof.through !== this.lastOrder(agentId, thread)
+        || !proof.unchanged(agentId, thread, true) || this.replacement(agentId, thread) !== nonce)
+        throw new Error('Ledger projection changed or incomplete');
+      // Never let an order stand in for proof that an omitted row was
+      // validated. Every pending revision must be present in the sealed set.
+      const applied = this.db.run(`UPDATE context_items SET applied = state WHERE ${KEY} AND state <> applied
+        AND (item_id, state, changed, "order") IN
+          (SELECT value ->> '$.itemId', value ->> '$.state', value ->> '$.changed', value ->> '$.order' FROM json_each(?))`,
+        [agentId, thread, JSON.stringify(proof.changes)]);
+      if (applied.changes !== proof.changes.length) throw new Error('Ledger coverage mismatch');
+      if (this.db.get(`SELECT 1 FROM context_items WHERE ${KEY} AND state <> applied`, [agentId, thread])
+        || (nonce && this.db.run('UPDATE kv SET value = ? WHERE ns = ? AND key = ? AND value = ?',
+          [JSON.stringify('done:' + nonce), REPLACEMENT, JSON.stringify([agentId, thread]), JSON.stringify(nonce)]).changes !== 1))
+        throw new Error('Ledger projection not applied');
+    });
   }
 
   /** A mark the agent set itself (context.fold) that the native session does not hold yet. */
   foldPending(agentId: string, conversationId: string): boolean {
-    return this.db.get<{ n: number }>(`SELECT 1 AS n FROM context_items WHERE ${KEY} AND state <> applied AND marked_by IN ('fold', 'stale') AND NOT ${NESTED} LIMIT 1`, [agentId, conversationId]) !== undefined;
-  }
-
-  applied(agentId: string, conversationId: string, upTo: number): void {
-    this.db.run(`UPDATE context_items SET applied = state WHERE ${KEY} AND "order" <= ? AND state <> applied`, [agentId, conversationId, upTo]);
+    if (this.replacement(agentId, conversationId)) return true;
+    return this.topLevel(this.db.all<LedgerRow>(`SELECT ${SOURCE} FROM context_items WHERE ${KEY} AND state <> applied AND marked_by IN ('fold', 'stale')`, [agentId, conversationId])).length > 0;
   }
 
   pruned(row: Pick<LedgerRow, 'agent_id' | 'conversation_id' | 'item_id'>, at: number): void {
@@ -374,7 +485,7 @@ export class LedgerStore {
     return this.db.tx(() => {
       if (this.db.get(`SELECT 1 AS hit FROM context_items WHERE ${KEY} LIMIT 1`, [agentId, to])) return 0;
       const upTo = this.db.get<{ n: number | null }>(`SELECT MAX("order") AS n FROM context_items WHERE ${KEY} AND run_id = ?`, [agentId, from, runId])?.n;
-      const columns = 'kind, run_id, "order", created_at, tokens, title, state, condensed, pinned_until, origin_engine, origin_model, ref, applied, marked_by, mark_reason, marked_at, bytes, pruned_at';
+      const columns = 'pc, kind, run_id, "order", created_at, tokens, title, state, condensed, pinned_until, origin_engine, origin_model, ref, applied, marked_by, mark_reason, marked_at, bytes, pruned_at';
       return this.db.run(
         `INSERT INTO context_items (agent_id, conversation_id, item_id, ${columns}) SELECT agent_id, ?, item_id, ${columns} FROM context_items WHERE ${KEY} AND "order" <= ?`,
         [to, agentId, from, upTo ?? Number.MAX_SAFE_INTEGER],

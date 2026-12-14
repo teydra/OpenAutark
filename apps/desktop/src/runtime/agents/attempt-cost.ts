@@ -41,7 +41,7 @@ export function keptTotal(services: RuntimeServices, plan: TurnPlan, turn: Route
  */
 export function ownCost(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, result: EngineTurnResult, total: number, kept: number | undefined): { usd: number; total?: { ref: string; usd: number } } {
   const ref = result.session?.ref ?? turn.session?.ref; // an attempt that threw names no session: it ran on the one it resumed
-  if (ref) {
+  if (ref && turn.fence?.matches(services.db)) {
     try { new SessionStore(services.db).setCostTotal(plan.agent.id, plan.thread, turn.engine.id, { ref, usd: total }); } catch (error) {
       services.log.warn('keeping the session cost total failed', { agentId: plan.agent.id, error: String(error) });
     }

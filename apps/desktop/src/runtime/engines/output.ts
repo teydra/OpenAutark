@@ -12,3 +12,8 @@ export function boundOutput(text: string, cap = OUTPUT_CAP): string {
   const head = cap - tail - 40;
   return `${text.slice(0, head)}\n[… ${text.length - head - tail} characters cut …]\n${text.slice(-tail)}`;
 }
+
+/** A native output is the text the adapter received, not its bounded display copy. */
+export function eventOutput(text: string, complete = true): { output?: string; outputComplete?: true } {
+  return text ? { output: boundOutput(text), ...(complete && text.length <= OUTPUT_CAP ? { outputComplete: true as const } : {}) } : {};
+}

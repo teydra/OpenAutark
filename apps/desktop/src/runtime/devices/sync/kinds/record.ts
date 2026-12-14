@@ -18,7 +18,7 @@
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { Db } from '../../../db/database.ts';
 import { dropSessionsAfterTurn } from '../../../agents/sessions.ts';
-import { blobIdsOf } from '../../../context/ledger/originals.ts';
+import { visibleBlobs } from '../ledger-fetch.ts';
 import { DevicesRepo } from '../../repo.ts';
 import { needBlob } from '../blobs.ts';
 import { homeElsewhere } from '../home.ts';
@@ -165,10 +165,9 @@ export function recordKind(s: RuntimeServices, note?: Note): Kind {
       if (moved.length || !arrived.has(agentId)) arrived.set(agentId, moved.length ? ctx.from.id : arrived.get(agentId));
       later();
       for (const other of moved) queueMicrotask(() => changed?.('record', other)); // moved aside here: they travel as this device's change
-      for (const item of originals.items) {
-        let data: Record<string, unknown> = {};
-        try { data = JSON.parse(item.data) as Record<string, unknown>; } catch { continue; }
-        if (s.files && s.paths) for (const blob of blobIdsOf(data)) void needBlob(s, blob).catch(() => undefined);
+      if (s.files && s.paths && originals.items.length) {
+        const scope = { thread: String(row.conversation_id), item: String(row.item_id), pc: ctx.from.id };
+        for (const blob of visibleBlobs(s, agentId, scope)) void needBlob(s, blob).catch(() => undefined);
       }
     },
     drop: (key) => {

@@ -180,12 +180,22 @@ export class AcpEngine implements Engine {
     return { key, servers: [{ type: 'http', name: HUB, url, headers: [] }] };
   }
 
+  private checkOpen(input: EngineTurnInput, key?: string): void {
+    try { input.beforeDispatch?.(); }
+    catch (error) {
+      if (key) this.proxy.drop(key);
+      throw error; // a local refusal is not an account failure
+    }
+  }
+
   private async open(proc: AcpProcess, input: EngineTurnInput): Promise<LiveSession | EngineTurnResult> {
     const { key, servers } = await this.hub(proc, input);
+    this.checkOpen(input, key);
     try {
       const result = await proc.conn.request('session/new', { cwd: input.cwd, mcpServers: servers }, 60_000);
       const id = isRecord(result) ? str(result.sessionId) : undefined;
       if (!id || id.length > 500) throw new AcpRpcError('remote', -32603, 'no session id');
+      input.beforeDispatch?.(id);
       return proc.addSession(id, result, key);
     } catch (error) {
       if (key) this.proxy.drop(key);
@@ -200,6 +210,7 @@ export class AcpEngine implements Engine {
     if (!methods.length) return ended();
     const { key, servers } = await this.hub(proc, input);
     for (const method of methods) {
+      this.checkOpen(input, key);
       try {
         const result = await proc.conn.request(method, { sessionId: ref, cwd: input.cwd, mcpServers: servers }, 120_000);
         return proc.addSession(ref, result, key);
@@ -232,6 +243,7 @@ export class AcpEngine implements Engine {
     const { stable, volatile } = input.system;
     const context = [fresh && stable && `<my-instructions>\n${stable}\n</my-instructions>`, contextText(volatile)].filter(Boolean).join('\n\n');
     try {
+      input.beforeDispatch?.();
       return await runAcpTurn({ proc, session, input, context: context || undefined, readFile: this.deps.readFile ?? ((file) => fsp.readFile(file)), resumed: !fresh, cancelGraceMs: this.deps.cancelGraceMs, security: input.mcp || input.tools.length ? secureService(this.deps.security) : undefined }); // helper turns as before
     } finally {
       if (session.proxyKey) this.proxy.bind(session.proxyKey, undefined);

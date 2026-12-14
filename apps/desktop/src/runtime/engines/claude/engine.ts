@@ -197,6 +197,7 @@ export class ClaudeEngine implements Engine {
     const sessionId = resume ?? this.uuid();
     // A transcript-path session resumes from its path (or by id in the app's own project folder); B-057: a fork's first turn its parent.
     const target = resume ? this.forks.target(resume) : undefined;
+    const parent = resume && target?.fork ? this.forks.guard(resume, input) : undefined;
     const { rebuilt, grownFrom } = await this.rebuilds.before(resume);
     const agentTurn = Boolean(input.mcp || input.tools.length);
     await this.files.mkdir(this.deps.tempDir);
@@ -231,7 +232,8 @@ export class ClaudeEngine implements Engine {
       const env = secure ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
       const fresh = !resume && agentTurn ? { ref: sessionId, generation } : undefined; // B-080: announced at the CLI's system/init
       if (fresh || resume) this.trust.opened(input.account, fresh?.ref ?? resume!); // pending until the turn's end seals it
-      ran = await this.turns.attempt(exe.command, args, env, input, content, fresh, secure);
+      const dispatch = parent ? { ...input, beforeDispatch: () => { input.beforeDispatch?.(); parent(); } } : input;
+      ran = await this.turns.attempt(exe.command, args, env, dispatch, content, fresh, secure);
     } finally {
       for (const file of temp) await this.files.rm(file).catch(() => {});
     }
