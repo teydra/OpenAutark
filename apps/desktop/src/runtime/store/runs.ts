@@ -181,6 +181,10 @@ export class RunItemRepo {
   }
 
   update(id: string, patch: { data?: Record<string, unknown>; effectStatus?: RunItem['effectStatus'] }): void {
+    if (patch.data !== undefined && patch.effectStatus !== undefined) {
+      this.db.run('UPDATE run_items SET data = ?, effect_status = ? WHERE id = ?', [toJson(patch.data), patch.effectStatus, id]);
+      return;
+    }
     if (patch.data !== undefined) this.db.run('UPDATE run_items SET data = ? WHERE id = ?', [toJson(patch.data), id]);
     if (patch.effectStatus !== undefined) this.db.run('UPDATE run_items SET effect_status = ? WHERE id = ?', [patch.effectStatus, id]);
   }
