@@ -95,6 +95,7 @@ function Column(props: { view: View; date: string; items: Placed[]; nowMinute?: 
       onClick={(event) => { editing.value = { date, minute: minuteAt(event) }; }}
       onDragOver={allowDrop}
       onDrop={(event) => { const what = dragged(event); if (what) { event.preventDefault(); view.move(what.id, date, minuteAt(event, what.grab)); } }}>
+      {Array.from({ length: 24 }, (_, hour) => <span key={`h${hour}`} class="cal-line" style={{ top: `${hour * HOUR_PX}px` }} />)}
       {props.nowMinute !== undefined && <span class="cal-now" style={{ top: `${px(props.nowMinute)}px` }} />}
       {props.items.map((item) => (
         <Entry key={item.row.id} view={view} row={item.row} time={`${hhmm(item.from)}–${hhmm(item.to % DAY_MINUTES)}`}

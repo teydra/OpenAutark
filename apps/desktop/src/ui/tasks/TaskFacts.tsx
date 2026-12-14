@@ -1,9 +1,10 @@
 // A task's facts, first in its chat's details panel (chat/ChatDetails.tsx): Done and ⋯ (the task's menu), its time, the
-// notes and the person's own tool where the chat does not show them already, and its parts – a click folds one open.
+// notes and the person's own tool where the chat does not show them already, and its parts – a click folds one open, and so
+// is the part the route names (#/tasks/<part>).
 // Owns: the facts' markup and which part is folded open. Never: the chat's lines, the tool's body (TodoWidget.tsx), the
 // menu's items (task-menu.ts) or the task's data (lib/task-map.ts).
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { Task } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { wallOf, wallTime } from '../../shared/text/when.ts';
@@ -11,6 +12,7 @@ import { Markdown } from '../blocks/markdown.tsx';
 import { startOf } from '../chat/task-start.ts';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { dayZone } from '../lib/day-store.ts';
+import { route } from '../lib/router.ts';
 import { agentName, todoClock } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { Icon, IconButton } from '../lib/ui.tsx';
@@ -77,7 +79,10 @@ const order = (a: Task, b: Task) => Number(isFinished(a.status)) - Number(isFini
 export function TaskFacts(props: { roomId: string }) {
   const { roomId } = props;
   const task = useTask(roomId);
-  const [openPart, setOpenPart] = useState<string>();
+  const at = route.value.view === 'tasks' ? route.value.task : undefined;
+  const routed = at && at !== roomId ? at : undefined; // the part the route names is folded open
+  const [openPart, setOpenPart] = useState<string | undefined>(routed);
+  useEffect(() => { if (routed) setOpenPart(routed); }, [routed]);
   if (!task) return null;
   const now = todoClock.value;
   const parts = [...taskViews.value.values()].filter((item) => item.parentId === roomId).sort(order);
