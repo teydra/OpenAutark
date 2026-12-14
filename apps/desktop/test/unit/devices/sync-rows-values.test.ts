@@ -1,11 +1,9 @@
 // Rows between linked devices, what B-075 added (devices/sync/pull.ts, kinds/rows.ts, tables.ts): a streaming answer travels like
 // any message, with its live values; changes that come quickly go once, in their latest state; an answer
 // that ends after other lines moves to the end on the other PC too (a fresh seq there); a row naming a stored file
-// takes that file's row along (no text cache, no use count); knowledge rows travel without their embedding and a
-// removal follows; a plan login a PC found travels as metadata – the other PC gives it its own home, a PC with the
+// takes that file's row along (no text cache, no use count); a plan login a PC found travels as metadata – the other PC gives it its own home, a PC with the
 // same login keeps one account – and what else a PC found (an environment key) stays on it; such rows from before
-// (no event named them) are noted by the change list, so a link that synced before gets them; a memory file's old version
-// travels with its file's event.
+// (no event named them) are noted by the change list, so a link that synced before gets them.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,13 +11,11 @@ import path from 'node:path';
 import { agent } from '../chat/harness.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
-import type { KnowledgeItem } from '../../../src/shared/model/knowledge.ts';
 import type { AccountService, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { ConversationRepo } from '../../../src/runtime/chat/conversation-repo.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
-import { deleteRows, insertItem } from '../../../src/runtime/knowledge/rows.ts';
 import type { Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
@@ -88,7 +84,7 @@ test('a silent live row (a background run) that ends as the chat\'s last line ge
   assert.ok(after.seq > before, `a fresh seq at the end (${before} -> ${after.seq}), so no cursor here has passed it`);
 });
 
-test('a row naming a stored file takes the file\'s row along; knowledge rows travel without their embedding, and a removal follows', async () => {
+test('a row naming a stored file takes the file\'s row along', async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const b = makePc(net, 'dev_b');
@@ -103,22 +99,6 @@ test('a row naming a stored file takes the file\'s row along; knowledge rows tra
   await settle();
   assert.deepEqual({ ...b.h.db.get<Record<string, unknown>>('SELECT id, name, mime, size, text_preview, refs FROM files WHERE id = ?', [sha]) },
     { id: sha, name: 'plan.pdf', mime: 'application/pdf', size: 1234, text_preview: null, refs: 0 }, 'its metadata, not this PC\'s cache or count');
-
-  const item: KnowledgeItem = {
-    id: 'kn_1', scope: 'global', kind: 'fact', title: 'Firma', body: 'Die Firma heißt Berger.', tags: [], source: { kind: 'agent', trusted: false },
-    confidence: 0.7, pinned: false, recordedAt: 10, createdBy: 'ag_mara', uses: 0,
-  };
-  insertItem(a.h.db, item);
-  a.h.db.run("UPDATE knowledge SET uses = 4, embedding = x'0102' WHERE id = 'kn_1'");
-  a.h.bus.emit('knowledge.upserted', item);
-  await settle();
-  assert.deepEqual({ ...b.h.db.get<Record<string, unknown>>('SELECT body, uses, embedding FROM knowledge WHERE id = ?', ['kn_1']) }, { body: 'Die Firma heißt Berger.', uses: 0, embedding: null });
-  assert.ok(b.h.of('knowledge.upserted').some((known) => known.id === 'kn_1'), 'announced there');
-
-  deleteRows(a.h.db, ['kn_1']);
-  a.h.bus.emit('knowledge.removed', { ids: ['kn_1'] });
-  await settle();
-  assert.equal(b.h.db.get('SELECT 1 FROM knowledge WHERE id = ?', ['kn_1']), undefined, 'the removal followed');
 });
 
 test('a plan login a PC found travels as metadata: its own home on the other PC, one account where that login is too; an environment key stays', async () => {
@@ -159,35 +139,24 @@ test('a plan login a PC found travels as metadata: its own home on the other PC,
   assert.ok(new AccountRepo(a.h.db).get('acc_found'), 'a twin merged on B is no removal for A');
 });
 
-test('rows that never travelled reach a PC whose link has a cursor (stored files, knowledge, a plan login a PC found); a memory file\'s old version goes with its file', async () => {
+test('rows that never travelled reach a PC whose link has a cursor (stored files, a plan login a PC found)', async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const b = makePc(net, 'dev_b');
   link(a, b);
   (b.h.services as { paths: RuntimeServices['paths'] }).paths = { accounts: path.join('data', 'dev_b', 'accounts') } as RuntimeServices['paths'];
   const sha = 'c'.repeat(64);
-  const fact: KnowledgeItem = {
-    id: 'kn_old', scope: 'global', kind: 'fact', title: 'Firma', body: 'Die Firma heißt Berger.', tags: [], source: { kind: 'agent', trusted: false },
-    confidence: 0.7, pinned: false, recordedAt: 10, createdBy: 'ag_mara', uses: 0,
-  };
   // From before these tables travelled: rows on A that no event ever named, so they have no stamp.
   new FileRepo(a.h.db).insert({ id: sha, name: 'logo.png', mime: 'image/png', size: 99, createdAt: 5 });
-  insertItem(a.h.db, fact);
   new AccountRepo(a.h.db).save({ id: 'acc_found', label: 'Codex', provider: 'codex', auth: 'cli', detected: true, email: 'lena@example.com', state: 'ok', priority: 0, enabled: true, createdAt: 1 });
   a.h.clock.advance(1000);
   await settle();
 
   assert.equal(await a.sync.catchUp('dev_b'), true, 'the next link-up');
   assert.equal(b.h.db.get<{ name: string }>('SELECT name FROM files WHERE id = ?', [sha])?.name, 'logo.png', 'the stored file\'s row');
-  assert.equal(b.h.db.get<{ body: string }>('SELECT body FROM knowledge WHERE id = ?', ['kn_old'])?.body, 'Die Firma heißt Berger.', 'the knowledge row');
   assert.equal(new AccountRepo(b.h.db).get('acc_found')?.home, path.join('data', 'dev_b', 'accounts', 'codex', 'acc_found'), 'the plan login A found');
   const stamped = a.numbers.counter();
   a.restart(); // the next start of the app
   assert.ok(await a.sync.catchUp('dev_b'));
   assert.equal(a.numbers.counter(), stamped, 'stamped once: the next start stamps nothing again');
-
-  insertItem(a.h.db, { ...fact, id: 'kn_v1', body: 'Die alte Fassung.', expiredAt: 20, supersedes: 'notes:firma.md' });
-  a.h.bus.emit('knowledge.upserted', { ...fact, id: 'notes:firma.md', body: 'Die neue Fassung.' }); // the memory file's event
-  await settle();
-  assert.equal(b.h.db.get<{ supersedes: string }>('SELECT supersedes FROM knowledge WHERE id = ?', ['kn_v1'])?.supersedes, 'notes:firma.md', 'its old version arrived');
 });

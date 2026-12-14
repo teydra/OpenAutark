@@ -18,7 +18,7 @@ const MEMBER = [
    'agents.activity', 'agents.list', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
    'browser.takeover', 'calendar.addIcs', 'calendar.removeSource', 'calendar.sources', 'calls.resume', 'calls.state', 'calls.stop', 'chats.create', 'chats.direct',
    'chats.get', 'chats.list', 'chats.markRead', 'chats.members', 'chats.search', 'chats.thread', 'chats.threadNews',
-   'events.subscribe', 'events.unsubscribe', 'files.get', 'files.piece', 'files.read', 'files.upload', 'files.uploadChunk',
+   'events.subscribe', 'events.unsubscribe', 'feed.pull', 'files.get', 'files.piece', 'files.read', 'files.upload', 'files.uploadChunk',
    'messages.delete', 'messages.edit', 'messages.list', 'messages.send', 'messages.stop', 'models.list', 'notes.get',
    'notes.meta', 'notes.save', 'people.list', 'phone.ui', 'phone.uiPiece', 'pointers.list', 'pointers.point', 'pwa.pushConfig', 'pwa.pushSubscribe',
    'pwa.pushUnsubscribe', 'session.info', 'settings.get', 'side.input', 'side.nav', 'side.pull', 'side.pullPart',

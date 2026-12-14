@@ -15,7 +15,7 @@ test('a call hears unavailable while the app port has no open RPC socket', async
   const first = new NativeLinkSocket();
   t.after(() => { first.close(); resetNativePort(); });
   const incoming = (msg: object) => port.onmessage({ data: JSON.stringify(msg) });
-  const call = (id: number) => incoming({ t: 'link', f: { id, method: 'sync.lists', params: {} } });
+  const call = (id: number) => incoming({ t: 'link', f: { id, method: 'feed.changed', params: {} } });
   const refused = (id: number) => ({
     t: 'link', f: { id, error: { code: 'unavailable', message: 'The page on this phone is not open yet.' } },
   });
@@ -29,7 +29,7 @@ test('a call hears unavailable while the app port has no open RPC socket', async
   const heard: unknown[] = [];
   first.onmessage = ({ data }) => heard.push(data);
   call(42);
-  assert.deepEqual(heard, [{ id: 42, method: 'sync.lists', params: {} }]);
+  assert.deepEqual(heard, [{ id: 42, method: 'feed.changed', params: {} }]);
   assert.deepEqual(sent, [refused(41)], 'an open socket must not get a duplicate reply');
 
   incoming({ t: 'link.state', up: false });
@@ -45,6 +45,5 @@ test('a call hears unavailable while the app port has no open RPC socket', async
   await Promise.resolve();
   incoming({ t: 'sync.probe', probe: 7 });
   call(45);
-  incoming({ t: 'link', f: { id: 46, method: 'sync.have', params: {} } });
-  assert.deepEqual(sent.slice(2), [{ t: 'sync.ready' }, { t: 'sync.ready', probe: 7 }, { t: 'sync.lists-received', id: 45 }]);
+  assert.deepEqual(sent.slice(2), [{ t: 'sync.ready' }, { t: 'sync.ready', probe: 7 }]);
 });

@@ -1,7 +1,6 @@
 // The tables linked PCs share, row by row (kinds/rows.ts moves them): stored files' metadata (their bytes: blobs.ts),
 // spaces, people, chats with their members, agents, tasks, schedules, accounts (metadata; a plan's login: kinds/logins.ts),
-// messages (a streaming answer too, with its live values), the chats' shared notes and the knowledge rows (old
-// versions of memory files; no embeddings) – in this order, so what a row points at arrives before
+// messages (a streaming answer too, with its live values) and the chats' shared notes – in this order, so what a row points at arrives before
 // it. Per table: its key (`key`, default id), what never leaves this PC (`skip`: per-PC counters, cursors, live
 // state), what travels but is no change on its own (`soft`: updated_at), the row as it
 // leaves (`view`), how an incoming one is written – through the repositories that keep the full-text indexes
@@ -31,7 +30,6 @@ import { CalendarRepo } from '../../calendar/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
 import { ScheduleRepo } from '../../schedules/repo.ts';
-import { deleteRows, getRow, toItem } from '../../knowledge/rows.ts';
 import { onePerPc, sharedHome } from '../../accounts/cli-homes.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -397,14 +395,6 @@ const notes: Table = {
   },
 };
 
-// Knowledge rows (old versions of memory files – those files travel in files.ts); how often a row
-// was used and its embedding are this PC's.
-const knowledge: Table = {
-  name: 'knowledge', skip: ['uses', 'last_used_at', 'embedding', 'embedding_profile'],
-  drop: (id, { s }) => { deleteRows(s.db, [id]); s.bus.emit('knowledge.removed', { ids: [id] }); },
-  emit: (id, { s }) => { const row = getRow(s.db, id); if (row) s.bus.emit('knowledge.upserted', toItem(row)); },
-};
-
 // The calendar (14.12.2026): the company's appointments (owner 'company') are shared with every linked PC, the person's own
 // (owner 'human') with their own PCs only. A colleague's rows (per_…) and what a connected calendar brought stay where they are.
 const calendar: Table = {
@@ -423,5 +413,5 @@ const calendar: Table = {
   employee: (row) => row.owner_id === 'company',
 };
 
-/** In apply order. */export const TABLES: readonly Table[] = [files, spaces, people, conversations, agents, tasks, calendar, schedules, accounts, messages, notes, knowledge];
+/** In apply order. */export const TABLES: readonly Table[] = [files, spaces, people, conversations, agents, tasks, calendar, schedules, accounts, messages, notes];
 export const TABLE = new Map(TABLES.map((table) => [table.name, table]));

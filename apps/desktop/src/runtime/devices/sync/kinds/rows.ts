@@ -23,7 +23,6 @@ const EVENTS: Readonly<Record<string, ReadonlyArray<readonly [EventName, boolean
   accounts: [['account.upserted', false], ['account.removed', true]],
   messages: [['message.created', false], ['message.updated', false], ['message.removed', true]],
   chat_notes: [['notes.updated', false, 'conversationId']],
-  knowledge: [['knowledge.upserted', false], ['knowledge.removed', true, 'ids']],
 };
 
 /** A stored file's id (a sha256) in a row's text. */

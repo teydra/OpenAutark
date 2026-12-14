@@ -35,7 +35,7 @@ test('migration 131: the person\'s tasks lose the id \'human\' and keep their pl
   index('task_behind', 'an older state');
 
   assert.equal(toTask(raw('task_known')).assigneeId, undefined, 'read as the person\'s before and after');
-  migrate(db);
+  migrate(db, { until: 131 }); // the old unit index goes with a later migration (142)
 
   assert.equal(raw('task_known').assignee_id, null);
   assert.equal(unit('task_known'), syncHash('task_known'), 'the rewrite is no new change');
