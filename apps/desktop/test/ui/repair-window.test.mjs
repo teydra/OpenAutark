@@ -6,8 +6,7 @@
 //   * a drag strip keeps the frameless window movable; Try again with a problem that comes back
 //     returns to the screen with every button enabled and a note (no lock-up);
 //   * Export diagnostics writes the file and says where;
-//   * Restore asks first, then the runtime restarts on the copy, migrates it and the normal app
-//     (the shell with the old chat) comes back;
+//   * Restore asks first, then reports the refusal and leaves the repair session and both databases intact;
 //   * light, dark, 640×480 and phone width (no horizontal page scroll); no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -20,10 +19,10 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
-import { connect } from '../e2e/lib/runtime-client.mjs';
-import { openDatabase } from '../../src/runtime/db/upgrade.ts';
-import { FIXTURE, writeOldProfile } from '../unit/repair/old-profile.ts';
-import { runtimeInfo } from './lib/runtime-info.mjs';
+import { unchanged } from '../unit/db/replacement-refusal.ts';
+import { backupDir, openDatabase } from '../../src/runtime/db/upgrade.ts';
+import { writeOldProfile } from '../unit/repair/old-profile.ts';
+import { assertNoReplacement, refusal, watchRuntime } from './lib/restore-checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const testVersion = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')).version;
@@ -33,12 +32,12 @@ async function assertLog(file, pattern) {
 }
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-test('repair screen: a newer data schema, diagnostics, restore of the pre-update copy and back to the app', { timeout: 300_000 }, async (t) => {
+test('repair screen: a newer data schema, diagnostics and refusal to restore the pre-update copy', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-repair-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
   writeOldProfile(profile);
-  openDatabase({ file: path.join(profile, 'workforce.db'), dataDir: profile, version: '0.1.9' }).close(); // the copy '0.1.9-s91'
+  openDatabase({ file: path.join(profile, 'workforce.db'), dataDir: profile, version: '0.1.9' }).close();
   const db = new DatabaseSync(path.join(profile, 'workforce.db'));
   db.prepare(`UPDATE meta SET value = '9999' WHERE key = 'schema'`).run();
   db.close();
@@ -97,24 +96,36 @@ test('repair screen: a newer data schema, diagnostics, restore of the pre-update
   await card.getByRole('button', { name: 'Export diagnostics' }).click();
   await card.locator('.repair-note', { hasText: 'Saved to' }).waitFor({ timeout: 15_000 });
   assert.match(await card.locator('.repair-note').textContent(), /diagnostics-.*\.txt/);
+  const [diagnostics] = await readdir(path.join(profile, 'diagnostics'));
+  assert.match(await readFile(path.join(profile, 'diagnostics', diagnostics), 'utf8'), /Start problem: schema_newer/);
   const logFile = path.join(await app.evaluate(({ app }) => app.getPath('userData')), 'logs', 'main.log');
   assert.match(await readFile(logFile, 'utf8'), /test: showItemInFolder not shown: .*diagnostics-/);
   assert.match(await app.evaluate(({ shell }) => String(shell.openExternal)), /not shown/, 'direct shell calls use the quiet stub');
   await app.evaluate(async ({ shell }) => { await shell.openExternal('https://example.com/quiet-shell-test'); });
   await assertLog(logFile, /test: openExternal not shown: https:\/\/example.com\/quiet-shell-test/);
 
+  const checkRuntime = await watchRuntime(page);
+  const checkCopies = unchanged(backupDir(profile));
+  const database = path.join(profile, 'workforce.db');
+  const journal = path.join(profile, 'boot.json');
+  const before = await readFile(database);
+  const pinned = await readFile(journal);
   await copy.getByRole('button', { name: 'Restore' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.waitFor();
   await shot('repair-05-confirm');
   await dialog.getByRole('button', { name: 'Restore' }).click();
-  await page.locator('.shell').waitFor({ timeout: 90_000 });
-  const info = await runtimeInfo(profile);
-  const rpc = await connect(info.port, info.token, 'cli');
-  t.after(() => rpc.close?.());
-  assert.ok((await rpc.call('chats.list')).some((chat) => chat.id === FIXTURE.chatId), 'the old chat is back');
-  assert.equal((await rpc.call('repair.state')).active, false);
-  await shot('repair-06-back');
+  await card.locator('.repair-note.error', { hasText: refusal }).waitFor({ timeout: 15_000 });
+  assert.equal(await page.locator('.shell').count(), 0);
+  assert.match(await card.locator('.repair-detail').textContent(), /schema 9999/);
+  assert.equal(await copy.getByRole('button', { name: 'Restore' }).isEnabled(), true);
+  assert.equal(await card.getByRole('button', { name: 'Export diagnostics' }).isEnabled(), true);
+  await shot('repair-06-refused');
+  assert.deepEqual(await readFile(database), before);
+  assert.deepEqual(await readFile(journal), pinned);
+  checkCopies();
+  assertNoReplacement(profile);
+  await checkRuntime();
   assert.deepEqual(errors, []);
 });
 
@@ -163,11 +174,15 @@ test('fallback repair screens offer the right escape routes when data could not 
       assert.equal(await recommended.isEnabled(), true);
       assert.equal(await recommended.evaluate(el => el.classList.contains('primary') || el.classList.contains('btn-primary')), true);
       assert.equal(await card.getByRole('button', { name: 'Other version…' }).isEnabled(), true);
-      if (name.startsWith('too-old')) {
+      assert.equal(await card.getByRole('button', { name: /^Start fresh/ }).count(), 0);
+      if (name.startsWith('too-old') || name === 'data-unreadable') {
         const choices = card.locator('.repair-choices');
-        assert.equal(await choices.getByRole('button').count(), 2);
-        assert.equal(await choices.getByRole('button', { name: 'Start fresh' }).isEnabled(), true);
-        assert.match((await choices.textContent()) ?? '', /Install Autark 0\.3\.14, open it once, then update\./);
+        assert.equal(await choices.getByRole('button').count(), 1);
+        assert.equal(await choices.getByRole('button', { name: action, exact: true }).isEnabled(), true);
+        assert.equal(await card.getByRole('button', { name: 'Export my data' }).isEnabled(), true);
+      }
+      if (name.startsWith('too-old')) {
+        assert.match((await card.locator('.repair-choices').textContent()) ?? '', /Install Autark 0\.3\.14, open it once, then update\./);
         assert.equal(await card.getByRole('button', { name: 'Release page' }).count(), 0);
       }
       await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(900, 690); });
@@ -183,11 +198,6 @@ test('fallback repair screens offer the right escape routes when data could not 
         assert.equal(names.length, 1);
         assert.match(names[0], /.zip$/);
         assert.equal((await readFile(path.join(downloads, names[0]))).readUInt32LE(0), 0x04034b50);
-        await card.getByRole('button', { name: 'Start fresh', exact: true }).click();
-        const confirm = page.getByRole('dialog');
-        await confirm.waitFor();
-        assert.ok((await confirm.textContent()).includes(profile));
-        await confirm.getByRole('button', { name: 'Cancel' }).click();
         assert.deepEqual(await readFile(data), Buffer.alloc(8192, 0x5a));
       }
     } finally { await app.close(); }

@@ -3,8 +3,7 @@
 // out) – with the demo engine in an isolated profile, over two starts of the same profile:
 //   1. Settings › Advanced › "Back up" writes into <data>/backups/<stamp> – the row says when and how big ("Show in
 //      folder" keeps its place, disabled until then); nothing lands in <workspace>/backups; Electron's caches are not in it;
-//   2. the next start: Restore with that folder stages it ("Ready: <data>/backups/<stamp>" with Restart now); the
-//      restore is not applied (no restart). (Moving backups out of an old workspace went – Umbau Einfachheit.)
+//   2. the next start refuses Restore without staging anything or changing the backup.
 // Screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
 // Run: npm run build && node --test test/ui/backup-move-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -17,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { checkSettingsRestore } from './lib/restore-checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
@@ -38,7 +38,7 @@ async function launch(profile) {
 
 const relevant = (errors) => errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text));
 
-test('backups go to the data folder without Electron\'s own entries; the next start stages a restore from there', { timeout: 300_000 }, async (t) => {
+test('backups go to the data folder without Electron\'s own entries; the next start refuses a restore from there', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-backup-move-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -80,27 +80,20 @@ test('backups go to the data folder without Electron\'s own entries; the next st
   await current.app.close();
   current = undefined;
 
-  // 2. The next start: Restore with that folder stages it.
+  // 2. The next start: the backup is still there and Restore refuses to stage it.
   current = await launch(profile);
   ({ page, size } = current);
   await page.evaluate(() => { location.hash = '#/settings/about'; });
-  const restoreRow = page.locator('#settings-about .set-row', { has: page.locator('.set-row-label', { hasText: /^Restore$/ }) });
-  await restoreRow.waitFor({ timeout: 20_000 });
-  await restoreRow.locator('input[aria-label="Backup folder"]').fill(made);
-  await restoreRow.getByRole('button', { name: 'Restore', exact: true }).click();
-  await page.locator('dialog[open] .dialog-actions button', { hasText: 'Restore' }).click();
-  const ready = restoreRow;
-  await restoreRow.getByRole('button', { name: 'Restart now' }).waitFor({ timeout: 20_000 });
-  assert.equal(path.resolve((await ready.locator('.set-row-hint').textContent())?.trim().replace(/^Ready: /, '') ?? ''), path.resolve(made), 'the folder is staged');
-  await ready.scrollIntoViewIfNeeded();
-  await shot('backup-04-restore-ready-light');
+  const restoreRow = await checkSettingsRestore(page, profile, made);
+  await restoreRow.scrollIntoViewIfNeeded();
+  await shot('backup-04-restore-refused-light');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await shot('backup-05-restore-ready-dark');
+  await shot('backup-05-restore-refused-dark');
   await page.emulateMedia({ colorScheme: 'light' });
   for (const [width, height, name] of [[640, 480, 'backup-06-640x480'], [420, 860, 'backup-07-phone']]) {
     await size(width, height);
     await page.waitForTimeout(600);
-    await ready.scrollIntoViewIfNeeded();
+    await restoreRow.scrollIntoViewIfNeeded();
     await shot(name);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, `no horizontal page scroll at ${width} px (${overflow}px)`);
