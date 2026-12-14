@@ -40,6 +40,7 @@
 // Never: decides which agent or group runs next, holds the slot FIFO or urgent picks (dispatcher.ts).
 
 import { mailMarker } from '../tools/mail-scope.ts';
+import { verifyWakeInitiator } from '../chat/delivery-initiator.ts';
 import { roomOf } from '../tasks/thread.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -218,8 +219,13 @@ export class RunningTurns {
     });
     if (!riders.length && group.wakes.length && group.wakes.every(isCheckInWake)) entry.checkIn = true;
     if (personWaits(services, agent.id, group, conversationId)) entry.person = true;
+    const initiatorPersonId = services.wakes.takeRunInitiator?.([...entry.wakeIds, ...(entry.riderWakeIds ?? [])], source =>
+      !!group.conversationId && !group.taskId && !group.origin && group.reason === 'message'
+      && !riders.length // a single exact message cannot be the source of a second chat's wake
+      && verifyWakeInitiator(services, agent.id, group.conversationId, source));
     this.launch(services, entry, {
       runId: entry.runId, agentId: agent.id, conversationId: group.conversationId, taskId: group.taskId,
+      ...(initiatorPersonId ? { initiatorPersonId } : {}),
       reason: group.reason, ...(group.origin ? { origin: group.origin } : {}), ...(group.originNote ? { originNote: group.originNote } : {}),
       notes: notesOf(group),
       ...(riders.length ? { riders: riders.map((rider) => ({ conversationId: rider.conversationId!, notes: notesOf(rider) })) } : {}),

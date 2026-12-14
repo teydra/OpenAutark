@@ -43,7 +43,12 @@ type ThreadDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick
 
 /** Whether conversation `id` is a task's room: a task with this id exists (a failing lookup is no room). */
 export function isTaskRoom(s: Partial<Pick<RuntimeServices, 'tasks'>>, id: string): boolean {
-  try { return Boolean(s.tasks?.get(id)); } catch { return false; }
+  return taskRoomState(s, id) === true;
+}
+
+/** False only after a successful lookup; unknown is not evidence that a room is not a task. */
+export function taskRoomState(s: Partial<Pick<RuntimeServices, 'tasks'>>, id: string): boolean | undefined {
+  try { return s.tasks ? Boolean(s.tasks.get(id)) : undefined; } catch { return undefined; }
 }
 
 /** The owner, or a colleague still in the organisation. */

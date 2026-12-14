@@ -150,6 +150,8 @@ export class Takeover {
       s.log.info('agent lease taken', { agentId, from: home });
       // This PC holds the lease now (no deviceId), and the PC it left stays one of the homes a row names; stamped, it travels.
       const homes = agent.homes?.length ? { homes: liveHomes(s.db, [...agent.homes, home]) } : {};
+      // An already-local wake can bypass handover release. Clear its evidence before the lease makes it runnable here.
+      s.wakes.discardRunInitiators(agentId);
       s.org.update(agentId, { deviceId: undefined, ...homes }, { by: 'system', reason: 'takeover' });
     } catch (error) {
       s.log.warn('takeover not checked', { agentId, error: String(error) });

@@ -108,10 +108,10 @@ export class Journal implements RunJournal {
     this.itemsRepo = new RunItemRepo(deps.db);
   }
 
-  start(input: Omit<Run, 'status' | 'startedAt'>): Run {
+  start(input: Omit<Run, 'status' | 'startedAt'>, initiatorPersonId?: string): Run {
     if (this.runs.get(input.id)) throw new WorkforceError('conflict', 'This run already exists.', { details: { id: input.id } });
     const run: Run = { ...input, status: 'running', startedAt: this.deps.clock.now() };
-    this.runs.save(run);
+    this.runs.save(run, initiatorPersonId);
     const saved = this.runs.get(run.id)!;
     this.deps.bus.emit('run.upserted', saved);
     return saved;

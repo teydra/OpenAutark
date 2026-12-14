@@ -84,6 +84,8 @@ export type StopKind = 'human' | 'urgent' | 'shutdown';
 
 export interface TurnRequest {
   runId: string;
+  /** Private start attribution; not a permission or a model-context field. */
+  initiatorPersonId?: string;
   agentId: string;
   conversationId?: string;
   taskId?: string;

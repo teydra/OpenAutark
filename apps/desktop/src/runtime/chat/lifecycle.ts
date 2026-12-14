@@ -43,7 +43,7 @@ import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import { appTodosOf } from '../../shared/blocks/parse.ts';
 import type { Attachment, Conversation, Message, StatusLine } from '../../shared/model/chat.ts';
 import type { TaskStatus, TaskView } from '../../shared/model/tasks.ts';
-import type { RuntimeServices } from '../contracts.ts';
+import type { RunInitiatorEvidence, RuntimeServices } from '../contracts.ts';
 import type { EngineFile } from '../engines/types.ts';
 import { absolutePaths, hasOutputRefs, hasRelativePaths, importOutputs, saveOutputNotes, storeEngineFiles } from '../media/outputs.ts';
 import { APP_FILES_NS } from '../tasks/app-files.ts';
@@ -60,7 +60,7 @@ export interface ChatCore {
   convs: ConversationRepo;
   msgs: MessageRepo;
   emitConversation(id: string): void;
-  deliver(message: Message): void;
+  deliver(message: Message, evidence?: RunInitiatorEvidence): void;
   /** A quiet status line from the system. */
   status(conversationId: string, line: StatusLine): void;
   nameOf(memberId: string): string;
@@ -203,23 +203,23 @@ type PublishEvent = 'message.created' | 'message.updated';
  * message whose ```ui blocks name local files or file ids, or that carries engine files, is
  * announced once those files are stored and the body/attachments are updated.
  */
-export function publish(core: ChatCore, message: Message, event: PublishEvent, options: { deliver: boolean; files?: EngineFile[] }): void {
+export function publish(core: ChatCore, message: Message, event: PublishEvent, options: { deliver: boolean; files?: EngineFile[]; evidence?: RunInitiatorEvidence }): void {
   const { s } = core;
   const files = options.files?.length ? options.files : undefined;
   const agentText = message.authorKind === 'agent' && message.kind === 'text' && message.state === 'final';
   if (agentText && s.paths) absolutize(core, message); // B-080: before anyone reads it
   const refs = agentText && hasOutputRefs(message.body);
-  if (!s.files || !s.paths || (!refs && !files)) { announce(core, message, event, options.deliver); return; }
+  if (!s.files || !s.paths || (!refs && !files)) { announce(core, message, event, options.deliver, event === 'message.created' ? options.evidence : undefined); return; }
   void storeOutputs(core, message, refs, files)
     .then((current) => { if (current) announce(core, current, event, options.deliver); })
     .catch((error) => s.log?.error('agent outputs not published', { messageId: message.id, error: String(error) }));
 }
 
-function announce(core: ChatCore, message: Message, event: PublishEvent, deliver: boolean): void {
+function announce(core: ChatCore, message: Message, event: PublishEvent, deliver: boolean, evidence?: RunInitiatorEvidence): void {
   core.s.bus.emit(event, message);
   if (deliver) surface(core, message); // before delivery: a notification then leads to a listed chat
   core.emitConversation(message.conversationId);
-  if (deliver) core.deliver(message);
+  if (deliver) core.deliver(message, evidence);
 }
 
 /** B-080: the text's relative paths that exist under the workspace become absolute (media/outputs.ts), stored at once. */

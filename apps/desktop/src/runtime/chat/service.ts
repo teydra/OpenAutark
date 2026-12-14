@@ -40,13 +40,14 @@ import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { deriveTitle, findMentions } from '../../shared/text/chat-names.ts';
 import { matchesQuery, snippet } from '../../shared/text/normalize.ts';
-import type { ChatService, RuntimeServices } from '../contracts.ts';
+import type { ChatService, RunInitiatorEvidence, RuntimeServices } from '../contracts.ts';
 import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, MessageMeta, SendMessageInput, StatusLine,
 } from '../../shared/model/chat.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
 import { ConversationRepo } from './conversation-repo.ts';
 import { createConversation } from './create.ts';
+import { plainInitiatorMessage } from './delivery-initiator.ts';
 import { childrenOf } from './children.ts';
 import {
   archiveConversation, publish, reconcileStreaming, removeConversation, unarchiveConversation, watchHumanTodos, type ChatCore, type ChatDeps as CoreDeps,
@@ -172,7 +173,7 @@ export class ChatServiceImpl implements ChatService {
 
   // ------------------------------------------------------------- messages
 
-  send(input: SendInput): Message {
+  send(input: SendInput, evidence?: RunInitiatorEvidence): Message {
     const conversation = this.require(input.conversationId);
     const now = this.s.clock.now();
     const id = messageIdFor(conversation.id, input.clientId, now);
@@ -249,7 +250,14 @@ export class ChatServiceImpl implements ChatService {
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
       }
     });
-    publish(this.core(), message, 'message.created', { deliver: input.deliver !== false });
+    // Only the fresh commit reaches here after an idempotent retry has returned.
+    // Keep evidence outside the message/event/DB; publishing passes it only to immediate delivery.
+    const plainMemberLine = evidence && plainInitiatorMessage(message, evidence.memberId)
+      && !input.speech && !input.meta && !conversation.settings.system
+      && members.some(m => m.kind === 'human' && m.memberId === message.authorId && m.leftAt === undefined);
+    publish(this.core(), message, 'message.created', {
+      deliver: input.deliver !== false, ...(plainMemberLine ? { evidence } : {}),
+    });
     if (resetChip) this.emitConversation(conversation.id); // the composer's chip reads the chat's settings: it shows Auto again
     if (authorKind === 'human' && message.meta.via !== 'schedule') this.s.usage?.touch(); // 25.11.2026: a line of the person is "in use" for the hourly count (runtime/usage)
     return message;
@@ -347,7 +355,7 @@ export class ChatServiceImpl implements ChatService {
 
   private core(): ChatCore {
     return {
-      s: this.s, convs: this.convs, msgs: this.msgs, emitConversation: (id) => this.emitConversation(id), deliver: (message) => this.deliver(message),
+      s: this.s, convs: this.convs, msgs: this.msgs, emitConversation: (id) => this.emitConversation(id), deliver: (message, evidence) => this.deliver(message, evidence),
       status: (id, line) => { this.status(id, line); }, nameOf: (id) => this.nameOf(id),
     };
   }
@@ -378,9 +386,9 @@ export class ChatServiceImpl implements ChatService {
     ));
   }
 
-  private deliver(message: Message): void {
+  private deliver(message: Message, evidence?: RunInitiatorEvidence): void {
     try {
-      this.s.delivery?.onMessage(message);
+      this.s.delivery?.onMessage(message, evidence);
     } catch (error) {
       this.s.log?.error('delivery failed', { messageId: message.id, error: String(error) });
     }

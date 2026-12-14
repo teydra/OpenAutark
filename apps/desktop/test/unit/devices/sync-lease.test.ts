@@ -79,6 +79,39 @@ test('takeover: after a minute out of reach with a due wake, the smallest online
   for (const off of offs) off();
 });
 
+test('local takeover clears queued attribution before publishing the lease, without discarding the wake', async () => {
+  const net = new Net();
+  const h = pcOf(net, 'dev_h', 'dev_h', { homes: ['dev_c'] });
+  const c = pcOf(net, 'dev_c', 'dev_h', { homes: ['dev_c'] });
+  link(h, c);
+  const off = c.start();
+  try {
+    away(net, 'dev_h');
+    c.h.wakes.wake({ agentId: MARA, reason: 'message', conversationId: 'test-chat' },
+      { memberId: 'per_1a2b3c4d', messageId: 'test-message', messageSeq: 1 });
+    await settle();
+    const evidenceCount = () => c.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM temp.wake_initiator')?.n;
+    assert.equal(evidenceCount(), 1, 'this wake has local evidence that never crossed a device');
+    const org = c.h.services.org as Org;
+    const update = org.update.bind(org);
+    let atLeaseUpdate: number | undefined;
+    org.update = (...args) => {
+      if (args[0] === MARA && args[2]?.reason === 'takeover') atLeaseUpdate = evidenceCount();
+      return update(...args);
+    };
+
+    pass(c, TAKEOVER_MS);
+    c.timers.fire();
+    await settle();
+    assert.equal(homeElsewhere(c.h.services, MARA), undefined);
+    assert.equal(atLeaseUpdate, 0, 'evidence was already cleared when the new lease was published');
+    assert.equal(c.h.wakes.pending(MARA), 1, 'the wake itself still runs here');
+    const claimed = c.h.wakes.claim(MARA);
+    assert.equal(claimed.length, 1);
+    assert.equal(c.h.wakes.takeRunInitiator(claimed.map(wake => wake.id), () => true), undefined);
+  } finally { off(); }
+});
+
 test('08.12.2026: an agent whose row names no homes (made while the company had one PC) goes on on the other own PC a minute after hers is gone; one at home on that PC only waits', async () => {
   const net = new Net();
   const h = pcOf(net, 'dev_h', 'dev_h');

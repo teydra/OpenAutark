@@ -181,7 +181,7 @@ export class TurnExecutor {
       id: request.runId, agentId: plan.agent.id, conversationId: plan.conversationId ?? plan.split?.chat, taskId: plan.task?.id,
       trigger: request.reason, deviceId: plan.agent.deviceId, ...(plan.origin ? { origin: plan.origin } : {}),
       ...(plan.split ? { splitId: plan.split.splitId } : {}), // B-057: the run of a split (runs.split_id)
-    });
+    }, plan.split ? undefined : request.initiatorPersonId);
     services.usage?.touch(); // 25.11.2026: an agent's turn here is "in use" for the hourly count (runtime/usage)
     const repairNotes = takeRepairNotes(services, plan.agent.id, plan.thread);
 

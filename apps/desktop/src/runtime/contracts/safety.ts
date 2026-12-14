@@ -158,7 +158,7 @@ export interface NotificationService {
 }
 
 export interface RunJournal {
-  start(run: Omit<Run, 'status' | 'startedAt'>): Run;
+  start(run: Omit<Run, 'status' | 'startedAt'>, initiatorPersonId?: string): Run;
   /** Einfach-Runde 2, point 24 (addition; optional so simple fakes stay valid): the run that journals a guest's tool calls
    *  (tools/guest.ts) – written 'done', never 'running'; its id again returns it. */
   guestRun?(run: Omit<Run, 'status' | 'startedAt' | 'endedAt'>): Run;

@@ -30,7 +30,7 @@ const GROUPS = 50;
 const BYTES = 3 * 1024 * 1024;
 const OPEN = ['pending', 'queued', 'running'] as const;
 const isOpenGroup = (status: unknown) => status === 'pending' || status === 'running';
-/** Not `SELECT *`: account_id, device_id, route and mail_origin name this PC's own accounts, device and mailbox – they must not travel. */
+/** The allowlist in both directions. Local account, route, mailbox and initiator metadata must not travel. */
 const RUN_COLUMNS = ['id', 'agent_id', 'conversation_id', 'task_id', 'trigger', 'engine', 'model', 'effort', 'status', 'started_at', 'ended_at', 'input_tokens',
   'output_tokens', 'cost_usd', 'error', 'summary', 'cost_basis', 'notional_usd', 'source', 'source_label', 'split_id', 'cached_tokens', 'model_calls', 'cache_write_tokens'];
 const FINAL = new Set(['done', 'failed', 'interrupted', 'unknown']);
@@ -104,7 +104,8 @@ export function takeSplits(s: RuntimeServices, agentId: string, from: string, wi
         upsert(s.db, 'split_groups', resume ? { ...group, status: 'running', ended_at: null } : isOpenGroup(group.status) ? { ...group, status: 'stopped', ended_at: group.ended_at ?? now } : group);
         const ids = new Set(own.map((split) => split.id));
         for (const run of runs.filter((row) => isRow(row) && row.agent_id === agentId && ids.has(row.split_id) && text(row, 'id') && !held(s.db, 'runs', row.id))) {
-          upsert(s.db, 'runs', { ...run, status: FINAL.has(String(run.status)) ? run.status : 'unknown', device_id: from });
+          const portable = Object.fromEntries(RUN_COLUMNS.filter((column) => Object.hasOwn(run, column)).map((column) => [column, run[column]]));
+          upsert(s.db, 'runs', { ...portable, status: FINAL.has(String(run.status)) ? run.status : 'unknown', device_id: from });
           for (const item of items.filter((row) => isRow(row) && row.run_id === run.id && text(row, 'id') && !held(s.db, 'run_items', row.id))) upsert(s.db, 'run_items', item);
         }
         let resumed = false;

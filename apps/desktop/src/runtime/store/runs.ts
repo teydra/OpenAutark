@@ -111,12 +111,13 @@ export class RunRepo {
     return this.db.all('SELECT * FROM runs WHERE status = ?', [status]).map(toRun);
   }
 
-  save(run: Run): void {
+  /** Start attribution is insert-only: status updates and existing rows never take a new initiator. */
+  save(run: Run, initiatorPersonId?: string): void {
     this.db.run(
       `INSERT INTO runs (id, agent_id, conversation_id, task_id, trigger, engine, model, effort, account_id, device_id, status,
          started_at, ended_at, input_tokens, output_tokens, cost_usd, error, summary, route, source, source_label, split_id, mail_origin,
-         cached_tokens, model_calls, cache_write_tokens)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         cached_tokens, model_calls, cache_write_tokens, initiator_person_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET conversation_id = excluded.conversation_id, task_id = excluded.task_id,
          engine = excluded.engine, model = excluded.model, effort = excluded.effort, account_id = excluded.account_id,
          device_id = excluded.device_id, status = excluded.status, started_at = excluded.started_at,
@@ -133,6 +134,7 @@ export class RunRepo {
         run.route ? toJson(run.route) : null, nul(run.origin?.source), nul(run.origin?.label), nul(run.splitId),
         run.origin?.mailProvenance || run.origin?.mailScope ? toJson({ mailProvenance: run.origin.mailProvenance, mailScope: run.origin.mailScope }) : null,
         nul(run.cachedTokens), nul(run.modelCalls), nul(run.cacheWriteTokens), // B-089, package C
+        nul(initiatorPersonId),
       ],
     );
   }
