@@ -4,7 +4,7 @@
 // nothing is written for it. An engine without a session file (API keys, ACP) has the first part only.
 // Owns: finding and cutting those two. Never: parses, summarizes or rewrites them (secrets become their handles).
 
-import { open, readdir, stat } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { ContextPart } from '../../shared/api/methods.ts';
@@ -12,7 +12,7 @@ import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { agentFolder } from '../agent-core/layout.ts';
 import { SessionStore, type SessionBinding } from '../agents/sessions.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { PROJECT_DIR_NAME, resumeTarget, sessionIdOf } from '../engines/claude/rebuild.ts';
+import { findTranscript, nodeFiles } from '../engines/claude/files.ts';
 import { codexRollout } from '../engines/codex/rollout.ts';
 import { LAST_PROMPT_FILE } from './last-prompt.ts';
 
@@ -48,14 +48,8 @@ async function tail(file: string, limit: number): Promise<{ text: string; cut: b
 async function sessionFile(binding: SessionBinding, home: string | undefined): Promise<string | undefined> {
   if (binding.engine === 'codex') return codexRollout(home, binding.ref);
   if (binding.engine !== 'claude') return undefined;
-  const own = resumeTarget(binding.ref).path; // the app's own transcript is named by its path
-  if (own) return own;
-  const projects = path.join(home ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), '.claude'), 'projects');
-  for (const folder of [PROJECT_DIR_NAME, ...await readdir(projects).catch(() => [] as string[])]) {
-    const file = path.join(projects, folder, `${sessionIdOf(binding.ref)}.jsonl`);
-    if (await stat(file).then((found) => found.isFile(), () => false)) return file;
-  }
-  return undefined;
+  return findTranscript(nodeFiles, home ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), '.claude'), binding.ref);
+
 }
 
 export async function rawContext(services: Pick<RuntimeServices, 'db' | 'paths' | 'accounts' | 'secrets'>, agentId: string): Promise<ContextPart[]> {
