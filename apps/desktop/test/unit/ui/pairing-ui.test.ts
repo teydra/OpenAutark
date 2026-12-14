@@ -72,6 +72,7 @@ test('the codes: Company ID and My ID with Copy and each code\'s QR on demand; a
 test('a device asking here: its code big, Decline at once, Accept with its name and – for a Company ID – a new or an existing person', () => {
   const incoming = code('settings/connect-incoming.tsx');
   assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: false \}\)/);
+  assert.match(incoming, /decides && !request\.via && !open/, 'Accept is only shown on the holder');
   assert.match(incoming, /const who = fresh \? \{ newPerson: fresh \} : personId \? \{ personId \} : \{\};/, 'a new person, or one of the people by their id');
   assert.match(incoming, /rpc\.call\('remote\.decide', \{ id: request\.id, accept: true, name, \.\.\.who, \.\.\.\(replace && older\.length \? \{ replace: true \} : \{\}\) \}\)/);
   // main 9b75c069: a phone that joins again offers to end its older rows – ticked by default, only when there are some

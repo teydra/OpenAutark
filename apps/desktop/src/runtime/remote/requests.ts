@@ -119,11 +119,12 @@ export class TargetRequests {
   }
 
   /**
-   * A person's answer (remote.decide, here or from another device – `decider` its key): a My ID join takes no person, a
-   * Company ID join needs an existing user or a new person (else the name the new device proposed). The authority rule
-   * decides whether that device may accept it so.
+   * A decision (remote.decide): Accept is local; for a remote decline, `decider` is the peer's key.
+   * A My ID join takes no person; a Company ID join needs an existing user or a new person
+   * (else the name the new device proposed). The authority rule still applies.
    */
   decide(id: string, accept: boolean, naming: Naming = {}, decider?: string): void {
+    if (accept && decider !== undefined) throw new WorkforceError('forbidden', 'Accept this request on the device holding it.');
     const request = [...this.bySession.values()].find((entry) => entry.id === id && entry.stage === 'shown');
     if (!request) throw new WorkforceError('not_found', 'This request is no longer open: it was answered or has ended.');
     const personal = request.meaning.kind === 'personal';

@@ -32,7 +32,8 @@ import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
-import { asCaller, byThePerson, callingAgent } from './provider-caller.ts';
+import { asCaller, callingAgent } from './provider-caller.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { returnChoice } from '../../agents/next-route.ts';
 import { boundaryOf } from '../../agents/boundary.ts';
@@ -151,7 +152,7 @@ async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
 }
 
 function personOnly(ctx: HandlerContext, what: string): void {
-  if (!byThePerson(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click – an agent or a script cannot do it for them.`);
+  if (!isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click – an agent or a script cannot do it for them.`);
 }
 
 /** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
@@ -270,7 +271,7 @@ export function register(table: HandlerTable): void {
   // B-051 L4: the person's own UI gets the sign-in page the CLI printed (`url`; agent tools never do).
   // B-091: from a device (the phone) the sign-in is "away" – finished there (code/paste), the code back via accounts.loginCode.
   // 08.12.2026 (Vera): only the person's own call is "asking for the page" – it gets the page and starts the sign-in's wait over; an agent's never does.
-  table.add('accounts.login', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: byThePerson(ctx.scope), away: ctx.scope.kind === 'device' }).then((started) => openOnPc(ctx, started)));
+  table.add('accounts.login', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: isPersonScope(ctx.scope), away: ctx.scope.kind === 'device' }).then((started) => openOnPc(ctx, started)));
   table.add('accounts.loginCode', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'the code the Claude sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now.',

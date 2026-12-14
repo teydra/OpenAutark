@@ -1,7 +1,7 @@
 // A device asking to join, as Settings › Devices shows it (identity-sync §3.4, P5 30.11.2026): every device that may
 // accept shows the request (a Company ID: every device of the company; a My ID: that person's devices and every CEO's),
 // the first answer wins and the others drop the row (remote.updated). The row: its name, its kind, "as Anna's device" or
-// "as a device of the company", "waits on Tower" when another device holds it (Accept here answers there), and the
+// "as a device of the company", "waits on Tower" when another device holds it (Accept stays there), and the
 // 4-digit code big – accept only when the new device shows the same. Decline answers at once (remote.decide accept false);
 // Accept opens a small form under the row: the device's name (prefilled with the one it gave) and, for a Company ID join,
 // whose device it is – "A new person" with the person fields of Team › Add person (team/person-fields.tsx: name
@@ -43,10 +43,10 @@ export function IncomingRow(props: { request: RemoteIncoming }) {
     <div class="remote-request">
       <Row label={<><span class="dot pairing" aria-hidden="true" /> {words.label}</>} hint={words.hint} reserve={2}>
         <span class="remote-code-big" aria-label={`Code ${request.code.split('').join(' ')}`}>{request.code}</span>
-        {decides && !open && <Button variant="primary" class="small" disabled={busy} onClick={() => setOpen(true)}>Accept…</Button>}
+        {decides && !request.via && !open && <Button variant="primary" class="small" disabled={busy} onClick={() => setOpen(true)}>Accept…</Button>}
         {decides && <Button variant="ghost" class="small" disabled={busy} onClick={decline}>Decline</Button>}
       </Row>
-      {open && <AcceptForm request={request} onClose={() => setOpen(false)} />}
+      {open && !request.via && <AcceptForm request={request} onClose={() => setOpen(false)} />}
     </div>
   );
 }

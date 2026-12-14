@@ -107,7 +107,7 @@ const DEVICE_WORD: Record<RemoteIncoming['deviceKind'], string> = { pc: 'PC', ph
 /** A device asking here: "Pixel 8 asks to join" · "Phone · as Anna's device · waits on Tower". */
 export function incomingWords(request: Pick<RemoteIncoming, 'kind' | 'deviceKind' | 'name' | 'via' | 'user'>): { label: string; hint: string } {
   const as = request.kind === 'personal' ? `as ${request.user?.name.trim() || 'a person'}’s device` : 'as a device of the company';
-  const hint = [DEVICE_WORD[request.deviceKind] ?? 'Device', as, request.via ? `waits on ${request.via.name}` : '', 'accept only if it shows this code'];
+  const hint = [DEVICE_WORD[request.deviceKind] ?? 'Device', as, request.via ? `accept on ${request.via.name}` : 'accept only if it shows this code'];
   return { label: `${request.name} asks to join`, hint: hint.filter(Boolean).join(' · ') };
 }
 
