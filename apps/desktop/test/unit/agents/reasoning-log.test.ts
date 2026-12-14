@@ -17,7 +17,7 @@ function sink(options: { redact?: (text: string) => string } = {}) {
   const writes: string[] = [];
   const timers: Array<() => void> = [];
   const log = new ReasoningLog({
-    open: (summary) => { const id = `ri_${++n}`; items.set(id, { summary, live: true }); order.push(id); writes.push(`open ${id}`); return id; },
+    open: (summary, live) => { const id = `ri_${++n}`; items.set(id, { summary, live }); order.push(id); writes.push(`open ${id}`); return id; },
     update: (id, data) => { items.set(id, data); writes.push(`update ${id} ${data.live ? 'live' : 'done'}`); },
     redact: options.redact ?? ((text) => text),
     status: (note) => statuses.push(note),
@@ -73,8 +73,15 @@ test('the engine\'s end text is authoritative – for the open block, a closed o
   s.log.close();
   s.log.end('rs_2', 'Later, in full.');
   assert.equal(s.items.get('ri_2')?.summary, 'Later, in full.', 'a block a step closed still gets its text');
+  const before = s.writes.length;
   s.log.end('rs_3', 'Only the end arrived.');
+  assert.deepEqual(s.writes.slice(before), ['open ri_3']);
   assert.deepEqual(s.items.get('ri_3'), { summary: 'Only the end arrived.', live: false });
+  s.log.end('rs_3', 'Only the end arrived.');
+  assert.equal(s.writes.length, before + 1, 'a repeated end writes nothing');
+  s.log.end('rs_3', 'Corrected end.');
+  assert.deepEqual(s.writes.slice(before), ['open ri_3', 'update ri_3 done']);
+  assert.deepEqual(s.items.get('ri_3'), { summary: 'Corrected end.', live: false });
   s.log.end('rs_4');
   assert.equal(s.items.size, 3, 'an end without text or block journals nothing');
 });

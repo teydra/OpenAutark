@@ -19,8 +19,8 @@ const FLUSH_CHARS = 300;
 const KEEP_CLOSED = 50;
 
 export interface ReasoningSink {
-  /** Journals a new live block; returns its item id (undefined: nothing journaled, updates are skipped). */
-  open(summary: string): string | undefined;
+  /** Journals a new block in its initial state; returns its item id (undefined: nothing journaled, updates are skipped). */
+  open(summary: string, live: boolean): string | undefined;
   update(itemId: string, data: { summary: string; live: boolean }): void;
   redact(text: string): string;
   status(note: string): void;
@@ -145,8 +145,7 @@ export class ReasoningLog {
     block.flushedAt = this.sink.now();
     if (!block.opened) {
       block.opened = true;
-      block.itemId = this.safe(() => this.sink.open(summary), undefined);
-      if (!live && block.itemId) this.safe(() => this.sink.update(block.itemId!, { summary, live: false }), undefined);
+      block.itemId = this.safe(() => this.sink.open(summary, live), undefined);
     } else if (block.itemId) {
       this.safe(() => this.sink.update(block.itemId!, { summary, live }), undefined);
     }

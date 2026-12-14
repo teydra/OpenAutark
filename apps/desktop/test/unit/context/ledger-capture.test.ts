@@ -85,6 +85,54 @@ test('one attempt: m, r, a, native t with its full output, ours as t/s/f, the an
   } finally { h.cleanup(); }
 });
 
+test('completed reasoning inserts once, replays silently and corrects the same ledger item alongside streamed reasoning', async (t) => {
+  const h = wired();
+  try {
+    h.journal.start({ id: 'run_1', agentId: h.tom.id, conversationId: h.chat.id, trigger: 'message' });
+    const plan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, thread: 'main', memberCursor: 0, focus: '' } as unknown as TurnPlan;
+    // Both spies call through to the SQLite journal and its synchronous run.item listeners.
+    const inserts = t.mock.method(h.journal, 'item');
+    const updates = t.mock.method(h.journal, 'updateItem');
+    const events = () => h.of('run.item').filter(item => item.kind === 'reasoning');
+    const capture = () => h.ledger.items(h.tom.id, 'main', { kinds: ['reasoning'] }).map(({ itemId, ref, title }) => [itemId, ref, title]);
+    const counts = () => [inserts.mock.callCount(), updates.mock.callCount(), events().length];
+    const completed = { type: 'reasoning_end', id: 'rs_map', text: 'Map drawn' } as const;
+    const writes: number[][] = [];
+    const snapshots: ReturnType<typeof capture>[] = [];
+    h.state.script = async ({ onEvent }) => {
+      onEvent(completed);
+      writes.push(counts());
+      snapshots.push(capture());
+      onEvent(completed);
+      writes.push(counts());
+      onEvent({ type: 'reasoning', id: 'rs_path', delta: 'Trace' });
+      h.clock.advance(500);
+      onEvent({ type: 'reasoning', id: 'rs_path', delta: ' path' });
+      snapshots.push(capture());
+      onEvent({ type: 'reasoning_end', id: 'rs_path', text: 'Path traced' });
+      onEvent({ ...completed, text: 'Map revised' });
+      return { text: 'Done', stop: 'done' };
+    };
+    const attempt = await runAttempt(h.services, plan, h.routed(), h.request(), undefined);
+    assert.equal(attempt.result.stop, 'done');
+    assert.deepEqual(writes, [[1, 0, 1], [1, 0, 1]], 'one insert, no update, one event even after replay');
+    assert.deepEqual(counts(), [2, 3, 5]);
+    const [map, path] = h.journal.items('run_1');
+    const initial = [['r1', `item:${map.id}`, 'Map drawn']];
+    assert.deepEqual(snapshots, [initial, initial], 'completed reasoning is captured immediately, live reasoning waits');
+    assert.deepEqual(events().map(({ id, data }) => [id, data.summary, data.live]), [
+      [map.id, 'Map drawn', false],
+      [path.id, 'Trace', true],
+      [path.id, 'Trace path', true],
+      [path.id, 'Path traced', false],
+      [map.id, 'Map revised', false],
+    ]);
+    assert.deepEqual(capture(), [['r1', `item:${map.id}`, 'Map revised'], ['r2', `item:${path.id}`, 'Path traced']]);
+    assert.equal(h.ledger.original(h.tom.id, 'main', 'r1')!.text, 'Map revised');
+    assert.equal(h.ledger.original(h.tom.id, 'main', 'r2')!.text, 'Path traced');
+  } finally { h.cleanup(); }
+});
+
 test('the agent\'s own chat message is not recorded again once its run left its words; messages beyond the window are not', async () => {
   const h = wired();
   try {
