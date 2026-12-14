@@ -60,6 +60,7 @@ export const ENTRIES = [
   'src/ui/tour/phone-page.css', // its stylesheet, bundled into the same page
   'src/shared/model/browser-export.ts', // the guided browser export driven for real on a throwaway profile (scripts/browser-export-guided.mjs)
   'src/runtime/secrets/browser-export-guided.ts', // … the same wait the app runs
+  'test/fixtures/company-calendar/main.tsx', // bundled in memory by test/e2e/company-calendar.test.mjs only
 ];
 
 // Synthetic range graph: checked separately, not in any app entry or bundle.
@@ -260,9 +261,12 @@ export function checkTree(files, options = {}) {
   return { problems, warnings };
 }
 
-/** Reads every module and stylesheet under <root>/src into a tree keyed by posix path. */
+/** Read src and only explicitly registered fixture entries. Ordinary tests never make a module reachable. */
 export async function readTree(root) {
   const files = new Map();
+  for (const entry of ENTRIES) {
+    if (entry.startsWith('test/fixtures/')) files.set(entry, await readFile(path.join(root, entry), 'utf8'));
+  }
   for (const entry of await readdir(path.join(root, 'src'), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !MODULE.test(entry.name)) continue;
     const full = path.join(entry.parentPath, entry.name);
