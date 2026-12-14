@@ -46,7 +46,7 @@ export interface Provider {
   reply?(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<SourceOccurrence | undefined>;
   /** Other people's busy times by address in [from, to) (Microsoft getSchedule; undefined: not offered). */
   freeBusy?(source: SourceRecord, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]>;
-  /** The source is being removed: drop its sign-in (best effort, never throws). */
+  /** Removing a source must invalidate its local sign-in. Remote revocation is best effort. */
   disconnect?(source: SourceRecord): Promise<void>;
 }
 

@@ -1,8 +1,8 @@
 // SecretService: encrypted secret store (OS keychain via host.encrypt/decrypt) with handles.
 // Owns: the `secrets` table, last-use tracking and the use count (F19, migration 103: use() counts the field and its login;
 // no metadata change is told for it, so the device sync never carries it), the redaction
-// matcher that turns leaked values into `secret://<id>`, generated passwords (crypto.randomInt) and the host helpers
-// (hostOf, registrableDomain, domainAllowed – used to NAME where a value came from or goes, never to restrict it).
+// matcher that turns leaked values into `secret://<id>` and generated passwords (crypto.randomInt).
+// Host helpers (hosts.ts) name where a value came from or goes, never to restrict it.
 // Owner 29.10.2026 (secrets as a catalog like skills, with its Nachtrag): the store is a
 // catalog like a skill with ZERO restrictions – no entry is tied to a site, neither by the app nor by the person, card
 // data included: every secret works everywhere (browser fills on any site, command env, headers to any host, apps).
@@ -42,109 +42,14 @@ import { autoSecretRoute } from '../../shared/model/security.ts';
 import { readTotp, totpCode } from './totp.ts';
 import { newEntryId } from './entry-id.ts';
 import { generatePassword } from './password.ts';
+import { registrableDomain } from './hosts.ts';
 export { generatePassword };
+export { domainAllowed, hostOf, registrableDomain, secretHostRank, secretWebHost } from './hosts.ts';
 
 /** A code with less time left than this is not filled: the next window's code is (after one wait). */
 const MIN_CODE_MS = 3000;
 /** Kinds whose stored form differs from what was typed (a 2FA key's JSON) or that the redactor never learns: changed to or from only with a new value. */
 const RESHAPED: ReadonlySet<string> = new Set(['totp', 'text', 'input-sequence']);
-/** Second-level labels under which registrations sit one level deeper (example.co.uk). */
-const SECOND_LEVEL: ReadonlySet<string> = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gv', 'mil']);
-/** Shared hosting whose subdomains belong to different people: treated like public suffixes. */
-const SHARED_SUFFIXES: readonly string[] = [
-  'github.io', 'gitlab.io', 'bitbucket.io', 'herokuapp.com', 'blogspot.com', 'wordpress.com', 'tumblr.com', 'netlify.app',
-  'vercel.app', 'pages.dev', 'workers.dev', 'web.app', 'firebaseapp.com', 'appspot.com', 'azurewebsites.net',
-  'azurestaticapps.net', 'cloudfront.net', 's3.amazonaws.com', 'onrender.com', 'fly.dev', 'glitch.me', 'myshopify.com',
-  'wixsite.com', 'webflow.io', 'surge.sh', 'readthedocs.io', 'ngrok.io', 'ngrok-free.app', 'replit.app', 'repl.co', 'duckdns.org',
-];
-
-/** The host name of a URL or host: lower-case, without port or trailing dot, www kept (undefined when none). */
-function urlHost(value: string | undefined): string | undefined {
-  const raw = value?.trim().toLowerCase();
-  if (!raw || /\s/.test(raw)) return undefined;
-  try { return new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(raw) ? raw : `http://${raw}`).hostname.replace(/\.$/, '') || undefined; } catch { return undefined; }
-}
-
-const withoutWww = (host: string) => host.replace(/^www\d*\./, '');
-
-/** The host of a URL or host name: lower-case, without port, trailing dot or leading www (undefined when none). */
-export function hostOf(value: string | undefined): string | undefined {
-  const full = urlHost(value);
-  const host = full === undefined ? undefined : withoutWww(full);
-  return host && (host.includes('.') || host.startsWith('[')) ? host : undefined;
-}
-
-/**
- * The registrable domain of a host ("accounts.example.co.uk" → "example.co.uk"): the last two
- * labels, three under a two-letter country code with a generic second level (co.uk, com.au …),
- * one label more than a shared hosting suffix ("alice.github.io" stays "alice.github.io").
- * IP addresses stay as they are. No public suffix list (nothing is downloaded): a rough rule
- * that errs towards the longer, narrower domain.
- */
-export function registrableDomain(value: string | undefined): string | undefined {
-  const host = hostOf(value);
-  if (!host) return undefined;
-  if (/^\d+(\.\d+){3}$/.test(host) || host.startsWith('[')) return host;
-  const labels = host.split('.');
-  const shared = SHARED_SUFFIXES.find((suffix) => host === suffix || host.endsWith(`.${suffix}`));
-  if (shared) return labels.slice(-(shared.split('.').length + 1)).join('.');
-  if (labels.length <= 2) return host;
-  const [second, top] = labels.slice(-2);
-  return labels.slice(top.length === 2 && SECOND_LEVEL.has(second) ? -3 : -2).join('.');
-}
-
-/**
- * Catalog provenance, not a permission: exact web host first, then an entry saved under its site's
- * registrable domain (older browser.save_totp records use that form). Never match a sibling host.
- */
-export function secretHostRank(host: string, source?: string): number {
-  const saved = source ? secretWebHost(source) : undefined;
-  if (!saved || host === saved) return saved ? 2 : 0;
-  const labels = saved.split('.');
-  const publicSuffix = SHARED_SUFFIXES.includes(saved) || (labels.length === 2 && labels[1].length === 2 && SECOND_LEVEL.has(labels[0]));
-  return !publicSuffix && host.endsWith(`.${saved}`) && registrableDomain(host) === saved ? 1 : 0;
-}
-
-export function secretWebHost(value: string): string | undefined {
-  const raw = value.trim();
-  if (!raw || /[\s\\]/.test(raw)) return undefined;
-  try {
-    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
-    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) return undefined;
-    return url.hostname.replace(/\.$/, '') || undefined;
-  } catch { return undefined; }
-}
-
-/**
- * One domain rule as the person may type it: an optional "*." (subdomains only), then a host or
- * URL. `exact`: it named a www host ("www.bank.example" is that site, not every subdomain).
- */
-function ruleOf(entry: string): { host: string; wildcard: boolean; exact: boolean } | undefined {
-  const raw = entry.trim().toLowerCase();
-  const wildcard = raw.startsWith('*.');
-  const full = urlHost(wildcard ? raw.slice(2) : raw);
-  if (!full) return undefined;
-  const bare = withoutWww(full);
-  const host = wildcard || !bare.includes('.') ? full : bare;
-  return { host, wildcard, exact: host !== full };
-}
-
-/**
- * `example.com` matches example.com and *.example.com; `*.x.com` matches subdomains only;
- * `www.x.com` matches www.x.com and x.com. Both sides are read as hosts (see ruleOf), so rules
- * stored with a scheme, path or www work like the person meant them.
- */
-export function domainAllowed(domain: string, allowed: string[]): boolean {
-  const full = urlHost(domain);
-  if (!full) return false;
-  const bare = withoutWww(full);
-  return allowed.some((entry) => {
-    const rule = ruleOf(entry);
-    if (!rule) return false;
-    if (rule.wildcard) return full.endsWith(`.${rule.host}`);
-    return bare === rule.host || full === rule.host || (!rule.exact && bare.endsWith(`.${rule.host}`));
-  });
-}
 
 export interface SecretServiceOptions {
   db: Db;
@@ -230,14 +135,19 @@ export class SecretVault implements SecretService {
       .map((row) => this.info(row, row.group_id ? groups.get(row.group_id) : undefined));
   }
 
+  hasToken(id: string): boolean {
+    return !!this.options.db.get("SELECT 1 FROM secrets WHERE id = ? AND kind = 'token' AND group_id IS NULL AND cipher IS NOT NULL", [id]);
+  }
+
   /** X05: a grouped row (or `groupId` + `field`) is saved through its group – route and tags go to the GROUP. */
-  async save(input: SecretSaveInput): Promise<SecretInfo> {
+  async save(input: SecretSaveInput, options?: { updateOnly: true }): Promise<SecretInfo> {
     const label = input.label.trim();
     if (!label) throw new WorkforceError('bad_request', 'A secret needs a label.');
     if (label.length > 120) throw new WorkforceError('bad_request', 'A secret name may have at most 120 characters.');
     if (!SECRET_KINDS.includes(input.kind)) throw new WorkforceError('bad_request', `Unknown secret kind: ${String(input.kind).slice(0, 20)}.`);
     const db = this.options.db;
     const existing = input.id ? db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [input.id]) : undefined;
+    if (options?.updateOnly && (!existing || existing.group_id || input.groupId)) throw new WorkforceError('not_found', 'Secret not found.');
     const description = this.redact(input.description ?? existing?.description ?? '').trim();
     if (description.length > 4000) throw new WorkforceError('bad_request', 'A secret description may have at most 4000 characters.');
     if (existing && existing.kind !== input.kind && !input.value && (RESHAPED.has(existing.kind) || RESHAPED.has(input.kind))) {
@@ -259,8 +169,10 @@ export class SecretVault implements SecretService {
     const tags = cleanTags(input.tags) ?? (existing ? json<string[]>(existing.tags ?? '[]', []) : []);
     const safe = (text: string) => this.redact(input.value ? text.split(input.value).join(`secret://${id}`) : text);
     if (existing) {
-      db.run(`UPDATE secrets SET label = ?, kind = ?, cipher = ?, hint = ?, domains = '[]', description = ?, source = ?, route = ?, tags = ? WHERE id = ?`,
-        [safe(label), input.kind, cipher, hint, safe(description), source, route, toJson(tags.map(safe)), id]);
+      const guard = options?.updateOnly ? ' AND group_id IS NULL AND cipher IS ?' : '';
+      const result = db.run(`UPDATE secrets SET label = ?, kind = ?, cipher = ?, hint = ?, domains = '[]', description = ?, source = ?, route = ?, tags = ? WHERE id = ?${guard}`,
+        [safe(label), input.kind, cipher, hint, safe(description), source, route, toJson(tags.map(safe)), id, ...(options?.updateOnly ? [existing.cipher] : [])]);
+      if (options?.updateOnly && !result.changes) this.slotChanged(id);
     } else {
       db.run(`INSERT INTO secrets (id, label, kind, cipher, hint, agents, domains, created_at, description, conversation_id, created_by, source, route, tags) VALUES (?, ?, ?, ?, ?, '["*"]', '[]', ?, ?, ?, ?, ?, ?, ?)`,
         [id, safe(label), input.kind, cipher, hint, this.options.clock.now(), safe(description), input.conversationId ?? null, input.createdBy ?? null, source, route, toJson(tags.map(safe))]);
@@ -307,6 +219,11 @@ export class SecretVault implements SecretService {
     this.changed(id);
   }
 
+  private slotChanged(id: string): never {
+    if (!this.options.db.get('SELECT 1 FROM secrets WHERE id = ?', [id])) throw new WorkforceError('not_found', 'Secret not found.');
+    throw new WorkforceError('conflict', 'Secret changed during use.');
+  }
+
   /** Decrypts for one use – a secret works on every site, in every command and header. `domain` (where it goes) is only
    *  logged. `input`: for phone/computer enter_input – only an input recording goes there, and it goes nowhere else. */
   async use(id: string, agentId: string, domain?: string, input = false): Promise<string> {
@@ -325,7 +242,10 @@ export class SecretVault implements SecretService {
       this.markUnreadable(id);
       throw new WorkforceError('unavailable', `The secret '${name}' cannot be read on this PC. Re-enter its value in Settings › Secrets or in the app that uses it.`);
     }
-    this.options.db.run('UPDATE secrets SET last_used_at = ?, uses = uses + 1 WHERE id = ?', [now, id]);
+    // Decryption yielded. Only the same stored value may be counted, taught to redaction or returned.
+    const used = this.options.db.run('UPDATE secrets SET last_used_at = ?, uses = uses + 1 WHERE id = ? AND cipher = ? AND kind = ? AND group_id IS ?',
+      [now, id, row.cipher, row.kind, row.group_id ?? null]);
+    if (!used.changes) this.slotChanged(id);
     if (group) this.options.db.run('UPDATE secret_groups SET last_used_at = ?, uses = uses + 1 WHERE id = ?', [now, group.id]);
     this.teach(id, row.kind, value);
     this.options.log?.info('secret used', { id, agentId, domain }); // never the value (nor a code)

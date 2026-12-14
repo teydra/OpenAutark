@@ -67,6 +67,8 @@ const HELD_SYNTHETIC_ENTRY = 'src/runtime/ranges/service.ts';
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
 export const KNOWN_ORPHANS = {
+  'src/ui/hosted/personal-todo-session.ts': 'Rebuild C 31.1.3: hosted test harness only, pending the app boundary gate',
+  'src/ui/lib/personal-todo-projection.ts': 'Rebuild C 31.1.3: standalone projection pending the app boundary gate',
   'src/runtime/scope.ts': 'Rebuild A step 0: tested tag API only; remove when a production tag reader lands',
 };
 
