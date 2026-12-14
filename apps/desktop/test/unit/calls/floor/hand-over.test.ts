@@ -130,8 +130,8 @@ test('rule 0 at the hub, both orders of a name and the focus\'s answer (the real
     const { s, entry, sink } = c;
     wireGate(s.services, { log: s.log } as unknown as CallParts, { opener: (() => { throw new Error('a name asks no model'); }) as unknown as ChatOpener });
     t.after(() => stopGate(s.services));
-    sink.heard('Ben, wann liefern wir?', 'person-mic');
-    if (!nameFirst) sink.answerStarted(); // the focus answers before the gate's name arrives
+    if (!nameFirst) sink.answerStarted(); // the focus answers before the sentence's words are there
+    sink.heard('Ben, wann liefern wir?', 'person-mic'); // the name reaches the floor in the same tick
     await s.flush();
     if (nameFirst) {
       assert.equal(entry.state.floor?.next?.agentId, BEN, 'named: next');
@@ -142,7 +142,7 @@ test('rule 0 at the hub, both orders of a name and the focus\'s answer (the real
     } else {
       assert.equal(entry.state.agents.find((agent) => agent.agentId === AVA)?.speaking, true, 'the focus keeps its turn');
       assert.equal(entry.state.floor?.next?.agentId, BEN, 'Ben is next after it');
-      assert.equal(entry.state.floor?.aiChain, 2);
+      assert.equal(entry.state.floor?.aiChain, 1);
     }
     sink.speechStarted(); // the person cuts in
     assert.ok(entry.state.floor?.person !== undefined, 'the person holds the floor');
