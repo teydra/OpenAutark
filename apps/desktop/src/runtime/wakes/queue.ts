@@ -13,11 +13,12 @@
 // Never: runs agents or timers (the dispatcher claims; the scheduler arms the single timer).
 
 import { newId } from '../../shared/ids.ts';
-import type { Db } from '../db/database.ts';
-import type { Clock, Wake, WakeQueue, WakeRequest } from '../contracts.ts';
+import type { Db, Params } from '../db/database.ts';
+import type { ClaimedWakeInitiator, Clock, WakeInitiatorEvidence, Wake, WakeQueue, WakeRequest } from '../contracts.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import { cleanOrigin, mailOriginKey, type Origin } from '../../shared/model/origin.ts';
 import { isRestartNote } from '../agents/restart-note.ts';
+import { matchesClaimedWake, wakeRevision } from '../store/run-initiator.ts';
 import { strongerReason } from './rank.ts';
 
 type Row = Record<string, unknown>;
@@ -29,6 +30,9 @@ function mailJson(origin: Origin | undefined): string | null {
 
 const MAX_NOTE = 4000;
 const CLAIMED = '.'; // claimed id = `<coalesce id>.<unique>`
+const evidenceUnavailable = new WeakSet<Db>();
+const EVIDENCE = `id AS wakeId, claimed_at AS claimedAt, revision AS wakeRevision, db_version AS dbVersion,
+  member_id AS memberId, message_id AS messageId, message_seq AS messageSeq, content_hash AS contentHash`;
 
 function toWake(row: Row): Wake {
   const wake: Wake = {
@@ -89,9 +93,36 @@ export class WakeQueueImpl implements WakeQueue {
   constructor(deps: { db: Db; clock: Clock }) {
     this.db = deps.db;
     this.clock = deps.clock;
+    // Private to this connection (temp_store=MEMORY). Evidence and queue writes roll back together;
+    // there is nothing to restore after a process restart or to export with a wake.
+    this.withEvidence(() => this.db.exec(`
+      CREATE TEMP TABLE IF NOT EXISTS wake_initiator (
+        id TEXT PRIMARY KEY, revision TEXT NOT NULL, db_version TEXT NOT NULL, claimed_at INTEGER,
+        member_id TEXT NOT NULL, message_id TEXT NOT NULL, message_seq INTEGER NOT NULL, content_hash TEXT NOT NULL
+      );
+    `));
   }
 
-  wake(request: WakeRequest): void {
+  // A failed mutation may leave stale evidence under a reusable coalesce key. Ignore the
+  // entire temp store until this connection closes. Never wrap durable queue work here.
+  private withEvidence<T>(operation: () => T): T | undefined {
+    if (evidenceUnavailable.has(this.db)) return undefined;
+    try { return operation(); }
+    catch { evidenceUnavailable.add(this.db); return undefined; }
+  }
+
+  // A trigger on wakes would let a failed evidence DELETE abort settlement or release.
+  private deleteWakes(where: string, params: Params): boolean {
+    const rows = this.db.all<{ id: string }>(`DELETE FROM wakes WHERE ${where} RETURNING id`, params);
+    for (const { id } of rows) this.forgetInitiator(id);
+    return rows.length > 0;
+  }
+
+  private forgetInitiator(id: string): void {
+    this.withEvidence(() => this.db.run('DELETE FROM temp.wake_initiator WHERE id = ?', [id]));
+  }
+
+  wake(request: WakeRequest, evidence?: WakeInitiatorEvidence): void {
     const now = this.clock.now();
     const dueAt = request.dueAt ?? now;
     // A mail wake without a runtime-authored identity is partitioned as the legacy one it is read back as (originOf),
@@ -103,10 +134,14 @@ export class WakeQueueImpl implements WakeQueue {
     const key = request.coalesceKey ?? `${request.reason}:${request.conversationId ?? ''}:${request.taskId ?? ''}${own}`;
     const partition = mailOriginKey(origin);
     const id = coalesceId(request.agentId, key) + (partition ? `_${hashKey(partition)}` : '');
-    this.upsert(id, {
+    const source = request.reason === 'message' && request.conversationId && !request.taskId && !origin && request.dueAt === undefined
+      && evidence?.memberId && evidence.messageId && Number.isSafeInteger(evidence.messageSeq) && evidence.messageSeq > 0
+      && /^[a-f0-9]{64}$/.test(evidence.contentHash)
+      ? evidence : undefined;
+    this.db.tx(() => this.upsert(id, {
       agentId: request.agentId, reason: request.reason, conversationId: request.conversationId, taskId: request.taskId,
       note: request.note, dueAt, createdAt: now, attempts: 0, origin,
-    });
+    }, false, source));
     this.changed(request.agentId, dueAt);
   }
 
@@ -115,7 +150,7 @@ export class WakeQueueImpl implements WakeQueue {
     const params: string[] = [agentId];
     if (filter.taskId) { where.push('task_id = ?'); params.push(filter.taskId); }
     if (filter.conversationId) { where.push('conversation_id = ?'); params.push(filter.conversationId); }
-    if (this.db.run(`DELETE FROM wakes WHERE ${where.join(' AND ')}`, params).changes) this.changed(agentId);
+    if (this.deleteWakes(where.join(' AND '), params)) this.changed(agentId);
   }
 
   /** Whether an unclaimed wake of `agentId` waits under `coalesceKey` (a call's stop holds an agent whose hand-over has not started). */
@@ -128,8 +163,7 @@ export class WakeQueueImpl implements WakeQueue {
   /** Withdraws the unclaimed wake of `agentId` under `coalesceKey`; false when none waits (claimed or gone). */
   cancelKey(agentId: string, coalesceKey: string): boolean {
     const id = coalesceId(agentId, coalesceKey);
-    const removed = this.db.run('DELETE FROM wakes WHERE (id = ? OR substr(id, 1, ?) = ?) AND claimed_at IS NULL',
-      [id, id.length + 1, `${id}_`]).changes > 0;
+    const removed = this.deleteWakes('(id = ? OR substr(id, 1, ?) = ?) AND claimed_at IS NULL', [id, id.length + 1, `${id}_`]);
     if (removed) this.changed(agentId);
     return removed;
   }
@@ -140,7 +174,7 @@ export class WakeQueueImpl implements WakeQueue {
       `SELECT id, agent_id FROM wakes WHERE task_id = ? AND claimed_at IS NULL ${reasons ? `AND reason IN (${reasons.map(() => '?').join(',')})` : ''}`,
       [taskId, ...(reasons ?? [])],
     );
-    for (const row of rows) this.db.run('DELETE FROM wakes WHERE id = ?', [String(row.id)]);
+    for (const row of rows) this.deleteWakes('id = ?', [String(row.id)]);
     for (const agent of new Set(rows.map(row => String(row.agent_id)))) this.changed(agent);
   }
 
@@ -169,29 +203,64 @@ export class WakeQueueImpl implements WakeQueue {
           'UPDATE wakes SET id = ?, claimed_at = ?, attempts = attempts + 1 WHERE id = ? AND claimed_at IS NULL',
           [id, now, wake.id],
         ).changes;
-        if (changes) claimed.push({ ...wake, id, claimedAt: now, attempts: wake.attempts + 1 });
+        if (changes) {
+          // An already-open older writer can merge in place without changing even the rowid.
+          // Check the original connection version and the actual claim before releasing the writer lock.
+          this.withEvidence(() => {
+            const source = this.db.get<ClaimedWakeInitiator>(
+              `UPDATE temp.wake_initiator SET id = ?, claimed_at = ? WHERE id = ? AND claimed_at IS NULL RETURNING ${EVIDENCE}`,
+              [id, now, wake.id]);
+            if (source && !matchesClaimedWake(this.db, source)) this.forgetInitiator(id);
+          });
+          claimed.push({ ...wake, id, claimedAt: now, attempts: wake.attempts + 1 });
+        }
       }
       return claimed;
     });
   }
 
-  done(ids: string[]): void {
-    for (const id of ids) this.db.run('DELETE FROM wakes WHERE id = ?', [id]);
+  takeRunInitiator(ids: readonly string[], verify: (source: WakeInitiatorEvidence) => boolean): ClaimedWakeInitiator | undefined {
+    const source = this.withEvidence(() => this.db.tx(() => {
+      // Consume all claims even if the group cannot be attributed.
+      const sources = ids.map(id => this.db.get<ClaimedWakeInitiator>(
+        `DELETE FROM temp.wake_initiator WHERE id = ? RETURNING ${EVIDENCE}`, [id]));
+      const only = sources.length === 1 && sources[0];
+      return only && matchesClaimedWake(this.db, only) ? only : undefined;
+    }));
+    return source && verify(source) ? source : undefined;
   }
 
-  release(ids: string[], dueAt?: number, notRun = false, restart?: string): void {
+  discardRunInitiators(agentId: string): void {
+    this.withEvidence(() => this.db.run('DELETE FROM temp.wake_initiator WHERE id IN (SELECT id FROM wakes WHERE agent_id = ?)', [agentId]));
+  }
+
+  private initiator(id: string): WakeInitiatorEvidence | undefined {
+    return this.withEvidence(() => {
+      const source = this.db.get<ClaimedWakeInitiator>(`SELECT ${EVIDENCE} FROM temp.wake_initiator WHERE id = ?`, [id]);
+      return source && matchesClaimedWake(this.db, source) ? source : undefined;
+    });
+  }
+
+  done(ids: string[]): void {
+    for (const id of ids) this.deleteWakes('id = ?', [id]);
+  }
+
+  release(ids: string[], dueAt?: number, notRun = false, restart?: string, options?: { localDeferral: true }): void {
     const agents = new Set<string>();
     for (const id of ids) {
-      const row = this.db.get<Row>('SELECT * FROM wakes WHERE id = ?', [id]);
-      if (!row) continue;
-      const wake = toWake(row);
-      this.db.run('DELETE FROM wakes WHERE id = ?', [id]);
-      // Back under its own key, merged with anything that arrived meanwhile. A wake that was claimed but not run (the
-      // dispatcher picked another group) does not spend an attempt (B-054 P9 retry budget). Einfach-Runde 2 point 3: a
-      // failed turn's wake carries one restart line – what went wrong last (an older one goes).
-      const back = restart ? { ...wake, note: withRestart(wake.note, restart) } : wake;
-      this.requeue(notRun ? { ...back, attempts: Math.max(0, back.attempts - 1) } : back, dueAt ?? wake.dueAt);
-      agents.add(wake.agentId);
+      this.db.tx(() => {
+        const row = this.db.get<Row>('SELECT * FROM wakes WHERE id = ?', [id]);
+        if (!row) return;
+        const wake = toWake(row);
+        const source = notRun && options?.localDeferral && !restart ? this.initiator(id) : undefined;
+        this.deleteWakes('id = ?', [id]);
+        // Back under its own key, merged with anything that arrived meanwhile. A wake that was claimed but not run (the
+        // dispatcher picked another group) does not spend an attempt (B-054 P9 retry budget). Einfach-Runde 2 point 3: a
+        // failed turn's wake carries one restart line – what went wrong last (an older one goes).
+        const back = restart ? { ...wake, note: withRestart(wake.note, restart) } : wake;
+        this.requeue(notRun ? { ...back, attempts: Math.max(0, back.attempts - 1) } : back, dueAt ?? wake.dueAt, source);
+        agents.add(wake.agentId);
+      });
     }
     for (const agent of agents) this.changed(agent, dueAt);
   }
@@ -218,8 +287,10 @@ export class WakeQueueImpl implements WakeQueue {
     const rows = this.db.all<Row>('SELECT * FROM wakes WHERE claimed_at IS NOT NULL');
     for (const row of rows) {
       const wake = toWake(row);
-      this.db.run('DELETE FROM wakes WHERE id = ?', [wake.id]);
-      this.requeue(wake, Math.min(wake.dueAt, this.clock.now()));
+      this.db.tx(() => {
+        this.deleteWakes('id = ?', [wake.id]);
+        this.requeue(wake, Math.min(wake.dueAt, this.clock.now()));
+      });
     }
     return rows.length;
   }
@@ -233,43 +304,52 @@ export class WakeQueueImpl implements WakeQueue {
    * Inserts a wake under `id`, or merges it into the unclaimed row already there. `released`:
    * the wake was claimed before the row there arrived, so its note comes first.
    */
-  private upsert(id: string, wake: Omit<Wake, 'id' | 'claimedAt'>, released = false): void {
+  private upsert(id: string, wake: Omit<Wake, 'id' | 'claimedAt'>, released = false, source?: WakeInitiatorEvidence): void {
     const existing = this.db.get<Row>('SELECT * FROM wakes WHERE id = ?', [id]);
-    if (existing && mailOriginKey(toWake(existing).origin) !== mailOriginKey(wake.origin)) {
+    const old = existing && toWake(existing);
+    if (old && mailOriginKey(old.origin) !== mailOriginKey(wake.origin)) {
       // Legacy/released ids may predate partitioned keys. Never merge their notes into another scope.
-      this.upsert(`${id}_${hashKey(mailOriginKey(wake.origin))}`, wake, released);
+      this.upsert(`${id}_${hashKey(mailOriginKey(wake.origin))}`, wake, released, source);
       return;
     }
-    if (!existing) {
-      this.db.run(
-        `INSERT INTO wakes (id, agent_id, conversation_id, task_id, reason, note, due_at, created_at, attempts, source, source_label, mail_origin)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, wake.agentId, wake.conversationId ?? null, wake.taskId ?? null, wake.reason, wake.note ?? null, wake.dueAt, wake.createdAt, wake.attempts,
-          wake.origin?.source ?? null, wake.origin?.label ?? null, mailJson(wake.origin)],
-      );
-      return;
-    }
-    const old = toWake(existing);
-    const reason = strongerReason(old.reason, wake.reason); // the one rank (wakes/rank.ts): what runs first is kept
-    const note = released ? joinNotes(wake.note, old.note) : joinNotes(old.note, wake.note);
-    const origin = old.origin ?? wake.origin; // the older origin wins, like the chat and the task
+    const reason = old ? strongerReason(old.reason, wake.reason) : wake.reason;
+    const note = !old ? wake.note : released ? joinNotes(wake.note, old.note) : joinNotes(old.note, wake.note);
+    const origin = old?.origin ?? wake.origin; // the older origin wins, like the chat and the task
+    // SQLite allocates the incoming rowid while the old row still exists. Adopt it
+    // on every merge, even a byte-identical one, independently of local evidence.
     this.db.run(
-      `UPDATE wakes SET reason = ?, note = ?, due_at = ?, conversation_id = ?, task_id = ?, created_at = ?, attempts = ?, source = ?, source_label = ?, mail_origin = ?
-       WHERE id = ?`,
-      [reason, note ?? null, Math.min(old.dueAt, wake.dueAt), old.conversationId ?? wake.conversationId ?? null, old.taskId ?? wake.taskId ?? null,
-        Math.min(old.createdAt, wake.createdAt), Math.max(old.attempts, wake.attempts), origin?.source ?? null, origin?.label ?? null, mailJson(origin), id],
+      `INSERT INTO wakes (id, agent_id, conversation_id, task_id, reason, note, due_at, created_at, attempts, source, source_label, mail_origin)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET rowid = excluded.rowid, reason = excluded.reason, note = excluded.note,
+         due_at = min(wakes.due_at, excluded.due_at), created_at = min(wakes.created_at, excluded.created_at),
+         attempts = max(wakes.attempts, excluded.attempts), conversation_id = coalesce(wakes.conversation_id, excluded.conversation_id),
+         task_id = coalesce(wakes.task_id, excluded.task_id), source = excluded.source, source_label = excluded.source_label,
+         mail_origin = excluded.mail_origin`,
+      [id, wake.agentId, wake.conversationId ?? null, wake.taskId ?? null, reason, note ?? null, wake.dueAt, wake.createdAt, wake.attempts,
+        origin?.source ?? null, origin?.label ?? null, mailJson(origin)],
     );
+    this.forgetInitiator(id);
+    if (!old && source) this.withEvidence(() => {
+      // Automatic rowids can be recycled after deletion. Randomize a fresh singleton's
+      // revision in the negative safe-integer range. A collision leaves an ordinary wake.
+      if (!this.db.run('UPDATE OR IGNORE wakes SET rowid = -(random() & 9007199254740991) WHERE id = ?', [id]).changes) return;
+      const revision = wakeRevision(this.db, id, source);
+      if (revision) this.db.run(
+        'INSERT INTO temp.wake_initiator (id, revision, db_version, member_id, message_id, message_seq, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [id, revision, source.dbVersion, source.memberId, source.messageId, source.messageSeq, source.contentHash],
+      );
+    });
   }
 
   /** Un-claims a wake: back under its coalesce key (kept as the claimed id's prefix). */
-  private requeue(wake: Wake, dueAt: number): void {
+  private requeue(wake: Wake, dueAt: number, source?: WakeInitiatorEvidence): void {
     const cut = wake.id.indexOf(CLAIMED);
     const home = wake.claimedAt === undefined ? wake.id : cut > 0 ? wake.id.slice(0, cut) : undefined;
     if (!home) { this.wakeSilently(wake, dueAt); return; } // claimed by an older build: default key
     this.upsert(home, {
       agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note,
       dueAt, createdAt: wake.createdAt, attempts: wake.attempts, origin: wake.origin,
-    }, true);
+    }, true, source);
   }
 
   private wakeSilently(wake: Wake, dueAt: number): void {

@@ -383,7 +383,7 @@ export class DispatcherImpl implements Dispatcher {
     if (left.length) this.urgentPick.set(agentId, left);
     else this.urgentPick.delete(agentId);
     if (!group) return false;
-    if (rest.length) services.wakes.release(wakeIds(rest), undefined, true);
+    if (rest.length) services.wakes.release(wakeIds(rest), undefined, true, undefined, { localDeferral: true });
     const answered = answeredNote(services.chats, agentId, group);
     if (answered) group.aware = { text: answered, at: services.clock.now() };
     if (automaticGroup(group)) countRestart(services, this.restarts, agentId, group.conversationId); // AF-001

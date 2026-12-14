@@ -56,8 +56,8 @@ export class MessageRepo {
     return this.get(messageIdFor(conversationId, clientId, 0));
   }
 
-  insert(m: Message): void {
-    this.db.run(
+  insert(m: Message): boolean {
+    const { changes } = this.db.run(
       `INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, kind, body, attachments, mentions, priority,
          reply_to, run_id, task_id, state, silent, meta, created_at, edited_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -66,6 +66,7 @@ export class MessageRepo {
         m.createdAt, nul(m.editedAt)],
     );
     this.index(m);
+    return changes === 1;
   }
 
   /** Persists mutable fields (body/state/meta/edit, B-080: the time) and refreshes the index. */

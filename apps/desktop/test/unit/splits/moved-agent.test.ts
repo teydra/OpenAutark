@@ -61,6 +61,26 @@ test('23.1.75: on the new PC the running part is put back and runs again from it
   assert.equal(takeSplits(next.services, 'ag_ava', 'dev_old', wire), 0, 'a second hand-over of the same groups changes nothing');
 });
 
+test('split hand-over keeps run attribution local in both directions', () => {
+  const { old, first } = movingAva();
+  stopForMove(old.services, 'ag_ava');
+  const local = { initiator_person_id: 'person-synthetic', initiator_message_id: 'msg_fixture', initiator_message_seq: 3, initiator_content_hash: 'digest' };
+  old.services.db.run('UPDATE runs SET initiator_person_id = ?, initiator_message_id = ?, initiator_message_seq = ?, initiator_content_hash = ? WHERE split_id = ?',
+    [...Object.values(local), first]);
+  const wire = splitsOf(old.services, 'ag_ava')!;
+  const run = wire.runs.find((row) => row.split_id === first)!;
+  for (const key of Object.keys(local)) assert.equal(Object.hasOwn(run, key), false);
+
+  const next = world();
+  assert.equal(takeSplits(next.services, 'ag_ava', 'dev_old', {
+    ...wire, runs: [{ ...run, ...local }],
+  }), 1);
+  const saved = next.services.db.get('SELECT * FROM runs WHERE id = ?', [String(run.id)])!;
+  for (const key of Object.keys(local)) assert.equal(saved[key], null);
+  assert.equal(saved.device_id, 'dev_old');
+  assert.equal(saved.status, 'done');
+});
+
 test('a part that was still open in a snapshot (an older release answered it) comes in stopped, never queued', () => {
   const { old, groupId } = movingAva(); // no stopForMove: the second part runs, the third waits
   const wire = JSON.parse(JSON.stringify(splitsOf(old.services, 'ag_ava')));

@@ -46,6 +46,23 @@ function rig(execute: (request: TurnRequest) => Promise<TurnOutcome>) {
 
 const tom = { id: 'ag_tom' } as Agent;
 
+test('an optional evidence read error still launches the turn and preserves its retry', async () => {
+  const requests: TurnRequest[] = [];
+  const r = rig(async request => {
+    requests.push(request);
+    return { runId: request.runId, status: 'failed', wait: { note: 'Try again' } };
+  });
+  r.services.wakes.takeRunInitiator = () => { throw new Error('evidence unavailable'); };
+  r.turns.start(r.services, tom, groupWakes([wake('wk_1', { conversationId: 'cv_a' })])[0]!);
+  const entry = r.turns.get(tom.id)!;
+  await entry.finished;
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].initiator, undefined);
+  assert.equal(entry.outcome?.status, 'failed');
+  assert.deepEqual(r.events.filter(event => /^(done|release):/.test(event)), ['release:wk_1']);
+  assert.equal(r.turns.size, 0);
+});
+
 test('a turn runs a microtask after start, settles its wakes and hands the slot on', async () => {
   let release!: (outcome: TurnOutcome) => void;
   const requests: TurnRequest[] = [];

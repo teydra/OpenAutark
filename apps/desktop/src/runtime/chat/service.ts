@@ -40,13 +40,15 @@ import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { deriveTitle, findMentions } from '../../shared/text/chat-names.ts';
 import { matchesQuery, snippet } from '../../shared/text/normalize.ts';
-import type { ChatService, RuntimeServices } from '../contracts.ts';
+import type { ChatService, RunInitiatorEvidence, RuntimeServices, WakeInitiatorEvidence } from '../contracts.ts';
 import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, MessageMeta, SendMessageInput, StatusLine,
 } from '../../shared/model/chat.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
 import { ConversationRepo } from './conversation-repo.ts';
 import { createConversation } from './create.ts';
+import { ingressSnapshot } from '../store/run-initiator.ts';
+import { plainInitiatorMessage } from './delivery-initiator.ts';
 import { childrenOf } from './children.ts';
 import {
   archiveConversation, publish, reconcileStreaming, removeConversation, unarchiveConversation, watchHumanTodos, type ChatCore, type ChatDeps as CoreDeps,
@@ -172,7 +174,7 @@ export class ChatServiceImpl implements ChatService {
 
   // ------------------------------------------------------------- messages
 
-  send(input: SendInput): Message {
+  send(input: SendInput, evidence?: RunInitiatorEvidence): Message {
     const conversation = this.require(input.conversationId);
     const now = this.s.clock.now();
     const id = messageIdFor(conversation.id, input.clientId, now);
@@ -216,7 +218,7 @@ export class ChatServiceImpl implements ChatService {
     if (input.taskId) message.taskId = input.taskId;
     if (input.runId) message.runId = input.runId;
     let resetChip = false;
-    this.s.db.tx(() => {
+    const snapshot = this.s.db.tx(() => {
       // Human posting into a room without them joins it (owner override, never hidden from the owner);
       // F-52: a person of the organisation never joins a chat by posting (people/rpc-chats.ts messages.send checks membership).
       if (authorKind === 'human' && !memberIds.has(input.authorId) && isPersonId(input.authorId)) {
@@ -238,7 +240,7 @@ export class ChatServiceImpl implements ChatService {
         if (taken.changed) { conversation.settings = taken.settings; conversation.updatedAt = message.createdAt; chose = true; resetChip = true; }
       }
       message.seq = this.convs.nextSeq(conversation.id, now, { quiet: message.silent }); // a silent line moves no row in the list
-      this.msgs.insert(message);
+      const inserted = this.msgs.insert(message);
       // A human who writes has read the chat; an agent has only "seen" its own line when it
       // was caught up before (its cursor is otherwise advanced by the turn integration).
       if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq);
@@ -248,8 +250,13 @@ export class ChatServiceImpl implements ChatService {
         const title = deriveTitle(message.body);
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
       }
+      // Only a fresh authenticated insert can supply the snapshot. Take it before any event or delivery callback.
+      if (inserted && evidence && plainInitiatorMessage(message, evidence.memberId) && !input.speech && !input.meta && !conversation.settings.system
+        && members.some(m => m.kind === 'human' && m.memberId === message.authorId && m.leftAt === undefined)) {
+        return ingressSnapshot(this.s.db, message);
+      }
     });
-    publish(this.core(), message, 'message.created', { deliver: input.deliver !== false });
+    publish(this.core(), message, 'message.created', { deliver: input.deliver !== false, evidence: snapshot });
     if (resetChip) this.emitConversation(conversation.id); // the composer's chip reads the chat's settings: it shows Auto again
     if (authorKind === 'human' && message.meta.via !== 'schedule') this.s.usage?.touch(); // 25.11.2026: a line of the person is "in use" for the hourly count (runtime/usage)
     return message;
@@ -347,7 +354,7 @@ export class ChatServiceImpl implements ChatService {
 
   private core(): ChatCore {
     return {
-      s: this.s, convs: this.convs, msgs: this.msgs, emitConversation: (id) => this.emitConversation(id), deliver: (message) => this.deliver(message),
+      s: this.s, convs: this.convs, msgs: this.msgs, emitConversation: (id) => this.emitConversation(id), deliver: (message, evidence) => this.deliver(message, evidence),
       status: (id, line) => { this.status(id, line); }, nameOf: (id) => this.nameOf(id),
     };
   }
@@ -378,9 +385,9 @@ export class ChatServiceImpl implements ChatService {
     ));
   }
 
-  private deliver(message: Message): void {
+  private deliver(message: Message, evidence?: WakeInitiatorEvidence): void {
     try {
-      this.s.delivery?.onMessage(message);
+      this.s.delivery?.onMessage(message, evidence);
     } catch (error) {
       this.s.log?.error('delivery failed', { messageId: message.id, error: String(error) });
     }

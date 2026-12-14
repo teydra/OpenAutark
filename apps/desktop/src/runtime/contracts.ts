@@ -25,8 +25,9 @@ import type {
 } from '../shared/model/providers.ts';
 import type { SecretInfo } from '../shared/model/security.ts';
 import type { Device } from '../shared/model/devices.ts';
-import type { AgentActivity, Run, RunItem, WakeReason } from '../shared/model/runs.ts';
-import type { Origin } from '../shared/model/origin.ts';
+import type { AgentActivity, Run, RunItem } from '../shared/model/runs.ts';
+import type { RunInitiatorEvidence, WakeInitiatorEvidence, WakeQueue } from './contracts/wakes.ts';
+export type * from './contracts/wakes.ts';
 import type { SubconsciousTrace } from '../shared/model/subconscious.ts';
 import type { FileRef, Settings, SettingsPatch } from '../shared/model/system.ts';
 import type { UiBlock } from '../shared/blocks/catalog.ts';
@@ -64,7 +65,6 @@ export interface Paths {
   logs: string;
   temp: string;
 }
-
 // ------------------------------------------------------------------ settings & org
 
 export interface SettingsService {
@@ -100,7 +100,6 @@ export interface OrgService {
   /** First run only: creates the single seed agent "Manager" (template `manager`); no spaces. */
   ensureSeed(): Agent | undefined;
 }
-
 // ------------------------------------------------------------------ chats
 
 export interface ChatService {
@@ -121,7 +120,7 @@ export interface ChatService {
   /** Persists a message (human or agent), updates seq/preview/unread, emits events, triggers delivery. */
   /** `runId` (B-047 D4): the agent run that posts it (a <chat> block, agents/chat-out.ts). `silent`: no unread or notification – mentioned agents are still reached. */
   /** `deliver: false` (runtime only, F07's start line): stored and shown, delivered to nobody – no wake, no notification. */
-  send(input: SendMessageInput & { authorId: string; authorKind?: Message['authorKind']; meta?: MessageMeta; kind?: Message['kind']; taskId?: string; silent?: boolean; runId?: string; deliver?: false }): Message;
+  send(input: SendMessageInput & { authorId: string; authorKind?: Message['authorKind']; meta?: MessageMeta; kind?: Message['kind']; taskId?: string; silent?: boolean; runId?: string; deliver?: false }, evidence?: RunInitiatorEvidence): Message;
   /** Quiet status line ("Mara → Opus 5.5 · high – …"). `runId`: the run it belongs to; `fromRun`: meta.fromRun of a line the runtime writes during a run. */
   status(conversationId: string, line: StatusLine, options?: { authorId?: string; taskId?: string; runId?: string; fromRun?: string }): Message;
   /** `files`: outputs the engine produced (e.g. Codex images) – stored and attached before the message is announced (MM2). */
@@ -150,13 +149,12 @@ export interface ChatService {
 
 /** Decides which agents a new message wakes (1:1, mentions, lead, decision model in groups). */
 export interface DeliveryService {
-  onMessage(message: Message): void;
+  onMessage(message: Message, evidence?: WakeInitiatorEvidence): void;
   /** Addition (C3), optional so simple fakes stay valid: startup sweep after wakes.reconcile() – the newest
    *  unanswered human/external message of a chat no agent has seen and nothing will wake for is delivered
    *  again (without notifying the person again). Returns how many messages were delivered. */
   recover?(): number;
 }
-
 // ------------------------------------------------------------------ tasks
 
 export interface TaskService {
@@ -225,70 +223,7 @@ export interface OwnershipService {
   /** On startup: older rows converted, one pass of the watcher, cut-off chat turns woken; returns how many tasks go on. */
   recover(input?: { interruptedRuns?: readonly string[] }): number;
 }
-
 // ------------------------------------------------------------------ schedules & wakes
-
-export interface WakeRequest {
-  agentId: string;
-  reason: WakeReason;
-  conversationId?: string;
-  taskId?: string;
-  note?: string;
-  dueAt?: number; // default now
-  coalesceKey?: string; // wakes with the same key for the same agent merge
-  /** B-054: what caused it (runtime-written; chat and task wakes may omit it). On a merge the older origin wins. */
-  origin?: Origin;
-}
-
-/** A stored wake (row of `wakes`). Added for the dispatcher's claim/done cycle. */
-export interface Wake {
-  id: string;
-  agentId: string;
-  reason: WakeReason;
-  conversationId?: string;
-  taskId?: string;
-  note?: string;
-  dueAt: number;
-  createdAt: number;
-  claimedAt?: number;
-  attempts: number;
-  origin?: Origin; // B-054 (wakes.source/source_label)
-}
-
-export interface WakeQueue {
-  wake(request: WakeRequest): void;
-  cancel(agentId: string, filter?: { taskId?: string; conversationId?: string }): void;
-  pending(agentId?: string): number;
-  // --- additions (A2): the dispatcher's side of the queue
-  /** Cancels unclaimed wakes of any agent for a task (optionally only some reasons). */
-  cancelTask(taskId: string, reasons?: WakeReason[]): void;
-  /** Atomically claims all due, unclaimed wakes of one agent (oldest first). */
-  claim(agentId: string, now?: number): Wake[];
-  /** Removes finished wakes. */
-  done(ids: string[]): void;
-  /**
-   * Un-claims wakes (e.g. admission refused); optionally postpones them. `notRun`: they were never run (B-054 P9: the claim
-   * is not an attempt). `restart`: a failed turn puts them back with this restart line (agents/dispatch-runs.ts).
-   */
-  release(ids: string[], dueAt?: number, notRun?: boolean, restart?: string): void;
-  /** Agents with due, unclaimed wakes (dispatcher start / resume). */
-  dueAgents(now?: number): string[];
-  /** Agents whose unclaimed wakes became due in (from, to] (scheduler timer). */
-  dueBetween(from: number, to: number): string[];
-  /** Earliest due time of unclaimed wakes strictly after `after` (scheduler timer). */
-  nextDueAfter(after: number): number | undefined;
-  /** Claimed wakes left by a crash become due again (startup). */
-  reconcile(): number;
-  /** Fires on every insert/merge/cancel (the scheduler re-arms its single timer). */
-  onChange(listener: (change: { agentId: string; dueAt?: number }) => void): () => void;
-  /** Addition (T01): all wakes of one agent, claimed or not (ownership.recover checks coverage). */
-  list(agentId: string): Wake[];
-  /** Addition (C3), optional so simple fakes stay valid: withdraws the unclaimed wake under a coalesce key
-   *  (a provisional wake); false when none waits there (already claimed or gone). */
-  cancelKey?(agentId: string, coalesceKey: string): boolean;
-  /** Optional as cancelKey: whether an unclaimed wake waits under a coalesce key. */
-  hasKey?(agentId: string, coalesceKey: string): boolean;
-}
 
 export interface Scheduler {
   create(input: Omit<Schedule, 'id' | 'nextAt' | 'lastAt' | 'nextRuns' | 'recentRuns' | 'runs' | 'active' | 'pausedBy' | 'createdAt'> & { active?: boolean }): Schedule;
@@ -310,7 +245,6 @@ export interface Scheduler {
   onDueWakes(listener: (agentIds: string[]) => void): () => void;
   get(id: string): Schedule | undefined;
 }
-
 // ------------------------------------------------------------------ agents at work
 
 export interface Dispatcher {

@@ -19,7 +19,7 @@
 // Never: executes or retries anything. reconcile() only marks state; ownership decides.
 
 import type { Bus } from '../bus.ts';
-import type { Clock, Logger, RunJournal } from '../contracts.ts';
+import type { Clock, Logger, RunInitiatorCandidate, RunJournal } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { newId } from '../../shared/ids.ts';
@@ -108,10 +108,9 @@ export class Journal implements RunJournal {
     this.itemsRepo = new RunItemRepo(deps.db);
   }
 
-  start(input: Omit<Run, 'status' | 'startedAt'>): Run {
-    if (this.runs.get(input.id)) throw new WorkforceError('conflict', 'This run already exists.', { details: { id: input.id } });
+  start(input: Omit<Run, 'status' | 'startedAt'>, candidate?: RunInitiatorCandidate): Run {
     const run: Run = { ...input, status: 'running', startedAt: this.deps.clock.now() };
-    this.runs.save(run);
+    if (!this.runs.create(run, candidate)) throw new WorkforceError('conflict', 'This run already exists.', { details: { id: input.id } });
     const saved = this.runs.get(run.id)!;
     this.deps.bus.emit('run.upserted', saved);
     return saved;
