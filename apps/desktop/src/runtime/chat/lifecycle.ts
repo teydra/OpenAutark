@@ -43,7 +43,7 @@ import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import { appTodosOf } from '../../shared/blocks/parse.ts';
 import type { Attachment, Conversation, Message, StatusLine } from '../../shared/model/chat.ts';
 import type { TaskStatus, TaskView } from '../../shared/model/tasks.ts';
-import type { RunInitiatorEvidence, RuntimeServices } from '../contracts.ts';
+import type { WakeInitiatorEvidence, RuntimeServices } from '../contracts.ts';
 import type { EngineFile } from '../engines/types.ts';
 import { absolutePaths, hasOutputRefs, hasRelativePaths, importOutputs, saveOutputNotes, storeEngineFiles } from '../media/outputs.ts';
 import { APP_FILES_NS } from '../tasks/app-files.ts';
@@ -60,7 +60,7 @@ export interface ChatCore {
   convs: ConversationRepo;
   msgs: MessageRepo;
   emitConversation(id: string): void;
-  deliver(message: Message, evidence?: RunInitiatorEvidence): void;
+  deliver(message: Message, evidence?: WakeInitiatorEvidence): void;
   /** A quiet status line from the system. */
   status(conversationId: string, line: StatusLine): void;
   nameOf(memberId: string): string;
@@ -203,7 +203,7 @@ type PublishEvent = 'message.created' | 'message.updated';
  * message whose ```ui blocks name local files or file ids, or that carries engine files, is
  * announced once those files are stored and the body/attachments are updated.
  */
-export function publish(core: ChatCore, message: Message, event: PublishEvent, options: { deliver: boolean; files?: EngineFile[]; evidence?: RunInitiatorEvidence }): void {
+export function publish(core: ChatCore, message: Message, event: PublishEvent, options: { deliver: boolean; files?: EngineFile[]; evidence?: WakeInitiatorEvidence }): void {
   const { s } = core;
   const files = options.files?.length ? options.files : undefined;
   const agentText = message.authorKind === 'agent' && message.kind === 'text' && message.state === 'final';
@@ -215,7 +215,7 @@ export function publish(core: ChatCore, message: Message, event: PublishEvent, o
     .catch((error) => s.log?.error('agent outputs not published', { messageId: message.id, error: String(error) }));
 }
 
-function announce(core: ChatCore, message: Message, event: PublishEvent, deliver: boolean, evidence?: RunInitiatorEvidence): void {
+function announce(core: ChatCore, message: Message, event: PublishEvent, deliver: boolean, evidence?: WakeInitiatorEvidence): void {
   core.s.bus.emit(event, message);
   if (deliver) surface(core, message); // before delivery: a notification then leads to a listed chat
   core.emitConversation(message.conversationId);

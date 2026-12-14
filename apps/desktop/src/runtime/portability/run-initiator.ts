@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { WorkforceError } from '../../shared/errors.ts';
 
 export function scrubInitiators(db: DatabaseSync): void {
-  // Legacy copies may lack runs or the column. Include generated/hidden columns
+  // Legacy copies may lack runs or some columns. Include generated/hidden columns
   // and require complete metadata for an existing table before assuming absence.
   if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = 'runs' COLLATE NOCASE AND type IN ('table','view')").get()) return;
   const table = db.prepare("PRAGMA main.table_list('runs')").get();
@@ -12,11 +12,15 @@ export function scrubInitiators(db: DatabaseSync): void {
       columns.some(column => typeof column.name !== 'string')) {
     throw new WorkforceError('bad_request', 'Backup run schema could not be verified.');
   }
-  const attribution = columns.find(column => /^initiator_person_id$/i.test(String(column.name)));
-  if (!attribution) return;
-  if (attribution.hidden !== 0) throw new WorkforceError('bad_request', 'Backup run schema could not be verified.');
-  db.exec('UPDATE main.runs SET initiator_person_id = NULL WHERE initiator_person_id IS NOT NULL');
-  if (db.prepare('SELECT 1 FROM main.runs WHERE initiator_person_id IS NOT NULL LIMIT 1').get()) {
+  const names = ['initiator_person_id', 'initiator_message_id', 'initiator_message_seq', 'initiator_content_hash'];
+  const present = names.filter(name => columns.some(column => String(column.name).toLowerCase() === name));
+  if (!present.length) return;
+  if (columns.some(column => present.includes(String(column.name).toLowerCase()) && column.hidden !== 0)) {
+    throw new WorkforceError('bad_request', 'Backup run schema could not be verified.');
+  }
+  const dirty = present.map(name => `${name} IS NOT NULL`).join(' OR ');
+  db.exec(`UPDATE main.runs SET ${present.map(name => `${name} = NULL`).join(', ')} WHERE ${dirty}`);
+  if (db.prepare(`SELECT 1 FROM main.runs WHERE ${dirty} LIMIT 1`).get()) {
     throw new WorkforceError('bad_request', 'Backup run attribution could not be cleared.');
   }
 }

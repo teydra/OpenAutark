@@ -26,7 +26,7 @@ import type {
 import type { SecretInfo } from '../shared/model/security.ts';
 import type { Device } from '../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../shared/model/runs.ts';
-import type { RunInitiatorEvidence, WakeQueue } from './contracts/wakes.ts';
+import type { RunInitiatorEvidence, WakeInitiatorEvidence, WakeQueue } from './contracts/wakes.ts';
 export type * from './contracts/wakes.ts';
 import type { SubconsciousTrace } from '../shared/model/subconscious.ts';
 import type { FileRef, Settings, SettingsPatch } from '../shared/model/system.ts';
@@ -149,7 +149,7 @@ export interface ChatService {
 
 /** Decides which agents a new message wakes (1:1, mentions, lead, decision model in groups). */
 export interface DeliveryService {
-  onMessage(message: Message, evidence?: RunInitiatorEvidence): void;
+  onMessage(message: Message, evidence?: WakeInitiatorEvidence): void;
   /** Addition (C3), optional so simple fakes stay valid: startup sweep after wakes.reconcile() – the newest
    *  unanswered human/external message of a chat no agent has seen and nothing will wake for is delivered
    *  again (without notifying the person again). Returns how many messages were delivered. */

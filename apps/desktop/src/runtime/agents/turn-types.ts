@@ -10,7 +10,7 @@
 // Never: other behaviour.
 
 import type { CacheTokens, Engine, EngineTurnResult } from '../engines/types.ts';
-import type { PromptParts, RouteRequest } from '../contracts.ts';
+import type { PromptParts, RouteRequest, RunInitiatorCandidate } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { Account, RouteDecision } from '../../shared/model/providers.ts';
@@ -84,8 +84,8 @@ export type StopKind = 'human' | 'urgent' | 'shutdown';
 
 export interface TurnRequest {
   runId: string;
-  /** Private start attribution; not a permission or a model-context field. */
-  initiatorPersonId?: string;
+  /** Private candidate consumed at run creation, excluded from planning and retries. */
+  initiator?: RunInitiatorCandidate;
   agentId: string;
   conversationId?: string;
   taskId?: string;

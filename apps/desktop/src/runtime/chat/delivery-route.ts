@@ -22,7 +22,7 @@
 // P4 – one log per task), else the room's –, and a person's line there that @mentions nobody is the task owner's to answer
 // (an agent owner, else the thread's lead).
 
-import type { RunInitiatorEvidence, RuntimeServices } from '../contracts.ts';
+import type { WakeInitiatorEvidence, RuntimeServices } from '../contracts.ts';
 import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
 import { isExternalAgent } from '../bridges/external-agents.ts';
 import { externalAgentName } from '../../shared/model/external-agents.ts';
@@ -76,7 +76,7 @@ export class DeliveryRouter {
     return false;
   }
 
-  route(message: Message, members: Member[], important: boolean, external: string[], evidence?: RunInitiatorEvidence): void {
+  route(message: Message, members: Member[], important: boolean, external: string[], evidence?: WakeInitiatorEvidence): void {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
     if (message.authorKind === 'agent') this.withdrawNudge(message, members); // 06.12.2026: one of us spoke here – the lead's nudge is moot
     const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId).map(m => m.memberId);
@@ -120,7 +120,7 @@ export class DeliveryRouter {
   }
 
   /** Rules 3 and 4: a normal line that @mentions nobody. */
-  private wakeUnaddressed(message: Message, members: Member[], agents: string[], thread: boolean, evidence?: RunInitiatorEvidence): void {
+  private wakeUnaddressed(message: Message, members: Member[], agents: string[], thread: boolean, evidence?: WakeInitiatorEvidence): void {
     const conversationId = message.conversationId;
     if (thread) { this.wakeAll(message, [this.taskOwner(conversationId, agents) ?? this.fallback(conversationId, agents)]); return; } // a person's line in a task's thread: its owner answers
     const memberAgents = members.filter(m => m.kind === 'agent' && !m.leftAt).map(m => m.memberId);
@@ -200,11 +200,11 @@ export class DeliveryRouter {
   }
 
   /** `own: false` (06.12.2026): the line reaches them without being theirs – no addressed mark, so no closing words of theirs post. */
-  private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean; own?: boolean; evidence?: RunInitiatorEvidence } = {}): void {
+  private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean; own?: boolean; evidence?: WakeInitiatorEvidence } = {}): void {
     const thread = taskRoomState(this.s, message.conversationId); // task-room wakes carry the task (P4)
     // The existing router may still deliver on a task lookup failure; attribution must not.
-    const evidence = options.evidence?.memberId === message.authorId && thread === false
-      ? { memberId: options.evidence.memberId, messageId: message.id, messageSeq: message.seq } : undefined;
+    const evidence = thread === false && options.evidence?.memberId === message.authorId
+      && options.evidence.messageId === message.id && options.evidence.messageSeq === message.seq ? options.evidence : undefined;
     const running = evidence && this.runningAgents();
     for (const agentId of agentIds) {
       const waiting = message.authorId !== agentId ? this.waitingTask(message.conversationId, agentId, message.authorId) : undefined;

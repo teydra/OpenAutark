@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { boot } from './world.ts';
+import { ingressSnapshot } from '../../../src/runtime/store/run-initiator.ts';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 
 test('real dispatcher attributes only an unread, qualifying exact message across all selected wakes', async t => {
@@ -28,7 +29,7 @@ test('real dispatcher attributes only an unread, qualifying exact message across
         const first = post('Original member message', label === 'wrong chat' ? otherChat.id : chat.id,
           label === 'important source' ? 'important' : 'normal', 'original-line');
         const line = { agentId: 'ag_tom', reason: 'message' as const, conversationId: chat.id };
-        const source = { memberId: label === 'wrong author' ? otherAuthor : author, messageId: first.id, messageSeq: first.seq };
+        const source = { ...ingressSnapshot(db, first)!, memberId: label === 'wrong author' ? otherAuthor : author };
         w.wakes.wake(line, source);
 
         if (label === 'already read') w.chats.markRead(chat.id, 'ag_tom', first.seq);
@@ -44,9 +45,9 @@ test('real dispatcher attributes only an unread, qualifying exact message across
         const second = post('Later unseen line');
         if (label === 'same message' || label === 'mixed group') {
           w.wakes.wake({ ...line, coalesceKey: 'second-wake-in-same-group' }, label === 'same message'
-            ? source : { memberId: author, messageId: second.id, messageSeq: second.seq });
+            ? source : ingressSnapshot(db, second)!);
         }
-        if (label === 'different messages coalesced') w.wakes.wake(line, { memberId: author, messageId: second.id, messageSeq: second.seq });
+        if (label === 'different messages coalesced') w.wakes.wake(line, ingressSnapshot(db, second)!);
         if (label === 'unknown rider') {
           const rider = w.chats.create({ title: 'Release notes', agentIds: ['ag_tom', 'ag_lea'], humans: false, createdBy: 'ag_lea' });
           w.chats.send({ conversationId: rider.id, body: '@Tom ready', authorId: 'ag_lea', authorKind: 'agent', mentions: ['ag_tom'] });

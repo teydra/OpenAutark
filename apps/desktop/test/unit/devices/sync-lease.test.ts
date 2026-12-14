@@ -88,7 +88,7 @@ test('local takeover clears queued attribution before publishing the lease, with
   try {
     away(net, 'dev_h');
     c.h.wakes.wake({ agentId: MARA, reason: 'message', conversationId: 'test-chat' },
-      { memberId: 'per_1a2b3c4d', messageId: 'test-message', messageSeq: 1 });
+      { memberId: 'per_1a2b3c4d', messageId: 'test-message', messageSeq: 1, contentHash: 'a'.repeat(64) });
     await settle();
     const evidenceCount = () => c.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM temp.wake_initiator')?.n;
     assert.equal(evidenceCount(), 1, 'this wake has local evidence that never crossed a device');

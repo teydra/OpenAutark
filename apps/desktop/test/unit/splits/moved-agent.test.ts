@@ -64,17 +64,21 @@ test('23.1.75: on the new PC the running part is put back and runs again from it
 test('split hand-over keeps run attribution local in both directions', () => {
   const { old, first } = movingAva();
   stopForMove(old.services, 'ag_ava');
-  old.services.db.run('UPDATE runs SET initiator_person_id = ? WHERE split_id = ?', ['person-synthetic', first]);
+  const local = { initiator_person_id: 'person-synthetic', initiator_message_id: 'msg_fixture', initiator_message_seq: 3, initiator_content_hash: 'digest' };
+  old.services.db.run('UPDATE runs SET initiator_person_id = ?, initiator_message_id = ?, initiator_message_seq = ?, initiator_content_hash = ? WHERE split_id = ?',
+    [...Object.values(local), first]);
   const wire = splitsOf(old.services, 'ag_ava')!;
   const run = wire.runs.find((row) => row.split_id === first)!;
-  assert.equal(Object.hasOwn(run, 'initiator_person_id'), false);
+  for (const key of Object.keys(local)) assert.equal(Object.hasOwn(run, key), false);
 
   const next = world();
   assert.equal(takeSplits(next.services, 'ag_ava', 'dev_old', {
-    ...wire, runs: [{ ...run, initiator_person_id: 'person-synthetic' }],
+    ...wire, runs: [{ ...run, ...local }],
   }), 1);
-  assert.deepEqual({ ...next.services.db.get<Record<string, unknown>>('SELECT initiator_person_id, device_id, status FROM runs WHERE id = ?', [String(run.id)]) },
-    { initiator_person_id: null, device_id: 'dev_old', status: 'done' });
+  const saved = next.services.db.get('SELECT * FROM runs WHERE id = ?', [String(run.id)])!;
+  for (const key of Object.keys(local)) assert.equal(saved[key], null);
+  assert.equal(saved.device_id, 'dev_old');
+  assert.equal(saved.status, 'done');
 });
 
 test('a part that was still open in a snapshot (an older release answered it) comes in stopped, never queued', () => {

@@ -1,5 +1,4 @@
-// Owns: the persisted half of local run attribution. A qualifying row is not evidence on its own:
-// only authenticated ingress and immediate delivery can bind it to a wake.
+// Owns: eligibility at authenticated send and wake selection. Only the run store can validate and apply attribution.
 import type { Message } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { RuntimeServices, WakeInitiatorEvidence } from '../contracts.ts';

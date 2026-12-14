@@ -219,13 +219,13 @@ export class RunningTurns {
     });
     if (!riders.length && group.wakes.length && group.wakes.every(isCheckInWake)) entry.checkIn = true;
     if (personWaits(services, agent.id, group, conversationId)) entry.person = true;
-    const initiatorPersonId = services.wakes.takeRunInitiator?.([...entry.wakeIds, ...(entry.riderWakeIds ?? [])], source =>
+    const snapshot = services.wakes.takeRunInitiator?.([...entry.wakeIds, ...(entry.riderWakeIds ?? [])], source =>
       !!group.conversationId && !group.taskId && !group.origin && group.reason === 'message'
       && !riders.length // a single exact message cannot be the source of a second chat's wake
       && verifyWakeInitiator(services, agent.id, group.conversationId, source));
     this.launch(services, entry, {
       runId: entry.runId, agentId: agent.id, conversationId: group.conversationId, taskId: group.taskId,
-      ...(initiatorPersonId ? { initiatorPersonId } : {}),
+      ...(snapshot && group.conversationId ? { initiator: { ...snapshot, runId: entry.runId, agentId: agent.id, conversationId: group.conversationId } } : {}),
       reason: group.reason, ...(group.origin ? { origin: group.origin } : {}), ...(group.originNote ? { originNote: group.originNote } : {}),
       notes: notesOf(group),
       ...(riders.length ? { riders: riders.map((rider) => ({ conversationId: rider.conversationId!, notes: notesOf(rider) })) } : {}),

@@ -8,8 +8,8 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 
 const clock = { now: () => 100 };
-const a = { memberId: 'member-a', messageId: 'message-a', messageSeq: 1 };
-const b = { memberId: 'member-b', messageId: 'message-b', messageSeq: 2 };
+const a = { memberId: 'member-a', messageId: 'message-a', messageSeq: 1, contentHash: 'a'.repeat(64) };
+const b = { memberId: 'member-b', messageId: 'message-b', messageSeq: 2, contentHash: 'b'.repeat(64) };
 const sameAuthor = { ...a, messageId: 'another-message', messageSeq: 3 };
 const verify = (item: typeof a) => item.messageId === a.messageId;
 const line = { agentId: 'agent', conversationId: 'chat', reason: 'message' as const };
@@ -25,12 +25,14 @@ function setup(t: TestContext) {
 test('exact-message coalescing succeeds once; different messages or missing evidence stay unknown', t => {
   const { queue } = setup(t);
   for (const [evidence, expected] of [
-    [[a, a], a.memberId], [[a, b, a], undefined], [[a, sameAuthor, a], undefined], [[a, { ...a, messageSeq: 4 }], undefined], [[null, a], undefined], [[a, null, a], undefined],
+    [[a, a], a], [[a, { ...a, contentHash: b.contentHash }], undefined],
+    [[a, b, a], undefined], [[a, sameAuthor, a], undefined], [[a, { ...a, messageSeq: 4 }], undefined], [[null, a], undefined], [[a, null, a], undefined],
   ] as const) {
     for (const item of evidence) queue.wake(line, item ?? undefined);
     const ids = claimed(queue);
     assert.equal(ids.length, 1);
-    assert.equal(queue.takeRunInitiator(ids, verify), expected);
+    const actual = queue.takeRunInitiator(ids, verify);
+    assert.deepEqual(actual && { ...actual }, expected);
     assert.equal(queue.takeRunInitiator(ids, verify), undefined);
     queue.done(ids);
   }
@@ -41,7 +43,7 @@ test('only explicit local deferral preserves evidence; transfers, attempts and r
   queue.wake(line, a);
   queue.release(claimed(queue), undefined, true, undefined, { localDeferral: true });
   let ids = claimed(queue);
-  assert.equal(queue.takeRunInitiator(ids, verify), a.memberId);
+  assert.deepEqual({ ...queue.takeRunInitiator(ids, verify) }, a);
   queue.release(ids, undefined, true); // An unsuccessful rider is released as not-run.
   ids = claimed(queue);
   assert.equal(queue.takeRunInitiator(ids, verify), undefined);
@@ -84,7 +86,7 @@ test('queue mutation and evidence roll back together; cancel does not transfer e
     throw new Error('test rollback');
   }), /test rollback/);
   const ids = claimed(queue);
-  assert.equal(queue.takeRunInitiator(ids, verify), a.memberId);
+  assert.deepEqual({ ...queue.takeRunInitiator(ids, verify) }, a);
   queue.done(ids);
 
   queue.wake(line, a);

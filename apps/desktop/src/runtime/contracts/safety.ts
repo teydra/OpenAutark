@@ -2,6 +2,7 @@
 // A notification channel gets the notification's id, the same on every one of the owner's PCs that pushes it.
 // Owns: interface shapes only. Keep methods few and meaningful; add, never silently change.
 
+import type { RunInitiatorCandidate } from './wakes.ts';
 import type { Guest, GuestCall, ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
@@ -158,7 +159,7 @@ export interface NotificationService {
 }
 
 export interface RunJournal {
-  start(run: Omit<Run, 'status' | 'startedAt'>, initiatorPersonId?: string): Run;
+  start(run: Omit<Run, 'status' | 'startedAt'>, candidate?: RunInitiatorCandidate): Run;
   /** Einfach-Runde 2, point 24 (addition; optional so simple fakes stay valid): the run that journals a guest's tool calls
    *  (tools/guest.ts) – written 'done', never 'running'; its id again returns it. */
   guestRun?(run: Omit<Run, 'status' | 'startedAt' | 'endedAt'>): Run;

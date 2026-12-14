@@ -92,21 +92,9 @@ export class WakeQueueImpl implements WakeQueue {
     // Private to this connection (temp_store=MEMORY). Evidence and queue writes roll back together;
     // there is nothing to restore after a process restart or to export with a wake.
     this.db.exec(`
-      CREATE TEMP TABLE IF NOT EXISTS wake_initiator (id TEXT PRIMARY KEY, member_id TEXT NOT NULL, message_id TEXT NOT NULL, message_seq INTEGER NOT NULL);
+      CREATE TEMP TABLE IF NOT EXISTS wake_initiator (id TEXT PRIMARY KEY, member_id TEXT NOT NULL, message_id TEXT NOT NULL, message_seq INTEGER NOT NULL, content_hash TEXT NOT NULL);
       CREATE TEMP TRIGGER IF NOT EXISTS forget_wake_initiator AFTER DELETE ON main.wakes
       BEGIN DELETE FROM wake_initiator WHERE id = old.id; END;
-
-      -- Sync can rewrite a human message in place without changing its seq or setting edited_at.
-      -- Compare the fields written by MessageRepo so an identical replay keeps its evidence.
-      CREATE TEMP TRIGGER IF NOT EXISTS forget_changed_message_initiators AFTER UPDATE ON main.messages
-      WHEN old.author_kind = 'human' AND (
-        old.seq IS NOT new.seq OR old.body IS NOT new.body OR old.state IS NOT new.state
-        OR old.meta IS NOT new.meta OR old.edited_at IS NOT new.edited_at
-        OR old.attachments IS NOT new.attachments OR old.mentions IS NOT new.mentions
-        OR old.kind IS NOT new.kind OR old.silent IS NOT new.silent
-        OR old.priority IS NOT new.priority OR old.created_at IS NOT new.created_at
-      )
-      BEGIN DELETE FROM wake_initiator WHERE message_id = old.id; END;
     `);
   }
 
@@ -124,6 +112,7 @@ export class WakeQueueImpl implements WakeQueue {
     const id = coalesceId(request.agentId, key) + (partition ? `_${hashKey(partition)}` : '');
     const source = request.reason === 'message' && request.conversationId && !request.taskId && !origin && request.dueAt === undefined
       && evidence?.memberId && evidence.messageId && Number.isSafeInteger(evidence.messageSeq) && evidence.messageSeq > 0
+      && /^[a-f0-9]{64}$/.test(evidence.contentHash)
       ? evidence : undefined;
     this.db.tx(() => this.upsert(id, {
       agentId: request.agentId, reason: request.reason, conversationId: request.conversationId, taskId: request.taskId,
@@ -200,17 +189,17 @@ export class WakeQueueImpl implements WakeQueue {
     });
   }
 
-  takeRunInitiator(ids: readonly string[], verify: (source: WakeInitiatorEvidence) => boolean): string | undefined {
+  takeRunInitiator(ids: readonly string[], verify: (source: WakeInitiatorEvidence) => boolean): WakeInitiatorEvidence | undefined {
     const source = this.db.tx(() => {
       // Consume every selected claim before verification, even if some disagree or the message is no longer available.
       const sources = ids.map(id => this.db.get<WakeInitiatorEvidence>(
-        'DELETE FROM temp.wake_initiator WHERE id = ? AND EXISTS (SELECT 1 FROM wakes WHERE id = ? AND claimed_at IS NOT NULL) RETURNING member_id AS memberId, message_id AS messageId, message_seq AS messageSeq',
+        'DELETE FROM temp.wake_initiator WHERE id = ? AND EXISTS (SELECT 1 FROM wakes WHERE id = ? AND claimed_at IS NOT NULL) RETURNING member_id AS memberId, message_id AS messageId, message_seq AS messageSeq, content_hash AS contentHash',
         [id, id],
       ));
       const first = sources[0];
       return first && sources.every(other => sameInitiator(first, other)) ? first : undefined;
     });
-    return source && verify(source) ? source.memberId : undefined;
+    return source && verify(source) ? source : undefined;
   }
 
   discardRunInitiators(agentId: string): void {
@@ -218,7 +207,7 @@ export class WakeQueueImpl implements WakeQueue {
   }
 
   private initiator(id: string): WakeInitiatorEvidence | undefined {
-    return this.db.get<WakeInitiatorEvidence>('SELECT member_id AS memberId, message_id AS messageId, message_seq AS messageSeq FROM temp.wake_initiator WHERE id = ?', [id]);
+    return this.db.get<WakeInitiatorEvidence>('SELECT member_id AS memberId, message_id AS messageId, message_seq AS messageSeq, content_hash AS contentHash FROM temp.wake_initiator WHERE id = ?', [id]);
   }
 
   done(ids: string[]): void {
@@ -298,7 +287,8 @@ export class WakeQueueImpl implements WakeQueue {
         [id, wake.agentId, wake.conversationId ?? null, wake.taskId ?? null, wake.reason, wake.note ?? null, wake.dueAt, wake.createdAt, wake.attempts,
           wake.origin?.source ?? null, wake.origin?.label ?? null, mailJson(wake.origin)],
       );
-      if (source) this.db.run('INSERT INTO temp.wake_initiator (id, member_id, message_id, message_seq) VALUES (?, ?, ?, ?)', [id, source.memberId, source.messageId, source.messageSeq]);
+      if (source) this.db.run('INSERT INTO temp.wake_initiator (id, member_id, message_id, message_seq, content_hash) VALUES (?, ?, ?, ?, ?)',
+        [id, source.memberId, source.messageId, source.messageSeq, source.contentHash]);
       return;
     }
     // A merge can keep evidence only when both sides agree. Unknown never becomes known later.
@@ -344,7 +334,8 @@ export class WakeQueueImpl implements WakeQueue {
 }
 
 function sameInitiator(source: WakeInitiatorEvidence, other?: WakeInitiatorEvidence): boolean {
-  return source.memberId === other?.memberId && source.messageId === other?.messageId && source.messageSeq === other?.messageSeq;
+  return source.memberId === other?.memberId && source.messageId === other?.messageId && source.messageSeq === other?.messageSeq
+    && source.contentHash === other.contentHash;
 }
 
 /** `note` with `line` as its one restart line: older restart lines go – each try says only what went wrong last. */

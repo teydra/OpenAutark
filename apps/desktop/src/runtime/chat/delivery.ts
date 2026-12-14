@@ -94,7 +94,7 @@ import { isPersonId } from '../../shared/model/people.ts';
 import '../contracts/people.ts';
 import { previewText } from '../../shared/text/chat-names.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
-import type { DeliveryService, RunInitiatorEvidence } from '../contracts.ts';
+import type { DeliveryService, WakeInitiatorEvidence } from '../contracts.ts';
 import { messageLevel, type Member, type Message } from '../../shared/model/chat.ts';
 import { announceMentions, mentionedExternalAgents, revokeOnChatRemoval, revokeOnRemoval } from '../bridges/external-agents.ts';
 import { unansweredMessages } from './delivery-recovery.ts';
@@ -127,7 +127,7 @@ export class DeliveryServiceImpl implements DeliveryService {
     revokeOnChatRemoval(deps); // C8: whether or not an external agent is connected
   }
 
-  onMessage(message: Message, evidence?: RunInitiatorEvidence): void {
+  onMessage(message: Message, evidence?: WakeInitiatorEvidence): void {
     if (this.dictation.hold(message)) return; // B-078: a bare recording waits for its transcript (chat/delivery-dictation.ts)
     this.deliver(message, true, evidence);
   }
@@ -145,7 +145,7 @@ export class DeliveryServiceImpl implements DeliveryService {
 
   // ------------------------------------------------------------- internals
 
-  private deliver(message: Message, notify: boolean, evidence?: RunInitiatorEvidence): void {
+  private deliver(message: Message, notify: boolean, evidence?: WakeInitiatorEvidence): void {
     if (message.kind === 'status') {
       // Real task progress breaks agent ping-pong.
       if (message.meta.status?.type.startsWith('task_')) this.router.progress(message.conversationId);

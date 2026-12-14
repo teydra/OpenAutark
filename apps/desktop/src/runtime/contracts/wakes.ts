@@ -5,8 +5,11 @@ import type { WakeReason } from '../../shared/model/runs.ts';
 /** Private ingress evidence: the stable member ID checked by the authenticated send handler. */
 export type RunInitiatorEvidence = Readonly<{ memberId: string }>;
 
-/** Local delivery binds ingress evidence to the exact persisted message; its seq distinguishes a reused ID. Never serialized. */
-export type WakeInitiatorEvidence = RunInitiatorEvidence & Readonly<{ messageId: string; messageSeq: number }>;
+/** Snapshot taken inside the authenticated send transaction, before publishing. No run exists yet. */
+export type WakeInitiatorEvidence = RunInitiatorEvidence & Readonly<{ messageId: string; messageSeq: number; contentHash: string }>;
+
+/** Dispatch binds the snapshot to one planned turn. Only the journal can capture it after creating that run. */
+export type RunInitiatorCandidate = WakeInitiatorEvidence & Readonly<{ runId: string; agentId: string; conversationId: string }>;
 
 export interface WakeRequest {
   agentId: string;
@@ -37,8 +40,8 @@ export interface Wake {
 
 export interface WakeQueue {
   wake(request: WakeRequest, evidence?: WakeInitiatorEvidence): void;
-  /** Consume evidence for all selected claimed wakes, including riders; return a member only for one verified source. */
-  takeRunInitiator?(ids: readonly string[], verify: (source: WakeInitiatorEvidence) => boolean): string | undefined;
+  /** Consume evidence for all selected claimed wakes, including riders; retain the snapshot only for one verified source. */
+  takeRunInitiator?(ids: readonly string[], verify: (source: WakeInitiatorEvidence) => boolean): WakeInitiatorEvidence | undefined;
   /** Clear all local attribution for an agent before publishing a takeover lease. Leaves wakes unchanged. */
   discardRunInitiators(agentId: string): void;
   cancel(agentId: string, filter?: { taskId?: string; conversationId?: string }): void;
