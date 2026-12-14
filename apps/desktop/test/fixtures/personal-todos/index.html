@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Synthetic personal to-dos preview</title>
+<style>body{font:16px system-ui;max-width:38rem;margin:3rem auto;padding:0 1rem;color:#242424}h1{font-size:1.5rem}ul{list-style:none;padding:0}li{border-bottom:1px solid #ddd}label{display:flex;align-items:center;gap:.8rem;padding:1rem 0}input{width:1.2rem;height:1.2rem}button{padding:.5rem}small{color:#555}</style></head>
+<body><small>Offline synthetic preview — no account, storage or external actions.</small><main id="app"></main><p id="action" role="status"></p>
+<script type="module">
+import { createPersonalTodos } from './personal-todos.mjs';
+const view = createPersonalTodos(document.querySelector('#app'), action => {
+  document.querySelector('#action').textContent = `Preview only: ${action.id} ${action.done ? 'checked' : 'unchecked'}.`;
+});
+const session = view.switchSession('invented-person-a');
+view.accept({ ...session, rows: [{ kind: 'todo', id: 'a1', title: 'Water the imaginary fern', done: false }] });
+</script></body></html>
