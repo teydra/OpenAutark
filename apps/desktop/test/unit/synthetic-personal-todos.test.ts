@@ -82,7 +82,7 @@ test('missing or unknown cache owner and stale epoch show none, including same-p
   assert.equal(view.accept({ ...a, rows: aRows }), false);
 });
 
-test('only explicit to-do fields render; empty, error, and signed-out states', () => {
+test('only explicit to-do fields render; empty, error, and sign-out with pending reads', async () => {
   const { root, view } = setup();
   assert.match(text(root), /Sign in/);
   const b = view.switchSession('B');
@@ -93,6 +93,28 @@ test('only explicit to-do fields render; empty, error, and signed-out states', (
   assert.match(text(root), /No to-dos yet/);
   view.fail(b);
   assert.match(text(root), /Could not load/);
+
+  const snapshot = { ...b, rows: bRows };
+  assert.equal(view.accept(snapshot), true);
+  assert.match(text(root), /Blue lantern/);
+  const response = Promise.withResolvers<typeof snapshot>();
+  const accepted = response.promise.then(data => view.accept(data));
+  const cache = Promise.withResolvers<typeof snapshot>();
+  const restored = cache.promise.then(data => view.offline(b, data));
+
+  function assertSignedOut() {
+    assert.match(text(root), /Sign in/);
+    assert.doesNotMatch(text(root), /Blue lantern/);
+    assert.equal(elements(root).filter(e => e.tag === 'li').length, 0);
+  }
   view.switchSession(null);
-  assert.match(text(root), /Sign in/);
+  assertSignedOut();
+
+  response.resolve(snapshot);
+  assert.equal(await accepted, false);
+  assertSignedOut();
+
+  cache.resolve(snapshot);
+  await restored;
+  assertSignedOut();
 });
