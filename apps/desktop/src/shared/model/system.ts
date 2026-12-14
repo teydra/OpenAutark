@@ -100,7 +100,6 @@ export interface RoutingSettings {
   video: string;
   music: string;
   sound: string;
-  embeddings: string;
   costMode: 'economy' | 'balanced' | 'best';
   allowPaidFallback: boolean; // false: a hard lock on paid use (runtime/accounts/paid-lock.ts); true: paid accounts compete with plans
 }

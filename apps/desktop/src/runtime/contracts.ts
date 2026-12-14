@@ -19,7 +19,7 @@ import type {
 import type { FinishInput, TaskPatch } from './tasks/service.ts';
 import type { CardAnswer } from './tasks/cards.ts';
 import type { NextRoute } from './agents/next-route.ts';
-import type { Handoff, KnowledgeHit, KnowledgeItem, KnowledgeQuery, ModeInfo, SkillInfo } from '../shared/model/knowledge.ts';
+import type { Handoff, KnowledgeItem, ModeInfo, SkillInfo } from '../shared/model/knowledge.ts';
 import type {
   Account, AccountLimits, DetectionReport, Effort, EngineId, ModelInfo, ProviderId, RouteDecision, UsageSummary,
 } from '../shared/model/providers.ts';

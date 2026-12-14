@@ -78,7 +78,7 @@ const TEAM_LINES = [
   '- Accounts: Codex (codex, ok, plan pro); Ollama (ollama, ok); OpenAI key (openai, disabled)',
   '- Strong model: usable – GPT-6.1 Sol',
   // B-072: by model name, never the stored "auto"; what searches by meaning here depends on this PC (the local model)
-  '- Decisions: Gemma on Codex (a chat model; no decision model connected) · Search by meaning: ',
+  '- Decisions: Gemma on Codex (a chat model; no decision model connected)',
 ];
 const APP_LINES = [
   '- First run: not finished',
@@ -107,25 +107,24 @@ test('no account email, home, base URL, secret id or limit detail reaches the pr
   }
 });
 
-test('the manager sees which models answer decisions and search by meaning, by name', () => {
+test('the manager sees which model answers decisions, by name', () => {
   const f = setup();
-  f.settings.routing = { ...f.settings.routing, decision: 'codex:gpt-6.1-sol', embeddings: 'off' };
-  assert.ok(status(f).includes('- Decisions: GPT-6.1 Sol on Codex (a chat model; no decision model connected) · Search by meaning: off (settings.json routing.decision, routing.embeddings)'), status(f));
+  f.settings.routing = { ...f.settings.routing, decision: 'codex:gpt-6.1-sol' };
+  assert.ok(status(f).includes('- Decisions: GPT-6.1 Sol on Codex (a chat model; no decision model connected) (settings.json routing.decision)'), status(f));
   f.settings.routing = { ...f.settings.routing, decision: 'codex:gpt-6.1-mini' };
-  assert.ok(status(f).includes('- Decisions: Gemma on Codex (a chat model; no decision model connected; codex:gpt-6.1-mini is not available now) · '), 'a chosen model that is gone: what stands in');
+  assert.ok(status(f).includes('- Decisions: Gemma on Codex (a chat model; no decision model connected; codex:gpt-6.1-mini is not available now) (settings.json'), 'a chosen model that is gone: what stands in');
   assert.ok(!status(f).split('\n').find((line) => line.startsWith('- Decisions:'))!.includes('auto'), status(f));
 
   const typed = setup({ accounts: [account('acc_ts', { provider: 'decision-api', label: 'TypeSafe', auth: 'api_key' })] });
-  typed.settings.routing = { ...typed.settings.routing, decision: 'acc_ts:jev-1', embeddings: 'off', allowPaidFallback: true };
-  assert.ok(status(typed).includes('- Decisions: jev-1 on TypeSafe (a decision model) · Search by meaning: off'), status(typed));
+  typed.settings.routing = { ...typed.settings.routing, decision: 'acc_ts:jev-1', allowPaidFallback: true };
+  assert.ok(status(typed).includes('- Decisions: jev-1 on TypeSafe (a decision model)'), status(typed));
 
-  // A long case (labels up to 40 characters, a gone pin, a hosted search model) keeps the pointer to settings.json.
+  // A long case (labels up to 40 characters, a gone pin) keeps the pointer to settings.json.
   const label = 'Codex work plan of the company team 2026';
   const long = renderSetupFacts({ uses: {
     decision: `GPT-6 Luna on ${label} (a chat model; no decision model connected; codex:gpt-6.1-mini is not available now)`,
-    embeddings: `Qwen/Qwen3-Embedding-8B on ${label}`,
   } });
-  assert.ok(long.endsWith('(settings.json routing.decision, routing.embeddings)'), long);
+  assert.ok(long.endsWith('(settings.json routing.decision)'), long);
 });
 
 test('G1: without any space the agents line names no "no space" group', () => {

@@ -233,7 +233,7 @@ test('stable environment: where memory is and what it holds, one fact line in ev
 test('no memory list or count in the context, whatever is saved (constant cost at any size)', () => {
   const f = setup({ tools: ['knowledge.find'] });
   const before = environmentNow(f.services, { agent: f.vid, mode: GENERAL });
-  f.knowledge.save({ title: 'Likes short answers', body: 'Alex prefers short answers.', scope: 'global', kind: 'preference', createdBy: 'human' });
+  f.knowledge.memoryWrite({ title: 'Likes short answers', text: 'Alex prefers short answers.', kind: 'preference' });
   assert.equal(environmentNow(f.services, { agent: f.vid, mode: GENERAL }), before);
   assert.doesNotMatch(before, /already know|saved note|nothing saved/);
 });

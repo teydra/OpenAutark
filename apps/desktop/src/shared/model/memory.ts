@@ -1,8 +1,8 @@
 // Memory model (01.11.2026): memory is a folder tree of Markdown files under <data>/memory – company/, branches/<space>/,
-// agents/<agent>/, references/<subject>/ and free topic subfolders, each folder optionally described by _folder.md; a file
+// agents/<agent>/, references/<subject>/, chats/<chat>/ and free topic subfolders; a file
 // in a pinned/ subfolder is always in its readers' prompt (small, hard-capped).
-// Owns: the shapes of one memory file and of the memory.* calls, and how much of a file's description is shown. Never: a
-// list or index that goes into an agent's context (searching is knowledge.find with in: "memory/…").
+// Owns: the shapes of one memory file and of a write, and how much of a file's description is shown. Never: a list or index
+// that goes into an agent's context (searching is knowledge.find).
 
 export type MemoryKind = 'fact' | 'preference' | 'experience' | 'procedure' | 'plan' | 'note' | 'reference';
 
@@ -27,16 +27,6 @@ export interface MemoryFile {
   validTo?: number;
 }
 
-/** What memory.browse shows of one folder: its description (_folder.md), its subfolders and its files (titles, with a file's description when it has one). */
-export interface MemoryFolder {
-  path: string;
-  description?: string;
-  folders: Array<{ path: string; description?: string }>;
-  files: Array<{ path: string; title: string; description?: string; kind?: MemoryKind; updated: number }>;
-  /** More files than shown (browse is capped – search with knowledge.find). */
-  more?: boolean;
-}
-
 export interface MemoryWriteInput {
   /** An existing file to update (relative to <data>/memory). */
   path?: string;
@@ -49,10 +39,7 @@ export interface MemoryWriteInput {
   kind?: MemoryKind;
   tags?: string[];
   source?: string;
-  validFrom?: number;
   validTo?: number;
-  /** 0–1, how sure the writer is (default 0.7). */
-  confidence?: number;
 }
 
 export interface MemoryWriteResult {

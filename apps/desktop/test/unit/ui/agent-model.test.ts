@@ -8,7 +8,6 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SWITCH_HINT, SWITCH_LABEL, SWITCH_NOW_CONFIRM, switchRequest } from '../../../src/ui/team/agent-model.ts';
-import { modelsStatus } from '../../../src/ui/settings/uses-view.ts';
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');

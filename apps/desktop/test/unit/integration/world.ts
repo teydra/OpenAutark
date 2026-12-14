@@ -24,7 +24,6 @@ import { FakeEngine } from '../../../src/runtime/engines/fake.ts';
 import { outputText } from '../../../src/runtime/engines/shared.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
-import { verifyResult } from '../../../src/runtime/subconscious/verify.ts';
 import type { NotificationService, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
@@ -115,7 +114,7 @@ export function boot(options: { agents: Agent[]; db?: Db; clock?: ManualClock; b
     secrets: { redact: (value: string) => value },
     mcp: { lease: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'lease', release: () => {} }) },
     subconscious: {
-      verify: (task: Parameters<typeof verifyResult>[1], result: Parameters<typeof verifyResult>[2]) => verifyResult(services, task, result),
+      verify: async () => ({ ok: true, reason: '', checked: false }),
     },
     context: {
       prompt: () => ({ stable: 'You are an agent of the workforce.', volatile: '' }),

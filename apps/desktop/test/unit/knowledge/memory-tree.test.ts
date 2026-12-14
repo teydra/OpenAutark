@@ -1,7 +1,5 @@
-// The memory tree (knowledge/memory-tree.ts, service.ts): files are the truth – one Markdown file per entry; write creates,
-// updates or changes nothing; a removal, through the API or a direct edit, takes the note's stored meaning with it; browse shows
-// _folder.md; searching is the word search over the caller's folders, re-ranked by meaning where a model is chosen; the old rows
-// move to files once.
+// The memory tree (knowledge/memory-tree.ts, service.ts): the files are the truth – one Markdown note per entry; a write
+// creates, updates or changes nothing; a file anybody wrote is a note; pinned notes are the pinned folders.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,46 +8,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
-import { RootWatcher } from '../../../src/runtime/root/watcher.ts';
 import { ManualClock } from '../fakes.ts';
-import { KnowledgeStore, type MemoryVectors } from '../../../src/runtime/knowledge/service.ts';
-import { insertItem } from '../../../src/runtime/knowledge/rows.ts';
+import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { folderOfScope, parseEntry, scopeOfPath, slugOf } from '../../../src/runtime/knowledge/memory-tree.ts';
-import { fuse } from '../../../src/runtime/vectors/meaning.ts';
-import type { RankInput } from '../../../src/runtime/contracts/vectors.ts';
 
-/** Meaning by a table: each note key's cosine with any query. */
-class FakeVectors implements MemoryVectors {
-  up = true;
-  forgotten: string[] = [];
-  ranks: RankInput[] = [];
-  indexed: string[] = [];
-  meaning = new Map<string, number>();
-  available() { return this.up; }
-  async rank(input: RankInput) {
-    this.ranks.push(input);
-    const keys = new Set(input.docs.map((doc) => doc.key));
-    return { hits: fuse(input.words, new Map([...this.meaning].filter(([key]) => keys.has(key))), input.limit) };
-  }
-  forget(key: string) { this.forgotten.push(key); }
-  index(docs: ReadonlyArray<{ key: string }>) { this.indexed.push(...docs.map((doc) => doc.key)); return docs.length; }
-}
-
-function world(t: { after(fn: () => void): void }, seed?: (db: Db) => void) {
+function world(t: { after(fn: () => void): void }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-memory-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const root = path.join(dir, 'memory');
   const db = new Db(':memory:');
   migrate(db);
   const clock = new ManualClock();
-  const now = clock.now();
-  db.run(`INSERT INTO spaces (id, name, kind, created_at) VALUES ('sp_a', 'Video branch', 'company', ?)`, [now]);
-  db.run(`INSERT INTO agents (id, name, avatar, space_id, created_by, created_at, updated_at) VALUES ('ag_a', 'Ada', '{}', 'sp_a', 'human', ?, ?)`, [now, now]);
-  db.run(`INSERT INTO agents (id, name, avatar, space_id, created_by, created_at, updated_at) VALUES ('ag_b', 'Ben', '{}', NULL, 'human', ?, ?)`, [now, now]);
-  seed?.(db);
-  const vectors = new FakeVectors();
-  const store = new KnowledgeStore({ db, clock, root, vectors: () => vectors, redact: (text) => text.replaceAll('sk-secret', 'secret://sec_1') });
-  return { dir, root, db, clock, vectors, store };
+  db.run(`INSERT INTO spaces (id, name, kind, created_at) VALUES ('sp_a', 'Video branch', 'company', ?)`, [clock.now()]);
+  db.run(`INSERT INTO agents (id, name, avatar, space_id, created_by, created_at, updated_at) VALUES ('ag_a', 'Ada', '{}', 'sp_a', 'human', ?, ?)`, [clock.now(), clock.now()]);
+  const store = new KnowledgeStore({ db, clock, root, redact: (text) => text.replaceAll('sk-secret', 'secret://sec_1') });
+  return { dir, root, db, clock, store };
 }
 
 test('paths: scopes map to folders and back; a title gives a readable file name; nothing leaves the tree', (t) => {
@@ -68,7 +41,7 @@ test('paths: scopes map to folders and back; a title gives a readable file name;
   assert.throws(() => store.memoryRead(path.resolve(os.tmpdir(), 'elsewhere.md')), /Not a place/);
 });
 
-test('write creates one Markdown file, updates it by title, changes nothing when nothing changed; the old state stays a version', (t) => {
+test('write creates one Markdown file, updates it by title, changes nothing when nothing changed; the same title updates it', (t) => {
   const { store, root, clock } = world(t);
   const made =store.memoryWrite({ folder: 'company/kunden', title: 'Rechnung Müller', text: 'Zahlt immer per Überweisung.', kind: 'fact', tags: ['kunde', 'a b'], source: 'human', by: 'ag_a' });
   assert.deepEqual(made, { path: 'company/kunden/rechnung-mueller.md', outcome: 'created' });
@@ -89,7 +62,6 @@ test('write creates one Markdown file, updates it by title, changes nothing when
   assert.equal(after.text, 'Zahlt per Lastschrift.');
   assert.equal(after.kind, 'fact', 'kept');
   assert.deepEqual(after.tags, ['kunde', 'a b'], 'kept');
-  assert.deepEqual(store.history(made.path).map((item) => item.body), ['Zahlt immer per Überweisung.', 'Zahlt per Lastschrift.']);
 
   assert.equal(store.memoryWrite({ title: 'Secret', text: 'Key sk-secret here' }).path, 'company/secret.md', 'default folder company/');
   assert.match(store.memoryRead('company/secret.md')!.text, /secret:\/\/sec_1/, 'redacted before it is stored');
@@ -108,21 +80,18 @@ test('a file anybody wrote is an entry: no frontmatter is fine, unknown frontmat
   assert.deepEqual(parseEntry('x/y.md', 'plain', 5).title, 'y');
 });
 
-test('a description: one line right after the title, kept by an update and a correction, a change of its own, removed by \'\'', (t) => {
+test('a description: one line right after the title, kept by an update, a change of its own, removed by \'\'', (t) => {
   const { store, root, clock } = world(t);
   const file = path.join(root, 'company', 'kunden', 'rechnung-mueller.md');
   const made = store.memoryWrite({ folder: 'company/kunden', title: 'Rechnung Müller', text: 'Zahlt per Lastschrift.', description: ' When an invoice\n  to Müller is due. ', kind: 'fact' });
   assert.match(readFileSync(file, 'utf8'), /^---\ntitle: .+\ndescription: .+\nkind:/);
   assert.equal(store.memoryRead(made.path)!.description, 'When an invoice to Müller is due.');
-  assert.equal(store.get('company:kunden:rechnung-mueller.md')!.description, 'When an invoice to Müller is due.');
 
   clock.advance(1000);
   assert.equal(store.memoryWrite({ path: made.path, title: 'Rechnung Müller', text: 'Zahlt per Lastschrift.' }).outcome, 'unchanged', 'left out: the old one stays');
   assert.equal(store.memoryWrite({ path: made.path, title: 'Rechnung Müller', text: 'Zahlt per Lastschrift.', description: 'When Müller pays.' }).outcome, 'updated', 'the description alone is a change');
   store.memoryWrite({ path: made.path, title: 'Rechnung Müller', text: 'Zahlt per Überweisung.' });
   assert.equal(store.memoryRead(made.path)!.description, 'When Müller pays.', 'an update keeps it');
-  store.correct('company:kunden:rechnung-mueller.md', { body: 'Zahlt bar.' }, 'ag_a');
-  assert.equal(store.memoryRead(made.path)!.description, 'When Müller pays.', 'a correction keeps it');
 
   assert.equal(store.memoryWrite({ path: made.path, title: 'Rechnung Müller', text: 'Zahlt bar.', description: '' }).outcome, 'updated');
   assert.equal(store.memoryRead(made.path)!.description, undefined);
@@ -154,145 +123,15 @@ test('a hand-written description: quoted or a > block reads as one line; a list 
   assert.equal(readFileSync(path.join(root, 'company', 'list.md'), 'utf8').match(/^description:/gm)?.length, 1, 'never two description lines');
 });
 
-test('browse and the word search see a description: at most 160 characters in a listing, no key without one', async (t) => {
-  const { store, vectors } = world(t);
-  store.memoryWrite({ folder: 'company/topic', title: 'Long', text: 'x', description: 'w'.repeat(300) });
-  store.memoryWrite({ folder: 'company/topic', title: 'Kessler', text: 'Zahlt im Gutschriftverfahren.', description: 'When the turbine supplier sends a credit note.' });
-  store.memoryWrite({ folder: 'company/topic', title: 'Plain', text: 'y' });
-  const files = store.memoryBrowse('company/topic').files;
-  assert.equal(files.find((file) => file.title === 'Long')!.description, 'w'.repeat(160));
-  assert.equal(store.memoryRead('company/topic/long.md')!.description!.length, 300, 'the file keeps it whole');
-  assert.equal('description' in files.find((file) => file.title === 'Plain')!, false);
-
-  vectors.up = false;
-  const hits = await store.search({ text: 'turbine', agentId: 'ag_a' });
-  assert.deepEqual(hits.map((hit) => hit.item.id), ['company:topic:kessler.md'], 'a word only in the description finds the file');
-  assert.match(hits[0].why, /matches 'turbine'/);
-});
-
-test('a removal through the API takes the note\'s stored meaning with it; a write queues the note\'s meaning, a removal queues nothing', (t) => {
-  const { store, root, vectors } = world(t);
-  const file = path.join(root, 'agents', 'ag_a', 'plan.md');
-  store.memoryWrite({ folder: 'agents/ag_a', title: 'Plan', text: 'First plan' });
-  store.memoryWrite({ path: 'agents/ag_a/plan.md', title: 'Plan', text: 'Second plan' });
-  assert.deepEqual(vectors.forgotten, []);
-  assert.deepEqual(vectors.indexed, ['memory/agents/ag_a/plan.md', 'memory/agents/ag_a/plan.md'], 'each write queues the note, as it comes');
-
-  assert.deepEqual(store.memoryForget('agents/ag_a/plan.md'), { removed: true });
-  assert.equal(vectors.indexed.length, 2);
-  assert.deepEqual(vectors.forgotten, ['memory/agents/ag_a/plan.md']);
-  assert.equal(existsSync(file), false);
-  assert.deepEqual(store.history('agents:ag_a:plan.md'), [], 'with its old versions');
-  assert.deepEqual(store.memoryForget('agents/ag_a/plan.md'), { removed: false });
-  assert.throws(() => store.memoryForget('agents/ag_a'), /folder/);
-});
-
-test('a direct removal of a note or a folder the watcher reports takes its stored meaning with it; an edit or a description does not', async (t) => {
-  const { store, root, vectors, clock } = world(t);
-  const watcher = new RootWatcher({ root: path.dirname(root), clock, watch: false, debounceMs: 1 });
-  watcher.start();
-  await store.startMemory(watcher);
-  assert.throws(() => watcher.register('memory', () => undefined), /already has an owner/);
-
-  mkdirSync(path.join(root, 'company', 'old'), { recursive: true });
-  const file = path.join(root, 'company', 'edited.md');
-  writeFileSync(file, 'By hand.\n');
-  watcher.nudge('memory', ['company', 'edited.md']);
-  watcher.nudge('memory', ['company', '_folder.md']);
-  watcher.flush('memory');
-  assert.deepEqual(vectors.forgotten, []);
-
-  rmSync(file);
-  watcher.nudge('memory', ['company', 'edited.md']);
-  watcher.flush('memory');
-  assert.deepEqual(vectors.forgotten, ['memory/company/edited.md']);
-
-  rmSync(path.join(root, 'company', 'old'), { recursive: true });
-  watcher.nudge('memory', ['company', 'old']);
-  watcher.flush('memory');
-  assert.deepEqual(vectors.forgotten, ['memory/company/edited.md', 'memory/company/old']);
-
-  store.stopMemory();
-  watcher.stop();
-});
-
-test('browse: the folder description, subfolders without counts, newest files with titles; the top explains itself', (t) => {
-  const { store, clock } = world(t);
-  const top = store.memoryBrowse();
-  assert.deepEqual(top.folders.map((folder) => folder.path), ['agents', 'branches', 'company', 'references']);
-  assert.match(top.folders.find((folder) => folder.path === 'company')!.description!, /whole company/);
-
-  store.memoryWrite({ folder: 'company/kunden', title: 'Alt', text: 'old' });
-  clock.advance(1000);
-  store.memoryWrite({ folder: 'company/kunden', title: 'Neu', text: 'new', kind: 'fact' });
-  store.memoryWrite({ path: 'company/kunden/_folder.md', title: 'Kunden', text: 'Alles über Kunden.' });
-  store.memoryWrite({ folder: 'company/kunden/gross', title: 'Tief', text: 'deep' });
-
-  const company = store.memoryBrowse('company');
-  assert.deepEqual(company.folders, [{ path: 'company/kunden', description: 'Alles über Kunden.' }], 'no count of what is in memory (owner rule a)');
-  const folder = store.memoryBrowse('memory/company/kunden');
-  assert.equal(folder.description, 'Alles über Kunden.');
-  assert.deepEqual(folder.files.map((file) => [file.path, file.title, file.kind]), [['company/kunden/neu.md', 'Neu', 'fact'], ['company/kunden/alt.md', 'Alt', 'note']].map(([p, title, kind]) => [p, title, kind === 'note' ? undefined : kind]));
-  assert.deepEqual(folder.folders.map((entry) => entry.path), ['company/kunden/gross']);
-  assert.deepEqual(store.memoryBrowse('company/nothing'), { path: 'company/nothing', folders: [], files: [] });
-
-  for (let i = 0; i < 105; i++) store.memoryWrite({ folder: 'company/viel', title: `Datei ${i}`, text: `t${i}` });
-  const big = store.memoryBrowse('company/viel');
-  assert.equal(big.files.length, 100);
-  assert.equal(big.more, true, "more files than shown, no count");
-});
-
-test('a new branch or agent folder says whose it is', (t) => {
-  const { store } = world(t);
-  store.save({ title: 'Own', body: 'x', scope: 'agent', scopeId: 'ag_a', createdBy: 'ag_a' });
-  store.save({ title: 'Branch', body: 'x', scope: 'space', scopeId: 'sp_a', createdBy: 'ag_a' });
-  assert.match(store.memoryBrowse('agents').folders[0].description!, /Ada/);
-  assert.match(store.memoryBrowse('branches').folders[0].description!, /Video branch/);
-});
-
-test('searching = the words over the caller\'s folders, re-ranked by meaning; a note the words miss comes by meaning; filters hold', async (t) => {
-  const { store, vectors, clock } = world(t);
-  const company = store.save({ title: 'Firma', body: 'Teydra Lab plant', scope: 'global', createdBy: 'human' });
-  const branch = store.save({ title: 'Schnitt', body: 'Immer 9:16', scope: 'space', scopeId: 'sp_a', createdBy: 'human' });
-  const own = store.save({ title: 'Eigenes', body: 'Mein Plan', scope: 'agent', scopeId: 'ag_a', kind: 'plan', createdBy: 'ag_a' });
-  const other = store.save({ title: 'Fremd', body: 'Bens Plan', scope: 'agent', scopeId: 'ag_b', createdBy: 'ag_b' });
-  const ended = store.save({ title: 'Vorbei', body: 'old plan', scope: 'global', validTo: clock.now() - 1000, createdBy: 'human' });
-  const key = (id: string) => `memory/${id.replace(/:/g, '/')}`;
-  vectors.meaning = new Map([[key(branch.id), 0.5], [key(own.id), 0.2], [key(company.id), 0.1], [key(other.id), 0.95], [key(ended.id), 0.95]]);
-
-  const hits = await store.search({ text: 'plan', agentId: 'ag_a', limit: 3 });
-  const docs = vectors.ranks[0].docs.map((doc) => doc.key);
-  assert.ok(docs.includes(key(own.id)) && docs.includes(key(branch.id)) && docs.includes(key(company.id)));
-  assert.ok(!docs.includes(key(other.id)) && !docs.includes(key(ended.id)), 'another agent\'s note and a past one are no candidates');
-  assert.deepEqual(hits.map((hit) => hit.item.id), [branch.id, own.id, company.id], 'the fusion: the clear semantic match may take first place; the words\' first hit follows and stays in the list (no pin)');
-  assert.match(hits[0].why, /^similar meaning · saved /, 'found by its meaning alone');
-  assert.match(hits[1].why, /^matches 'plan' · saved /);
-  assert.equal(hits[0].score, 1);
-  assert.deepEqual((await store.search({ text: 'plan', agentId: 'ag_a', kinds: ['plan'] })).map((hit) => hit.item.id), [own.id]);
-});
-
-test('no embedder: the words of the same folders; an empty query is the readable set', async (t) => {
-  const { store, vectors, clock } = world(t);
-  const mine = store.save({ title: 'Video export', body: 'Der Export dauert lange.', scope: 'agent', scopeId: 'ag_a', createdBy: 'ag_a' });
-  store.save({ title: 'Video export', body: 'Bens Export.', scope: 'agent', scopeId: 'ag_b', createdBy: 'ag_b' });
-  clock.advance(1000);
-  const company = store.save({ title: 'Rechnungen', body: 'Monatsende.', scope: 'global', createdBy: 'human' });
-  vectors.up = false;
-  const hits = await store.search({ text: 'export', agentId: 'ag_a' });
-  assert.equal(vectors.ranks.length, 0);
-  assert.deepEqual(hits.map((hit) => hit.item.id), [mine.id]);
-  assert.match(hits[0].why, /matches 'export'/);
-  assert.deepEqual((await store.search({ text: 'invoice', agentId: 'ag_a' })).map((hit) => hit.item.id), [company.id], 'the vocabulary still works');
-  assert.deepEqual((await store.search({ text: '', agentId: 'ag_a' })).map((hit) => hit.item.id), [company.id, mine.id]);
-});
-
-test('pinned = the pinned folders the agent reads, capped; nothing else from the tree', (t) => {
+test('pinned = the pinned folders the agent reads; a note written again stays where it is', (t) => {
   const { store, root } = world(t);
-  store.save({ title: 'Name', body: 'Alex', scope: 'global', pinned: true, createdBy: 'human' });
-  store.save({ title: 'Mine', body: 'a', scope: 'agent', scopeId: 'ag_a', pinned: true, createdBy: 'ag_a' });
-  store.save({ title: 'Bens', body: 'b', scope: 'agent', scopeId: 'ag_b', pinned: true, createdBy: 'ag_b' });
-  store.save({ title: 'Plain', body: 'c', scope: 'global', createdBy: 'human' });
+  const pin = (folder: string, title: string) => store.pin(store.memoryWrite({ folder, title, text: 'x' }).path.replaceAll('/', ':'), true);
+  pin('company', 'Name');
+  pin('agents/ag_a', 'Mine');
+  pin('agents/ag_b', 'Bens');
+  store.memoryWrite({ folder: 'company', title: 'Plain', text: 'c' });
   assert.deepEqual(store.pinned('ag_a').map((item) => item.title), ['Name', 'Mine']);
+  assert.equal(store.memoryWrite({ folder: 'company', title: 'Name', text: 'Alex' }).path, 'company/pinned/name.md', 'no second note beside the pinned one');
   mkdirSync(path.join(root, 'branches', 'sp_a', 'pinned'), { recursive: true });
   writeFileSync(path.join(root, 'branches', 'sp_a', 'pinned', 'by-hand.md'), '# By hand\nMoved here by an editor.\n');
   assert.deepEqual(store.pinned('ag_a').map((item) => item.title), ['Name', 'By hand', 'Mine'], 'putting a file there is all it takes');
@@ -305,6 +144,6 @@ test('without a root the tree lies next to the database file', (t) => {
   migrate(db);
   const store = new KnowledgeStore({ db, clock: new ManualClock() });
   assert.equal(store.memoryRoot, path.join(dir, 'memory'));
-  store.save({ title: 'Hier', body: 'x', scope: 'global', createdBy: 'human' });
+  store.memoryWrite({ title: 'Hier', text: 'x' });
   assert.ok(existsSync(path.join(dir, 'memory', 'company', 'hier.md')));
 });

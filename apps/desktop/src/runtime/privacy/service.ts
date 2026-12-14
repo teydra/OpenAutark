@@ -1,4 +1,4 @@
-// PrivacyService: retention (old tool traces and corrected knowledge versions, retention.ts – a pass when the
+// PrivacyService: retention (old tool traces, retention.ts – a pass when the
 // lifecycle.retention settings change and at most once a day on a finished run; no timer) and the person's
 // "Delete histories" of a Claude Code account (native-history.ts). Deleting a note is knowledge.forget – delete
 // is delete, there is no cascade, inventory or export.
@@ -19,8 +19,6 @@ export interface PrivacyDeps {
   bus?: Bus;
   log?: Logger;
   settings: () => Pick<Settings, 'lifecycle'>;
-  /** Deletes expired knowledge versions (KnowledgeStore.purgeVersions); the removed ids. */
-  purgeVersions?: (ids: readonly string[]) => string[];
   history?: NativeHistory;
 }
 
@@ -60,7 +58,7 @@ export class PrivacyService {
   }
 
   applyRetention(): RetentionResult {
-    return applyRetention({ db: this.d.db, log: this.d.log, purgeVersions: this.d.purgeVersions }, retentionOf(this.d.settings()), this.d.clock.now());
+    return applyRetention({ db: this.d.db, log: this.d.log }, retentionOf(this.d.settings()), this.d.clock.now());
   }
 
   /** A daily pass on activity (a finished run), when retention is on and the last pass is a day old. */

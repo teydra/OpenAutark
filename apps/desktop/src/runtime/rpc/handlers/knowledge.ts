@@ -9,7 +9,6 @@
 // memory on the owner's own phone (16.11.2026), whose pane edits the same folders; knowledge.forget (permanent, needs
 // confirm: true) stays owner-only.
 
-import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { fingerprint, mentions } from '../../privacy/mentions.ts';
 import { forgetOnMyPcs } from '../../devices/sync/ledger-forget.ts';
@@ -42,7 +41,7 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- knowledge
   table.add('knowledge.list', { agent: 'open', params: {
     type: 'object',
-    description: '`kinds` (CTX5): several kinds at once. B-044: `before` = saved before ("Older than"); the first page names the kinds stored at all (`kinds`).',
+    description: '`kinds` (CTX5): several kinds at once. B-044: `before` = saved before ("Older than").',
     properties: {
       scope: { type: 'string', enum: ['mode', 'agent', 'global', 'space', 'conversation', 'website', 'app', 'reference', null] },
       scopeId: { type: ['string', 'null'], maxLength: 200 },
@@ -66,26 +65,23 @@ export function register(table: HandlerTable): void {
       before: optNum(o, 'before', { min: 0 }),
     };
     const rows = await ctx.services.knowledge.list(filter);
-    const items = rows.slice(0, limit);
-    // The first page also names the kinds stored at all.
-    const kinds = offset === 0 ? await ctx.services.knowledge.kinds?.() : undefined;
-    return { items, ...(rows.length > limit ? { next: String(offset + limit) } : {}), ...(kinds ? { kinds } : {}) };
+    return { items: rows.slice(0, limit), ...(rows.length > limit ? { next: String(offset + limit) } : {}) };
   });
-  // Owner only: deletes every version. Without confirm: true nothing happens.
+  // Owner only: deletes the note's file. Without confirm: true nothing happens.
   table.add('knowledge.forget', { agent: 'open', secure: true, params: {
     type: 'object',
-    description: 'forget permanently – every version of the item and its search rows. Owner only; `confirm` must be true.',
+    description: 'forget permanently – deletes the memory note. Owner only; `confirm` must be true.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 }, confirm: { type: ['boolean', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
     const itemId = id(o);
-    if (o.confirm !== true) bad('confirm', 'true (forgetting deletes every version and cannot be undone)');
-    const print = fingerprint(ctx.services.knowledge.history(itemId).flatMap((item) => [item.title, item.body]));
-    const ids = ctx.services.knowledge.forget(itemId, HUMAN_ID).ids;
+    if (o.confirm !== true) bad('confirm', 'true (forgetting cannot be undone)');
+    const note = ctx.services.knowledge.memoryRead(itemId);
+    const print = fingerprint(note ? [note.title, note.text] : []);
+    const ids = ctx.services.knowledge.forget(itemId).ids;
     try { ctx.services.ledger?.forget?.((text) => mentions(text, print)); } catch (error) { ctx.services.log.warn('forget: the context ledger was not cleared', { error: String(error) }); } // what the agents' working context still holds of it
     try { forgetOnMyPcs(ctx.services, print); } catch (error) { ctx.services.log.warn('forget: not sent to my other PCs', { error: String(error) }); } // Umzug 21.11.2026: their copies of the records too
-    ctx.services.subconscious?.forget?.((text) => mentions(text, print)); // what still waits to be shown to them
     return { ok: true, ids };
   });
 

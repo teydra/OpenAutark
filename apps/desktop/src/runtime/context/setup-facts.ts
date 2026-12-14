@@ -24,13 +24,11 @@ import { TokenService } from '../pwa/tokens.ts';
 import { BridgeRepo } from '../bridges/repo.ts';
 import { decisionConnection } from '../decision/systemone.ts';
 import { isDecisionModelName } from '../models/catalog-merge.ts';
-import { embeddingChoice, embeddingLockNote, localState } from '../models/embeddings.ts';
 import { helperModel } from '../routing/helper-default.ts';
 import { resolvePin, routeOrder } from '../routing/pins.ts';
 import { factsLine, specialistKinds } from '../routing/model-facts.ts';
 import { availableEntries, modelAccess } from '../routing/pool.ts';
 import { RunRepo } from '../store/runs.ts';
-import { localPossible } from '../vectors/local-model.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts'; // B-080
 import { profileZone } from './time.ts';
 
@@ -46,7 +44,7 @@ export interface SetupFacts {
   accounts?: Array<{ provider: ProviderId; label: string; state: AccountState; plan?: string; hold?: string }>;
   models?: { strong: string[]; other: string[] };
   routing?: { costMode: string; paidFallback: boolean };
-  /** What answers these two uses now, in words (useWords). */
+  /** What answers decisions now, in words (useWords). */
   uses?: UseWords;
   linkedPcs?: Array<{ name: string; online: boolean }>;
   /** B-078 (D5): access is the accepted rows – `bind` only when browsers reach this PC beyond itself (lan, tailscale). */
@@ -57,8 +55,8 @@ export interface SetupFacts {
 /** An account label without e-mail addresses (accounts/plan-hold.ts); also context/environment.ts, accounts/relogin.ts, the accounts tools. */
 export { cleanLabel };
 
-/** What answers decisions and what searches by meaning now, each in a few words. */
-export interface UseWords { decision: string; embeddings: string }
+/** What answers decisions now, in a few words. */
+export interface UseWords { decision: string }
 
 const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
@@ -86,30 +84,14 @@ function decisionWords(services: RuntimeServices): string {
   return `${onAccount(services, pick.model.name, pick.accountId, pick.model.provider)} (${kind}${gone})`;
 }
 
-/** The embedding model vector.embed and vector.search use now (models/embeddings.ts). */
-function searchWords(services: RuntimeServices): string {
-  const stored = useValue(services.settings.get().routing, 'embeddings');
-  if (stored === USE_OFF) return 'off';
-  const possible = quiet(() => localPossible(), false);
-  const choice = embeddingChoice(services, possible);
-  if (choice?.kind === 'local') {
-    const now = localState(quiet(() => services.paths.data, undefined), choice.model, stored === USE_AUTO || stored === USE_LOCAL);
-    return `${now.name} on this PC${now.note ? ` (${now.note})` : ''}`;
-  }
-  if (stored === USE_AUTO) return 'off (this PC cannot run a model)';
-  if (choice) return onAccount(services, choice.model, choice.accountId, choice.provider);
-  if (quiet(() => embeddingLockNote(services, possible), undefined)) return `${stored} is not used while paid use is off`;
-  return `${stored} is not available now`;
-}
-
-/** Both, read now without a route (a turn's router can differ for a moment, routing/helper-default.ts helperModel). */
+/** Read now without a route (a turn's router can differ for a moment, routing/helper-default.ts helperModel). */
 export function useWords(services: RuntimeServices): UseWords {
-  return { decision: decisionWords(services), embeddings: searchWords(services) };
+  return { decision: decisionWords(services) };
 }
 
-const usesText = (uses: UseWords) => `Decisions: ${uses.decision} · Search by meaning: ${uses.embeddings} (settings.json routing.decision, routing.embeddings)`;
+const usesText = (uses: UseWords) => `Decisions: ${uses.decision} (settings.json routing.decision)`;
 
-/** The live line of these two uses, by model name (the manager's turn, app.status, models.list). */
+/** The live line of this use, by model name (the manager's turn, app.status, models.list). */
 export function usesLine(services: RuntimeServices): string {
   return usesText(useWords(services));
 }

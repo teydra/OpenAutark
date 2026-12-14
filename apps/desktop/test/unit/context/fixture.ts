@@ -9,7 +9,6 @@ import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { Context, type ContextDeps } from '../../../src/runtime/context/service.ts';
-import { SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import type { DecisionRequest, DecisionResult, DecisionService, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ModeInfo, SkillInfo } from '../../../src/shared/model/knowledge.ts';
@@ -84,10 +83,8 @@ export function fixture(options: FixtureOptions = {}) {
   const manager = h.org.add(agent('ag_mia', 'Mia', { role: 'Manager' }));
   const vid = h.org.add(agent('ag_vid', 'Vic', { role: 'Video editor', managerId: manager.id, team: 'Marketing', spaceId: 'sp_co', instructions: 'Prefer short cuts. Password hunter2 is not for chats.' }));
   const context = new Context({ services: () => s, promptsDir: options.promptsDir });
-  const subconscious = new SubconsciousImpl({ services: () => s });
   s.context = context;
-  s.subconscious = subconscious;
-  return { ...h, services: s, knowledge, context, subconscious, manager, vid, profile, fileTexts, models };
+  return { ...h, services: s, knowledge, context, manager, vid, profile, fileTexts, models };
 }
 
 /** Inserts a file row (metadata only) with optional cached text. */

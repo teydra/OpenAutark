@@ -51,7 +51,6 @@ import { gateToolCall, verdictOf } from '../security/tool-gate.ts'; // Sicher-Ru
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import { prepareWait, withWaitArg } from '../waits/step.ts';
 import { WAIT_ARG } from '../waits/condition.ts';
-import '../contracts/vectors.ts';
 
 export { resolveDevice, withDeviceArg, type DeviceTarget } from './placement.ts';
 

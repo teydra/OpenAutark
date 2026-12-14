@@ -42,7 +42,8 @@ export function portabilityFixture(options: { fileDb?: boolean } = {}) {
 
 export type PortabilityFixture = ReturnType<typeof portabilityFixture>;
 
-/** An agent-scoped knowledge row written by the human. */
+/** A note of the agent's own folder. */
 export function remember(f: PortabilityFixture, agentId: string, title: string, body: string, extra: Record<string, unknown> = {}) {
-  return f.knowledge.save({ scope: 'agent', scopeId: agentId, title, body, kind: 'fact', createdBy: 'human', ...extra });
+  const written = f.knowledge.memoryWrite({ folder: `agents/${agentId}`, title, text: body, kind: 'fact', ...extra });
+  return { ...written, id: written.path.replace(/\//g, ':') };
 }

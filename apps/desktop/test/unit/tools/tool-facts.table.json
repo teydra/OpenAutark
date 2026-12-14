@@ -97,9 +97,7 @@
   "media.transcribe": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["video","video/bare"],"notOffered":[]},
   "media.video": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["video","video/bare"],"notOffered":[]},
   "media.view": {"gate":["read path=/data/path fp=34d36b77453e293ca395f8434cc2e4bf:read"],"gateEmpty":[],"hidden":[],"vault":[],"core":["saved-hands","saved-hands/bare"],"notOffered":[]},
-  "memory.browse": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "memory.forget": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
-  "memory.read": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "memory.write": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "model.set": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "models.ask": {"gate":["read fp=a1a9b10c3e8ba3a7eb676d8457d4e736:read"],"gateEmpty":["read fp=85279ee70a296bf292a8b38793f42727:read"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
@@ -145,7 +143,6 @@
   "spaces.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "spaces.save": {"gate":["team fp=5eb296fe1bf1d764e0091d7901b5cfd2:team"],"gateEmpty":["team fp=a659981fbecbdb249e28961e378a792e:team"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "spend.note": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
-  "subconscious": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tasks.add": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tasks.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tasks.remind": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
@@ -154,8 +151,6 @@
   "tools.call": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tools.find": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "ui.help": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["general","general/bare","manager","manager/bare","secretary","secretary/bare","saved-all","saved-all/bare"],"notOffered":[]},
-  "vector.embed": {"gate":["read path=/data/paths fp=2d931874e7a91f611cd15f4630cfa622:read"],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
-  "vector.search": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "web.fetch": {"gate":["web site=example.com fp=b904d2418d697204016d714024607d7f:web"],"gateEmpty":["web fp=a3be8d1fa31b2008c3bac6999fa00fe5:web"],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "web.search": {"gate":["web web=search fp=d2ff08589eda86f496729df9962695ae:web"],"gateEmpty":["web web=search fp=98cde7a42b2c446dbe5357fbe5e0dad3:web"],"hidden":[],"vault":[],"core":["general/bare","browser/bare","computer/bare","finance/bare","manager/bare","research/bare","secretary/bare","social/bare","video/bare","web/bare","writing/bare","saved-all/bare","saved-hands/bare"],"notOffered":[]}
 }

@@ -70,32 +70,10 @@ test('Decisions without a decision model: the chat model that stands in, one ste
   assert.deepEqual([real.accountId, real.name, real.state, real.note, real.action], ['typesafe', 'jev-1', 'ready', undefined, undefined], 'a decision connection is the decision model');
 });
 
-test('Embeddings on this PC are named by their model', async () => {
-  const { h, read } = await setupUses();
-  const auto = await read('embeddings'); // nothing chosen: this PC's own model that fits its RAM
-  if (auto.kind === 'this-pc') {
-    assert.equal(auto.modelId, 'auto');
-    assert.match(auto.name ?? '', /^Auto: ((Standard|Small) \(bekko-|Large \(IBM granite-)/);
-    assert.equal(auto.state, 'ready');
-    assert.match(auto.note ?? '', /downloading/);
-    assert.deepEqual(auto.choices?.slice(0, 5).map((choice) => choice.value), ['auto', 'off', 'large', 'standard', 'small']);
-    h.settings.update({ routing: { embeddings: 'large' } });
-    const large = await read('embeddings');
-    assert.equal(large.modelId, 'large');
-    assert.match(large.name ?? '', /^Large \(IBM granite-embedding-97m-multilingual-r2\)$/);
-    assert.match(large.note ?? '', /free memory and disk space/);
-  } else assert.equal(auto.kind, 'off', 'a PC that cannot run a model (no ONNX runtime) has none');
-  h.settings.update({ routing: { embeddings: 'small' } });
-  const small = await read('embeddings');
-  if (small.kind === 'this-pc') assert.deepEqual([small.modelId, small.name], ['small', 'Small (bekko-static-embedding-v1)']);
-  else assert.equal(small.kind, 'off');
-});
-
 test('a use turned off is off; a media use nothing serves is None', async () => {
   const { h, read } = await setupUses();
-  h.settings.update({ routing: { video: 'off', embeddings: 'off' } });
+  h.settings.update({ routing: { video: 'off' } });
   assert.deepEqual([(await read('video')).kind, (await read('video')).state], ['off', 'off']);
-  assert.equal((await read('embeddings')).kind, 'off');
   const music = await read('music');
   assert.equal(music.kind, 'none');
   assert.equal(music.action?.kind, 'ai');

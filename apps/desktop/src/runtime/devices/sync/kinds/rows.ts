@@ -23,7 +23,6 @@ const EVENTS: Readonly<Record<string, ReadonlyArray<readonly [EventName, boolean
   accounts: [['account.upserted', false], ['account.removed', true]],
   messages: [['message.created', false], ['message.updated', false], ['message.removed', true]],
   chat_notes: [['notes.updated', false, 'conversationId']],
-  knowledge: [['knowledge.upserted', false], ['knowledge.removed', true, 'ids']],
 };
 
 /** A stored file's id (a sha256) in a row's text. */
@@ -58,12 +57,6 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
   else if (table.settle) kind.settle = (id) => table.settle!(id, s);
   if (table.name !== 'files') kind.along = (state) => filesIn(state).map((id) => ({ kind: 'files', key: id }));
   if (table.name === 'files') kind.listen = (changed: Changed) => s.bus.on('settings.updated', (settings) => { for (const id of filesIn(settings)) changed('files', id); });
-  if (table.name === 'knowledge') {
-    // A memory file's old versions name it in `supersedes` (a new one, or all of them when the file moved).
-    kind.listen = (changed: Changed) => s.bus.on('knowledge.upserted', (item) => {
-      for (const { id } of s.db.all<{ id: string }>('SELECT id FROM knowledge WHERE supersedes = ?', [item.id])) changed('knowledge', id);
-    });
-  }
   return kind;
 }
 

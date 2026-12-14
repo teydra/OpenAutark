@@ -5,7 +5,7 @@
 // that costs money while settings.json routing.allowPaidFallback is false, accounts/paid-lock.ts) and scoreModel (curated priors,
 // work plan bonus).
 // One compact line per model (texts: model-facts.ts), at most MAX_MODELS lines and about MAX_CHARS characters.
-// Decisions and embeddings are uses of their own (B-072): what answers them now (context/setup-facts.ts usesLine) and
+// Decisions are a use of their own (B-072): what answers them now (context/setup-facts.ts usesLine) and
 // only the connected models made for them – a chat model with no prior for them is no embedding model.
 // B-083: the footer names my start model (and who set it); 17.11.2026 (the model settles): as the model I run on from my
 // next context, and model.set as the way to name another, which then stays my start model (or runs at once with now:
@@ -64,7 +64,7 @@ const LEGEND = 'fit = strength -1…+1 for this work · $in/$out = API list pric
 
 export function modelList(input: ModelListInput): string {
   const s = input.services;
-  if (input.category === 'decision' || input.category === 'embeddings') return useModelList(s, input.category);
+  if (input.category === 'decision') return useModelList(s);
   const models = s.catalog.list();
   if (!models.length) return NO_MODELS_TEXT;
   const settings = s.settings.get().routing;
@@ -135,22 +135,20 @@ export function modelList(input: ModelListInput): string {
   return [title, LEGEND, ...picked, ...(more ? [moreLine(more)] : []), ...footer].join('\n');
 }
 
-/** Decisions or embeddings: the model that answers now, then the connected models made for that use. */
-function useModelList(s: RuntimeServices, use: 'decision' | 'embeddings'): string {
+/** Decisions: the model that answers now, then the connected models made for that use. */
+function useModelList(s: RuntimeServices): string {
   let now = '';
   let accounts: Account[] = [];
   try { now = usesLine(s); } catch { /* a source that cannot be read: the list alone */ }
   try { accounts = s.accounts.list(); } catch { /* source as the provider tells */ }
-  const made = s.catalog.list().filter((model) => model.available
-    && (use === 'embeddings' ? servesUse(model, 'embeddings') : isDecisionModel(model)));
+  const made = s.catalog.list().filter((model) => model.available && isDecisionModel(model));
   const lines = made.slice(0, MAX_MODELS).map((model) => {
     const named = model.name && model.name.toLowerCase() !== model.model.toLowerCase();
     return `- ${named ? `${model.id} (${model.name})` : model.id} · ${sourceOf(model, accounts.find((account) => model.accounts.includes(account.id)))}`;
   });
-  const kind = use === 'embeddings' ? 'Embedding models' : 'Decision models';
   return [
     ...(now ? [`Now: ${now}`] : []),
-    lines.length ? `${kind} connected (settings.json routing.${use} takes the id):` : `${kind} connected: none (skill ai-providers shows the ways to add one).`,
+    lines.length ? 'Decision models connected (settings.json routing.decision takes the id):' : 'Decision models connected: none (skill ai-providers shows the ways to add one).',
     ...lines,
   ].join('\n');
 }

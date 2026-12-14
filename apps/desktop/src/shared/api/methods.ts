@@ -185,7 +185,7 @@ export interface Methods {
 
   // ----------------------------------------------------------------- knowledge, skills, modes
   /** `kinds` (CTX5): several kinds at once. B-044: `before` = saved before ("Older than"); the first page names the kinds stored at all (`kinds`). */
-  'knowledge.list': { params: { scope?: string; scopeId?: string; kind?: string; kinds?: string[]; pinned?: boolean; cursor?: string; limit?: number; before?: number }; result: Page<KnowledgeItem> & { kinds?: KnowledgeKind[] } };
+  'knowledge.list': { params: { scope?: string; scopeId?: string; kind?: string; kinds?: string[]; pinned?: boolean; cursor?: string; limit?: number; before?: number }; result: Page<KnowledgeItem> };
   /** CTX5: forget permanently – every version of the item and its search rows. Owner only; `confirm` must be true. */
   'knowledge.forget': { params: { id: string; confirm: true }; result: { ok: true; ids: string[] } };
   'skills.list': { params: { every?: boolean } | void; result: SkillInfo[] }; // every: one row per copy, not per name (Settings › Skills & memory)
