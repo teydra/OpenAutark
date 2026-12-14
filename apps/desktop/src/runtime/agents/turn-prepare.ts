@@ -1,25 +1,12 @@
-// Turn phase 1 – plan and route: who runs, in which mode, on which model/account, with
-// which session, prompt and input. Owns: mode resolution (the agent's own mode), the focus
-// text for routing, the subconscious's look before this turn (subconscious/service.ts beforeTurn: on a person's message with content – or a colleague's when no person wrote, else the turn's task – one call first, bounded, which sets the turn's effort and gives a line for each hit of the word search it picks, v2 15.11.2026; Runde „Halb“ 21.11.2026: those lines reach the turn as its live block's "## From my memory" – subconscious/hints.ts, context/prompt-volatile.ts –, not as tool calls; its trace holds only what a run kept for the thread, e.g. timeout decisions), the model the turn starts from (17.11.2026: the model the
-// session is on and whether the turn stands at a boundary – boundary.ts, asked once; next-route.ts: the request in force on top, read after the look), session choice
-// (session-choice.ts; CTX7, compaction-policy.ts; B-080: no working set – a session lives on, the subconscious's marks keep it lean item by
-// item, and only a context that no longer fits the model's window has its oldest tool work hidden or, when even that is not
-// enough, is renewed = dropped binding; S2 17.11.2026: a changed prompt key – stable prompt + offered tools – keeps the
-// session: it resumes on the system text and tool names it started with (session-key.ts start record) and gets each changed
-// stable section once as changed lines in front of its live block (volatile-delta.ts stableDelta); a session that starts
-// anew takes the current prompt and offer and its start is recorded with its binding (turn-finish.ts); a Codex revert keeps
-// the thread, so it keeps its start; a session bound before the record existed, whose key differs, gets every current
-// section once; the first turn after a mode switch says "My mode is now Y (was X)"; a row from
-// before SES2 is accepted once; another engine rebuilds from the record too). 13.11.2026 evening (owner: "der Kontext geht nie verloren … nie
-// auf null angefangen oder mit einem Chat"): a turn without a session that holds the context – a rebuild that could not run, a
-// session-less engine – starts its input with the agent's own record as text (history-text.ts), never a chat's history; the
-// wake's chat gives only its new lines. The tool offer, attachment extraction before the delta, and one note for cut-off work
-// (interruption-context.ts): when and why it was cut, what came in since, and (PR3) what I already did then when this engine
-// cannot know it. The prompt: the stable part is the system prompt; the live (volatile) part goes to the engine with the turn,
-// which sends it as the first block of the input (engines/shared.ts contextText) – all of it on a new, renewed or rebuilt
-// session or a stateless engine (my latest answers kept in my run log follow it as the input's first lines), only what changed since my last finished
-// turn on a resumed one (B-049 F6, volatile-delta.ts; turn-finish records what it then holds). B-066: last-prompt.md shows
-// both as they go out this turn, written once the session is chosen.
+// Turn phase 1 – plan and route: who runs, in which mode, on which model/account, with which session, prompt and input.
+// Owns: mode resolution (the agent's own mode), the focus text for routing, the subconscious's look before this turn
+// (subconscious/service.ts beforeTurn), the model the turn starts from (next-route.ts: the request in force on top), the
+// session choice (session-choice.ts: resume or fresh, agents/compact.ts) and the input: notes, the new lines, a fresh
+// session's look back (context/fresh-start.ts), a split's results, the closing line. The tool offer, attachment extraction
+// before the delta, and one note for cut-off work (interruption-context.ts).
+// The prompt: the stable part is the system prompt; the live (volatile) part goes to the engine with the turn, as the first
+// block of the input – all of it on a fresh session or a stateless engine, only what changed since my last finished turn on a
+// resumed one (volatile-delta.ts). last-prompt.md shows both as they go out this turn.
 // Whose turn (tasks/owners.ts): a follow-up (retry/review) for a task another agent owns now plans
 // no turn (its owner's manager's review does). Only a wake the human caused
 // (answer, approval, or a manual run – messages.retry wakes 'manual' with the stopped run's task)
@@ -32,12 +19,7 @@
 // chat only decides which lines the input carries. Rebuild tasks P2 (30.11.2026): a wake on a task without a chat of its own
 // runs in the task's room (tasks/thread.ts roomFor – made, or joined by me, now): I read its new lines there, my live bar
 // shows there; a chat's wake stays in that chat, a mail's run in none.
-// A native rebuild from the context ledger (agents/rebuild.ts) where the session starts anew anyway – an engine switch, a missing
-// session, a fold waiting to be replayed, past the fit, a cold cache – and nowhere else (KI-Runde 17.11.2026: no rebuild of a
-// warm session for a saving); a session that starts anew, rebuilt ones included, takes the agent's learned tools. A turn
-// whose history starts from the projection gets the call naming what is condensed or hidden there (turnTrace).
-// B-057 (agents/split-turn.ts): a split's turn plans, routes, seeds its session and gets its parent's tool offer there (F26: a
-// 'fork' part's first start condenses its own copy of my record before it is seeded – splits/fork.ts); the
+// B-057 (agents/split-turn.ts): a split's turn plans, routes, seeds its session and gets its parent's tool offer there (); the
 // agent's own turn gets its settled splits' "Split results" block in its input (RoutedTurn.splitParts).
 // 09.12.2026 (task 3.4.46, the owner: agents wrote about him in his own 1:1): the input's last line names who gets the closing words
 // (closing-line.ts, turn-finish.ts personChat) – the model no longer guesses. A line folded in mid-turn that changes the target brings the same line (dispatch-steer.ts).
@@ -63,20 +45,15 @@ import { fromPerson } from './publishing.ts';
 import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { pendingRoute, returnChoice } from './next-route.ts';
-import { boundaryOf } from './boundary.ts';
-import { modeChangeNote, offeredTools, promptKey, sessionOffer, startOf } from './session-key.ts';
+import { offeredTools, promptKey } from './session-key.ts';
 import { promoteLearned } from '../tools/learned.ts'; // B-049 F4 (TOOLS-CORE)
-import { carries, forgetSent, sentTo, stableDelta, volatileDelta } from './volatile-delta.ts'; // B-049 F6, S2
+import { carries, sentTo, volatileDelta } from './volatile-delta.ts'; // B-049 F6
+import { compactNudge, foldPending, readFold } from './compact.ts';
+import { freshStart } from '../context/fresh-start.ts';
 import { isPaused } from '../../shared/model/tasks.ts';
-import { fitLimit } from './compaction-policy.ts';
-import { engineUnit } from '../../shared/model/context-ledger.ts';
-import { historyText } from './history-text.ts';
-import { chooseSession, type SeedContext } from './session-choice.ts';
-import { foldPending } from './rebuild.ts';
-import { markStaleFileReads, pendingStaleNotice } from '../context/ledger/stale-files.ts';
+import { chooseSession } from './session-choice.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
 import { callStartedAt } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
-import { carriedCalls, marksCall, marksOf } from '../context/ledger/marks.ts';
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 import { planSplit, splitResults, splitRoute } from './split-turn.ts'; // B-057
 import { callRoute } from '../routing/split-route.ts';
@@ -174,34 +151,28 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   // wake's ('message') note is a mini-app event or a waiting task's notice, not the work – there the task's own notes stand.
   const taskNote = request.reason === 'message' ? undefined : request.notes.at(-1)?.text;
   const taskText = task ? [task.title, taskNote ?? task.notes].map((part) => part.trim()).filter(Boolean).join('\n') : undefined;
-  // Check while the subconscious and routing work, before session choice needs the marks.
-  const staleCheck = services.ledger ? markStaleFileReads(services.ledger, agent.id, thread, services.log, services.settings.get().profile.timezone).catch(error => {
-    services.log.warn('stale file read check failed', { agentId: agent.id, error: String(error) });
-  }) : undefined;
   // The call before the turn stores its hints for this turn's live block (subconscious/hints.ts); the trace is what was kept for the thread.
   const trace = await subconsciousTrace(services, request.signal, { agent, thread, conversationId, taskId: task?.id, mode: mode.key, said, woke, ...(taskText ? { taskText } : {}), ...(needsVision ? { vision: true } : {}), ...(onCall ? { callId: onCall } : {}), signal: request.signal }); // FIXES-3 D2: a running call's line does not wait for it
-  // 17.11.2026 (the model settles): the one question whether this turn's context starts anew anyway (boundary.ts) – off a
-  // boundary the router keeps the model the session is on, whoever asks for another; the model I am on is that session's,
-  // else my newest done run's (next-route.ts returnChoice). A request in force – my step's effort over my task's, the model
+  // The model I am on is my session's, else my newest done run's (next-route.ts returnChoice). A request in force – my step's effort over my task's, the model
   // I asked for – rides on it, marked explicit. B-080: taken by turn.ts as the engine starts (those it read: their `at`
   // rides on the plan, as the temperature does). B-083: read after the look, so the effort my subconscious set for this
   // turn (subconscious/route-turn.ts) runs it; a failing read gives the trace it took back to the thread.
   let requested: ReturnType<typeof pendingRoute>;
   let previous: ReturnType<typeof returnChoice>;
-  let boundary: ReturnType<typeof boundaryOf>;
+  let live: ReturnType<SessionStore['newest']>;
   try {
-    boundary = boundaryOf(services, agent.id, thread, callId ? callStarted : undefined); // a call's first turn is a boundary too (3.4.69 b)
     requested = pendingRoute(services.db, agent.id, task?.id, (taskId) => finished(services, taskId));
-    previous = returnChoice(services.runs.list(agent.id, RETURN_WINDOW), requested, { on: boundary.on?.modelId });
+    live = new SessionStore(services.db).newest(agent.id, thread);
+    previous = returnChoice(services.runs.list(agent.id, RETURN_WINDOW), requested, { on: live?.model });
   } catch (error) {
     if (trace) services.subconscious.putBack?.(agent.id, thread, trace);
     throw error;
   }
   return {
     agent, mode, task, conversationId, ...(origin ? { origin } : {}), thread,
-    memberCursor, callId, focus, staleCheck, ...(trace ? { trace } : {}), previous, boundary: boundary.at, ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}),
+    memberCursor, callId, focus, ...(trace ? { trace } : {}), previous, ...(live && !onCall ? { boundary: false as const } : {}), ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}),
     ...(requested?.stepAt !== undefined ? { nextStepAt: requested.stepAt } : {}),
-    ...(requested?.modelAt !== undefined && (boundary.at || requested.now) ? { nextModelAt: requested.modelAt } : {}), needsVision,
+    ...(requested?.modelAt !== undefined ? { nextModelAt: requested.modelAt } : {}), needsVision,
   };
 }
 
@@ -257,7 +228,7 @@ export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
   const route = { ...splitRoute(plan), ...callRoute(plan) }; // B-057 S10: a split's own model choice; 3.4.69: a call's turn asks for 'check' (routing/split-route.ts)
   return {
     agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode, text: plan.focus,
-    previous: plan.previous, ...(plan.boundary !== undefined ? { boundary: plan.boundary } : {}), exclude,
+    previous: plan.previous, exclude, ...(plan.boundary === false ? { boundary: false } : {}),
     ...route, needs: plan.needsVision || route.needs ? { ...route.needs, ...(plan.needsVision ? { vision: true } : {}) } : undefined,
   };
 }
@@ -300,17 +271,6 @@ function previousAttempt(services: RuntimeServices, plan: TurnPlan, request: Tur
   }
 }
 
-/**
- * The calls the engine shows this turn: the subconscious's; for a history that starts from the projection the call naming what is
- * marked there; and – a stateless engine holds nothing between turns – the subconscious's earlier calls, as a CLI session holds them.
- */
-function turnTrace(services: RuntimeServices, plan: TurnPlan, session: SessionBinding | undefined, engine: Engine, runId: string): SubconsciousTrace | undefined {
-  const marks = !session ? marksCall(marksOf(services, plan.agent.id, plan.thread)) : undefined;
-  const earlier = !engine.caps.sessions ? carriedCalls(services, plan.agent.id, plan.thread, runId) : [];
-  const calls = [...(marks ? [marks] : []), ...earlier, ...(plan.trace?.calls ?? [])];
-  return calls.length ? { calls } : undefined;
-}
-
 /** One input item as last-prompt.md shows it: text as it is, an image by its path. */
 function inputLine(item: RoutedTurn['input'][number]): string {
   return item.type === 'text' ? item.text : `[image: ${item.path}]`;
@@ -324,88 +284,41 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const info = services.catalog.get(route.modelId);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
   const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route };
-  const staleCheck = plan.staleCheck ?? (services.ledger ? markStaleFileReads(services.ledger, plan.agent.id, plan.thread, services.log, services.settings.get().profile.timezone).catch(error => {
-    services.log.warn('stale file read check failed', { agentId: plan.agent.id, error: String(error) });
-  }) : undefined);
-  // KI-Texte 02.12.2026: a fold rebuilds the session on the current prompt – the text feed is looked at first (at most 5 s).
-  if (services.texts && foldPending(services, plan.agent.id, plan.thread)) await services.texts.beforeFold();
   let prompt = services.context.prompt(promptInput);
   const lean = localRuntime(account); // 3.4.77a: a model on this PC holds fewer tools and reads a shorter prompt (context/lean.ts)
-  let offer = offeredTools(services, plan, engine.caps, lean); // B-049 F4: may grow by learned tools below (fresh session only); a part gets its agent's, like its parent
-  let key = promptKey(prompt.stable, offer.names);
-  // B-057: a split's seeded session starts with this turn's prompt (its volatile part as below).
-  // B-049 F4 (TOOLS-CORE), KI-Runde 17.11.2026: tools this agent ran through tools.call join its offer whenever its session
-  // starts anew – a fresh one (new, renewed, dropped, stateless engine) or a rebuilt one, which asks here once it is certain
-  // to run – never in a resumed one (tools/learned.ts); never for a split (B-057).
-  const anew = () => {
-    if (!plan.split && promoteLearned(services, plan.agent.id)) {
-      prompt = services.context.prompt(promptInput); // its "More tools" list no longer names what became direct
-      offer = offeredTools(services, plan, engine.caps, lean);
-      key = promptKey(prompt.stable, offer.names);
-    }
-    return { offer, prompt: { stable: prompt.stable, volatile: prompt.volatile }, promptKey: key };
-  };
-  const native: SeedContext = { account, model, offer, prompt: { stable: prompt.stable, volatile: prompt.volatile }, anew };
-  // The first turn after my mode changed says so (the binding keeps the mode of its last turn).
-  const bound = engine.caps.sessions ? new SessionStore(services.db).get(plan.agent.id, plan.thread, engine.id) : undefined;
-  const note = bound?.mode && bound.mode !== plan.mode.key ? modeChangeNote(services, bound.mode, plan.mode) : undefined;
-  const staleResult = await staleCheck;
-  const { session, contextWindow, sinceSeq, seeded: rebuilt, prefix } = await chooseSession(services, plan, request, engine, account.id, route, info?.caps.contextTokens, key, native);
-  if (!session && !rebuilt) anew(); // a fresh session takes my learned tools here; a rebuilt one took them as it was built
-  // S2 (session-key.ts): a resumed session runs on the system text and tools it started with – its "More tools" counted
-  // against those – and gets its changed stable sections below; a session that starts now records what it starts with.
-  // A revert rebuilds the thread the session already holds (rebuild.ts, Codex), and a native fork part runs on its parent's
-  // start (split-turn.ts seedSplit records it on the part's thread): both keep the start they run on, like a resume.
-  const revert = Boolean(rebuilt && session && bound && session.ref === bound.ref);
-  const forked = Boolean(plan.split && rebuilt && session && startOf(services.db, { agentId: plan.agent.id, thread: plan.thread, engine: engine.id }, session.promptKey));
-  const resumed = session && (!rebuilt || revert || forked) ? session : undefined;
-  const heldKey = revert ? bound?.promptKey : resumed?.promptKey; // the key the session was bound with before this turn
-  const start = resumed ? startOf(services.db, { agentId: plan.agent.id, thread: plan.thread, engine: engine.id }, heldKey) : undefined;
-  // A session bound before the start record existed, whose prompt changed since: it gets every current section once.
-  const whole = Boolean(resumed && !start && heldKey !== undefined && heldKey !== key);
-  if (start && start.key !== key) {
-    const own = sessionOffer(services, start);
-    if (own.names.join('\n') !== offer.names.join('\n')) prompt = services.context.prompt({ ...promptInput, direct: own.names });
-    offer = own;
-    key = start.key;
+  let offer = offeredTools(services, plan, engine.caps, lean);
+  const key = promptKey(prompt);
+  const { session, contextWindow, seeded, prefix } = await chooseSession(services, plan, request, engine, account.id, route, info?.caps.contextTokens, key, { account, model });
+  // Tools this agent ran through tools.call join its offer when its session starts fresh (tools/learned.ts); never for a split.
+  if (!session && !plan.split && promoteLearned(services, plan.agent.id)) {
+    prompt = services.context.prompt(promptInput); // its "More tools" list no longer names what became direct
+    offer = offeredTools(services, plan, engine.caps, lean);
   }
-  const system = start ? start.sections.map((section) => section.text).join('\n\n') : prompt.stable;
-  // What a session that starts (or is accepted) this turn holds – recorded where its binding is saved, once it exists (turn-finish.ts).
-  const sessionStart = !start && engine.caps.sessions && prompt.stableSections
-    ? { key, native: offer.native.map((tool) => tool.name), hub: offer.hub, sections: prompt.stableSections } : undefined;
   let delta: DeltaResult = { text: '', images: [], lastSeq: 0 };
   if (plan.conversationId) {
     // Freshly attached PDFs/text files are extracted first, so the delta carries their text.
-    try { await services.context.prepare?.({ agentId: plan.agent.id, conversationId: plan.conversationId, sinceSeq }); } catch (error) {
+    try { await services.context.prepare?.({ agentId: plan.agent.id, conversationId: plan.conversationId, sinceSeq: plan.memberCursor }); } catch (error) {
       services.log.warn('attachment extraction failed; the delta only names the files', { agentId: plan.agent.id, error: String(error) });
     }
-    const query: DeltaInput = { agent: plan.agent, conversationId: plan.conversationId, sinceSeq };
+    const query: DeltaInput = { agent: plan.agent, conversationId: plan.conversationId, sinceSeq: plan.memberCursor };
     delta = services.context.delta(query);
   }
-  // No session holds my context (a rebuild that could not run, a session-less engine, a part not forked): my own record as text.
-  const history = !session && !prefix ? historyText(services, plan.agent.id, plan.thread, Math.floor(fitLimit(contextWindow) / 2 * engineUnit(engine.id))) : undefined; // the window's tokens in the record's unit
-
   const timezone = services.settings.get().profile.timezone;
-  // A seeded split session holds its parent's context already.
-  const recap = rebuilt ? undefined : previousAttempt(services, plan, request, { engine: engine.id, accountId: account.id, sessionNew: !session, stateless: !engine.caps.sessions }, timezone);
+  // A forked split session holds its parent's context already.
+  const recap = seeded ? undefined : previousAttempt(services, plan, request, { engine: engine.id, accountId: account.id, sessionNew: !session, stateless: !engine.caps.sessions }, timezone);
   // Einfach-Runde 29.11.2026: the restart line a wake carried (redelivery, recovery, a task's retry – restart-note.ts) is the cut-off
   // note's line; it says what the wake's note says: one note, not two.
   const carried = request.notes.find((wake) => isRestartNote(wake.text))?.text;
   const cut = interruptionNote(services, plan, request, delta.lastSeq, timezone, recap, carried);
   const wakeNotes = cut ? request.notes.filter((wake) => !isRestartNote(wake.text)) : request.notes;
   const results = splitResults(services, plan); // B-057 S6: the agent's own turn gets its settled splits' results once
-  // B-049 F6: a resumed (not seeded) native session gets only the volatile sections changed since its last finished turn.
-  const sentKey = { agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id };
-  if (rebuilt) forgetSent(services.db, sentKey); // a seeded session starts without the old record
-  const sent = resumed ? sentTo(services.db, sentKey, resumed.ref) : undefined;
-  // Changed folders are a live section like any other: once per session and change, again for a session that does not hold it.
-  const folders = staleResult?.folders && services.secrets.redact(staleResult.folders); // a path may hold a secret
-  const live = prompt.sections && folders ? [...prompt.sections, { name: 'changed-folders', text: folders }] : prompt.sections;
-  const shown = live ? volatileDelta(live, sent?.sections) : undefined;
+  // A resumed native session gets only the volatile sections changed since its last finished turn.
+  const sent = session && !seeded ? sentTo(services.db, { agentId: plan.agent.id, conversationId: plan.thread, engine: engine.id }, session.ref) : undefined;
+  const shown = prompt.sections ? volatileDelta(prompt.sections, sent?.sections) : undefined;
   // FIXREAL: a reminder's quest as it stands comes once – under its note when this turn's live block leaves its section out.
   const snapshot = plan.task && wakeNotes.some((wake) => (wake.reason ?? request.reason) === 'schedule') && !carries(prompt.sections, shown, 'task')
     ? reminderSnapshot(services, plan.task.id, plan.agent.id, displayZone(timezone)) : undefined;
-  const notes = [cut, ...noteLines({ reason: request.reason, notes: wakeNotes, origin: request.origin }, timezone, plan.task, scheduleTitleOf(services, request.origin), snapshot), results?.text, ...repairNotes, note].map((line) => line && quoteHeaders(line)); // only the header lines below are headers
+  const notes = [cut, ...noteLines({ reason: request.reason, notes: wakeNotes, origin: request.origin }, timezone, plan.task, scheduleTitleOf(services, request.origin), snapshot), results?.text, ...repairNotes, compactNudge(session?.contextTokens, contextWindow)].map((line) => line && quoteHeaders(line)); // only the header lines below are headers
   const lines = [...notes, delta.text].filter((line): line is string => Boolean(line && line.trim()));
   const riders = await riderInput(services, plan, request, timezone); // Runde „Halb“ 21.11.2026: other chats due at the start, each under its chat's label
   // Nothing new arrived: said as a note, so it never reads as a person's instruction (B-047 eval: "resumed on the person's instruction").
@@ -415,29 +328,25 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   lines.push(...riders.lines);
   if (plan.imagesHidden) lines.push(IMAGES_HIDDEN_NOTE);
   const closing = closingLine(services, plan, request, Math.max(delta.lastSeq, plan.memberCursor, hadTo(request.control, plan.conversationId, plan.conversationId)));
-  // For a session that cannot know them: the agent's latest answers that stayed in its run log – right after the <live> block.
-  const answers = !history && (!session || !engine.caps.sessions) ? answersRecap(services, recapScope(plan), request.runId, timezone) : undefined;
-  if (answers) lines.unshift(answers);
-  const record = prefix ?? history; // a part's seed or my own record: what is new follows it under its own header
-  if (record) lines.unshift(record, PROJECTION.fresh);
+  // A turn without a session looks back first: the handover, else my latest answers, the chat's last lines, a few older hits.
+  const fold = session ? undefined : readFold(services.db, plan.agent.id, plan.thread);
+  const record = prefix ?? (session ? undefined : freshStart(services, {
+    agentId: plan.agent.id, thread: plan.thread, focus: plan.focus,
+    ...(fold?.handover ? {} : { answers: answersRecap(services, recapScope(plan), request.runId, timezone) }),
+  }));
+  if (record) lines.unshift(PROJECTION.history, record, PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: [...lines, ...(closing ? [closing] : [])].join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, [...delta.images, ...riders.images])); // B-058 G10: as they are, a converted copy or a media.view line
-  // S2: the stable sections changed since the session's start (or since the change it last got), as changed lines first;
-  // a session from before the start record counts against nothing, so every current section comes once.
-  const held = start ? Object.fromEntries(start.sections.map((section) => [section.name, section.text])) : whole ? {} : undefined;
-  const changed = held && prompt.stableSections ? stableDelta(prompt.stableSections, sent?.stable ?? held) : undefined;
-  const staleNotice = session && !rebuilt ? pendingStaleNotice(services.ledger, plan.agent.id, plan.thread, session.updatedAt) : undefined;
-  const uncheckedNotice = staleResult?.unchecked ? `## Not checked for changes this turn: ${staleResult.unchecked} earlier file reads. Open a file again before relying on an old copy.` : undefined;
-  const volatile = [changed?.text, shown ? shown.text : prompt.volatile, staleNotice, shown ? undefined : folders, uncheckedNotice].filter(Boolean).join('\n\n');
+  const volatile = shown ? shown.text : prompt.volatile;
   // B-066: what goes out this turn, readable; B-076: the main lane only, like last-run.md beside it.
   const dataDir = plan.split ? undefined : services.paths?.data;
-  if (dataDir) writeLastPrompt(dataDir, plan.agent.id, { system, input: services.secrets.redact([contextText(volatile), ...input.map(inputLine)].filter(Boolean).join('\n\n')) }, (message, data) => services.log?.debug(message, data));
+  if (dataDir) writeLastPrompt(dataDir, plan.agent.id, { system: prompt.stable, input: services.secrets.redact([contextText(volatile), ...input.map(inputLine)].filter(Boolean).join('\n\n')) }, (message, data) => services.log?.debug(message, data));
 
-  const trace = turnTrace(services, plan, session, engine, request.runId);
+  const trace = plan.trace;
   return {
-    route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, stable: system, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
-    ...(sessionStart ? { sessionStart } : {}),
-    input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor), ...(shown ? { volatileSent: { sections: shown.sections, ...(changed ? { stable: changed.stable } : {}) } } : {}), ...(trace ? { trace } : {}),
+    route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
+    ...(foldPending(fold) ? { foldAt: fold!.at } : {}),
+    input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor), ...(shown ? { volatileSent: { sections: shown.sections } } : {}), ...(trace ? { trace } : {}),
     ...(results ? { splitParts: results.splitIds } : {}), // B-057: these parts are gathered when this turn ends done
   };
 }

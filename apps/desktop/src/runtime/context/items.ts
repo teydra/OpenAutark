@@ -1,0 +1,107 @@
+// The agent's context as a list of items (CEO 14.12.2026): the chat lines it has read or written and the tool calls of its
+// runs, oldest first. Built from what the runtime stores anyway – messages and the run journal (a long output whole in a
+// blob) – so an original is never lost; a fold (agents/compact.ts) only decides what a fresh session shows.
+// Owns: the list, an item's text and its original. Never: writes anything, another agent's items.
+
+import { readFileSync } from 'node:fs';
+import type { RuntimeServices } from '../contracts.ts';
+import type { Message } from '../../shared/model/chat.ts';
+import type { Run, RunItem } from '../../shared/model/runs.ts';
+import { MAIN_THREAD, threadKey } from '../../shared/model/origin.ts';
+import { renderContext } from './delta.ts';
+import { renderMessages } from './render.ts';
+
+export interface ContextItem {
+  id: string;
+  at: number;
+  message?: Message;
+  call?: { name: string; args: string; output: string; data: Record<string, unknown> };
+}
+
+const CHATS = 20;
+const LINES_PER_CHAT = 60;
+const RUNS = 60;
+const MAX_ITEMS = 300;
+const ORIGINAL_CHARS = 24_000;
+/** The tools about the context itself are no part of it. */
+const OWN_TOOLS = new Set(['compact', 'context.restore']);
+
+const asText = (value: unknown): string => (typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value));
+
+/** A tool result's text: ours is a ToolOutput, an engine-native one a string. */
+function outputText(data: Record<string, unknown>): string {
+  const output = data.output as { content?: Array<{ type?: string; text?: string }> } | string | undefined;
+  if (typeof output === 'string') return output;
+  if (output?.content) return output.content.map((part) => part.text ?? '').join('\n');
+  return asText(data.preview ?? data.summary);
+}
+
+function callItems(rows: RunItem[]): ContextItem[] {
+  const results = new Map(rows.filter((row) => row.kind === 'tool_result').map((row) => [asText(row.data.callId), row]));
+  return rows.filter((row) => row.kind === 'tool_call' && !OWN_TOOLS.has(row.name ?? '')).map((row) => {
+    const result = results.get(asText(row.data.callId));
+    return {
+      id: result?.id ?? row.id, at: row.createdAt,
+      call: { name: row.name ?? 'tool', args: asText(row.data.args), output: result ? outputText(result.data) : '', data: result?.data ?? {} },
+    };
+  });
+}
+
+function runItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {
+  const own = (run: Run) => threadKey(run.splitId ? { split: run.splitId } : {}) === thread;
+  return services.runs.list(agentId, RUNS).filter(own).flatMap((run) => callItems(services.runs.items(run.id)));
+}
+
+/** The lines the agent has read (and its own) in its newest chats. A split's part has none of its own. */
+function messageItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {
+  if (thread !== MAIN_THREAD) return [];
+  const chats = services.chats.list({ forMember: agentId, includeHidden: true, threads: true }).slice(0, CHATS);
+  return chats.flatMap((chat) => {
+    const read = services.chats.members(chat.id).find((member) => member.memberId === agentId)?.readSeq ?? 0;
+    return services.chats.messages(chat.id, { limit: LINES_PER_CHAT })
+      .filter((message) => message.state !== 'streaming' && (message.seq <= read || message.authorId === agentId))
+      .map((message) => ({ id: message.id, at: message.createdAt, message }));
+  });
+}
+
+export function contextItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {
+  const read = (part: () => ContextItem[]): ContextItem[] => {
+    try { return part(); } catch (error) {
+      services.log.warn('context items could not be read', { agentId, error: String(error) });
+      return [];
+    }
+  };
+  return [...read(() => messageItems(services, agentId, thread)), ...read(() => runItems(services, agentId, thread))]
+    .sort((a, b) => a.at - b.at).slice(-MAX_ITEMS);
+}
+
+export function itemText(services: RuntimeServices, agentId: string, item: ContextItem, whole = false): string {
+  if (item.message) return renderMessages(renderContext(services, agentId), [item.message], { images: false, whole }).lines.join('\n');
+  const { name, args, output } = item.call!;
+  const short = !whole && args.length > 300 ? `${args.slice(0, 299)}…` : args;
+  return `${name} ${short}${output ? ` → ${output}` : ''}`;
+}
+
+/** The exact original of an item of this agent: a message of a chat it is in, or one of its own tool calls. */
+export function originalItem(services: RuntimeServices, agentId: string, id: string): string | undefined {
+  const message = services.chats.message(id);
+  if (message) {
+    if (!services.chats.members(message.conversationId).some((member) => member.memberId === agentId)) return undefined;
+    return itemText(services, agentId, { id, at: message.createdAt, message }, true);
+  }
+  for (const run of services.runs.list(agentId, 500)) {
+    const found = callItems(services.runs.items(run.id)).find((item) => item.id === id);
+    if (!found) continue;
+    const call = found.call!;
+    // What a search found in other chats is not replayed: the rights may have changed since.
+    if (call.name === 'chat.search') return `${call.name} ${call.args} → (search results are not replayed: search again)`;
+    const blob = call.data.outputBlob ?? (call.data.blobIds as string[] | undefined)?.[0];
+    let output = call.output;
+    if (typeof blob === 'string' && services.files) {
+      try { output = readFileSync(services.files.path(blob), 'utf8'); } catch { output += '\n(the full output is no longer stored)'; }
+    }
+    if (output.length > ORIGINAL_CHARS) output = `${output.slice(0, ORIGINAL_CHARS)}\n… ${output.length - ORIGINAL_CHARS} more characters`;
+    return services.secrets.redact(`${call.name} ${call.args} → ${output}`);
+  }
+  return undefined;
+}

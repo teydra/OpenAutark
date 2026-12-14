@@ -33,7 +33,7 @@ import { accountTools } from './accounts.ts';
 import { metaTools } from './tools-meta.ts';
 import { splitTools } from './agents-split.ts';
 import { vectorTools } from './vector-search.ts';
-import { contextTools } from './context.ts';
+import { compactTools } from './compact.ts';
 import { spendTools } from './spend.ts';
 import { libraryTools } from './library.ts';
 import { appInstallTools } from './app-install.ts';
@@ -61,7 +61,7 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...metaTools, // tools.find / tools.call – every tool beyond the core set, found and run through the registry
     ...splitTools,
     ...vectorTools, // vector.embed / vector.search, found through tools.find
-    ...contextTools, // context.restore, found through tools.find
+    ...compactTools, // compact – the agent makes its own context small
     ...spendTools, // spend.note, found through tools.find
     ...libraryTools, // B-078: library.* (public library), found through tools.find
     ...appInstallTools, // B-080: app.install – a build installed the way an update installs, found through tools.find

@@ -43,7 +43,6 @@ export type * from './contracts/voice.ts';
 export type * from './contracts/skills.ts';
 export type * from './contracts/calendar.ts'; // B-041: the calendar and its sources (optional RuntimeServices members)
 export type * from './contracts/splits.ts'; // B-057: services.splits (SplitService), the dispatcher's split lanes
-export type * from './contracts/ledger.ts'; // services.ledger (the context ledger)
 
 export interface Clock {
   now(): number;
@@ -137,7 +136,7 @@ export interface ChatService {
   messages(conversationId: string, options?: { afterSeq?: number; beforeSeq?: number; limit?: number }): Message[];
   /** Advance a member's cursor (agents: in the same transaction that integrates a turn result). */
   markRead(conversationId: string, memberId: string, seq: number): void;
-  search(text: string, options?: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[] }): Array<{ message: Message; snippet: string }>;
+  search(text: string, options?: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean }): Array<{ message: Message; snippet: string }>;
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined;
   saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[]): void;
   // --- additions (A2)

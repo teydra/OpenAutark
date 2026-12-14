@@ -36,7 +36,6 @@ import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { LinkKind } from '../devices/mesh.ts';
 import { homeElsewhere, isCeoPc, linkOf, liveHomes, nextHome, selfId } from '../devices/sync/home.ts';
-import { fetchOriginals, flushLedger } from '../devices/sync/ledger.ts';
 import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
 import { announceWakes, goneLine, Takeover, type TakeoverDeps } from '../devices/sync/takeover.ts';
@@ -163,7 +162,6 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
       stopForMove(s, agentId); // its parts that have not ended stop with their reason; the ones that did keep their results for the hand-over
       const stopped = s.dispatcher.leave ? await within(s.dispatcher.leave(agentId, CUT_NOTE, ownRun), LEAVE_WAIT_MS, true) : false;
       stayHome(s, agentId);
-      await flushLedger(s, agentId);
       await homesNow(s, agentId);
       s.log.info('agent moved away', { agentId, to, stopped });
     } catch (error) {
@@ -237,7 +235,6 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
     arriving.delete(agentId);
     announceWakes(s, agentId);
   }
-  await fetchOriginals(s, agentId).catch(() => undefined);
 }
 
 /** Resolves once `agentId`'s row here says it runs elsewhere (the watcher has started its leave then), or after `ms`. */

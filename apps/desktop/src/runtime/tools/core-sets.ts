@@ -24,6 +24,8 @@ type Reasons = Readonly<Record<string, string>>;
 export const BASE_CORE: Reasons = {
   // Quests round 20.11.2026: the four task commands every agent runs; they replace twenty, among them tasks.get (235 calls
   // through tools.call in 2.5 days) and schedules.remind (62 calls, 15 lookups by name)
+  compact: 'CEO 14.12.2026: the one hold on my own context – the prompt says when; always offered',
+  'context.restore': 'the markers in a compacted context name it – a second look at an original',
   'tasks.add': 'the four task commands: a to-do in a quest for me, a colleague or the person, or a new quest',
   'tasks.update': 'the four task commands: words, the person\'s time, owner, wait, done or dropped (turn-finish judges the task change)',
   'tasks.list': 'the four task commands: my quests, or one quest or to-do whole with its thread',

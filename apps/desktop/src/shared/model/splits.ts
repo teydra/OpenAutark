@@ -46,13 +46,9 @@ export const ACTIVE_SHOWN = 3;
 export const SPLIT_NEEDS = ['check', 'chain', 'judgment'] as const;
 export type SplitNeeds = typeof SPLIT_NEEDS[number];
 
-/** 29.11.2026: what a 'fork' part's copy of my record starts without – items of my context by the ids context.list shows (context/ledger/fold.ts foldCopy). */
-export interface SplitPick { hide?: string[]; hideBefore?: string; keep?: string[] }
-
 /** One part as the agent asks for it (agents.split input). B-083: `temperature` (0..2) like model and effort – engines that take one send it. */
 export interface SplitPartInput { title: string; brief: string; returns?: string; context?: SplitContext; needs?: SplitNeeds;
-  model?: string; effort?: Effort; temperature?: number; after?: number[]; worktree?: boolean; chat?: string;
-  /** Only with context 'fork': items of my context the part starts without. */ hide?: string[]; hideBefore?: string; keep?: string[] }
+  model?: string; effort?: Effort; temperature?: number; after?: number[]; worktree?: boolean; chat?: string }
 
 /** How a split's session was seeded (set at its first start). F26: 'ledger' – from its own copy of its parent's record, condensed by its subconscious (splits/fork.ts). */
 export interface SplitFork { how: 'native' | 'ledger' | 'text' | 'fresh'; engine?: EngineId; accountId?: string; parentRef?: string }
@@ -74,7 +70,6 @@ export interface SplitGroup { id: string; agentId: string; parentRunId: string; 
 
 export interface Split { id: string; groupId: string; agentId: string; idx: number /* 1-based */; of: number;
   title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number;
-  /** What a 'fork' part's copy of my record starts without (SplitPick; stored with the part). */ pick?: SplitPick;
   after: number[]; worktree: boolean; /** The chat this part's work is for (its run's conversation_id). */ chat?: string; status: SplitStatus; attempts: number; error?: string; fork?: SplitFork;
   branch?: { name: string; stat?: string; merged?: 'merged' | 'discarded' | 'conflict' };
   createdAt: number; startedAt?: number; endedAt?: number;
@@ -90,7 +85,7 @@ export interface SplitGroupView extends SplitGroup { splits: SplitView[]; costUs
 /** What a split turn carries (TurnRequest.split / TurnPlan.split / ToolContext.split). */
 export interface SplitTurn { splitId: string; groupId: string; idx: number; of: number; title: string; parentRunId: string;
   parentThread: string; parentConversationId?: string; parentTaskId?: string; context: SplitContext; modeKey?: string;
-  cwd?: string; model?: string; effort?: Effort; temperature?: number; firstTurn: boolean; pick?: SplitPick;
+  cwd?: string; model?: string; effort?: Effort; temperature?: number; firstTurn: boolean;
   /** The chat this part's work is for (Split.chat): its run carries it as its conversation_id. */
   chat?: string;
   /** B-080: the group's recorded parent session (SplitGroup.parentSession) – what a 'fork' part forks. */

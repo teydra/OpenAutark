@@ -24,7 +24,6 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import { EFFORT_ORDER } from '../models/efforts.ts';
 import { pendingRoute, setNextRoute, takeNextRoute } from '../agents/next-route.ts';
-import { CACHE_COLD_MS } from '../agents/compaction-policy.ts';
 import { coreInstructions } from '../agent-core/prompt.ts';
 import { splitAtHave } from '../org/hire.ts';
 import { newestLineChoice } from '../routing/policies.ts';
@@ -146,7 +145,7 @@ const dollars = (value: number) => String(Math.round(value * 100) / 100);
  * cache_control ephemeral without a ttl, the 5-minute cache; OpenAI evicts an idle prefix after 5–10 minutes).
  */
 export function cacheLife(engine: string | undefined): { ms: number; text: string } {
-  return engine === 'claude' || engine === 'codex' ? { ms: CACHE_COLD_MS, text: 'an hour' } : { ms: 5 * 60_000, text: 'five minutes' };
+  return engine === 'claude' || engine === 'codex' ? { ms: 60 * 60_000, text: 'an hour' } : { ms: 5 * 60_000, text: 'five minutes' };
 }
 
 /**

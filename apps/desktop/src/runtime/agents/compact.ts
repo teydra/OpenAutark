@@ -1,0 +1,107 @@
+// Keeping the context small (CEO 14.12.2026): the agent compacts itself. A system line asks it to when its history grows;
+// the `compact` tool tells it how and lists its context items (context/items.ts), and takes what it wants: a handover that
+// replaces everything before it, older items out (hideBefore + keep), single items or a range out, or a short text in an
+// item's place. The next turn starts fresh and reads the items as folded, each change with a marker naming the id to restore.
+// Originals are never touched. A hard limit stays as the safety net: past it the session starts fresh by itself.
+// Owns: the sizes, the stored fold (kv 'fold', one per agent and thread) and the words said about compacting.
+// Never: reads or writes engine sessions (session-choice.ts decides which one a turn runs on), changes a message or a run.
+
+import type { Db } from '../db/database.ts';
+import { KvRepo } from '../store/kv.ts';
+
+/** From here on each turn asks the agent to compact. */
+export const NUDGE_TOKENS = 50_000;
+/** The most a session carries from one turn into the next. */
+export const HARD_TOKENS = 80_000;
+/** The context an engine compacts at by itself inside one long run. */
+export const RUN_TOKENS = 120_000;
+/** The share of a small model's window a session may fill. */
+const WINDOW_SHARE = 0.8;
+
+export const HANDOVER_CHARS = 12_000;
+export const REWRITE_CHARS = 4_000;
+/** The most ids one fold keeps in each of its lists; the oldest go first. */
+const LIST = 500;
+const NS = 'fold';
+
+export function hardLimit(contextWindow: number | undefined): number {
+  return contextWindow && contextWindow > 0 ? Math.min(HARD_TOKENS, Math.floor(contextWindow * WINDOW_SHARE)) : HARD_TOKENS;
+}
+
+export function tooBig(contextTokens: number | undefined, contextWindow: number | undefined): boolean {
+  return (contextTokens ?? 0) > hardLimit(contextWindow);
+}
+
+/** The system's request to compact, for a session that has grown; undefined while it is small. */
+export function compactNudge(contextTokens: number | undefined, contextWindow: number | undefined): string | undefined {
+  const tokens = contextTokens ?? 0;
+  if (tokens < Math.min(NUDGE_TOKENS, hardLimit(contextWindow) * 0.75)) return undefined;
+  return `(Autark) My context holds about ${Math.round(tokens / 1000)}k tokens. Please compact now, or at least after my next steps (tool compact).`;
+}
+
+/** What the tool answers when called without arguments; my context items follow. */
+export const HOW_TO_COMPACT = `Call compact again with what should change, any of:
+- handover: a short note to myself that replaces everything before now – the goal and whom it is for, what I decided and why, what is done, what is open (next step first), and the exact paths, ids, commands and values I need again. A page is enough.
+- hideBefore: an item id – everything older goes, except the ids in keep.
+- hide: ids, or ranges "id..id", that I no longer need.
+- rewrite: [{id, text}] – my short text in a long item's place (a long user message or tool output): every value that matters kept.
+My next turn starts fresh with these changes. Nothing is lost: context.restore {id} reads any original, chat.search finds older lines.`;
+
+export interface Fold {
+  /** When it last changed; a turn starts fresh until a session has taken it (applied). */
+  at: number;
+  applied?: number;
+  handover?: string;
+  /** Items older than this time are out, except those in keep. */
+  before?: number;
+  keep: string[];
+  hidden: string[];
+  rewritten: Record<string, string>;
+}
+
+export interface FoldChange { handover?: string; hideBefore?: string; keep?: string[]; hide?: string[]; rewrite?: Array<{ id: string; text: string }> }
+
+const keyOf = (agentId: string, thread: string) => `${agentId}|${thread}`;
+const lastOf = (ids: string[]) => [...new Set(ids)].slice(-LIST);
+
+export function readFold(db: Db, agentId: string, thread: string): Fold | undefined {
+  return new KvRepo(db).get<Fold>(NS, keyOf(agentId, thread)) ?? undefined;
+}
+
+export const foldPending = (fold: Fold | undefined): boolean => Boolean(fold && fold.at > (fold.applied ?? 0));
+
+/** A session took the fold as it stood at `at`. A newer change stays pending. */
+export function markApplied(db: Db, agentId: string, thread: string, at: number): void {
+  const fold = readFold(db, agentId, thread);
+  if (fold) new KvRepo(db).set(NS, keyOf(agentId, thread), { ...fold, applied: at }, fold.at);
+}
+
+/** Stores a change over the items the agent has (oldest first). `unknown`: ids that name none of them; they change nothing. */
+export function applyFold(db: Db, agentId: string, thread: string, change: FoldChange, items: ReadonlyArray<{ id: string; at: number }>, now: number): { unknown: string[] } {
+  const old = readFold(db, agentId, thread);
+  const unknown: string[] = [];
+  const index = new Map(items.map((item, at) => [item.id, at]));
+  const known = (id: string) => (index.has(id) ? true : (unknown.push(id), false));
+  let before = old?.before;
+  let keep = old?.keep ?? [];
+  const handover = change.handover?.trim().slice(0, HANDOVER_CHARS);
+  if (handover) { before = now; keep = []; }
+  if (change.hideBefore && known(change.hideBefore)) before = Math.max(before ?? 0, items[index.get(change.hideBefore)!].at);
+  keep = lastOf([...keep, ...(change.keep ?? []).filter(known)]);
+  const hide = (change.hide ?? []).flatMap((entry) => {
+    const [from, to] = entry.split('..');
+    if (!to) return known(from) ? [from] : [];
+    if (!known(from) || !known(to)) return [];
+    const [a, b] = [index.get(from)!, index.get(to)!].sort((x, y) => x - y);
+    return items.slice(a, b + 1).map((item) => item.id);
+  });
+  const rewritten = Object.entries(old?.rewritten ?? {});
+  for (const { id, text } of change.rewrite ?? []) if (known(id)) rewritten.push([id, text.slice(0, REWRITE_CHARS)]);
+  const text = handover || old?.handover;
+  const fold: Fold = {
+    at: now, ...(old?.applied !== undefined ? { applied: old.applied } : {}), ...(text ? { handover: text } : {}), ...(before !== undefined ? { before } : {}),
+    keep, hidden: lastOf([...(old?.hidden ?? []), ...hide]), rewritten: Object.fromEntries(rewritten.slice(-LIST)),
+  };
+  new KvRepo(db).set(NS, keyOf(agentId, thread), fold, now);
+  return { unknown };
+}

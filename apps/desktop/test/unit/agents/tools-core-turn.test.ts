@@ -75,7 +75,7 @@ function setup(sessions = true) {
 }
 
 const toolsOf = (input: EngineTurnInput | undefined) => (input?.tools ?? []).map((tool) => tool.name);
-const keyOf = (input: EngineTurnInput) => promptKey(input.system.stable, input.tools.map((tool) => tool.name));
+const keyOf = (input: EngineTurnInput) => promptKey(input.system);
 
 test('a tool run through tools.call joins at the next fresh session, never in the resumed one', async () => {
   const h = setup();

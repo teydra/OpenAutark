@@ -93,7 +93,7 @@ test('an ended session is renewed once in the same run (dropped binding, no chat
   assert.equal(h.claude.calls.length, 3, 'exactly one retry');
   assert.equal(h.claude.calls[1].session?.ref, 'claude-s1');
   assert.equal(h.claude.calls[2].session, undefined, 'the retry starts a fresh session');
-  assert.ok(textOf(h.claude.calls[2]).includes('Next step') && !textOf(h.claude.calls[2]).includes('Hello'), textOf(h.claude.calls[2]));
+  assert.ok(textOf(h.claude.calls[2]).includes('Next step') && textOf(h.claude.calls[2]).includes('Hello'), textOf(h.claude.calls[2])); // the earlier items come along
   assert.ok(!textOf(h.claude.calls[2]).includes('still writing'), 'the run\'s own draft is not part of the input');
   assert.equal(h.binding('claude')?.ref, 'claude-s2');
   assert.deepEqual(h.notes('run_2'), [{ sessionRenewed: 'overflow' }]);

@@ -7,7 +7,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from '../context/fixture.ts';
-import { mid, ledgerSetup } from '../context/ledger-fixture.ts';
 import { peopleRig } from '../people/rig.ts';
 import { steerInput } from '../../../src/runtime/agents/dispatch-steer.ts';
 import { agentBody, renderMessages } from '../../../src/runtime/context/render.ts';
@@ -31,19 +30,6 @@ test('steer: a person\'s line folded into a running turn carries its unsure plac
   assert.equal(steered.text.split(MARKS_LEGEND).length - 1, 1, 'the legend once');
   const plain = f.chats.send({ conversationId: chat.id, body: 'Typed', authorId: 'human' });
   assert.doesNotMatch(steerInput(f.services, f.vid.id, chat.id, plain.seq - 1)!.text, /⟦/, 'no marks, no legend');
-});
-
-test('ledger: a condensed line loses the marks of the words it no longer has', () => {
-  const t = ledgerSetup();
-  try {
-    const line = t.chats.send({ conversationId: t.chat.id, authorId: 'human', body: SAID, marks: MARKS });
-    assert.notEqual(agentBody(line), SAID);
-    t.done(t.turn(line.seq));
-    t.ledger.mark(t.tom.id, 'main', [{ itemId: mid(t.db, line), state: 'condensed', condensed: 'offer to a customer', reason: 'old', by: 'subconscious' }]);
-    const out = t.ledger.view(t.tom.id, 'main').find((item) => item.itemId === mid(t.db, line))!;
-    assert.match(out.text, /offer to a customer/);
-    assert.doesNotMatch(out.text, /⟦/, 'nothing written into the condensed words');
-  } finally { t.cleanup(); }
 });
 
 test('person: a call line goes `live`; a recording whose hearing failed can be asked once more', async () => {

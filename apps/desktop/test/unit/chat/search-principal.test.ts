@@ -6,8 +6,6 @@ import type { ChatService, RuntimeServices } from '../../../src/runtime/contract
 import { Bus } from '../../../src/runtime/bus.ts';
 import { ConversationRepo } from '../../../src/runtime/chat/conversation-repo.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
-import { ContextLedgerService } from '../../../src/runtime/context/ledger/service.ts';
-import { restoreFetched } from '../../../src/runtime/context/ledger/restore.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
@@ -42,8 +40,6 @@ function replayFixture(t: TestContext) {
   const journal = new Journal({ db, bus: new Bus(), clock: services.clock });
   services.runs = journal;
   journal.start({ id: runId, agentId: agent.id, trigger: 'manual' });
-  const ledger = new ContextLedgerService({ services: () => services });
-  services.ledger = ledger;
   const path = t.mock.fn(() => { throw new Error('unexpected sidecar'); });
   services.files = { path } as unknown as RuntimeServices['files'];
   const run = t.mock.fn(async () => text('unexpected execution'));
@@ -64,8 +60,7 @@ function replayFixture(t: TestContext) {
         ...(deny ? { outputBlob: 'a'.repeat(64), fileObservation: { path: 'private' } } : {}) },
     });
     if (deny) denied.add(result.id);
-    const row = ledger.record(agent.id, 'main', { kind: 'tool', runId, ref: `item:${result.id}`, title: deny ? 'private title' : 'visible title' });
-    return row.itemId;
+    return result.id;
   };
   const pair = seed('sc_pair', searchChats.name, searchChats.name);
   const alone = seed('solo', searchChats.name);
@@ -75,13 +70,9 @@ function replayFixture(t: TestContext) {
   const ordinarySolo = seed('good_solo', 'ordinary');
   const unkeyed = seed('unkeyed', undefined);
   const mislabeled = seed('mislabeled', searchChats.name);
-  db.run("UPDATE context_items SET kind = 'assistant' WHERE item_id = ?", [mislabeled]);
   db.run('UPDATE run_items SET idem_key = NULL WHERE idem_key = ?', [`${runId}:unkeyed:result`]);
   // Neither a pruned copy nor a payload pointing at the ordinary call establishes an origin.
   db.run("UPDATE run_items SET data = json_set(data, '$.callId', 'sc_good') WHERE name IS NULL");
-  db.run("UPDATE context_items SET state = 'condensed', condensed = 'private summary' WHERE item_id = ?", [pair]);
-  db.run('UPDATE context_items SET pruned_at = 1 WHERE item_id = ?', [unknown]);
-  db.run("UPDATE context_items SET pc = 'fixture' WHERE item_id = ?", [alone]);
 
   // No named search rows here. Even a matching callId inside the payload cannot establish origin.
   const legacyRun = 'run_legacy';
@@ -91,7 +82,7 @@ function replayFixture(t: TestContext) {
     const result = journal.item(legacyRun, { kind: 'tool_result', name,
       data: { callId: 'legacy', output: name ? 'visible output' : 'private output' } });
     if (!name) denied.add(result.id);
-    return ledger.record(agent.id, 'legacy', { kind: 'tool', runId: legacyRun, ref: `item:${result.id}`, title: name ?? 'private title' }).itemId;
+    return result.id;
   };
   const unresolved = legacyResult();
   const named = legacyResult('ordinary');
@@ -104,11 +95,7 @@ function replayFixture(t: TestContext) {
     return value;
   });
   db.exec(`ALTER TABLE run_items RENAME COLUMN data TO stored_data;
-    ALTER TABLE run_items ADD COLUMN data TEXT GENERATED ALWAYS AS (observe_read(id, stored_data)) VIRTUAL;
-    ALTER TABLE context_items RENAME COLUMN title TO stored_title;
-    ALTER TABLE context_items ADD COLUMN title TEXT GENERATED ALWAYS AS (observe_read(substr(ref, 6), stored_title)) VIRTUAL;
-    ALTER TABLE context_items RENAME COLUMN condensed TO stored_condensed;
-    ALTER TABLE context_items ADD COLUMN condensed TEXT GENERATED ALWAYS AS (observe_read(substr(ref, 6), stored_condensed)) VIRTUAL;`);
+    ALTER TABLE run_items ADD COLUMN data TEXT GENERATED ALWAYS AS (observe_read(id, stored_data)) VIRTUAL;`);
   reads.length = 0; // ALTER TABLE validates the existing rows.
   const writes = t.mock.method(journal, 'item');
   const check = () => {
@@ -118,7 +105,7 @@ function replayFixture(t: TestContext) {
     assert.equal(search.mock.callCount(), 0);
     assert.equal(run.mock.callCount(), 0);
   };
-  return { registry, services, turn, ledger, ids: [pair, alone, unknown, conflict, unkeyed, mislabeled], ordinary, ordinarySolo, unresolved, named, check, reads };
+  return { registry, services, turn, ids: [pair, alone, unknown, conflict, unkeyed, mislabeled], ordinary, ordinarySolo, unresolved, named, check, reads };
 }
 
 test('registry refuses or withholds search pairs and lone results before opening either journal row', async t => {
@@ -159,45 +146,6 @@ test('a concurrent resend under another tool cannot join a running search or exe
   assert.doesNotMatch(JSON.stringify(retry), /private/);
   assert.equal(search.mock.callCount(), 1);
   assert.equal(run.mock.callCount(), 0);
-});
-
-test('ledger never reads an unnamed unkeyed result even when the run has only an ordinary call', t => {
-  const { ledger, unresolved, named, check, reads } = replayFixture(t);
-  assert.ok(ledger.original(agent.id, 'legacy', unresolved)?.withheld);
-  assert.equal(reads.length, 0);
-  const view = ledger.view(agent.id, 'legacy');
-  assert.doesNotMatch(JSON.stringify([view, ledger.items(agent.id, 'legacy')]), /private/);
-  assert.equal(view.find(row => row.itemId === named)?.call?.output, 'visible output');
-  assert.equal(ledger.original(agent.id, 'legacy', named)?.text, 'visible output');
-  assert.ok(reads.length > 0);
-  check();
-});
-
-test('ledger withholds search pairs, lone and unresolved results before original, bulk or sidecar reads', async t => {
-  const { ledger, services, ids, ordinary, ordinarySolo, check, reads } = replayFixture(t);
-  for (const id of ids) {
-    const original = ledger.original(agent.id, 'main', id)!;
-    assert.ok(original.withheld);
-    assert.equal(original.args, undefined);
-    assert.doesNotMatch(original.text, /private/);
-  }
-  assert.equal(reads.length, 0);
-  const view = ledger.view(agent.id, 'main');
-  const trace = ledger.traceView(agent.id, 'main', 10);
-  const restored = await restoreFetched(services, agent.id, 'main', { ids });
-  assert.match(restored, /Nothing restored/);
-  assert.deepEqual(ledger.noticeMarks(agent.id, 'main'), []);
-  assert.deepEqual(ledger.lines(agent.id, 'main'), []);
-  assert.deepEqual(ledger.lines(agent.id, 'main', { visibleOnly: true }), []);
-  assert.doesNotMatch(JSON.stringify([view, trace, restored, ledger.items(agent.id, 'main'),
-    ledger.items(agent.id, 'main', { fields: 'versions' }), ledger.fileCalls(agent.id, 'main')]), /private/);
-  assert.ok(reads.length > 0);
-  assert.deepEqual(trace.map(row => row.itemId), [ordinary]);
-  assert.deepEqual(view.find(row => row.itemId === ordinary)?.call,
-    { name: 'ordinary', callId: 'sc_good', args: { query: 'visible' }, output: 'visible output' });
-  assert.deepEqual(ledger.original(agent.id, 'main', ordinary), { text: 'visible output', pruned: false, args: '{"query":"visible"}' });
-  assert.deepEqual(ledger.original(agent.id, 'main', ordinarySolo), { text: 'visible output', pruned: false });
-  check();
 });
 
 for (const rankedSearch of [false, true]) {

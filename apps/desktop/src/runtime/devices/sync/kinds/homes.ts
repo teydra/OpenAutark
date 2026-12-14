@@ -7,7 +7,6 @@
 
 import type { RuntimeServices } from '../../../contracts.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
-import { flushers } from '../ledger.ts';
 
 /** One kind's part: a piece for another home, and what goes at a leave. */
 export interface HomePart {
@@ -41,6 +40,6 @@ export function homePiece(s: object, op: string, params: Record<string, unknown>
 export async function homesNow(s: RuntimeServices, agentId: string): Promise<void> {
   const mine = parts.get(s);
   if (!mine) return;
-  const done = Promise.all([...mine.values()].map((part) => part.now(agentId).catch(() => undefined))).then(() => flushers.get(s.db)?.()).catch(() => undefined);
+  const done = Promise.all([...mine.values()].map((part) => part.now(agentId).catch(() => undefined))).catch(() => undefined);
   await Promise.race([done, new Promise<void>((resolve) => { (setTimeout(resolve, NOW_MS) as { unref?: () => void }).unref?.(); })]);
 }

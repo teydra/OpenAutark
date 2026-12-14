@@ -70,7 +70,7 @@ import { AccountServiceImpl } from '../accounts/service.ts';
 import { vaultReader } from '../accounts/connect.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { ExecutableFinder } from '../accounts/executables.ts';
-import { claudeTranscriptsDir, createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
+import { createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
 import { agyCli } from '../models/agy/cli.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
 import { selfId } from '../devices/sync/home.ts';
@@ -87,10 +87,8 @@ import '../work-presence/contract.ts'; // RuntimeServices.workPresence
 import { UsageCount } from '../usage/service.ts'; // 25.11.2026: the anonymous usage count
 import '../usage/contract.ts'; // RuntimeServices.usage
 import { SubconsciousImpl } from '../subconscious/service.ts';
-import { ContextLedgerService } from '../context/ledger/service.ts';
 import { startSecurityLog } from '../settings/security-log.ts';
 import { KvRepo } from '../store/kv.ts';
-import { SessionSweep, transcriptFiles } from '../agents/session-sweep.ts';
 import { Registry } from '../tools/registry.ts';
 import { registerBuiltinTools } from '../tools/builtin/index.ts';
 import { TurnExecutor } from '../agents/turn.ts';
@@ -214,7 +212,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const media = new MediaService({ services });
   // A file row that came from another of the person's PCs gets its bytes from there when it is first read (devices/sync/blobs.ts).
   const blobs = new Blobs({ db, blobs: paths.blobs, clock, log, pdfText: extractPdfText, missing: (id) => needBlob(s, id) });
-  const keepBlob = blobs.put.bind(blobs); // long tool outputs kept for the context ledger stay out of the media library
+  const keepBlob = blobs.put.bind(blobs); // long tool outputs stay out of the media library
   s.files = withMediaHook(blobs, (file) => media.onFileStored(file), log);
   onArrival(s.files, (id) => media.arrived(id)); // B-080 F4: bytes a pull brought later are probed then
 
@@ -246,8 +244,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.org = org;
   s.wakes = new WakeQueueImpl({ db, clock });
   s.runs = new Journal({
-    db, bus, clock, log, // a captured run's tool output over 4,000 characters is kept whole in a blob (the ledger restores it)
-    keepOutput: async (text, name, runId) => (s.ledger?.holds?.(runId) ? (await keepBlob(new TextEncoder().encode(text), `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`, 'text/plain')).id : undefined),
+    db, bus, clock, log, // a tool output over 4,000 characters is kept whole in a blob (context.restore reads it)
+    keepOutput: async (text, name) => (await keepBlob(new TextEncoder().encode(text), `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`, 'text/plain')).id,
   });
   // C3: the chat's notification level and sound filter pushes and toasts (chats are built next; late-bound).
   // A notification that pushes here goes to the online CEO PCs too (the mesh is built below; late-bound).
@@ -318,13 +316,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     onLimits: (accountId, limits) => { try { accounts.updateLimits(accountId, limits); } catch (error) { log.warn('limits update failed', { error: String(error) }); } },
   });
   s.engines = engines;
-  // Superseded native sessions the app created go after the successor's finished turn and 24 h – checked now and whenever a session binds (no timer);
-  // also the app's own rebuilt Claude transcripts no row binds (an hour after their last write).
-  new SessionSweep({
-    db, clock, log, accounts: () => accounts.list(), engine: (id) => { try { return engines.get(id); } catch { return undefined; } },
-    transcripts: transcriptFiles(claudeTranscriptsDir(paths.data)),
-  }).start();
-
   const refreshDetection = async (force = false): Promise<DetectionReport | undefined> => {
     try { return await accounts.detect(force); } catch (error) { log.warn('detection failed', { error: String(error) }); return undefined; }
   };
@@ -344,8 +335,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.workPresence.start();
   s.usage = new UsageCount({ services }); // 25.11.2026: README › What Autark counts – a count is a consequence of a person's line or an agent's turn, nothing polls
   s.usage.start();
-  s.ledger = new ContextLedgerService({ services }); // the context ledger: captures turns from the run journal, marks by item id (context/ledger)
-  s.ledger.start?.();
   startSecurityLog({ bus, settings, kv: new KvRepo(db), now: () => clock.now() }); // Settings › Security's change log (settings/security-log.ts)
   securityTopics(s); // Sicher-Runde: the topic files' watcher entry exists before the first turn (security/topics.ts)
   s.subconscious = new SubconsciousImpl({ services });

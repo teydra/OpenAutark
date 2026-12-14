@@ -12,8 +12,6 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { fingerprint, mentions } from '../../privacy/mentions.ts';
-import { forgetOnMyPcs } from '../../devices/sync/ledger-forget.ts';
-import '../../contracts/ledger.ts';
 import type { KnowledgeKind, KnowledgeListFilter, KnowledgeScope } from '../../../shared/model/knowledge.ts';
 import {
   bad, id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text,
@@ -83,8 +81,6 @@ export function register(table: HandlerTable): void {
     if (o.confirm !== true) bad('confirm', 'true (forgetting deletes every version and cannot be undone)');
     const print = fingerprint(ctx.services.knowledge.history(itemId).flatMap((item) => [item.title, item.body]));
     const ids = ctx.services.knowledge.forget(itemId, HUMAN_ID).ids;
-    try { ctx.services.ledger?.forget?.((text) => mentions(text, print)); } catch (error) { ctx.services.log.warn('forget: the context ledger was not cleared', { error: String(error) }); } // what the agents' working context still holds of it
-    try { forgetOnMyPcs(ctx.services, print); } catch (error) { ctx.services.log.warn('forget: not sent to my other PCs', { error: String(error) }); } // Umzug 21.11.2026: their copies of the records too
     ctx.services.subconscious?.forget?.((text) => mentions(text, print)); // what still waits to be shown to them
     return { ok: true, ids };
   });

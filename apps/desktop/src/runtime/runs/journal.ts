@@ -6,10 +6,10 @@
 // reconciliation (incl. engine-native calls that never got a result, RC1), the list of runs a
 // shutdown cut off (kv 'system'/'shutdownRuns', recordShutdownRuns) and the 'run.upserted' / 'run.item' events.
 // B-048 E1: a tool result whose output is longer than 4,000 characters (ours: tools/journal.ts hands the whole
-// text; engine-native: tool_end.output, agents/turn-attempt.ts) is kept whole in a blob (keepOutput – compose keeps
-// the runs the context ledger captures, so background runs add no blobs nothing could restore) that the row names
-// as data.outputBlob, with data.outputChars = the full length (always set) – the context ledger restores it from
-// there (context/ledger/originals.ts). The row itself stays truncated, previews unchanged; an output the
+// text; engine-native: tool_end.output, agents/turn-attempt.ts) is kept whole in a blob (keepOutput – compose keeps every one, so
+// an original is never lost) that the row names
+// as data.outputBlob, with data.outputChars = the full length (always set) – context.restore reads it from
+// there (context/items.ts). The row itself stays truncated, previews unchanged; an output the
 // registry already stored as a blob (data.blobIds, over 24,000 characters) is not stored twice.
 // guestRun(): the run of a guest's tool calls (another PC's or company's, tools/guest.ts) – written 'done', never 'running'.
 // B-057: start() stores a split run's `splitId` (runs.split_id; later saves keep it); listTopLevel leaves split runs
@@ -35,7 +35,7 @@ export interface JournalDeps {
   bus: Bus;
   clock: Clock;
   /** B-048 E1: stores a tool output over 4,000 characters of run `runId` whole (a blob); its id, or undefined (not kept –
-   *  compose keeps only what the context ledger captures). Absent: nothing is kept. */
+   *  compose keeps them all, context.restore reads them). Absent: nothing is kept. */
   keepOutput?: (text: string, name: string, runId: string) => Promise<string | undefined>;
   log?: Logger;
 }
@@ -162,7 +162,7 @@ export class Journal implements RunJournal {
     const keepOutput = this.deps.keepOutput;
     if (!keepOutput) return;
     let pending: Promise<string | undefined>;
-    try { pending = keepOutput(text, name ?? 'tool', runId); } catch (error) { pending = Promise.reject(error); } // decided now (the run is captured now)
+    try { pending = keepOutput(text, name ?? 'tool', runId); } catch (error) { pending = Promise.reject(error); } // decided now
     const write = pending.then((blobId) => {
       if (!blobId) return;
       // json_set, not updateItem: the row's strings are truncated already and stay as they are.

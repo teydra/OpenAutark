@@ -16,14 +16,12 @@ import { loginsKind, type LoginDeps } from './logins.ts';
 import { numberKinds } from './numbers.ts';
 import { pushKinds } from './push.ts';
 import { readingsKind } from './readings.ts';
-import { recordKind, type Note } from './record.ts';
 import { rowKinds } from './rows.ts';
 import { secretKind } from './secrets.ts';
 import { settingsKind } from './settings.ts';
 import { tabsKind } from './tabs.ts';
 
-/** `note`: the line an agent reads at its next turn (agents/move.ts noteMove) – when its record merged two devices' work. */
-export interface KindOptions { files?: FileOptions; logins?: LoginDeps; note?: Note; home?: HomeOptions }
+export interface KindOptions { files?: FileOptions; logins?: LoginDeps; home?: HomeOptions }
 
 export function syncKinds(s: RuntimeServices, numbers: Numbers, options: KindOptions = {}): Kind[] {
   const has = (service: keyof RuntimeServices) => Boolean((s as unknown as Record<string, unknown>)[service]);
@@ -31,7 +29,7 @@ export function syncKinds(s: RuntimeServices, numbers: Numbers, options: KindOpt
   return [
     ...numberKinds(s, numbers),
     ...rowKinds(s),
-    recordKind(s, options.note),
+    
     ...(has('secrets') ? [secretKind(s)] : []),
     ...(has('settings') ? [settingsKind(s)] : []),
     ...(has('paths') ? [tabsKind(s)] : []),

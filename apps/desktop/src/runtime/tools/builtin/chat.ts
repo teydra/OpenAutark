@@ -25,7 +25,7 @@ import { chatSendTools } from './chat-send.ts';
 import { readLines } from './chat-lines.ts';
 import { searchChats } from './chat-search.ts';
 import { whole } from '../outputs.ts';
-import { CHAT_DAYS } from '../../context/ledger/window.ts';
+import { CHAT_DAYS } from '../../context/delta.ts';
 
 /** What one read shows at most; the rest is named with where it goes on. */
 export const READ_CHARS = 12_000;

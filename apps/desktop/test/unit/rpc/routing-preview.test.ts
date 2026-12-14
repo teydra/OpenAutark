@@ -11,7 +11,6 @@ import { HandlerTable, allowedScope, secureScope } from '../../../src/runtime/rp
 import type { HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register as registerProviders } from '../../../src/runtime/rpc/handlers/providers.ts';
 import { returnChoice } from '../../../src/runtime/agents/next-route.ts';
-import { boundaryOf } from '../../../src/runtime/agents/boundary.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import type { Run } from '../../../src/shared/model/runs.ts';
@@ -43,8 +42,8 @@ async function previewSetup(runs: Run[]) {
   };
   /** What the chat's next turn routes on (agents/turn-prepare.ts: the chat, the model I am on and whether my context starts anew). */
   const turn = (conversationId: string) => {
-    const boundary = boundaryOf(h.services, VERA, 'main');
-    return h.router.route({ agent: vera, conversationId, mode: mode('chat'), previous: returnChoice(runs, undefined, { on: boundary.on?.modelId }), boundary: boundary.at });
+    const live = new SessionStore(h.db).newest(VERA, 'main');
+    return h.router.route({ agent: vera, conversationId, mode: mode('chat'), previous: returnChoice(runs, undefined, { on: live?.model }), ...(live ? { boundary: false } : {}) });
   };
   /** Vera's live session on `model` (what turn-finish leaves). */
   const session = (model: string) => new SessionStore(h.db).save({ agentId: VERA, conversationId: 'main', engine: 'codex', ref: 'ses_1', generation: 1, cursorSeq: 0, model, updatedAt: h.clock.now() });
@@ -68,7 +67,7 @@ test('the model I am on continues in the preview like in the turn, in any chat (
   const next = await h.turn('ch_main');
   assert.deepEqual([main.modelId, main.effort, main.by], [next.modelId, next.effort, next.by], 'the caption names what the turn runs on');
 
-  h.clock.advance(61 * 60_000); // an hour of rest: the session's cache is cold, the next turn stands at a boundary
+  new SessionStore(h.db).remove(VERA, 'main', 'codex'); // the context starts anew: Auto settles again
   const rested = await h.preview({ conversationId: 'ch_main' });
   assert.deepEqual([rested.modelId, rested.by], [SOL, 'rules'], 'Luna is not what executing runs on: Auto settles it here');
   assert.match(rested.reason, /^executing runs on the /);
