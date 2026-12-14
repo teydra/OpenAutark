@@ -174,6 +174,23 @@ test('an agent\'s own session never answers a request; Settings answers end the 
   assert.throws(() => h.sec.answer(request.id, 'once'), /no longer waiting/);
 });
 
+test('Trust AI refuses self-approval and holds the same step until the person declines', async () => {
+  const h = setup({ ...securityDefaults('trust'), publish: 'ask' });
+  const step = { ...req({ capability: 'publish', summary: 'Publish a test note' }), runId: 'run_tom' };
+  const scope = { kind: 'agent', agentId: step.agentId, runId: step.runId } as const;
+  const pending = withCaller({ scope }, () => h.sec.gate(step));
+  const [request] = h.sec.requests();
+  assert.equal(request.agentId, step.agentId);
+  assert.throws(() => withCaller({ scope }, () => h.sec.answer(request.id, 'once')), { code: 'forbidden' });
+  assert.deepEqual(h.sec.requests(), [request]);
+  withCaller({ scope: { kind: 'owner', person: true } }, () => h.sec.answer(request.id, 'decline'));
+  const result = await pending;
+  assert.ok(!result.ok);
+  assert.match(result.text, /declined/);
+  assert.deepEqual(h.sec.requests(), []);
+  assert.equal(h.sec.check(step), 'ask');
+});
+
 test('Trust AI mode: only its switches ask; fileScope is all', async () => {
   const h = setup();
   h.settings.update({ security: { ...securityDefaults('trust'), money: 'ask' } } as never);
