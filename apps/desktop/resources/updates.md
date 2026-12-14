@@ -6,6 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.59
+On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
 The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 Secrets › Import from browsers now shows the full count when a CSV contains more than 10,000 saved logins, imports none from that file and keeps the original unchanged. Split it into smaller CSVs with the header in each. If an earlier version imported only the first 10,000, export again from the browser and import the parts.
 
