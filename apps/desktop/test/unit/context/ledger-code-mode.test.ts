@@ -17,14 +17,14 @@ const SOURCE = '// @exec: {"yield_time_ms": 10000}\nconst r = await tools.files_
 const PRINTED = 'Script completed\nWall time 0.4 seconds\nOutput:\n6';
 
 /**
- * A script call as agents/turn-attempt.ts journals an engine-native call (tool_call own, then its tool_result). 0.3.19: an
+ * turn-attempt.ts names both native rows from tool_start and writes neither with an idempotency key. 0.3.19: an
  * agent thread runs without the native Codex shell, so both rows carry the row mark `managed` (CodeCalls → tool_start);
  * `marked: false` journals a script as before 0.3.19 – a legacy row the ledger withholds (rebuild-text.ts legacyNativeShell).
  */
 function script(h: ReturnType<typeof ledgerSetup>, runId: string, callId: string, source: string, output: string, marked = true) {
   const mark = marked ? { managed: true } : {};
   h.journal.item(runId, { kind: 'tool_call', name: 'exec', data: { callId, own: true, args: JSON.stringify({ source }), summary: 'Ran a command', ...mark }, effectStatus: 'none' });
-  h.journal.item(runId, { kind: 'tool_result', data: { callId, ok: true, summary: 'Script completed', output, ...mark }, effectStatus: 'none' });
+  h.journal.item(runId, { kind: 'tool_result', name: 'exec', data: { callId, ok: true, summary: 'Script completed', output, ...mark }, effectStatus: 'none' });
 }
 
 test('a script call is a t item from its first line, estimated from source and printed output; its nested calls are kept but cost nothing live', async () => {
@@ -49,7 +49,9 @@ test('a script call is a t item from its first line, estimated from source and p
     const { items: history } = rebuildItems(view);
     assert.deepEqual(history.map((item) => item.itemId), ['t3']);
     assert.equal(history[0].calls, 'files.read ×2 – context.restore f1, f2 returns their outputs');
+    assert.equal(history[0].call?.name, 'exec');
     assert.deepEqual(history[0].call?.args, { source: SOURCE });
+    assert.equal(history[0].call?.output, PRINTED);
   } finally { h.cleanup(); }
 });
 
@@ -61,7 +63,7 @@ test('a long script whose journaled preview is cut: estimated at its full length
     const full = JSON.stringify({ source: long });
     // As agents/turn-attempt.ts journals it: a 2,000-char preview ending in "…" plus the full length.
     h.journal.item(runId, { kind: 'tool_call', name: 'exec', data: { callId: 'call_long', own: true, args: `${full.slice(0, 2_000)}…`, argsChars: full.length, summary: 'Ran a command', managed: true }, effectStatus: 'none' });
-    h.journal.item(runId, { kind: 'tool_result', data: { callId: 'call_long', ok: true, summary: 'Script completed', output: PRINTED, managed: true }, effectStatus: 'none' });
+    h.journal.item(runId, { kind: 'tool_result', name: 'exec', data: { callId: 'call_long', ok: true, summary: 'Script completed', output: PRINTED, managed: true }, effectStatus: 'none' });
     await h.journal.settled();
     const [item] = h.ledger.items(h.tom.id, 'main');
     assert.equal(item.title, 'exec: const rows = await tools.files__read({path:"data.csv"});');
@@ -131,9 +133,9 @@ test('0.3.19: a script row without the row mark – from before 0.3.19, or with 
     const runId = h.turn();
     script(h, runId, 'call_old', SOURCE, 'sk_live_FAKEFAKEFAKE printed', false);
     h.journal.item(runId, { kind: 'tool_call', name: 'exec', data: { callId: 'call_half', own: true, args: JSON.stringify({ source: SOURCE }), summary: 'Ran a command', managed: true }, effectStatus: 'none' });
-    h.journal.item(runId, { kind: 'tool_result', data: { callId: 'call_half', ok: true, summary: 'Script completed', output: 'half marked' }, effectStatus: 'none' });
+    h.journal.item(runId, { kind: 'tool_result', name: 'exec', data: { callId: 'call_half', ok: true, summary: 'Script completed', output: 'half marked' }, effectStatus: 'none' });
     h.journal.item(runId, { kind: 'tool_call', name: 'Bash', data: { callId: 'call_bash', own: true, args: JSON.stringify({ command: 'cat .env' }), summary: 'Ran cat .env', managed: true }, effectStatus: 'none' });
-    h.journal.item(runId, { kind: 'tool_result', data: { callId: 'call_bash', ok: true, summary: 'exit 0', output: 'native shell output', managed: true }, effectStatus: 'none' });
+    h.journal.item(runId, { kind: 'tool_result', name: 'Bash', data: { callId: 'call_bash', ok: true, summary: 'exit 0', output: 'native shell output', managed: true }, effectStatus: 'none' });
     script(h, runId, 'call_new', SOURCE, PRINTED);
     await h.journal.settled();
     const items = h.ledger.items(h.tom.id, 'main');
@@ -147,5 +149,38 @@ test('0.3.19: a script row without the row mark – from before 0.3.19, or with 
     const rebuilt = JSON.stringify(history);
     assert.ok(!rebuilt.includes('sk_live_FAKE') && !rebuilt.includes('native shell output') && !rebuilt.includes('half marked'));
     assert.deepEqual(history.at(-1)?.call?.args, { source: SOURCE }, 'the marked script is replayed');
+  } finally { h.cleanup(); }
+});
+
+test('an unnamed unkeyed result beside a managed exec gets only a generic notice without reading either payload', async () => {
+  const h = ledgerSetup();
+  try {
+    const runId = h.turn();
+    const callId = 'call_legacy';
+    h.journal.item(runId, { kind: 'tool_call', name: 'exec', data: { callId, own: true, args: JSON.stringify({ source: SOURCE }), managed: true }, effectStatus: 'none' });
+    h.journal.item(runId, { kind: 'tool_result', data: { callId, ok: true, output: PRINTED, managed: true }, effectStatus: 'none' });
+    h.done(runId);
+    await h.journal.settled();
+
+    // Observe SQLite JSON reads too. Even the matching callId and managed mark are inside the payload.
+    const reads: string[] = [];
+    h.db.raw.function('observe_read', { deterministic: true }, (id, value) => {
+      reads.push(String(id));
+      return value;
+    });
+    h.db.exec(`ALTER TABLE run_items RENAME COLUMN data TO stored_data;
+      ALTER TABLE run_items ADD COLUMN data TEXT GENERATED ALWAYS AS (observe_read(id, stored_data)) VIRTUAL;`);
+    reads.length = 0;
+
+    const notice = '[Earlier tool result withheld. Its authorization cannot be verified.]';
+    assert.deepEqual(h.ledger.original(h.tom.id, 'main', 't1'), { text: notice, pruned: true, withheld: 'blocked' });
+    assert.equal(h.ledger.items(h.tom.id, 'main')[0].title, notice);
+    const view = h.ledger.view(h.tom.id, 'main');
+    assert.equal(view[0].text, notice);
+    assert.equal(view[0].call, undefined);
+    const { items } = rebuildItems(view);
+    assert.equal(items[0].text, notice);
+    assert.equal(items[0].call, undefined);
+    assert.deepEqual(reads, []);
   } finally { h.cleanup(); }
 });

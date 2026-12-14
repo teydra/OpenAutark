@@ -6,6 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.61
+Agent chat search: optional ranking puts matches with more of the query words first, within chats the caller may already read. It is off by default.
 Tool history: an external tool result and its completion state are saved together.
 Agent history: a completed reasoning block is recorded once even when the engine repeats it.
 History ranges: added an isolated prototype tested with invented data. It does not read or backfill live history.

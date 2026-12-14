@@ -35,8 +35,7 @@
 // B-059 #184: a provider's transient failure (an engine timeout, a cloud provider's HTTP 500/502/504 – never a local
 // runtime's) ends the attempt 'unavailable' – an outage, not a failure of the model (engines/provider-outage.ts
 // providerOutage), so turn.ts's cooling and failover apply (B-080: an engine timeout is our own process, details.local: no cooling).
-// B-059 #182: an engine-native tool_result
-// is journaled with its call's tool name (by call id), so the readers of the journal see which native call failed.
+// B-059 #182: the journal links each engine-native tool_result to its tool name by call id so readers can see which call failed.
 // B-080: that result's `preview` is its summary and output ("exit 1" and the error text), as our tools' preview; a fresh
 // native session the engine announces ('session') is bound at once with the turn's start cursor (finishTurn overwrites it);
 // an in-turn model switch ('model', Engine.setModel – Claude Code reports it once a request runs on it, Codex once it applied
@@ -57,7 +56,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { EngineEvent, EngineTurnResult } from '../engines/types.ts';
 import { addCache } from '../engines/shared.ts';
-import { WAKE_NOTE_MAX, failure, type ToolContext } from '../tools/types.ts';
+import { WAKE_NOTE_MAX, failure, localAgentTurn, type ToolContext } from '../tools/types.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { hideLinks, preview, safeRedact } from '../tools/outputs.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
@@ -144,8 +143,9 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const ended = new AbortController();
   const callSignal = AbortSignal.any([watch.signal, ended.signal]);
   const guard = accountWatch(services, turn, routeRequest(plan), watch);
+  const principal = localAgentTurn(services, plan.agent, request.runId);
   const toolCtx: Omit<ToolContext, 'services'> = {
-    agent: plan.agent, runId: request.runId, conversationId: plan.conversationId, taskId: plan.task?.id,
+    ...principal, conversationId: plan.conversationId, taskId: plan.task?.id,
     mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId, signal: callSignal,
     status: (note) => { watch.activity(); status(note); },
     ...(plan.origin ? { origin: plan.origin } : {}), ...wakeNoteOf(request),
@@ -346,7 +346,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   };
 
   const lease = turn.engine.caps.mcp ? services.mcp.lease({
-    agent: plan.agent, runId: request.runId, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId,
+    ...principal, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId,
     ...(toolCtx.origin ? { origin: toolCtx.origin } : {}), ...(toolCtx.wakeNote ? { wakeNote: toolCtx.wakeNote } : {}), // B-054: the hub's calls see what started the run too
     ...(toolCtx.split ? { split: toolCtx.split } : {}), // B-057: a split's hub calls carry it too
   }, turn.hubTools) : undefined; // S2: the hub serves the turn's offer (a resumed session's own)
