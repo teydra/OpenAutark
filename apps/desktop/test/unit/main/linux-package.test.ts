@@ -4,7 +4,7 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -263,6 +263,34 @@ test('the installer takes the .deb on Debian and its relatives, the AppImage eve
   assert.equal(takesDeb({ MISSING: 'dpkg' }), 'appimage', 'no dpkg');
   assert.equal(takesDeb({ AUTARK_OS_RELEASE: path.join(tmp, 'no-such-file') }), 'appimage', 'no os-release');
 });
+
+for (const route of ['deb', 'appimage']) {
+  test(`a bad ${route} checksum stops the installer before any package manager call`, unix, () => {
+    const dir = mkdtempSync(path.join(tmp, 'checksum-'));
+    const result = spawnSync('bash', ['-c', `set -euo pipefail
+      ${shellFunction('download_verified')}
+      ${shellFunction('install_missing')}
+      ${shellFunction('install_' + route)}
+      say() { :; }
+      die() { echo "$*" >&2; exit 1; }
+      has_command() { return 0; }
+      missing_parts() { echo nss; }
+      id() { echo 1000; }
+      sudo() { echo "unexpected sudo $*" >&2; exit 99; }
+      apt-get() { echo "unexpected apt-get $*" >&2; exit 99; }
+      say_if_dpkg_busy() { :; }
+      mkdir() { :; }
+      chmod() { :; }
+      mktemp() { echo "$HOME"; }
+      rm() { :; }
+      fetch() { printf '%064d  %s\\n' 0 "$asset" >"$2"; }
+      sha256sum() { printf '%064d  %s\\n' 1 "$1"; }
+      install_${route}
+    `], { encoding: 'utf8', env: { HOME: dir, release_url: 'mock', AUTARK_NO_START: '1' } });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /does not match its published checksum/);
+  });
+}
 
 test('the installer waits for a running install instead of failing, and says so', { skip: process.platform !== 'linux' && 'needs /proc/locks' }, () => {
   const installs = script.match(/^ *("\$\{sudo\[@\]\}"|sudo) apt-get .*\binstall\b.*$/gm) ?? [];

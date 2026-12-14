@@ -205,8 +205,6 @@ install_appimage() {
   local icon=$data/icons/autark.png
   local entry=$data/applications/autark.desktop
 
-  install_missing
-
   mkdir -p "$dir" "$data/icons" "$data/applications"
   # In the target folder, so the final move is a rename: a running Autark keeps its old file.
   work=$(mktemp -d "$dir/.autark-install.XXXXXX")
@@ -214,6 +212,7 @@ install_appimage() {
 
   say 'Downloading Autark (about 150 MB) …'
   download_verified "$asset"
+  install_missing
   chmod 755 "$work/$asset"
 
   local inside=usr/share/icons/hicolor/1024x1024/apps/autark.png
