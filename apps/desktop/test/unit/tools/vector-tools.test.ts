@@ -72,7 +72,7 @@ test('without a chosen model both are offered on demand; vector.search answers w
   assert.ok(offered.includes('vector.search') && offered.includes('vector.embed'));
   const list = moreToolsSection(registry.specsFor(h.tom, mode), new Set(['tools.call']));
   assert.doesNotMatch(list, /vector\.(embed|search) –/);
-  assert.match(list, /other tools .* with tools\.find/);
+  assert.match(list, /tools\.find finds one for a job/);
   const baseCtx = { agent: h.tom, runId: 'run_1', mode: 'general', signal: new AbortController().signal, status: () => {} };
   for (const name of ['vector.search', 'vector.embed']) {
     const found = await registry.call('tools.find', { query: name }, baseCtx, 'find-' + name);

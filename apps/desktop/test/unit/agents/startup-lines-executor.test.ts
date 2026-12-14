@@ -19,14 +19,19 @@ test('real TurnExecutor: a line refused before the engine existed is in the firs
     { type: 'result', subtype: 'success', is_error: false, result: '<idle/>', session_id: session },
   ] });
   const account = claudeAccount();
-  const other = h.chats.create({ title: 'Launch', agentIds: [h.tom.id], createdBy: HUMAN_ID });
   let built!: () => void;
   let started!: () => void;
   let inputFixed = false;
+  let fixedAt = Infinity;
   const building = new Promise<void>((resolve) => { built = resolve; });
   const preparing = new Promise<void>((resolve) => { started = resolve; });
-  // The turn's own input is read; reading a second chat that rides along still takes a moment, and no engine is bound yet.
-  h.services.context.prepare = async (input) => { if (input.conversationId === other.id) { inputFixed = true; await building; } };
+  // The turn's input is fixed at the lines there now; preparing it still takes a moment, and no engine is bound yet.
+  h.services.context.prepare = async (input) => {
+    if (inputFixed) return;
+    fixedAt = h.chats.messages(input.conversationId, { afterSeq: input.sinceSeq }).at(-1)?.seq ?? input.sinceSeq;
+    inputFixed = true;
+    await building;
+  };
   const write = claude.files.writeFile;
   claude.files.writeFile = async (file: string, data: string) => { await preparing; await write(file, data); }; // the CLI's setup takes a moment
   Object.assign(h.services, {
@@ -35,7 +40,7 @@ test('real TurnExecutor: a line refused before the engine existed is in the firs
     accounts: { get: () => account, updateLimits: () => {} },
   });
   h.services.context.delta = (input) => {
-    const lines = h.chats.messages(input.conversationId, { afterSeq: input.sinceSeq }).filter((message) => message.authorId === HUMAN_ID);
+    const lines = h.chats.messages(input.conversationId, { afterSeq: input.sinceSeq }).filter((message) => message.authorId === HUMAN_ID && message.seq <= fixedAt);
     return { text: lines.map((message) => message.body).join('\n'), images: [], lastSeq: lines.at(-1)?.seq ?? input.sinceSeq };
   };
   const executor = new TurnExecutor(() => h.services);
@@ -45,7 +50,7 @@ test('real TurnExecutor: a line refused before the engine existed is in the firs
     services: () => h.services,
     executor: { execute: (request) => {
       control ??= request.control;
-      const run = executor.execute({ ...request, riders: [{ conversationId: other.id, notes: [] }] });
+      const run = executor.execute(request);
       outcome ??= run;
       return run;
     } },

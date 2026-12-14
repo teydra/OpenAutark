@@ -46,7 +46,6 @@ import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { pendingRoute, returnChoice } from './next-route.ts';
 import { offeredTools, promptKey } from './session-key.ts';
-import { promoteLearned } from '../tools/learned.ts'; // B-049 F4 (TOOLS-CORE)
 import { carries, sentTo, volatileDelta } from './volatile-delta.ts'; // B-049 F6
 import { compactNudge, foldPending, readFold } from './compact.ts';
 import { freshStart } from '../context/fresh-start.ts';
@@ -62,12 +61,10 @@ import { interruptionNote } from './interruption-context.ts';
 import { reminderSnapshot } from '../context/quest-text.ts'; // FIXREAL 5: a reminder's note carries its quest as it stands
 import { displayZone } from '../context/time.ts';
 import { noteLabel, scheduleSubject, taskSubject } from './note-label.ts';
-import { riderInput } from './turn-riders.ts'; // Runde „Halb“ 21.11.2026
 import { roomFor } from '../tasks/thread.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
 import { closingLine } from './closing-line.ts';
 import { hadTo } from './turn-types.ts';
-import { localRuntime } from '../engines/provider-outage.ts';
 
 /** Runs read for the effort and kind of work of my newest done run on the model I am on. */
 const RETURN_WINDOW = 50;
@@ -284,16 +281,10 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const info = services.catalog.get(route.modelId);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
   const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route };
-  let prompt = services.context.prompt(promptInput);
-  const lean = localRuntime(account); // 3.4.77a: a model on this PC holds fewer tools and reads a shorter prompt (context/lean.ts)
-  let offer = offeredTools(services, plan, engine.caps, lean);
+  const prompt = services.context.prompt(promptInput);
+  const offer = offeredTools(services, plan, engine.caps);
   const key = promptKey(prompt);
   const { session, contextWindow, seeded, prefix } = await chooseSession(services, plan, request, engine, account.id, route, info?.caps.contextTokens, key, { account, model });
-  // Tools this agent ran through tools.call join its offer when its session starts fresh (tools/learned.ts); never for a split.
-  if (!session && !plan.split && promoteLearned(services, plan.agent.id)) {
-    prompt = services.context.prompt(promptInput); // its "More tools" list no longer names what became direct
-    offer = offeredTools(services, plan, engine.caps, lean);
-  }
   let delta: DeltaResult = { text: '', images: [], lastSeq: 0 };
   if (plan.conversationId) {
     // Freshly attached PDFs/text files are extracted first, so the delta carries their text.
@@ -320,12 +311,10 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
     ? reminderSnapshot(services, plan.task.id, plan.agent.id, displayZone(timezone)) : undefined;
   const notes = [cut, ...noteLines({ reason: request.reason, notes: wakeNotes, origin: request.origin }, timezone, plan.task, scheduleTitleOf(services, request.origin), snapshot), results?.text, ...repairNotes, compactNudge(session?.contextTokens, contextWindow)].map((line) => line && quoteHeaders(line)); // only the header lines below are headers
   const lines = [...notes, delta.text].filter((line): line is string => Boolean(line && line.trim()));
-  const riders = await riderInput(services, plan, request, timezone); // Runde „Halb“ 21.11.2026: other chats due at the start, each under its chat's label
   // Nothing new arrived: said as a note, so it never reads as a person's instruction (B-047 eval: "resumed on the person's instruction").
   const now = services.clock.now();
   if (!lines.length && plan.task) lines.push(`${noteLabel(now, timezone, taskSubject(plan.task))} Nothing new arrived since my last turn; this task is ${plan.task.status}.`);
-  if (!lines.length && !riders.lines.length) lines.push(`${noteLabel(now, timezone)} Nothing new arrived since my last turn.`);
-  lines.push(...riders.lines);
+  if (!lines.length) lines.push(`${noteLabel(now, timezone)} Nothing new arrived since my last turn.`);
   if (plan.imagesHidden) lines.push(IMAGES_HIDDEN_NOTE);
   const closing = closingLine(services, plan, request, Math.max(delta.lastSeq, plan.memberCursor, hadTo(request.control, plan.conversationId, plan.conversationId)));
   // A turn without a session looks back first: the handover, else my latest answers, the chat's last lines, a few older hits.
@@ -336,7 +325,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   }));
   if (record) lines.unshift(PROJECTION.history, record, PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: [...lines, ...(closing ? [closing] : [])].join('\n\n') }];
-  if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, [...delta.images, ...riders.images])); // B-058 G10: as they are, a converted copy or a media.view line
+  if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
   const volatile = shown ? shown.text : prompt.volatile;
   // B-066: what goes out this turn, readable; B-076: the main lane only, like last-run.md beside it.
   const dataDir = plan.split ? undefined : services.paths?.data;

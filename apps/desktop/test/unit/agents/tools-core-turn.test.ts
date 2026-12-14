@@ -1,7 +1,6 @@
-// B-049 F4 (TOOLS-CORE) at turn level:
-// - learned from use over the real chat store, context service and session rows with a Codex-like engine: a tool run
-//   through tools.call joins the offer at the next fresh session (here a context renewal), never in a resumed one –
-//   the resumed session keeps its tools and prompt key; a stateless engine takes it at its next turn;
+// The core tool set at turn level:
+// - over the real chat store, context service and session rows with a Codex-like engine: every turn – resumed or fresh –
+//   is offered the same core set, so a session's tools and prompt key never move by use (no learned tools, 14.12.2026);
 // - a tools.call counts (progress, the human.ask must-see rule) and shows as the tool it runs (turn-attempt);
 // - B-080: effectful leaves out Codex code mode's native exec/wait wrapper (its nested calls count on their own).
 
@@ -16,7 +15,6 @@ import { promptKey } from '../../../src/runtime/agents/session-key.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { effectful } from '../../../src/runtime/agents/turn-types.ts';
-import { noteLearned } from '../../../src/runtime/tools/learned.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import type { Engine, EngineCaps, EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { ToolSpec } from '../../../src/runtime/tools/types.ts';
@@ -55,8 +53,8 @@ function setup(sessions = true) {
     tools: {
       get: () => undefined,
       specsFor: () => ALL.map(spec),
-      // The registry's rule (registry.ts offerFor): the core set plus the learned names the mode allows, in specsFor order.
-      offerFor: (_agent: unknown, _mode: unknown, _engine: unknown, learned: readonly string[] = []) => ALL.filter((name) => CORE.includes(name) || learned.includes(name)).map(spec),
+      // The registry's rule (registry.ts offerFor): the core set the mode allows, in specsFor order.
+      offerFor: () => ALL.filter((name) => CORE.includes(name)).map(spec),
       call: async () => ({ content: [{ type: 'text', text: 'ok' }] }),
     },
   });
@@ -70,51 +68,29 @@ function setup(sessions = true) {
       signal: new AbortController().signal, control: { lastSeq: 0, steeredSeq: 0 },
     }),
     binding: () => store.get(vic.id, 'main', 'codex'),
-    learn: (name: string) => noteLearned(s, vic.id, name),
   };
 }
 
 const toolsOf = (input: EngineTurnInput | undefined) => (input?.tools ?? []).map((tool) => tool.name);
 const keyOf = (input: EngineTurnInput) => promptKey(input.system);
 
-test('a tool run through tools.call joins at the next fresh session, never in the resumed one', async () => {
+test('every turn, resumed or fresh, is offered the same core set', async () => {
   const h = setup();
   h.send('Hello');
   assert.equal((await h.turn()).status, 'done');
   assert.deepEqual(toolsOf(h.calls[0]), CORE);
-  h.learn('media.image'); // the agent ran media.image through tools.call in this turn
-
   h.state.reply = () => ({ contextTokens: 170_000 }); // this turn fills the session past the renewal limit
   h.send('Draw a logo');
   await h.turn();
   assert.equal(h.calls[1].session?.ref, 'codex-s1', 'resumed');
-  assert.deepEqual(toolsOf(h.calls[1]), CORE, 'the resumed session keeps the tools it started with');
-  assert.equal(keyOf(h.calls[1]), h.binding()?.promptKey, 'and its prompt key');
-
+  assert.deepEqual(toolsOf(h.calls[1]), CORE);
+  assert.equal(keyOf(h.calls[1]), h.binding()?.promptKey, 'the resumed session keeps its prompt key');
   h.state.reply = undefined;
   h.send('Another one');
   await h.turn();
-  const fresh = h.calls[2];
-  assert.equal(fresh.session, undefined, 'the context renewal starts a fresh session');
-  assert.deepEqual(toolsOf(fresh), ['media.image', ...CORE], 'the learned tool joins there');
-  assert.equal(h.binding()?.promptKey, keyOf(fresh), 'the new session is stored with the offer it really got');
-
-  h.send('Thanks');
-  await h.turn();
-  assert.equal(h.calls[3].session?.ref, 'codex-s2', 'no renewal for the promotion itself');
-  assert.deepEqual(toolsOf(h.calls[3]), ['media.image', ...CORE]);
+  assert.equal(h.calls[2].session, undefined, 'the context renewal starts a fresh session');
+  assert.deepEqual(toolsOf(h.calls[2]), CORE, 'with the same tools');
 });
-
-test('a stateless engine takes a learned tool at its next turn', async () => {
-  const h = setup(false);
-  h.send('Hello');
-  await h.turn();
-  h.learn('schedules.remind');
-  h.send('Remind me');
-  await h.turn();
-  assert.deepEqual(toolsOf(h.calls[1]), ['schedules.remind', ...CORE]);
-});
-
 test('a tools.call counts and shows as the tool it runs (progress, asking the person)', async () => {
   const h = turnSetup({ dynamicTools: true });
   const statuses: string[] = [];

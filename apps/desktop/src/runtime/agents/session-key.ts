@@ -8,7 +8,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { EngineCaps } from '../engines/types.ts';
 import type { ToolSpec } from '../tools/types.ts';
 import type { TurnPlan } from './turn-types.ts';
-import { engineOffer } from '../tools/learned.ts'; // B-049 F4
+import { engineOffer } from '../tools/core-sets.ts';
 
 /** The prompt sections whose change starts a session fresh. */
 const OWN_SECTIONS = new Set(['system-md', 'mode']);
@@ -22,11 +22,10 @@ export interface ToolOffer {
   names: string[];
 }
 
-/** The tools this turn offers: the core set, the tools the agent learned and tools.find / tools.call (tools/learned.ts).
- *  `lean`: a model on this PC holds fewer (context/lean.ts). */
-export function offeredTools(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'mode'>, caps: Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>, lean = false): ToolOffer {
-  const native = caps.dynamicTools ? engineOffer(services, plan.agent, plan.mode, { ownTools: caps.ownTools, via: 'native', ...(lean ? { lean } : {}) }) : [];
-  const hub = caps.mcp ? engineOffer(services, plan.agent, plan.mode, { ownTools: true, via: 'mcp', ...(lean ? { lean } : {}) }).map((tool) => tool.name) : [];
+/** The tools this turn offers: the core set and tools.find / tools.call (tools/core-sets.ts). */
+export function offeredTools(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'mode'>, caps: Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>): ToolOffer {
+  const native = caps.dynamicTools ? engineOffer(services, plan.agent, plan.mode, { ownTools: caps.ownTools, via: 'native' }) : [];
+  const hub = caps.mcp ? engineOffer(services, plan.agent, plan.mode, { ownTools: true, via: 'mcp' }).map((tool) => tool.name) : [];
   return { native, hub, names: [...new Set([...native.map((tool) => tool.name), ...hub])].sort() };
 }
 

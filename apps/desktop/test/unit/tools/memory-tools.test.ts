@@ -74,8 +74,8 @@ test('a description shows where it was asked for: the folder line, the read and 
 test('memory.write is in every core set, the rest on demand; there is no memory search tool', () => {
   for (const name of ['memory.browse', 'memory.read', 'memory.write', 'memory.forget']) assert.ok(byName(name), name);
   // KI-Runde 17.11.2026 (tools-friction 1.4: 69 calls and 14 lookups by name in 2.5 days): what I learned stays, directly.
-  assert.equal('memory.write' in BASE_CORE, true);
-  for (const name of ['memory.browse', 'memory.read', 'memory.forget']) assert.equal(name in BASE_CORE, false, `${name} is on demand`);
+  assert.equal(BASE_CORE.includes('memory.write'), true);
+  for (const name of ['memory.browse', 'memory.read', 'memory.forget']) assert.equal(BASE_CORE.includes(name), false, `${name} is on demand`);
   assert.equal(memoryTools.some((t) => t.name === 'memory.search'), false);
 });
 

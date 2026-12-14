@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import { splitTools } from '../../../src/runtime/tools/builtin/agents-split.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
-import { brief } from '../../../src/runtime/tools/builtin/tools-meta.ts';
+import { purpose as brief } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { validate } from '../../../src/runtime/tools/validate.ts';
 import { SPLIT_LIMITS } from '../../../src/shared/model/splits.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
