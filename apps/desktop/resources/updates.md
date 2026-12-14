@@ -6,6 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.61
+What the phone's bubble is still writing – its words and each dictation piece – now also goes to the linked PC as a draft that no agent sees until you send it. If the recording was interrupted, the Tasks page shows it in a "Recording interrupted" card with Continue, Send and Delete, so it survives a crash of the app or the loss of the phone. The phone keeps every word and audio piece until the PC has stored them: a Send without an answer is tried again and arrives once, and a refused one comes back into the draft with its files. A linked PC on an older version gets the line only when it is sent. The card's words are English only for now. Nothing from an older version has to be repaired.
 Back then: added tests with invented data for when the agent would use old context. No live recall was enabled.
 Search by meaning: Large runs on your PC. Auto chooses it when Autark detects at least 28,000 MB of RAM. It searches the same local notes without sending them to a new service. You can still choose Standard, Small or Off.
 The Codex version check can now tell whether a published release is newer than the installed version.

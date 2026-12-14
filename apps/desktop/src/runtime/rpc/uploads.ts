@@ -6,12 +6,14 @@
 // Never: keeps whole uploads in memory, lets another client append to someone's upload, or
 // runs a timer (expiry is checked lazily on the next upload call).
 
+import { createHash } from 'node:crypto';
 import { appendFile, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { isId } from '../../shared/ids.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import type { Clock, FileStore, Logger } from '../contracts.ts';
+import { hashFile } from '../devices/files/index.ts';
 
 export const CHUNK_MAX_BYTES = 4 * 1024 * 1024;
 export const UPLOAD_MAX_BYTES = 300 * 1024 * 1024;
@@ -39,6 +41,7 @@ export interface ChunkUploadDeps {
   files: FileStore;
   clock: Clock;
   log?: Logger;
+  holdDraftFile?: (id: string) => void;
   /** Size up to which the final upload is read into memory for put() (tests; default 25 MB). */
   inMemoryMax?: number;
 }
@@ -48,6 +51,7 @@ interface Session {
   owner: string;
   name: string;
   mime?: string;
+  draft: boolean;
   dir: string;
   file: string;
   next: number;
@@ -89,7 +93,8 @@ export class ChunkUploads {
 
   /** Accepts one chunk. Concurrent calls for the same upload run one after another. */
   chunk(input: ChunkInput): Promise<{ received: number; file?: FileRef }> {
-    if (!isId(input.uploadId, 'up')) throw new WorkforceError('bad_request', 'Invalid parameter "uploadId": expected an upload id.', { details: { param: 'uploadId' } });
+    const draft = isId(input.uploadId, 'upd');
+    if (!draft && !isId(input.uploadId, 'up')) throw new WorkforceError('bad_request', 'Invalid parameter "uploadId": expected an upload id.', { details: { param: 'uploadId' } });
     if (input.dataBase64.length > base64Length(CHUNK_MAX_BYTES) + 4) {
       throw new WorkforceError('bad_request', 'Upload chunks must be at most 4 MB.', { details: { param: 'dataBase64' } });
     }
@@ -104,7 +109,7 @@ export class ChunkUploads {
       if (this.sessions.size >= MAX_SESSIONS) throw new WorkforceError('rate_limited', 'Too many uploads at once. Try again shortly.', { retryAfterMs: 5000 });
       const dir = path.join(this.root, input.uploadId);
       session = {
-        id: input.uploadId, owner: input.owner, name: input.name, mime: input.mime, dir, file: path.join(dir, safeFileName(input.name)),
+        id: input.uploadId, owner: input.owner, name: input.name, mime: input.mime, draft, dir, file: path.join(dir, safeFileName(input.name)),
         next: 0, bytes: 0, touchedAt: now, queue: Promise.resolve(),
       };
       this.sessions.set(session.id, session);
@@ -152,8 +157,12 @@ export class ChunkUploads {
     try {
       if (session.bytes === 0) throw new WorkforceError('bad_request', 'The file is empty.');
       // Both paths keep the client's mime hint; the streamed one's temp file carries the real name.
-      const file = session.bytes <= (this.deps.inMemoryMax ?? PUT_IN_MEMORY_MAX)
-        ? await this.deps.files.put(new Uint8Array(await readFile(session.file)), session.name, session.mime)
+      const data = session.bytes <= (this.deps.inMemoryMax ?? PUT_IN_MEMORY_MAX) ? await readFile(session.file) : undefined;
+      if (session.draft && this.deps.holdDraftFile) {
+        this.deps.holdDraftFile(data ? createHash('sha256').update(data).digest('hex') : await hashFile(session.file));
+      }
+      const file = data
+        ? await this.deps.files.put(data, session.name, session.mime)
         : await this.deps.files.putPath(session.file, session.mime);
       return { received: session.bytes, file };
     } finally {

@@ -9,6 +9,8 @@
 // later" is a reminder (schedules). Human widget flows live in tasks/human.ts; owner moves (archived agents, pause) in
 // tasks/owners.ts. "Only me" (Task.private, owner 20.11.2026) hides nothing: it marks a task the person does themselves –
 // an agent never gives it to an agent or ends it (onlyMeLine); everyone reads it as any other.
+// A line still in the draft state (tasks/draft.ts) is the person's own: get() and require() – the one read path of every tool,
+// handler and write here – answer "not found" for it unless the caller asks for it (`drafts`, only the person's own handlers do).
 // Owns: every write to `tasks`/`tasks_fts` and the task events.
 // Never: shows unverified work as verified, stores "working", or keeps a second copy of the task text outside its row.
 
@@ -16,7 +18,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
-import { giverOf, isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TodoRepeat } from '../../shared/model/tasks.ts';
+import { giverOf, isDraft, isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TodoRepeat } from '../../shared/model/tasks.ts';
 import type { RuntimeServices, TaskService } from '../contracts.ts';
 import { ActivityTracker } from '../chat/activity.ts';
 import { chatTitleFor } from '../chat/titles.ts';
@@ -42,6 +44,9 @@ import { checklistLedger, readChecklist, readPlan, settleItems, type PlanItem } 
 import { handOverItem, runAgain } from './checklist.ts';
 import { answerCard, laterCard, type CardAnswer } from './cards.ts';
 import { nameOf } from './names.ts';
+
+/** `drafts`: read a line in the draft state too (get, require, remove) – the person's own handlers and the sync only. */
+export type TaskReadOpts = NonNullable<Parameters<TaskService['get']>[1]>;
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
   & Partial<Pick<RuntimeServices, 'org' | 'subconscious' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions' | 'ownership'>>;
@@ -109,9 +114,9 @@ export class TaskServiceImpl implements TaskService {
   todos(limit = 50, personId?: string): TaskView[] { return this.views(this.repo.todos(limit, personId)); }
   openFor(agentId: string): TaskView[] { return this.views(this.repo.openFor(agentId)); }
 
-  get(id: string): TaskView | undefined {
+  get(id: string, opts?: TaskReadOpts): TaskView | undefined {
     const task = this.repo.get(id);
-    return task ? this.views([task])[0] : undefined;
+    return task && (opts?.drafts || !isDraft(task)) ? this.views([task])[0] : undefined;
   }
 
   // ------------------------------------------------------------- writes
@@ -127,6 +132,11 @@ export class TaskServiceImpl implements TaskService {
    * the work needs from its first turn on (for "team": the caller's, once placed).
    */
   async createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options: CreateOptions & { team?: string; route?: GiveInput['route'] } = {}): Promise<TaskView> {
+    return this.createToNow(input, to, options);
+  }
+
+  /** createTo without a wait (it never waited): a send of several lines runs it in one transaction (tasks/line.ts). */
+  createToNow(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options: CreateOptions & { team?: string; route?: GiveInput['route'] } = {}): TaskView {
     const receiver = receiverOf(to, input.createdBy);
     if (receiver.kind === 'team') {
       const view = this.create({ ...input, assigneeKind: 'team' }, options);
@@ -302,13 +312,13 @@ export class TaskServiceImpl implements TaskService {
     return this.emit(task ?? this.require(id));
   }
 
-  remove(id: string, by: string): void {
-    const task = this.require(id);
+  remove(id: string, by: string, opts?: TaskReadOpts): void {
+    const task = this.require(id, opts);
     const parts = this.repo.children(id); // its to-dos go with it (ON DELETE CASCADE)
     this.repo.delete(id);
     this.life.removed(task, by, parts);
     for (const gone of [task, ...parts]) dropThread(this.s, gone.id); // its room goes with it, and each part's thread from before one log (P4)
-    this.s.bus.emit('task.removed', { id, ...(task.conversationId ? { conversationId: task.conversationId } : {}) });
+    this.s.bus.emit('task.removed', { id, ...(task?.status === 'draft' ? { draftWriter: task.createdBy } : {}), ...(task.conversationId ? { conversationId: task.conversationId } : {}) });
     if (task.parentId) { const parent = this.repo.get(task.parentId); if (parent) this.emit(parent); }
   }
 
@@ -329,9 +339,9 @@ export class TaskServiceImpl implements TaskService {
 
   // ------------------------------------------------------------- shared internals
 
-  require(id: string): Task {
+  require(id: string, opts?: TaskReadOpts): Task {
     const task = this.repo.get(id);
-    if (!task) throw new WorkforceError('not_found', 'Task not found.', { details: { taskId: id } });
+    if (!task || (isDraft(task) && !opts?.drafts)) throw new WorkforceError('not_found', 'Task not found.', { details: { taskId: id } });
     return task;
   }
 

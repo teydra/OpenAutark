@@ -10,7 +10,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { validateBlock } from '../../../shared/blocks/validate.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
-import { TASK_KINDS, TODO_REPEATS, type CreateTaskInput, type Schedule, type ScheduleSpec, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
+import { isDraft, TASK_KINDS, TODO_REPEATS, type CreateTaskInput, type Schedule, type ScheduleSpec, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
 import type { TaskPatch } from '../../tasks/service.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';
@@ -25,17 +25,22 @@ import {
 } from '../params.ts';
 import type { Obj } from '../params.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
+import { isLocalDraftWriter } from '../../security/rpc-guard.ts';
 
-const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
+const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped', 'draft'];
 const ASSIGNEES = ['team', 'agent', 'human'] as const;
 const PRIORITIES = [0, 1, 2] as const;
 const MAX_NOTES = 50_000;
 const PATCH_KEYS = ['title', 'notes', 'at', 'minutes', 'priority', 'doneWhen', 'dependsOn', 'sort', 'plan', 'status', 'private', 'parentId', 'kind'] as const;
 const MAX_MINUTES = 24 * 60;
 
-function taskOrThrow(services: RuntimeServices, taskId: string): TaskView {
-  return services.tasks.get(taskId) ?? notFound('Task', { taskId });
+function taskOrThrow(services: RuntimeServices, taskId: string, drafts?: true): TaskView {
+  const task = services.tasks.get(taskId, drafts ? { drafts } : undefined);
+  return task && (!isDraft(task) || (drafts && task.createdBy === HUMAN_ID)) ? task : notFound('Task', { taskId });
 }
+
+/** The person's own session (their desktop, phone or the browser) reads and deletes its draft lines (tasks/draft.ts); an agent's wf or a token's never does. */
+const draftsOf = (ctx: HandlerContext): true | undefined => (isLocalDraftWriter(ctx.scope) ? true : undefined);
 
 function priorityOf(o: Obj): Task['priority'] | undefined {
   const value = optNum(o, 'priority', { min: 0, max: 2 });
@@ -151,8 +156,16 @@ export function register(table: HandlerTable): void {
       givenBy: { type: ['string', 'null'] },
       readableByPerson: { type: ['string', 'null'] },
     },
-  } }, (params, ctx) => ctx.services.tasks.list(filterOf(params)));
-  table.add('tasks.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => taskOrThrow(ctx.services, id(input(params))));
+  } }, (params, ctx) => {
+    const filter = filterOf(params);
+    if (filter.status?.includes('draft') && !draftsOf(ctx)) { // only the person's own session lists drafts – never "no status" for what asked for nothing else
+      const rest = filter.status.filter((status) => status !== 'draft');
+      if (!rest.length) return [];
+      filter.status = rest;
+    }
+    return ctx.services.tasks.list(filter);
+  });
+  table.add('tasks.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => taskOrThrow(ctx.services, id(input(params)), draftsOf(ctx)));
   table.add('tasks.create', { agent: 'open', params: {
     type: 'object',
     description: '`to`: an agent id, \'human\', a colleague\'s per_… id, \'team\' (Autark picks one owner now) or \'me\' (default). No conversationId = a chat-free task.',
@@ -276,7 +289,8 @@ export function register(table: HandlerTable): void {
     return ctx.services.tasks.runAgain(taskOrThrow(ctx.services, id(o)).id, HUMAN_ID, { title: optText(o, 'title', { max: 300 }) });
   });
   table.add('tasks.delete', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
-    ctx.services.tasks.remove(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
+    const drafts = draftsOf(ctx);
+    ctx.services.tasks.remove(taskOrThrow(ctx.services, id(input(params)), drafts).id, HUMAN_ID, drafts ? { drafts } : undefined);
     return { ok: true };
   });
 

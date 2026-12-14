@@ -3,7 +3,7 @@
 // waits; the link is back: the next round sends it), a resend after a lost answer goes with the same client id, a file goes
 // up once (its id kept in entry.json, also for a new Outbox over the same folder – the service was ended meanwhile), a
 // refusal for good ends the entry while a passing one waits, the order is oldest first and the first that waits ends the
-// round, a put cut off midway leaves no entry, a failed put gives the draft its files back, and the files.uploadChunk
+// round, a put cut off midway leaves no entry, a failed put leaves its files where they were, and the files.uploadChunk
 // answer's FileRef is read. Also the TodoButton wiring read from its source: Send puts, one loop sends, no ping.
 // Never: a phone or a PC.
 package com.teydralab.autark.android.phoneuse;
@@ -49,6 +49,8 @@ public final class OutboxTest {
     /** A fake link: `up` says whether a call gets through; it records each call and answers like the PC. */
     private static final class Link implements Outbox.Wire {
         boolean up = true;
+        /** The lines the next tasks.addLine answers as not added. */
+        List<String> failed = List.of();
         /** The answer to tasks.addLine is lost once (the PC took it, the phone heard nothing). */
         boolean loseAnswer;
         String refuseCode;
@@ -76,7 +78,8 @@ public final class OutboxTest {
                 clientIds.add(clientId);
                 attachments.add(params.get("attachments"));
                 if (loseAnswer) { loseAnswer = false; throw new Outbox.Waiting(); }
-                return java.util.Map.of("tasks", List.of(java.util.Map.of("id", "ta_1")), "failed", List.of(), "assistantId", "ag_ada");
+                Object listed = params.get("attachments") == null ? List.of() : params.get("attachments");
+                return java.util.Map.of("tasks", List.of(java.util.Map.of("id", "ta_1", "files", listed)), "failed", failed, "assistantId", "ag_ada");
             }
             return null;
         }
@@ -89,6 +92,7 @@ public final class OutboxTest {
             lift(new File(root, "lift"));
             lostAnswer(new File(root, "lost"));
             refusals(new File(root, "refused"));
+            partlyAdded(new File(root, "partly"));
             order(new File(root, "order"));
             companies(new File(root, "companies"));
             brokenPut(new File(root, "broken"));
@@ -111,11 +115,11 @@ public final class OutboxTest {
         File photo = new File(folder.getParentFile(), "photo-1.jpg");
         Files.write(photo.toPath(), new byte[] {1, 2, 3});
         Outbox.Entry entry = outbox.put(HERE, "Ruf den Steuerberater an", List.of(
-                new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {9, 9}),
+                new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {9, 9}).as(Outbox.SHOT),
                 new Outbox.Part(BubbleChat.photoName(1), "image/jpeg", photo),
-                new Outbox.Part(BubbleChat.dictationName(40_000, 1), "audio/wav", dictation)), 1_000);
-        check(!photo.exists() && outbox.size() == 1 && !outbox.isEmpty(), "the entry holds the files; the draft's photo moved in");
-        check(new File(new File(folder, entry.id), "entry.json").isFile() && entry.clientId.length() == 36, "one folder per entry, a fixed client id");
+                new Outbox.Part(BubbleChat.dictationName(40_000, 1), "audio/wav", dictation).as(Outbox.DICTATION)), 1_000);
+        check(!photo.exists() && outbox.size() == 1 && !outbox.isEmpty(), "the entry holds the files; the photo's copy is in");
+        check(new File(new File(folder, entry.id), "entry.json").isFile() && entry.clientId.equals(entry.taskId) && entry.id.equals(entry.taskId), "one folder per record, under its task id");
         String json = new String(Files.readAllBytes(new File(new File(folder, entry.id), "entry.json").toPath()), StandardCharsets.UTF_8);
         check(json.contains("Ruf den Steuerberater an") && json.contains("Dictation, 40 s.wav"), "entry.json names the words and the files");
 
@@ -127,13 +131,14 @@ public final class OutboxTest {
 
         Outbox later = new Outbox(folder); // Android ended the accessibility service meanwhile: a new outbox over the same folder
         link.up = true;
-        Outbox.Round round = later.round(link, HERE);
-        check(!round.waiting && round.sent.size() == 1 && later.isEmpty(), "the link is back: the entry went and its folder is gone");
-        // the shot and the photo in one piece each, the 40 s recording (1.28 MB) in two of TodoPost.CHUNK, then one tasks.addLine
-        check(link.calls.equals(List.of("files.uploadChunk", "files.uploadChunk", "files.uploadChunk", "files.uploadChunk", "tasks.addLine")), "three files up, then one tasks.addLine: " + link.calls);
-        check(link.clientIds.equals(List.of(entry.clientId)) && link.tasks == 1, "with the entry's client id");
-        @SuppressWarnings("unchecked") List<Map<String, Object>> files = (List<Map<String, Object>>) link.attachments.get(0);
-        check(files.size() == 3 && "fi_1".equals(files.get(0).get("fileId")) && "Dictation, 40 s.wav".equals(files.get(2).get("name")), "the files as {fileId, name}, in order");
+        later.upload(link, HERE, null); // the file lane: the shot and the photo in one piece each, the 40 s recording (1.28 MB) in two
+        Outbox.Round round = later.round(link, HERE); // the text lane: the words as a draft first (the dictation on them), then the Send
+        check(!round.waiting && round.sent.size() == 1 && later.isEmpty() && later.all().isEmpty(), "the link is back: the record went and its folder is gone");
+        check(link.calls.equals(List.of("files.uploadChunk", "files.uploadChunk", "files.uploadChunk", "files.uploadChunk", "tasks.addLine", "tasks.addLine")), "three files up, then the words, then the Send: " + link.calls);
+        check(link.clientIds.equals(List.of(entry.clientId, entry.clientId)) && link.tasks == 1, "under the record's client id");
+        @SuppressWarnings("unchecked") List<Map<String, Object>> first = (List<Map<String, Object>>) link.attachments.get(0);
+        @SuppressWarnings("unchecked") List<Map<String, Object>> send = (List<Map<String, Object>>) link.attachments.get(1);
+        check(first.size() == 1 && "Dictation, 40 s.wav".equals(first.get(0).get("name")) && send.size() == 2 && "fi_1".equals(send.get(0).get("fileId")), "each file once, as {fileId, name}");
         check("ag_ada".equals(BubbleChat.assistantId(round.results.get(0))), "the answer comes back for the toast");
     }
 
@@ -143,12 +148,14 @@ public final class OutboxTest {
         Outbox.Entry entry = outbox.put(HERE, "Call Anna", List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {1})), 1);
         Link link = new Link();
         link.loseAnswer = true;
+        outbox.upload(link, HERE, null);
         check(outbox.round(link, HERE).waiting && outbox.size() == 1, "no answer: it waits");
         Outbox again = new Outbox(folder);
         check("fi_1".equals(again.entries().get(0).files.get(0).fileId), "the file id is kept in entry.json");
         check(!again.round(link, HERE).waiting && again.isEmpty(), "the resend went");
         check(link.calls.equals(List.of("files.uploadChunk", "tasks.addLine", "tasks.addLine")), "the file went up once: " + link.calls);
         check(link.clientIds.equals(List.of(entry.clientId, entry.clientId)) && link.tasks == 1, "the same client id: the PC answers the first task, one task");
+        check(link.attachments.get(0).equals(link.attachments.get(1)), "the same file ids: nothing is doubled");
     }
 
     /** A refusal for good (bad request, not allowed) ends the entry; a passing one (rate limited, no code) waits. */
@@ -164,6 +171,19 @@ public final class OutboxTest {
         Outbox.Round round = outbox.round(link, HERE);
         check(!round.waiting && round.refused.size() == 1 && "one".equals(round.refused.get(0).text) && outbox.isEmpty(), "a refusal for good ends it; its words come back");
         check(round.why.get(0).contains("own to-dos"), "with why");
+    }
+
+    /** Lines the PC did not add come back as a draft, with the files; the added ones are sent. */
+    private static void partlyAdded(File folder) throws Exception {
+        Outbox outbox = new Outbox(folder);
+        outbox.put(HERE, "one\ntwo", List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {8})), 1);
+        Link link = new Link();
+        link.failed = List.of("two");
+        outbox.upload(link, HERE, null);
+        Outbox.Round round = outbox.round(link, HERE);
+        check(round.sent.size() == 1 && round.refused.size() == 1 && "two".equals(round.refused.get(0).text) && outbox.isEmpty(), "one added, one back");
+        Outbox.Entry back = outbox.get(round.refused.get(0).id);
+        check(back != null && back.draft && "two".equals(back.text) && back.files.size() == 1 && !back.clientId.equals(round.sent.get(0).clientId), "a draft of its own, so its Send is no repeat");
     }
 
     /** Oldest first, one at a time; the first that waits ends the round. */
@@ -192,12 +212,12 @@ public final class OutboxTest {
         check(round.sent.size() == 1 && outbox.isEmpty(), "its own company's link sends it");
     }
 
-    /** A put cut off midway leaves no entry; a failed put gives the draft its moved files back. */
+    /** A put cut off midway leaves no entry; a failed put leaves the file it was handed where it was. */
     private static void brokenPut(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
         File half = new File(folder, "e5-cut");
         check(half.mkdirs(), "a folder");
-        Files.write(new File(half, "0.bin").toPath(), new byte[] {1});
+        Files.write(new File(half, "entry.json.tmp").toPath(), new byte[] {1});
         check(outbox.entries().isEmpty() && !half.exists(), "a folder without entry.json is no entry and goes");
         File audio = new File(folder.getParentFile(), "audio-1.m4a");
         Files.write(audio.toPath(), new byte[] {5});
@@ -205,7 +225,7 @@ public final class OutboxTest {
             outbox.put(HERE, "x", List.of(new Outbox.Part("a", "audio/mp4", audio), new Outbox.Part("gone", "x", new File(folder, "missing.bin"))), 1);
             check(false, "a missing file fails the put");
         } catch (java.io.IOException expected) {
-            check(audio.isFile() && outbox.isEmpty(), "the draft's file is back, no entry stands");
+            check(audio.isFile() && outbox.isEmpty(), "the file is untouched, no entry stands");
         }
     }
 
@@ -226,10 +246,11 @@ public final class OutboxTest {
 
     /** TodoButton: Send and the hold put an entry, one loop sends it with the waiting rule, no ping, a late answer reconnects. */
     private static void wiring(String button, String link) throws Exception {
-        check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
-                && button.contains("Outbox.Entry entry = put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked);"), "Send and the hold put an entry");
-        check(button.contains("Outbox.Round round = outbox.round(wire(link), link.origin());") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "one loop with the waiting rule");
-        check(button.contains("sendOutbox(); // the link stands (again)") && link.contains("tellLinked(); // the link stands (again)"), "a link that stands again starts a round");
+        check(button.contains("Outbox.Entry entry = put(company, text, requiredPicture(picture), new ArrayList<>(), choice, wasLocked, true);")
+                && button.contains("Outbox.Entry entry = put(company, text, requiredPicture(picture), audio, choice, wasLocked, false);"), "Send and the hold put an entry");
+        check(button.contains("Outbox.Round round = outbox.round(wire(link), link.origin());") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "the text lane with the waiting rule");
+        check(button.contains("waits = outbox.upload(wire(link), link.origin(), () -> main.post(this::sendOutbox));") && button.contains("main.postDelayed(fileRound, Again.againIn(uploadTries, Again.SEND));"), "the file lane, each file up starting the text lane");
+        check(button.contains("send(); // the link stands (again)") && link.contains("tellLinked(); // the link stands (again)"), "a link that stands again starts a round");
         check(button.contains("if (refused.late) link.reconnect();") && !button.contains("alive(") && !link.contains("boolean alive(") && !link.contains("todos.speechLanguage"), "no ping; a socket that answered nothing is dropped");
         check(!button.contains("heldRetry") && !button.contains("keepHeld") && !button.contains("waitForPc") && !button.contains("Resend") && !button.contains("Tap send when it is back"), "the old retry pieces are gone");
         check(button.contains("dotClock.setVisibility(outbox.has(company()) ? View.VISIBLE : View.GONE)"), "the dot shows the clock while something waits");

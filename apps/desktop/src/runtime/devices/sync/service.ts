@@ -22,6 +22,7 @@
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Numbers } from '../../numbers/types.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
+import { same } from './access.ts';
 import { ROOT_SIDE_TABS } from '../../root/layout.ts';
 import { PATH_OPS } from '../../rpc/handlers/files-path.ts';
 import type { PeerHandler } from '../rpc-peer.ts';
@@ -127,7 +128,12 @@ export function startEngine(s: RuntimeServices, register: SyncInput['mesh']['reg
   register(DIGEST_METHOD, (params, from) => answerDigest(engine, params, from), EVERY_LINK); // ranges before states (digest.ts; whole links only, it decides)
   register(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from), EVERY_LINK); // every device of the company (an employee's PC from before is placed there, switch.ts)
   register(WAKES_METHOD, async (params, from) => wakes.receive(params, from), EVERY_LINK);
-  register('sync.file', (params, from) => servePiece(s, params, from)); // the pieces of data files, stored files, home projects and browser states (kinds/files.ts)
+  register('sync.file', (params, from) => servePiece(s, params, from,
+    (id) => {
+      if (!engine.drafts.has('files', id)) return false;
+      const self = engine.self(), peer = engine.peer(from);
+      return !self || !peer || !same(self, peer) || !engine.drafts.local('files', id) || engine.links.get(from)?.draftLines !== true;
+    }));
   let detach: (() => void) | undefined;
   /** Attached while another device is in the numbers list: every change stamped from then on (the rest at attach). */
   const refresh = () => {

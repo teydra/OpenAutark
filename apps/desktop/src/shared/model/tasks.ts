@@ -18,7 +18,14 @@ import type { Attachment } from './chat.ts';
 import type { Origin } from './origin.ts';
 import { HUMAN_ID } from '../ids.ts';
 
-export type TaskStatus = 'open' | 'waiting' | 'done' | 'dropped';
+/**
+ * Four states a task lives in, and a fifth that is no work yet: 'draft' (12.12.2026) – the line the Android bubble is still
+ * writing (tasks.addLine {draft: true}). It is the one hidden state: every read for agents is an allow-list over
+ * open/waiting (nothing to add there), and the two reads without a status filter use the one predicate in
+ * runtime/tasks/repo.ts (DRAFT_HIDDEN / isDraft). Sending the line (tasks.addLine with the same clientId, no `draft`) turns it
+ * into an ordinary line and wakes its owner once; until then it never wakes an agent or the router.
+ */
+export type TaskStatus = 'open' | 'waiting' | 'done' | 'dropped' | 'draft';
 
 /** A quest holds to-dos (one level); a to-do is one thing one owner does. */
 export type TaskKind = 'quest' | 'todo';
@@ -75,8 +82,35 @@ export interface TaskChange {
  */
 export interface ChecklistItem { id: string; text: string; done: boolean; owner?: string; taskId?: string }
 
+/**
+ * A 'draft' line's own facts (kept in ledger.draft, so they sync with the row): `clientId` – the bare id the writer sends
+ * (tasks.addLine {clientId}), also what the Tasks card sends to turn the draft into a line; `seq` – the writer's newest
+ * text version the line holds (an older write is ignored, so a late retry never overwrites newer words); `pieces` – how many
+ * audio pieces the writer holds in all (the card says "12/30 audio pieces on the PC" against `files.length`); `open` – the
+ * bubble that writes it is open (false: it closed; none: unknown – the card then shows after DRAFT_IDLE_MS without a write).
+ */
+export interface DraftMeta { clientId: string; seq: number; pieces?: number; open?: boolean }
+
+/** A draft nobody wrote to for this long shows as "Recording interrupted" even when its writer never said it closed (the app was killed). */
+export const DRAFT_IDLE_MS = 3 * 60_000;
+
+/** A line in the draft state (the one test; the one hiding rule for agents is runtime/tasks/repo.ts DRAFT_HIDDEN). */
+export function isDraft(task: Pick<Task, 'status'>): boolean { return task.status === 'draft'; }
+
+/**
+ * Whether the Tasks card "Recording interrupted" shows this line: a draft whose bubble is not open (`open` false), or that no
+ * writer touched for DRAFT_IDLE_MS (its app was killed before it could say it closed). A draft whose bubble is open and
+ * writing stays out of the page – the bubble is its place.
+ */
+export function isInterruptedDraft(task: Pick<Task, 'status' | 'ledger' | 'updatedAt'>, now: number): boolean {
+  if (task.status !== 'draft') return false;
+  const meta = task.ledger.draft;
+  return meta?.open !== true || now - task.updatedAt >= DRAFT_IDLE_MS;
+}
+
 /** What a task keeps across turns and owners (the ledger column: one JSON container, read as it is by older PCs too). */
 export interface TaskLedger {
+  draft?: DraftMeta; // a 'draft' line's own facts (tasks/draft.ts): what the phone's bubble last wrote, how many audio pieces it expects, whether it is open
   plan?: string[]; // the steps, "✓ " before a done one (tasks.update plan) – kept in step with checklist for older PCs
   checklist?: ChecklistItem[]; // the same steps with ids, owners and linked tasks (read through task-plan.ts readChecklist)
   item?: { of: string; id: string }; // this task is checklist item `id` of task `of`, handed over (its end ticks it there)

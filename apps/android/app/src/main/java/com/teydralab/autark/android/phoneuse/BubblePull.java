@@ -56,6 +56,16 @@ public final class BubblePull {
         pulling = todo.out();
     }
 
+    /** The Tasks card's Continue (the page's {t:'draft.continue', clientId, taskId}; 12.12.2026): the bubble comes out and opens with the draft line
+     *  `clientId` – the phone's own copy joined with the PC's. Phone use off: the way to turn it on, as the pull. Main thread. */
+    public static void continueDraft(Activity activity, String clientId, String taskId) {
+        pulling = false;
+        UseService service = UseService.current();
+        if (service == null || !UseConsent.agreed(activity)) { enable(activity); return; }
+        TodoButton todo = service.todo();
+        if (todo != null) todo.continueDraft(clientId, taskId);
+    }
+
     /** The finger moved on (screen px); `drop` ends the gesture with the bubble there. Main thread. */
     public static void move(int x, int y, boolean drop) {
         if (!pulling) return;

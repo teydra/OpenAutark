@@ -161,7 +161,7 @@ export interface DeliveryService {
 
 export interface TaskService {
   list(filter?: TaskFilter): TaskView[];
-  get(id: string): TaskView | undefined;
+  get(id: string, opts?: { drafts?: true }): TaskView | undefined; // a draft line (tasks/draft.ts) is "not found" unless `drafts` – only the person's own handlers and the sync ask
   /** The owner is set (an agent, the person or a colleague). A task never enters a chat (rebuild tasks P2): `conversationId` is the chat it was started from – its origin. `clientId`: a retry answers the first; `runtimeWidget`: the widget is the runtime's own. */
   create(input: CreateTaskInput & { createdBy: string }, options?: { clientId?: string; runtimeWidget?: boolean; askedIn?: string; askedFor?: string; askDetail?: string }): TaskView;
   /** New work for `to` ("me", "team", an agent, the person or a colleague by id) – "team" is stored at once and the watcher places it (row first, owner after – tasks/give.ts). */
@@ -176,7 +176,7 @@ export interface TaskService {
   finish(id: string, input: FinishInput, by: string): TaskView;
   /** Takes back the latest logged change of a task (or `changeId`) within 24 hours: the fields it changed come back (tasks/changes.ts). */
   undo(id: string, by: string, changeId?: string): TaskView;
-  remove(id: string, by: string): void;
+  remove(id: string, by: string, opts?: { drafts?: true }): void;
   /** A person's open to-dos and those waiting for a ring (the calm "For you" list); `personId`: a colleague's instead of the owner's. */
   todos(limit?: number, personId?: string): TaskView[];
   /** Ask blocks of a final agent message → human to-dos. `indexes[i]` is the parse index of `blocks[i]` (the chat's

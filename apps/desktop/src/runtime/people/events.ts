@@ -81,7 +81,10 @@ export function personMayReceive(s: Services, scope: PersonScope, topic: Topic, 
     return true;
   }
   if (topic === 'tasks') {
-    if (event === 'task.removed') return true; // ids only
+    if (event === 'task.removed') {
+      const writer = (data as { draftWriter?: string } | undefined)?.draftWriter;
+      return writer === undefined || writer === self;
+    }
     if (event !== 'task.upserted') return false;
     return readsTask(s.db, self, data as TaskView);
   }
@@ -121,6 +124,8 @@ export function personView(s: Services, scope: PersonScope, event: EventName, da
       return viewSummary(self, summary, { ...(reads?.member ? personUnreadCounts(s.db, self, summary.id, reads.member.readSeq, from) : { unread: 0 }), from },
         (id) => s.people?.nameOf(id) ?? s.org?.get(id)?.name);
     }
+    case 'task.removed':
+      return { id: (data as { id: string }).id };
     case 'task.upserted':
       return viewTaskFor(s, self, data as TaskView); // B-050 K2: its chat as the person sees it
     case 'agent.upserted':

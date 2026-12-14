@@ -5,6 +5,7 @@
 // also into a company chat (chatAccess) – sending it there makes them a member.
 // Owns: that path and the rows. Never: limits beyond the chunk sessions' own.
 
+import { DraftGate } from '../devices/sync/drafts.ts';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Person } from '../../shared/model/people.ts';
@@ -23,7 +24,10 @@ export async function personUpload(s: RuntimeServices, person: Person, deviceId:
   const chat = input.conversationId ? s.chats.get(input.conversationId) : undefined;
   if (input.conversationId && (!chat || !chatAccess(s.db, person.id, chat))) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId: input.conversationId } });
   let chunks = sessions.get(s);
-  if (!chunks) sessions.set(s, (chunks = new ChunkUploads({ temp: path.join(s.paths.temp, 'people'), files: s.files, clock: s.clock, log: s.log })));
+  if (!chunks) {
+    const drafts = new DraftGate(s);
+    sessions.set(s, (chunks = new ChunkUploads({ temp: path.join(s.paths.temp, 'people'), files: s.files, clock: s.clock, log: s.log, holdDraftFile: (id) => drafts.holdFile(id, false) })));
+  }
   const name = safeFileName(input.name);
   const result = await chunks.chunk({ ...input, name, mime: undefined, owner: `person:${person.id}:${deviceId}` });
   if (!result.file) return result;

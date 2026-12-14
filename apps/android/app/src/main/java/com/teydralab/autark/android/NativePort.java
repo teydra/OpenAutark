@@ -41,6 +41,7 @@
 // 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc}; the app pins the page to that PC for
 // a minute (PhoneConnection.pageTo – it also returns there after a link flap) and answers {t:'call.pc', pc, on} once the page
 // rides it (on: true) or gives up after MOVE_MS (on: false); 'status' says callPc:true.
+// 12.12.2026 (the bubble's draft is a task line): the page's 'draft.continue' {clientId, taskId} – the Tasks card's Continue – opens the bubble with that draft line (BubblePull.continueDraft); 'status' says draftContinue:true.
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -314,7 +315,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("draftContinue", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             if (limitUntil > 0) status.put("limit", limitUntil);
@@ -433,6 +434,7 @@ final class NativePort {
             case "mix.start": mixStart(text(in, "id")); break;
             case "mix.stop": mixStop(text(in, "id")); break;
             case "bubble.pull": { int[] at = onScreen(in); BubblePull.pull(activity, at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }
+            case "draft.continue": { String id = text(in, "clientId"); if (id != null) BubblePull.continueDraft(activity, id, text(in, "taskId")); break; }
             case "bubble.park": BubblePull.park(); break;
             case "bubble.home": { int[] at = onScreen(in); BubblePull.home(at == null ? -1 : at[0], at == null ? -1 : at[1]); break; }
             case "bubble.move": case "bubble.drop": { int[] at = onScreen(in); if (at != null) BubblePull.move(at[0], at[1], "bubble.drop".equals(in.optString("t"))); break; }

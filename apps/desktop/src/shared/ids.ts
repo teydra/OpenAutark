@@ -25,6 +25,7 @@ export type IdPrefix =
   | 'cu' // customization request
   | 'tok' // access token (PWA / peer)
   | 'up' // upload session
+  | 'upd' // draft upload session; older PCs refuse it before storing any bytes
   | 'spd' // spend ledger entry
   | 'br' // chat bridge (Telegram …)
   | 'src' // knowledge source (KS1: a folder, file or bundled corpus)

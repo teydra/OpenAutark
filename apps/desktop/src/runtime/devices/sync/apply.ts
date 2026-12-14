@@ -59,7 +59,7 @@ function from(engine: SyncEngine, id: string): Peer {
 }
 
 /** 'sync.have': the other side's vector at its link-up (and the vectors it knows); answered with this device's. */
-export async function receiveHave(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; all: Record<number, Record<string, number>> }> {
+export async function receiveHave(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; all: Record<number, Record<string, number>>; caps: { draftLines: true } }> {
   const peer = from(engine, id);
   const value = (params ?? {}) as { seen?: unknown; all?: unknown };
   await engine.stamped; // what was here before the sync has its version before the other's is compared with it
@@ -69,7 +69,7 @@ export async function receiveHave(engine: SyncEngine, params: unknown, id: strin
   engine.gossip.mine(seen, self);
   if (engine.vectors.raise(peer.device.n, seen)) engine.gossip.grew();
   engine.gossip.merge(value.all, self);
-  return { seen: engine.own(self), all: engine.vectors.all() };
+  return { seen: engine.own(self), all: engine.vectors.all(), caps: { draftLines: true } };
 }
 
 /** 'sync.seen': vectors another device passed on. */
@@ -110,6 +110,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
     let took: Taken | undefined;
     try { took = taken(s, wire, self, peer); } catch (error) { fail(wire, errorText(error)); continue; }
     if (!took) continue; // not this device's to take from there (access.ts) – its version stays the sender's business
+    if (took.wire.k === 'files' && took.wire.d === 1) engine.drafts.note(took.wire);
     const local = engine.units.get(wire.k, wire.id);
     const ctx: Ctx = { s, first: took.wire.f === 1 && !took.person, from: peer, at: wire.at, ...(local ? { local: { v: local.v, at: local.at } } : {}) };
     const existed = engine.kinds.get(wire.k)!.has(wire.id);

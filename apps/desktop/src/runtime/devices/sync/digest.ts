@@ -22,7 +22,7 @@ import { taken, whole, type Self } from './access.ts';
 import { arrivingOrder } from './apply.ts';
 import type { Link, SyncEngine } from './engine.ts';
 import type { Peer } from './kinds/kind.ts';
-import type { Range, Units } from './units.ts';
+import type { Range } from './units.ts';
 
 export const DIGEST_METHOD = 'sync.digest';
 /** Parts a differing range is split into. */
@@ -46,9 +46,14 @@ export function digestOf(rows: ReadonlyArray<{ key: string; h: string }>): strin
 
 const partOf = (range: Range, rows: ReadonlyArray<{ key: string; h: string }>): Part => ({ lo: range.lo, hi: range.hi, n: rows.length, d: digestOf(rows) });
 
+/** Both sides compare the same public view; private units only travel as states on a capable link. */
+function publicRows(engine: SyncEngine, kind: string, range: Range) {
+  const hidden = engine.drafts.keys(kind);
+  return engine.units.inRange(kind, range).filter(({ key }) => !hidden.has(key));
+}
+
 /** `range` of `kind` in FAN parts of equal size, cut at this device's keys. */
-function split(units: Units, kind: string, range: Range): Part[] {
-  const rows = units.inRange(kind, range);
+function split(rows: ReturnType<typeof publicRows>, range: Range): Part[] {
   const size = Math.max(1, Math.ceil(rows.length / FAN));
   const parts: Part[] = [];
   for (let start = 0; start < rows.length; start += size) {
@@ -60,7 +65,7 @@ function split(units: Units, kind: string, range: Range): Part[] {
 }
 
 /** `part` offered again key by key. */
-const byKey = (units: Units, kind: string, part: Part): Part => ({ ...part, u: units.inRange(kind, part).map((row): Offered => (row.l === undefined ? [row.key, row.h, row.v, row.at] : [row.key, row.h, row.v, row.at, row.l])) });
+const byKey = (rows: ReturnType<typeof publicRows>, part: Part): Part => ({ ...part, u: rows.map((row): Offered => (row.l === undefined ? [row.key, row.h, row.v, row.at] : [row.key, row.h, row.v, row.at, row.l])) });
 
 /**
  * The link-up of `kind` to `link`'s device by ranges (see the header): `send` sends the units of a range its vector lacks
@@ -69,7 +74,7 @@ const byKey = (units: Units, kind: string, part: Part): Part => ({ ...part, u: u
  */
 export async function reconcile(engine: SyncEngine, link: Link, kind: string, send: (range: Range, keys?: ReadonlySet<string>) => Promise<void>): Promise<void> {
   const all: Range = { lo: '', hi: null };
-  let open: Part[] = [partOf(all, engine.units.inRange(kind, all))];
+  let open: Part[] = [partOf(all, publicRows(engine, kind, all))];
   while (open.length && link.alive) {
     const next: Part[] = [];
     for (let start = 0; start < open.length && link.alive; start += PER_CALL) {
@@ -82,8 +87,8 @@ export async function reconcile(engine: SyncEngine, link: Link, kind: string, se
         if (verdict === 's') continue; // it holds the same
         if (verdict === 'k' && part.u) { if (part.u.some(([key]) => wanted.has(key))) await send(part, wanted); continue; } // answered key by key
         if (verdict !== 'd') await send(part); // nothing there (or no answer for it): the states, as without digests
-        else if (part.n > LEAF) next.push(...split(engine.units, kind, part));
-        else next.push(byKey(engine.units, kind, part));
+        else if (part.n > LEAF) next.push(...split(publicRows(engine, kind, part), part));
+        else next.push(byKey(publicRows(engine, kind, part), part));
       }
     }
     open = next;
@@ -114,7 +119,7 @@ export async function answerDigest(engine: SyncEngine, params: unknown, id: stri
       w.push(...wants(engine, k, u, self, peer));
       continue;
     }
-    const mine = engine.units.inRange(k, { lo, hi });
+    const mine = publicRows(engine, k, { lo, hi });
     a += !mine.length ? 'e' : digestOf(mine) === d ? 's' : 'd';
   }
   return { a, w };
@@ -133,7 +138,7 @@ function wants(engine: SyncEngine, kind: string, offered: unknown[], self: Self,
     const l = Number.isSafeInteger(logical) && (logical as number) >= 0 ? logical as number : undefined;
     try { if (!taken(engine.s, { k: kind, id: key, v, at, s: null }, self, peer)) continue; } catch { out.push(key); continue; } // not this device's to take from there (apply.ts skips it too)
     if (engine.refused.get(`${kind}/${key}`) === v) continue; // refused here at this version (apply.ts): not asked for again
-    const local = engine.units.get(kind, key);
+    const local = engine.drafts.has(kind, key) ? undefined : engine.units.get(kind, key);
     const wins = !local || arrivingOrder(engine, { at, v, l }, local) > 0;
     if (!local || (wins && local.h !== h)) { out.push(key); continue; }
     if (wins) engine.units.put(kind, key, { ...local, v, at, l }); // the same state under the version that wins: only the version moves

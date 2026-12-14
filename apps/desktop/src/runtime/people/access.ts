@@ -117,7 +117,7 @@ export function mayReadMessage(db: Db, personId: string, chat: Pick<Conversation
   return Boolean(member && message.createdAt >= visibleFrom(chat, member.joinedAt));
 }
 
-type ReadableTask = Pick<Task, 'id' | 'parentId' | 'assigneeKind' | 'assigneeId' | 'createdBy' | 'assignedBy' | 'createdAt' | 'origin'>;
+type ReadableTask = Partial<Pick<Task, 'status'>> & Pick<Task, 'id' | 'parentId' | 'assigneeKind' | 'assigneeId' | 'createdBy' | 'assignedBy' | 'createdAt' | 'origin'>;
 
 /**
  * Tasks the person may read as a member (rebuild tasks P3, 30.11.2026 – a colleague reads a task by being in it): theirs,
@@ -138,6 +138,7 @@ export function mayReadTask(db: Db, personId: string, task: ReadableTask): boole
  * chat when that chat is the company's at the time (companySince: the owner's own stays his), every other but the owner's own to-dos.
  */
 export function readsTask(db: Db, personId: string, task: ReadableTask): boolean {
+  if (task.status === 'draft') return task.createdBy === personId;
   if (mayReadTask(db, personId, task)) return true;
   if (!isCeo(db, personId)) return false;
   const chat = originChat(task.origin);

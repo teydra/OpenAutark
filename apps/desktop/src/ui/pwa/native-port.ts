@@ -34,6 +34,8 @@
 // flap), app → page call.pc {pc, on} (on: the page rides that PC now; false: the app gave up); 'status' says callPc:true
 // (calls/accepted-call.ts).
 // FILES 08.12.2026: 'status' says saveMax (bytes) – the most one 'download' may bring (pwa/phone-download.ts appSaveMax).
+// DRAFT 12.12.2026: page → app draft.continue {clientId, taskId} (the Tasks card "Recording interrupted" › Continue: the app opens its bubble on that
+// draft); 'status' says draftContinue:true (tasks/draft-actions.ts).
 // CALLS: app → page call.native {ids} (replayed) – the rings the app shows itself (chat/call/call-notices.ts pageRings).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 

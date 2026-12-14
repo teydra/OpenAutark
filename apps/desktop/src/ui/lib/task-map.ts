@@ -13,7 +13,7 @@
 // Owns: the map and its rules. Never: renders, polls, or keeps a second list of tasks.
 
 import { computed, signal } from '@preact/signals';
-import type { Task, TaskView } from '../../shared/model/tasks.ts';
+import { isDraft, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { onForYouList } from '../../shared/model/todo-later.ts';
 import { readsLocal } from './local-store.ts';
 
@@ -96,9 +96,24 @@ export function setFinishedWindow(since: number): boolean {
 
 const bySort = (a: Task, b: Task): number => a.sort - b.sort || a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/**
+ * Draft lines (12.12.2026: the Android bubble's text, status 'draft') ride in the same map – a task event carries them like any
+ * row – but are no work yet: every list, count and search below is over `taskViews`, which leaves them out. Only the Tasks
+ * page's "Recording interrupted" card reads them (`draftViews`; tasks/use-drafts.ts).
+ */
+export const draftViews = computed<TaskView[]>(() => [...rows.value.values()].filter(isDraft));
+
+/** The draft lines the PC holds now (tasks.list status draft): these rows are the map's drafts; a draft held but not listed is gone (sent or deleted meanwhile). */
+export function putDrafts(list: readonly TaskView[]): void {
+  const next = new Map(rows.peek());
+  for (const [id, task] of next) if (isDraft(task) && !list.some((entry) => entry.id === id)) next.delete(id);
+  for (const task of list) if (isDraft(task)) place(next, task, true);
+  rows.value = next;
+}
+
 /** Every task as a view, in the runtime's step order (sort, then age): its steps are the rows that name it as parent. */
 export const taskViews = computed<ReadonlyMap<string, TaskView>>(() => {
-  const all = [...rows.value.values()].sort(bySort);
+  const all = [...rows.value.values()].filter((task) => !isDraft(task)).sort(bySort);
   const children = new Map<string, TaskView[]>();
   for (const task of all) {
     if (!task.parentId) continue;
@@ -130,7 +145,7 @@ export const finishedTasks = computed<TaskView[]>(() => {
 /** The rows a phone keeps in its copy (pwa/device-copy.ts): all open work and to-dos, and the newest `others` besides. */
 export function heldTasks(others: number): TaskView[] {
   const all = [...rows.peek().values()];
-  const rest = all.filter((task) => !isOpenTask(task)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, others);
+  const rest = all.filter((task) => !isOpenTask(task) && !isDraft(task)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, others);
   return [...all.filter(isOpenTask), ...rest];
 }
 

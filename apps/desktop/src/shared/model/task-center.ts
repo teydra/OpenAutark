@@ -72,6 +72,24 @@ export interface AddLineParams {
   dropped?: string[];
   /** Where the line comes from (see LineFrom); none: typed. */
   from?: LineFrom;
+  /**
+   * 12.12.2026: write the line as a DRAFT (runtime/tasks/draft.ts) – no router, no wake, no thread: ONE row under `taskId`, written
+   * again and again. `text` absent keeps the words, `attachments` are added (a fileId once), `seq` is the writer's text version
+   * (an older one never replaces newer words), `pieces` how many audio pieces it holds in all, `open` whether its bubble is open.
+   * A write to a line that was sent already adds only the files it brings and answers the line (its status and every file it
+   * holds). Without `draft`, a call with the draft's `taskId` SENDS it: its words, time and files become the line (one wake).
+   * One door – the bubble's Send is this call.
+   */
+  draft?: boolean;
+  /**
+   * The draft line's task id, made by the phone at its first keystroke (`task_` + 24 characters of a-z0-9) and sent with every write
+   * and the Send – any linked PC takes the draft under it (it makes the row when it has none, nothing forks) and sends it from
+   * any PC once. A draft write needs it; an id of another shape is a bad request. `clientId` only dedupes the Send's lines.
+   */
+  taskId?: string;
+  seq?: number;
+  pieces?: number;
+  open?: boolean;
 }
 
 /**

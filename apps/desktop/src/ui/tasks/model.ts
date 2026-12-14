@@ -8,7 +8,7 @@
 import type { TaskStatus } from '../../shared/model/tasks.ts';
 
 /** The stored states; "Working" is a live run (TaskView.running), "Paused" a wait on the person (isPaused). An unknown state (a newer PC's) shows as it is. */
-export const STATUS_LABELS: Record<TaskStatus, string> = { open: 'Open', waiting: 'Waiting', done: 'Done', dropped: 'Dropped' };
+export const STATUS_LABELS: Record<TaskStatus, string> = { open: 'Open', waiting: 'Waiting', done: 'Done', dropped: 'Dropped', draft: 'Draft' };
 
 // ------------------------------------------------------------------ progress
 

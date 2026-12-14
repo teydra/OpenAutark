@@ -89,7 +89,7 @@ export type ClientScope =
    * `secure` is set by the transport: true for loopback (incl. the local `tailscale serve` https proxy) and tailnet peers
    * that reached this PC's tailnet address; absent or false on plain LAN http.
    */
-  | { kind: 'device'; deviceId: string; secure?: boolean }
+  | { kind: 'device'; deviceId: string; secure?: boolean; /** Another CEO's linked phone has company rights, not this user's identity. */ otherUser?: true }
   | { kind: 'peer'; deviceId: string } // linked PC runtime
   | { kind: 'agent'; agentId: string; runId: string } // MCP lease of a running agent
   /** C8: an external agent docked into one chat as member `memberId` (bridges/external-agents.ts). */

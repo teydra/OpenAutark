@@ -81,6 +81,7 @@ export async function localCaps(deps: DeviceToolDeps & { version?: string }): Pr
     computerUse: deps.computer.canControl(), browser, os: deps.computer.platform,
     adbPhones: phones.adb.length ? phones.adb : undefined, appPhones: phones.app.length ? phones.app : undefined,
     ...(deps.version ? { version: deps.version } : {}),
+    draftLines: true, // this PC knows the draft task state (sync sends draft rows only to a PC that says so: sync/access.ts)
   };
 }
 

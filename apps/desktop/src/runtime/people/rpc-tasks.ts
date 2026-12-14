@@ -30,12 +30,13 @@ import { realId, viewTaskFor } from './perspective.ts';
 import { caller } from './rpc-base.ts';
 import { mayChange } from './task-rules.ts';
 
-const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
+const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped', 'draft'];
 const MAX_NOTES = 50_000;
 const MAX_MINUTES = 24 * 60;
 
-function readable(ctx: HandlerContext, person: Person, taskId: string): TaskView {
-  const task = ctx.services.tasks.get(taskId);
+/** The task the person reads; `drafts`: their own draft line too (tasks.get – every other call here never takes a draft). */
+function readable(ctx: HandlerContext, person: Person, taskId: string, drafts?: true): TaskView {
+  const task = ctx.services.tasks.get(taskId, drafts ? { drafts } : undefined);
   if (!task || !readsTask(ctx.services.db, person.id, task)) notFound('Task', { taskId });
   return task!;
 }
@@ -78,7 +79,7 @@ export function registerPersonTasks(table: HandlerTable): void {
   });
   table.addPerson('tasks.get', (params, ctx) => {
     const person = caller(ctx);
-    return viewTaskFor(ctx.services, person.id, readable(ctx, person, id(input(params))));
+    return viewTaskFor(ctx.services, person.id, readable(ctx, person, id(input(params)), true));
   });
   table.addPerson('tasks.create', async (params, ctx) => {
     const person = caller(ctx);
