@@ -23,9 +23,6 @@
 // input shows, then the run's journal items, become ledger items); an engine-native call's full output
 // (tool_end.output, redacted) is journaled with its result, so the ledger can restore and replay it. B-049 F9: an
 // engine-native call made inside a code-mode script is journaled with `nested` (and its script's id as `parent`).
-// The attempt names its run to the context ledger (the chat lines its input shows, then the run's journal items, become ledger
-// items) and journals the subconscious's calls of this turn as real calls with their outputs (journalTrace), so they stay in the
-// ledger and in a rebuilt history; an engine that cannot show them natively gets them as a block in the input (engines/trace-text.ts).
 // B-054: our tools see what started the run (ToolContext.origin, the wake group's) and the first line of an app-written
 // wake note (ToolContext.wakeNote, at most WAKE_NOTE_MAX characters; only an outside event's ('event') own note, never a
 // schedule, retry, review or message note – dispatch-groups.ts originNote).
@@ -74,10 +71,7 @@ import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
-import { traceCallId } from '../../shared/model/subconscious.ts';
-import { traceInput } from '../engines/trace-text.ts';
 import { recordTurnInput } from './interruption-context.ts';
-import { runWithNativeTimeouts } from './native-timeout.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
 import { tookInTurn } from './next-route.ts'; // FIXES-3 C1
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
@@ -98,7 +92,7 @@ export function wakeNoteOf(request: Pick<TurnRequest, 'origin' | 'originNote'>):
 /** B-083: the route fields a turn reports (TurnRoute), with its temperature and whether its engine sends it. */
 export type LiveRoute = TurnRoute;
 
-/** B-083: the temperature a turn runs with – the agent's own request (model.set, its subconscious), else the person's suggestion. */
+/** B-083: the temperature a turn runs with – the agent's own request (model.set), else the person's suggestion. */
 export function turnTemperature(plan: Pick<TurnPlan, 'temperature'>, turn: Pick<RoutedTurn, 'route'>): number | undefined {
   return plan.temperature ?? turn.route.temperature;
 }
@@ -116,18 +110,6 @@ export function liveRoute(turn: RoutedTurn, temperature: number | undefined): Li
   };
 }
 
-/** The subconscious's calls in the run's journal, as the calls they are (once per run, also over a failover). Never throws. */
-export function journalTrace(services: RuntimeServices, plan: TurnPlan, runId: string): void {
-  try {
-    plan.trace?.calls.forEach((call, index) => {
-      const callId = traceCallId(runId, index);
-      services.runs.item(runId, { kind: 'tool_call', name: call.tool, idemKey: `${callId}:call`, effectStatus: 'none', data: { callId, args: preview(services.secrets, call.args), summary: `Subconscious: ${call.tool}`, subconscious: true } });
-      services.runs.item(runId, { kind: 'tool_result', name: call.tool, idemKey: `${callId}:result`, effectStatus: 'none', data: { callId, ok: true, summary: preview(services.secrets, call.output, 400), output: { content: [{ type: 'text', text: safeRedact(services.secrets, call.output) }] } } }); // the stored output is masked like its summary: never the raw text (a sign-in link's credential, a key's shape)
-    });
-  } catch (error) {
-    services.log.warn('journaling the subconscious calls failed', { runId, error: String(error) });
-  }
-}
 export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, request: TurnRequest, out?: ChatOutbox): Promise<AttemptResult> {
   const started = services.clock.now();
   recordTurnInput(services, plan, request, turn.lastSeq);
@@ -151,8 +133,6 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     ...(plan.split ? { split: plan.split } : {}), // B-057 S15: the parent's chat/task for reads
   };
   // A failover attaches again with its own engine and model.
-  // The subconscious's calls stand in front of the chat lines of this turn, as the engine's own session holds them (injected before the input).
-  journalTrace(services, plan, request.runId);
   let streamed = '';
   // D5: reasoning blocks are journaled live, one run item each, between the steps (reasoning-log.ts).
   const thoughts = new ReasoningLog({
@@ -359,12 +339,13 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     watch.start();
     watch.signal.throwIfAborted(); // an engine that subscribes on startup won't hear an earlier abort
     services.log.info('engine dispatch attempt', { runId: request.runId, engine: turn.engine.id, model: turn.model });
-    result = await runWithNativeTimeouts(turn.engine, {
+    guard.check(); // right before the engine request (30.11.2026: the cost lock)
+    result = await turn.engine.run({
       runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
       session: turn.session ? { ref: turn.session.ref, generation: turn.session.generation, ...(turn.session.contextTokens !== undefined ? { contextTokens: turn.session.contextTokens } : {}) } : undefined,
       system: turn.prompt, tools,
-      ...(turn.trace && !turn.engine.caps.trace ? { input: [traceInput(turn.trace.calls), ...turn.input] } : { input: turn.input, ...(turn.trace ? { trace: turn.trace } : {}) }),
+      input: turn.input,
       callTool: async (name, args, callId) => {
         if (callSignal.aborted) return failure('The turn was stopped; this call did not run.'); // B-059: never after a cut or the attempt's end
         boundary(callId, true);
@@ -379,8 +360,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       },
       mcp: lease ? { url: lease.url, token: lease.token } : undefined,
       cwd: splitCwd(services, plan.split) ?? turnCwd(services, plan.task, plan.agent.id), // I02: the task's own worktree once it has one, else (B-044) the agent's home project, else the workspace; B-057: a split's worktree or its group's folder
-      onEvent, signal: watch.signal,
-    }, { ...toolCtx, services }, { thread: plan.thread, before: guard.check });
+      onEvent, signal: watch.signal, beforeDispatch: guard.check,
+    });
   } catch (error) {
     if (request.signal.aborted) result = { text: streamed, stop: 'interrupted' };
     else if (watch.cutError) result = { text: streamed, stop: 'error', error: watch.cutError }; // the stall cut, or B-059's overrun
@@ -398,9 +379,6 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   }
   // B-085: the person's Stop wins over an engine that did not hear it and still says 'done'.
   if (request.signal.aborted && request.control.stopKind === 'human' && result.stop === 'done') result = { ...result, stop: 'interrupted' };
-  if (turn.trace && (!turn.engine.caps.trace || result.traceAsText)) {
-    try { services.runs.item(request.runId, { kind: 'note', data: { traceAsText: result.traceAsText ?? turn.engine.id }, effectStatus: 'none' }); } catch { /* journal is best effort */ }
-  }
   result = providerOutage(result, turn.account); // B-059 #184: an engine timeout or a cloud HTTP 500/502/504 is an outage of the account
   // The engine answered the cut as an interrupt (or an error of its own): the stall (B-059: or the overrun) is what happened.
   const cut = watch.cutError;

@@ -44,7 +44,7 @@ import { answerCard, laterCard, type CardAnswer } from './cards.ts';
 import { nameOf } from './names.ts';
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
-  & Partial<Pick<RuntimeServices, 'org' | 'subconscious' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions' | 'ownership'>>;
+  & Partial<Pick<RuntimeServices, 'org' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions' | 'ownership'>>;
 
 /** A wait as a caller gives it (since is set here). */
 export type WaitInput = Omit<TaskWait, 'since'>;

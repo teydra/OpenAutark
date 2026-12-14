@@ -59,10 +59,13 @@ for (const [scenario, name] of [
       assert.deepEqual(w.wakes.list('ag_tom'), pending, 'same key, clock and visible wake fields');
     }
     let planningWrites = 0;
-    if (scenario === 'planning') services.subconscious.beforeTurn = async () => {
-      planningWrites = other.run('UPDATE wakes SET due_at = due_at WHERE claimed_at IS NOT NULL').changes;
-      return undefined;
-    };
+    if (scenario === 'planning') {
+      const start = services.runs.start.bind(services.runs);
+      services.runs.start = (run, candidate) => {
+        planningWrites = other.run('UPDATE wakes SET due_at = due_at WHERE claimed_at IS NOT NULL').changes;
+        return start(run, candidate);
+      };
+    }
     try {
       w.start();
       await w.settle();

@@ -13,7 +13,7 @@ import { Db } from '../db/database.ts';
 import { foldText } from './normalize.ts';
 import { expandQuery } from './query-rewrite.ts';
 import { stem } from '../../shared/text/normalize.ts';
-import { queryTokens } from '../subconscious/text.ts';
+import { queryTokens } from './text-match.ts';
 
 /** Words of a query at most (the bench: 48; the catalog's long German texts need them). */
 export const QUERY_WORDS = 48;

@@ -16,7 +16,7 @@ import type { FindCandidate, FindKind, FindOpened } from '../../shared/model/fin
 import { AUTHORITY_ORDER } from '../../shared/model/find.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { idTokens } from '../knowledge/query-rewrite.ts';
-import { queryTokens } from '../subconscious/text.ts';
+import { queryTokens } from '../knowledge/text-match.ts';
 import { noteCandidates, referenceCandidates, type FindCaller, type Found, type Gather } from './candidates.ts';
 import { GONE, openNote, openSkill, type OpenInput, type Opened } from './open.ts';
 import { catalogCandidates, openCatalog } from './catalog.ts';

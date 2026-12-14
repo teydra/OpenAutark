@@ -6,7 +6,6 @@ import type { ToolDef } from '../types.ts';
 import { chatTools } from './chat.ts';
 import { taskTools } from './tasks.ts'; // Quests round 20.11.2026: tasks.add, tasks.update, tasks.list, tasks.remind
 import { memoryTools } from './memory.ts';
-import { subconsciousTools } from './subconscious.ts';
 import { agentTools } from './agents.ts';
 import { agentOrgTools } from './agents-org.ts';
 import { agentLogTools } from './agents-log.ts';
@@ -57,7 +56,6 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...spaceTools, ...appStatusTools, ...modelTools, ...uiTools, ...modeTools, ...decideTools,
     ...splitMergeTools, ...findTools, ...notesTools,
     ...calendarTools, ...peopleTools, ...browserShowTools, ...accountTools,
-    ...subconsciousTools, // the main AI's own call of the subconscious
     ...metaTools, // tools.find / tools.call – every tool beyond the core set, found and run through the registry
     ...splitTools,
     ...vectorTools, // vector.embed / vector.search, found through tools.find

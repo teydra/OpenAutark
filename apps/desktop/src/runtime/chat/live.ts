@@ -1,7 +1,7 @@
 // Who is working, and where: the running runs, each with what it does now and the chats it works for – the one source of
 // every "working" the person sees (chat header, chat list, live bar, Team, Work page; in every window, on linked PCs and
 // on the phone). An agent works exactly while it has a running run:
-// - this PC's are the dispatcher's (agent.activity: from before routing and the subconscious to the run's end – done,
+// - this PC's are the dispatcher's (agent.activity: from before routing to the run's end – done,
 //   failed, stopped, cut, crashed or released; held in memory only, so a restart starts with none);
 // - the person's other PCs' come from their live state (devices/sync/live.ts → setRemote: they leave with that PC's next
 //   state, LIVE_TTL_MS after its last message, or when its link goes).

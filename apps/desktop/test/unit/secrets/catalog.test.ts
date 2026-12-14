@@ -15,7 +15,7 @@ import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { newEntryId, slugOf } from '../../../src/runtime/secrets/entry-id.ts';
 import { withoutSecretValues } from '../../../src/runtime/secrets/guard.ts';
-import { findSecretLines } from '../../../src/runtime/secrets/metadata.ts';
+import { catalogLine, secretFinds } from '../../../src/runtime/secrets/metadata.ts';
 import { NOTE, secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { hiddenArgs, journalArgs } from '../../../src/runtime/tools/journal.ts';
@@ -76,6 +76,9 @@ test('automatic routes and ids', () => {
   assert.equal(newEntryId([], [], '!!!'), 'sec_secret');
 });
 
+/** The entries a text names, as the catalog lines a find shows. */
+const secretFindLines = (services: Parameters<typeof secretFinds>[0], query: string): string[] => secretFinds(services, query).map((hit) => `- ${services.secrets.redact(catalogLine(hit.entry, hit.entry.handles))}`);
+
 test('found like skills: the catalog lines name single secrets and logins with their handles – never a value', async () => {
   const t = setup();
   await t.vault.save({ label: 'GitHub CI token', kind: 'token', value: TOKEN, description: 'Releases from the CI pipeline.' });
@@ -83,7 +86,7 @@ test('found like skills: the catalog lines name single secrets and logins with t
     { field: 'username', kind: 'text', value: 'support@mail.example' }, { field: 'password', kind: 'password', value: 'pw-support-inbox-9' },
   ] });
   await t.vault.save({ label: 'Ben\'s mailbox', kind: 'password', value: 'pw-ben-mailbox-1', description: 'Support inbox of Ben' });
-  const lines = findSecretLines(t.services, 'answer the customer support inbox mail.example');
+  const lines = secretFindLines(t.services, 'answer the customer support inbox mail.example');
   assert.equal(lines.length, 1, 'a find gives the entries the text names – Ben\'s mailbox holds the words only in its purpose');
   const listed = (await tool('secrets.list').run({ query: 'support inbox' }, t.ctx())).structured as { secrets: Array<{ name: string }> };
   assert.deepEqual(listed.secrets.map((entry) => entry.name), ['Support mailbox login', 'Ben\'s mailbox'], 'secrets.list searches the purposes too');
@@ -92,7 +95,7 @@ test('found like skills: the catalog lines name single secrets and logins with t
   assert.match(lines[0], /username secret:\/\/\S+/);
   assert.match(lines[0], /password secret:\/\/\S+/);
   assert.ok(!lines.join('').includes('pw-support') && !lines.join('').includes('pw-ben'), 'no value');
-  assert.deepEqual(findSecretLines(t.services, 'ci releases token').map((line) => /secret:\/\/(\S+)/.exec(line)![1]), ['sec_github-ci-token']);
+  assert.deepEqual(secretFindLines(t.services, 'ci releases token').map((line) => /secret:\/\/(\S+)/.exec(line)![1]), ['sec_github-ci-token']);
 });
 
 test('F19: use() counts the field and its login; an edit – the person\'s, an agent\'s or the device sync\'s save – leaves the count', async () => {

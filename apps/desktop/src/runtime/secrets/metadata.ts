@@ -19,7 +19,7 @@ import { foldText, searchTokens } from '../knowledge/normalize.ts';
 import { expandQuery } from '../knowledge/query-rewrite.ts';
 import { stem } from '../../shared/text/normalize.ts';
 import { QUERY_WORDS, WordIndex, type WordDoc } from '../knowledge/words.ts';
-import { queryTokens } from '../subconscious/text.ts';
+import { queryTokens } from '../knowledge/text-match.ts';
 
 /** Where a handle becomes its value – secrets.list's description and note, and an opened catalog entry. */
 export const SECRET_WHERE = 'A handle "secret://<id>" becomes the value in browser.act, computer.type, computer.act set_value, phone.type, shell.exec env, web.fetch headers and connector files; my engine\'s own shell passes it on as plain text.';
@@ -204,13 +204,6 @@ export function secretFinds(services: Pick<RuntimeServices, 'secrets'>, text: st
     .sort((a, b) => Number(b.exact) - Number(a.exact) || Math.round(b.score * 10) - Math.round(a.score * 10) || b.held - a.held || byUse(a, b)
       || b.score - a.score || a.entry.label.localeCompare(b.entry.label))
     .slice(0, limit);
-}
-
-/** The best entries for a text as catalog lines (redacted), for the subconscious's knowledge.find. */
-export function findSecretLines(services: Pick<RuntimeServices, 'secrets'>, query: string, limit = SECRET_FINDS): string[] {
-  let hits: SecretHit[] = [];
-  try { hits = secretFinds(services, query, limit); } catch { return []; }
-  return hits.map((hit) => `- ${services.secrets.redact(catalogLine(hit.entry, hit.entry.handles))}`);
 }
 
 /** The chat attachment lines of the secrets a message names (current metadata; ids that are gone are left out). */

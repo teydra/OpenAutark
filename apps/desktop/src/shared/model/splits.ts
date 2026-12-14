@@ -50,7 +50,7 @@ export type SplitNeeds = typeof SPLIT_NEEDS[number];
 export interface SplitPartInput { title: string; brief: string; returns?: string; context?: SplitContext; needs?: SplitNeeds;
   model?: string; effort?: Effort; temperature?: number; after?: number[]; worktree?: boolean; chat?: string }
 
-/** How a split's session was seeded (set at its first start). F26: 'ledger' – from its own copy of its parent's record, condensed by its subconscious (splits/fork.ts). */
+/** How a split's session was seeded (set at its first start). F26: 'ledger' – from its own copy of its parent's record, condensed with its notes (splits/fork.ts). */
 export interface SplitFork { how: 'native' | 'ledger' | 'text' | 'fresh'; engine?: EngineId; accountId?: string; parentRef?: string }
 
 /**

@@ -158,7 +158,7 @@ export function useRunItems(runId: string, agentId: string, options: { enabled: 
         if (!s.live) remember(runId, list);
       })
       .catch((err) => {
-        // A live run the journal does not hold yet (its turn waits for the subconscious's look, up to 25 s): no steps so far, they come as they do for any live run.
+        // A live run the journal does not hold yet (its turn is still being prepared): no steps so far, they come as they do for any live run.
         if (s.live && err instanceof RpcError && err.code === 'not_found') { if (s.alive) setItems((current) => current ?? []); return; }
         if (err instanceof RpcError && (err.code === 'forbidden' || err.code === 'not_found')) { s.refused = true; if (!s.live && unreadable.size < 500) unreadable.add(runId); }
         if (s.alive) setError(errorText(err));

@@ -2,7 +2,7 @@
 // de-duplication. All deterministic and cheap (no models).
 // Owns: those rules. Never: I/O.
 
-import { foldText, searchTokens } from '../knowledge/normalize.ts';
+import { foldText, searchTokens } from './normalize.ts';
 
 /** Salient search tokens of a long text: frequent, longer and recent words first (max `max`). */
 export function queryTokens(text: string, max = 12): string[] {

@@ -46,7 +46,7 @@ const PRIORS = Priors.parse({
 const MODES = Object.fromEntries(['coding', 'video-animation'].map((key) => [key, mode(key)]));
 
 async function needToolSetup() {
-  const h = harness({ subconscious: {} });
+  const h = harness({});
   h.org.add(agent(AGENT, 'Ada', { mode: 'coding' }));
   const chat = h.chats.create({ agentIds: [AGENT], createdBy: 'human' });
   const defaults = defaultSettings({ locale: 'en-US', timezone: 'UTC' });

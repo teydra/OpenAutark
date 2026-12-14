@@ -21,7 +21,7 @@ import { CalendarRepo, todoOwner, todoRow } from './repo.ts';
 import { busySpans, conflicts, setByOf, type Span } from './rules.ts';
 
 export type CalendarDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'settings' | 'tasks'>
-  & Partial<Pick<RuntimeServices, 'log' | 'scheduler' | 'org' | 'chats' | 'subconscious' | 'wakes'>>;
+  & Partial<Pick<RuntimeServices, 'log' | 'scheduler' | 'org' | 'chats' | 'wakes'>>;
 
 export type LocalChange = CalendarEvent | { removed: string };
 

@@ -77,7 +77,7 @@ export interface RunItem {
 
 /**
  * One running run – the one source of "who is working": an agent works exactly while it has one (the dispatcher's, from
- * before routing and the subconscious to its end, whatever the end; or a run of another of the person's PCs). Windows,
+ * before routing to its end, whatever the end; or a run of another of the person's PCs). Windows,
  * phones and the other PCs hear the list as agent.activity / agents.activity (runtime/chat/live.ts adds `step` and `chats`).
  */
 export interface AgentActivity {
@@ -107,7 +107,7 @@ export interface AgentActivity {
   split?: { id: string; groupId: string; idx: number; of: number; parentRunId: string; title: string };
   /** 11.12.2026: the turn is claimed but waits at the memory gate and has not started – 'memory': this PC is short of free memory; 'busy': Autark runs many turns. Absent: it runs. The one reading of the gate's state (dispatch-runs.ts); the call card and the call voice (calls/live/digest.ts) read it here. */
   queued?: 'memory' | 'busy';
-  /** Tool calls waiting for their output right now (absent: none) – the subconscious never wakes then (subconscious/wake.ts). */
+  /** Tool calls waiting for their output right now (absent: none). */
   toolCalls?: number;
   /** F10 (16.11.2026): the run is on another of the person's PCs (devices/sync/live.ts) – only in what windows and phones hear; absent: on this PC. */
   deviceId?: string;

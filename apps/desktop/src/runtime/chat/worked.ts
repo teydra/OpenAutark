@@ -2,9 +2,8 @@
 // booked the ledger, sent mails or settled tasks): whether an agent's chat line carries work. It does when its run was
 // started by something other than a reply – a task, a schedule, a retry, a hand-over, a child's result, an event …,
 // any trigger but 'message' and 'review' – or when the run's journal holds a call that did something
-// (agents/turn-types.ts effectful: chat.* is 'think' and never counts; a failed or refused call does not count; the
-// subconscious's own lookups, journaled with the run, are not the turn's calls). Such a line is work, not
-// back-and-forth: chat/delivery-route.ts counts it in the loop guard like an addressed line.
+// (agents/turn-types.ts effectful: chat.* is 'think' and never counts; a failed or refused call does not count). Such a
+// line is work, not back-and-forth: chat/delivery-route.ts counts it in the loop guard like an addressed line.
 // Owns: that judgement. Never: changes the guard, the run or the chat.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -19,7 +18,7 @@ const REPLY_TRIGGERS: ReadonlySet<WakeReason> = new Set<WakeReason>(['message', 
 export function journalWorked(items: readonly RunItem[], categoryOf: (name: string) => ActionCategory | undefined): boolean {
   const failed = new Set(items.filter((item) => item.kind === 'tool_result' && item.data.ok === false).map((item) => item.data.callId));
   return items.some((item) => {
-    if (item.kind !== 'tool_call' || !item.name || item.data.subconscious === true) return false;
+    if (item.kind !== 'tool_call' || !item.name) return false;
     const native = item.data.own === true;
     const stored = typeof item.data.category === 'string' ? item.data.category as ActionCategory : undefined; // the registry journals it
     return effectful({

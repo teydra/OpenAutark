@@ -142,15 +142,12 @@ test('R1.4: a quest closed by mistake comes back whole – an undo or a reopen b
   assert.deepEqual(states(), ['open', 'waiting', 'open']);
 });
 
-test('the person\'s Done on an agent-led quest closes it at once: its open to-dos end "Quest closed: Done", no verifier waits', () => {
+test('the person\'s Done on an agent-led quest closes it at once: its open to-dos end "Quest closed: Done", nothing waits', () => {
   const h = setup();
   const upload = h.todo('Upload the build');
   const jonas = h.tasks.create({ title: 'Buy the certificate', parentId: h.quest.id, assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: 'ag_ida' });
-  let verified = 0;
-  h.services.subconscious = { verify: async () => { verified++; return { ok: true, checked: true, reason: 'fine' }; } } as never;
   h.tasks.finish(h.quest.id, { status: 'done', summary: 'Done' }, HUMAN_ID); // the quest menu's Done (tasks.finish {id})
   const quest = h.tasks.get(h.quest.id)!;
   assert.deepEqual([quest.status, quest.result?.verification], ['done', 'reported_by_human']);
   for (const id of [upload.id, jonas.id]) assert.deepEqual([h.tasks.get(id)!.status, h.tasks.get(id)!.result?.summary], ['dropped', 'Quest closed: Done'], id);
-  assert.equal(verified, 0, 'the person\'s Done is final');
 });

@@ -31,12 +31,12 @@ const GAP = '\u0000'; // marks text that rendered empty (dropped together with i
 /**
  * Every prompt text by name: the templates, the team's standard "How I work" (standard), the company's own lines that add
  * to it (company-how: its standard is empty, so only a company copy says something – context/prompt-stable.ts companyHow),
- * the language agreement (language, with its variants), the first chat's lines (onboarding), the subconscious's own prompt
+ * the language agreement (language, with its variants), the first chat's lines (onboarding)
  * and the task router's (router/service.ts).
  */
-export type PromptName = TemplateName | 'standard' | 'company-how' | 'language' | 'onboarding' | 'subconscious' | 'router';
+export type PromptName = TemplateName | 'standard' | 'company-how' | 'language' | 'onboarding' | 'router';
 /** The prompts an own copy may replace: all of them. */
-export const OVERRIDABLE: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'language', 'onboarding', 'skills', 'standard', 'company-how', 'subconscious', 'router']);
+export const OVERRIDABLE: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'language', 'onboarding', 'skills', 'standard', 'company-how', 'router']);
 /** The prompts an agent may have its own copy of (the others belong to the whole team or to no agent). */
 export const AGENT_LEVEL: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'language', 'skills', 'standard']);
 /** An own prompt file is never larger. */

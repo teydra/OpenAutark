@@ -12,7 +12,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Task, TaskKind } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { similarity } from '../subconscious/text.ts';
+import { similarity } from '../knowledge/text-match.ts';
 import { WordIndex, type WordDoc, type WordText } from '../knowledge/words.ts';
 
 /** A found quest or lone to-do, best first (score relative to the best hit, 0..1). */

@@ -35,7 +35,6 @@ export const BASE_CORE: Reasons = {
   'web.fetch': 'the environment web line names it: reading a page whose address I know',
   'knowledge.find': 'the one finder of skills, notes, references and documents; the skills line names it',
   'knowledge.open': 'opens what knowledge.find returns and loads a skill by name (the skills index says to load one before that kind of work)',
-  subconscious: 'owner 15.10./01.11.2026: the main AI can start the subconscious itself with any text; its answer is the tool output – ~110 tokens',
   // KI-Runde 17.11.2026 (tools-friction 1.4): the tools every agent called through tools.call in every mode and looked up again and again
   'shell.exec': '555 calls, 25 lookups by name; a command on a linked PC or with a stored secret',
   'memory.write': '69 calls, 14 lookups by name: what I learned stays',
@@ -143,7 +142,6 @@ export const LEAN_DEFERRED: Reasons = {
   'agents.update': 'changing a colleague (3.5k)',
   'chat.create': 'a group chat (0.8k)',
   'chat.direct': 'a 1:1 with another member (0.4k)',
-  subconscious: 'a second look from my subconscious (0.4k)',
 };
 
 /** Native search enabled for agent turns (engines/codex/helper-thread.ts, engines/claude/lean.ts). */

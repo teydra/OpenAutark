@@ -1,5 +1,5 @@
 // The turn executor: one agent turn from wake to integrated result.
-//   plan (agent, mode, task, the subconscious's trace, previous model) → route (without images when no model can
+//   plan (agent, mode, task, previous model) → route (without images when no model can
 //   read them) → session/prompt/input (S2: a changed prompt key keeps the session on its start record; it starts anew
 //   only at a switch, no session, a fold, past the fit or a cold cache – rebuild.ts) →
 //   run journal + streaming message → engine attempt → session renewal once when the native
@@ -27,7 +27,7 @@
 // chat's live bar from the dispatcher's activity (chat/live.ts); a turn that fails before its engine posts its failed
 // bubble (a task's outage only its quiet line, T06).
 // B-048 E4.5: bindTurn reports what the turn runs on after every (re)build (the activity's model fields). My next turn's step
-// (an effort, a temperature – mine or my subconscious's) is used up only once the turn is built and bound – just before its
+// (an effort, a temperature) is used up only once the turn is built and bound – just before its
 // engine runs (a turn that fails before its engine leaves it for the next one) – and only the one planning read
 // (plan.nextStepAt): one written while the turn was routed or prepared holds for the next turn. 17.11.2026: the model I asked
 // for is used up the same way by the turn that could apply it (plan.nextModelAt: at a boundary, or at once with now); off a
@@ -419,11 +419,10 @@ export class TurnExecutor {
    * limits are no stall of the task. Einfach-Runde 2 point 3 (owner 30.11.2026: it never really aborts): such an account
    * outage is no failure – the run is cut ('interrupted'), nothing goes to the chat, and its wake goes back
    * (TurnOutcome.wait, dispatch-runs.ts) to run the moment an account can (agents/dispatch-gate.ts). A setup error or any
-   * other failure keeps its bubble. The subconscious's trace was shown to nobody: it waits for the next turn on the thread.
+   * other failure keeps its bubble.
    */
   private failBeforeEngine(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, error: WorkforceErrorData): TurnOutcome {
     const message = error.message;
-    if (plan.trace) services.subconscious.putBack?.(plan.agent.id, plan.thread, plan.trace);
     const wait = waitAfter(services, plan, error);
     const paused = wait !== undefined && accountOutage(error);
     services.runs.finish(request.runId, { status: paused ? 'interrupted' : 'failed', endedAt: services.clock.now(), error: message });

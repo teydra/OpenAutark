@@ -86,7 +86,6 @@ import { WorkPresence } from '../work-presence/service.ts'; // B-055 G (Q11)
 import '../work-presence/contract.ts'; // RuntimeServices.workPresence
 import { UsageCount } from '../usage/service.ts'; // 25.11.2026: the anonymous usage count
 import '../usage/contract.ts'; // RuntimeServices.usage
-import { SubconsciousImpl } from '../subconscious/service.ts';
 import { startSecurityLog } from '../settings/security-log.ts';
 import { KvRepo } from '../store/kv.ts';
 import { Registry } from '../tools/registry.ts';
@@ -118,8 +117,6 @@ import { LocalSpeech } from '../voice/local/service.ts';
 import { LocalSpeechAuto } from '../voice/local/auto.ts'; // B-058 G1
 import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
-import '../contracts/evidence.ts';
-import { createEvidenceChecker } from '../subconscious/verify-evidence.ts'; // B-047 D11: files exist, links answer – before the verifier
 import '../contracts/numbers.ts';
 import { createNumbers } from '../numbers/index.ts'; // identity-sync P4: s.numbers
 
@@ -337,8 +334,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.usage.start();
   startSecurityLog({ bus, settings, kv: new KvRepo(db), now: () => clock.now() }); // Settings › Security's change log (settings/security-log.ts)
   securityTopics(s); // Sicher-Runde: the topic files' watcher entry exists before the first turn (security/topics.ts)
-  s.subconscious = new SubconsciousImpl({ services });
-  s.evidence = createEvidenceChecker(); // B-047 D11: deterministic evidence checks of task results (subconscious/verify.ts)
   s.vectors = createVectors(s); // meaning inside the one word search, vector.embed's files (runtime/vectors/create.ts)
   knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher; stop step 'memory'
   const localSpeech = new LocalSpeech({ services });

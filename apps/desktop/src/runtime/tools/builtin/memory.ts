@@ -19,7 +19,7 @@ import { foldText } from '../../knowledge/normalize.ts';
 import { appId, websiteId } from '../../knowledge/scope-id.ts';
 import { memoryId, scopeOfPath } from '../../knowledge/memory-tree.ts';
 import { REFERENCE_KINDS, captureReference, type ReferenceKind } from '../../references/references.ts';
-import { COVERS, similarity } from '../../subconscious/text.ts';
+import { COVERS, similarity } from '../../knowledge/text-match.ts';
 import type { MemoryFolder, MemoryKind } from '../../../shared/model/memory.ts';
 import { clip, defineTool, internal, parseWhen } from './util.ts';
 import { subjectOf } from './references.ts';
