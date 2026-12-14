@@ -138,8 +138,8 @@ test('a reconnect clears the Google account id: nothing is written until the new
   const line = w.sources.list(HUMAN_ID).find((one) => one.id === again.id)!;
   assert.deepEqual([line.status, /Connect Google again once/.test(line.error ?? '')], ['reconnect', true], 'the source\'s own status line says what to do, once');
   w.clock.advance(5 * 60_000);
-  assert.equal(await w.sources.freshen([HUMAN_ID]), undefined, 'and reading stays on: an agent\'s read still syncs it');
-  assert.equal(w.sources.list(HUMAN_ID).find((one) => one.id === again.id)!.lastSyncAt, w.clock.now());
+  assert.deepEqual(await w.sources.freshen([HUMAN_ID]), {}, 'unverified consent cannot refresh a calendar');
+  assert.equal(w.sources.list(HUMAN_ID).find((one) => one.id === again.id)!.lastSyncAt, undefined);
   place(w, 'Wäsche', '11:00');
   w.clock.advance(60_000);
   await w.sources.sync(again.id);

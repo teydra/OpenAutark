@@ -108,13 +108,15 @@ export class GoogleMirror {
 
   /** The "Workforce" calendar's id (created when the source has none yet and no uncertain prior attempt). */
   private async calendarOf(source: SourceRecord, api: GoogleApi): Promise<string> {
-    const known = this.d.repo.get(source.id)?.writeCalendarId;
-    if (known) return known;
-    const pending = this.creates.get(source.id);
+    const live = this.d.repo.get(source.id);
+    const generation = source.generation;
+    if (!generation || !this.d.repo.current(source, live)) throw new WriteRefused('Calendar connection changed.');
+    if (live?.writeCalendarId) return live.writeCalendarId;
+    const pending = this.creates.get(generation);
     if (pending) return pending;
     const create = this.createCalendar(source, api);
-    this.creates.set(source.id, create);
-    try { return await create; } finally { this.creates.delete(source.id); }
+    this.creates.set(generation, create);
+    try { return await create; } finally { this.creates.delete(generation); }
   }
 
   /**
@@ -127,7 +129,8 @@ export class GoogleMirror {
     const key = this.d.repo.mirrorKey(source);
     if (!key) throw new WriteRefused('Autark does not know yet which Google account this is, so it only reads for now.');
     const existing = await this.findCalendar(api);
-    if (existing) { this.d.repo.finishMirrorCreate(source.id, key, existing); return existing; }
+    if (!this.d.repo.current(source)) throw new WriteRefused('Calendar connection changed.');
+    if (existing) { this.d.repo.finishMirrorCreate(source, key, existing); return existing; }
     const now = this.d.s.clock.now();
     const claimed = this.d.repo.mirrorCreateAt(key);
     if (claimed !== undefined) {
@@ -137,7 +140,7 @@ export class GoogleMirror {
     if (!this.d.repo.beginMirrorCreate(key, now)) throw new Error(UNSURE);
     try {
       const id = await api.createCalendar(WORKFORCE_CALENDAR, this.d.zone());
-      this.d.repo.finishMirrorCreate(source.id, key, id);
+      this.d.repo.finishMirrorCreate(source, key, id);
       return id;
     } catch (error) {
       if (error instanceof WriteRefused) { this.d.repo.clearMirrorCreate(key); throw error; } // refused before anything was sent

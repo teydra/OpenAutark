@@ -37,9 +37,8 @@ const NONE = 'No PC is chosen yet to write to Google Calendar. Choose one PC (ca
 /** What the person does before another PC may write when the old writer is not linked any more (the rule's way out; the tool says it too). */
 export const CUT_OFF = "A PC that wrote to Google Calendar before is not linked any more and has not handed over. First cut it off: remove Autark's access in your Google account (myaccount.google.com/permissions) or wipe that PC. Then choose the writer again and confirm that (cutOff). Removing Autark's access in Google also ends the new writer's sign-in, so that PC has to connect Google Calendar again before it writes (the same Google account: nothing else changes).";
 const GONE = `The PC chosen to write to Google Calendar is not linked any more. ${CUT_OFF}`;
-const UNKNOWN_ACCOUNT = 'Autark does not know which Google account this is, so it only reads. Connect Google Calendar again once (calendar.connect, action google).';
-/** The source's own status line while its account is unknown (a connection made before accounts were told apart): reading stays on. */
-export const CONNECT_ONCE = 'Connect Google again once: Autark has to learn which Google account this is before this PC can write to it. Reading still works.';
+const UNKNOWN_ACCOUNT = 'Autark does not know which Google account this is. Connect Google Calendar again once (calendar.connect, action google).';
+export const CONNECT_ONCE = 'Connect Google again once so Autark can learn which Google account to sync.';
 const UNKNOWN_PCS = 'This PC cannot tell which of your PCs writes to Google Calendar yet, so it only reads.';
 
 interface Pcs { self: WriterPc; all: WriterPc[] }

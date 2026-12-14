@@ -76,7 +76,7 @@ export interface WritesDeps {
   /** The public shape of a source. */
   view(record: SourceRecord): CalendarSource;
   /** A sign-in expired: the source shows 'reconnect'. */
-  needsReconnect(sourceId: string): void;
+  needsReconnect(source: SourceRecord): void;
   /** A sync of the source now (an answer to a series changes its other entries too). */
   resync(sourceId: string): void;
 }
@@ -157,7 +157,7 @@ export class SourceWrites {
     try {
       return await this.d.providers[record.kind].freeBusy!(record, addresses, from, to);
     } catch (error) {
-      if (error instanceof ReconnectNeeded) this.d.needsReconnect(record.id);
+      if (error instanceof ReconnectNeeded) this.d.needsReconnect(record);
       const why = error instanceof ReconnectNeeded ? signInExpired(record.kind) : failureText(error, record.kind, 'read');
       return addresses.map((address) => ({ address, unknown: why }));
     }
@@ -177,10 +177,12 @@ export class SourceWrites {
   /** Runs a write; a sign-in that expired marks the source, every failure becomes a user-safe refusal. */
   private async writing<T>(record: SourceRecord, write: () => Promise<T>): Promise<T> {
     try {
-      return await write();
+      const answer = await write();
+      if (record.kind === 'google' && !this.d.repo.current(record)) throw new WorkforceError('conflict', 'Calendar connection changed.');
+      return answer;
     } catch (error) {
       this.d.log?.warn('calendar entry not written', { sourceId: record.id, kind: record.kind, code: error instanceof WorkforceError ? error.code : error instanceof HttpFailure ? error.status : 'error' });
-      if (error instanceof ReconnectNeeded) { this.d.needsReconnect(record.id); throw new WorkforceError('unavailable', signInExpired(record.kind)); }
+      if (error instanceof ReconnectNeeded) { this.d.needsReconnect(record); throw new WorkforceError('unavailable', signInExpired(record.kind)); }
       if (error instanceof WorkforceError) throw error;
       throw new WorkforceError('unavailable', failureText(error, record.kind, 'written'));
     }
