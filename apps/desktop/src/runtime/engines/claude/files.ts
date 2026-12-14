@@ -1,6 +1,6 @@
 // The Claude Code engine's file operations (on this PC's disk; tests give in-memory ones) and where Claude Code keeps a
 // session's transcript: <home>/projects/<folder>/<id>.jsonl, found by listing folder names.
-// Never: reads a file of a home to find a transcript (folder names and file sizes only).
+// Owns: the file operations and finding a transcript. Never: reads a file of a home to find a transcript (folder names and file sizes only).
 
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';

@@ -1,6 +1,6 @@
 // Two rules about tool calls: when a final text is a written call instead of an answer (nothing ran), and which journal rows
 // of an engine's own shell are never shown to another model.
-// Never: invents content or runs anything.
+// Owns: those two rules. Never: invents content or runs anything.
 
 import { isScriptCall } from './code-mode.ts';
 
