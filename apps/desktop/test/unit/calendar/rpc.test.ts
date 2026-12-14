@@ -20,14 +20,12 @@ import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 /** A phone of the owner (Einfach-Runde 2: every paired device is the same; `secure` is the transport). */
 const device = (secure = true): ClientScope => ({ kind: 'device', deviceId: 'dev_day', secure });
 const DAY_TODO = ['calendar.list', 'calendar.add', 'calendar.move', 'calendar.remove'];
-const OWNER_ONLY = ['calendar.person']; // 16.11.2026: the connected calendars are 'settings' + secure (rpc/phone-settings-reach.test.ts)
 const VALID: Record<string, unknown> = {
   'calendar.list': { from: 1_000, to: 2_000 }, 'calendar.add': { text: 'Steuern', startAt: 1_000, endAt: 2_000, kind: 'auto' },
   'calendar.move': { id: 'cev_1', startAt: 1_000, endAt: 2_000, rev: 0 }, 'calendar.remove': { id: 'cev_1' }, 'calendar.sources': undefined,
   'calendar.addIcs': { url: 'https://calendar.example.com/basic.ics' }, 'calendar.updateSource': { id: 'cal_1', visible: false },
   'calendar.removeSource': { id: 'cal_1' }, 'calendar.sync': {}, 'calendar.google': undefined, 'calendar.connectGoogle': {},
   'calendar.microsoft': undefined, 'calendar.connectMicrosoft': {}, 'calendar.addCaldav': { address: 'me@icloud.com', password: 'abcd-efgh-ijkl-mnop' },
-  'calendar.person': { id: 'per_anna00000000', from: 1_000, to: 2_000 },
 };
 
 

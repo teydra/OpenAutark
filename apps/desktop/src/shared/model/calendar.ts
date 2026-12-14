@@ -188,28 +188,6 @@ export interface CalendarAddInput {
   clientId?: string;
 }
 
-// ---------------------------------------------------------------- B-078 (D20): a person's calendar on their page
-
-/** One entry of a person's calendar as their page shows it (titles masked where they are private there). */
-export interface PersonCalendarEntry { title: string; startAt: number; endAt: number; allDay?: true; kind: 'event' | 'to-do' }
-
-/** calendar.person: what the owner sees of a person's next days – from their PC (calendar.ask) or this one. */
-export interface PersonCalendar {
-  /** false: no calendar of theirs is reachable now; `note` says why (offline, none connected). */
-  reachable: boolean;
-  note?: string;
-  /** The person's zone (their PC's). */
-  tz?: string;
-  entries: PersonCalendarEntry[];
-}
-
-declare module '../api/methods.ts' {
-  interface Methods {
-    /** Owner: a person's (per_…) calendar for [from, to) (at most 14 days) – asked on their own PC when it is linked here. */
-    'calendar.person': { params: { id: string; from: number; to: number }; result: PersonCalendar };
-  }
-}
-
 /** A local calendar day 'YYYY-MM-DD' that exists (2026-02-30 does not). */
 export function isLocalDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
