@@ -22,15 +22,12 @@ const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null;
 const iosStore = args.includes('--ios-store');
 if (iosStore && only !== 'ui') throw new Error('--ios-store requires --only ui');
 const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
-// Feedback (B-055): the runtime reads the team's receiver from resources/feedback/receiver.json (written by
-// `wf feedback setup`, shipped with resources/**). 18.11.2026: the page gets its public part compiled in
-// (__FEEDBACK_RECEIVER__: public key, project, web API key – public by design), so a phone sends straight to the
-// mailbox (ui/feedback/direct.ts); null when the file is missing or incomplete.
+// Feedback: the maker's Firebase project (resources/feedback/receiver.json, public by design) compiled into the page, so
+// every device sends straight to it; null when the file is missing or incomplete.
 function feedbackReceiver() {
   try {
     const value = JSON.parse(readFileSync(path.join(root, 'resources/feedback/receiver.json'), 'utf8'));
-    return typeof value.publicKey === 'string' && typeof value.project === 'string' && typeof value.apiKey === 'string'
-      ? { publicKey: value.publicKey, project: value.project, apiKey: value.apiKey } : null;
+    return typeof value.project === 'string' && typeof value.apiKey === 'string' ? { project: value.project, apiKey: value.apiKey } : null;
   } catch { return null; }
 }
 

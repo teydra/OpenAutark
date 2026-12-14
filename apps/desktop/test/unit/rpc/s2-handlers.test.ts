@@ -137,7 +137,6 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'devices.bye', 'devices.wake', // P5: communication only; 19.11.2026: the goodbye (main) and Wake
     'pwa.state', 'pwa.enable', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
-    'feedback.status', 'feedback.context',
     'theme.get', 'voice.transcribe', 'voice.retranscribe', // B-082: Transcribe again on a sent recording
     'onboarding.reset', 'onboarding.start', // B-044 first run
     'onboarding.movedData', // 04.12.2026: where an old profile was set aside (main/old-profile.ts)
@@ -147,7 +146,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
   // Einfach-Runde 2 (one statement per method): every paired phone calls all of these; the rest is `secure` – plans, keys
   // and sign-ins, secrets and spend, devices, the voice download, and what was the owner's alone (B-078, B-084).
   const PLAIN = new Set(['pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'usage.list', 'models.list', 'models.runnable', 'models.setPolicy',
-    'routing.preview', 'computer.activity', 'computer.stop', 'computer.resume', 'feedback.status', 'feedback.context', 'voice.transcribe',
+    'routing.preview', 'computer.activity', 'computer.stop', 'computer.resume', 'voice.transcribe',
     'voice.retranscribe', 'voice.localModels', 'voice.speak']);
   for (const method of expected) {
     const want = method === 'theme.get' ? { person: 'member' } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
@@ -160,7 +159,7 @@ test('a phone on plain LAN http reaches the plain methods; secrets and accounts 
   const { call, data } = setup();
   await rejectsCode(call('secrets.list', undefined, PHONE), 'forbidden');
   await rejectsCode(call('accounts.list', undefined, PHONE), 'forbidden');
-  assert.ok(await call('feedback.status', undefined, PHONE));
+  assert.ok(await call('usage.list', {}, PHONE));
   assert.deepEqual(await call('theme.get', undefined, BROWSER), { css: '' }, 'no theme.css yet');
   writeFileSync(path.join(data, 'theme.css'), ':root { --accent: teal; }');
   assert.deepEqual(await call('theme.get', undefined, PHONE), { css: ':root { --accent: teal; }' }, 'every device reads the look');
@@ -374,9 +373,8 @@ test('every phone reads usage and models with a refresh and sets an agent\'s pol
   for (const method of ['accounts.list', 'accounts.install']) await rejectsCode(call(method, method === 'accounts.install' ? { provider: 'codex' } : undefined, FULL_LAN), 'forbidden');
 });
 
-test('feedback and dictation from every device; the voice download and onboarding over a secure transport', async () => {
+test('dictation from every device; the voice download and onboarding over a secure transport', async () => {
   const { call, named } = setup();
-  assert.deepEqual(await call('feedback.status', undefined, BROWSER), { sending: true, receiving: false });
   assert.deepEqual(await call('voice.transcribe', { fileId: 'c'.repeat(64) }, BROWSER), { text: 'hallo' });
   await rejectsCode(call('voice.pullLocal', { id: 'kokoro' }, FULL_LAN), 'forbidden'); // B-084: the secure phone may download, plain LAN not
   for (const method of ['onboarding.reset', 'onboarding.start', 'onboarding.movedData']) {

@@ -28,9 +28,9 @@ export interface HostMedia {
    * B-058 G10: a stored image (JPEG, PNG, WebP, GIF, BMP, AVIF, ICO, SVG; EXIF rotation applied) as JPEG/PNG
    * ≤ maxPx on its longest edge (IMAGE_LIMITS; never scaled up, except SVG), optionally a region (fractions
    * 0..1). Missing on hosts without app windows; rejects with a user-safe WorkforceError (HEIC/TIFF not supported).
-   * 21.11.2026: `cover` (fractions of the whole image) painted solid black, `maxBytes` below IMAGE_LIMITS.maxBytes.
+   * 21.11.2026: `maxBytes` below IMAGE_LIMITS.maxBytes.
    */
-  image?(input: { fileId: string; mime?: string; maxPx?: number; region?: ImageRegion; cover?: ImageRegion[]; maxBytes?: number }): Promise<NormalizedImage>;
+  image?(input: { fileId: string; mime?: string; maxPx?: number; region?: ImageRegion; maxBytes?: number }): Promise<NormalizedImage>;
   /**
    * 17.11.2026 (task_d4pdwppg): a light copy of a stored video (blob id) – H.264 in MP4 with its index in front, short edge ≤ 720 px, ≈ 2.5 Mbit/s
    * (shared/model/video-preview.ts) – written by main's hidden preview window to a temp file of main's own; the caller stores it and removes the

@@ -13,8 +13,8 @@ const project = process.env.GCLOUD_PROJECT || 'demo-autark';
 const docs = `projects/${project}/databases/(default)/documents`;
 const base = `http://127.0.0.1:${PORT}/v1/${docs}`;
 const json = { 'content-type': 'application/json' };
-const sealed = (n) => Buffer.alloc(n, 7).toString('base64');
-const v1 = { integerValue: '1' };
+const str = (value) => ({ stringValue: value });
+const report = (over = {}) => ({ text: str('It broke'), at: { integerValue: String(Date.now()) }, ...over });
 const unsigned = (claims) => `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify({ iss: 'x', aud: project, user_id: 'u1', sub: 'u1', ...claims })).toString('base64url')}.`;
 const OWNER = 'owner@example.test';
 const ownerToken = unsigned({ email: OWNER, email_verified: true });
@@ -44,7 +44,7 @@ const value = async (path, field) => {
   const j = await res.json();
   return Number(j.fields?.[field]?.integerValue ?? 0);
 };
-const create = async (id, fields) => (await fetch(`${base}/feedback?documentId=${encodeURIComponent(id)}&mask.fieldPaths=v`, { method: 'POST', headers: json, body: JSON.stringify({ fields }) })).status;
+const create = async (id, fields) => (await fetch(`${base}/feedback?documentId=${encodeURIComponent(id)}&mask.fieldPaths=at`, { method: 'POST', headers: json, body: JSON.stringify({ fields }) })).status;
 const patch = async (path, fields, headers = {}) => (await fetch(`${base}/${path}?${Object.keys(fields).map((f) => `updateMask.fieldPaths=${f}`).join('&')}`, { method: 'PATCH', headers: { ...json, ...headers }, body: JSON.stringify({ fields }) })).status;
 const del = async (path) => (await fetch(`${base}/${path}`, { method: 'DELETE' })).status;
 
@@ -82,17 +82,19 @@ if (!seed.ok) { console.log(`FAIL could not seed admin/owners: ${seed.status}`);
 
 const cases = [
   // ── feedback mailbox: anyone may write ONE new row (create); nobody reads, updates or deletes ──
-  ['feedback: v + sealed', () => create('11111111-1111-4111-8111-111111111111', { v: v1, sealed: { bytesValue: sealed(1000) } }), 200],
-  ['feedback: with exp 30 d', () => create('22222222-2222-4222-8222-222222222222', { v: v1, sealed: { bytesValue: sealed(1000) }, exp: { timestampValue: new Date(Date.now() + 30 * 864e5).toISOString() } }), 200],
-  ['feedback: exp 40 d', () => create('33333333-3333-4333-8333-333333333333', { v: v1, sealed: { bytesValue: sealed(10) }, exp: { timestampValue: new Date(Date.now() + 40 * 864e5).toISOString() } }), 403],
-  ['feedback: extra field', () => create('66666666-6666-4666-8666-666666666666', { v: v1, sealed: { bytesValue: sealed(10) }, note: { stringValue: 'x' } }), 403],
-  ['feedback: id with a dot', () => create('bad.id', { v: v1, sealed: { bytesValue: sealed(10) } }), 403],
-  ['feedback: sealed 1 MB', () => create('88888888-8888-4888-8888-888888888888', { v: v1, sealed: { bytesValue: sealed(1000000) } }), 403],
+  ['feedback: text + at', () => create('11111111-1111-4111-8111-111111111111', report()), 200],
+  ['feedback: with screenshot and origin', () => create('22222222-2222-4222-8222-222222222222', report({ image: str('data:image/jpeg;base64,' + 'A'.repeat(900000)), appVersion: str('0.3.30'), device: str('Windows'), company: str('Acme') })), 200],
+  ['feedback: no text', () => create('33333333-3333-4333-8333-333333333333', { at: { integerValue: '1' } }), 403],
+  ['feedback: empty text', () => create('44444444-4444-4444-8444-444444444444', report({ text: str('') })), 403],
+  ['feedback: text too long', () => create('55555555-5555-4555-8555-555555555555', report({ text: str('x'.repeat(20001)) })), 403],
+  ['feedback: extra field', () => create('66666666-6666-4666-8666-666666666666', report({ note: str('x') })), 403],
+  ['feedback: screenshot too large', () => create('77777777-7777-4777-8777-777777777777', report({ image: str('A'.repeat(950001)) })), 403],
+  ['feedback: id with a dot', () => create('bad.id', report()), 403],
   ['feedback: public list', () => get('feedback'), 403],
   ['feedback: public get', () => get('feedback/11111111-1111-4111-8111-111111111111'), 403],
   ['feedback: public delete', () => del('feedback/11111111-1111-4111-8111-111111111111'), 403],
-  ['feedback: public patch of an existing row is an update, refused', () => patch('feedback/11111111-1111-4111-8111-111111111111', { sealed: { bytesValue: sealed(6) } }), 403],
-  ['feedback: public overwrite', () => patch('feedback/11111111-1111-4111-8111-111111111111', { v: v1, sealed: { bytesValue: sealed(5) } }), 403],
+  ['feedback: public patch of an existing row is an update, refused', () => patch('feedback/11111111-1111-4111-8111-111111111111', { text: str('changed') }), 403],
+  ['feedback: public overwrite', () => patch('feedback/11111111-1111-4111-8111-111111111111', report()), 403],
   ['feedback: the owner cannot read either', () => get('feedback', { authorization: `Bearer ${ownerToken}` }), 403],
 
   // ── download counters ──

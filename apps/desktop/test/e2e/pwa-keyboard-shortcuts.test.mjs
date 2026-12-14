@@ -35,7 +35,7 @@ test('the palette opens the list of keyboard shortcuts, and Escape gives the key
 
   await page.keyboard.press('ControlOrMeta+k');
   const newChat = page.locator('.palette-row', { hasText: 'New chat' });
-  await page.locator('.palette-row', { hasText: 'Watch how it works' }).waitFor();
+  await page.locator('.palette-row', { hasText: 'Feedback' }).waitFor();
   assert.equal(await newChat.count(), 0);
   await page.locator('.palette-input').fill('shortcut');
   const entry = page.locator('.palette-row', { hasText: 'Keyboard shortcuts' });
@@ -64,7 +64,7 @@ test('the palette opens the list of keyboard shortcuts, and Escape gives the key
   await page.setViewportSize({ width: 390, height: 780 });
   await page.locator('.mobile-shell').waitFor();
   await page.keyboard.press('ControlOrMeta+k');
-  await page.locator('.palette-row', { hasText: 'Watch how it works' }).waitFor(); // no query: every action is listed
+  await page.locator('.palette-row', { hasText: 'Feedback' }).waitFor(); // no query: every action is listed
   assert.equal(await entry.count(), 0, 'the phone layout does not offer it');
   assert.equal(await newChat.count(), 0);
   await page.keyboard.press('Escape');

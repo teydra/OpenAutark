@@ -91,11 +91,11 @@ test("what acts on the PC's own screen: the owner's phone over a secure transpor
   }
 });
 
-/** Every quoted method name in the Settings pages' sources (and the feedback inbox they open). */
+/** Every quoted method name in the Settings pages' sources. */
 function pageMethods(): Map<string, string[]> {
   const known = new Set(table.methods());
   const dir = path.join(SRC, 'ui/settings');
-  const files = [...readdirSync(dir).filter((name) => /\.tsx?$/.test(name)).map((name) => path.join(dir, name)), path.join(SRC, 'ui/feedback/FeedbackInbox.tsx')];
+  const files = readdirSync(dir).filter((name) => /\.tsx?$/.test(name)).map((name) => path.join(dir, name));
   const found = new Map<string, string[]>();
   for (const file of files) {
     for (const match of readFileSync(file, 'utf8').matchAll(/'([a-zA-Z]+\.[a-zA-Z]+)'/g)) {

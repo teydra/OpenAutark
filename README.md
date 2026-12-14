@@ -232,7 +232,7 @@ pages.
 
 | Service | What for | When |
 |---|---|---|
-| Feedback mailbox (Google Firestore, project of ours) | A report you send from the feedback form. It is sealed on your PC for our team's key (X25519, AES-GCM), so Google cannot read it. A report an agent writes waits for your OK | When you press Send |
+| Feedback mailbox (Google Firestore, project of ours) | A report you send from the feedback page: your text, a screenshot if attached, app version and device. Over HTTPS, not end-to-end encrypted: we can read it. In Trust AI mode an agent may report a problem too, as your feedback setting allows | When you press Send |
 | `claude.ai`, `chatgpt.com`, `aka.ms` | Official installers of Claude Code, Codex and PowerShell | When you let Autark install one |
 | Websites | The browser beside the chat and the agents' web tools open the pages you or they ask for; a typed search goes to Google | When used |
 

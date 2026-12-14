@@ -1,8 +1,7 @@
 // Electron window check of the first run (B-085: choice → AI → About you) with the demo engine in an
 // isolated test profile:
 //   * a new profile opens on the Tasks page's place with the first-run layer (.first-run-view) at the choice card (step
-//     'tour', no step line; the feedback video also behind its "Watch how it works" link, tour-window.test.mjs covers the
-//     player) – "Set up my team" goes directly to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
+//     'tour', no step line) – "Set up my team" goes directly to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
 //     sidebar and the frame's header row stay where they always are;
 //   * "Connect to an existing company" opens the Connect card ("Enter a code" of Settings › Devices – identity-sync P5:
 //     no role, no code of its own yet) without writing a step; the frame does not move; Back returns to the choice;
@@ -122,7 +121,6 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await layer.locator('.tour-player').count(), 0, 'no feedback video in the first run');
   const setUpButton = choice.locator('button.first-run-choice', { hasText: 'Set up my team' });
   assert.ok(await setUpButton.isVisible(), 'the first choice');
-  assert.ok(await choice.getByRole('button', { name: 'Watch how it works' }).isVisible(), 'the video link');
 
   // "Connect to an existing company": the Connect card in the cards' column; Back returns to the choice.
   const connectButton = choice.locator('button.first-run-choice', { hasText: 'Connect to an existing company' });
@@ -161,7 +159,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const toAi = async () => {
     await setUpButton.click();
     await page.locator('.first-run-card[data-card="first-run-ai"]').waitFor({ timeout: 15_000 });
-    assert.equal(await page.locator('dialog.tour-dialog[open]').count(), 0, 'Set up my team must not open the feedback video');
+    assert.equal(await page.locator('dialog.tour-dialog[open]').count(), 0, 'Set up my team opens no dialog');
     assert.equal((await settings()).onboarding.step, 'ai');
     assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 1 of 3');
   };

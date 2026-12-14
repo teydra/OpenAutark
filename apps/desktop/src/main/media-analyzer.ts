@@ -80,7 +80,7 @@ export class MediaAnalyzer {
   }
 
   /** B-058 G10: a stored image (or a region of it) as JPEG/PNG ≤ maxPx. Same errors; HEIC/HEIF is unavailable. */
-  image(input: Parameters<typeof imageRequest>[0]): Promise<NormalizedImage> { // 21.11.2026: with cover and maxBytes
+  image(input: Parameters<typeof imageRequest>[0]): Promise<NormalizedImage> { // 21.11.2026: with maxBytes
     return this.enqueue(() => ({ kind: 'image', request: imageRequest(input) })) as Promise<NormalizedImage>;
   }
 

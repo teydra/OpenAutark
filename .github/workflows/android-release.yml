@@ -202,7 +202,7 @@ jobs:
             } elseif (-not ($manifest -cmatch 'BIND_ACCESSIBILITY_SERVICE')) { throw "$name lacks phone use." }
             $zip = [IO.Compression.ZipFile]::OpenRead($apk)
             try { $entries = @($zip.Entries.FullName) } finally { $zip.Dispose() }
-            foreach ($asset in 'assets/tour.html', 'assets/ui/index.html', 'assets/ui/ui.json', 'assets/usage/receiver.json') {
+            foreach ($asset in 'assets/ui/index.html', 'assets/ui/ui.json', 'assets/usage/receiver.json') {
               if ($entries -cnotcontains $asset) { throw "$name lacks $asset." }
             }
             & $zipalign -c -P 16 4 $apk

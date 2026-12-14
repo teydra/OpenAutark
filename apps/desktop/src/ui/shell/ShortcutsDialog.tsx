@@ -3,7 +3,6 @@
 // Owns: the dialog and reading where it is shown. Never: remaps or handles a key (shortcuts-model.ts holds the rows).
 
 import { Dialog } from '../lib/ui.tsx';
-import { canSendFeedback } from '../feedback/direct.ts';
 import { bridge, os, platform } from '../lib/platform.ts';
 import { can } from '../lib/session.ts';
 import { shortcutsOpen } from '../lib/shell-state.ts';
@@ -17,7 +16,6 @@ function ShortcutList() {
     mac: os === 'mac',
     desktopApp,
     enterSends: enterSendsHere(),
-    feedback: Boolean(bridge?.onFeedbackKey) && canSendFeedback(),
     bubble: desktopBubble.value.available,
     global: desktopApp && !desktopBubble.value.wayland,
     stopWork: can('work.stop'),

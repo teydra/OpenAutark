@@ -3,9 +3,7 @@
 # app/build/outputs/apk/release/autark-android.apk with its record autark-android.json (version, SHA-256, signer), which
 # the release PC's publish scripts take; with -Lite also autark-android-lite.apk (no AccessibilityService) for the website.
 # APKs are the site flavor (they download and install their own update: REQUEST_INSTALL_PACKAGES, UpdateReceiver); Play
-# bundles are the play flavor (neither – Play updates them). Every build first bundles the feedback video page
-# (16.11.2026 F15: apps/desktop/scripts/tour-page.mjs, esbuild as the desktop build) into app/build/generated/tour/tour.html,
-# which the APK carries as assets/tour.html (app/build.gradle), and the interface (owner 27.11.2026: apps/desktop's
+# bundles are the play flavor (neither – Play updates them). Every build first bundles the interface (owner 27.11.2026: apps/desktop's
 # `node scripts/build.mjs --only ui`, its app/ui copied to app/build/generated/ui/ui with its list ui.json from
 # scripts/ui-list.mjs, carried as assets/ui/); a release APK without either fails. A newer interface is published apart,
 # file by file into the versioned release, with apps/desktop's `node scripts/ui-publish.mjs --tag vX.Y.Z --key-env AUTARK_UI_KEY` (README). Never: installs,
@@ -59,11 +57,6 @@ try { New-Item -ItemType Directory -Path $lock -ErrorAction Stop | Out-Null }
 catch { throw "Another heavy check owns $lock. Run this build after that check finishes." }
 try {
     & (Join-Path $root 'test.ps1')
-    # The feedback video before pairing (IntroTour.java): the PC tour's phone variant as one page, from apps/desktop.
-    $tourPage = Join-Path $root 'app/build/generated/tour/tour.html'
-    $tour = Invoke-Native 'node' @((Join-Path $repository 'apps/desktop/scripts/tour-page.mjs'), $tourPage)
-    $tour.output | ForEach-Object { $_ }
-    if ($tour.code -ne 0 -or -not (Test-Path -LiteralPath $tourPage -PathType Leaf)) { throw 'The feedback video page (tour.html) was not built; run npm install in apps/desktop once.' }
     # The app's own interface (owner 27.11.2026; relay/UiFiles answers it on the company's origin): the desktop's UI build,
     # copied whole to app/build/generated/ui/ui, which the APK carries as assets/ui/.
     $desktop = Join-Path $repository 'apps/desktop'
@@ -130,14 +123,11 @@ try {
             if (-not ($siteTree.output -match 'REQUEST_INSTALL_PACKAGES') -or -not ($siteTree.output -match 'UpdateReceiver')) { throw "$apkFile lacks its own updater (REQUEST_INSTALL_PACKAGES, UpdateReceiver)." }
             # Without it Android 12+ asks the person at every update, whatever SelfUpdate requests.
             if (-not ($siteTree.output -match 'UPDATE_PACKAGES_WITHOUT_USER_ACTION')) { throw "$apkFile lacks UPDATE_PACKAGES_WITHOUT_USER_ACTION: Android would ask at every update." }
-            # The feedback video before pairing travels in the APK (IntroTour shows none without it).
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             $zip = [IO.Compression.ZipFile]::OpenRead($apkFile)
             try {
-                $hasTour = @($zip.Entries | Where-Object { $_.FullName -eq 'assets/tour.html' }).Count -gt 0
                 $hasUi = @($zip.Entries | Where-Object { $_.FullName -eq 'assets/ui/index.html' -or $_.FullName -eq 'assets/ui/ui.json' }).Count -eq 2
             } finally { $zip.Dispose() }
-            if (-not $hasTour) { throw "$apkFile lacks assets/tour.html (the feedback video)." }
             if (-not $hasUi) { throw "$apkFile lacks assets/ui/index.html or its list ui.json (the app's own interface)." }
             # The two website APKs differ in phone use: only the full one declares the AccessibilityService.
             if ($apkFile -eq $liteBuilt) {
