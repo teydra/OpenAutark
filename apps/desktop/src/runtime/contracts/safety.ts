@@ -26,8 +26,9 @@ export interface SecretService {
    * from – provenance only, never a restriction; kept on edits. Owner 29.10.2026 (a catalog like a skill): `route`
    * the catalog area (absent: kept, or chosen automatically – autoSecretRoute), `tags` usage tags (information only).
    * There is no site restriction of any kind: nobody – neither the app nor the person – ties a secret to sites.
+   * In-process renewal uses `updateOnly` to replace an existing standalone entry without ever creating one.
    */
-  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }): Promise<SecretInfo>;
+  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }, options?: { updateOnly: true }): Promise<SecretInfo>;
   remove(id: string): void;
   /**
    * Decrypts for in-process use by a tool at the last moment; never logged. Owner 29.10.2026: a secret works everywhere – any site, command, header or app; `domain` (where it

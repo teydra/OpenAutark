@@ -216,11 +216,12 @@ export class GoogleCalendar implements SignInProvider {
 
   /** Removing the connection: invalidate locally before waiting for a best-effort revoke. */
   async disconnect(source: SourceRecord): Promise<void> {
-    if (source.generation && !this.invalidate(source)) return;
+    const invalidated = source.generation && this.invalidate(source);
+    if (!invalidated && !this.d.repo.googleRemovalCurrent(source)) return;
     this.consent.stop();
     if (!source.secretId) return;
     const token = await this.tokens.refreshToken(source.secretId);
-    if (token) await revokeToken(this.d.fetch, GOOGLE_PRESET, token);
+    if (token && this.d.repo.googleRemovalCurrent(source)) await revokeToken(this.d.fetch, GOOGLE_PRESET, token);
   }
 
   stop(): void {

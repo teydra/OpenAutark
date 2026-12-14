@@ -101,11 +101,11 @@ export async function revokeToken(fetchFn: FetchFn, preset: OAuthPreset, token: 
   } catch { /* gone already, or offline */ }
 }
 
-/** Saves a refresh token in the vault (a new value into `id` when given); the vault id. */
-export async function storeRefreshToken(secrets: RuntimeServices['secrets'], preset: OAuthPreset, token: string, id?: string): Promise<string> {
+/** Only consent may create a slot. Renewal replaces the value of an existing slot. */
+export async function storeRefreshToken(secrets: RuntimeServices['secrets'], preset: OAuthPreset, token: string, id?: string, options?: { updateOnly: true }): Promise<string> {
   const label = `${preset.label} sign-in`;
-  const saved = id
-    ? await secrets.save({ id, label, kind: 'token', value: token })
+  const saved = id || options?.updateOnly
+    ? await secrets.save({ id, label, kind: 'token', value: token }, options)
     : await secrets.save({ label, kind: 'token', value: token, source: preset.tokenHost,
       ...(preset.kind === 'google' ? { id: newId('sec'), createOnly: true, createdBy: SYSTEM_ID } : {}) });
   return saved.id;
@@ -158,21 +158,33 @@ export class AccountTokens {
     try { return await this.deps.secrets.use(secretId, SYSTEM_ID, this.deps.preset.tokenHost); } catch { return undefined; }
   }
 
-  private async renew(sourceId: string, secretId: string, key: string, check: () => void): Promise<string> {
-    let refresh: string;
-    try { refresh = await this.deps.secrets.use(secretId, SYSTEM_ID, this.deps.preset.tokenHost); }
+  private async readRefresh(secretId: string): Promise<string> {
+    try { return await this.deps.secrets.use(secretId, SYSTEM_ID, this.deps.preset.tokenHost); }
     catch (error) {
       if (this.deps.preset.kind === 'google' && !(error instanceof WorkforceError && error.code === 'not_found')) {
         throw new WorkforceError('unavailable', 'Google sign-in is unavailable.');
       }
       throw new ReconnectNeeded(this.deps.preset.name);
     }
+  }
+
+  private async renew(sourceId: string, secretId: string, key: string, check: () => void): Promise<string> {
+    const refresh = await this.readRefresh(secretId);
     const client = await this.deps.client(sourceId);
     check();
     const answer = await refreshAccess(this.deps.fetch, this.deps.preset, client, refresh, this.deps.clock.now());
     check();
+    // The slot can disappear or change while the provider answers, even without token rotation.
+    if (this.deps.preset.kind === 'google') {
+      if (await this.readRefresh(secretId) !== refresh) throw new WorkforceError('conflict', 'Calendar connection changed.');
+      check();
+    }
     if (answer.refreshToken && answer.refreshToken !== refresh) {
-      await storeRefreshToken(this.deps.secrets, this.deps.preset, answer.refreshToken, secretId);
+      try { await storeRefreshToken(this.deps.secrets, this.deps.preset, answer.refreshToken, secretId, { updateOnly: true }); }
+      catch (error) {
+        if (error instanceof WorkforceError && error.code === 'not_found') throw new ReconnectNeeded(this.deps.preset.name);
+        throw error;
+      }
       check();
     }
     this.hold(key, answer.accessToken, answer.expiresAt);

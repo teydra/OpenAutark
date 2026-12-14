@@ -231,13 +231,14 @@ export class SecretVault implements SecretService {
   }
 
   /** X05: a grouped row (or `groupId` + `field`) is saved through its group – route and tags go to the GROUP. */
-  async save(input: SecretSaveInput): Promise<SecretInfo> {
+  async save(input: SecretSaveInput, options?: { updateOnly: true }): Promise<SecretInfo> {
     const label = input.label.trim();
     if (!label) throw new WorkforceError('bad_request', 'A secret needs a label.');
     if (label.length > 120) throw new WorkforceError('bad_request', 'A secret name may have at most 120 characters.');
     if (!SECRET_KINDS.includes(input.kind)) throw new WorkforceError('bad_request', `Unknown secret kind: ${String(input.kind).slice(0, 20)}.`);
     const db = this.options.db;
     const existing = input.id ? db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [input.id]) : undefined;
+    if (options?.updateOnly && (!existing || existing.group_id || input.groupId)) throw new WorkforceError('not_found', 'Secret not found.');
     const description = this.redact(input.description ?? existing?.description ?? '').trim();
     if (description.length > 4000) throw new WorkforceError('bad_request', 'A secret description may have at most 4000 characters.');
     if (existing && existing.kind !== input.kind && !input.value && (RESHAPED.has(existing.kind) || RESHAPED.has(input.kind))) {
@@ -259,8 +260,9 @@ export class SecretVault implements SecretService {
     const tags = cleanTags(input.tags) ?? (existing ? json<string[]>(existing.tags ?? '[]', []) : []);
     const safe = (text: string) => this.redact(input.value ? text.split(input.value).join(`secret://${id}`) : text);
     if (existing) {
-      db.run(`UPDATE secrets SET label = ?, kind = ?, cipher = ?, hint = ?, domains = '[]', description = ?, source = ?, route = ?, tags = ? WHERE id = ?`,
+      const result = db.run(`UPDATE secrets SET label = ?, kind = ?, cipher = ?, hint = ?, domains = '[]', description = ?, source = ?, route = ?, tags = ? WHERE id = ?`,
         [safe(label), input.kind, cipher, hint, safe(description), source, route, toJson(tags.map(safe)), id]);
+      if (options?.updateOnly && !result.changes) throw new WorkforceError('not_found', 'Secret not found.'); // removed during encryption
     } else {
       db.run(`INSERT INTO secrets (id, label, kind, cipher, hint, agents, domains, created_at, description, conversation_id, created_by, source, route, tags) VALUES (?, ?, ?, ?, ?, '["*"]', '[]', ?, ?, ?, ?, ?, ?, ?)`,
         [id, safe(label), input.kind, cipher, hint, this.options.clock.now(), safe(description), input.conversationId ?? null, input.createdBy ?? null, source, route, toJson(tags.map(safe))]);

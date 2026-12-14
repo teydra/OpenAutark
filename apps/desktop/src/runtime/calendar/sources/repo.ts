@@ -7,6 +7,7 @@
 // Owns: SQL for calendar_sources. Never: a secret value, emits events, or decides a sync.
 
 import { randomBytes } from 'node:crypto';
+import { WorkforceError } from '../../../shared/errors.ts';
 import { bool, int, type Db } from '../../db/database.ts';
 import { nul, opt } from '../../store/rows.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -130,12 +131,31 @@ export class SourcesRepo {
       (!!source.generation && source.generation === live.generation && source.secretId === live.secretId));
   }
 
+  /** A replacement is left alone. A hidden or unreadable generation is no proof of invalidation. */
+  googleRemovalCurrent(source: SourceRecord): boolean {
+    const live = this.get(source.id);
+    if (!live || live.kind !== 'google' || live.ownerId !== source.ownerId) return false;
+    // get() deliberately hides generations for reconnect and mismatched accounts. Check the stored value too.
+    const state = this.kv.get<SourceState>(KV_NS, source.id);
+    const failure = () => new WorkforceError('unavailable', 'Could not confirm removal of the Google sign-in.');
+    if (!state || typeof state !== 'object' || Array.isArray(state)) throw failure();
+    if (source.generation && state.generation === source.generation) throw failure();
+    if (live.secretId !== source.secretId || live.generation) return false;
+    if (state.generation !== undefined) throw failure();
+    if (source.generation) {
+      const key = typeof state.account === 'string' && accountKeyOf(live.ownerId, state.account);
+      if (!key || !source.generation.startsWith(`${key}:`) || live.status !== 'reconnect') throw failure();
+    }
+    return true;
+  }
+
   invalidateGoogle(source: SourceRecord, error: string, at: number): boolean {
     return this.db.tx(() => {
       const live = this.get(source.id);
-      if (live?.kind !== 'google' || live.status === 'reconnect' || live.secretId !== source.secretId || live.generation !== source.generation) return false;
+      if (live?.kind !== 'google' || live.ownerId !== source.ownerId || live.status === 'reconnect' || live.secretId !== source.secretId || live.generation !== source.generation) return false;
       this.patch(source.id, { status: 'reconnect', error, syncToken: null, lastSyncAt: null });
       this.setState(source.id, { ...this.state(source.id), generation: undefined, horizon: undefined }, at);
+      if (source.generation && !this.googleRemovalCurrent(source)) throw new WorkforceError('conflict', 'Calendar connection changed.');
       return true;
     });
   }

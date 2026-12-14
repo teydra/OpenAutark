@@ -174,15 +174,17 @@ export class CalendarSourcesImpl implements CalendarSources {
 
   async remove(id: string, _by: string): Promise<void> {
     const record = this.require(id);
-    try { await this.providers[record.kind]?.disconnect?.(record); } catch { /* best effort: the source goes anyway */ }
+    await this.providers[record.kind]?.disconnect?.(record);
     if (record.kind === 'google') {
-      const live = this.repo.get(id);
-      if (!live || live.generation || live.secretId !== record.secretId) return; // replaced during remote revoke
-      this.pcWriter.withdraw(record); // the tombstone needs the account before the delete
-    }
-    this.rows.clear(record);
+      if (!this.repo.googleRemovalCurrent(record)) return;
+      this.rows.clear(record, () => {
+        this.pcWriter.withdraw(record); // the tombstone needs the account before the delete
+        if (!this.repo.googleRemovalCurrent(record)) throw new WorkforceError('conflict', 'Calendar connection changed.');
+        this.repo.delete(id);
+      });
+    } else this.rows.clear(record);
     if (record.secretId) { try { this.s.secrets.remove(record.secretId); } catch (error) { this.s.log?.warn('calendar source secret not removed', { sourceId: id, error: String(error).slice(0, 120) }); } }
-    this.repo.delete(id);
+    if (record.kind !== 'google') this.repo.delete(id);
     this.changed();
   }
 
