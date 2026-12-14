@@ -31,7 +31,7 @@ function rig() {
     accounts: { list: () => [{ provider: 'codex', enabled: true, status: 'ready' }] },
     modes: { get: () => MODE },
     runs: { item: () => ({ id: 'ri_1' }), updateItem: () => undefined },
-    db: { get: () => undefined },
+    db: { get: () => undefined, all: () => [] },
     devices: {
       self: () => ({ id: 'dev_self', name: 'This PC', kind: 'pc', status: 'active', n: 1 }),
       list: () => [{ id: 'dev_self', name: 'This PC', kind: 'pc', status: 'active', n: 1 }, { id: 'dev_tower', name: 'Tower', kind: 'pc', status: 'active', n: 2 }],
@@ -125,6 +125,7 @@ test('17.11.2026: agents.create names the model and effort a new colleague\'s wo
 test('agents.templates lists every template, the secretary reporting to the person', async () => {
   const { manager, run } = rig();
   const out = await run(manager, 'agents.templates', {});
+  assert.equal(out.failed, false);
   const list = out.data as unknown as Array<Record<string, unknown>>;
   assert.equal(list.length, 18); // F-52: + ceo-assistant; B-078: + head
   assert.equal(list.find((template) => template.key === 'manager')?.role, 'Personal manager');

@@ -12,6 +12,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { clock, memoryDb, recordingBus } from '../store/helpers.ts';
+import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import { sendFile } from '../../../src/runtime/devices/send-file.ts';
@@ -92,7 +94,7 @@ function rig() {
     devices: fakeDevices(forwarded, pinged, waits),
     modes: { get: () => MODE },
     runs: { item: (_runId: string, item: { kind: string; data?: Record<string, unknown> }) => { items.push(item); return { id: `ri_${items.length}` }; }, updateItem: () => undefined },
-    db: { get: () => undefined },
+    db: { get: () => undefined, all: () => [] },
     secrets: { redact: (text: string) => text },
     files: { put: async () => ({ id: 'file_1' }) },
     org: { list: () => [], get: () => undefined },
@@ -132,6 +134,33 @@ test('MCP tools/list: remote tools get the optional device argument, other tools
   assert.equal(props(defs.find((tool) => tool.name === 'computer.windows')!.inputSchema).device, undefined, 'the definition itself is not changed');
   assert.match(registry.get('devices.list')!.description, /Tools with device: <number> run on any of the PCs/);
   assert.throws(() => registry.register({ ...recorder([]), name: 'screen.own', inputSchema: { type: 'object', properties: { device: { type: 'string' } } } }), /must not define its own "device"/);
+});
+
+test('a fresh journal executes local and forwarded calls once; an unreadable journal authorizes neither', async t => {
+  const { registry, services, base, runs, forwarded } = rig();
+  const db = memoryDb();
+  t.after(() => db.close());
+  services.db = db;
+  services.runs = new Journal({ db, bus: recordingBus().bus, clock: clock() });
+  const ctx = base();
+  services.runs.start({ id: ctx.runId, agentId: ctx.agent.id, trigger: 'manual' });
+  assert.equal(db.all('SELECT id FROM run_items').length, 0);
+  for (const [device, result] of [[1, 'peeked here'], [2, 'ran on dev_tower']] as const) {
+    const call = () => registry.call('screen.peek', { device, x: device }, ctx, `fresh_${device}`);
+    assert.equal(textOf(await call()), result);
+    assert.equal(textOf(await call()), result, 'a resend replays the journaled result');
+  }
+  assert.equal(runs.length, 1);
+  assert.equal(forwarded.length, 1);
+
+  db.exec('ALTER TABLE run_items RENAME TO inaccessible_items');
+  for (const device of [1, 2]) {
+    const out = await registry.call('screen.peek', { device }, ctx, `unreadable_${device}`);
+    assert.equal(out.isError, true);
+    assert.match(textOf(out), /withheld/);
+  }
+  assert.equal(runs.length, 1);
+  assert.equal(forwarded.length, 1);
 });
 
 test('device names a linked PC: the call is forwarded there without the argument and the summary names the PC', async () => {
@@ -186,7 +215,7 @@ test("unknown, revoked and non-PC numbers, names and 'this' are clear errors and
 test('B-080: without device, a home this PC does not forward to – removed, half-paired, unknown, or a PC this PC joined as an employee – leaves the call here', async () => {
   const { registry, services, forwarded, summaries, runs, base } = rig();
   const joined = new Set(['dev_tower']);
-  (services as { db: unknown }).db = { get: (_sql: string, params: string[]) => (joined.has(params[0]) ? { ...ROW, id: params[0], allow: '{"joinedAs":"employee"}' } : undefined) };
+  (services as { db: unknown }).db = { all: () => [], get: (_sql: string, params: string[]) => (joined.has(params[0]) ? { ...ROW, id: params[0], allow: '{"joinedAs":"employee"}' } : undefined) };
   for (const home of ['dev_old', 'dev_pending', 'dev_gone', 'dev_tower']) {
     const out = await registry.call('screen.peek', { x: 1 }, base({ deviceId: home }), `call_${home}`);
     assert.equal(textOf(out), 'peeked here', home);
@@ -224,6 +253,7 @@ test('a call received from a linked PC never travels on: runRemoteTool drops a d
   const registry = new Registry({ services: () => services });
   const services = {
     tools: registry,
+    db: { get: () => undefined, all: () => [] },
     // The person on Tower allowed agents from Laptop to use it (MP4).
     devices: { ...fakeDevices([]), self: () => ({ ...DEVICES[1], self: true }), list: () => DEVICES.map((device) => (device.id === 'dev_self' ? { ...device, allow: { control: true } } : device)) },
     settings: { get: () => ({ permissions: { grants: {} } }) },
@@ -264,6 +294,7 @@ test('B-080: on the PC that receives it, files.read, files.list and devices.send
     const registry = new Registry({ services: () => services });
     const services = {
       tools: registry, paths: { workspace },
+      db: { get: () => undefined, all: () => [] },
       // This is Tower: the call comes from Laptop.
       devices: { ...fakeDevices(forwarded), self: () => ({ ...DEVICES[1], self: true }), list: () => DEVICES.map((device) => ({ ...device, self: device.id === 'dev_tower' })) },
       secrets: { redact: (text: string) => text },
