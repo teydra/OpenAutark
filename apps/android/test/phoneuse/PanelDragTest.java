@@ -18,6 +18,11 @@ public final class PanelDragTest {
     }
 
     public static void main(String[] args) throws Exception {
+        check(TodoPlace.keyboardRoom(900, 48, 0) == 900, "floating keyboard leaves the panel free");
+        check(TodoPlace.keyboardRoom(900, 48, 348) == 600, "docked keyboard includes the navigation bar only once");
+        check(TodoPlace.keyboardRoom(240, 0, 360) == 1, "a transient oversized inset cannot give a negative height");
+        int room = TodoPlace.keyboardRoom(700, 40, 340);
+        check(TodoPlace.clamp(500, 220, room) == 180, "after resize the send row fits above the docked keyboard");
         int[] at = TodoPlace.movePanel(100, 300, -40.4f, 120.6f, 528, 400, 1080, 2400);
         check(at[0] == 60 && at[1] == 421, "follows the finger");
         at = TodoPlace.movePanel(100, 300, 900, 0, 528, 400, 1080, 2400);

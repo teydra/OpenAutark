@@ -115,19 +115,19 @@ public final class BubbleDraftTest {
         String busy = method(button, "boolean updateBusy()");
         check(busy.contains("BubbleDraft.holdsUpdate(look == Look.PANEL,") && busy.contains("!post.bare()")
                 && !busy.contains("draft.isEmpty()") && !busy.contains("field.length()"), "updateBusy: the panel, the work and files hold an update, the kept words do not");
-        String watcher = button.substring(button.indexOf("field.addTextChangedListener("), button.indexOf("input.addView(field"));
+        String watcher = button.substring(button.indexOf("field.addTextChangedListener("), button.indexOf("editorSlot.addView(field"));
         check(watcher.contains("keepSend(); keepDraft();"), "every change of the field's text is kept");
         String start = method(button, "void start()");
         check(start.contains("kept.restore()") && start.contains("draft = before.text;") && start.contains("draftCaret = before.caret;")
                 && start.contains("headId = before.recipient;"), "a new bubble brings the lost draft back, with its caret and recipient");
-        check(button.contains("if (draftCaret >= 0) field.setSelection(BubbleCaret.at(draftCaret, field.length()));"), "the caret comes back clamped to the text");
+        check(button.contains("BubbleCaret.restore(draft, draftStart, draftCaret)") && button.contains("field.setSelection(restored.start, restored.end);"), "the caret comes back clamped to the text");
         check(method(button, "private void draftSent()").contains("keepDraft();"), "Send (and Forget, which ends in draftSent) clears the kept draft");
         check(method(button, "void forgetDraft(String origin)").contains("draftSent();"), "Forget clears it");
         String close = method(button, "void close()");
         check(close.contains("draftWork.shutdown();") && !close.contains("draftWork.shutdownNow()"), "closing never cuts a write off");
         String keep = method(button, "private void keepDraft()");
         check(keep.contains("if (closed) return;") && keep.contains("kept.changed(text, caret, headDevice, headId);"), "the teardown never overwrites the kept words");
-        check(button.contains("draft = SpokenAudio.join(draft, words); keepDraft();") && button.contains("else { draft = next; keepDraft(); }"),
+        check(button.contains("BubbleCaret.insert(draft, draftStart, draftCaret, text)") && button.contains("if (field == null) { draft = text; draftStart = draftCaret = caret; keepDraft(); return; }"),
                 "words that land while the window is gone are kept too");
     }
 

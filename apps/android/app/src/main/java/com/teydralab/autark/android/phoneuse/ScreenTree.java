@@ -52,7 +52,15 @@ public final class ScreenTree {
      *  that says whose elements these are and whether the AI's finger reaches them. They come first: the PC shows only the
      *  first lines of a long tree. */
     public static List<Map<String, Object>> withOverlays(List<Node> overlays, Node app) {
+        return withOverlays(overlays, app, null);
+    }
+
+    static List<Map<String, Object>> withOverlays(List<Node> overlays, Node app, Node panel) {
         List<Map<String, Object>> out = new ArrayList<>();
+        if (panel != null) {
+            int[] remaining = { MAX };
+            panelActions(panel, String.valueOf(panel.pkg()), 0, remaining, out);
+        }
         for (Node overlay : overlays) {
             if (!overlay.visible() || out.size() >= MAX) continue;
             String id = overlay.id() == null ? "" : overlay.id();
@@ -69,6 +77,45 @@ public final class ScreenTree {
         }
         if (app != null) walk(app, -1, 0, out, null);
         return out;
+    }
+
+    static boolean isPanel(Node root, String ownPackage, String typingClass) {
+        return ownPackage.equals(String.valueOf(root.pkg())) && typingClass.equals(String.valueOf(root.cls())) && root.visible();
+    }
+
+    // Only named controls, never the activity tree. Even a button description can contain a person's name.
+    private static void panelActions(Node node, String pkg, int depth, int[] remaining, List<Map<String, Object>> out) {
+        if (--remaining[0] < 0 || depth > 60 || out.size() >= MAX || !node.visible() || node.password()
+                || !pkg.equals(String.valueOf(node.pkg())) || "EditText".equals(shortClass(node.cls()))) return;
+        String prefix = pkg + ":id/autark_action_";
+        String id = node.id();
+        if (id != null && id.startsWith(prefix) && id.length() > prefix.length() && node.clickable()) {
+            int[] b = node.bounds();
+            if (b == null || b.length != 4 || b[2] <= b[0] || b[3] <= b[1]) return;
+            if (out.isEmpty()) {
+                Map<String, Object> head = new LinkedHashMap<>();
+                head.put("depth", 0);
+                head.put("parent", -1);
+                head.put("cls", "AutarkOverlay");
+                head.put("desc", "Autark task panel");
+                out.add(head);
+            }
+            String label = id.substring(prefix.length()).replace('_', ' ');
+            Map<String, Object> action = new LinkedHashMap<>();
+            action.put("depth", 1);
+            action.put("parent", 0);
+            action.put("cls", "Button");
+            action.put("desc", Character.toUpperCase(label.charAt(0)) + label.substring(1));
+            action.put("clickable", true);
+            if (!node.enabled()) action.put("enabled", false);
+            action.put("bounds", java.util.Arrays.asList(b[0], b[1], b[2], b[3]));
+            out.add(action);
+            return;
+        }
+        for (int i = 0; remaining[0] > 0 && i < node.childCount(); i++) {
+            Node child = node.child(i);
+            if (child != null) panelActions(child, pkg, depth + 1, remaining, out);
+        }
     }
 
     private static void walk(Node node, int parent, int depth, List<Map<String, Object>> out, List<Node> visited) {

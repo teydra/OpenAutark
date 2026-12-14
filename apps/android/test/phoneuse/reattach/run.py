@@ -25,10 +25,13 @@ notify = service.index("public static void notifyChanged()", start)
 end = service.index("\n    }", notify)
 listeners = service[start:service.index("\n", end + 1)]
 
+start = service.index("private void startButton()")
+button = service[start:service.index("\n    }", start) + len("\n    }")]
+
 stubs = {
     "android.content.Context": """
         public static final int MODE_PRIVATE = 0;
-        private final SharedPreferences prefs = new SharedPreferences();
+        private static final SharedPreferences prefs = new SharedPreferences();
         public Context getApplicationContext() { return this; }
         public SharedPreferences getSharedPreferences(String name, int mode) {
             if (!name.equals("phone-use-disclosure")) throw new AssertionError(name);
@@ -88,7 +91,14 @@ stubs = {
         void finish() {}
         void openSettings() { throw new AssertionError("service already connected"); }
     """,
-    package + ".phoneuse.UseService": """
+    package + ".phoneuse.TodoButton": """
+        static int starts;
+        TodoButton(UseService service) {}
+        void start() { starts++; }
+    """,
+    package + ".phoneuse.UseService extends android.content.Context": """
+        private TodoButton todo;
+        """ + button + """
         static final long ASK_MS = 1000;
         static volatile int steps;
         private static final UseService current = new UseService();

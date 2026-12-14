@@ -12,7 +12,7 @@ import java.util.Random;
 public final class ScreenTreeTest {
     private static int assertions;
 
-    static final class Fake implements ScreenTree.Node {
+    static class Fake implements ScreenTree.Node {
         final String cls; final String text; final int[] bounds; final boolean visible; final boolean clickable; final boolean password;
         final List<ScreenTree.Node> children = new ArrayList<>();
         String id;
@@ -78,6 +78,53 @@ public final class ScreenTreeTest {
         equal(-1, seen.get(5).get("parent"));
         equal(5, seen.get(6).get("parent"));
         equal(rows.size(), ScreenTree.withOverlays(new ArrayList<>(), root).size());
+
+        // A typing activity is an application window. Only its marked actions precede the usual overlays and app.
+        String typing = "com.example.BubbleTyping";
+        String prefix = "com.example:id/autark_action_";
+        int[] box = {10, 20, 90, 60};
+        Fake action = new Fake("ImageView", "private title", box, true, true, false, prefix + "send_task") {
+            @Override public CharSequence desc() { return "private recipient"; }
+            @Override public boolean selected() { return true; }
+            @Override public boolean focused() { return true; }
+        };
+        Fake editor = new Fake("android.widget.EditText", "mint comet", box, true, true, false, action) {
+            @Override public CharSequence text() { throw new AssertionError("read draft"); }
+            @Override public CharSequence desc() { throw new AssertionError("read selection"); }
+        };
+        Fake panel = new Fake(typing, "private decor", box, true, false, false,
+                new Fake("FrameLayout", null, box, true, false, false, action) {
+                    @Override public CharSequence pkg() { return "other.app"; }
+                },
+                editor, new Fake("TextView", "private status", box, true, true, false),
+                new Fake("ImageView", null, box, false, true, false, prefix + "attach"),
+                new Fake("LinearLayout", null, box, true, false, false, action),
+                new Fake("ImageView", null, box, true, true, false, prefix + "collapse"));
+        check(ScreenTree.isPanel(panel, "com.example", typing));
+        check(!ScreenTree.isPanel(panel, "another.package", typing));
+        check(!ScreenTree.isPanel(root, "com.example", typing));
+        Fake reply = new Fake(typing, null, box, true, false, false, editor);
+        equal(rows, ScreenTree.withOverlays(List.of(), root, reply));
+        List<Map<String, Object>> open = ScreenTree.withOverlays(List.of(dot), root, panel);
+        equal(5 + rows.size(), open.size());
+        equal("Autark task panel", open.get(0).get("desc"));
+        equal(Map.of("cls", "Button", "desc", "Send task", "clickable", true, "bounds", List.of(10, 20, 90, 60),
+                "parent", 0, "depth", 1), open.get(1));
+        equal("Collapse", open.get(2).get("desc"));
+        check(!open.toString().contains("private"));
+        equal(3, open.get(4).get("parent"));
+        equal(-1, open.get(5).get("parent"));
+        equal(5, open.get(6).get("parent"));
+        // No readable app behind the panel. Keep only the same safe rows, even with no other overlays.
+        equal(open.subList(0, 3), ScreenTree.withOverlays(List.of(), null, panel));
+        equal(open.subList(0, 5), ScreenTree.withOverlays(List.of(dot), null, panel));
+        equal(List.of(), ScreenTree.withOverlays(List.of(), null, reply));
+        equal(rows, ScreenTree.flatten(root));
+        Map<String, Object> ordinary = ScreenTree.flatten(action).get(0);
+        equal("private title", ordinary.get("text"));
+        equal("private recipient", ordinary.get("desc"));
+        equal(true, ordinary.get("selected"));
+        equal(true, ordinary.get("focused"));
 
         Random random = new Random(7);
         for (int run = 0; run < 50; run++) {

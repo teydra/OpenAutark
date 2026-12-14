@@ -66,6 +66,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/EndSignal.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/CallLost.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/DotDodge.java'), (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/DotCall.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleCapture.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/ShotWait.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SpokenAudio.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SpokenPieces.java') +

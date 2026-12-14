@@ -42,13 +42,37 @@ final class TypeTarget {
         }
     }
 
-    private String job;
+    /** A capture is not a look until the final image exists. Check the same Android
+     *  node (including its window) at request, dispatch and publication; no bounds fallback. */
+    static final class Screenshot {
+        private final Field field;
+        private boolean dispatched;
+
+        Screenshot(Field field) { this.field = field; }
+
+        void dispatch(Field now) { dispatched = matches(now); }
+
+        private boolean matches(Field now) {
+            return field != null && field.key != null && now != null && now.key != null && field.same(now);
+        }
+    }
+
+    private UseState.Run job;
     private String pkg;
     /** The one field typing may go into: the latest look's focused field or the latest tap's field, whichever came last. */
     private Field aim;
 
+    /** Invalidate on admission, never in a late failure callback. Each step has its own Run instance. */
+    synchronized void beginScreenshot(UseState.Run step) {
+        looked(step, null, null);
+    }
+
+    synchronized void captured(UseState.Run step, Screenshot shot, Field now) {
+        if (job == step && pkg == null && shot.dispatched && shot.matches(now)) looked(step, now.pkg, now);
+    }
+
     /** phone.ui_tree or phone.screenshot of `job` saw app `pkgNow` with `focused` (null: no text field) having the focus. */
-    synchronized void looked(String job, String pkgNow, Field focused) {
+    synchronized void looked(UseState.Run job, String pkgNow, Field focused) {
         this.job = job;
         this.pkg = pkgNow;
         this.aim = focused;
@@ -56,14 +80,12 @@ final class TypeTarget {
 
     /** phone.tap of `job` in app `pkgNow` hit `field` (null: no text field under the finger). The newer tap replaces any
      *  earlier aim: after a tap beside every field, typing needs a new look that shows where the focus went. */
-    synchronized void tapped(String job, String pkgNow, Field field) {
-        this.job = job;
-        this.pkg = pkgNow;
-        this.aim = field;
+    synchronized void tapped(UseState.Run job, String pkgNow, Field field) {
+        looked(job, pkgNow, field);
     }
 
     /** null when `job` may type into `current` (the focused field, null: none) in app `pkgNow`; else the conflict message. */
-    synchronized String refuse(String job, String pkgNow, Field current) {
+    synchronized String refuse(UseState.Run job, String pkgNow, Field current) {
         if (pkg == null || !Objects.equals(job, this.job)) {
             return "I have not looked at this screen in this task yet: phone.ui_tree first, then tap the field.";
         }
