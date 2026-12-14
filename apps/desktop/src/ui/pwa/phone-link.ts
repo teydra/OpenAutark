@@ -6,12 +6,12 @@
 // app has a channel to a device of the company for the page. The socket opens once the state says up (at most
 // OPEN_LIMIT_MS, as lib/rpc.ts waits for any socket) and closes when it says down or the app's port goes; lib/rpc.ts then
 // reconnects as with any socket. The page's own calls take positive ids, the app's negative ones (one channel).
-// Owns: choosing the phone socket and the Android one. Never: holds keys, dials, or adds a token.
+// Owns: choosing the phone socket, the Android one and answering calls on the link. Never: holds keys, dials, or adds a token.
 
 import { OPEN_LIMIT_MS } from '../../shared/api/protocol.ts';
 import { hostedShell, type HostedSocket } from './hosted.ts';
 import { inNativeApp } from './native.ts';
-import { isCall } from '../../shared/link/frames.ts';
+import { isCall, type CallFrame } from '../../shared/link/frames.ts';
 import { onNative, sendNative } from './native-port.ts';
 
 /** The app's link state as its replayed 'link.state' says. */
@@ -110,6 +110,23 @@ export function phoneSocket(): HostedSocket | undefined {
   const hosted = hostedShell();
   if (hosted) return hosted.socket('/ws');
   return inNativeApp() ? new NativeLinkSocket() : undefined;
+}
+
+/** identity-sync P8: what this phone answers when a device of the company calls it on the link (ui/pwa/units.ts: the sync's window). */
+const served = new Map<string, (params: unknown) => Promise<unknown>>();
+
+/** Answers `method` when a device calls this phone on its link; returns the off switch. */
+export function serve(method: string, handler: (params: unknown) => Promise<unknown>): () => void {
+  served.set(method, handler);
+  return () => { if (served.get(method) === handler) served.delete(method); };
+}
+
+/** One call from the device: its handler's answer, or an error frame (never thrown). */
+export function serveCall(call: CallFrame, write: (frame: unknown) => void): void {
+  const handler = served.get(call.method);
+  const fail = (code: string, message: string) => { try { write({ id: call.id, error: { code, message } }); } catch { /* closed */ } };
+  if (!handler) { fail('not_found', `Unknown method ${call.method}.`); return; }
+  handler(call.params).then((result) => { try { write({ id: call.id, result: result ?? null }); } catch { /* closed */ } }, (error: unknown) => fail('conflict', String((error as Error)?.message ?? error).slice(0, 300)));
 }
 
 /** True inside a phone app: the page reaches a device over the link (no HTTP route of its own – media-stream.ts, files.ts). */
