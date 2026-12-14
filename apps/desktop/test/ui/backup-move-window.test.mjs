@@ -87,8 +87,7 @@ test('backups go to the data folder without Electron\'s own entries; the next st
   const launchedAt = Date.now();
   current = await launch(profile);
   ({ page, size } = current);
-  // The shell can precede the initial 'up'. Wait for this launch's renderer to
-  // show a chat absent from the backup before watching every runtime transition.
+  // Show a chat from this launch that the backup cannot contain.
   const info = await runtimeInfo(profile, 60_000, launchedAt);
   rpc = await connect(info.port, info.token);
   const manager = (await rpc.call('agents.list')).find(agent => agent.template === 'manager');
@@ -97,7 +96,7 @@ test('backups go to the data folder without Electron\'s own entries; the next st
   await page.locator('.chat-list .row-title', { hasText: local.title }).waitFor({ timeout: 20_000 });
   const original = await rpc.call('chats.get', { id: local.id });
   await page.evaluate(() => { location.hash = '#/settings/about'; });
-  const restoreRow = await checkSettingsRestore(page, profile, made);
+  const { row: restoreRow, checkRuntime } = await checkSettingsRestore(current.app, page, profile, made);
   await restoreRow.scrollIntoViewIfNeeded();
   await shot('backup-04-restore-refused-light');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -117,6 +116,7 @@ test('backups go to the data folder without Electron\'s own entries; the next st
   const status = await rpc.call('system.restoreStatus');
   assert.equal(status.staged, undefined);
   assert.equal(status.last, undefined);
+  await checkRuntime();
   t.diagnostic(`screenshots: ${shots}`);
   assert.deepEqual(relevant(current.errors), [], 'no renderer errors');
 });

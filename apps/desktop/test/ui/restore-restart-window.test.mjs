@@ -52,6 +52,7 @@ test('a refused restore keeps the running desktop and its chats intact', { timeo
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   await page.waitForSelector('.shell', { timeout: 60_000 });
   await app.evaluate(({ BrowserWindow }) => { const [win] = BrowserWindow.getAllWindows(); win.setSize(1280, 820); });
+  await page.waitForLoadState('load', { timeout: 20_000 });
   let loads = 0;
   page.on('load', () => { loads += 1; });
 
@@ -72,7 +73,7 @@ test('a refused restore keeps the running desktop and its chats intact', { timeo
   assert.ok(before.some(chat => chat.id === local.id && chat.title === local.title));
   assert.ok(!before.some(chat => chat.title === foreign.title));
   await page.evaluate(() => { location.hash = '#/settings/about'; });
-  const restoreRow = await checkSettingsRestore(page, profile, backup.path);
+  const { row: restoreRow, checkRuntime } = await checkSettingsRestore(app, page, profile, backup.path);
   await restoreRow.scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(shots, 'restore-01-refused-light.png') });
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -88,6 +89,7 @@ test('a refused restore keeps the running desktop and its chats intact', { timeo
   const status = await rpc.call('system.restoreStatus');
   assert.equal(status.staged, undefined);
   assert.equal(status.last, undefined);
+  await checkRuntime();
   assert.equal(loads, 0, 'the window was not reloaded');
 
   t.diagnostic(`screenshots: ${shots}`);
