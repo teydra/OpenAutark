@@ -146,9 +146,11 @@ How I think about the pick:
   TypeSafe Jev or Liquid d1 over the `decision` protocol, nimble or tev1 on a local server. Without one, a small chat model
   of what is connected stands in (Settings and `app.status` name it).
 - Search by meaning (`routing.embeddings`, what `vector.embed` and `vector.search` use, and `knowledge.find` beside its
-  words) is on by default: `"auto"` (the default) is this PC's own model, downloaded by itself a little after the start –
-  `"standard"` (bekko-embedding-v1-a8m, 130 MB, about 1 GB of RAM while it runs) on a PC with about 8 GB of RAM or more, else
-  `"small"` (bekko-static-embedding-v1, 52 MB, very fast). A person or I can pick `"standard"`, `"small"` or `"off"` too, or
+  words) is on by default. `"auto"` chooses by total RAM and downloads the model in the background when resources permit.
+  From 28,000 MB it picks `"large"` (IBM granite-embedding-97m-multilingual-r2, about 415 MB including the tokenizer,
+  2.3 GB of RAM while it runs). Below that it picks `"standard"` (bekko-embedding-v1-a8m, 130 MB, about 1 GB of RAM)
+  from 7,000 MB, otherwise `"small"` (bekko-static-embedding-v1, 52 MB, very fast).
+  A person or I can pick `"large"`, `"standard"`, `"small"` or `"off"` too, or
   `"<connection>:<model>"`, a connected embedding model (the tool `models.list` with `category` `"embeddings"` lists the ids) –
   for example an OpenAI key's `text-embedding-3-small`, DeepInfra's `Qwen/Qwen3-Embedding-8B`, `bge-m3` on Ollama. A connected
   model is used only when it is named; `"auto"` never sends notes to a server. Finding fuses both: each side's scores are scaled

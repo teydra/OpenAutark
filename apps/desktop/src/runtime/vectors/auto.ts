@@ -1,7 +1,8 @@
 // The search by meaning needs no setup (11.12.2026, owner: "standardmäßig ist immer eine intelligente Wortsuche drin … wird auch
-// verwendet"): while routing.embeddings picks one of this PC's own models (by default "auto": Standard from about 8 GB of RAM, else
-// Small – models/embeddings.ts), this fetches its files in the background START_DELAY_MS after the start (and again when the setting
-// changes), then queues every memory note for the model (services.knowledge.indexMeaning; the vectors' background queue embeds them,
+// verwendet"): while routing.embeddings picks one of this PC's own models (by default "auto" by total RAM – local-catalog.ts),
+// this fetches its files in the background START_DELAY_MS after the start (and again when the setting
+// changes). Large waits for busy turns, free memory or disk space and retries after RESOURCE_RETRY_MS. Once installed,
+// this queues every memory note for the model (services.knowledge.indexMeaning; the vectors' background queue embeds them,
 // resumable: a note that has its vector is skipped). Until the files are here nothing hands the search an embedder, so it goes by
 // words alone; a model change finds every note without a vector of the new model and embeds it again. A disk that would be left with
 // less than LOW_DISK_BYTES (checked by the download itself, voice/local/download.ts keepFree), or an isolated test profile
@@ -11,12 +12,16 @@
 // Owns: when the model's files are fetched and the notes queued. Never: embeds, ranks or changes a setting.
 
 import { rm, stat } from 'node:fs/promises';
+import os from 'node:os';
 import type { RuntimeServices } from '../contracts.ts';
 import { embeddingChoice } from '../models/embeddings.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { memoryFit } from '../../shared/model/local-speech-models.ts';
 import { modelDir, partFile, START_DELAY_MS } from '../voice/local/store.ts';
 import type { LocalEmbeddingKey } from './local-catalog.ts';
 import { localPossible, type LocalEmbedder } from './local-model.ts';
+
+const RESOURCE_RETRY_MS = 5 * 60_000;
 
 /** The folders of the MiniLM that 0.3.x downloaded for the search by meaning (135 MB): no model of this version uses them. */
 export const LEGACY_MODEL_IDS = ['embedding-minilm-l12-int8', 'embedding-minilm-l12-tokenizer'] as const;
@@ -61,16 +66,39 @@ export class SearchModelAuto {
   start(): void {
     if (this.offs.length || !localPossible(this.deps.enabled)) return;
     this.offs.push(this.deps.services().bus.on('settings.updated', () => { if (!this.armed) return; this.endUnchosen(); void this.check(); }));
-    this.timer = setTimeout(() => { this.timer = undefined; this.armed = true; void this.check(); }, this.deps.delayMs ?? START_DELAY_MS);
-    (this.timer as { unref?: () => void }).unref?.();
+    this.schedule(this.deps.delayMs ?? START_DELAY_MS);
   }
 
   stop(): void {
+    this.armed = false;
+    this.again = false;
+    this.clearTimer();
     this.download?.abort.abort();
     for (const off of this.offs.splice(0)) off();
-    if (this.timer) clearTimeout(this.timer);
+  }
+
+  /** The start delay and the wait for resources share one timer. */
+  private schedule(ms: number): void {
+    const timer = setTimeout(() => {
+      if (this.timer !== timer) return;
+      this.timer = undefined;
+      this.armed = true;
+      void this.check();
+    }, ms);
+    this.timer = timer;
+    (timer as { unref?: () => void }).unref?.();
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
-    this.armed = false;
+  }
+
+  private retryLarge(embedder: LocalEmbedder): void {
+    if (!this.armed || this.timer !== undefined || embedder.spec.key !== 'large') return;
+    // Waiting can free RAM, but cannot change the PC's total RAM or its reserve.
+    if (memoryFit(embedder.spec.ramMb, Math.round(os.totalmem() / 1_048_576)) === 'too-big') return;
+    this.schedule(RESOURCE_RETRY_MS);
   }
 
   /** Fetches the chosen local model when it is not here and queues the notes; a call while one runs asks for one more round after it. Resolves when it ended. */
@@ -96,14 +124,26 @@ export class SearchModelAuto {
     const s = this.deps.services();
     try {
       const choice = embeddingChoice(s, localPossible(this.deps.enabled));
+      if (this.armed && this.timer !== undefined) {
+        // Unrelated settings updates must neither bypass nor postpone a pending retry.
+        if (choice?.kind === 'local' && choice.model === 'large') return;
+        this.clearTimer();
+      }
       if (choice?.kind !== 'local') return;
       const embedder = this.deps.local(choice.model);
       if (!embedder.possible()) return;
       if (!embedder.ready()) {
+        if (choice.model === 'large' && s.memoryWaits?.()) return this.retryLarge(embedder);
         const abort = new AbortController();
         this.download = { model: choice.model, abort };
         s.log.info('search model download', { model: embedder.spec.id });
-        try { await embedder.install(abort.signal); } finally { this.download = undefined; }
+        try {
+          await embedder.install(abort.signal);
+        } catch (error) {
+          if (!abort.signal.aborted && error instanceof WorkforceError && error.code !== 'cancelled'
+            && (error.details?.memory === true || error.details?.disk === true)) this.retryLarge(embedder);
+          throw error;
+        } finally { this.download = undefined; }
         s.log.info('search model installed', { model: embedder.spec.id });
       }
       if (!this.tidied) { this.tidied = true; if (await removeLegacyModels(s.paths.data)) s.log.info('the older search model removed from this PC'); }
@@ -114,6 +154,7 @@ export class SearchModelAuto {
     } catch (error) {
       if (error instanceof WorkforceError && error.code === 'cancelled') s.log.info('search model download stopped', { error: error.message });
       else if (error instanceof WorkforceError && error.details?.disk === true) s.log.info('search model not downloaded: disk low', { error: error.message });
+      else if (error instanceof WorkforceError && error.details?.memory === true) s.log.info('search model not downloaded: memory low', { error: error.message });
       else s.log.warn('search model not ready', { error: String(error) });
     }
   }

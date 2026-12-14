@@ -1,5 +1,5 @@
 // Which embedding model serves the use "embeddings" (settings.json routing.embeddings). Default "auto": this PC's own model that
-// fits its RAM (vectors/local-catalog.ts: Standard from 7 GB, else Small) – words and meaning together, no setup. "standard",
+// fits its RAM (vectors/local-catalog.ts) – words and meaning together, no setup. "large", "standard",
 // "small" name one of this PC's models; "local" of older settings files reads as "auto"; "off": none –
 // finding goes by words alone (knowledge/words.ts); a model id "<account or provider>:<model>", listed or not: that model, and only
 // that (vectors of two models do not compare, so a choice that is unreachable says so instead of falling to another). Where this PC
@@ -25,7 +25,11 @@ export function localState(dataDir: string | undefined, model: LocalEmbeddingKey
   const spec = LOCAL_EMBEDDINGS[model];
   let here = false;
   try { here = dataDir !== undefined && embeddingReady(dataDir, spec); } catch { here = false; }
-  return { name: auto ? `Auto: ${spec.name}` : spec.name, ...(here ? {} : { note: 'The model is downloading – until it is here, finding goes by words' }) };
+  const name = auto ? `Auto: ${spec.name}` : spec.name;
+  if (here) return { name };
+  return { name, note: model === 'large'
+    ? 'Large needs enough free memory and disk space to download. Search uses words until it finishes downloading.'
+    : 'The model is downloading – until it is here, finding goes by words' };
 }
 
 export type EmbeddingChoice =

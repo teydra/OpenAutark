@@ -184,7 +184,7 @@ test('drivers: without a serial a step goes to the attached app phone even while
   const adbCalls: string[] = [];
   const adb = {
     available: async () => true,
-    devices: async () => [{ serial: '192.168.1.20:5555', state: 'device' }] as never[],
+    devices: async () => [{ serial: '192.168.1.20:5555', state: 'device', model: 'SM G960U' }] as never[],
     state: async () => ({}) as never,
     screenshot: async () => ({}) as never, uiTree: async () => ({}) as never,
     tap: async (serial: string | undefined) => { adbCalls.push(`tap ${serial}`); },
@@ -344,7 +344,7 @@ test('drivers: say goes to the app phone even while ADB has a ready phone; an AD
   const adbCalls: string[] = [];
   const adb = {
     available: async () => true,
-    devices: async () => [{ serial: '192.168.1.20:5555', state: 'device' }] as never[],
+    devices: async () => [{ serial: '192.168.1.20:5555', state: 'device', model: 'SM G960U' }] as never[],
     state: async () => ({}) as never,
     screenshot: async () => ({}) as never, uiTree: async () => ({}) as never, tap: async () => undefined, swipe: async () => undefined,
     type: async () => undefined, key: async () => 'KEYCODE_BACK', open: async () => '',

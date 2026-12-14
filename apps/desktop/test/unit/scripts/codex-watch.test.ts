@@ -83,7 +83,7 @@ test('comments are no entries; anything but version strings is unreadable', () =
 });
 
 test('release versions: pre-releases are, platform packages, ranges and injected text are not', () => {
-  for (const good of ['0.172.0', '0.171.0-alpha.13', '0.167.0-alpha.3.2', '1.0.0-beta']) assert.ok(isRelease(good), good);
+  for (const good of ['0.172.0', '0.171.0-alpha.13', '0.167.0-alpha.3.2', '1.0.0-beta', '1.0.0-alpha.01']) assert.ok(isRelease(good), good);
   for (const bad of ['0.172.0-win32-x64', '0.171.0-alpha.13-linux-arm64', '0.172.0-darwin-x64', 'v0.172.0', '0.172', '^0.172.0', ' 0.172.0',
     '0.172.0\n::error::x', '0.172.0$(id)', '0.172.0`id`', '0.172.0-a b', `1.0.0-${'a'.repeat(80)}`, '', 172, null, undefined]) {
     assert.ok(!isRelease(bad), String(bad));
@@ -253,6 +253,7 @@ test('the workflow runs daily and by hand; only that job may write issues', { sk
   const text = readFileSync(workflow, 'utf8').replaceAll('\r\n', '\n');
   assert.match(text, /^ {2}schedule:\n {4}- cron: '\d+ \d+ \* \* \*'\n {2}workflow_dispatch:/m);
   assert.doesNotMatch(text, /pull_request_target|secrets\.|: write-all/);
+  assert.ok(text.includes('      - apps/desktop/src/runtime/engines/codex/release.ts\n'));
   assert.equal(text.match(/: write$/gm)?.length, 1);
   const [, watching, dry] = text.split(/^ {2}(?:watch|dry-run):$/m);
   // The write job: only the schedule or a dispatch, and only on main.
