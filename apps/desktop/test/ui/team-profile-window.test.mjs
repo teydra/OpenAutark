@@ -72,6 +72,8 @@ test('team list, agent page and person page: added and edited in place, desktop 
   await go(`#/team/${lena.id}`);
   const view = page.locator('.agent-view .profile');
   await view.getByLabel('Name', { exact: true }).waitFor();
+  // the page fills its fields from the loaded agent: type only once they show it, or the load overwrites the typing
+  await until(async () => (await view.getByLabel('Role', { exact: true }).inputValue()) === 'Marketing lead', 'the agent page shows the loaded role');
   await view.getByLabel('Role', { exact: true }).fill('Head of marketing');
   await view.getByLabel('Role', { exact: true }).press('Enter');
   await until(async () => (await get(lena.id)).role === 'Head of marketing', 'the role is saved on Enter');
