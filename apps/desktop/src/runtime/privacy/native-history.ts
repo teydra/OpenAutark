@@ -7,6 +7,7 @@
 // Owns: the purge preconditions. Never: reads or edits provider files, or runs a CLI the person did not start.
 
 import path from 'node:path';
+import { SessionStore } from '../agents/sessions.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { Engine } from '../engines/types.ts';
@@ -48,8 +49,7 @@ export class NativeHistory {
     // purgeHistories holds the account before it yields, so a turn starting meanwhile waits for the
     // purge and starts fresh instead of resuming or writing a transcript being deleted.
     if (this.running(account.id)) throw new WorkforceError('conflict', 'A turn of this account is running. Try again when it has finished.');
-    const renewed = Number(this.d.db.get<{ n: number }>(`SELECT count(*) AS n FROM engine_sessions WHERE engine = 'claude' AND account_id = ?`, [account.id])?.n ?? 0);
-    this.d.db.run(`DELETE FROM engine_sessions WHERE engine = 'claude' AND account_id = ?`, [account.id]);
+    const renewed = new SessionStore(this.d.db).retireAccount('claude', account.id, this.d.clock.now());
     const outcome = await engine.purgeHistories(account);
     this.d.log?.info('claude histories purged', { accountId: account.id, purged: outcome.purged, renewed });
     return { accountId: account.id, label: account.label, purged: outcome.purged, renewed, ...(outcome.message ? { message: outcome.message } : {}) };

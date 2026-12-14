@@ -223,7 +223,7 @@ export class TurnExecutor {
 
     // Renew once (compaction + fresh session with the full projection) in the same run – only when
     // nothing external happened yet (else it is forgotten below); another folder: no chat line.
-    if (sessionEnded(attempt) && attempt.toolCalls === 0 && !request.signal.aborted) {
+    if (sessionEnded(attempt) && turn.fence?.matches(services.db) && attempt.toolCalls === 0 && !request.signal.aborted) {
       const folder = attempt.result.error?.details?.folder === true;
       const retry = { ...request, interruption: { at: services.clock.now(), reason: attempt.result.error?.message ?? 'The previous session ended.', note: restartNote({ cause: 'session', at: clockText(services.clock.now(), profileZone(services)) }) } };
       try { request.onStatus?.('starting a fresh session'); } catch { /* cosmetic */ }
@@ -376,6 +376,7 @@ export class TurnExecutor {
   /** Drops the binding and keeps finishTurn from saving the ended session again. */
   private forgetSession(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, request: TurnRequest, attempt: AttemptResult): AttemptResult {
     try {
+      if (!turn.fence?.matches(services.db)) return { ...attempt, result: { ...attempt.result, session: undefined } };
       new SessionStore(services.db).remove(plan.agent.id, plan.thread, turn.engine.id);
       services.runs.item(request.runId, { kind: 'note', data: { sessionDropped: 'ended' }, effectStatus: 'none' });
     } catch (error) {
@@ -387,7 +388,7 @@ export class TurnExecutor {
   /** The window the engine reported is kept with the session (renewal uses it when the catalog has none). */
   private rememberWindow(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, attempt: AttemptResult): void {
     const window = attempt.result.contextWindow;
-    if (!window || window <= 0 || !attempt.result.session || !turn.engine.caps.sessions) return;
+    if (!window || window <= 0 || !attempt.result.session || !turn.engine.caps.sessions || !turn.fence?.allows(services.db, attempt.result.session)) return;
     try { new SessionStore(services.db).setContextWindow(plan.agent.id, plan.thread, turn.engine.id, window); } catch (error) {
       services.log.warn('storing the context window failed', { agentId: plan.agent.id, error: String(error) });
     }

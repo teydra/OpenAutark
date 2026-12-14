@@ -11,10 +11,9 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { blobIdsOf } from '../../context/ledger/originals.ts';
 import { needBlob } from './blobs.ts';
 import { isCeoPc } from './home.ts';
-import { onlinePeers, pullItems, serveFetch } from './ledger-fetch.ts';
+import { onlinePeers, pullItems, serveFetch, visibleBlobs } from './ledger-fetch.ts';
 import { forgetHere } from './ledger-forget.ts';
 import { lookAtRecord } from './kinds/record.ts';
 
@@ -60,13 +59,7 @@ export async function fetchOriginals(s: RuntimeServices, agentId: string): Promi
          AND NOT EXISTS (SELECT 1 FROM run_items r WHERE r.id = substr(c.ref, 6))`, [agentId]).map((row) => row.id);
     await pullItems(s, agentId, missing, onlinePeers(s));
     if (!s.files || !s.paths) return;
-    const held = s.db.all<{ data: string }>(
-      `SELECT r.data FROM context_items c JOIN run_items r ON r.id = substr(c.ref, 6) WHERE c.agent_id = ? AND c.state <> 'hidden' AND c.ref LIKE 'item:%'`, [agentId]);
-    for (const { data } of held) {
-      let parsed: Record<string, unknown> = {};
-      try { parsed = JSON.parse(data) as Record<string, unknown>; } catch { continue; }
-      for (const blob of blobIdsOf(parsed)) await needBlob(s, blob);
-    }
+    for (const blob of visibleBlobs(s, agentId)) await needBlob(s, blob);
   } catch (error) {
     s.log.info('record originals not fetched', { agentId, error: errorText(error) });
   }

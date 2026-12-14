@@ -53,7 +53,7 @@ function setup(script: Script = {}) {
 }
 
 const acc = claudeAccount();
-const forkInput = (parentRef: string, patch: Partial<EngineForkInput> = {}): EngineForkInput => ({ runId: 'run_w1', agentId: 'ag_1', account: acc, parentRef, cwd: '/work', model: 'claude-sonnet-5-5', ...patch });
+const forkInput = (parentRef: string, patch: Partial<EngineForkInput> = {}): EngineForkInput => ({ beforeFork() {}, runId: 'run_w1', agentId: 'ag_1', account: acc, parentRef, cwd: '/work', model: 'claude-sonnet-5-5', ...patch });
 const turn = (patch: Record<string, unknown>) => turnInput({ account: acc, model: 'claude-sonnet-5-5', cwd: '/work', ...patch }).input;
 const PROJECTS = path.join(acc.home, 'projects');
 const rebuild = (engine: ClaudeEngine, tier: 'project' | 'path') => engine.rebuild({
@@ -202,4 +202,16 @@ test('deleting a fork that never ran drops it: a later turn requests rebase with
   const stale = await engine.run(turn({ runId: 'run_w1', session: { ref: forked.ref, generation: 1 } }));
   assert.equal(stale.error?.details?.rebase, true);
   assert.equal(cli.of('turn').length, 1, 'no new turn on the deleted fork');
+});
+
+test('a valid child cannot consume a deferred fork after its parent is retired, even during final dispatch', async t => {
+  const { engine, cli } = setup();
+  t.after(() => engine.dispose());
+  const parent = await rebuild(engine, 'path');
+  let live = true;
+  const fork = await engine.fork(forkInput(parent.ref, { beforeFork: () => { if (!live) throw new Error('parent retired'); } }));
+  const session = { ref: fork.ref, generation: 1 };
+  await assert.rejects(engine.run(turn({ session, beforeDispatch: () => { live = false; } })), /parent session changed/);
+  await assert.rejects(engine.run(turn({ session })), /parent session changed/);
+  assert.equal(cli.of('turn').length, 0);
 });

@@ -42,12 +42,14 @@ import { messageLevel, type Attachment, type Message } from '../../shared/model/
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt, previewText } from '../../shared/text/chat-names.ts';
 import { stampText } from './time.ts';
+import { durationText, sizeText } from './attachment-units.ts';
 import { isRecording, type AttachmentTexts } from './attachments.ts';
 import { secretLines } from '../secrets/metadata.ts';
 import { quote, speechNotes } from './speech-notes.ts';
 import { viaNote } from './via-note.ts';
 import { externalMemberLabel } from '../../shared/model/external-agents.ts';
 import { tombstoneOf } from '../../shared/model/message-changes.ts';
+import { isStatusEcho } from '../../shared/model/status-echo.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
 import { isPersonId } from '../../shared/model/people.ts';
@@ -61,7 +63,7 @@ import '../contracts/people.ts';
 import { hasMarks, markedForAgent, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { headAndTail, WHOLE_CHARS } from '../tools/outputs.ts';
 import { otherSide } from '../calls/call-row.ts';
-
+export { durationText };
 
 export const BODY_CAP = 6000;
 /** D15: one live-voice line as the agent reads it. */
@@ -86,6 +88,8 @@ export function neutralize(text: string): string {
 export interface RenderContext {
   services: RuntimeServices;
   agentId: string;
+  /** A ledger render can quote only other live lines in its thread. */
+  readQuote?(id: string, conversationId: string): Message | undefined;
   humanName: string;
   zone: string | undefined;
   now: number;
@@ -200,21 +204,6 @@ export function bodyText(message: Message, cap = BODY_CAP): string {
   return neutralize(body);
 }
 
-function sizeText(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${bytes} B`;
-}
-
-/** "0:42", "12:05", "1:02:03". */
-export function durationText(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, '0');
-  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
-}
-
 function mediaRow(ctx: RenderContext, fileId: string): ReturnType<MediaRepo['get']> {
   try { return new MediaRepo(ctx.services.db).get(fileId); } catch { return undefined; }
 }
@@ -276,9 +265,10 @@ export function attachmentLines(ctx: RenderContext, attachments: Attachment[], t
 
 /** A message of the same chat by id (another chat's never). */
 function sameChat(ctx: RenderContext, id: string, conversationId: string, byId: ReadonlyMap<string, Message>): Message | undefined {
-  let found = byId.get(id);
-  if (!found) { try { found = ctx.services.chats.message(id); } catch { /* not wired */ } }
-  return found?.conversationId === conversationId ? found : undefined;
+  try {
+    const found = ctx.readQuote ? ctx.readQuote(id, conversationId) : byId.get(id) ?? ctx.services.chats.message(id);
+    return found?.id === id && found.conversationId === conversationId ? found : undefined;
+  } catch { return undefined; }
 }
 
 /** C6: the lines by id and each edited message's newest notice among them (for replyLine, changeNotice). */
@@ -301,6 +291,7 @@ export function replyLine(ctx: RenderContext, message: Message, byId: ReadonlyMa
   if (!message.replyTo) return asked ? `(answer to the ask ${quote(asked)})` : undefined;
   if (!isLine(message) && byId.has(message.replyTo)) return undefined;
   const quoted = sameChat(ctx, message.replyTo, message.conversationId, byId);
+  if (quoted && isStatusEcho(quoted)) return undefined; // never repeat an omitted status echo through a reply
   // Review fix (two asks in one message): an answer names the ask it answers (its stored question), not the asking
   // message's first line.
   if (quoted && asked) return `(answer to ${quoted.authorId === ctx.agentId ? 'my' : `${authorName(ctx, quoted)}'s`} ask ${quote(asked)})`;
@@ -423,6 +414,7 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
   let legend = false; // the dictation marks are explained once, at the first person's line that holds them
   for (const message of messages) {
     if (message.kind === 'status') {
+      if (!options.whole && isStatusEcho(message)) continue; // the task says its state; a line asked for by its number comes as it is
       const notice = changeNotice(ctx, message, byId, latest);
       if (notice === null) continue; // nothing to add: the lines go on as if it were not there
       const text = notice ?? excerpt(message.meta.status?.text ?? message.body, 300);

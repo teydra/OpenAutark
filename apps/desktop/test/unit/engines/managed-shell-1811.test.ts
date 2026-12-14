@@ -113,7 +113,7 @@ test('18.11: a Codex agent thread opens and forks with its native shells off', a
   const e = new CodexEngine({ supervisor: testSupervisor(fake.spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/engine-cwd', version: '0.2.0', realpath: async (dir: string) => dir });
   const { input } = turnInput({ callTool: async () => ({ content: [{ type: 'text', text: 'exit 0' }] }) });
   const first = await e.run(input);
-  await e.fork({ runId: 'run_w1', agentId: 'ag_1', account: account(), parentRef: first.session!.ref, cwd: '/work', model: 'gpt-test' });
+  await e.fork({ beforeFork() {}, runId: 'run_w1', agentId: 'ag_1', account: account(), parentRef: first.session!.ref, cwd: '/work', model: 'gpt-test' });
   for (const method of ['thread/start', 'thread/fork']) {
     const [opened] = fake.sent(method);
     const features = opened.params.config?.features ?? {};

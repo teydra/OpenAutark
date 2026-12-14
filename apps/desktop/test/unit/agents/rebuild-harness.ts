@@ -42,14 +42,21 @@ export function rebuildingEngine(id: EngineId) {
 /** A context ledger with a settable view and marks (the LEDGER track's ContextLedger shape). */
 export function fakeLedger() {
   const state: { view: LedgerViewItem[]; need?: RebuildNeed; marked: LedgerItem[]; rebuilt: number[]; marks: Array<{ itemId: string; state: string; by: string }> } = { view: [], marked: [], rebuilt: [], marks: [] };
-  const item = (entry: LedgerViewItem): LedgerItem => ({ agentId: 'a', conversationId: 'c', itemId: entry.itemId, kind: entry.kind, order: entry.order, createdAt: 0, tokens: 10, title: entry.text.slice(0, 20), state: 'keep', origin: entry.origin });
+  const item = (entry: LedgerViewItem): LedgerItem => ({ runId: entry.runId, agentId: 'a', conversationId: 'c', itemId: entry.itemId, kind: entry.kind, order: entry.order, createdAt: 0, tokens: 10, title: entry.text.slice(0, 20), state: 'keep', origin: entry.origin });
   const ledger = {
     view: () => state.view,
+    projection: () => ({
+      through: Math.max(0, ...[...state.view, ...state.marked].map(row => row.order)),
+      changes: state.need ? [{ order: state.need.since, itemId: 'fixture', state: 'hidden' as const, changed: 1 }] :
+        state.marked.filter(row => state.marks.some(mark => mark.itemId === row.itemId)).map(row => ({ ...row, changed: 1 })).sort((a, b) => a.order - b.order),
+      notice: [...state.marked].sort((a, b) => b.order - a.order),
+      complete: true, view: state.view, unchanged: () => true,
+    }),
     needsRebuild: () => state.need,
     items: (_a: string, _c: string, opts?: { since?: number }) => [...state.view.map(item), ...state.marked].filter((entry) => entry.order >= (opts?.since ?? 0)),
     // KI-Runde 17.11.2026: the thread's chat lines (the real ledger adds the agent's own posted words; this fake records none).
     lines: () => [...state.view.map(item), ...state.marked].filter((entry) => entry.kind === 'message'),
-    rebuilt: (_a: string, _c: string, upTo: number) => { state.rebuilt.push(upTo); state.need = undefined; },
+    rebuilt: (_a: string, _c: string, proof: { through: number }) => { state.rebuilt.push(proof.through); state.need = undefined; },
     record: () => { throw new Error('not used'); }, original: () => undefined,
     mark: (_a: string, _c: string, marks: Array<{ itemId: string; state: LedgerItem['state']; by: string }>) => { // B-080: the fit's hides leave the view and stand as marks
       for (const mark of marks) {

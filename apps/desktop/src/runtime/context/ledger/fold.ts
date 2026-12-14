@@ -1,8 +1,7 @@
 // The agent's own fold (owner 29.11.2026: "die Haupt-KI macht das Compact-Ding selbst" – on its own model and session, no
 // helper model): context.fold takes items out of my context (by ids, or everything before an id but those I keep), puts my own
 // short text in an item's place (shown marked condensed, with its stamp back to the original) and may leave a hand-over to
-// myself. Nothing is lost: the ledger keeps every original and context.restore brings it back. The marks apply at my next
-// turn: the session is written anew from the ledger (agents/rebuild.ts why 'fold', ledger foldPending) on the current prompt and
+// myself. The marks apply on a successful rebuild: the session is written anew from the ledger (agents/rebuild.ts why 'fold', ledger foldPending) on the current prompt and
 // tools (KI-Texte 02.12.2026: a text that changed since – the feed's or a person's – stands in it from then on; unchanged, an engine that
 // reverts keeps its cache). Before that the text feed is looked at once (texts/service.ts beforeFold). context.list shows the items with
 // ids and sizes; once the session grew past NUDGE_TOKENS the live block's "## My context" (foldSection) names the biggest.
@@ -169,7 +168,7 @@ function twoMeant(raw: string, scope: Scope): string | undefined {
 }
 
 /** What an item takes in my context now, in tokens. */
-const nowTokens = (item: LedgerItem): number => (item.state === 'hidden' ? 0 : item.state === 'condensed' ? tokensOf(item.condensed?.length ?? 0) : item.tokens);
+const nowTokens = (item: LedgerItem): number => (item.state === 'hidden' || !item.tokens ? 0 : item.state === 'condensed' ? tokensOf(item.condensed?.length ?? 0) : item.tokens);
 
 /** One item: id, kind, size now (and before, when marked), first words. */
 function listLine(item: LedgerItem): string {
@@ -268,7 +267,7 @@ export function foldCopy(services: Pick<RuntimeServices, 'ledger'>, agentId: str
   return hideNamed({ agentId, thread, ledger, items: new Map(items.map((item) => [item.itemId, item])), turns: undefined, open: new Set(), copy: true }, input).hidden;
 }
 
-/** What one fold did, item by item, and what it saves from my next turn on. */
+/** What one fold did, item by item, and its estimated effect after a successful rebuild. */
 export function foldContext(services: Pick<RuntimeServices, 'ledger' | 'runs' | 'chats' | 'secrets' | 'db'>, place: FoldPlace & { runId: string }, input: FoldInput): string {
   const scope = scopeOf(services, place);
   if (typeof scope === 'string') return scope;
@@ -288,7 +287,7 @@ export function foldContext(services: Pick<RuntimeServices, 'ledger' | 'runs' | 
 
   if (refused.length) out.push(`left as they are: ${refused.join('; ')}`);
   if (!out.length) return 'context.fold needs hide, hideBefore, condense or handover.';
-  if (saved > 0) out.push(`About ${saved} tokens less in my context from my next turn on; context.restore brings any of them back.`);
+  if (saved > 0) out.push(`About ${saved} fewer tokens after a successful rebuild; context.restore can bring available originals back.`);
   const left = biggest(scope, NUDGE_ITEMS);
   out.push(left.length ? `Still big: ${left.map((item) => `${item.itemId} ${item.tokens}t`).join(', ')}.` : 'Nothing big is left in full.');
   return out.join('\n');
@@ -345,6 +344,6 @@ export function foldSection(services: Pick<RuntimeServices, 'ledger' | 'runs' | 
   return [
     '## My context',
     `My session holds about ${size} tokens, and I read all of it again on every step.${big.length ? ` My biggest older items: ${big.map((item) => `${item.itemId} ${item.kind} ${Math.round(item.tokens / 1000)}k "${item.title.slice(0, NUDGE_TITLE)}"`).join(', ')}.` : ''}`,
-    `What I no longer need I fold myself: ${FOLD_CALL} with hide [ids], hideBefore id (+ keep [ids]), condense [{id, text: my short text}] or a handover to myself. It applies from my next turn; context.restore brings anything back, context.list shows every id.`,
+    `What I no longer need I fold myself: ${FOLD_CALL} with hide [ids], hideBefore id (+ keep [ids]), condense [{id, text: my short text}] or a handover to myself. It applies on a successful rebuild; context.restore can bring available originals back, context.list shows visible ids.`,
   ].join('\n');
 }

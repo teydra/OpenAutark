@@ -4,6 +4,7 @@
 // record's change counter looked at now (the kind looks every second).
 // Owns: this rig only. Never: asserts anything.
 
+import { outputProof } from '../../../src/runtime/tools/outputs.ts';
 import { LedgerStore } from '../../../src/runtime/context/ledger/store.ts';
 import { receiveLedger } from '../../../src/runtime/devices/sync/ledger.ts';
 import { lookAtRecord } from '../../../src/runtime/devices/sync/kinds/record.ts';
@@ -45,7 +46,7 @@ export function journal(pc: Pc, runId: string, resultId: string, size = 40, stat
   }
   const callId = `call_${resultId}`;
   pc.h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES (?, ?, 1, 'tool_call', 'shell.exec', ?, ?)`, [`${resultId}_call`, runId, JSON.stringify({ callId, args: { cmd: 'ls' } }), at]);
-  pc.h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES (?, ?, 2, 'tool_result', 'shell.exec', ?, ?)`, [resultId, runId, JSON.stringify({ callId, output: 'x'.repeat(size) }), at]);
+  pc.h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES (?, ?, 2, 'tool_result', 'shell.exec', ?, ?)`, [resultId, runId, JSON.stringify({ callId, output: 'x'.repeat(size), outputProof: outputProof(['x'.repeat(size)]) }), at]);
 }
 
 /** One row of Mara's record as capture writes it; `state` marks it after. */

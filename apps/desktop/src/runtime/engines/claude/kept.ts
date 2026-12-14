@@ -139,7 +139,6 @@ export class ClaudeKept {
   private async line(proc: Proc, parser: ClaudeStreamParser, content: Array<Record<string, unknown>>, signal: AbortSignal, beforeDispatch?: () => void): Promise<KeptLine> {
     if (proc.dead) return { parser, interrupted: false, broken: true };
     if (signal.aborted) return { parser, interrupted: true, broken: false };
-    beforeDispatch?.();
     proc.usedAt = this.deps.now();
     const held = proc.idle.hold();
     let interrupted = false;
@@ -153,6 +152,7 @@ export class ClaudeKept {
     };
     signal.addEventListener('abort', onAbort, { once: true });
     try {
+      beforeDispatch?.();
       proc.lease.child.stdin?.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`);
       await finished;
     } finally {

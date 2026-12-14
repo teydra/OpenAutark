@@ -21,7 +21,8 @@ import { limitFromText } from '../quota-wait.ts';
 import { acpDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
 import type { SecurityService } from '../../security/service.ts';
 import { acpAllowed } from './permissions.ts';
-import { WaitedSteps } from '../codex/native-gate.ts';
+import { GuardedReply } from '../line-rpc.ts';
+import { approvalAttempt, WaitedSteps } from '../codex/native-gate.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 
 const CANCEL_GRACE_MS = 10_000;
@@ -83,6 +84,7 @@ async function applyConfig(proc: AcpProcess, session: LiveSession, input: Engine
   for (let i = 0; i < 3; i++) {
     const next = nextConfigRequest(session.id, session.config, input.model, input.effort);
     if (!next) return;
+    input.beforeDispatch?.();
     try { next.apply(await proc.conn.request(next.method, next.params, 20_000)); }
     catch { emit({ type: 'status', note: 'model choice not applied' }); return; }
   }
@@ -108,23 +110,30 @@ export async function runAcpTurn(args: {
   let giveUp!: () => void;
   const unconfirmed = new Promise<'unconfirmed'>((resolve) => { giveUp = () => resolve('unconfirmed'); });
 
+  let prompting = false;
+  const owner = approvalAttempt(input, { ref: session.id, generation: input.session?.generation ?? 1 },
+    () => prompting && proc.running && proc.sessions.get(session.id) === session && session.turn === turn);
   const turn: SessionTurn = {
+    revoke: owner.revoke,
     update: (update) => applyUpdate(state, update, emit),
     permission: async (params) => {
       const options = Array.isArray(params.options) ? params.options : [];
       const call = isRecord(params.toolCall) ? params.toolCall : {};
-      if (input.signal.aborted) return permissionOutcome(options, 'cancel');
+      const cancelled = permissionOutcome(options, 'cancel');
+      if (!prompting || params.sessionId !== session.id || !owner.current()) return cancelled;
+      const allow = () => owner.current() ? new GuardedReply(permissionOutcome(options, 'allow'), cancelled, owner.current) : cancelled;
       if (isHubPermission(call, options)) {
         const id = str(call.toolCallId);
         if (id) state.hubCalls.set(id, hubToolOf(call) ?? nameFromId(id) ?? 'workforce');
-        return permissionOutcome(options, 'allow');
+        return allow();
       }
       // Native ACP tools may ask before executing. A rejection option has no field for a reason.
       const command = (call.kind === 'execute' || call.kind === undefined) && isRecord(call.rawInput) ? str(call.rawInput.command) : undefined;
       if (input.readOnly || (command && shellPhoneRefusal(command))) return permissionOutcome(options, 'deny');
       // Sicher-Runde 19.11.2026: Secure mode – the agent's own step goes through the gate (permissions.ts).
-      if (args.security) return permissionOutcome(options, (await acpAllowed(args.security, { agentId: input.agentId, runId: input.runId }, call, input.signal, waited)) ? 'allow' : 'deny');
-      return permissionOutcome(options, 'allow');
+      if (args.security && !await acpAllowed(args.security,
+        { agentId: input.agentId, runId: input.runId, attempt: owner.current }, call, owner.signal, waited)) return permissionOutcome(options, 'deny');
+      return allow();
     },
   };
   const onAbort = () => {
@@ -149,14 +158,22 @@ export async function runAcpTurn(args: {
       return result;
     };
     if (input.signal.aborted) return { ...base(), stop: 'interrupted', error: ERR.cancelled() };
+    if (!args.resumed) {
+      // Only a successful session/new in this attempt may announce a fresh
+      // binding. A result-only id or reopen never grants continuation rights.
+      input.beforeDispatch?.();
+      emit({ type: 'session', ref: session.id, generation: 1 });
+    }
     input.beforeDispatch?.();
     let answer: unknown;
+    prompting = true;
     try {
       answer = await Promise.race([proc.conn.request('session/prompt', { sessionId: session.id, prompt }, 0), unconfirmed]);
     } catch (error) {
       if (input.signal.aborted) return { ...base(), stop: 'interrupted', error: ERR.cancelled() };
       return { ...base(), ...failure(error, name, args.resumed) };
     }
+    owner.revoke();
     const result = base();
     const usage = promptUsage(answer);
     if (usage) {

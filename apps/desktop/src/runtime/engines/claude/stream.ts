@@ -28,7 +28,7 @@ import type { AccountLimits } from '../../../shared/model/providers.ts';
 import type { CacheTokens, EngineEvent } from '../types.ts';
 import { addCache, isRecord, num, str } from '../shared.ts';
 import { parseClaudeRateLimitEvent } from '../../accounts/limits.ts';
-import { boundOutput } from '../output.ts';
+import { eventOutput } from '../output.ts';
 import { billingText } from '../billing.ts';
 
 /** Our hub's MCP server name; its tools are ours (executed by the hub, not by Claude). */
@@ -238,8 +238,9 @@ export class ClaudeStreamParser {
           if (!isRecord(block) || block.type !== 'tool_result') continue;
           const id = str(block.tool_use_id) ?? '';
           const text = typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map((c) => (isRecord(c) && typeof c.text === 'string' ? c.text : '')).join('\n') : '';
+          const complete = !Array.isArray(block.content) || block.content.every(c => isRecord(c) && typeof c.text === 'string');
           // B-048 E1/E2: the full result (bounded) for the ledger; the summary stays the short line.
-          this.emit({ type: 'tool_end', callId: id, ok: block.is_error !== true, summary: text.slice(0, 120), ...(text ? { output: boundOutput(text) } : {}) });
+          this.emit({ type: 'tool_end', callId: id, ok: block.is_error !== true, summary: text.slice(0, 120), ...eventOutput(text, complete) });
         }
         break;
       }

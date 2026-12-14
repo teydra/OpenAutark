@@ -10,7 +10,7 @@ import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { runTokens, turnOwnCost } from '../../../src/runtime/agents/turn-cost.ts';
-import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
+import { SessionFence, SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import type { Engine, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { RoutedTurn, TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
@@ -37,7 +37,7 @@ function rig() {
       input.onEvent({ type: 'usage', inputTokens: 1_000, outputTokens: 30, costUsd: total, modelCalls: 2 });
       return { text: 'Done.', stop: 'done', session: { ref: endsOn, generation: 1 }, usage: { inputTokens: 1_000, outputTokens: 30, costUsd: total, cacheReadTokens: 700, cacheWriteTokens: 250 } } satisfies EngineTurnResult;
     };
-    const routed: RoutedTurn = { ...h.routed(), engine, ...(resumes ? { session: store.get(h.tom.id, 'main', engine.id) } : {}) };
+    const routed: RoutedTurn = { ...h.routed(), engine, fence: new SessionFence(h.services.db, h.tom.id, 'main', engine.id), ...(resumes ? { session: store.get(h.tom.id, 'main', engine.id) } : {}) };
     return runAttempt(h.services, plan, routed, h.request(), undefined);
   };
   return { ...h, plan, store, turn };
@@ -80,13 +80,13 @@ test('an attempt that throws after its cost streamed counts against the session 
     input.onEvent({ type: 'usage', inputTokens: 900, outputTokens: 20, costUsd: 10.6, modelCalls: 1 });
     throw new Error('the engine process ended unexpectedly');
   };
-  const failed = await runAttempt(h.services, h.plan, { ...h.routed(), session: h.store.get(h.tom.id, 'main', 'claude') }, h.request(), undefined);
+  const failed = await runAttempt(h.services, h.plan, { ...h.routed(), fence: new SessionFence(h.services.db, h.tom.id, 'main', 'claude'), session: h.store.get(h.tom.id, 'main', 'claude') }, h.request(), undefined);
   assert.equal(failed.result.stop, 'error');
   assert.equal(Math.round(failed.usage.costUsd! * 100) / 100, 0.6, 'the old code booked 10.60');
   assert.deepEqual(h.store.get(h.tom.id, 'main', 'claude')?.costTotal, { ref: 'sess_1', usd: 10.6 }, 'the next turn counts from here');
 });
 
-test('a session bound only at the finish (a resumed rebuilt transcript, no row yet) keeps its total for the next turn', async () => {
+test('a fresh session bound only at the finish (no row yet) keeps its total for the next turn', async () => {
   // Measured 18.11.2026 on a real Claude session: a new agent's first turn resumed a rebuilt transcript, announced no fresh
   // session, and its total ($0.70) was kept nowhere; the next turn on that session – a fold cut before its first request –
   // stored the whole $0.70 again as its own.
@@ -94,7 +94,10 @@ test('a session bound only at the finish (a resumed rebuilt transcript, no row y
   const ref = 'C:/data/engine-transcripts/claude/rebuilt.jsonl';
   const reported = (total: number): EngineTurnResult => ({ text: 'Done.', stop: 'done', session: { ref, generation: 1 }, usage: { inputTokens: 1_000, outputTokens: 30, costUsd: total } });
   h.state.script = async () => reported(0.7);
-  const routed: RoutedTurn = { ...h.routed(), session: { ref, generation: 1 } as RoutedTurn['session'] };
+  const routed: RoutedTurn = h.routed();
+  const unknown = await runAttempt(h.services, h.plan, { ...routed, session: { ref, generation: 1 } as RoutedTurn['session'] }, h.request(), undefined);
+  assert.equal(unknown.result.stop, 'error', 'no proof for the unbound transcript: stop, then try fresh');
+  assert.equal(unknown.result.session, undefined);
   assert.equal(h.store.get(h.tom.id, 'main', 'claude'), undefined, 'no binding before the finish');
   const first = await runAttempt(h.services, h.plan, routed, h.request(), undefined);
   assert.equal(first.usage.costUsd, 0.7);

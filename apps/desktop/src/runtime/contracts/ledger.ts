@@ -36,6 +36,17 @@ export interface RebuildNeed {
 /** A row without its words: id, kind, mark state, read time and what the call saw (path and versions). */
 export type LedgerVersionRow = Pick<LedgerItem, 'itemId' | 'kind' | 'state' | 'createdAt' | 'nested' | 'fileObservation'>;
 
+/** Captured together before dispatch. Never infer coverage from a later order. */
+export interface LedgerProjection {
+  through: number;
+  /** Pending revisions, including intentional hides even outside viewRows. */
+  changes: readonly { itemId: string; state: LedgerItem['state']; changed: number; order: number }[];
+  notice: readonly Pick<LedgerItem, 'itemId' | 'state'>[];
+  complete: boolean;
+  view: LedgerView;
+  unchanged(agentId: string, thread: string, render?: boolean): boolean;
+}
+
 export interface ContextLedger {
   /** Capture: a new item, or – same ref, or an m item's seq again – the existing row (title, tokens and bytes refreshed). */
   record(agentId: string, conversationId: string, item: NewLedgerItem): LedgerItem;
@@ -48,13 +59,13 @@ export interface ContextLedger {
   /** Active pins at or after the given order; no need to read the originals. */
   pinnedIds?(agentId: string, conversationId: string, since: number): string[];
   /** Unknown ids are skipped; the subconscious never marks a pinned item; 'restore' pins for PIN_TURNS turns, or for good with keep (KEEP_PIN, within KEEP_TOKENS per agent and chat); keep: false ends a pin for good; a plain restore never shortens a longer pin. */
-  mark(agentId: string, conversationId: string, marks: LedgerMark[]): void;
+  mark(agentId: string, conversationId: string, marks: LedgerMark[], expected?: ReadonlyMap<string, LedgerMark['state']>): number | void;
   /**
    * Addition (owner 29.11.2026, the agent's own fold – context/ledger/fold.ts): the hand-over `runId` wrote – its checkpoint
    * items – is pinned for good, so no window lean touches it; returns their ids (none: the run left no checkpoint).
    */
   handover?(agentId: string, conversationId: string, runId: string): string[];
-  /** Addition (owner 29.11.2026): a mark the agent set itself ('fold') that its native session does not hold yet – its next turn starts the session anew (agents/rebuild.ts). */
+  /** Addition (owner 29.11.2026): a mark the agent set itself ('fold') that its native session does not hold yet – a successful rebuild applies it (agents/rebuild.ts). */
   foldPending?(agentId: string, conversationId: string): boolean;
   /**
    * Addition (KI-Runde 17.11.2026): the thread's chat lines in order – the others' lines and the agent's own words it posted in
@@ -62,9 +73,11 @@ export interface ContextLedger {
    */
   lines?(agentId: string, conversationId: string, options?: { visibleOnly?: boolean }): LedgerItem[];
   /** The full original (undefined: no such item). `pruned`: the original is gone – `text` is what is left (condensed text or title). */
-  original(agentId: string, conversationId: string, itemId: string): { text: string; pruned: boolean; args?: string; withheld?: 'blocked' | 'unverified' } | undefined;
+  original(agentId: string, conversationId: string, itemId: string): { text: string; pruned: boolean; args?: string; withheld?: 'blocked' | 'unverified'; gone?: true } | undefined;
   /** Items in order with the marks applied – what the next native rebuild contains (hidden items left out). */
   view(agentId: string, conversationId: string): LedgerView;
+  /** Every rebuild needs the renderer's explicit coverage, not the last visible order or engine message count. */
+  projection?(agentId: string, conversationId: string): LedgerProjection;
   /** Addition: the newest `limit` of the subconscious's calls in view form, in order (a stateless engine's next history, context/ledger/marks.ts). */
   traceView?(agentId: string, conversationId: string, limit: number): LedgerView;
   /** The file calls behind kept rows that carry no `fileObservation` (older rows): path and kind from the journal, no version. */
@@ -73,8 +86,8 @@ export interface ContextLedger {
   pendingStale?(agentId: string, conversationId: string, since?: number): string[];
   /** Marks the native session does not hold yet; undefined when it holds what the ledger says. `from` (B-080): only items from this order on – the part the session holds (window.ts). */
   needsRebuild(agentId: string, conversationId: string, from?: number): RebuildNeed | undefined;
-  /** A rebuild applied the marks of every item up to order `upTo`. */
-  rebuilt(agentId: string, conversationId: string, upTo: number): void;
+  /** A successful rebuild acknowledges the same complete projection it dispatched. */
+  rebuilt(agentId: string, conversationId: string, proof: LedgerProjection): void;
   /** Addition (F26): a fork's record – `to` (a forked part's thread) starts as a copy of `from` up to the last item of `runId` (the splitting run; all of `from` when that run left none), only while `to` holds nothing; returns how many items it copied (0: `to` held its record already). */
   fork?(agentId: string, from: string, to: string, runId: string): number;
   /** Addition: a turn attempt starts – messages the turn shows become m items, the run's journal items become ledger items. Never throws. */

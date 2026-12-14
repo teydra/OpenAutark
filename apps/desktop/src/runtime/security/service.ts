@@ -86,6 +86,8 @@ export class Security implements SecurityService {
   }
 
   async gate(req: GateRequest): Promise<GateResult> {
+    const expired = { ok: false as const, text: `${BLOCKED} This step is no longer waiting for permission.` };
+    if (req.attempt && !req.attempt()) return expired;
     const decision = decide(this.current(), this.places(), req);
     if (decision.verdict === 'open') return { ok: true };
     const name = this.personName();
@@ -99,10 +101,14 @@ export class Security implements SecurityService {
     }
     const store = this.approvals();
     if (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true }; // allowed for this job already
-    if (allowsLateGrant(req) && store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
+    if (!req.attempt && allowsLateGrant(req) && store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
     const secure = this.bySecure(req, 'ask');
-    const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, stepOf(req));
+    const request = store.find(req.agentId, req.fingerprint, req.runId, req.attempt) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
+    if (req.attempt && (answer === 'waiting' || !req.attempt())) {
+      this.endAsks(store.drop(row => row === request && store.expired(row)));
+      return expired;
+    }
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name, secure ? this.reasonFor(req, decision.capability, name) : undefined) };
     if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), this.lang(), secure ? this.reasonFor(req, decision.capability, name) : undefined) };
     if (answer === 'spent' && req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true, held: true }; // a job's "once" is for every step of it
@@ -130,7 +136,9 @@ export class Security implements SecurityService {
 
   requests(): ApprovalRequest[] {
     const lang = this.lang();
-    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, bySecure: _b, step, scope: _p, noLateGrant: _n, ...shown }) => ({
+    const store = this.approvals();
+    this.endAsks(store.drop(request => store.expired(request)));
+    return store.list().map(({ attempt: _attempt, liveOnly: _live, fingerprint: _f, taskId: _t, bySecure: _b, step, scope: _p, noLateGrant: _n, ...shown }) => ({
       ...shown,
       // a request kept from before it had them (the kv table survives an update)
       sentence: shown.sentence || plainSentence({ capability: shown.capability }, lang), detail: shown.detail || shown.summary,
@@ -142,6 +150,7 @@ export class Security implements SecurityService {
     const caller = currentCaller()?.scope;
     if (caller && ((caller.kind === 'owner' && caller.agentId) || caller.kind === 'agent')) throw new WorkforceError('forbidden', 'A security request is answered by the person themselves.');
     const store = this.approvals();
+    this.endAsks(store.drop(row => row.id === id && store.expired(row)));
     const request = store.get(id);
     if (!request) throw new WorkforceError('not_found', 'This request is no longer waiting.', { details: { id } });
     if (answer === 'place' && !request.place) throw new WorkforceError('bad_request', 'This request names no place.');
@@ -186,7 +195,8 @@ export class Security implements SecurityService {
       if (!runId) return false;
       try { const status = this.services().runs?.get(runId)?.status; return status === 'running' || status === 'queued'; } catch { return false; }
     };
-    const ended = this.approvals().drop((request) => !live(request.runId));
+    const store = this.approvals();
+    const ended = store.drop(request => store.expired(request) || !live(request.runId));
     this.endAsks(ended);
     return ended.length;
   }
@@ -217,6 +227,7 @@ export class Security implements SecurityService {
     const label = settings.mode === 'trust' ? 'Trust AI allows it' : 'Settings allow it now';
     const woken = new Map<string, StoredRequest[]>();
     for (const request of held) {
+      if (store.expired(request)) { this.endAsks(store.drop(row => row === request)); continue; }
       // a request without its step is from before 0.3.42: it has given up long since and expires – never guessed here
       if (!request.step || decide(settings, places, { agentId: request.agentId, capability: request.capability, ...request.step }).verdict !== 'open') continue;
       const settled = store.settle(request.id, 'setting', 'opened'); // no click: a waiting call hears the settings did it
@@ -249,7 +260,7 @@ export class Security implements SecurityService {
       sentence: this.sentence(req, capability, this.lang(), isFolder, place),
       detail: this.redact(detailOf(req.ask, summary)),
       ...(place ? { place } : {}), ...(where.chatId ? { chatId: where.chatId } : {}), fingerprint: req.fingerprint, ...(where.taskId ? { taskId: where.taskId } : {}),
-      ...(req.noLateGrant ? { noLateGrant: true } : {}), ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}), ...(req.runId ? { runId: req.runId } : {}), ...(req.job ? { job: req.job } : {}), ...(req.scope ? { scope: req.scope } : {}),
+      ...(req.attempt ? { liveOnly: true as const, attempt: req.attempt, noLateGrant: true } : req.noLateGrant ? { noLateGrant: true } : {}), ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}), ...(req.runId ? { runId: req.runId } : {}), ...(req.job ? { job: req.job } : {}), ...(req.scope ? { scope: req.scope } : {}),
     };
     const store = this.approvals();
     for (const old of store.add(request)) if (old.todoId) closeApprovalTodo(s, old.todoId, 'decline', 'No longer waiting');

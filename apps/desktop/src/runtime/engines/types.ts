@@ -25,6 +25,8 @@ export interface EngineCaps {
 
 /** The parent's native session `parentRef` of this account is copied into a new session; the parent's stays untouched. */
 export interface EngineForkInput { runId: string; agentId: string; account: Account; parentRef: string; cwd?: string; model?: string;
+  /** Revalidate the actual parent, also at a deferred first resume. Never serialized. */
+  beforeFork: () => void;
   /** B-057 C: fork through this recorded native turn of the parent (Codex thread/fork lastTurnId; later turns stay out); absent: the whole session. */
   lastTurn?: string }
 /** The new session's ref (and generation, when the engine numbers them). */
@@ -53,6 +55,11 @@ export interface RebuildItem {
 }
 
 export interface EngineRebuildInput {
+  /** Internal witness at the renderer's output field, not a count of unrelated records. Never sent to a provider. */
+  projectedCall?: (item: RebuildItem, rendered: string, asRecord: boolean) => void;
+  /** Recheck this projection and its binding at the operation, after setup.
+   * freshRef: a proposed new target, never the existing revert target. */
+  beforeWrite?: (freshRef?: string) => void;
   runId: string;
   agentId: string;
   account: Account;
@@ -72,9 +79,16 @@ export interface EngineRebuildInput {
   /**
    * caps.revert: keep session `ref`, cut its history before `beforeTurn` (that turn and every later one go) and add `items` –
    * only the tail from that turn on – so the provider's prompt cache keeps the prefix. Throws when the engine refuses; the
-   * executor then starts a new session as without it.
+   * executor then starts a new session as without it. The thread and generation here identify the old binding, not the
+   * proposed replacement. A confirmed cut that lost its tail instead throws an EngineRevertFailure.
    */
-  revert?: { ref: string; beforeTurn: string };
+  revert?: { thread: string; ref: string; generation: number; beforeTurn: string };
+}
+
+/** Internal only. After durable retirement succeeds, release just this attempt's adapter refusal. */
+export interface EngineRevertFailure {
+  cut: true;
+  retired?: () => void;
 }
 
 export interface EngineRebuildResult { ref: string; generation: number; items: number }
@@ -127,8 +141,8 @@ export type EngineEvent =
   // script and what it printed, not this call's output; `parent`: that script call's id when known
   | { type: 'tool_start'; callId: string; name: string; args: unknown; own: boolean; title?: string; nested?: boolean; parent?: string; managed?: true }
   // `output`: an engine-native tool's full output text, bounded (Codex command output and file diffs, Claude
-  // tool_result content) for the run journal.
-  | { type: 'tool_end'; callId: string; ok: boolean; summary: string; output?: string }
+  // tool_result content) for the run journal. Only outputComplete attests an uncut text.
+  | { type: 'tool_end'; callId: string; ok: boolean; summary: string; output?: string; outputComplete?: true }
   // costUsd: what the engine reports (Claude Code: the session's running total); modelCalls: the turn's model calls so far,
   // from an engine that counts them in its stream (Claude Code's message_start).
   | ({ type: 'usage'; inputTokens: number; outputTokens: number; contextTokens?: number; costUsd?: number; modelCalls?: number } & CacheTokens)
@@ -150,6 +164,8 @@ export type EngineEvent =
 export interface EngineTurnInput {
   runId: string;
   agentId: string;
+  /** Local binding scope (TurnPlan.thread), not a provider thread id. Absent for unbound callers such as helpers. */
+  thread?: string;
   account: Account;
   model: string; // provider model id
   effort: Effort;
@@ -174,8 +190,9 @@ export interface EngineTurnInput {
   cwd: string; // agent workspace directory
   outputSchema?: Record<string, unknown>; // structured output (decisions)
   onEvent: (event: EngineEvent) => void;
-  /** Rechecks live dispatch policy after engine preparation, immediately before sending inference. */
-  beforeDispatch?: () => void;
+  /** Recheck after preparation, before a native operation or inference.
+   * For a new session, check its actual id before first use or binding. */
+  beforeDispatch?: (opening?: string, bound?: { ref: string; generation: number }) => void;
   signal: AbortSignal;
   /** A connection test: a refused request keeps the provider's own words, the key removed (`error.details.providerSaid`; the HTTP engines). */
   explain?: true;

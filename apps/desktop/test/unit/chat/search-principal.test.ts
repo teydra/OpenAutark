@@ -13,6 +13,7 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { searchChats } from '../../../src/runtime/tools/builtin/chat-search.ts';
 import { guestContext } from '../../../src/runtime/tools/guest.ts';
+import { outputProof } from '../../../src/runtime/tools/outputs.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { localAgentTurn, text, type ToolContext } from '../../../src/runtime/tools/types.ts';
 
@@ -41,7 +42,10 @@ function replayFixture(t: TestContext) {
   services.db = db;
   const journal = new Journal({ db, bus: new Bus(), clock: services.clock });
   services.runs = journal;
-  journal.start({ id: runId, agentId: agent.id, trigger: 'manual' });
+  // A visible denial marker requires independent membership in the source chat.
+  db.run("INSERT INTO conversations (id, title, created_by, created_at, updated_at) VALUES (?, 'Garden', 'human', 1, 1)", [chatId]);
+  db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, ?, 'agent', 1)", [chatId, agent.id]);
+  journal.start({ id: runId, agentId: agent.id, conversationId: chatId, trigger: 'manual' });
   const ledger = new ContextLedgerService({ services: () => services });
   services.ledger = ledger;
   const path = t.mock.fn(() => { throw new Error('unexpected sidecar'); });
@@ -55,15 +59,15 @@ function replayFixture(t: TestContext) {
     const idemKey = `${runId}:${callId}`;
     const deny = name !== 'ordinary' || callName === searchChats.name;
     if (callName) {
-      const call = journal.item(runId, { kind: 'tool_call', name: callName, idemKey, data: { callId, args: { query: deny ? 'private' : 'visible' } } });
+      const call = journal.item(runId, { kind: 'tool_call', name: callName, idemKey, data: { callId, ...(callId === 'good_bound' ? {} : { args: { query: deny ? 'private' : 'visible' } }) } });
       if (deny) denied.add(call.id);
     }
     const result = journal.item(runId, {
       kind: 'tool_result', name, idemKey: `${idemKey}:result`,
       data: { callId, output: text(deny ? 'private output' : 'visible output'),
-        ...(deny ? { outputBlob: 'a'.repeat(64), fileObservation: { path: 'private' } } : {}) },
+        ...(deny ? { outputBlob: 'a'.repeat(64), fileObservation: { path: 'private' } } : callName ? { outputProof: outputProof(['visible output']) } : {}) },
     });
-    if (deny) denied.add(result.id);
+    if (deny || !callName) denied.add(result.id);
     const row = ledger.record(agent.id, 'main', { kind: 'tool', runId, ref: `item:${result.id}`, title: deny ? 'private title' : 'visible title' });
     return row.itemId;
   };
@@ -73,6 +77,7 @@ function replayFixture(t: TestContext) {
   const conflict = seed('conflict', 'ordinary', searchChats.name);
   const ordinary = seed('sc_good', 'ordinary', 'ordinary');
   const ordinarySolo = seed('good_solo', 'ordinary');
+  const bound = seed('good_bound', 'ordinary', 'ordinary');
   const unkeyed = seed('unkeyed', undefined);
   const mislabeled = seed('mislabeled', searchChats.name);
   db.run("UPDATE context_items SET kind = 'assistant' WHERE item_id = ?", [mislabeled]);
@@ -85,11 +90,12 @@ function replayFixture(t: TestContext) {
 
   // No named search rows here. Even a matching callId inside the payload cannot establish origin.
   const legacyRun = 'run_legacy';
-  journal.start({ id: legacyRun, agentId: agent.id, trigger: 'manual' });
+  journal.start({ id: legacyRun, agentId: agent.id, conversationId: chatId, trigger: 'manual' });
   journal.item(legacyRun, { kind: 'tool_call', name: 'ordinary', data: { callId: 'legacy', args: {} } });
   const legacyResult = (name?: string) => {
     const result = journal.item(legacyRun, { kind: 'tool_result', name,
-      data: { callId: 'legacy', output: name ? 'visible output' : 'private output' } });
+      data: { callId: 'legacy', output: name ? 'visible output' : 'private output',
+        ...(name ? { outputProof: outputProof(['visible output']) } : {}) } });
     if (!name) denied.add(result.id);
     return ledger.record(agent.id, 'legacy', { kind: 'tool', runId: legacyRun, ref: `item:${result.id}`, title: name ?? 'private title' }).itemId;
   };
@@ -118,7 +124,7 @@ function replayFixture(t: TestContext) {
     assert.equal(search.mock.callCount(), 0);
     assert.equal(run.mock.callCount(), 0);
   };
-  return { registry, services, turn, ledger, ids: [pair, alone, unknown, conflict, unkeyed, mislabeled], ordinary, ordinarySolo, unresolved, named, check, reads };
+  return { registry, services, turn, ledger, ids: [pair, alone, unknown, conflict, unkeyed, mislabeled, ordinarySolo], ordinary, bound, unresolved, named, check, reads };
 }
 
 test('registry refuses or withholds search pairs and lone results before opening either journal row', async t => {
@@ -128,12 +134,12 @@ test('registry refuses or withholds search pairs and lone results before opening
     assert.match(JSON.stringify(denied), /verified agent/);
     assert.match(JSON.stringify(await registry.call(searchChats.name, { query: 'other' }, turn, id)), /withheld/);
   }
-  for (const id of ['sc_pair', 'solo', 'unknown', 'conflict']) {
+  for (const id of ['sc_pair', 'solo', 'unknown', 'conflict', 'good_solo']) {
     assert.match(JSON.stringify(await registry.call('ordinary', {}, turn, id)), /withheld/);
   }
   check();
   assert.equal(reads.length, 0);
-  for (const id of ['sc_good', 'good_solo']) assert.deepEqual(await registry.call('ordinary', {}, turn, id), text('visible output'));
+  for (const id of ['sc_good', 'good_bound']) assert.deepEqual(await registry.call('ordinary', {}, turn, id), text('visible output'));
   assert.equal(reads.length, 2);
   check();
 });
@@ -174,7 +180,7 @@ test('ledger never reads an unnamed unkeyed result even when the run has only an
 });
 
 test('ledger withholds search pairs, lone and unresolved results before original, bulk or sidecar reads', async t => {
-  const { ledger, services, ids, ordinary, ordinarySolo, check, reads } = replayFixture(t);
+  const { ledger, services, ids, ordinary, bound, check, reads } = replayFixture(t);
   for (const id of ids) {
     const original = ledger.original(agent.id, 'main', id)!;
     assert.ok(original.withheld);
@@ -184,7 +190,7 @@ test('ledger withholds search pairs, lone and unresolved results before original
   assert.equal(reads.length, 0);
   const view = ledger.view(agent.id, 'main');
   const trace = ledger.traceView(agent.id, 'main', 10);
-  const restored = await restoreFetched(services, agent.id, 'main', { ids });
+  const restored = await restoreFetched({ ...base, services }, { ids });
   assert.match(restored, /Nothing restored/);
   assert.deepEqual(ledger.noticeMarks(agent.id, 'main'), []);
   assert.deepEqual(ledger.lines(agent.id, 'main'), []);
@@ -196,7 +202,7 @@ test('ledger withholds search pairs, lone and unresolved results before original
   assert.deepEqual(view.find(row => row.itemId === ordinary)?.call,
     { name: 'ordinary', callId: 'sc_good', args: { query: 'visible' }, output: 'visible output' });
   assert.deepEqual(ledger.original(agent.id, 'main', ordinary), { text: 'visible output', pruned: false, args: '{"query":"visible"}' });
-  assert.deepEqual(ledger.original(agent.id, 'main', ordinarySolo), { text: 'visible output', pruned: false });
+  assert.deepEqual(ledger.original(agent.id, 'main', bound), { text: 'visible output', pruned: false });
   check();
 });
 

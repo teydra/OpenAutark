@@ -71,7 +71,7 @@ test('an edit after a condensed mark brings the new text back; a mark set after 
   } finally { t.cleanup(); }
 });
 
-test('a restore that comes first in a turn without new lines still pins for 3 more turns', async () => {
+test('a historical first pin counts the running turn without new lines, v1 refuses the tool', async () => {
   const t = ledgerSetup();
   try {
     const asked = t.say('Run the install.');
@@ -81,7 +81,9 @@ test('a restore that comes first in a turn without new lines still pins for 3 mo
     t.ledger.mark(t.tom.id, 'main', [{ itemId: 't1', state: 'condensed', condensed: 'npm ok', reason: 'log', by: 'subconscious' }]);
     const second = t.turn(); // a continuation: nothing new to record
     assert.equal(t.ledger.turns(t.tom.id, 'main'), 2, 'the running turn counts');
-    assert.match(textOf(await restoreTool.run({ ids: ['t1'] }, ctxOf(t, second))), /^Restored t1 /);
+    assert.match(textOf(await restoreTool.run({ ids: ['t1'] }, ctxOf(t, second))), /^Nothing restored/);
+    assert.equal(t.db.get("SELECT pinned_until FROM context_items WHERE item_id = 't1'")?.pinned_until, null);
+    t.ledger.mark(t.tom.id, 'main', [{ itemId: 't1', by: 'restore', state: 'keep', reason: 'historical pin arithmetic' }]);
     assert.equal(t.ledger.items(t.tom.id, 'main').find((item) => item.itemId === 't1')!.pinnedUntil, 2 + 3);
   } finally { t.cleanup(); }
 });
@@ -102,15 +104,14 @@ test('lines steered into a running turn become m items at the steer, between the
   } finally { t.cleanup(); }
 });
 
-test('restore names every id it could not take in one call (20 items at most), never drops one silently', async () => {
+test('all requested journal ids stay unknown, even beyond the body budget', async () => {
   const t = ledgerSetup();
   try {
     const run = t.turn();
     for (let i = 1; i <= 22; i++) t.ourCall(run, 'shell.exec', { command: i > 20 ? `zebra ${i}` : `step ${i}` }, `out ${i}`, `c${i}`);
     const ids = Array.from({ length: 22 }, (_, i) => `t${i + 1}`);
     const text = textOf(await restoreTool.run({ ids }, ctxOf(t, run)));
-    assert.match(text, /^Restored t1, t2, .*t20 – /);
-    assert.match(text, /Not shown \(20000 characters or 20 items per call\): t2[12], t2[12] – ask for them in another call\./);
+    assert.equal(text, `Nothing restored.\nNo such item in my context: ${ids.join(', ')}.`);
     assert.equal(t.ledger.items(t.tom.id, 'main').find((item) => item.itemId === 't21')!.markedBy, undefined);
   } finally { t.cleanup(); }
 });

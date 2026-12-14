@@ -21,7 +21,7 @@ import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
 import type { SubconsciousTrace } from '../../shared/model/subconscious.ts';
 import type { ActionCategory, ToolSpec } from '../tools/types.ts';
 import { CODE_EXEC, CODE_WAIT } from '../engines/code-mode.ts'; // B-080: the script wrapper is no work in itself
-import type { SessionBinding } from './sessions.ts';
+import type { SessionBinding, SessionFence } from './sessions.ts';
 import type { Held } from './volatile-delta.ts';
 import type { SessionStart } from './session-key.ts'; // S2
 
@@ -160,6 +160,7 @@ export interface RoutedTurn {
   modelName: string; // display name for meta/status lines
   contextWindow?: number;
   session?: SessionBinding;
+  fence?: SessionFence;
   prompt: PromptParts;
   /** Our tools passed natively to the engine (buildTurn: the same offer the prompt key covers). */
   tools?: ToolSpec[];

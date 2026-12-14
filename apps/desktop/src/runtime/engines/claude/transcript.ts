@@ -15,7 +15,7 @@
 // Never: forges a thinking block or a signature, writes a tool_use for a call that did not run, writes
 // api-request/api-request-blob/system-snapshot or metadata records, or reads anything.
 
-import type { RebuildItem } from '../types.ts';
+import type { EngineRebuildInput, RebuildItem } from '../types.ts';
 import { toWireName } from '../shared.ts';
 import { boundOutput, legacyNativeShell, legacyShellOmission, oursCall, recordText, sameReasoningSource, withStamp } from '../rebuild-text.ts';
 import { mapNativeCall, type Mapped } from '../neutral-calls.ts';
@@ -23,6 +23,7 @@ import { coreTools } from './lean.ts';
 import { HUB_SERVER } from './stream.ts';
 
 export interface TranscriptContext {
+  projectedCall?: EngineRebuildInput['projectedCall'];
   sessionId: string;
   cwd: string;
   /** Claude Code version written into each record (the running CLI's, else 'unknown'). */
@@ -70,7 +71,7 @@ function inputObject(args: unknown): Record<string, unknown> {
 }
 
 /** The ledger items as API messages (role, content blocks), merged where the API merges them. */
-export function transcriptMessages(items: RebuildItem[], context: Pick<TranscriptContext, 'offered' | 'accountId' | 'model' | 'platform' | 'parentUuid' | 'closing'>): Message[] {
+export function transcriptMessages(items: RebuildItem[], context: Pick<TranscriptContext, 'offered' | 'accountId' | 'model' | 'platform' | 'parentUuid' | 'closing' | 'projectedCall'>): Message[] {
   let out: Message[] = [];
   const used = new Set<string>();
   const platform = context.platform ?? process.platform;
@@ -96,7 +97,9 @@ export function transcriptMessages(items: RebuildItem[], context: Pick<Transcrip
       const mapped: Mapped | undefined = oursCall(call) ? undefined : mapNativeCall(call, item.origin?.engine, mapTarget);
       if (mapped?.as === 'note' || mapped?.as === 'custom') { // 'custom' (Codex's own custom tools) never maps into Claude Code
         // 17.11.2026 (BEFUND §3): one user-side record, never assistant text the model would imitate
-        add('user', { type: 'text', text: recordText(call, { ...(mapped.as === 'note' && mapped.detail ? { detail: mapped.detail } : {}), ...(item.calls ? { calls: item.calls } : {}), ...(item.stamp ? { stamp: item.stamp } : {}) }) });
+        const text = recordText(call, { ...(mapped.as === 'note' && mapped.detail ? { detail: mapped.detail } : {}), ...(item.calls ? { calls: item.calls } : {}), ...(item.stamp ? { stamp: item.stamp } : {}) });
+        add('user', { type: 'text', text });
+        context.projectedCall?.(item, text, true);
         continue;
       }
       const id = toolUseId(call.callId, item.itemId, used);
@@ -104,7 +107,9 @@ export function transcriptMessages(items: RebuildItem[], context: Pick<Transcrip
       const through = !mapped && context.offered.has(TOOLS_CALL) && !context.offered.has(call.name);
       const name = through ? hubWireName(TOOLS_CALL) : !mapped ? hubWireName(call.name) : mapped.as === 'hub' ? hubWireName(mapped.name) : mapped.name;
       add('assistant', { type: 'tool_use', id, name, input: through ? { name: call.name, args: inputObject(call.args) } : mapped ? mapped.args : inputObject(call.args) });
-      out.push({ role: 'user', blocks: [{ type: 'tool_result', tool_use_id: id, content: withStamp(boundOutput(call.output || (call.ok === false ? 'failed' : 'ok')), item.stamp), ...(call.ok === false ? { is_error: true } : {}) }] });
+      const content = withStamp(boundOutput(call.output || (call.ok === false ? 'failed' : 'ok')), item.stamp);
+      out.push({ role: 'user', blocks: [{ type: 'tool_result', tool_use_id: id, content, ...(call.ok === false ? { is_error: true } : {}) }] });
+      context.projectedCall?.(item, content, false);
       continue;
     }
     if (item.kind === 'r') {

@@ -139,7 +139,7 @@ test('an interrupt Codex does not confirm in 10 s, then the native-timeout conti
   const e = engine(fake.spawn);
   const { input, events } = turnInput();
   const ctx = { signal: input.signal, services: { secrets: { redact: (text: string) => text } } } as unknown as ToolContext;
-  const running = runWithNativeTimeouts(e, input, ctx, { initial: () => 1, review: async () => ({ action: 'abort', reason: 'No progress' }) });
+  const running = runWithNativeTimeouts(e, input, ctx, { allows: () => true, initial: () => 1, review: async () => ({ action: 'abort', reason: 'No progress' }) });
   await until(() => events.some((event: any) => event.type === 'tool_start'));
   mock.timers.tick(1000); // the call's deadline: the review stops it
   await until(() => fake.sent('turn/interrupt').length > 0);
@@ -238,5 +238,30 @@ test('through runAttempt (providerOutage runs): a slow Codex open or start is cu
     assert.deepEqual(recorded(done.result), ['overload', false], `${slow}: the Codex account stays usable`);
     assert.equal(canFailover(done, new AbortController().signal), true);
     await codex.dispose();
+  }
+});
+
+test('Codex rechecks after setup and after resume, before touching the thread or injecting a trace', async t => {
+  for (const stage of ['setup', 'resume']) {
+    const fake = appServer({ hold: ['thread/resume'], onTurn: answered('not wanted') });
+    const e = engine(fake.spawn);
+    t.after(() => e.dispose());
+    openedBefore(e, 'thr_9');
+    let held = false;
+    const running = e.run(turnInput({
+      session: { ref: 'thr_9', generation: 1 },
+      beforeDispatch: () => { if (held) throw new Error('ownership changed'); },
+      trace: { calls: [{ tool: 'subconscious', args: {}, output: 'trace' }] },
+    }).input);
+    if (stage === 'resume') {
+      await until(() => fake.held('thread/resume').length > 0);
+      assert.equal(fake.held('thread/resume').length, 1);
+      fake.answer('thread/resume');
+    }
+    held = true;
+    await assert.rejects(running, /ownership changed/);
+    assert.equal(fake.sent('thread/resume').length, stage === 'resume' ? 1 : 0);
+    assert.equal(fake.sent('thread/inject_items').length, 0);
+    assert.equal(fake.sent('turn/start').length, 0);
   }
 });

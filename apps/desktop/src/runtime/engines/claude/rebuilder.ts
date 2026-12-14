@@ -103,11 +103,12 @@ export class ClaudeRebuilder {
     if (tier === 'project' && !this.ownHome(input.account)) throw new Error('the project tier needs an app-owned Claude home');
     const sessionId = this.deps.uuid();
     const { lines, records } = claudeTranscript(input.items, {
+      projectedCall: input.projectedCall,
       sessionId, cwd: input.cwd, version: (await this.cliVersion()) ?? 'unknown', model: cliModel(input.model), accountId: input.account.id,
       offered: new Set(input.toolNames), uuid: this.deps.uuid, now: this.deps.now(),
     });
     if (!records) throw new Error('nothing to rebuild');
-    const ref = await writeTranscript(this.files, { tier, transcriptsDir: this.transcriptsDir, home: input.account.home }, sessionId, lines);
+    const ref = await writeTranscript(this.files, { tier, transcriptsDir: this.transcriptsDir, home: input.account.home }, sessionId, lines, input.beforeWrite);
     this.fresh.add(ref);
     return { ref, generation: input.generation, items: records };
   }
@@ -117,22 +118,24 @@ export class ClaudeRebuilder {
    * session a fresh transcript holding only them, resumed by its path. Returns the ref to resume; throws when it cannot (the turn then
    * takes the calls as text). Its callers never run it on a session a turn is running on (one turn per agent and chat).
    */
-  async injectTrace(input: Pick<EngineTurnInput, 'trace' | 'runId' | 'cwd' | 'model' | 'account'>, ref: string | undefined): Promise<string> {
+  async injectTrace(input: Pick<EngineTurnInput, 'trace' | 'runId' | 'cwd' | 'model' | 'account' | 'beforeDispatch'>, ref: string | undefined): Promise<string> {
     const items = traceItems(input.trace?.calls ?? [], input.runId);
     const base = { cwd: input.cwd, model: cliModel(input.model), accountId: input.account.id, offered: THROUGH_TOOLS_CALL, uuid: this.deps.uuid, now: this.deps.now() };
     if (!ref) {
       const sessionId = this.deps.uuid();
       const { lines } = claudeTranscript(items, { ...base, sessionId, version: (await this.cliVersion()) ?? 'unknown' });
-      const written = await writeTranscript(this.files, { tier: 'path', transcriptsDir: this.transcriptsDir }, sessionId, lines);
+      const written = await writeTranscript(this.files, { tier: 'path', transcriptsDir: this.transcriptsDir }, sessionId, lines, input.beforeDispatch);
       this.fresh.add(written);
       return written;
     }
     const file = await this.transcriptOf(input.account, ref);
     if (!file) throw new Error('the session transcript was not found');
+    input.beforeDispatch?.();
     const tail = await this.files.tail(file, TAIL_BYTES);
     const last = tail === undefined ? undefined : lastRecord(tail);
     if (!last) throw new Error('the session transcript has no record to continue');
     const { lines } = claudeTranscript(items, { ...base, sessionId: last.sessionId ?? sessionIdOf(ref), version: last.version ?? (await this.cliVersion()) ?? 'unknown', parentUuid: last.uuid, closing: TRACE_END });
+    input.beforeDispatch?.();
     await this.files.append(file, `${tail!.endsWith('\n') ? '' : '\n'}${lines.join('\n')}\n`);
     return ref;
   }

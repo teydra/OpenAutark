@@ -21,6 +21,8 @@ import { realTimers, type Timers } from '../flow/timers.ts';
 export interface NativeTimeoutOptions {
   /** The turn's thread: where decisions wait that could not reach a turn that ended well. */
   thread?: string;
+  /** The attempt owns the captured binding. Without proof only fresh input may start. */
+  allows?: (session: EngineTurnInput['session'], opening?: string) => boolean;
   now?: () => number;
   timers?: Timers;
   initial?: typeof initialTimeoutSeconds;
@@ -67,6 +69,8 @@ export async function runWithNativeTimeouts(engine: Engine, input: EngineTurnInp
   let hadCost = false;
   let callsBefore = 0; // the model calls of the segments before this one (each engine process counts from one)
   let next = input;
+  const allowed = (session: EngineTurnInput['session'], opening?: string) => options.allows?.(session, opening) ?? !session;
+
   let compacted = false;
   let traceAsText: string | undefined;
   const files: NonNullable<EngineTurnResult['files']> = [];
@@ -158,7 +162,14 @@ export async function runWithNativeTimeouts(engine: Engine, input: EngineTurnInp
       input.onEvent(value);
     };
     let result: EngineTurnResult;
-    try { options.before?.(); result = await engine.run({ ...next, onEvent: event, signal, beforeDispatch: options.before }); }
+    const session = next.session;
+    const beforeDispatch = (opening?: string, bound?: EngineTurnInput['session']) => {
+      options.before?.();
+      // Approval replies also name the actual binding. In a fresh attempt
+      // its session event must already have been accepted by this fence.
+      if (ended || signal.aborted || !allowed(bound ?? session, opening)) throw new Error('Native session changed before dispatch');
+    };
+    try { beforeDispatch(); result = await engine.run({ ...next, thread: options.thread, onEvent: event, signal, beforeDispatch }); }
     finally {
       ended = true;
       for (const call of calls.values()) clear(call);
@@ -189,6 +200,7 @@ export async function runWithNativeTimeouts(engine: Engine, input: EngineTurnInp
       if (undelivered.length && !input.signal.aborted && options.thread !== undefined) ctx.services.subconscious?.putBack?.(input.agentId, options.thread, { calls: undelivered.map(withoutOutput).map(toCall) });
       return final();
     }
+    if (!allowed(result.session)) return { ...final(), stop: 'interrupted', session: undefined };
     next = {
       ...input, session: result.session, trace: { calls: undelivered.map(toCall) },
       input: [{ type: 'text', text: CONTINUE }],

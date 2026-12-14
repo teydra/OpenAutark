@@ -104,7 +104,7 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
   // reads only a warning there concludes it never saw the file and "corrects" answers that were right then (S3 live test).
   const mark = (itemId: string, reason: string, condensed: string) =>
     marks.push({ itemId, state: 'condensed', by: 'stale', reason, condensed });
-  const folders = new Map<string, { path: string; at?: FileVersion; files: Set<string> }>();
+  const folders = new Map<string, { path: string; at?: FileVersion; files: Map<string, string> }>();
   const listedNow = new Set<string>();
   for (const { itemId, readAt, seen } of reads) {
     const current = now.get(key(seen.path));
@@ -127,20 +127,25 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
       // A changed folder leaves this copy exact: the read keeps its content, and the folder gets one line (a newer file may stand beside it).
       const folderNow = now.get(folderKey);
       if (baseline.get(itemId)?.dirty || (folderNow && changed(seen.parentVersion && baseline.get(itemId)?.version, folderNow, readAt))) {
-        const folder = folders.get(folderKey) ?? { path: dirname(seen.path), at: folderNow ?? undefined, files: new Set<string>() };
-        folder.files.add(basename(seen.path));
+        const folder = folders.get(folderKey) ?? { path: dirname(seen.path), at: folderNow ?? undefined, files: new Map<string, string>() };
+        folder.files.set(itemId, basename(seen.path));
         folders.set(folderKey, folder);
       }
     }
   }
-  if (marks.length) ledger.mark(agentId, thread, marks);
+  const marked = marks.length ? ledger.mark(agentId, thread, marks) ?? marks.length : 0;
+  // Folder notices also come from the pre-stat snapshot. A newer hide must
+  // not put a filename back in the turn even when no stale mark was written.
+  const visible = new Set(folders.size ? ledger.items(agentId, thread, { fields: 'versions' })
+    .filter(row => !row.nested && row.state === 'keep').map(row => row.itemId) : []);
   const lines: string[] = [];
   for (const [folderKey, folder] of folders) {
     if (listedNow.has(folderKey)) continue;
-    const files = [...folder.files];
+    const files = [...new Set([...folder.files].flatMap(([id, name]) => visible.has(id) ? [name] : []))];
+    if (!files.length) continue;
     lines.push(`- ${folder.path} changed${later(folder.at)}: a file was added, removed or renamed. My copies of ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''} are still exactly what those files say, but a newer file may stand beside them – before I answer anything that rests on them, I list the folder.`);
   }
-  return { marked: marks.length, unchecked, folders: lines.length ? `## Folders changed since I read files in them\n${lines.join('\n')}` : undefined };
+  return { marked, unchecked, folders: lines.length ? `## Folders changed since I read files in them\n${lines.join('\n')}` : undefined };
 }
 
 /** Live fallback while a blocked rebuild still leaves the older copy in the session. */

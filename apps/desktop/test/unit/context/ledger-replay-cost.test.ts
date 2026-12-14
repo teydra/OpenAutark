@@ -35,9 +35,11 @@ test('replay reads a long marked history without looking up every old journal pa
     const marks = marksOf(t.services, tom.id, 'main');
     assert.equal(before, undefined, 'the hidden rows have already been applied');
     assert.deepEqual(view.map(({ itemId }) => itemId), ['t1', 'a20000']);
-    assert.deepEqual(view[0].call, { name: 'tasks.list', callId: 'c1', args: { n: 1 }, output: 'list' });
-    assert.equal(marks.length, 19_998);
-    assert.deepEqual([marks[0].itemId, marks.at(-1)?.itemId], ['a19999', 't2']);
+    assert.deepEqual([view[0].text, view[0].call, view[0].stamp], ['Original unavailable', undefined, undefined],
+      'the visible row survives, but a later hidden result could consume its call');
+    assert.equal(db.get("SELECT count(*) AS n FROM context_items WHERE state = 'hidden'")?.n, 19_998, 'all internal policy marks survive');
+    assert.equal(marks.length, 17_999, '1,999 opaque tool names are not a public notice');
+    assert.deepEqual([marks[0].itemId, marks.at(-1)?.itemId], ['a19999', 'a2001']);
     assert.ok(reads <= 20, `expected at most 20 SQL reads for this replay, got ${reads}`);
   } finally { t.cleanup(); }
 });

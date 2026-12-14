@@ -65,6 +65,13 @@ export class ShellOutput {
     const half = MAX_RESULT / 2;
     return `${first(safe, half)}\n… [output capped] …\n${from(safe, safe.length - half)}`;
   }
+  /** Loss is a property of capture and release, not of the visible text (which may itself look like a note). */
+  static release(streams: ShellOutput[], completed: boolean, redact: Redactor) {
+    const parts = streams.map(stream => stream.safe(completed, redact));
+    if (parts.some(part => part === null)) return { body: WITHHELD, lost: true };
+    const joined = parts.filter(Boolean).join('\n');
+    return { body: ShellOutput.cap(joined), lost: joined.length > MAX_RESULT || streams.some(stream => stream.head !== undefined) };
+  }
   view(completed: boolean, redact: Redactor): string {
     const safe = this.safe(completed, redact);
     return safe === null ? WITHHELD : ShellOutput.cap(safe);

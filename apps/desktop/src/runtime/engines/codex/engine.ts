@@ -14,25 +14,24 @@
 // turn, fork, revert or rebuild marks a thread; rollout.ts finds its file). Never: reads token files, migrates a running turn between
 // accounts, keeps session state a restart would lose, writes helper turns into the account's Codex history, or decides approvals.
 
-import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../managed-session.ts'; // 0.3.19: which threads resume natively (managed-path.ts marks)
+import { ManagedSessions, LEGACY_SESSION } from '../managed-session.ts'; // 0.3.19: which threads resume natively (managed-path.ts marks)
 import { codexRollout } from './rollout.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, AccountLimits, Effort, EngineId } from '../../../shared/model/providers.ts';
-import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResult, EngineModel, EngineRebuildInput, EngineRebuildResult, EngineTurnInput, EngineTurnResult, KeepOpenInput, RealtimeLink, RebuildProbe } from '../types.ts';
+import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResult, EngineModel, EngineRebuildInput, EngineRebuildResult, EngineRevertFailure, EngineTurnInput, EngineTurnResult, KeepOpenInput, RealtimeLink, RebuildProbe } from '../types.ts';
 import { injectTrace, probeCodexRebuild, responseItems, revertThread, startRebuiltThread } from './rebuild.ts';
 import { rebuiltTurnFailed } from '../rebuild-text.ts';
 import { traceInput } from '../trace-text.ts';
 import { hasTrace, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { forkParams, forkThread } from './fork.ts'; // B-057
-import type { Supervisor } from '../../system/supervisor.ts';
-import type { ExecutableFinder } from '../../accounts/executables.ts';
+import { cutKey, dynamicTools, type CodexEngineDeps } from './engine-inputs.ts';
 import { CodexServer, pickAgain } from './server.ts';
 import { RPC_TIMEOUT, RpcError, threadGone, type RpcClient } from './rpc.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
 import { dropThread } from './terminals.ts'; // L3 / C4: a thread nobody resumes leaves with its background commands
 import { threadIsolation, trustKeys, turnAccess } from './isolation.ts';
 import { codexSecure } from './approvals.ts';
-import { securityMode, type SecurityLookup } from './native-gate.ts';
+import { securityMode } from './native-gate.ts';
 import { secureShellEnv } from '../temp-env.ts';
 import { imageThread, openAgentThread, startHelperThread, untilStopped } from './helper-thread.ts';
 import { ERR, ToolNames, nearestEffort, sameFolder, str } from '../shared.ts';
@@ -42,33 +41,7 @@ import { consumeResetCredit } from './reset-credit.ts';
 import { checkCodexAccount, listCodexModels } from './reads.ts';
 
 export { threadGone } from './rpc.ts'; // Wave 2 (it lives with RpcError's codes)
-
-/** Our tools as Codex dynamic tools (wire names, as at thread/start). */
-function dynamicTools(tools: EngineTurnInput['tools'], names: ToolNames): Array<Record<string, unknown>> {
-  return tools.map((tool) => ({ type: 'function', name: names.wire(tool.name), description: tool.description, inputSchema: tool.inputSchema }));
-}
-
-export interface CodexEngineDeps {
-  supervisor: Supervisor;
-  finder: ExecutableFinder;
-  cwd: string; // the server process's own empty folder (system/paths.ts engineCwd); threads get their own cwd, never this one
-  version: string;
-  now?: () => number;
-  idleMs?: number;
-  /** Account-level limit pushes (also outside turns) → AccountService.updateLimits. */
-  onLimits?: (accountId: string, limits: AccountLimits) => void;
-  env?: NodeJS.ProcessEnv;
-  /** A warning for the runtime log (CodexServer: why a connection closed). */
-  log?: (message: string, data: Record<string, unknown>) => void;
-  /** The real path of a thread's cwd (one more spelling to mark untrusted); default fs.realpath. */
-  realpath?: (dir: string) => Promise<string>;
-  /** Variables every agent shell gets (I02: gitSafeEnv; applied after Codex's KEY/SECRET/TOKEN excludes). */
-  shellEnv?: Record<string, string>;
-  /** Sicher-Runde 19.11.2026: services.security – Secure mode's sandbox and approval gate for agent turns (approvals.ts codexSecure). */
-  security?: SecurityLookup;
-  tempDir?: string; // 25.11.2026: <data>/tmp – TMP/TEMP/TMPDIR of a Secure-mode thread's shells (temp-env.ts secureShellEnv)
-  managed?: ManagedPathStore; // 0.3.19: the persistent managed-shell marks (managed-path.ts); none: process memory only
-}
+export type { CodexEngineDeps } from './engine-inputs.ts';
 
 export class CodexEngine implements Engine {
   readonly id: EngineId = 'codex';
@@ -85,7 +58,7 @@ export class CodexEngine implements Engine {
   private readonly creating = new Map<string, Promise<CodexServer>>(); // B-057: account → its server being set up (concurrent first turns share it)
   private readonly fresh = new Set<string>(); // rebuilt threads before their first turn
   private readonly modes = new Map<string, string>(); // thread id → the security mode its last turn ran under (Sicher-Runde)
-  private readonly cut = new Set<string>(); // threads that lost their tail in a failed revert: they cannot continue
+  private readonly cut = new Map<string, () => void>(); // failed binding → release this refusal after retirement
   private readonly trust: ManagedSessions;
   constructor(deps: CodexEngineDeps) {
     this.deps = deps;
@@ -153,6 +126,7 @@ export class CodexEngine implements Engine {
   async steer(runId: string, text: string): Promise<boolean> {
     const control = this.running.get(runId);
     if (!control?.turnId) return false;
+    control.beforeDispatch?.();
     await control.rpc.request('turn/steer', { threadId: control.threadId, expectedTurnId: control.turnId, input: [{ type: 'text', text, text_elements: [] }] });
     return true;
   }
@@ -160,7 +134,12 @@ export class CodexEngine implements Engine {
   /** B-080 (model.set now): the running turn goes on with another model and effort (turn.ts setTurnModel: true only when Codex applied it). */
   setModel(runId: string, model: string, effort: Effort): Promise<boolean> { return setTurnModel(this.running.get(runId), model, effort, this.efforts.get(model)); }
 
-  async tell(runId: string, call: TraceCall): Promise<boolean> { const control = this.running.get(runId); return control?.turnId ? (await injectTrace(control.rpc, control.threadId, [call], `${runId}_${Date.now()}`, control.signal)) === undefined : false; }
+  async tell(runId: string, call: TraceCall): Promise<boolean> {
+    const control = this.running.get(runId);
+    if (!control?.turnId) return false;
+    control.beforeDispatch?.();
+    return (await injectTrace(control.rpc, control.threadId, [call], `${runId}_${Date.now()}`, control.signal)) === undefined;
+  }
 
   async run(input: EngineTurnInput): Promise<EngineTurnResult> {
     if (input.session && !(input.keep && !input.mcp && !input.tools.length) && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: { code: 'conflict', message: LEGACY_SESSION, details: { rebase: true } } };
@@ -178,6 +157,7 @@ export class CodexEngine implements Engine {
     const loaded = this.loaded.get(input.account.id) ?? new Map<string, string>();
     this.loaded.set(input.account.id, loaded);
     const threadSettings = await this.settings(input);
+    input.beforeDispatch?.();
     let threadId: string;
     const generation = input.session?.generation ?? 1;
     const ref = input.session?.ref;
@@ -191,12 +171,14 @@ export class CodexEngine implements Engine {
     try {
       if (ref) {
         threadId = ref;
-        if (this.cut.delete(threadId)) return { text: '', stop: 'error', error: { code: 'conflict', message: 'Codex could not continue this session.', details: { rebase: true } } };
+        if (input.thread !== undefined && input.session && this.cut.delete(cutKey(input, input.thread, input.session)))
+          return { text: '', stop: 'error', error: { code: 'conflict', message: 'Codex could not continue this session.', details: { rebase: true } } };
         // Sicher-Runde: loaded under another security mode – it leaves memory and is resumed (history kept), so no "for the session" approval of that mode carries over.
         if (loaded.has(threadId) && (this.modes.get(threadId) ?? mode) !== mode) { await rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined); loaded.delete(threadId); }
         if (!loaded.has(threadId)) {
           // After a process restart the thread must be resumed (dynamic tools persist with it: live 23.10., codex 0.163 – e2e/runtime-real-restart).
           try {
+            input.beforeDispatch?.();
             await openAgentThread(open, 'thread/resume', { threadId, ...threadSettings }, 0); // until the turn's signal
           } catch (error) {
             // The server answered with an error (not a timeout): this thread cannot continue.
@@ -217,6 +199,7 @@ export class CodexEngine implements Engine {
           : await openAgentThread<{ thread?: { id?: string } }>(open, 'thread/start', start, 0); // until the turn's signal
         const id = str(started?.thread?.id);
         if (!id) return { text: '', stop: 'error', error: ERR.failed('Codex did not start a session.') };
+        if (!helper) input.beforeDispatch?.(id);
         threadId = id;
         if (!helper || input.keep) loaded.set(threadId, input.cwd); // a kept helper thread is live in this server: the next line needs no resume
         if (!helper) { try { input.onEvent({ type: 'session', ref: threadId, generation }); } catch { /* isolate */ } } // bound at once
@@ -226,9 +209,10 @@ export class CodexEngine implements Engine {
       if (error instanceof RpcError && error.rpcCode === RPC_TIMEOUT) return { text: '', stop: 'error', error: { ...ERR.timeout(), message: 'Codex did not open the session in time.' } };
       return { text: '', stop: 'error', error: { ...ERR.unavailable('Codex could not open the session.'), ...(error instanceof RpcError ? {} : { details: { local: true } }) } }; // B-080: a closed connection is ours
     }
+    input.beforeDispatch?.();
     if (loaded.has(threadId)) this.modes.set(threadId, mode); // a helper thread leaves after its turn
     if (!helper) this.trust.opened(input.account, threadId); // 0.3.19: pending until the turn's end seals it (finally below)
-    const control: TurnControl = { threadId, rpc, signal: input.signal };
+    const control: TurnControl = { threadId, rpc, signal: input.signal, beforeDispatch: input.beforeDispatch };
     this.running.set(input.runId, control);
     const watcher = (limits: AccountLimits) => { try { input.onEvent({ type: 'limits', limits }); } catch { /* isolate */ } };
     const set = this.watchers.get(input.account.id) ?? new Set();
@@ -278,12 +262,13 @@ export class CodexEngine implements Engine {
   async rebuild(input: EngineRebuildInput): Promise<EngineRebuildResult> {
     if (input.revert && !(await this.trust.trusted(input.account, input.revert.ref))) throw new Error(LEGACY_SESSION);
     const rpc = await (await this.server(input.account)).rpc();
-    const items = responseItems(input.items, { offered: new Set(input.tools.map((tool) => tool.name)), accountId: input.account.id, model: input.model, custom: input.probe?.custom === true });
+    const items = responseItems(input.items, { projectedCall: input.projectedCall, offered: new Set(input.tools.map((tool) => tool.name)), accountId: input.account.id, model: input.model, custom: input.probe?.custom === true });
     if (!items.length) throw new Error('nothing to rebuild');
     if (input.revert) return this.revert(rpc, input, input.revert, items);
     const start = { ...await this.settings(input), dynamicTools: dynamicTools(input.tools, new ToolNames(input.tools)) };
     const open = (params: Record<string, unknown>) => openAgentThread<{ thread?: { id?: string } }>(rpc, 'thread/start', params);
-    const threadId = await startRebuiltThread(rpc, start, items, input.probe?.verify, open);
+    const threadId = await startRebuiltThread(rpc, start, items, input.probe?.verify, open, input.beforeWrite);
+    input.beforeWrite?.(threadId);
     const loaded = this.loaded.get(input.account.id) ?? new Map<string, string>();
     this.loaded.set(input.account.id, loaded);
     loaded.set(threadId, input.cwd);
@@ -295,20 +280,30 @@ export class CodexEngine implements Engine {
   /**
    * Keeps the bound thread – resumed when this process has not loaded it, never one open in another folder – cut before the
    * recorded turn, with the tail injected (rebuild.ts revertThread). Not fresh: it keeps the instructions it opened with.
-   * A thread whose tail could not be injected ends at its next turn, should the fallback not replace it.
+   * Until retirement, refuse the failed binding once, never a successor that shares the ref.
    */
-  private async revert(rpc: RpcClient, input: EngineRebuildInput, revert: { ref: string; beforeTurn: string }, items: Array<Record<string, unknown>>): Promise<EngineRebuildResult> {
+  private async revert(rpc: RpcClient, input: EngineRebuildInput, revert: NonNullable<EngineRebuildInput['revert']>, items: Array<Record<string, unknown>>): Promise<EngineRebuildResult> {
     const loaded = this.loaded.get(input.account.id) ?? new Map<string, string>();
     this.loaded.set(input.account.id, loaded);
+    const key = cutKey(input, revert.thread, revert);
     const open = loaded.get(revert.ref);
     if (open !== undefined && !sameFolder(open, input.cwd)) throw new Error('the session runs in another folder');
     if (open === undefined) {
-      await openAgentThread(rpc, 'thread/resume', { threadId: revert.ref, ...await this.settings(input) });
+      const settings = await this.settings(input);
+      input.beforeWrite?.();
+      await openAgentThread(rpc, 'thread/resume', { threadId: revert.ref, ...settings });
       loaded.set(revert.ref, input.cwd);
     }
+    input.beforeWrite?.();
     this.trust.opened(input.account, revert.ref);
-    try { await revertThread(rpc, revert.ref, revert.beforeTurn, items, input.probe?.verify); } catch (error) {
-      if ((error as { cut?: boolean }).cut) this.cut.add(revert.ref);
+    try { await revertThread(rpc, revert.ref, revert.beforeTurn, items, input.probe?.verify, input.beforeWrite); } catch (error) {
+      const failure = error as EngineRevertFailure | null;
+      if (failure?.cut === true) {
+        // A late cleanup must not clear a newer failure, even on an identical binding.
+        const release = () => { if (this.cut.get(key) === release) this.cut.delete(key); };
+        this.cut.set(key, release);
+        failure.retired = release;
+      }
       throw error;
     } finally { void this.trust.sealed(input.account, revert.ref, this.servers.get(input.account.id)?.cliVersion); }
     return { ref: revert.ref, generation: input.generation, items: items.length };
@@ -337,6 +332,7 @@ export class CodexEngine implements Engine {
     const cwd = input.cwd ?? loaded.get(input.parentRef);
     if (!cwd) throw new Error('the folder of the forked session is unknown');
     const params = forkParams(input, await this.settings({ model: input.model, cwd, agentId: input.agentId }));
+    input.beforeFork();
     const ref = await forkThread(params, (fork) => openAgentThread<{ thread?: { id?: string } }>(rpc, 'thread/fork', fork));
     loaded.set(ref, cwd);
     void this.trust.sealed(input.account, ref, this.servers.get(input.account.id)?.cliVersion);

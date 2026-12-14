@@ -46,15 +46,17 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, EngineId, RouteDecision } from '../../shared/model/providers.ts';
-import type { Engine, RebuildItem, RebuildProbe } from '../engines/types.ts';
-import { engineUnit, type LedgerItem, type LedgerViewItem } from '../../shared/model/context-ledger.ts';
-import { historyTokens, rebuildItems } from './rebuild-items.ts'; // B-049 F9: the view → items mapping (nested calls) lives there
-import { marksCall, marksOf } from '../context/ledger/marks.ts';
+import type { Engine, EngineRevertFailure, RebuildItem, RebuildProbe } from '../engines/types.ts';
+import { engineUnit, type LedgerViewItem } from '../../shared/model/context-ledger.ts';
+import { historyTokens, rebuildItems, scriptProjection } from './rebuild-items.ts'; // B-049 F9: the view → items mapping (nested calls) lives there
+import { createHash } from 'node:crypto';
+import { chatReach, keptByFit, marksItem, withMarks } from './rebuild-window.ts';
 import '../contracts/ledger.ts';
 import { KvRepo } from '../store/kv.ts';
-import { SessionStore, type SessionBinding } from './sessions.ts';
+import { LedgerStore } from '../context/ledger/store.ts';
+import { SessionFence, SessionStore, type SessionBinding } from './sessions.ts';
 import { CACHE_COLD_MS, UNIT_DRIFT, fitLimit } from './compaction-policy.ts';
-import { FIT_REASON, LEAN_REASON, LEAN_TEXT, fitHides, leanCall, leanMarks, oldChatLines, tokensOf, type LeanMark } from '../context/ledger/window.ts';
+import { FIT_REASON, LEAN_REASON, LEAN_TEXT, fitHides, leanCall, leanMarks, tokensOf, type LeanMark } from '../context/ledger/window.ts';
 import { leanKeep } from './rebuild-lean.ts';
 import { turnCwd } from '../git/records.ts';
 import type { ToolOffer } from './session-key.ts';
@@ -62,7 +64,7 @@ import type { TurnPlan, TurnRequest } from './turn-types.ts';
 import { revertPlan } from './rebuild-revert.ts'; // B-049 F7 (with native-turns.ts)
 import { keepTurnsBefore } from './native-turns.ts';
 
-export { rebuildItems };
+export { rebuildItems, withMarks };
 export const PROBE_NS = 'engine-rebuild-probe';
 /** B-049 F9: what a probe checks grew (Codex: custom_tool_call items) – a kept probe of an older revision runs again once. */
 export const PROBE_REV = 2;
@@ -102,7 +104,7 @@ export function rebuildBlocked(services: Pick<RuntimeServices, 'clock'>, agentId
   return (blocked.get(keyOf(agentId, thread, engine)) ?? 0) > services.clock.now();
 }
 
-/** A mark the agent set itself (context.fold) waits for its session: its next turn starts the session anew ('fold'). */
+/** A mark the agent set itself (context.fold) waits for its session: a successful rebuild applies it. */
 export function foldPending(services: Pick<RuntimeServices, 'ledger'>, agentId: string, thread: string | undefined): boolean {
   if (!thread) return false;
   try { return services.ledger?.foldPending?.(agentId, thread) ?? false; } catch { return false; }
@@ -114,26 +116,6 @@ export function lastEngine(services: Pick<RuntimeServices, 'runs'>, agentId: str
     const runs = services.runs.listTopLevel?.(agentId, LAST_RUNS) ?? services.runs.list(agentId, LAST_RUNS);
     return runs.find((run) => run.id !== runId && !run.splitId && run.engine && run.status !== 'queued')?.engine;
   } catch { return undefined; }
-}
-
-/**
- * The call naming every condensed or hidden item the ledger holds (none without marks). Every rebuild starts from the whole view,
- * where a hidden item leaves no trace but this. `since` (the first changed order, 0 without new marks) only names the call.
- */
-export function marksItem(services: RuntimeServices, agentId: string, conversationId: string, since: number): RebuildItem | undefined {
-  const call = marksCall(marksOf(services, agentId, conversationId));
-  return call && { itemId: `marks${since}`, kind: 't', role: 'tool', text: call.output, call: { name: call.tool, args: call.args, callId: `call_context_marks_${since}`, output: call.output } };
-}
-
-/**
- * The history with the marks call in front of the agent's closing words (its trailing text, reasoning or own chat
- * lines without a call), so the rebuilt history still ends at the agent's own answer – a clean turn boundary.
- */
-export function withMarks(items: RebuildItem[], marks: RebuildItem | undefined): RebuildItem[] {
-  if (!marks) return items;
-  let at = items.length;
-  while (at > 0 && items[at - 1].role === 'assistant' && !items[at - 1].call) at--;
-  return [...items.slice(0, at), marks, ...items.slice(at)];
 }
 
 /** The probe of `engine`'s rebuild for its CLI version: kv per version; a failed one again after a day; one at a time. */
@@ -222,7 +204,7 @@ function whyOf(services: RuntimeServices, input: NativeRebuildInput, last: Engin
 }
 
 /** Rebuilds the turn's native session from the ledger when one of the cases holds; undefined: today's path. */
-export async function nativeRebuild(services: RuntimeServices, input: NativeRebuildInput): Promise<{ session: SessionBinding; sinceSeq: number } | undefined> {
+export async function nativeRebuild(services: RuntimeServices, input: NativeRebuildInput): Promise<{ session: SessionBinding; sinceSeq: number; fence: SessionFence } | undefined> {
   const { plan, request, engine, account, session } = input;
   const conversationId = plan.thread; // the ledger's key (the agent's main thread)
   const ledger = services.ledger;
@@ -245,11 +227,34 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
 
   let split: ReturnType<typeof rebuildItems> = { items: [] };
   let entries: LedgerViewItem[] = [];
-  const read = () => { entries = ledger.view(agentId, conversationId).map(leanCall); split = rebuildItems(entries); }; // condensed calls with their long arguments cut (window.ts)
+  const policy = new LedgerStore(services.db);
+  const store = new SessionStore(services.db);
+  const previous = store.get(agentId, conversationId, engine.id);
+  if (session && (previous?.ref !== session.ref || previous.generation !== session.generation || previous.accountId !== session.accountId)) return undefined;
+  const snapshot = () => new SessionFence(services.db, agentId, conversationId, engine.id);
+  let fence = snapshot();
+  const automatic = (batch: Parameters<typeof ledger.mark>[2]) => services.db.tx(() => {
+    if (!fence.matches(services.db, true)) throw new Error('Ledger changed before window marks');
+    ledger.mark(agentId, conversationId, batch, new Map(entries.map(row => [row.itemId, row.state])));
+    // Our own marks rotate a pending nonce. Only adopt that change under the write lock.
+    fence = snapshot();
+  });
+  let nonce: string | undefined;
+  let since = 0;
+  let marks: RebuildItem | undefined;
+  let coverage: import('../contracts/ledger.ts').LedgerProjection | undefined;
+  const read = () => {
+    nonce = policy.replacement(agentId, conversationId); // before the view, never inferred from its last visible order
+    const projected = ledger.projection?.(agentId, conversationId);
+    if (!projected?.complete) throw new Error('Ledger projection incomplete');
+    coverage = projected;
+    since = projected.changes[0]?.order ?? 0;
+    marks = marksItem(projected.notice, since);
+    entries = projected.view.map(leanCall);
+    split = rebuildItems(entries);
+  }; // condensed calls with their long arguments cut (window.ts)
   try { read(); } catch (error) { return fallback(`ledger: ${String(error).slice(0, 120)}`); }
   if (!split.items.length) return undefined; // nothing of the agent's own work to replay: today's path
-  let since = need?.since ?? 0;
-  let marks = marksItem(services, agentId, conversationId, since);
   const history = () => withMarks(split.items, marks);
   let items = history();
   let tokens = historyTokens(items);
@@ -278,13 +283,10 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
     probe = await probeOf(services, input);
     if (!probe.ok) return fallback(`probe ${probe.version}: ${probe.reason ?? 'failed'}`);
     try {
-      ledger.mark(agentId, conversationId, lean.map((mark) => (mark.state === 'condensed'
+      automatic(lean.map((mark) => (mark.state === 'condensed'
         ? { itemId: mark.itemId, state: 'condensed' as const, by: 'window' as const, condensed: mark.text ?? LEAN_TEXT, reason: LEAN_REASON }
         : { itemId: mark.itemId, state: 'hidden' as const, by: 'window' as const, reason: mark.reason ?? LEAN_REASON })));
-      const first = entries.find((entry) => entry.itemId === lean[0].itemId)?.order;
-      if (first !== undefined) since = since > 0 ? Math.min(since, first) : first; // a revert cuts before the first item that changed
       read();
-      marks = marksItem(services, agentId, conversationId, since);
       items = history();
       tokens = historyTokens(items);
       leanNote = { condensed: lean.filter((mark) => mark.state === 'condensed').length, hidden: lean.filter((mark) => mark.state === 'hidden').length, before: whole, after: tokens };
@@ -295,11 +297,8 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
     const hidden = fitHides(entries, excess, fitKeep);
     if (!hidden.length) return fallback('too_large');
     try {
-      ledger.mark(agentId, conversationId, hidden.map((itemId) => ({ itemId, state: 'hidden' as const, by: 'window' as const, reason: FIT_REASON })));
-      const first = entries.find((entry) => entry.itemId === hidden[0])?.order;
-      if (first !== undefined) since = since > 0 ? Math.min(since, first) : first; // a revert cuts before the first item that changed
+      automatic(hidden.map((itemId) => ({ itemId, state: 'hidden' as const, by: 'window' as const, reason: FIT_REASON })));
       read();
-      marks = marksItem(services, agentId, conversationId, since);
       items = history();
       const before = tokens;
       tokens = historyTokens(items);
@@ -316,11 +315,13 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
   // The agent's own fold promotes no learned tools: the prompt and tools stay what the session runs on (an engine that reverts
   // keeps them anyway), so an unchanged start is read from the cache (owner 29.11.2026).
   const start = (why === 'fold' ? undefined : input.anew?.()) ?? { offer: input.offer, prompt: input.prompt, promptKey: input.promptKey };
-  const store = new SessionStore(services.db);
-  const previous = session ?? store.get(agentId, conversationId, engine.id);
   let result: Awaited<ReturnType<NonNullable<Engine['rebuild']>>> | undefined;
   const base = {
     runId: request.runId, agentId, account, model: input.model, cwd, items, tools: start.offer.native, toolNames: start.offer.names,
+    beforeWrite: (freshRef?: string) => {
+      if (!scripts.complete() || !coverage?.unchanged(agentId, conversationId) || !fence.matches(services.db, true) || (freshRef !== undefined && !store.fresh(engine.id, freshRef)))
+        throw new Error('Native rebuild ownership changed');
+    },
     system: start.prompt, generation: (previous?.generation ?? 0) + 1, probe,
   };
   // B-049 F7: on an engine that can revert, a session that only sheds work keeps itself and its prompt cache (rebuild-revert.ts);
@@ -330,32 +331,96 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
   // (as on Claude Code). A rebuild the runtime makes by itself (fit, cold) keeps the session as before.
   const turnKey = { agentId, conversationId, engine: engine.id };
   const keeps = why === 'fold' ? session?.promptKey === input.promptKey : why === 'fit' || why === 'cold';
-  const revert = keeps && session && engine.caps.revert ? revertPlan(services, turnKey, session.ref, since, entries, split.items) : undefined;
-  if (revert && session) {
-    try { result = await engine.rebuild({ ...base, items: withMarks(revert.items, marks), revert: { ref: session.ref, beforeTurn: revert.turn } }); } catch (error) {
+  // A later visible change cannot prove where an earlier opaque hide was.
+  if (!coverage?.unchanged(agentId, conversationId) || !fence.matches(services.db, true)) return fallback('ledger changed', false);
+  const cut = () => !nonce && keeps && session && engine.caps.revert && !store.shared(session) ? revertPlan(services, turnKey, session.ref, since, entries, split.items) : undefined;
+  const revert = cut();
+  const cursor = plan.memberCursor;
+  // Seal the actual post-grouping, post-trailing-delta history and the
+  // selected native replay boundary. A refused revert uses the full seal.
+  const seal = (history: RebuildItem[], boundary?: typeof revert) => {
+    const hash = createHash('sha256').update(JSON.stringify([plan.memberCursor, since, boundary?.turn, boundary?.from]));
+    for (const item of history) hash.update(JSON.stringify(item));
+    return hash.digest('hex');
+  };
+  const full = seal(items);
+  const target = revert && previous && { thread: previous.conversationId, ref: previous.ref, generation: previous.generation, beforeTurn: revert.turn };
+  const tail = revert && withMarks(revert.items, marks);
+  const partial = tail && seal(tail, revert);
+  const attemptedAt = services.clock.now();
+  let scripts = scriptProjection(entries, revert?.from);
+  let reverted = false;
+  if (revert && target && tail && previous) {
+    try {
+      result = await engine.rebuild({ ...base, items: tail, revert: target, projectedCall: scripts.projectedCall, beforeWrite: () => {
+        if (store.shared(previous)) throw new Error('Revert target shared');
+        base.beforeWrite();
+      } });
+      reverted = true;
+    } catch (error) {
+      // Codex confirmed the cut but refused the injection or its verification.
+      const failure = error as EngineRevertFailure | null;
+      if (failure?.cut === true) {
+        store.retireRevert(previous, attemptedAt);
+        failure.retired?.();
+        return fallback('revert not confirmed', false);
+      }
       note(services, request.runId, { rebuild: 'revert_fallback', reason: error instanceof Error ? error.message.slice(0, 200) : 'failed' });
     }
   }
-  const reverted = result !== undefined;
-  if (!result) {
-    try { result = await engine.rebuild(base); } catch (error) {
+  if (!reverted) {
+    if (revert) scripts = scriptProjection(entries);
+    if (!coverage?.unchanged(agentId, conversationId) || !fence.matches(services.db, true)) return fallback('ledger changed', false);
+    try { result = await engine.rebuild({ ...base, projectedCall: scripts.projectedCall }); } catch (error) {
       const reason = error instanceof Error ? error.message.slice(0, 200) : 'failed';
       // A refusal is not tried again every turn (each try starts and deletes a session); B-080 wave 3: a rebuild that only timed out is.
       return fallback(reason, !timedOut(reason));
     }
   }
-  const binding: SessionBinding = {
-    agentId, conversationId, engine: engine.id, accountId: account.id, ref: result.ref, generation: result.generation, cursorSeq: plan.memberCursor,
-    // The whole context the session starts with (history plus prompt and tools) in the engine's own unit, until it reports its own count
-    // A reverted session runs on with the start it had (its start record names that key); a new one starts with the turn's
-    contextTokens: Math.round((tokens + overhead) / unit), model: input.route.modelId, promptKey: reverted ? session?.promptKey ?? start.promptKey : start.promptKey, mode: plan.mode.key, updatedAt: services.clock.now(),
-  };
-  store.save(binding);
-  if (reverted && revert) keepTurnsBefore(services.db, turnKey, result.ref, revert.turn, services.clock.now()); // B-049 F7: the cut turns are gone
+  let binding: SessionBinding;
+  let committed = false;
   try {
-    const upTo = ledger.items(agentId, conversationId).reduce((max, item) => Math.max(max, item.order), 0);
-    if (upTo > 0) ledger.rebuilt(agentId, conversationId, upTo);
-  } catch (error) { services.log.warn('marking the ledger rebuilt failed', { agentId, error: String(error) }); }
+    if (!result) return fallback('no rebuilt session', false);
+    binding = {
+      agentId, conversationId, engine: engine.id, accountId: account.id, ref: result.ref, generation: result.generation, cursorSeq: cursor,
+      // The whole context the session starts with (history plus prompt and tools) in the engine's own unit, until it reports its own count
+      // A reverted session runs on with the start it had (its start record names that key); a new one starts with the turn's
+      contextTokens: Math.round((tokens + overhead) / unit), model: input.route.modelId, promptKey: reverted ? session?.promptKey ?? start.promptKey : start.promptKey, mode: plan.mode.key, updatedAt: services.clock.now(),
+    };
+    if (!coverage?.unchanged(agentId, conversationId) || !fence.matches(services.db, true)) return fallback('ledger changed', false);
+    // Engine record counts are a sanity check, never proof of coverage.
+    // Both ordinary and replacement bindings commit with the exact projection.
+    const source = coverage;
+    const proof = source && { ...source, unchanged: (agent: string, thread: string, verify?: boolean) => {
+      if (!scripts.complete() || !source.unchanged(agent, thread, verify) || plan.memberCursor !== cursor) return false;
+      if (!verify) return true;
+      if (!reverted) return full === seal(items);
+      const now = cut();
+      return !!tail && !!now && !!target && target.ref === session?.ref && target.beforeTurn === now.turn
+        && partial === seal(tail, revert) && partial === seal(withMarks(now.items, marks), now);
+    } };
+    if (!scripts.complete() || !proof?.complete || !proof.through || !result.ref?.trim() || result.generation !== base.generation
+      || !Number.isSafeInteger(result.items) || result.items < 1 || !split.items.length
+      || (reverted ? nonce || result.ref !== session?.ref : !store.fresh(engine.id, result.ref)))
+      return fallback('rebuild unconfirmed', false);
+    services.db.tx(() => {
+      if (!fence.matches(services.db, true)) throw new Error('Binding changed');
+      if (nonce) {
+        store.replaceThread(binding, previous);
+        policy.applied(agentId, conversationId, proof, nonce);
+      } else {
+        if (!store.save(binding, fence)) throw new Error('Binding changed');
+        ledger.rebuilt(agentId, conversationId, proof);
+      }
+      fence = snapshot();
+    });
+    committed = true;
+  } catch { return fallback('rebuild not committed', false); }
+  finally {
+    // Includes every rejected result, stale read, exception and write rollback.
+    if (reverted && !committed && previous) store.retireRevert(previous, attemptedAt);
+  }
+  if (reverted && revert) keepTurnsBefore(services.db, turnKey, result.ref, revert.turn, services.clock.now());
   remember(pending, key, request.runId);
   note(services, request.runId, {
     rebuild: 'native', why, engine: engine.id, items: result.items, generation: result.generation, tokens,
@@ -363,39 +428,11 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
     ...(last && last !== engine.id ? { from: last } : {}), ...(marks ? { marks: true } : {}), ...(probe.tier ? { tier: probe.tier } : {}),
     ...(reverted && revert ? { revert: true, fromOrder: revert.from } : {}), ...(leanNote ? { lean: leanNote } : {}),
   });
-  return { session: binding, sinceSeq: plan.memberCursor };
-}
-
-/** The view's chat lines past their reach (window.ts oldChatLines over ledger.lines – the others' lines and my own posted words), sized as the rebuilt history counts them. */
-function chatReach(ledger: NonNullable<RuntimeServices['ledger']>, agentId: string, thread: string, entries: readonly LedgerViewItem[], pinned: ReadonlySet<string>): LeanMark[] {
-  let rows: LedgerItem[] = [];
-  try { rows = ledger.lines?.(agentId, thread, { visibleOnly: true }) ?? ledger.items(agentId, thread, { kinds: ['message'] }); } catch { return []; }
-  const shown = new Map(entries.map((entry) => [entry.itemId, entry]));
-  return oldChatLines(rows, pinned).filter((mark) => shown.has(mark.itemId)).map((mark) => ({ ...mark, saves: tokensOf(shown.get(mark.itemId)!.text.length) }));
+  return { session: binding, sinceSeq: cursor, fence };
 }
 
 /** The probe of the turn's engine (a throw reads as a failed probe). */
 function probeOf(services: RuntimeServices, input: NativeRebuildInput): Promise<RebuildProbe> {
   const cwd = turnCwd(services, input.plan.task, input.plan.agent.id);
   return probeFor(services, input.engine, input.account, cwd).catch((error): RebuildProbe => ({ version: 'unknown', ok: false, reason: String(error).slice(0, 120), at: services.clock.now() }));
-}
-
-/**
- * What the fit leaves in place besides chat lines: the newest turn here (its run, not this one), the history's closing words (the
- * last item of the agent's own work – without them the lines before it would fall back to the delta) and what is pinned (what
- * the main AI brought back, its hand-over).
- */
-function keptByFit(
-  ledger: NonNullable<RuntimeServices['ledger']>, agentId: string, conversationId: string, entries: readonly Pick<LedgerViewItem, 'itemId' | 'kind' | 'runId' | 'order'>[], runId: string,
-): { newestRun?: string; pinned: Set<string> } {
-  const own = [...entries].reverse().filter((entry) => entry.kind !== 'message');
-  const newestRun = own.find((entry) => entry.runId && entry.runId !== runId)?.runId;
-  let pinned = new Set<string>();
-  const since = entries[0]?.order ?? 0;
-  try {
-    pinned = new Set(ledger.pinnedIds?.(agentId, conversationId, since)
-      ?? ledger.items(agentId, conversationId, { since }).filter((item) => item.pinnedUntil !== undefined).map((item) => item.itemId));
-  } catch { /* none known */ }
-  if (own[0]) pinned.add(own[0].itemId);
-  return { ...(newestRun ? { newestRun } : {}), pinned };
 }

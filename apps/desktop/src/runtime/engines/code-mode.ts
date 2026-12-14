@@ -20,7 +20,7 @@
 import type { EngineEvent } from './types.ts';
 import type { ToolOutput } from '../tools/types.ts';
 import { isRecord, str } from './shared.ts';
-import { boundOutput } from './output.ts';
+import { boundOutput, eventOutput } from './output.ts';
 import { isNestedCall } from '../../shared/model/context-ledger.ts';
 
 export const CODE_EXEC = 'exec';
@@ -90,7 +90,7 @@ function waitArgs(raw: unknown): unknown {
   try { return JSON.parse(raw); } catch { return { arguments: boundOutput(raw, 2_000) }; }
 }
 
-interface OpenCall { parts: string[]; final?: string }
+interface OpenCall { parts: string[]; final?: string; incomplete?: true }
 
 /** The code-mode calls of one turn, from its raw Responses items (engines/codex/turn.ts). */
 export class CodeCalls {
@@ -122,6 +122,8 @@ export class CodeCalls {
       const call = callId ? this.open.get(callId) : undefined;
       if (!call) return;
       const text = codeOutputText(item.output);
+      if (typeof item.output !== 'string' && (!Array.isArray(item.output) || !item.output.every(part =>
+        isRecord(part) && typeof part.text === 'string' && part.text.length))) call.incomplete = true;
       call.parts.push(text);
       this.hostMissing ??= HOST_MISSING.exec(text)?.[1];
       if (HOST_FULL.test(text)) this.hostFull = true;
@@ -162,7 +164,7 @@ export class CodeCalls {
     const output = joinParts(call.parts);
     const ok = call.parts.length > 0 && !FAILED.test(call.final ?? '');
     const summary = this.hostMissing !== undefined ? hostMissingText(this.hostMissing) : HOST_FULL.test(call.final ?? '') ? hostFullText : ((call.final ?? output).split('\n')[0] ?? '').slice(0, 120) || 'no output';
-    this.emit({ type: 'tool_end', callId, ok, summary, ...(output ? { output: boundOutput(output) } : {}) });
+    this.emit({ type: 'tool_end', callId, ok, summary, ...eventOutput(output, !call.incomplete && call.final !== undefined) });
   }
 }
 

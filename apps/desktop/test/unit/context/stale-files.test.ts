@@ -332,7 +332,10 @@ test('a versions row has no title, condensed text or body to leak', async () => 
   const { ledgerSetup } = await import('./ledger-fixture.ts');
   const h = ledgerSetup();
   try {
-    const row = h.ledger.record(h.tom.id, 'main', { kind: 'tool', title: 'read sk-abcdefgh123', text: 'body sk-abcdefgh123', ref: 'item:read' });
+    h.ourCall(h.turn(), 'files.list', { path: 'read sk-abcdefgh123' }, 'body sk-abcdefgh123');
+    await h.journal.settled();
+    const [row] = h.ledger.items(h.tom.id, 'main');
+    assert.equal(row.kind, 'tool');
     h.ledger.mark(h.tom.id, 'main', [{ itemId: row.itemId, state: 'condensed', by: 'stale', reason: 'why sk-abcdefgh123', condensed: 'words sk-abcdefgh123' }]);
     const [versions] = h.ledger.items(h.tom.id, 'main', { fields: 'versions' });
     assert.deepEqual(Object.keys(versions).sort(), ['createdAt', 'fileObservation', 'itemId', 'kind', 'nested', 'state']);
@@ -344,13 +347,55 @@ test('stale notice stops when a rebuild applies the mark', async () => {
   const { ledgerSetup } = await import('./ledger-fixture.ts');
   const h = ledgerSetup();
   try {
-    const row = h.ledger.record(h.tom.id, 'main', { kind: 'tool', title: 'read', tokens: 10, ref: 'item:read' });
+    h.ourCall(h.turn(), 'files.list', { path: 'read sk-abcdefgh123' }, 'body sk-abcdefgh123');
+    await h.journal.settled();
+    const [row] = h.ledger.items(h.tom.id, 'main');
+    assert.equal(row.kind, 'tool');
     const warning = 'The file /tmp/sk-abcdefgh123 changed; open it again.';
     const shown = 'The file /tmp/secret://key changed; open it again.'; // the path of the notice is redacted on the way out
     h.ledger.mark(h.tom.id, 'main', [{ itemId: row.itemId, state: 'condensed', by: 'stale', reason: 'file changed', condensed: warning }]);
     // No rebuilt() call: the rebuild was blocked and the old session remains.
     assert.equal(pendingStaleNotice(h.ledger, h.tom.id, 'main'), `## Files changed since I read them\n${shown}`);
-    h.ledger.rebuilt(h.tom.id, 'main', row.order);
+    h.ledger.rebuilt(h.tom.id, 'main', h.ledger.projection(h.tom.id, 'main'));
     assert.equal(pendingStaleNotice(h.ledger, h.tom.id, 'main'), undefined);
   } finally { h.cleanup(); }
 });
+
+test('a stale observation delayed by stat may not replace a newer hide, condensation or pin', () => inFolder(async dir => {
+  const { ledgerSetup } = await import('./ledger-fixture.ts');
+  const h = ledgerSetup();
+  try {
+    const run = h.turn();
+    for (let i = 1; i <= 4; i++) h.ourCall(run, 'files.read', { path: join(dir, `missing-${i}`) }, 'body');
+    h.done(run);
+    await h.journal.settled();
+    const { ledger, tom, db } = h;
+    const pending = markStaleFileReads(ledger, tom.id, 'main');
+    const ids = ledger.items(tom.id, 'main').map(row => row.itemId);
+    assert.equal(ids.length, 4);
+    ledger.mark(tom.id, 'main', [
+      { itemId: ids[0], by: 'fold', state: 'hidden', reason: 'later' },
+      { itemId: ids[1], by: 'fold', state: 'condensed', condensed: 'my words', reason: 'later' },
+      { itemId: ids[2], by: 'restore', state: 'keep', keep: true, reason: 'later' },
+    ]);
+    const result = await pending;
+    assert.equal(result.marked, 1, 'only the unchanged fourth row');
+    const rows = db.all('SELECT state, applied, marked_by, condensed FROM context_items ORDER BY "order"');
+    assert.deepEqual(rows.map(row => [row.state, row.applied, row.marked_by]), [
+      ['hidden', 'keep', 'fold'], ['condensed', 'keep', 'fold'], ['keep', 'keep', 'restore'], ['condensed', 'keep', 'stale'],
+    ]);
+    assert.equal(rows[1].condensed, 'my words');
+    assert.doesNotMatch(pendingStaleNotice(ledger, tom.id, 'main')!, /missing-[123]/);
+    assert.equal(ledger.foldPending(tom.id, 'main'), true);
+  } finally { h.cleanup(); h.db.close(); }
+}));
+
+test('a late folder notice may not reveal the file name of a now hidden read', () => inFolder(async dir => {
+  const read = { itemId: 'f1', state: 'keep', createdAt: Date.now(), fileObservation: seen(add(dir, 'private.txt')) };
+  const ledger = { items: () => [{ ...read }], mark: () => assert.fail('not stale') } as unknown as ContextLedger;
+  add(dir, 'other');
+  assert.match((await markStaleFileReads(ledger, 'fixture', 'main')).folders!, /private\.txt/);
+  const pending = markStaleFileReads(ledger, 'fixture', 'main');
+  read.state = 'hidden';
+  assert.equal((await pending).folders, undefined);
+}));

@@ -48,7 +48,7 @@ function appServer(options: Options = {}) {
 }
 
 const engineOf = (spawn: any) => new CodexEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/engine-cwd', version: '0.2.0', realpath: async (dir) => dir });
-const forkInput = (patch: Partial<EngineForkInput> = {}): EngineForkInput => ({ runId: 'run_w1', agentId: 'ag_1', account: account(), parentRef: 'thr_1', cwd: '/work', model: 'gpt-cheap', ...patch });
+const forkInput = (patch: Partial<EngineForkInput> = {}): EngineForkInput => ({ beforeFork() {}, runId: 'run_w1', agentId: 'ag_1', account: account(), parentRef: 'thr_1', cwd: '/work', model: 'gpt-cheap', ...patch });
 
 test('codex says it can fork', () => {
   const fake = appServer();
@@ -169,4 +169,16 @@ test('a fork with an old unproven ref is refused before any thread request', asy
 test('forkParams: never sends instructions, tools, ephemeral or a turn it was not given', () => {
   const params = forkParams({ parentRef: 'thr_9' }, { cwd: '/w', model: 'm', baseInstructions: 'B', developerInstructions: 'D', dynamicTools: [], ephemeral: true, sandbox: 'read-only' });
   assert.deepEqual(params, { cwd: '/w', model: 'm', sandbox: 'read-only', threadId: 'thr_9', excludeTurns: true });
+});
+
+test('Codex rechecks its actual parent at thread/fork, after awaited preparation', async t => {
+  const fake = appServer();
+  const e = engineOf(fake.spawn);
+  t.after(() => e.dispose());
+  await e.run(turnInput().input);
+  let live = true;
+  const running = e.fork(forkInput({ beforeFork: () => { if (!live) throw new Error('retired'); } }));
+  live = false;
+  await assert.rejects(running, /retired/);
+  assert.equal(fake.sent('thread/fork').length, 0);
 });

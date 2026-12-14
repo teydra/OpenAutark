@@ -9,6 +9,7 @@ import { tempDir } from '../store/helpers.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { ContextLedgerService } from '../../../src/runtime/context/ledger/service.ts';
+import { outputProof } from '../../../src/runtime/tools/outputs.ts';
 import { journalResult } from '../../../src/runtime/tools/journal.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -20,9 +21,13 @@ export function keepFor(files: Blobs, ledger: () => ContextLedgerService | undef
     (ledger()?.holds(runId) ? (await files.put(new TextEncoder().encode(text), `${name}-output.txt`, 'text/plain')).id : undefined);
 }
 
-export function ledgerSetup(options: { budget?: number } = {}) {
+export function ledgerSetup(options: { budget?: number; fixtureAgent?: { id: string; name: string } } = {}) {
   const h = harness();
+  function legacyAgent() {
   const tom = h.org.add(agent('ag_tom', 'Tom'));
+    return tom;
+  }
+  const tom = options.fixtureAgent ? h.org.add(agent(options.fixtureAgent.id, options.fixtureAgent.name)) : legacyAgent();
   const chat = h.chats.create({ agentIds: [tom.id], createdBy: 'human' });
   const dir = tempDir('wf-ledger-');
   const files = new Blobs({ db: h.db, blobs: dir.dir, clock: h.clock, log: h.services.log });
@@ -48,7 +53,7 @@ export function ledgerSetup(options: { budget?: number } = {}) {
   /** One of our tool calls as the registry journals it (tool_call, then the result through tools/journal.ts). */
   const ourCall = (runId: string, name: string, args: Record<string, unknown>, output: string, callId = `call_${Math.random().toString(36).slice(2, 8)}`) => {
     journal.item(runId, { kind: 'tool_call', name, data: { callId, args: JSON.stringify(args), summary: `${name} ${Object.values(args).join(' ')}`.trim() }, effectStatus: 'none', idemKey: `${runId}:${callId}` });
-    journalResult(h.services, runId, name, callId, `${runId}:${callId}`, { content: [{ type: 'text', text: output }] }, []);
+    journalResult(h.services, runId, name, callId, `${runId}:${callId}`, { content: [{ type: 'text', text: output }] }, [], outputProof([output]));
     return callId;
   };
   const say = (body: string) => h.chats.send({ conversationId: chat.id, authorId: 'human', body });

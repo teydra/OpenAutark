@@ -134,10 +134,10 @@ function maskDecoded(text: string, values: ReadonlyMap<string, string>): string 
 }
 
 /** Masks every given value in `text` (see the header): withheld when a short one shows, else whole forms, base64 words, pieces. */
-export function maskValues(text: string, given: ReadonlyMap<string, string>): string {
+export function maskValues(text: string, given: ReadonlyMap<string, string>, withheld?: () => void): string {
   const values = new Map([...given].filter(([, value]) => value)); // an empty value is in every text and shows nothing
   if (!text || !values.size) return text;
-  for (const value of values.values()) if (value.length < SHORT_CHARS && text.includes(value)) return WITHHELD;
+  for (const value of values.values()) if (value.length < SHORT_CHARS && text.includes(value)) { withheld?.(); return WITHHELD; }
   const pairs: Array<[string, string]> = [];
   for (const [id, value] of values) for (const form of forms(value)) pairs.push([form, handleFor(id)]);
   pairs.sort((a, b) => b[0].length - a[0].length);
@@ -153,7 +153,7 @@ export interface Resolved {
   /** The values with every handle replaced (for the spawn or the request only). */
   values: Record<string, string>;
   /** `text` with every value this call received replaced by its handle (see the header). */
-  mask(text: string): string;
+  mask(text: string, withheld?: () => void): string;
 }
 
 /** `values` with every handle replaced by its value of any length, decrypted now by the vault (`host`: where it goes, for the log). */
@@ -165,7 +165,7 @@ export async function resolveMasked(ctx: ToolContext, values: Record<string, str
   for (const id of ids) plain.set(id, await ctx.services.secrets.use(id, ctx.agent.id, host));
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(values)) out[key] = value.replace(HANDLE, (_match, id: string) => plain.get(id) ?? '');
-  return { values: out, mask: (text) => maskValues(text, plain) };
+  return { values: out, mask: (text, withheld) => maskValues(text, plain, withheld) };
 }
 
 /** A typing step's action with the secrets its text names (see the header); throws when one cannot be used here. */

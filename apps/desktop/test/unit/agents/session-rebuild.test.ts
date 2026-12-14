@@ -11,7 +11,10 @@
 // past CACHE_COLD_MS; past the fit the engine's own count calibrates the room, and a record nothing brings under the limit
 // renews the session with the record as text (the lean history is in rebuild-lean.test.ts, the fold in context/fold.test.ts).
 
+import { ContextLedgerService } from '../../../src/runtime/context/ledger/service.ts';
+import { LedgerStore } from '../../../src/runtime/context/ledger/store.ts';
 import { PROJECTION } from '../../../src/runtime/context/projection.ts';
+import { recordTurn } from '../../../src/runtime/agents/native-turns.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { account } from '../models/harness.ts';
@@ -334,6 +337,9 @@ test('B-049 F6: a rebuild that keeps the session ref (a Codex revert) forgets wh
   };
   h.ledgerState.view = view([['a1', 'assistant', 'assistant', 'Long answer'], ['t2', 'tool', 'tool', 'short {"compacted":"t2"}', { name: 'shell', args: { command: 'npm i' }, callId: 'c1', output: 'short' }]]);
   h.ledgerState.marked = [{ agentId: 'a', conversationId: 'c', itemId: 't2', kind: 'tool', order: 2, createdAt: 0, tokens: 9000, title: 'npm install log', state: 'condensed', origin: {} }];
+  h.codex.engine.caps.revert = true;
+  h.ledgerState.view[1].runId = 'run_1';
+  recordTurn(h.db, { agentId: h.agent.id, conversationId: 'main', engine: 'codex' }, 'codex-s1', 'run_1', 'native-turn', h.clock.now());
   h.ledgerState.need = { since: 2, reason: '1 condensed', saves: 20_000 };
   h.codex.state.reply = () => ({ text: '', stop: 'error', error: { code: 'internal', message: 'model error' } });
   h.clock.set(h.clock.now() + CACHE_COLD_MS + 1); // B-089: rested past the cache – the marks rebuild runs
@@ -413,4 +419,42 @@ test('B-049 F9: a probe kept before PROBE_REV runs once more; the kept one of th
   await probeFor(h.s, h.codex.engine, acc, '/ws');
   assert.equal(h.codex.state.probes, 1, 'the old probe knew nothing of custom items');
   assert.equal(new KvRepo(h.db).get<{ rev?: number }>(PROBE_NS, 'codex@1.0.0')?.rev, PROBE_REV);
+});
+
+test('released attempt: late session event and finish cannot bind over an acknowledged replacement on either engine', async () => {
+  for (const engine of ['claude', 'codex'] as const) {
+    const h = setup();
+    h.send('first');
+    await h.turn('claude');
+    const before = h.binding('claude')!;
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    h.claude.engine.run = async input => {
+      started.resolve();
+      await release.promise;
+      input.onEvent({ type: 'session', ref: 'late-event', generation: 1 });
+      assert.notEqual(h.binding('claude')?.ref, 'late-event');
+      return { text: 'late result', stop: 'done', session: { ref: 'late-finish', generation: 1 }, contextWindow: 123 };
+    };
+    h.send('second');
+    const late = h.turn('claude');
+    await started.promise;
+    // Simulate the concurrent full replacement transaction; real hide and engine gates live in fold.test.
+    const nonce = '11111111-2222-4333-8444-555555555555';
+    const { agentId, conversationId } = before;
+    h.db.run(`INSERT INTO context_items(agent_id, conversation_id, item_id, kind, "order", created_at, tokens, title, state, applied)
+      VALUES (?, ?, 't1', 'tool', 1, 0, 1, '', 'hidden', 'keep')`, [agentId, conversationId]);
+    new KvRepo(h.db).set('ledger-pending-replacement', JSON.stringify([agentId, conversationId]), nonce, 2);
+    h.db.tx(() => {
+      h.store.replaceThread({ ...before, engine, ref: 'new', generation: 2 }, h.binding(engine));
+      const real = new ContextLedgerService({ services: () => h.s });
+      new LedgerStore(h.db).applied(agentId, conversationId, real.projection(agentId, conversationId), nonce);
+    });
+    const selected = h.binding(engine);
+    release.resolve();
+    await late;
+    assert.deepEqual(h.binding(engine), selected);
+    if (engine !== 'claude') assert.equal(h.binding('claude'), undefined);
+    assert.ok(!new KvRepo(h.db).list<SupersededSession>(SUPERSEDED_NS).some(entry => entry.value.ref.startsWith('late-')));
+  }
 });

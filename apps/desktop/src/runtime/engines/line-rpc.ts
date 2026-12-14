@@ -28,6 +28,24 @@ export interface LineRpcWire {
   codeOf(error: unknown): number | undefined;
 }
 
+// A peer handler may have awaited a decision. Serialize first; select the
+// affirmative bytes only at the synchronous write, never in the promise.
+export class GuardedReply {
+  readonly result: unknown;
+  readonly declined: unknown;
+  private readonly current: () => boolean;
+
+  constructor(result: unknown, declined: unknown, current: () => boolean) {
+    this.result = result;
+    this.declined = declined;
+    this.current = current;
+  }
+
+  select<T>(yes: T, no: T): T {
+    try { return this.current() ? yes : no; } catch { return no; }
+  }
+}
+
 export class LineRpc {
   private readonly child: ChildLike;
   private readonly wire: LineRpcWire;
@@ -84,11 +102,15 @@ export class LineRpc {
     this.closeListeners.clear();
   }
 
-  private write(message: Record<string, unknown>): void {
+  private write(message: Record<string, unknown>, guard?: GuardedReply, handler?: PeerRequestHandler): void {
     if (this.closed) throw this.closed;
     const stdin = this.child.stdin;
     if (!stdin || stdin.destroyed) throw this.wire.closed('stdin unavailable');
-    stdin.write(`${JSON.stringify(this.wire.jsonrpc2 ? { jsonrpc: '2.0', ...message } : message)}\n`);
+    const encode = (value: Record<string, unknown>) => JSON.stringify(this.wire.jsonrpc2 ? { jsonrpc: '2.0', ...value } : value) + '\n';
+    const line = encode(message);
+    if (!guard) { stdin.write(line); return; }
+    const declined = encode({ id: message.id, result: guard.declined });
+    stdin.write(handler === this.handler ? guard.select(line, declined) : declined);
   }
 
   private receive(message: unknown): void {
@@ -108,16 +130,20 @@ export class LineRpc {
 
   private async answer(id: unknown, method: string, params: Record<string, unknown>): Promise<void> {
     let reply: Record<string, unknown>;
-    if (!this.handler) reply = { id, error: { code: -32601, message: 'This action is not available.' } };
+    const handler = this.handler;
+    let guard: GuardedReply | undefined;
+    if (!handler) reply = { id, error: { code: -32601, message: 'This action is not available.' } };
     else {
       try {
-        const result = await this.handler(method, params);
+        const answer = await handler(method, params);
+        if (answer instanceof GuardedReply) guard = answer;
+        const result = guard ? guard.result : answer;
         reply = { id, result: this.wire.jsonrpc2 ? result ?? null : result };
       } catch (error) {
         const code = this.wire.codeOf(error);
         reply = { id, error: code === undefined ? { code: -32603, message: 'The request failed.' } : { code, message: (error as Error).message } };
       }
     }
-    try { this.write(reply); } catch { /* connection gone */ }
+    try { this.write(reply, guard, handler); } catch { /* connection gone */ }
   }
 }

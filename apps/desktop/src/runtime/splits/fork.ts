@@ -36,7 +36,8 @@ import type { Handoff } from '../../shared/model/knowledge.ts';
 import type { Run } from '../../shared/model/runs.ts';
 import { PAST_WINDOW, splitThread, type SplitFork, type SplitGroup, type SplitParentSession, type SplitTurn } from '../../shared/model/splits.ts';
 import { LEGACY_SESSION, resumable } from '../engines/managed-session.ts';
-import { SessionStore } from '../agents/sessions.ts';
+import { LedgerStore } from '../context/ledger/store.ts';
+import { SessionFence, SessionStore } from '../agents/sessions.ts';
 import { turnsOn } from '../agents/native-turns.ts';
 import { CACHE_COLD_MS, fitLimit, pastFit } from '../agents/compaction-policy.ts';
 import { historyText } from '../agents/history-text.ts';
@@ -151,10 +152,28 @@ async function nativeFork(s: RuntimeServices, args: SeedArgs, cwd: string): Prom
   const parent = args.split.parentSession;
   if (!parent || parent.engine !== engine.id) return "the parent's splitting turn left no session on this engine";
   if (parent.accountId !== account.id) return 'the parent session belongs to another account';
-  if (!(await resumable(engine, account, parent.ref))) return LEGACY_SESSION; // 0.3.19: the parent's mark (engines/managed-session.ts)
+  // A recorded ref carries no replacement generation. Require a clean parent
+  // and its actual binding. Codex may also prove the precise recorded turn,
+  // even when a later clean turn has since renewed the binding.
+  const { db } = s;
+  const { parentThread: thread, parentRunId } = args.split;
+  const { ref, turn } = parent;
+  const key = { agentId, conversationId: thread, engine: engine.id };
+  const binding = new SessionStore(db).get(agentId, thread, engine.id);
+  const owner = new SessionFence(db, agentId, thread, engine.id);
+  const beforeFork = () => {
+    if (new LedgerStore(db).generation(agentId, thread) || !owner.matches(db)
+      || !(binding?.ref === ref && binding.accountId === account.id
+        || key.engine === 'codex' && turn && turnsOn(db, key, ref).some(row => row.runId === parentRunId && row.turn === turn)))
+      throw new Error('parent session unavailable');
+  };
+  beforeFork();
+  if (!(await resumable(engine, account, ref))) return LEGACY_SESSION;
   if (pastFit(parent.contextTokens, windowOf(s, args))) return PAST_WINDOW;
-  const forked = await engine.fork({ runId: args.runId, agentId, account, parentRef: parent.ref, cwd, model: args.route.model,
-    ...(parent.turn ? { lastTurn: parent.turn } : {}) });
+  beforeFork();
+  const forked = await engine.fork({ runId: args.runId, agentId, account, parentRef: ref, cwd, model: args.route.model,
+    beforeFork, ...(turn ? { lastTurn: turn } : {}) });
+  beforeFork();
   if (!forked.ref || forked.ref === parent.ref) throw new Error('the engine gave no new session');
   return { how: 'native', ref: forked.ref, generation: forked.generation ?? 1, parentRef: parent.ref };
 }
@@ -174,6 +193,7 @@ export function recordedParent(db: Db, run: Pick<Run, 'engine' | 'startedAt' | '
   const engine = running ? live?.engine : run?.engine;
   if (!engine || (running && !FORKS_IN_TURN.has(engine))) return undefined;
   try {
+    if (new LedgerStore(db).generation(group.agentId, group.thread)) return undefined;
     const binding = new SessionStore(db).get(group.agentId, group.thread, engine);
     // B-080 review: only the binding the splitting run left – an older turn's session lacks the split's own context
     const before = run?.startedAt !== undefined && binding !== undefined && binding.updatedAt < run.startedAt;

@@ -166,3 +166,23 @@ test('claude: an error result ends the turn at once, even while a background tas
   assert.notEqual(done.stop, 'done', 'the outage is seen now, not after the task');
   h.cli.of('turn')[0].child.exit(0);
 });
+
+test('Claude live writes retain the original dispatch guard after spawn', async () => {
+  const h = claudeSetup({ exit: false, turn: () => [request('claude-opus-5-5'), assistant('Working')] });
+  let owner = true;
+  const t = input({ beforeDispatch: () => { if (!owner) throw new Error('ownership changed'); } });
+  const running = h.engine.run(t.input);
+  await until(() => t.events.some((event: any) => event.type === 'text'));
+  const call = h.cli.of('turn')[0];
+  const count = call.child.lines.length;
+  owner = false;
+  assert.equal(await h.engine.steer('run_1', 'stale'), false);
+  assert.equal(await h.engine.setModel('run_1', 'claude-sonnet-5', 'medium'), false);
+  assert.equal(call.child.lines.length, count);
+  owner = true;
+  assert.equal(await h.engine.setModel('run_1', 'claude-sonnet-5', 'medium'), true);
+  assert.equal(await h.engine.steer('run_1', 'owned'), true);
+  call.child.send(result(sessionOf(call.args), 'Working'));
+  call.child.exit(0);
+  await running;
+});

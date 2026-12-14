@@ -7,7 +7,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { EngineId, RouteDecision, Account } from '../../shared/model/providers.ts';
 import type { Engine } from '../engines/types.ts';
-import { SessionStore, type SessionBinding } from './sessions.ts';
+import { SessionFence, SessionStore, type SessionBinding } from './sessions.ts';
 import { pastFit } from './compaction-policy.ts';
 import { nativeRebuild, rebuildFellBack, type NativeRebuildInput } from './rebuild.ts';
 import type { TurnPlan, TurnRequest } from './turn-types.ts';
@@ -28,6 +28,7 @@ export async function renewSession(services: RuntimeServices, plan: TurnPlan, en
 }
 
 interface SessionChoice {
+  fence: SessionFence;
   session?: SessionBinding;
   contextWindow?: number;
   /** Delta start: the agent's cursor in the wake's chat. */
@@ -54,6 +55,8 @@ export interface SeedContext {
  */
 export async function chooseSession(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, engine: Engine, accountId: string, route: RouteDecision, catalogWindow: number | undefined, key: string, native?: SeedContext): Promise<SessionChoice> {
   const store = new SessionStore(services.db);
+  const snapshot = () => new SessionFence(services.db, plan.agent.id, plan.thread, engine.id);
+  const fence = snapshot();
   let session = engine.caps.sessions ? store.get(plan.agent.id, plan.thread, engine.id) : undefined;
   // A native session lives in one account home (CODEX_HOME / CLAUDE_CONFIG_DIR): no cross-account resume.
   if (session && session.accountId && session.accountId !== accountId) session = undefined;
@@ -63,21 +66,27 @@ export async function chooseSession(services: RuntimeServices, plan: TurnPlan, r
     session = undefined;
     services.runs.item(request.runId, { kind: 'note', data: { sessionRenewed: 'managed-shell', reason: LEGACY_SESSION }, effectStatus: 'none' });
   }
+  const fresh = () => ({ fence: fence.replaced(services.db) ? fence : snapshot(), contextWindow, sinceSeq: plan.memberCursor });
+  if (!fence.matches(services.db, true)) return fresh();
   // The native rebuild, when the session starts anew this turn (rebuild.ts: an engine switch, no session, a fold waiting, past the fit, a cold cache; undefined: the path below).
   const rebuild = async (current: SessionBinding | undefined, overLimit?: boolean) => (native && engine.caps.rebuild
     ? nativeRebuild(services, { plan, request, engine, account: native.account, route, model: native.model, session: current, offer: native.offer, prompt: native.prompt, promptKey: key, contextWindow, overLimit, anew: native.anew })
     : undefined);
   // B-057: a split's first turn without a session on its thread starts from its parent (agents/split-turn.ts seedSplit).
-  const seeded = session ? undefined : await seedSplit(services, plan, request, engine, route, key, native);
-  if (seeded) return { session: seeded.session, contextWindow, sinceSeq: plan.memberCursor, prefix: seeded.prefix, seeded: seeded.session !== undefined };
+  const seeded = session ? undefined : await seedSplit(services, plan, request, engine, route, key, native, fence);
+  if (!fence.matches(services.db, true)) return fresh();
+  if (seeded) return { fence, session: seeded.session, contextWindow, sinceSeq: plan.memberCursor, prefix: seeded.prefix, seeded: seeded.session !== undefined };
 
   // S2: a changed prompt key keeps the session – it resumes on the prompt and tools it started with (buildTurn, session-key.ts).
   // Every engine with sessions. Past the fit the session starts anew under the limit; the renewal (the record as text) is the
   // backstop for a context nothing brings into the window. Otherwise it goes on unless it starts anew anyway (rebuild.ts).
   const past = session !== undefined && pastFit(session.contextTokens, contextWindow);
   const rebuilt = await rebuild(session, past);
-  if (rebuilt) return { session: rebuilt.session, contextWindow, sinceSeq: rebuilt.sinceSeq, seeded: true };
-  if (!past) return { session, contextWindow, sinceSeq: plan.memberCursor };
+  // A blocked, failed or stale rebuild may fall back to the fresh text
+  // projection, but must neither resume an invalidated prefix nor clear it.
+  if (rebuilt) return rebuilt.fence.allows(services.db, rebuilt.session) ? { ...rebuilt, contextWindow, seeded: true } : fresh();
+  if (!fence.matches(services.db)) return fresh();
+  if (!past) return { fence, session, contextWindow, sinceSeq: plan.memberCursor };
   await renewSession(services, plan, engine.id, request.runId, 'context');
-  return { contextWindow, sinceSeq: plan.memberCursor };
+  return fresh();
 }

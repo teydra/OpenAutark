@@ -22,6 +22,7 @@ import { Minds, runnerOpener } from '../../../src/runtime/subconscious/mind.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
 import { leanMarks } from '../../../src/runtime/context/ledger/window.ts';
+import { outputProof } from '../../../src/runtime/tools/outputs.ts';
 import { journalResult } from '../../../src/runtime/tools/journal.ts';
 import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
@@ -194,7 +195,7 @@ test('final6, 14.11.: an entry the call opened is kept whole in the ledger like 
     const rule = `Studio Bellavista: no calls before 10:00, video preferred.\n${'Background on the studio. '.repeat(40)}`;
     const run = t.turn();
     t.journal.item(run, { kind: 'tool_call', name: 'knowledge.open', data: { callId: 'c1', args: JSON.stringify({ id: 'note:company:partner:studio-bellavista.md' }), summary: 'Subconscious: knowledge.open', subconscious: true }, effectStatus: 'none', idemKey: `${run}:c1` });
-    journalResult(t.services, run, 'knowledge.open', 'c1', `${run}:c1:result`, { content: [{ type: 'text', text: rule }] }, []);
+    journalResult(t.services, run, 'knowledge.open', 'c1', `${run}:c1`, { content: [{ type: 'text', text: rule }] }, [], outputProof([rule]));
     t.ourCall(run, 'knowledge.open', { id: 'note:company:partner:larsen-marine.md' }, `Larsen Marine: prices only in NOK.\n${'More text. '.repeat(120)}`, 'c2');
     t.done(run);
     await t.journal.settled();
