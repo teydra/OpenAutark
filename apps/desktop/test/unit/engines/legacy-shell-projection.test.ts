@@ -66,14 +66,23 @@ test('automatic lean marks cannot persist a legacy excerpt', () => {
   assert.doesNotMatch(JSON.stringify(marks), /historical (input|output) sample/);
 });
 
+const unnamedNotice = '[Earlier tool result withheld. Its authorization cannot be verified.]';
+
 type Fixture = { services: Record<string, unknown> & { ledger: ContextLedgerService }; opened: () => number; restored: () => string[] | undefined };
 
 async function originalsFixture(fn: (f: Fixture) => unknown): Promise<void> {
   const sqlite = new DatabaseSync(':memory:');
   try {
-    sqlite.exec('CREATE TABLE run_items (id TEXT, run_id TEXT, kind TEXT, name TEXT, seq INTEGER, data TEXT)');
+    // An unnamed result cannot borrow the call's identity, even to classify a legacy shell.
+    let unnamedReads = 0;
+    sqlite.function('observe_read', { deterministic: true }, (run, value) => {
+      if (run === 'rt2') unnamedReads++;
+      return value;
+    });
+    sqlite.exec(`CREATE TABLE run_items (id TEXT, run_id TEXT, kind TEXT, name TEXT, seq INTEGER, stored_data TEXT, idem_key TEXT,
+      data TEXT GENERATED ALWAYS AS (observe_read(run_id, stored_data)) VIRTUAL)`);
     sqlite.exec('CREATE INDEX run_items_run ON run_items(run_id, seq)'); // Matches the baseline schema used by the bulk journal query.
-    const journal = sqlite.prepare('INSERT INTO run_items VALUES (?, ?, ?, ?, ?, ?)');
+    const journal = sqlite.prepare('INSERT INTO run_items (id, run_id, kind, name, seq, stored_data) VALUES (?, ?, ?, ?, ?, ?)');
     const rows: Array<Record<string, unknown>> = [];
     const insert = (id: string, resultName: string | null, callName: string | null, { origin = 'codex' as string | null, pruned = false, missing = false, blob = false, state = 'keep' } = {}) => {
       const safe = callName === 'shell.exec';
@@ -95,6 +104,7 @@ async function originalsFixture(fn: (f: Fixture) => unknown): Promise<void> {
     insert('t3', 'wait', 'wait', { origin: null, pruned: true });
     insert('t4', null, null, { missing: true, state: 'condensed' });
     insert('t5', 'shell.exec', 'shell.exec');
+    unnamedReads = 0; // Ignore generated-column evaluation during fixture writes.
     const db = {
       get(sql: string, params: unknown[]) {
         if (sql.includes('FROM context_items')) {
@@ -114,13 +124,15 @@ async function originalsFixture(fn: (f: Fixture) => unknown): Promise<void> {
     services.ledger = new ContextLedgerService({ services: () => services as never });
     services.ledger.mark = ((_agent: string, _thread: string, marks: Array<{ itemId: string }>) => { restored = marks.map((mark) => mark.itemId); }) as never;
     await fn({ services, opened: () => opened, restored: () => restored });
+    assert.equal(unnamedReads, 0, 'neither payload of the unnamed pair was opened');
   } finally { sqlite.close(); }
 }
 
 test('journal originals withhold native shell and aggregate text before touching blobs or arguments', () => originalsFixture(({ services: { ledger }, opened }) => {
   for (const id of ['t1', 't2', 't3', 't4']) {
     const original = ledger.original('agent', 'thread', id)!;
-    assert.match(original.text, /omitted/);
+    if (id === 't2') assert.equal(original.text, unnamedNotice);
+    else assert.match(original.text, /omitted/);
     assert.doesNotMatch(original.text, /archived/);
     assert.deepEqual([original.pruned, original.withheld, original.args], [true, id === 't4' ? 'unverified' : 'blocked', undefined]);
   }
@@ -153,7 +165,7 @@ test('context.fold gives only a notice for an old native result and never conden
   await originalsFixture(async ({ services, opened }) => {
     services.runs = { list: () => [{ id: 'run_new', startedAt: 10 }, { id: 'run_old', startedAt: 1, endedAt: 5 }] };
     const out = foldContext(services as never, { agentId: 'agent', thread: 'thread', runId: 'run_fold' }, { condense: [{ id: 't2', text: 'what the shell printed' }] });
-    assert.match(out, /left as they are: t2 \(.*omitted/);
+    assert.equal(out.split('\n')[0], `left as they are: t2 (${unnamedNotice})`);
     assert.doesNotMatch(out, /archived|original is gone/);
     assert.equal(opened(), 0);
   });

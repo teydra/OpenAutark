@@ -208,7 +208,7 @@ function registryOn(node: Node): Registry {
     modes: { get: () => { throw new Error('no modes in this test'); } },
     permissions: { check: async () => ({ effect: 'allow' }) },
     runs: { item: () => ({ id: 'ri_1' }), updateItem: () => undefined },
-    db: { get: () => undefined },
+    db: { get: () => undefined, all: () => [] },
     secrets: { redact: (text: string) => text },
     files: { put: async () => ({ id: 'file_1' }) },
     log: silentLog,

@@ -11,7 +11,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { BRIDGE_OWNER_NOTE } from '../../../src/runtime/context/via-note.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
-import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
+import { localAgentTurn, type ToolContext, type ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 test('chat.read and chat.search mark the person\'s Telegram line like the context does; the app and a contact get no note', async () => {
@@ -26,7 +26,7 @@ test('chat.read and chat.search mark the person\'s Telegram line like the contex
 
   const read = chatTools.find((item) => item.name === 'chat.read')!;
   const ctx = {
-    agent: h.org.get('ag_ava')!, runId: 'run_read', conversationId: chat.id, mode: 'general',
+    ...localAgentTurn(h.services, h.org.require('ag_ava'), 'run_read'), conversationId: chat.id, mode: 'general',
     services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {},
   } as ToolContext;
   const output = await read.run({}, ctx) as ToolOutput;

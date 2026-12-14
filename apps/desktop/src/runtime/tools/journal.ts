@@ -36,15 +36,25 @@ export function journalArgs(input: Record<string, unknown>, hidden: readonly str
   return hidden ? Object.fromEntries(Object.entries(input).map(([key, value]) => [key, hidden.includes(key) ? '[hidden]' : value])) : input;
 }
 
-/** Was a call with this idempotency key journaled before (by another invocation)? */
-export function journaled(services: RuntimeServices, idemKey: string): boolean {
-  try { return services.db.get('SELECT 1 AS hit FROM run_items WHERE idem_key = ?', [idemKey]) !== undefined; } catch { return false; }
+interface JournalEntry {
+  id: string;
+  run_id: string;
+  idem_key: string;
+  kind: string;
+  name: string | null;
 }
 
-/** The journaled output under `key` (a call's '<idemKey>:result'), if any. */
-export function cachedResult(services: RuntimeServices, key: string): ToolOutput | undefined {
+/** Either write can have failed independently. Checking both keys must never open the item. */
+export function journaled(services: RuntimeServices, idemKey: string): JournalEntry[] {
+  return services.db.all<JournalEntry>('SELECT id, run_id, idem_key, kind, name FROM run_items WHERE idem_key IN (?, ?)', [idemKey, `${idemKey}:result`]);
+}
+
+/** Only after the original record passed the replay policy. Bind the read to that same result. */
+export function cachedResult(services: RuntimeServices, result: JournalEntry): ToolOutput | undefined {
   try {
-    const row = services.db.get<{ data: string }>('SELECT data FROM run_items WHERE idem_key = ?', [key]);
+    const row = services.db.get<{ data: string }>(
+      "SELECT data FROM run_items WHERE id = ? AND run_id = ? AND kind = 'tool_result' AND name = ? AND idem_key = ?",
+      [result.id, result.run_id, result.name, result.idem_key]);
     if (!row) return undefined;
     const data = JSON.parse(row.data) as { output?: ToolOutput };
     return data.output;
