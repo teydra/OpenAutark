@@ -6,6 +6,7 @@ import { Bus } from '../../../src/runtime/bus.ts';
 import { CalendarSourcesImpl, type SourcesDeps } from '../../../src/runtime/calendar/sources/index.ts';
 import { SCOPE_READ } from '../../../src/runtime/calendar/sources/google.ts';
 import type { FetchFn } from '../../../src/runtime/calendar/sources/http.ts';
+import { onUnitChange } from '../../../src/runtime/calendar/writer-record.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
@@ -18,7 +19,7 @@ function gate() {
 }
 
 // In-memory SQLite and the real vault, with an invented account and no network or system keychain.
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, elapsed = 7_200_000) {
   const db = new Db(':memory:');
   t.after(() => db.close());
   migrate(db);
@@ -72,7 +73,7 @@ async function fixture(t: TestContext) {
     assert.deepEqual([next.state(id).generation, next.state(id).horizon, next.get(id)?.syncToken, next.get(id)?.lastSyncAt], Array(4).fill(undefined));
   };
   calls.length = 0;
-  clock.advance(7_200_000);
+  clock.advance(elapsed);
   return { db, bus, clock, sources, repo, connect, restart, original, id, secrets, fake, calls, snapshot, lost };
 }
 
@@ -140,15 +141,63 @@ test('remote failure still permits local removal and row listeners see the commi
   assert.deepEqual(snapshot(), [undefined, {}, [], []]);
 });
 
-for (const phase of ['response', 'response without rotation', 'slot recheck', 'encryption']) {
+test('writer withdrawal and removal notify only after commit, including a retry after a failed commit', async (t) => {
+  const { db, bus, sources, id, original, secrets, snapshot, lost } = await fixture(t);
+  const pc = { key: 'fixture-pc', name: 'Desk', kind: 'pc', user: 1 };
+  sources.s.numbers = { self: () => ({ device: 1, user: 1 }), device: () => pc, devices: () => [pc] } as unknown as SourcesDeps['numbers'];
+  const { pcWriter } = sources;
+  pcWriter.settle(original);
+  const [key] = pcWriter.record.keys();
+  const before = pcWriter.record.get(key);
+  assert.ok(before?.proposal);
+  const seen: unknown[] = [];
+  t.after(onUnitChange(db, () => { throw new Error('fixture listener'); }));
+  t.after(onUnitChange(db, (unit) => seen.push(['writer', unit, db.raw.isTransaction, sources.repo.get(id), !!pcWriter.record.get(unit)?.removed])));
+  bus.onAny((event) => seen.push([event, db.raw.isTransaction, sources.repo.get(id)]));
+  secrets.observe(() => seen.push(['vault', db.raw.isTransaction, sources.repo.get(id)]));
+  // Let withdrawal and DELETE both finish, then fail SQLite's COMMIT.
+  db.exec('CREATE TABLE fixture_ref (source TEXT REFERENCES calendar_sources(id) DEFERRABLE INITIALLY DEFERRED)');
+  db.run('INSERT INTO fixture_ref VALUES (?)', [id]);
+  await assert.rejects(sources.remove(id, 'human'), /FOREIGN KEY/);
+  lost(); // grant invalidation precedes the best-effort revoke and stays committed
+  assert.deepEqual(pcWriter.record.get(key), before);
+  assert.equal(sources.rows.calendar.bySource(id).length, 1);
+  assert.equal(secrets.list()[0]?.id, original.secretId);
+  assert.deepEqual(seen, []);
+
+  db.exec('DROP TABLE fixture_ref');
+  await sources.remove(id, 'human');
+  assert.deepEqual(snapshot(), [undefined, {}, [], []]);
+  assert.deepEqual(seen, [
+    ['writer', key, false, undefined, true], ['calendar.removed', false, undefined],
+    ['vault', false, undefined], ['calendar.sources', false, undefined],
+  ]);
+});
+
+for (const timing of ['before access', 'while awaiting access']) {
+  test(`cached bearer cannot be sent if its vault slot disappears ${timing}`, async (t) => {
+    const { sources, original, secrets, calls, lost } = await fixture(t, 60_000);
+    const api = sources.googleClient.api(original);
+    if (timing === 'before access') secrets.remove(original.secretId!);
+    const pending = api.listCalendars();
+    if (timing === 'while awaiting access') secrets.remove(original.secretId!);
+    await assert.rejects(pending, { name: 'ReconnectNeeded' });
+    assert.deepEqual(calls, []);
+    assert.deepEqual(secrets.list(), []);
+    lost();
+  });
+}
+
+for (const phase of ['initial decrypt', 'response', 'response without rotation', 'slot recheck', 'slot recheck without rotation', 'encryption']) {
   test(`slot deleted during refresh ${phase} stays deleted and forces reconnect`, async (t) => {
     const { sources, original, id, secrets, fake, calls, lost } = await fixture(t);
     const wait = gate();
     if (phase === 'encryption') fake.encrypt = async (value) => { await wait.pause(); return Buffer.from(value); };
-    else if (phase === 'slot recheck') {
+    else if (phase === 'initial decrypt') fake.decrypt = async (value) => { await wait.pause(); return Buffer.from(value).toString(); };
+    else if (phase.startsWith('slot recheck')) {
       fake.refresh = async () => {
         fake.decrypt = async (value) => { await wait.pause(); return Buffer.from(value).toString(); };
-        return Response.json({ access_token: 'late', refresh_token: 'later' });
+        return Response.json({ access_token: 'late', refresh_token: phase === 'slot recheck' ? 'later' : undefined });
       };
     } else fake.refresh = async () => { await wait.pause(); return Response.json({ access_token: 'late', refresh_token: phase === 'response' ? 'late' : undefined }); };
     const pending = sources.sync(id);
@@ -157,10 +206,42 @@ for (const phase of ['response', 'response without rotation', 'slot recheck', 'e
     wait.resume();
     await pending;
     assert.deepEqual(secrets.list(), []);
-    assert.deepEqual(calls, ['initial']);
+    assert.deepEqual(calls, phase === 'initial decrypt' ? [] : ['initial']);
     lost();
   });
 }
+
+test('a same-account reconnect during the final no-rotation decrypt keeps the new grant', async (t) => {
+  const { sources, id, original, repo, fake, calls, connect, snapshot } = await fixture(t);
+  const wait = gate();
+  fake.refresh = async () => {
+    fake.decrypt = async (value) => { await wait.pause(); return Buffer.from(value).toString(); };
+    return Response.json({ access_token: 'late' });
+  };
+  const pending = sources.sync(id);
+  await wait.entered;
+  await connect();
+  assert.notEqual(repo.get(id)?.generation, original.generation);
+  assert.notEqual(repo.get(id)?.secretId, original.secretId);
+  const replacement = snapshot();
+  wait.resume();
+  await pending;
+  assert.deepEqual(snapshot(), replacement);
+  assert.deepEqual(calls, ['initial', 'read']);
+});
+
+test('a cached request can retry a 401 without rotation and reuse the renewed bearer', async (t) => {
+  const { sources, original, fake, calls, secrets, repo } = await fixture(t, 60_000);
+  const read = fake.read;
+  fake.read = async () => { fake.read = read; return Response.json({}, { status: 401 }); };
+  fake.refresh = async () => Response.json({ access_token: 'renewed' });
+  const api = sources.googleClient.api(original);
+  await api.listCalendars();
+  await api.listCalendars();
+  assert.deepEqual(calls, ['read', 'initial', 'read', 'read']);
+  assert.equal(repo.get(original.id)?.generation, original.generation);
+  assert.deepEqual(secrets.list().map((entry) => entry.id), [original.secretId]);
+});
 
 test('an unreadable vault stops renewal without treating a local failure as revocation', async (t) => {
   const { sources, id, original, fake, calls, repo } = await fixture(t);
@@ -193,6 +274,22 @@ test('rotation keeps the generation and slot, and a restarted provider uses the 
   assert.equal(next.repo.get(id)?.secretId, original.secretId);
   assert.equal(await next.refreshForWrite(id), true);
   assert.deepEqual(calls, ['initial', 'read', 'rotated', 'read']);
+});
+
+test('slot loss during a cached read rolls back publication and clears freshness', async (t) => {
+  const { sources, original, id, secrets, fake, bus, lost, calls } = await fixture(t, 60_000);
+  const before = sources.rows.calendar.bySource(id);
+  const removed: string[] = [];
+  bus.on('calendar.removed', (row) => removed.push(row.id));
+  fake.read = async () => {
+    secrets.remove(original.secretId!);
+    return Response.json({ nextSyncToken: 'stale', items: [{ id: 'example', status: 'cancelled' }] });
+  };
+  await sources.sync(id);
+  assert.deepEqual(calls, ['read']);
+  assert.deepEqual(sources.rows.calendar.bySource(id), before);
+  assert.deepEqual(removed, []);
+  lost();
 });
 
 for (const change of ['account', 'generation']) {

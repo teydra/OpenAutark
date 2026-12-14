@@ -19,6 +19,8 @@ export interface SpendLedger {
 
 export interface SecretService {
   list(): SecretInfo[];
+  /** Synchronous presence check for a standalone token slot. No decryption or use recorded. */
+  hasToken(id: string): boolean;
   /**
    * X05: `groupId` + `field` add a field to a group. Every secret is for every agent.
    * `description` is the secret's purpose; `createdBy` the agent that stores a new one (browser.save_secret,

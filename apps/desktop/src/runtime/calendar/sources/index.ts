@@ -177,8 +177,8 @@ export class CalendarSourcesImpl implements CalendarSources {
     await this.providers[record.kind]?.disconnect?.(record);
     if (record.kind === 'google') {
       if (!this.repo.googleRemovalCurrent(record)) return;
-      this.rows.clear(record, () => {
-        this.pcWriter.withdraw(record); // the tombstone needs the account before the delete
+      this.rows.clear(record, (afterCommit) => {
+        this.pcWriter.withdraw(record, afterCommit); // the tombstone needs the account before the delete
         if (!this.repo.googleRemovalCurrent(record)) throw new WorkforceError('conflict', 'Calendar connection changed.');
         this.repo.delete(id);
       });
@@ -322,6 +322,8 @@ export class CalendarSourcesImpl implements CalendarSources {
   /** Google publishes the cursor, horizon and freshness in the row transaction, before any listeners run. */
   private apply(record: SourceRecord, read: ReadResult): void {
     const publish = record.kind === 'google' ? () => {
+      // The vault slot can disappear while a previously authorized read is in flight.
+      this.googleClient.tokens.check(record.id, record.secretId ?? '', record.generation);
       read.keep?.();
       this.repo.patch(record.id, { status: 'ok', error: null, lastSyncAt: this.s.clock.now() });
     } : undefined;

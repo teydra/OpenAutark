@@ -134,14 +134,18 @@ export class AccountTokens {
     this.held.set(key, { token, expiresAt });
   }
 
+  /** Check the source first so a superseded grant cannot report its missing slot against a replacement. */
+  check(sourceId: string, secretId: string, key = sourceId): void {
+    if (this.deps.current && !this.deps.current(sourceId, key, secretId)) throw new WorkforceError('conflict', 'Calendar connection changed.');
+    if (this.deps.preset.kind === 'google' && !this.deps.secrets.hasToken(secretId)) throw new ReconnectNeeded(this.deps.preset.name);
+  }
+
   /** An access token of the source whose refresh token is vault entry `secretId` (`fresh`: refresh even when one is held). */
-  access(sourceId: string, secretId: string, fresh = false, key = sourceId): Promise<string> {
-    const check = () => {
-      if (this.deps.current && !this.deps.current(sourceId, key, secretId)) throw new WorkforceError('conflict', 'Calendar connection changed.');
-    };
+  async access(sourceId: string, secretId: string, fresh = false, key = sourceId): Promise<string> {
+    const check = () => this.check(sourceId, secretId, key);
     check();
     const held = this.held.get(key);
-    if (!fresh && held && held.expiresAt - EARLY_MS > this.deps.clock.now()) return Promise.resolve(held.token);
+    if (!fresh && held && held.expiresAt - EARLY_MS > this.deps.clock.now()) return held.token;
     const running = this.pending.get(key);
     if (running) return running;
     const next = this.renew(sourceId, secretId, key, check).finally(() => this.pending.delete(key));
@@ -170,6 +174,7 @@ export class AccountTokens {
 
   private async renew(sourceId: string, secretId: string, key: string, check: () => void): Promise<string> {
     const refresh = await this.readRefresh(secretId);
+    check();
     const client = await this.deps.client(sourceId);
     check();
     const answer = await refreshAccess(this.deps.fetch, this.deps.preset, client, refresh, this.deps.clock.now());

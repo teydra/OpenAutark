@@ -184,9 +184,9 @@ export class CalendarWriter {
   }
 
   /** This PC dropped the connection: a tombstone against any stale copy. */
-  withdraw(source: SourceRecord): void {
+  withdraw(source: SourceRecord, afterCommit: Array<() => void>): void {
     const identity = this.identity(source);
     const pcs = linkedPcs(this.s);
-    if (source.kind === 'google' && identity && pcs) this.record.withdraw(source.ownerId, identity, pcs.self.key);
+    if (source.kind === 'google' && identity && pcs) this.record.withdraw(source.ownerId, identity, pcs.self.key, afterCommit);
   }
 }

@@ -27,6 +27,7 @@ function differs(row: CalendarEvent, item: SourceOccurrence): boolean {
 }
 
 type Announce = { kind: 'up'; event: CalendarEvent } | { kind: 'gone'; id: string; ownerId: string };
+type Keep = (afterCommit: Array<() => void>) => void;
 
 export class SourceRows {
   readonly s: Pick<RuntimeServices, 'db' | 'bus' | 'clock'>;
@@ -66,7 +67,7 @@ export class SourceRows {
   }
 
   /** Local removal or re-consent also clears rows of a grant that can no longer publish. */
-  clear(source: SourceRecord, reset?: () => void): number {
+  clear(source: SourceRecord, reset?: Keep): number {
     return this.write(source, (out, result) => { for (const row of this.calendar.bySource(source.id)) this.drop(row, out, result); }, reset, true).removed;
   }
 
@@ -78,17 +79,20 @@ export class SourceRows {
     }
   }
 
-  private write(source: SourceRecord, run: (out: Announce[], result: ApplyResult) => void, keep?: () => void, clearing = false): ApplyResult {
+  private write(source: SourceRecord, run: (out: Announce[], result: ApplyResult) => void, keep?: Keep, clearing = false): ApplyResult {
     const out: Announce[] = [];
+    const afterCommit: Array<() => void> = [];
     const result: ApplyResult = { added: 0, changed: 0, removed: 0 };
     const visible = this.s.db.tx(() => {
       const live = this.sources.get(source.id);
       if (!live && clearing && keep) throw new Error('Calendar source was removed');
       if (!live || (!clearing && !this.sources.current(source, live))) return false;
       run(out, result);
-      keep?.();
+      keep?.(afterCommit);
       return live.visible;
     });
+    // Writer changes must reach sync even for a hidden calendar, but never on rollback.
+    for (const notify of afterCommit) notify();
     if (visible) {
       for (const item of out) {
         if (item.kind === 'up') this.s.bus.emit('calendar.upserted', item.event);

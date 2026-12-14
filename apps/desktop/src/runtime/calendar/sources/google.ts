@@ -108,9 +108,13 @@ export class GoogleCalendar implements SignInProvider {
 
   /** The API of a connected source (its access token from memory, renewed from the vault). */
   api(source: SourceRecord): GoogleApi {
-    return new GoogleApi(this.d.fetch, async (fresh) => {
-      try { return await this.tokens.access(source.id, source.secretId ?? '', fresh, source.generation); }
-      catch (error) {
+    const secretId = source.secretId ?? '';
+    return new GoogleApi(this.d.fetch, async (fresh, send) => {
+      try {
+        const token = await this.tokens.access(source.id, secretId, fresh, source.generation);
+        this.tokens.check(source.id, secretId, source.generation);
+        return send(token);
+      } catch (error) {
         // Even callers that wrap a failed request (e.g. ambiguous mirror creation) must lose the grant.
         if (error instanceof ReconnectNeeded) {
           if (!this.invalidate(source)) throw new WorkforceError('conflict', 'Calendar connection changed.');

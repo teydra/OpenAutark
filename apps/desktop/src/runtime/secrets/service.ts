@@ -230,6 +230,10 @@ export class SecretVault implements SecretService {
       .map((row) => this.info(row, row.group_id ? groups.get(row.group_id) : undefined));
   }
 
+  hasToken(id: string): boolean {
+    return !!this.options.db.get("SELECT 1 FROM secrets WHERE id = ? AND kind = 'token' AND group_id IS NULL AND cipher IS NOT NULL", [id]);
+  }
+
   /** X05: a grouped row (or `groupId` + `field`) is saved through its group – route and tags go to the GROUP. */
   async save(input: SecretSaveInput, options?: { updateOnly: true }): Promise<SecretInfo> {
     const label = input.label.trim();
@@ -260,9 +264,10 @@ export class SecretVault implements SecretService {
     const tags = cleanTags(input.tags) ?? (existing ? json<string[]>(existing.tags ?? '[]', []) : []);
     const safe = (text: string) => this.redact(input.value ? text.split(input.value).join(`secret://${id}`) : text);
     if (existing) {
-      const result = db.run(`UPDATE secrets SET label = ?, kind = ?, cipher = ?, hint = ?, domains = '[]', description = ?, source = ?, route = ?, tags = ? WHERE id = ?`,
-        [safe(label), input.kind, cipher, hint, safe(description), source, route, toJson(tags.map(safe)), id]);
-      if (options?.updateOnly && !result.changes) throw new WorkforceError('not_found', 'Secret not found.'); // removed during encryption
+      const guard = options?.updateOnly ? ' AND group_id IS NULL AND cipher IS ?' : '';
+      const result = db.run(`UPDATE secrets SET label = ?, kind = ?, cipher = ?, hint = ?, domains = '[]', description = ?, source = ?, route = ?, tags = ? WHERE id = ?${guard}`,
+        [safe(label), input.kind, cipher, hint, safe(description), source, route, toJson(tags.map(safe)), id, ...(options?.updateOnly ? [existing.cipher] : [])]);
+      if (options?.updateOnly && !result.changes) this.slotChanged(id);
     } else {
       db.run(`INSERT INTO secrets (id, label, kind, cipher, hint, agents, domains, created_at, description, conversation_id, created_by, source, route, tags) VALUES (?, ?, ?, ?, ?, '["*"]', '[]', ?, ?, ?, ?, ?, ?, ?)`,
         [id, safe(label), input.kind, cipher, hint, this.options.clock.now(), safe(description), input.conversationId ?? null, input.createdBy ?? null, source, route, toJson(tags.map(safe))]);
@@ -309,6 +314,11 @@ export class SecretVault implements SecretService {
     this.changed(id);
   }
 
+  private slotChanged(id: string): never {
+    if (!this.options.db.get('SELECT 1 FROM secrets WHERE id = ?', [id])) throw new WorkforceError('not_found', 'Secret not found.');
+    throw new WorkforceError('conflict', 'Secret changed during use.');
+  }
+
   /** Decrypts for one use – a secret works on every site, in every command and header. `domain` (where it goes) is only
    *  logged. `input`: for phone/computer enter_input – only an input recording goes there, and it goes nowhere else. */
   async use(id: string, agentId: string, domain?: string, input = false): Promise<string> {
@@ -327,7 +337,10 @@ export class SecretVault implements SecretService {
       this.markUnreadable(id);
       throw new WorkforceError('unavailable', `The secret '${name}' cannot be read on this PC. Re-enter its value in Settings › Secrets or in the app that uses it.`);
     }
-    this.options.db.run('UPDATE secrets SET last_used_at = ?, uses = uses + 1 WHERE id = ?', [now, id]);
+    // Decryption yielded. Only the same stored value may be counted, taught to redaction or returned.
+    const used = this.options.db.run('UPDATE secrets SET last_used_at = ?, uses = uses + 1 WHERE id = ? AND cipher = ? AND kind = ? AND group_id IS ?',
+      [now, id, row.cipher, row.kind, row.group_id ?? null]);
+    if (!used.changes) this.slotChanged(id);
     if (group) this.options.db.run('UPDATE secret_groups SET last_used_at = ?, uses = uses + 1 WHERE id = ?', [now, group.id]);
     this.teach(id, row.kind, value);
     this.options.log?.info('secret used', { id, agentId, domain }); // never the value (nor a code)
