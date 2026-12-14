@@ -26,7 +26,7 @@ export async function personUpload(s: RuntimeServices, person: Person, deviceId:
   let chunks = sessions.get(s);
   if (!chunks) {
     const drafts = new DraftGate(s);
-    sessions.set(s, (chunks = new ChunkUploads({ temp: path.join(s.paths.temp, 'people'), files: s.files, clock: s.clock, log: s.log, holdDraftFile: (id) => drafts.holdFile(id) })));
+    sessions.set(s, (chunks = new ChunkUploads({ temp: path.join(s.paths.temp, 'people'), files: s.files, clock: s.clock, log: s.log, holdDraftFile: (id) => drafts.holdFile(id, false) })));
   }
   const name = safeFileName(input.name);
   const result = await chunks.chunk({ ...input, name, mime: undefined, owner: `person:${person.id}:${deviceId}` });

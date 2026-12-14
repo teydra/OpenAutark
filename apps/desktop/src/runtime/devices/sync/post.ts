@@ -1,6 +1,6 @@
 // Sends a queue step to a peer, with the compatibility view of the units and its closing claim.
 // Owns: sending queued units and claims. Never: chooses the next queue step or applies a unit.
-import { mayHave, reached, shapeOut, type Self } from './access.ts';
+import { mayHave, reached, same, shapeOut, type Self } from './access.ts';
 import { UNITS_METHOD, type SyncEngine } from './engine.ts';
 import type { Link } from './link.ts';
 import type { Wire } from './kinds/kind.ts';
@@ -13,14 +13,15 @@ import type { Vector } from './vector.ts';
  */
 export async function post(engine: SyncEngine, link: Link, self: Self, wires: Wire[], claim?: Vector): Promise<void> {
   const peer = link.peer.id;
+  const allowLocal = link.draftLines === true && same(self, link.peer);
   const out = wires.flatMap((wire) => {
     const held = (wire.k === 'tasks' && wire.s?.status === 'draft') || engine.drafts.has(wire.k, wire.id);
-    if ((held && !link.draftLines) || engine.isolate.held(peer, wire) || !mayHave(engine.s, wire, self, link.peer)) return [];
+    if ((held && (!allowLocal || !engine.drafts.local(wire.k, wire.id))) || engine.isolate.held(peer, wire) || !mayHave(engine.s, wire, self, link.peer)) return [];
     const { d: _private, ...publicWire } = wire;
     return [shapeOut(engine.s, held ? { ...publicWire, d: 1 } : publicWire, self, link.peer)];
   });
   const calls = engine.isolate.calls(peer, out);
-  const seen = claim && engine.isolate.cut(peer, link.draftLines ? claim : engine.drafts.cut(claim));
+  const seen = claim && engine.isolate.cut(peer, engine.drafts.cut(claim, allowLocal));
   if (!calls.length && seen) calls.push([]);
   for (let index = 0; index < calls.length; index++) {
     if (!link.alive) throw new Error('link gone'); // a replacement page or connection has not made this handshake

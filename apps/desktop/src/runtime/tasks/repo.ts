@@ -5,6 +5,7 @@
 // too when it brings none. A row an older PC sends with only a chat reads that chat as its origin (rebuild tasks P2).
 // Never: emits events, posts chat lines or wakes agents (tasks/service.ts does).
 
+import { HUMAN_ID } from '../../shared/ids.ts';
 import { toJson, type Db } from '../db/database.ts';
 import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
@@ -114,6 +115,11 @@ export class TaskRepo {
     if (filter.kind) { where.push('t.kind = ?'); params.push(filter.kind); }
     if (filter.status?.length) { where.push(`t.status IN (${filter.status.map(() => '?').join(',')})`); params.push(...filter.status); }
     else where.push(`t.${DRAFT_HIDDEN}`);
+    // Filter before LIMIT. Only the person handlers set readableByPerson; the local person's id is HUMAN_ID.
+    if (filter.status?.includes('draft')) {
+      where.push(`(t.${DRAFT_HIDDEN} OR t.created_by = ?)`);
+      params.push(filter.readableByPerson ?? HUMAN_ID);
+    }
     if (filter.assigneeKind) { where.push('t.assignee_kind = ?'); params.push(filter.assigneeKind); }
     if (filter.assigneeId) { where.push('t.assignee_id = ?'); params.push(filter.assigneeId); }
     if (filter.clientIdPrefix) { where.push('substr(t.client_id, 1, ?) = ?'); params.push(filter.clientIdPrefix.length, filter.clientIdPrefix); }

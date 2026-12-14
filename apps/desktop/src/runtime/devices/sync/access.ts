@@ -23,6 +23,7 @@
 // The users and devices lists are the one place in company terms on every device (numbers/entries.ts reads them so).
 // Owns: these rules. Never: versions, sending, or writing a unit (the engine and the kinds).
 
+import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
 import { asPerson, fromEmployer, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
@@ -49,7 +50,7 @@ const CEO_PCS: ReadonlySet<string> = new Set(['secrets', 'settings', 'file', 'pu
 const HOMES: ReadonlySet<string> = new Set(['home', 'browser']);
 
 const ceo = (user: UserEntry) => user.role === 'ceo';
-const same = (a: Side, b: Side) => a.user.n === b.user.n;
+export const same = (a: Side, b: Side) => a.user.n === b.user.n;
 /** A phone or a browser: it keeps a window and forwards only its own entries. */
 export const windowed = (device: DeviceEntry): boolean => device.kind !== 'pc';
 /** A unit as employee.ts reads it (a row as it travels). */
@@ -108,6 +109,8 @@ export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, 
   if (other !== undefined) return other;
   const table = TABLE.get(wire.k);
   if (!table) return false;
+  // A local draft is never company work, even between CEOs. A remote person's RPC draft stays on its host.
+  if (wire.k === 'tasks' && wire.s?.status === 'draft') return same(self, to) && wire.s.created_by === HUMAN_ID;
   if (same(self, to)) return true; // a person's own devices hold the same
   if (ceo(to.user)) return ceo(self.user) || (Boolean(table.employee) && goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now())); // from a member's device: their own part
   if (!ceo(self.user) || !table.employee) return false;
@@ -148,6 +151,15 @@ export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; perso
 /** Checks and shapes one arriving unit (see the header); `moves`: a person's task status changes to run here. */
 export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer): Taken | undefined {
   const moves: StatusMove[] = [];
+  if (wire.d === 1 && !same(self, from)) return undefined; // includes files before their draft and private removals
+  if (wire.k === 'tasks') {
+    // Match the row we will write. A public-looking Send or deletion must not take over a local draft.
+    if (wire.s && wire.s.id !== wire.id) return undefined;
+    const draft = s.db.get<{ created_by: string }>("SELECT created_by FROM tasks WHERE id = ? AND status = 'draft'", [wire.id]);
+    if (draft || wire.s?.status === 'draft') {
+      if (!same(self, from) || (draft && draft.created_by !== HUMAN_ID) || (wire.s && wire.s.created_by !== HUMAN_ID)) return undefined;
+    }
+  }
   if (windowed(from.device) && deviceOfSource(sourceOf(wire.v) ?? '') !== from.device.n) return undefined; // a phone forwards only its own entries
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, from) ? { wire, moves, scoped: false } : undefined;
   if (wire.k === 'record') return recordGoes(s, wire, self, from, false) ? { wire, moves, scoped: false } : undefined;

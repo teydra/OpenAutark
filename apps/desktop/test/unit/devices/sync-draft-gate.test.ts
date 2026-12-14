@@ -183,3 +183,39 @@ test('a relay protects the file even when it arrives before the draft; an old PC
     assert.equal(metadata(pc)?.name, piece.name);
   }
 });
+
+test('draft support is not writer identity: another CEO gets neither row nor file until Send', async () => {
+  const net = new Net();
+  const other = net.member('per_other');
+  other.role = 'ceo';
+  const a = makePc(net, 'dev_a'), b = makePc(net, 'dev_b', 0, { user: other.n });
+  link(a, b);
+  await settle();
+  putFile(a);
+  await draft(a);
+  await settle();
+  assert.equal(row(b), undefined);
+  assert.equal(metadata(b), undefined);
+  assert.ok(!wires(net, b).some(w => w.id === id || w.id === piece.fileId));
+  await write(a, { clientId: id, taskId: id, text: 'Ready to send' });
+  await settle();
+  assert.equal(row(b)?.status, 'open');
+  assert.equal(metadata(b)?.name, piece.name);
+});
+
+test('a guest writer’s private row, attachment and removal never travel to the host’s other device', async () => {
+  const net = new Net(), host = makePc(net, 'dev_host'), paired = makePc(net, 'dev_paired');
+  link(host, paired);
+  await settle();
+  host.sync.engine.drafts.holdFile(piece.fileId, false);
+  putFile(host);
+  await addLine(host.h.services as Parameters<typeof addLine>[0],
+    { draft: true, clientId: id, taskId: id, text: 'Not the host', attachments: [piece] }, 'per_guest123');
+  await settle();
+  assert.equal(row(host)?.status, 'draft');
+  assert.equal(row(paired), undefined);
+  assert.equal(metadata(paired), undefined);
+  host.h.tasks.remove(id, 'per_guest123', { drafts: true });
+  await settle();
+  assert.ok(!wires(net, paired).some(w => w.id === id || w.id === piece.fileId));
+});

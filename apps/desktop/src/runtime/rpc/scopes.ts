@@ -23,6 +23,9 @@
 // external agent's chat view, `externalChat`).
 // Never: method permissions.
 
+import { HUMAN_ID } from '../../shared/ids.ts';
+import type { TaskView } from '../../shared/model/tasks.ts';
+import { isLocalDraftWriter } from '../security/rpc-guard.ts';
 import type { EventName } from '../../shared/api/events.ts';
 import type { ClientScope, Topic } from '../../shared/api/protocol.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
@@ -89,6 +92,13 @@ export function maySubscribe(scope: ClientScope, topic: Topic): boolean {
 /** May this scope receive `event` (payload `data`) that travels on `topic`? */
 export function mayReceive(scope: ClientScope, topic: Topic, event: EventName, data?: unknown): boolean {
   if (BUS_ONLY.has(event) || event === 'calls.signal') return false; // exact endpoint only, handled by RpcServer
+  if (event === 'task.upserted' && (data as TaskView | undefined)?.status === 'draft') {
+    return isLocalDraftWriter(scope) && (data as TaskView).createdBy === HUMAN_ID;
+  }
+  if (event === 'task.removed') {
+    const writer = (data as { draftWriter?: string } | undefined)?.draftWriter;
+    if (writer !== undefined) return isLocalDraftWriter(scope) && writer === HUMAN_ID;
+  }
   if (scope.kind === 'owner') return true;
   if (scope.kind === 'external') return externalEvent(scope, topic, event, data);
   if (scope.kind !== 'device') return false;
@@ -118,5 +128,6 @@ export function externalChat(chat: ConversationSummary): ConversationSummary {
 
 /** The payload `scope` receives for an event it may see (messages for an external agent). */
 export function visibleData(scope: ClientScope, event: EventName, data: unknown): unknown {
+  if (event === 'task.removed' && (data as { draftWriter?: string }).draftWriter) return { id: (data as { id: string }).id };
   return scope.kind === 'external' && (event === 'message.created' || event === 'message.updated') ? externalMessage(data as Message) : data;
 }

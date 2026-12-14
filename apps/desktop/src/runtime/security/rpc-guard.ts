@@ -45,6 +45,14 @@ export function isPersonScope(scope: ClientScope): boolean {
   return scope.kind === 'device';
 }
 
+/**
+ * Local draft access needs the writer, not just company rights. A linked phone of a different CEO
+ * otherwise has the same access as a paired phone here (devices/phones/scope.ts).
+ */
+export function isLocalDraftWriter(scope: ClientScope): boolean {
+  return isPersonScope(scope) && !(scope.kind === 'device' && scope.otherUser);
+}
+
 /** An owner session that is not the person (an agent's wf, a runtime.json token) – the only sessions this guard looks at. */
 const notPerson = (scope: ClientScope): boolean => scope.kind === 'owner' && !isPersonScope(scope);
 

@@ -281,7 +281,7 @@ const tasks: Table = {
     const repo = new TaskRepo(s.db);
     const task = repo.get(id);
     repo.delete(id);
-    s.bus.emit('task.removed', { id, ...(task?.conversationId ? { conversationId: task.conversationId } : {}) });
+    s.bus.emit('task.removed', { id, ...(task?.status === 'draft' ? { draftWriter: task.createdBy } : {}), ...(task?.conversationId ? { conversationId: task.conversationId } : {}) });
   },
   emit: (id, { s }) => { const view = s.tasks.get(id, { drafts: true }); if (view) s.bus.emit('task.upserted', view); },
   employee: (row, personId, db) => mayReadTask(db, personId, toTask(row)),

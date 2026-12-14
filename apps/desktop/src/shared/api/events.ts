@@ -44,7 +44,7 @@ export interface EventMap {
   'calls.live': { calls: LiveCall[] };
   // tasks
   'task.upserted': TaskView;
-  'task.removed': { id: string; conversationId?: string }; // no conversationId: a chat-free task (B-054)
+  'task.removed': { id: string; conversationId?: string; draftWriter?: string }; // no conversationId: a chat-free task (B-054)
   /** Runtime only: a colleague (per_…) is told about a task – given to them, due, or ended after they gave it (runtime/tasks/give.ts tell → pwa/person-push.ts). */
   'person.notice': { personId: string; kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info'; title: string; body: string; taskId?: string; conversationId?: string };
   'schedule.upserted': Schedule;

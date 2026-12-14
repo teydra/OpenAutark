@@ -5,6 +5,8 @@
 // The line names no owner (08.12.2026); "Give to…" on the task hands it on. Einfach-Runde 2 (30.11.2026): the old second door tasks.quickCreate is gone.
 // Owns: param checks and scope rules. Never: business logic.
 
+import { WorkforceError } from '../../../shared/errors.ts';
+import { isLocalDraftWriter } from '../../security/rpc-guard.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { LINE_DEVICES, LINE_TEXT_MAX, QUICK_TARGET_KINDS, type LineFrom, type QuickTaskTarget } from '../../../shared/model/task-center.ts';
 import { addLine } from '../../tasks/line.ts';
@@ -37,8 +39,11 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
+    const line = lineOf(o);
+    // A taskId without draft is a Send, including retries and a first write on another PC.
+    if ((line.draft || line.taskId) && !isLocalDraftWriter(ctx.scope)) throw new WorkforceError('forbidden', 'Only the writer can change a draft.');
     const quest = optId(o, 'quest');
-    return addLine(ctx.services, { ...lineOf(o), attachments: attachmentsOf(ctx.services, o.attachments), ...(quest ? { quest } : {}) }, HUMAN_ID);
+    return addLine(ctx.services, { ...line, attachments: attachmentsOf(ctx.services, o.attachments), ...(quest ? { quest } : {}) }, HUMAN_ID);
   });
 }
 

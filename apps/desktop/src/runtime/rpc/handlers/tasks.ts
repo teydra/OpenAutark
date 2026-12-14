@@ -10,7 +10,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { validateBlock } from '../../../shared/blocks/validate.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
-import { TASK_KINDS, TODO_REPEATS, type CreateTaskInput, type Schedule, type ScheduleSpec, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
+import { isDraft, TASK_KINDS, TODO_REPEATS, type CreateTaskInput, type Schedule, type ScheduleSpec, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
 import type { TaskPatch } from '../../tasks/service.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';
@@ -25,7 +25,7 @@ import {
 } from '../params.ts';
 import type { Obj } from '../params.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
-import { isPersonScope } from '../../security/rpc-guard.ts';
+import { isLocalDraftWriter } from '../../security/rpc-guard.ts';
 
 const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped', 'draft'];
 const ASSIGNEES = ['team', 'agent', 'human'] as const;
@@ -35,11 +35,12 @@ const PATCH_KEYS = ['title', 'notes', 'at', 'minutes', 'priority', 'doneWhen', '
 const MAX_MINUTES = 24 * 60;
 
 function taskOrThrow(services: RuntimeServices, taskId: string, drafts?: true): TaskView {
-  return services.tasks.get(taskId, drafts ? { drafts } : undefined) ?? notFound('Task', { taskId });
+  const task = services.tasks.get(taskId, drafts ? { drafts } : undefined);
+  return task && (!isDraft(task) || (drafts && task.createdBy === HUMAN_ID)) ? task : notFound('Task', { taskId });
 }
 
 /** The person's own session (their desktop, phone or the browser) reads and deletes its draft lines (tasks/draft.ts); an agent's wf or a token's never does. */
-const draftsOf = (ctx: HandlerContext): true | undefined => (isPersonScope(ctx.scope) ? true : undefined);
+const draftsOf = (ctx: HandlerContext): true | undefined => (isLocalDraftWriter(ctx.scope) ? true : undefined);
 
 function priorityOf(o: Obj): Task['priority'] | undefined {
   const value = optNum(o, 'priority', { min: 0, max: 2 });

@@ -15,10 +15,13 @@ import { addLine } from '../../../src/runtime/tasks/line.ts';
 import { writeDraft } from '../../../src/runtime/tasks/draft.ts';
 import type { AddLineResult } from '../../../src/shared/model/task-center.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
-import { TestClient } from '../rpc/s1-helpers.ts';
+import { register as taskCenter } from '../../../src/runtime/rpc/handlers/task-center.ts';
+import { settle as flush, TestClient } from '../rpc/s1-helpers.ts';
 import { pid } from './draft-id.ts';
 import { peopleRig } from '../people/rig.ts';
-import { link, makePc, Net, settle } from '../devices/sync-net.ts';
+import { phoneScope } from '../../../src/runtime/devices/phones/index.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { FakeNumbers, OWNER, link, makePc, Net, settle } from '../devices/sync-net.ts';
 
 const WORDS = 'Call the tax office about the late letter';
 const gone = (error: { code?: string }) => error.code === 'not_found';
@@ -26,7 +29,7 @@ const gone = (error: { code?: string }) => error.code === 'not_found';
 type PersonScope = Extract<ClientScope, { kind: 'person' }>;
 
 async function rig(t: { after: (fn: () => void) => void }) {
-  const r = peopleRig();
+  const r = peopleRig({ modules: [taskCenter] });
   t.after(r.cleanup);
   const services = r.services as RuntimeServices;
   services.runs = { item: () => undefined } as never;
@@ -150,4 +153,73 @@ test('the sync still shows a synced draft: the receiving PC emits task.upserted 
   assert.equal(b.h.tasks.get(id), undefined, 'an agent on that PC reads nothing of it');
   assert.equal(b.h.tasks.get(id, { drafts: true })?.status, 'draft');
   assert.ok(b.h.of('task.upserted').some((task) => task.id === id && task.status === 'draft'), 'the Tasks card hears it');
+});
+
+test('only a person can write or send a draft line through the owner door', async (t) => {
+  const r = await rig(t);
+  for (const client of [r.agentWf, r.token]) {
+    const line = { taskId: r.id, clientId: 'dr1', text: 'Not my words' };
+    for (const params of [{ ...line, draft: true }, line, { taskId: r.id, clientId: 'dr1' }]) {
+      await assert.rejects(client.call('tasks.addLine', params), { code: 'forbidden' });
+    }
+  }
+  assert.equal(r.row().rev, 0);
+  const sent = await r.phone.call<AddLineResult>('tasks.addLine', { clientId: 'dr1', taskId: r.id, text: WORDS });
+  assert.equal(sent.tasks[0].status, 'open');
+});
+
+test('owner and paired phone never read or delete a colleague’s draft', async (t) => {
+  const r = await rig(t);
+  const writer = await r.join('Writer');
+  const id = r.draft('other', writer.person.id);
+  for (const client of [r.owner, r.phone]) {
+    await assert.rejects(client.call('tasks.get', { id }), gone);
+    assert.deepEqual((await client.call<TaskView[]>('tasks.list', { status: ['draft'] })).map(task => task.id), [r.id]);
+    await assert.rejects(client.call('tasks.delete', { id }), gone);
+    await assert.rejects(client.call('tasks.addLine', { clientId: 'other', taskId: id, text: 'Wrong' }), { code: 'conflict' });
+  }
+  assert.equal((await writer.client.call<TaskView>('tasks.get', { id })).status, 'draft');
+});
+
+test('both event paths show drafts only to the writer, sent work still reaches other subscribers', async (t) => {
+  const r = await rig(t);
+  const writer = await r.join('Writer');
+  const boss = await r.join('Director');
+  await r.owner.call('people.save', { id: boss.person.id, role: 'ceo' });
+  const ceo = new TestClient(r.server, { ...(r.service.authenticate(boss.token) as PersonScope), secure: true });
+  const clients = [r.owner, r.phone, r.token, r.agentWf, writer.client, ceo];
+  for (const client of clients) await client.call('events.subscribe', { topics: ['tasks'] });
+  const first = r.draft('first');
+  const second = r.draft('second', writer.person.id);
+  await flush();
+  const ids = (client: TestClient) => client.events('task.upserted').map(event => (event.data as TaskView).id);
+  assert.deepEqual(clients.map(ids), [[first], [first], [], [], [second], []]);
+  await r.owner.call('tasks.delete', { id: r.id });
+  await flush();
+  assert.deepEqual(clients.map(client => client.events('task.removed').length), [1, 1, 0, 0, 0, 0]);
+  await r.owner.call('tasks.addLine', { clientId: 'first', taskId: first, text: 'Shared now' });
+  for (const client of [r.token, r.agentWf]) assert.deepEqual([...new Set(ids(client))], [first]);
+});
+
+test('a different CEO’s linked phone has company access, not this device user’s draft identity', async t => {
+  const r = await rig(t);
+  const numbers = new FakeNumbers(r.bus, { user: OWNER.n, device: 1 });
+  numbers.know({ list: 'users', entry: OWNER });
+  numbers.know({ list: 'users', entry: { ...OWNER, n: 2, ref: 'per_director' } });
+  const deviceId = 'dev_otherphone';
+  const key = 'phone_test_key';
+  numbers.know({ list: 'devices', entry: { n: 2, user: 2, kind: 'phone', key, name: 'Other', addedAt: 1, commOnly: false } });
+  new DevicesRepo(r.db).upsert({ id: deviceId, kind: 'phone', name: 'Other', role: 'client', self: false,
+    publicKey: key, fingerprint: 'test', addresses: [], caps: {}, status: 'online', pairedAt: 1 });
+  const scope = phoneScope({ db: r.db, numbers: () => numbers }, deviceId)!;
+  assert.equal(scope.kind, 'device');
+  const phone = new TestClient(r.server, scope);
+  await phone.call('events.subscribe', { topics: ['tasks'] });
+  await assert.rejects(phone.call('tasks.get', { id: r.id }), gone);
+  await assert.rejects(phone.call('tasks.addLine', { clientId: 'dr1', taskId: r.id }), { code: 'forbidden' });
+  r.draft('still-writing');
+  await flush();
+  assert.equal(phone.events('task.upserted').length, 0);
+  await r.owner.call('tasks.addLine', { clientId: 'dr1', taskId: r.id });
+  assert.equal((await phone.call<TaskView>('tasks.get', { id: r.id })).status, 'open');
 });

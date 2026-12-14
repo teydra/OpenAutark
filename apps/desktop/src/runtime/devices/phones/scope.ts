@@ -20,8 +20,8 @@ import { DevicesRepo } from '../repo.ts';
 
 export interface ScopeDeps { db: Db; numbers(): Numbers | undefined }
 
-/** The person a phone belongs to ('' – this device's own; undefined – no scope here). */
-function personOf(deps: ScopeDeps, deviceId: string, key: string): string | undefined {
+/** The person a phone belongs to ('' – this device's own; null – another CEO; undefined – no scope here). */
+function personOf(deps: ScopeDeps, deviceId: string, key: string): string | null | undefined {
   const numbers = deps.numbers();
   const entry = numbers?.deviceByKey(key);
   const self = numbers?.self();
@@ -31,7 +31,7 @@ function personOf(deps: ScopeDeps, deviceId: string, key: string): string | unde
     if (!user || user.status === 'removed' || user.kind !== 'human') return undefined;
     const relation = relationOf(numbers, self.user, entry.user);
     if (relation.joinedAs) return undefined;
-    return relation.personId ?? '';
+    return relation.personId ?? (self.user === entry.user ? '' : null);
   }
   const row = deps.db.get<{ allow: string }>('SELECT allow FROM devices WHERE id = ?', [deviceId]);
   const personId = row ? json<{ personId?: unknown }>(row.allow, {}).personId : undefined;
@@ -44,6 +44,7 @@ export function phoneScope(deps: ScopeDeps, deviceId: string): ClientScope | und
   if (!relayPhone(record)) return undefined;
   const personId = personOf(deps, deviceId, record.publicKey!);
   if (personId === undefined) return undefined;
+  if (personId === null) return { kind: 'device', deviceId, secure: true, otherUser: true };
   if (!personId) return { kind: 'device', deviceId, secure: true };
   const person = new PeopleRepo(deps.db).get(personId);
   if (!person || person.status === 'revoked') return undefined;
