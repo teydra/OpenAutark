@@ -9,7 +9,8 @@ import { autarkBack, nextBack, startBack } from '../../../src/ui/pwa/back.ts';
 import { addBackLayer, backLayerOpen } from '../../../src/ui/lib/back-layers.ts';
 import { back as headerBack, closeSettings, formatRoute, go, navigate, parseRoute, personRemoved, startRouter, type Route } from '../../../src/ui/lib/router.ts';
 import { conversations, isMobile, route } from '../../../src/ui/lib/store.ts';
-import { chatPanel, setChatPanel, showsGroupInfo } from '../../../src/ui/lib/shell-state.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { chatPanel, openMemberProfile, setChatPanel, showsGroupInfo } from '../../../src/ui/lib/shell-state.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { isAndroidApp } from '../../../src/ui/pwa/native.ts';
 import { EDGE_PX, OWNS_SIDEWAYS, SWIPED_MESSAGE, chatSwipe, swipeTurn } from '../../../src/ui/workspace/phone-swipe.ts';
@@ -147,6 +148,50 @@ function phoneHistory(t: TestContext, initial: Route, { direct = false, android 
   };
   return { history, flush, back, notify, restart };
 }
+
+function openGroupMember(id: string) {
+  const chat = conversations.value[0]!;
+  openMemberProfile(chat, chat.members.find(member => member.memberId === id)!);
+}
+
+for (const source of [group, calls, messages]) for (const id of ['ag_one', 'per_one']) {
+  test(`Android Back takes the menu, then returns from ${id} to Group info on ${source.view}`, (t) => {
+    const { history, back } = phoneHistory(t, source, { android: true });
+    const call = t.mock.method(rpc, 'call', () => assert.fail('profile navigation must not request a chat'));
+    setChatPanel(groupId, 'details');
+    openGroupMember(id);
+    const profile = id === 'ag_one' ? { view: 'team', agentId: id } : { view: 'team', personId: id };
+    assert.deepEqual(route.value, profile);
+    let menu = true;
+    t.after(addBackLayer({ open: () => menu, close: () => { menu = false; } }));
+    assert.equal(window.autarkBack?.(), true);
+    assert.equal(menu, false);
+    assert.deepEqual(route.value, profile);
+    assert.equal(history.queued, 0);
+    back(() => assert.equal(window.autarkBack?.(), true));
+    assert.deepEqual(route.value, source);
+    assert.equal(chatPanel.value, 'details');
+    assert.equal(call.mock.callCount(), 0);
+  });
+}
+
+test('Android Back from the same person via Team still opens the directory', (t) => {
+  const { back } = phoneHistory(t, group, { android: true });
+  setChatPanel(groupId, 'details');
+  openGroupMember('per_one');
+  back(headerBack);
+  go.settings('team');
+  go.person('per_one');
+  assert.equal(autarkBack(), true);
+  assert.deepEqual(route.value, { view: 'settings', section: 'team' });
+});
+
+test('Android Back from a standalone agent link uses Team without traversing history', (t) => {
+  const { history } = phoneHistory(t, { view: 'team', agentId: 'ag_one' }, { android: true });
+  assert.equal(autarkBack(), true);
+  assert.deepEqual(route.value, { view: 'settings', section: 'team' });
+  assert.equal(history.queued, 0);
+});
 
 test('removing a person replaces the profile and keeps the workspace return', (t) => {
   const workspace = { view: 'tasks', date: '2026-12-01' } as const;
@@ -335,7 +380,7 @@ for (const member of ['agent', 'person']) test(`a group ${member} opens Team and
   const { back } = phoneHistory(t, group);
   setChatPanel(groupId, 'details');
   assert.equal(chatPanel.value, 'details');
-  if (member === 'agent') go.agent('ag_one'); else go.person('per_one');
+  openGroupMember(member === 'agent' ? 'ag_one' : 'per_one');
   assert.deepEqual(route.value, member === 'agent' ? { view: 'team', agentId: 'ag_one' } : { view: 'team', personId: 'per_one' });
   assert.equal(chatPanel.value, null);
   back(headerBack);
@@ -362,7 +407,7 @@ for (const first of ['panel', 'notification']) test(`Calls to the same group, ${
   if (first === 'panel') notify();
   assert.deepEqual(route.value, group);
   assert.equal(chatPanel.value, 'details');
-  go.agent('ag_one');
+  openGroupMember('ag_one');
   go.chat('ch_direct');
   assert.deepEqual(route.value, { view: 'chat', id: 'ch_direct' });
   back();

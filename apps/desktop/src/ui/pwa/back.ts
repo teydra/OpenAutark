@@ -1,6 +1,6 @@
 // B-078: one Back on the phone, layer by layer – an open dialog (search, new chat, feedback, plans, a context menu, a
 // confirm), the global sheet, the chat's Profile page or Details sheet, the chat's
-// area, a pushed screen (a chat → Chats, an agent or a person or Add person → Settings › Team, an open task → where the person came from, the
+// area, a pushed screen (a chat → Chats, a Group info member → Group info, other Team details → Settings › Team, an open task → where the person came from, the
 // Tasks page only on a cold start – the task header's one rule, tasks/jump.ts closeTask), a settings section →
 // all settings → Tasks, any other tab → Tasks; on Tasks it is done (false). The Android app's Back calls
 // window.autarkBack() (evaluateJavascript) and puts itself in the background on false – it never closes. In a browser
@@ -11,7 +11,7 @@
 
 import { effect } from '@preact/signals';
 import type { Route } from '../lib/router.ts';
-import { navigate, teamDirectory } from '../lib/router.ts';
+import { back, fromGroupInfo, navigate, teamDirectory } from '../lib/router.ts';
 import { backLayerOpen, chatHistoryLayer, closeBackLayer } from '../lib/back-layers.ts';
 import { chatPanel, feedbackOpen, isChatAreaOpen, newChatOpen, paletteOpen, setChatArea, setChatPanel, usageOpen } from '../lib/shell-state.ts';
 import { isMobile, route } from '../lib/store.ts';
@@ -69,6 +69,7 @@ export function autarkBack(): boolean {
   if (step === 'area') { if (current.view === 'chat') setChatArea(current.id, false); return true; }
   if (step === 'task') { closeTask(); return true; } // to where the person came from, the Tasks page on a cold start
 
+  if (isAndroidApp() && fromGroupInfo(current)) { back(); return true; }
   navigate(step);
   return true;
 }

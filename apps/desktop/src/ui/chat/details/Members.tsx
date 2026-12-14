@@ -19,13 +19,12 @@ import { externalAgentName, externalSocketUrls, isExternalAgent, type ExternalAg
 import { agentMembers } from '../../lib/avatar.tsx';
 import { platform } from '../../lib/platform.ts';
 import { inHostedApp } from '../../pwa/native.ts';
-import { go } from '../../lib/router.ts';
 import { errorText, rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { agents, knownAgentMap } from '../../lib/store.ts';
 import { workingIn } from '../../lib/working.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { newChatOpen } from '../../lib/shell-state.ts';
+import { newChatOpen, openMemberProfile } from '../../lib/shell-state.ts';
 import { canStartChat } from '../../shell/gates.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { AgentAvatar, Button, confirm, Icon, Popover } from '../../lib/ui.tsx';
@@ -41,10 +40,11 @@ function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: 
   const { chat, member } = props;
   const agent = knownAgentMap.value.get(member.memberId);
   const name = agent?.name ?? 'Former member';
+  const openPage = () => openMemberProfile(chat, member);
   const lead = member.role === 'lead';
   const working = workingIn(chat.id).includes(member.memberId);
   const items: MenuItem[] = [
-    { label: 'Open agent', onSelect: () => go.agent(member.memberId) },
+    { label: 'Open agent', onSelect: openPage },
     ...(!lead && props.canEdit ? [{ label: 'Make lead', description: 'Answers messages without @mention', onSelect: () => void changeMembers(chat.id, { lead: member.memberId }, 'Could not change the lead') }] : []),
     ...(props.canEdit && props.canRemove ? [{
       label: 'Remove from chat', danger: true,
@@ -58,9 +58,9 @@ function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: 
   const menu = useContextMenu(() => [{ items }]);
   return (
     <li class="details-member" {...menu}>
-      <AgentAvatar agentId={member.memberId} size={32} working={working} onClick={() => go.agent(member.memberId)} />
+      <AgentAvatar agentId={member.memberId} size={32} working={working} onClick={openPage} />
       <div class="details-member-text">
-        <button type="button" class="details-member-name" onClick={() => go.agent(member.memberId)}>
+        <button type="button" class="details-member-name" onClick={openPage}>
           <span>{name}</span>
           {lead && <span class="details-lead" title="Answers messages without @mention">Lead</span>}
         </button>

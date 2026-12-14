@@ -138,7 +138,7 @@ export function roomOpensTask(at: Route, chat: { task?: true } | undefined): Rou
   return at.view === 'chat' && chat?.task ? { view: 'tasks', task: at.id } : undefined;
 }
 
-export function navigate(requested: Route, options: { replace?: boolean } = {}): void {
+export function navigate(requested: Route, options: { replace?: boolean; fromGroupInfo?: boolean } = {}): void {
   const next = requested.view === 'settings' ? settingsRoute(requested.section)
     : requested.view === 'team' && !requested.agentId && !requested.personId && !requested.addPerson ? teamDirectory()
     : requested;
@@ -148,12 +148,18 @@ export function navigate(requested: Route, options: { replace?: boolean } = {}):
   if (current.view !== 'settings' && current.view !== 'team') lastWorkspace = current;
   if (location.hash === hash) { route.value = next; return; }
   if (options.replace) history.replaceState(history.state, '', hash); // a replace keeps whether an entry stands behind it
-  else history.pushState({ [PUSHED]: true }, '', hash);
+  else history.pushState({ [PUSHED]: true, ...(options.fromGroupInfo ? { [GROUP_PROFILE]: hash } : {}) }, '', hash);
   route.value = next;
 }
 
 /** Marks a history entry this page pushed: an entry of ours stands behind it, so Back has somewhere to go. */
 const PUSHED = 'autark-pushed';
+const GROUP_PROFILE = 'autark-group-profile';
+
+/** A replacement keeps history.state, so the marker must still match this profile. */
+export function fromGroupInfo(current: Route): boolean {
+  return current.view === 'team' && canGoBack() && history.state?.[GROUP_PROFILE] === formatRoute(current);
+}
 
 /**
  * True when Back has an entry of this app to return to – the current entry was pushed by navigate (or a layer on top of
