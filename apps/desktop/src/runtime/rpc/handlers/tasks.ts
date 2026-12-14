@@ -25,6 +25,7 @@ import {
 } from '../params.ts';
 import type { Obj } from '../params.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
+import { registerOwnerTodos } from './owner-todos.ts';
 
 const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
 const ASSIGNEES = ['team', 'agent', 'human'] as const;
@@ -134,6 +135,7 @@ function movedTo(services: RuntimeServices, schedule: Schedule, conversationId: 
 }
 
 export function register(table: HandlerTable): void {
+  registerOwnerTodos(table);
   // ---------------------------------------------------------------- tasks
   table.add('tasks.list', { agent: 'open', params: {
     type: 'object',

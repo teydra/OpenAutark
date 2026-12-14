@@ -5,7 +5,7 @@
 // too when it brings none. A row an older PC sends with only a chat reads that chat as its origin (rebuild tasks P2).
 // Never: emits events, posts chat lines or wakes agents (tasks/service.ts does).
 
-import { toJson, type Db } from '../db/database.ts';
+import { json, toJson, type Db } from '../db/database.ts';
 import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
 import { isPaused, type Task, type TaskFilter } from '../../shared/model/tasks.ts';
@@ -13,6 +13,7 @@ import { toTask } from '../../shared/model/from-row.ts';
 import { readableTasksSql } from '../people/access.ts';
 
 type Row = Record<string, unknown>;
+export type OwnerTickRow = Pick<Task, 'id' | 'rev' | 'title' | 'at' | 'widget'> & { doneCount: number };
 
 /** The own-place columns (migration 082) at insert: space_id, source, source_label. */
 const ownValues = (t: Task) => [nul(t.spaceId), nul(t.origin?.source), nul(t.origin?.source ? t.origin.label : undefined)];
@@ -147,6 +148,26 @@ export class TaskRepo {
        ORDER BY CASE WHEN status = 'waiting' THEN 1 ELSE 0 END, CASE WHEN "at" IS NULL THEN 1 ELSE 0 END, "at", priority DESC, created_at LIMIT ?`,
       personId ? [personId, limit] : [limit],
     ).map(toTask);
+  }
+
+  /** The PC checkbox list and its write precondition. Filter the stored assignment before any
+   *  projection (toTask normalises legacy ids). Never load task views, steps or checklist items. */
+  ownerTicks(now: number, id?: string): OwnerTickRow[] {
+    return this.db.all<{ id: string; rev: number; title: string; at: number | null; widget: string | null; doneCount: number }>(
+      `SELECT id, rev, title, "at", widget, COALESCE(json_extract(ledger, '$.doneCount'), 0) AS doneCount
+       FROM tasks WHERE ${OWNERS_TODO} AND kind = 'todo' AND status = 'open'
+       AND waiting_on IS NULL AND completed_at IS NULL AND ("at" IS NULL OR "at" <= ?)
+       AND created_by <> 'system' AND COALESCE(client_id, '') NOT LIKE 'apr:%'
+       AND json_valid(ledger) AND json_type(ledger) = 'object'
+       AND COALESCE(json_type(ledger, '$.doneCount'), 'integer') = 'integer'
+       AND json_type(ledger, '$.item') IS NULL AND json_type(ledger, '$.checklist') IS NULL
+       AND json_type(ledger, '$.plan') IS NULL AND json_type(ledger, '$.askDetail') IS NULL
+       AND (widget IS NULL OR (json_valid(widget) AND json_extract(widget, '$.type') IN ('confirm', 'timer')
+            AND json_type(widget, '$.accessRequestId') IS NULL))
+       ${id === undefined ? '' : 'AND id = ?'}
+       ORDER BY "at" IS NULL, "at", priority DESC, created_at LIMIT 200`,
+      id === undefined ? [now] : [now, id],
+    ).map(row => ({ ...row, at: row.at ?? undefined, widget: json<Task['widget']>(row.widget, undefined) }));
   }
 
   openFor(agentId: string): Task[] {

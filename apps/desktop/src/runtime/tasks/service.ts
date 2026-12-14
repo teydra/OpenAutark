@@ -58,6 +58,7 @@ export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'don
 
 /** What finish() takes. */
 export interface FinishInput {
+  expectedRev?: number;
   status: 'done' | 'dropped';
   summary: string;
   evidence?: TaskResult['evidence'];
@@ -266,7 +267,7 @@ export class TaskServiceImpl implements TaskService {
       draft.completedAt = now;
       delete draft.waitingOn;
       recordChange(draft, before, by, 'finish', now);
-    });
+    }, input.expectedRev);
     const view = this.emit(task);
     this.life.finished(task, by);
     return view;

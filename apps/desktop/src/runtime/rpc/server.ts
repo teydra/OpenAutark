@@ -195,6 +195,7 @@ export class RpcServer {
     let replied = false;
     try {
       const ctx = this.context(client.scope, client.topics, client.abort.signal);
+      ctx.attached = true;
       ctx.replyNow = (result) => {
         if (replied) return;
         replied = true;

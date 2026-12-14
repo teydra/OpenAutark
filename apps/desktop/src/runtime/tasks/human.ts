@@ -250,9 +250,9 @@ export class HumanTodos {
         draft.ledger = { ...draft.ledger, doneCount: count };
         draft.at = next;
         if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(next).toISOString(), repeat };
-      }));
+      }, input.expectedRev));
     } else if (task) {
-      view = this.t.finish(task.id, { status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer }, input.by);
+      view = this.t.finish(task.id, { status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer, expectedRev: input.expectedRev }, input.by);
     }
     // The person's line (with the answer's files; only in a chat) and, for the first answer, the author's wake.
     const question = asked ? titleForBlock(asked) : task?.title; // review fix: which ask this line answers

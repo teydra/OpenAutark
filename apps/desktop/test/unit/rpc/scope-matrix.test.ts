@@ -1,5 +1,5 @@
 // One statement per method (Einfach-Runde 2, point 20 – owner 30.11.2026: "the rules simply apply to everyone"): every
-// paired phone or browser calls every method the owner calls; a `secure` method only over a secure transport (plain LAN
+// paired phone or browser calls the ordinary owner methods; a `secure` method only over a secure transport (plain LAN
 // http hears that the HTTPS address is needed); people and external agents reach only their variants; session.info
 // reports exactly what the server enforces, the methods that would need a secure transport included.
 // Owns: these assertions only.
@@ -31,7 +31,9 @@ const EXTERNAL: ClientScope = { kind: 'external', memberId: 'm', conversationId:
 /** Typed outside the loops (TS7022). */
 const OTHERS: readonly ClientScope[] = [PERSON, EXTERNAL, { kind: 'peer', deviceId: 'linked' }, { kind: 'agent', agentId: 'a', runId: 'r' }];
 
-test('every phone calls every method the owner calls; the secure ones only over a secure transport', () => {
+const PC_ONLY = ['todos.personal', 'todos.tick'];
+
+test('only the two native owner methods are closed to secure phones', () => {
   const table = createHandlerTable();
   for (const method of SECURE) {
     const rule = table.get(method)!.rule;
@@ -41,7 +43,11 @@ test('every phone calls every method the owner calls; the secure ones only over 
   }
   for (const method of PLAIN) assert.equal(scopeDenial(table.get(method)!.rule, device(false)), undefined, `${method}: plain LAN http too`);
   const closed = table.methods().filter((method) => scopeDenial(table.get(method)!.rule, device(true)) !== undefined);
-  assert.deepEqual(closed.filter((method) => table.needOf(method) !== undefined), [], 'no owner method is closed to a secure phone');
+  assert.deepEqual(closed.filter((method) => table.needOf(method) !== undefined), PC_ONLY);
+  for (const method of PC_ONLY) {
+    assert.equal(table.needOf(method), 'person');
+    assert.equal(scopeDenial(table.get(method)!.rule, OWNER), 'scope', 'ordinary owner scope is insufficient');
+  }
   // A scope without `secure` counts as plain (fail closed); a linked PC or an agent never uses the client surface.
   assert.equal(scopeDenial({ secure: true }, { kind: 'device', deviceId: 'd' }), 'insecure');
   assert.equal(scopeDenial({}, { kind: 'peer', deviceId: 'pc' }), 'scope');
@@ -66,7 +72,7 @@ test('session.info lists exactly the methods the server allows, and those it wou
   const owner = await new TestClient(f.server, OWNER).call<{ kind: string; secure: boolean; allowedMethods: string[]; insecure: string[] }>('session.info');
   assert.equal(owner.kind, 'owner');
   assert.equal(owner.secure, true);
-  assert.deepEqual(owner.allowedMethods, table.methods());
+  assert.deepEqual(owner.allowedMethods, table.methods().filter(method => !PC_ONLY.includes(method)));
   assert.deepEqual(owner.insecure, []);
   for (const scope of [device(false), device(true)]) {
     const info = await new TestClient(f.server, scope).call<{ kind: string; secure: boolean; capabilities: string[]; allowedMethods: string[]; insecure: string[] }>('session.info');
