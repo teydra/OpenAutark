@@ -12,7 +12,7 @@ test('only a sent outcome closes the form at once; held and refused keep it', ()
   const panel = readFileSync(new URL('../../../src/ui/feedback/FeedbackPanel.tsx', import.meta.url), 'utf8');
   const show = panel.slice(panel.indexOf('const show ='), panel.indexOf('const submit ='));
   assert.match(show, /outcome\.kind === 'sent'\) \{[^}]*props\.onClose\(\);[^}]*announceSent/s);
-  assert.match(show, /outcome\.kind === 'held'\) \{ setHeld\(true\); return; \}/);
+  assert.match(show, /outcome\.kind === 'held'\) \{ setHeld\(true\); if \(outcome\.error\) setError\(errorText\(outcome\.error\)\); return; \}/, 'held: the form stays, with why it did not go (14.12.2026)');
   assert.match(show, /feedbackDraft\.value = draftOf\(entry\)/, 'a refused report is back in the form');
 });
 

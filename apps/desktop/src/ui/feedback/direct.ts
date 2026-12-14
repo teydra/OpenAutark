@@ -121,8 +121,10 @@ export async function dropWeb(receiver: Receiver, id: string, sealed: Uint8Array
     try {
       const signal = typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(TIMEOUT_MS) : undefined;
       return (await run(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', ...(signal ? { signal } : {}) })).status;
-    } catch {
-      throw new DirectFailed('Feedback could not be sent right now; it goes by itself later.', false);
+    } catch (error) {
+      // 14.12.2026: the cause goes along – "no connection" hid a blocked request (the window's CSP) for three weeks.
+      const cause = error instanceof Error && error.message ? ` (${error.message})` : '';
+      throw new DirectFailed(`Feedback could not be sent right now${cause}; it goes by itself later.`, false);
     }
   };
   let status = await post(JSON.stringify({ fields: { ...fields, exp: { timestampValue: new Date(createdAt + LETTER_TTL_MS).toISOString() } } }));

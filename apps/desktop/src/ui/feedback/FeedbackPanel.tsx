@@ -97,7 +97,7 @@ export function FeedbackForm(props: { onClose: () => void; onInbox: () => void; 
       focusBack();
       return;
     }
-    if (outcome.kind === 'held') { setHeld(true); return; }
+    if (outcome.kind === 'held') { setHeld(true); if (outcome.error) setError(errorText(outcome.error)); return; } // not sent: why, in the line under it
     feedbackDraft.value = draftOf(entry); // refused: its words are back in the form, with the reason
     setError(errorText(outcome.error));
   };
