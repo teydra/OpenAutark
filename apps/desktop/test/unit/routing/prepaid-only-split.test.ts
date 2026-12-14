@@ -69,7 +69,7 @@ async function world(planUsedUp: boolean, prepaidOnly = true, testSend = false) 
   Object.assign(s, {
     router: m.router, accounts: m.accounts, catalog: m.catalog, engines: { get: engine },
     settings: { get: () => ({ ...m.settings.get(), profile: f.profile }), update: () => { throw new Error('read-only'); } },
-    subconscious: {}, spend: { record: () => {} },
+    spend: { record: () => {} },
     tools: { get: () => undefined, specsFor: () => [], call: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },
   });
   const agentId = f.vid.id;

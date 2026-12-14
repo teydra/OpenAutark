@@ -101,7 +101,6 @@ function setup() {
     engines: { get: () => engine },
     accounts: { get: (id: string) => (id === acc.id ? acc : undefined), markLimited: () => {}, updateLimits: () => {} },
     catalog: { get: (id: string) => models.get(id), list: () => [...models.values()] },
-    subconscious: {},
     tools: { get: () => undefined, specsFor: () => [], call: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },
   });
   let runs = 0;

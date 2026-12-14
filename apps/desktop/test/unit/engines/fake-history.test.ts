@@ -141,7 +141,6 @@ function realTurns() {
     engines: { get: () => engine },
     accounts: { get: (id: string) => (id === acc.id ? acc : undefined), markLimited: () => {}, markUnavailable: () => false, updateLimits: () => {} },
     catalog: { get: () => undefined, list: () => [] },
-    subconscious: {},
     tools: { get: () => undefined, specsFor: () => [], call: async (name: string) => { calls.push(name); return { content: [{ type: 'text', text: `${name} ok` }] }; } },
   });
   let runs = 0;

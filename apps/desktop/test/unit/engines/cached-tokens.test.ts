@@ -144,7 +144,7 @@ test('the structured runner hands the engine\'s cached figure to its answer and 
     catalog: { get: () => ({ id: 'p:m', model: 'm', efforts: ['low'] }) } as never,
     onUsage: (entry) => { booked.push(entry.usage); },
   });
-  const reply = await runner({ purpose: 'subconscious', system: 's', prompt: 'p', schema: { type: 'object' } });
+  const reply = await runner({ purpose: 'decision', system: 's', prompt: 'p', schema: { type: 'object' } });
   assert.deepEqual(reply.usage, { inputTokens: 5100, outputTokens: 40, cachedInputTokens: 3072 });
   assert.deepEqual(booked, [{ inputTokens: 5100, outputTokens: 40, cachedInputTokens: 3072 }]);
 });

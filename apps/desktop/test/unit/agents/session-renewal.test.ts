@@ -59,7 +59,6 @@ function setup() {
     engines: { get: (id: string) => (id === 'codex' ? codex.engine : claude.engine) },
     accounts: { get: (id: string) => accounts.get(id), markLimited: () => {}, updateLimits: () => {} },
     catalog: { get: (id: string) => models.get(id), list: () => [...models.values()] },
-    subconscious: {},
     tools: { get: () => undefined, specsFor: () => [], call: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },
   });
 
