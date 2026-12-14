@@ -9,13 +9,13 @@
 // resolution to the real `.exe`/script, and a cache: what was found stays while its files exist (checked at every find;
 // 11.12.2026: a program removed meanwhile is looked for again), "not found" only for NOT_FOUND_MS (07.12.2026: a
 // program installed meanwhile stayed "not installed" until a restart).
-// Never: executes anything itself (the fresh PATH comes from the injected reader) or reads files other
-// than a `.cmd` shim's few text lines.
+// Never: executes anything itself or infers app ownership from a PATH entry.
 
 import { promises as fsp, constants as fsConstants } from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { freshPath } from './fresh-path.ts';
+import { ManagedCodex } from '../engines/codex/managed-install.ts';
 
 export type CliId = 'codex' | 'claude' | 'gemini' | 'agy' | 'copilot' | 'kimi' | 'grok' | 'tailscale' | 'npm' | 'node';
 
@@ -38,6 +38,8 @@ export interface FinderEnv {
   env: NodeJS.ProcessEnv;
   home: string;
   fs: FsLike;
+  /** Explicit app-owned installation only. A CLI discovered on the PC never supplies this directory. */
+  managedCodexRoot?: string;
   /** Windows: the machine + current user PATH as the registry has it now (forced lookups only); undefined = unknown. */
   freshPath?: () => Promise<string | undefined>;
   /** Tests: the time "not found" ages by (default Date.now). */
@@ -66,12 +68,16 @@ export function defaultFinderEnv(): FinderEnv {
 }
 
 export class ExecutableFinder {
+  readonly managedCodex?: ManagedCodex;
   /** One lookup per CLI; `missedAt`: when it found nothing. */
   private readonly cache = new Map<CliId, { found: Promise<Executable | null>; missedAt?: number }>();
   private readonly deps: FinderEnv;
 
   constructor(deps: FinderEnv = defaultFinderEnv()) {
     this.deps = deps;
+    if (deps.managedCodexRoot && deps.platform === 'win32' && process.arch === 'x64') {
+      this.managedCodex = new ManagedCodex(deps.managedCodexRoot);
+    }
   }
 
   find(id: CliId, options: { force?: boolean } = {}): Promise<Executable | null> {
@@ -108,6 +114,7 @@ export class ExecutableFinder {
   }
 
   private async locate(id: CliId, force: boolean): Promise<Executable | null> {
+    if (id === 'codex' && this.managedCodex) return this.managedCodex.executable();
     const { platform, env, home, fs } = this.deps;
     const win = platform === 'win32';
     const join = win ? path.win32.join : path.posix.join;

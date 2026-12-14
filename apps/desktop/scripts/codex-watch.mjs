@@ -1,6 +1,6 @@
 // Watches for a Codex CLI release that is not on CODEX_VERIFIED (src/runtime/engines/managed-path.ts) – the daily run
-// of .github/workflows/codex-watch.yml. npm's `latest` is what Autark's CLI update installs; while it is not on the
-// list, its sessions start cold after a restart.
+// of .github/workflows/codex-watch.yml. The managed updater considers npm's `latest` only once listed.
+// Sessions from an unlisted CLI start cold after a restart.
 // Owns: reading the list from that source file, reading npm's `latest` tag of @openai/codex, and one GitHub issue
 // labelled `codex-watch` per unlisted version (open or closed, it is never opened again; found by title or marker even
 // without the label) that says what the live check has to show. Every failure ends the run red.
@@ -12,20 +12,14 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { isRelease, TAGS_URL } from '../src/runtime/engines/codex/release.ts';
+
+export { isRelease };
 
 const SOURCE = 'apps/desktop/src/runtime/engines/managed-path.ts';
-const TAGS_URL = 'https://registry.npmjs.org/-/package/@openai/codex/dist-tags';
 export const LABEL = 'codex-watch';
-const VERSION = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-/** npm also publishes one version per platform ("0.171.0-win32-x64"): a package of a release, never a release itself. */
-const PLATFORM = /-(?:win32|linux|darwin)-(?:x64|arm64)$/;
 const MAX_PAGES = 100; // issues and pull requests share the list
 const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-
-/** Whether `value` is an exact Codex release version, a pre-release included. */
-export function isRelease(value) {
-  return typeof value === 'string' && value.length <= 64 && VERSION.test(value) && !PLATFORM.test(value);
-}
 
 /**
  * The entries of CODEX_VERIFIED as managed-path.ts has to write it, or this watch goes red:
