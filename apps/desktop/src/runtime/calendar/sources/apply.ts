@@ -10,12 +10,14 @@ import { SYSTEM_ID, newId } from '../../../shared/ids.ts';
 import type { CalendarEvent, MeetingInfo } from '../../../shared/model/calendar.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { CalendarRepo } from '../repo.ts';
+import { requireCurrent, type Current } from './consent.ts';
 import type { IcsOccurrence } from './ics.ts';
 import type { SourceRecord, SourcesRepo } from './repo.ts';
 
 /** An occurrence as a source reads it (Google, Microsoft and CalDAV add their etag; any may add what it knows of the meeting). */
 export type SourceOccurrence = IcsOccurrence & { etag?: string; meeting?: MeetingInfo };
 export interface ApplyResult { added: number; changed: number; removed: number }
+interface Publication { current?: Current; keep?: Keep }
 
 const FIELDS = ['title', 'notes', 'startAt', 'endAt', 'tz', 'etag'] as const;
 
@@ -41,7 +43,7 @@ export class SourceRows {
   }
 
   /** The source's rows become exactly `items` (a full read). */
-  replace(source: SourceRecord, items: readonly SourceOccurrence[], keep?: () => void): ApplyResult {
+  replace(source: SourceRecord, items: readonly SourceOccurrence[], publish?: Publication): ApplyResult {
     const wanted = new Map(items.map((item) => [item.externalId, item]));
     return this.write(source, (out, result) => {
       const seen = new Set<string>();
@@ -52,23 +54,23 @@ export class SourceRows {
         this.update(row, item, out, result);
       }
       for (const item of wanted.values()) if (!seen.has(item.externalId)) this.add(source, item, out, result);
-    }, keep);
+    }, publish);
   }
 
   /** An incremental read: `upserts` are added or changed, `removals` (with their series' instances) go. */
-  change(source: SourceRecord, upserts: readonly SourceOccurrence[], removals: readonly string[], keep?: () => void): ApplyResult {
+  change(source: SourceRecord, upserts: readonly SourceOccurrence[], removals: readonly string[], publish?: Publication): ApplyResult {
     return this.write(source, (out, result) => {
       for (const externalId of removals) for (const row of this.calendar.bySeries(source.id, externalId)) this.drop(row, out, result);
       for (const item of upserts) {
         const row = this.calendar.byExternal(source.id, item.externalId);
         if (row) this.update(row, item, out, result); else this.add(source, item, out, result);
       }
-    }, keep);
+    }, publish);
   }
 
   /** Local removal or re-consent also clears rows of a grant that can no longer publish. */
   clear(source: SourceRecord, reset?: Keep): number {
-    return this.write(source, (out, result) => { for (const row of this.calendar.bySource(source.id)) this.drop(row, out, result); }, reset, true).removed;
+    return this.write(source, (out, result) => { for (const row of this.calendar.bySource(source.id)) this.drop(row, out, result); }, { keep: reset }, true).removed;
   }
 
   /** The source was shown or hidden: its rows come into the views or leave them (the rows stay). */
@@ -79,22 +81,24 @@ export class SourceRows {
     }
   }
 
-  private write(source: SourceRecord, run: (out: Announce[], result: ApplyResult) => void, keep?: Keep, clearing = false): ApplyResult {
+  private write(source: SourceRecord, run: (out: Announce[], result: ApplyResult) => void, publish?: Publication, clearing = false): ApplyResult {
     const out: Announce[] = [];
     const afterCommit: Array<() => void> = [];
     const result: ApplyResult = { added: 0, changed: 0, removed: 0 };
     const visible = this.s.db.tx(() => {
+      requireCurrent(publish?.current);
       const live = this.sources.get(source.id);
-      if (!live && clearing && keep) throw new Error('Calendar source was removed');
+      if (!live && clearing && publish?.keep) throw new Error('Calendar source was removed');
       if (!live || (!clearing && !this.sources.current(source, live))) return false;
       run(out, result);
-      keep?.(afterCommit);
+      publish?.keep?.(afterCommit);
       return live.visible;
     });
     // Writer changes must reach sync even for a hidden calendar, but never on rollback.
     for (const notify of afterCommit) notify();
     if (visible) {
       for (const item of out) {
+        if (publish?.current && !publish.current()) break;
         if (item.kind === 'up') this.s.bus.emit('calendar.upserted', item.event);
         else this.s.bus.emit('calendar.removed', { id: item.id, ownerId: item.ownerId });
       }

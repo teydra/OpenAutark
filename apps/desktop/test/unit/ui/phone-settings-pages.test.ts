@@ -1,9 +1,9 @@
-// W2-PH (owner: every setting from the phone, nothing has to be done on the PC): on the owner's paired phone (a secure
+// W2-PH (owner: every Settings page from the phone, range consent stays on the PC): on the owner's paired phone (a secure
 // session of a paired device (one tier), answered by the real handler table) the Settings list holds every page
 // and each opens as itself; plain LAN http drops the ones that need the secure tunnel. On the phone a file or folder of the
 // PC opens in the pane's sheet (never the PC's own app, files.openPath), a sign-in page that runs on the PC opens in the
 // PC's pane (side.open), a terminal sign-in says it opened on the PC, and the pages no longer hide their rows behind the
-// desktop window (source checks: the backup and export rows, the Apps rows that run on the PC, the own Google app).
+// desktop window (source checks for backup, export, Apps and calendar apps). Range sync requires the desktop owner.
 // Owns: these assertions only. Never: a DOM, a socket or a real PC (rpc.call and the session are stubbed).
 
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { platform } from '../../../src/ui/lib/platform.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { can, canEditOwnerSettings, session } from '../../../src/ui/lib/session.ts';
+import { can, canEditOwnerSettings, isOwner, session } from '../../../src/ui/lib/session.ts';
 import { signInHint } from '../../../src/ui/settings/providers.ts';
 import { resolveVisibleSection, SECTIONS, visibleSections } from '../../../src/ui/settings/sections.ts';
 import { phonePaneOpen } from '../../../src/ui/workspace/phone-pane.ts';
@@ -44,12 +44,18 @@ test('the owner\'s phone lists every Settings page and opens each as itself; pla
     assert.deepEqual(ids(visibleSections(can)), ids(SECTIONS), 'every page');
     for (const section of SECTIONS) assert.equal(resolveVisibleSection(section.id, can).id, section.id, section.id);
     assert.equal(canEditOwnerSettings(), true, 'profile, day, calendar app: the owner\'s');
-    for (const method of ['system.backup', 'system.restore', 'chats.export', 'system.root', 'calendar.addIcs', 'calendar.connectGoogle', 'skills.delete',
+    assert.equal(isOwner(), false, 'a paired phone is not the desktop owner session');
+    for (const method of ['system.backup', 'system.restore', 'chats.export', 'system.root', 'calendar.addIcs', 'calendar.connectGoogle',
+      'calendar.connectMicrosoft', 'secrets.save', 'settings.update', 'skills.delete',
       'modes.delete', 'secrets.export', 'privacy.purgeProviderHistory', 'feedback.inboxList', 'files.writePath', 'side.open'] as const) {
       assert.equal(can(method), true, method);
     }
     assert.equal(can('files.openPath'), true, "Einfach-Runde 2: the PC's own file manager too (the rules apply to everyone)");
+    const full = sessionInfo(table, PHONE);
+    session.value = { ...full, allowedMethods: full.allowedMethods.filter((method) => method !== 'settings.update') };
+    assert.equal(canEditOwnerSettings(), false, 'a secure phone still needs settings.update');
     as({ ...PHONE, secure: false });
+    assert.equal(canEditOwnerSettings(), false, 'plain LAN cannot configure the owner’s calendar apps');
     const lan = ids(visibleSections(can));
     assert.ok(!lan.includes('secrets') && !lan.includes('apps'), `secrets and apps need the tunnel (${lan.join(', ')})`);
     assert.ok(lan.includes('general') && lan.includes('about'), 'the rest stays listed');
@@ -131,5 +137,14 @@ test('the pages gate their rows by what the session may call, not by the desktop
   assert.match(calendars, /const microsoft = can\('calendar\.connectMicrosoft'\) && canEditOwnerSettings\(\);/);
   assert.match(calendars, /\{google && <OwnGoogleApp \/>\}/);
   assert.match(calendars, /\{microsoft && <OwnMicrosoftApp \/>\}/);
-  assert.doesNotMatch(calendars, /platform === 'desktop'/, 'the phone may configure its owner’s calendar apps');
+  assert.match(calendars, /^\s*<OwnApps \/>\s*<\/Group>/m, 'the group includes app settings without a desktop gate');
+
+  // Only the local range decision belongs to the desktop owner. Check the entire guarded row before excluding it.
+  const range = calendars.match(/\{platform === 'desktop' && isOwner\(\) && can\('settings\.update'\) && \(\s*<Row label="Calendar range sync" hint="[^"]+">([\s\S]*?)<\/Row>\s*\)\}/);
+  assert.ok(range, 'the range row requires the desktop owner and settings.update');
+  assert.equal(range[1].trim().replace(/\s+/g, ' '),
+    '<Toggle label="Calendar range sync" checked={settings.value?.calendar?.rangeSync === true} disabled={busy || !settings.value} ' +
+    'onChange={(rangeSync) => void run(() => updateSettings({ calendar: { rangeSync } }))} />');
+  assert.doesNotMatch(calendars.replace(range[0], '').replace(/^import .*$/gm, ''), /\b(platform|isOwner|rangeSync)\b/,
+    'the phone may configure its owner’s calendar apps');
 });

@@ -19,7 +19,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { DEFAULT_MINUTES, isLocalDate, LOCAL_SOURCE_ID, MEETING_LIMITS, MEETING_REPLIES, type CalendarEvent, type CalendarSource, type MeetingInput, type MeetingKind, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import '../../contracts/calendar.ts';
-import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
+import { AGENT_GOOGLE_CHANGE, agentGoogleState, agentEntry, agentMayRead, agentMaySource, agentMustNotChange, agentRows, agentSource, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
 import { addressOf, resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
 import { clockText, fullDateTime, profileZone } from '../../context/time.ts';
@@ -112,13 +112,13 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
       return json({ ...span, members: busy, ...gaps, note: 'Busy times: I read titles only of the person whose calendar it is, in a turn only they read.', ...stale });
     }
     const list = calendar.list(only.ownerId, range.from, range.to);
-    const entries = list.events.map((row) => {
+    const entries = agentRows(ctx.services.db, list.events).map((row) => {
       const task = row.taskId ? ctx.services.tasks.get(row.taskId) : undefined;
       return agentEntry(row, task, list.tz);
     });
     const untrusted = entries.some((entry) => entry.source === 'connected');
     return json({ ...span, tz: list.tz, entries, ...gaps, ...(untrusted ? { note: UNTRUSTED_NOTE } : {}),
-      ...(list.staleSources.length ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}), ...stale });
+      ...(list.staleSources.some((sourceId) => agentMaySource(ctx.services.db, sourceId)) ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}), ...stale });
   },
 });
 
@@ -164,13 +164,13 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
   async run(args, ctx) {
     const sources = ctx.services.calendarSources;
     if (!sources) return failure('Connected calendars are not available.');
-    const shown = (list: readonly { id: string; kind: string; label: string; status: string; visible: boolean; writable?: boolean; meetingKinds?: string[]; lastSyncAt?: number; error?: string }[]) =>
-      list.map(({ id, kind, label, status, visible, writable, meetingKinds, lastSyncAt, error }) => ({ id, kind, label, status, visible, writable: writable === true, ...(meetingKinds?.length ? { meetingKinds } : {}), ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error ? { error } : {}) }));
+    const shown = (list: readonly CalendarSource[]) =>
+      list.map((source) => agentSource(source)).map(({ id, kind, label, status, visible, writable, meetingKinds, lastSyncAt, error }) => ({ id, kind, label, status, visible, ...(status !== undefined ? { writable: writable === true } : {}), ...(meetingKinds?.length ? { meetingKinds } : {}), ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error ? { error } : {}) }));
     try {
       switch (args.action) {
         case 'list': {
           const known = rooms(ctx.services.db).map((room) => ({ id: room.id, name: room.name, sources: shown(sources.list(room.id)) }));
-          return json({ sources: shown(sources.list(HUMAN_ID)), ...(known.length ? { rooms: known } : {}), google: sources.google(), microsoft: sources.microsoft() });
+          return json({ sources: shown(sources.list(HUMAN_ID)), ...(known.length ? { rooms: known } : {}), google: agentGoogleState(sources.google()), microsoft: sources.microsoft() });
         }
         case 'add_ics': {
           if (!args.url?.trim()) return failure('Give url: the calendar\'s https ICS address.');
@@ -186,6 +186,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
         }
         case 'remove':
           if (!args.sourceId) return failure('Give sourceId (action "list" shows them).');
+          if (agentMustNotChange(ctx.services.db, args.sourceId)) return failure(AGENT_GOOGLE_CHANGE); // a Google calendar is the person's own to remove
           await sources.remove(args.sourceId, HUMAN_ID);
           return json({ ok: true });
         case 'sync': return json({ ok: true, sources: shown(await sources.sync(args.sourceId, 'agent')) });
@@ -198,6 +199,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
         case 'writer': {
           if (!args.sourceId) return failure('Give sourceId of a Google calendar (action "list" shows them).');
           const pc = args.pc?.trim();
+          if (pc && agentMustNotChange(ctx.services.db, args.sourceId)) return failure(AGENT_GOOGLE_CHANGE); // choosing which PC writes into Google is the person's own step
           const status = pc ? sources.chooseWriter(args.sourceId, pc.toLowerCase() === 'this' ? undefined : pc, args.cutOff === true) : sources.writerStatus(args.sourceId);
           return json({ ok: true, writer: status.writer?.name, thisPcWrites: status.canWrite, state: status.state, ...(status.reason ? { why: status.reason } : {}), pcs: status.pcs.map((one) => ({ name: one.name, thisPc: one.self, on: one.online })) });
         }
@@ -359,6 +361,7 @@ const meeting = defineTool<MeetingArgs>({
       if (!id) return failure('Give id: the entry\'s id from calendar.list.');
       if (args.action !== 'change') await sources.freshen([HUMAN_ID]);
       const before = sources.row(id);
+      if (before && !agentMayRead(ctx.services.db, before)) return failure('No calendar entry with this id (calendar.list shows them).');
       // A change sends the whole entry. Read its own calendar now, and merge from that fresh copy.
       if (args.action === 'change' && before && !before.readOnly && before.sourceId !== LOCAL_SOURCE_ID) {
         if (!await sources.refreshForWrite(before.sourceId)) return failure("I couldn't refresh this event's calendar. Nothing was changed. Try again after the calendar syncs.");

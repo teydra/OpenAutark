@@ -4,8 +4,8 @@
 // Calendar" and "Connect Outlook / Microsoft 365 (Teams)" – one click with Autark's built-in apps (disabled with one honest line only in a build without them) – and, behind a collapsed "Advanced", "Use
 // your own Google app" (a row whose Set up opens a dialog: the client ID into settings.calendar, the client secret into the
 // vault; settings keep its id only) and "Use your own Microsoft app" (the client ID alone: a public client). Reloaded by 'calendar.sources' and settings events and on reconnect (no polling).
-// Every control is gated with can(): 16.11.2026 the owner's phone has them all (the runtime lets its secure session do
-// them); Google's consent returns to the PC's own address, so from the phone it opens in the PC's pane, which the phone's
+// The owner's secure phone can configure the calendar apps. Only the desktop owner can change range sync on this PC.
+// Google's consent returns to the PC's own address, so from the phone it opens in the PC's pane, which the phone's
 // sheet shows (side.open, workspace/phone-tabs.ts).
 // Owns: these rows and the two app dialogs. Never: keeps a calendar link, a password or a secret beyond the field (or the open
 // dialog) it is typed into, or words statuses itself (calendar-model.ts).
@@ -14,9 +14,9 @@ import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { CalendarSource } from '../../shared/model/calendar.ts';
 import { confirm, Dialog, DialogActions } from '../lib/dialog.tsx';
-import { openExternal } from '../lib/platform.ts';
+import { openExternal, platform } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
-import { can, canEditOwnerSettings } from '../lib/session.ts';
+import { can, canEditOwnerSettings, isOwner } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { Button, Icon } from '../lib/ui.tsx';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
@@ -288,6 +288,12 @@ export function CalendarsGroup() {
         </button>
       )}>
       {list.error && <Row label="Unavailable" hint={list.error} />}
+      {platform === 'desktop' && isOwner() && can('settings.update') && (
+        <Row label="Calendar range sync" hint="Check your calendars regularly, read a wider date range and allow direct meeting edits for this company on this PC">
+          <Toggle label="Calendar range sync" checked={settings.value?.calendar?.rangeSync === true} disabled={busy || !settings.value}
+            onChange={(rangeSync) => void run(() => updateSettings({ calendar: { rangeSync } }))} />
+        </Row>
+      )}
       {/* the loading and empty rows reserve a hint line like a calendar's row: adding the first one moves nothing below */}
       {list.loading && !list.data && !list.error && <Row label={<Note>Loading…</Note>} reserve />}
       {list.data && !sources.length && <Row label={<Note>No calendar connected</Note>} reserve />}

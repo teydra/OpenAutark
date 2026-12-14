@@ -30,7 +30,7 @@ export function settingsKind(s: RuntimeServices): Kind {
     const done = new Map<string, Kept | undefined>();
     for (const [name, entry] of kept()) {
       if (entry.keys) {
-        const known = Object.keys(entry.keys).filter((key) => unitOf(name) && !unknownKeys(name, { [key]: true }).length);
+        const known = Object.keys(entry.keys).filter((key) => unitOf(name) && travels(`${name}.${key}`) && !unknownKeys(name, { [key]: true }).length);
         if (!known.length) continue;
         addPart(patch, name, pick(entry.keys, known));
         const rest = Object.fromEntries(Object.entries(entry.keys).filter(([key]) => !known.includes(key)));
@@ -68,6 +68,7 @@ export function settingsKind(s: RuntimeServices): Kind {
       }
       if (!unit.key && !FREE.has(name) && plain(value)) {
         const lacked = pick(value, unknownKeys(name, value)); // a section's keys this PC does not know: kept with it
+        if (name === 'calendar') delete lacked.rangeSync; // retired file key still belongs only to this PC
         keep(name, Object.keys(lacked).length ? { keys: lacked } : undefined);
       }
       const first = ctx.at === 0; // both from before the sync: the joiner merges

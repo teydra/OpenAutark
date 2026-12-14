@@ -2,7 +2,7 @@
 // window and buffer; `who` resolution (human, a colleague on their own linked PC, rooms, unknown ids); calendar.ask on
 // the PC that answers (my own PC and the company get entries, "Only me" to-dos by their title, an employee's PC asking the
 // company gets busy only; an add goes through that PC's own rules and names the asking PC); calendar.list with `who`
-// (busy only for others and in shared chats, with `minutes` the time everyone shares, an offline PC said plainly – Quests
+// (busy only in shared chats; linked calendars unavailable to agents; an offline PC said plainly to the person – Quests
 // round 20.11.2026: a meeting an agent sets is a to-do with a time for each person); rooms from calendar.connect; people.list
 // says where each person is reachable; calendar.person for the person page.
 // Owns: these assertions only. Never: a real mesh, network or timers.
@@ -18,7 +18,7 @@ import { peopleTools } from '../../../src/runtime/tools/builtin/people.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { commonGaps } from '../../../src/runtime/calendar/rules.ts';
 import { resolveMember, roomId, whoList } from '../../../src/runtime/calendar/members.ts';
-import { ASK_METHOD, serveAsk } from '../../../src/runtime/calendar/linked.ts';
+import { serveAsk } from '../../../src/runtime/calendar/linked.ts';
 import { personCalendar } from '../../../src/runtime/calendar/team.ts';
 import { record } from '../devices/sync-net.ts';
 import { ANNA, at, DAY, MIN, world } from './fixture.ts';
@@ -108,36 +108,36 @@ test('calendar.ask add: written through that PC\'s rules – never over its appo
   assert.equal(row.setBy, 'agent');
 });
 
-test('calendar.list with who: others as busy only, with minutes the time both share; titles only for the turn\'s own person', async () => {
+test('calendar.list reports a linked colleague as unavailable and still shows the owner their own entries', async () => {
   const { a, b, calls } = linked();
-  b.row({ title: 'Dentist', startAt: at('10:00'), endAt: at('11:00') });
-  a.row({ title: 'Board meeting', startAt: at('09:00'), endAt: at('10:00') });
+  b.row({ title: 'Invented colleague appointment', startAt: at('10:00'), endAt: at('11:00') });
+  a.row({ title: 'Invented own meeting', startAt: at('09:00'), endAt: at('10:00') });
   const call = tools(a);
   const list = await call('calendar.list', { from: DAY, to: DAY, who: ANNA });
-  assert.doesNotMatch(list.text, /Dentist/);
-  const members = list.data!.members as Array<{ who: string; busy: unknown[] }>;
+  assert.equal(list.error, false);
+  assert.doesNotMatch(list.text, /Invented colleague appointment/);
+  const members = list.data!.members as Array<{ who: string; busy?: unknown[]; unreachable?: string }>;
   assert.equal(members[0].who, ANNA);
-  assert.equal(members[0].busy.length, 1);
-  assert.equal(calls[0].method, ASK_METHOD);
-  const own = await call('calendar.list', { from: DAY, to: DAY });
-  assert.match(own.text, /Board meeting/, 'the owner alone with the agent sees their own titles');
-
+  assert.equal(members[0].busy, undefined);
+  assert.match(members[0].unreachable ?? '', /disabled/);
   const free = await call('calendar.list', { from: DAY, to: DAY, minutes: 60, who: ['human', ANNA] });
-  const first = (free.data!.free as Array<{ free: Array<{ start: string }> }>)[0].free[0];
-  assert.equal(Date.parse(first.start), at('11:10'), 'after both appointments and the 10-minute buffer');
+  assert.match(free.text, /disabled/);
+  assert.deepEqual(calls, [], 'an agent must not read an unverified peer calendar');
+  const own = await call('calendar.list', { from: DAY, to: DAY });
+  assert.match(own.text, /Invented own meeting/, 'the owner alone with the agent sees their own titles');
 });
 
-test('in a chat colleagues read along: busy only for the owner too; an offline colleague is said plainly', async () => {
+test('in a shared chat the owner still gets busy only; the person page still explains an offline link', async () => {
   const { a } = linked({ online: false });
-  a.row({ title: 'Board meeting', startAt: at('09:00'), endAt: at('10:00') });
+  a.row({ title: 'Invented own meeting', startAt: at('09:00'), endAt: at('10:00') });
   const chat = a.chat();
   a.addPerson(chat.id);
-  const call = tools(a, chat.id);
-  const list = await call('calendar.list', { from: DAY, to: DAY });
+  const list = await tools(a, chat.id)('calendar.list', { from: DAY, to: DAY });
   assert.equal(list.error, false);
-  assert.doesNotMatch(list.text, /Board meeting/);
-  const free = await call('calendar.list', { from: DAY, to: DAY, minutes: 30, who: ['human', ANNA] });
-  assert.match(free.text, /Anna is offline \(Anna-Laptop\)/);
+  assert.doesNotMatch(list.text, /Invented own meeting/);
+  const page = await personCalendar(a.s, resolveMember(a.s, ANNA, () => 'Anna'), at('00:00'), at('23:59'));
+  assert.equal(page.reachable, false);
+  assert.match(page.note ?? '', /Anna is offline \(Anna-Laptop\)/);
 });
 
 test('rooms: a connected calendar of a room is read with who; people.list says where each person is', async () => {
@@ -166,16 +166,18 @@ test('calendar.person: the company sees a person\'s entries from their PC; unrea
   assert.match(none.note ?? '', /No calendar of Ben is reachable/);
 });
 
-test('linked calendar: stale reads are reported as unavailable; a fresh read returns busy times', async () => {
+test('the linked person page reports a stale read rather than showing it as current', async () => {
   const { a, b } = linked();
-  const call = tools(a);
-  b.row({ title: 'Meeting', startAt: at('10:00'), endAt: at('11:00') });
-  b.s.calendarSources = { freshen: async () => ({ since: at('08:00') }) } as unknown as RuntimeServices['calendarSources'];
-  const stale = await call('calendar.list', { from: DAY, to: DAY, who: ANNA, minutes: 30 });
-  assert.match(stale.text, /could not be refreshed/);
-  assert.match(stale.text, /Last successful sync/);
-  b.s.calendarSources = { freshen: async () => undefined } as unknown as RuntimeServices['calendarSources'];
-  const fresh = await call('calendar.list', { from: DAY, to: DAY, who: ANNA, minutes: 30 });
-  assert.doesNotMatch(fresh.text, /could not be refreshed/);
-  assert.match(fresh.text, /10:00/);
+  const member = resolveMember(a.s, ANNA, () => 'Anna');
+  const page = () => personCalendar(a.s, member, at('00:00'), at('23:59'));
+  b.row({ title: 'Invented meeting', startAt: at('10:00'), endAt: at('11:00') });
+  b.s.calendarSources = { list: () => [], freshen: async () => ({ since: at('08:00') }) } as unknown as RuntimeServices['calendarSources'];
+  const stale = await page();
+  assert.equal(stale.reachable, false);
+  assert.match(stale.note ?? '', /could not be refreshed/);
+  assert.match(stale.note ?? '', /Last successful sync/);
+  b.s.calendarSources = { list: () => [], freshen: async () => undefined } as unknown as RuntimeServices['calendarSources'];
+  const fresh = await page();
+  assert.equal(fresh.reachable, true);
+  assert.deepEqual(fresh.entries.map((entry) => [entry.title, entry.startAt]), [['Invented meeting', at('10:00')]]);
 });

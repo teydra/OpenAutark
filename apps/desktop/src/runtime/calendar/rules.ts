@@ -83,6 +83,11 @@ export function setByOf(by: string): CalendarSetBy {
   return isHumanActor(by) ? 'person' : 'agent';
 }
 
+/** The actor of a change that came from a linked PC (calendar.ask 'add'): what it made is no row of the person's own hand. */
+export const peerActor = (deviceId: string): string => `device:${deviceId}`;
+/** Whether `by` (a row's createdBy) is a linked PC's: such a row is never written into Google (sources/google-events.ts mirrored). */
+export const isPeerActor = (by: string): boolean => by.startsWith('device:');
+
 /** Whose calendar `by` writes: a person's own, else the owner's (agents act on the owner's day in this build). */
 export function ownerOf(by: string): string {
   return isPersonId(by) ? by : HUMAN_ID;

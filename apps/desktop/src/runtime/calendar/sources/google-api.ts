@@ -10,6 +10,7 @@
 // Owns: those calls. Never: a token or a response body in a log or an error text.
 
 import { callJson, HttpFailure, type FetchFn } from './http.ts';
+import { checkProvider } from './consent.ts';
 import type { GoogleEvent, GoogleEventBody } from './google-events.ts';
 
 export const GOOGLE_API = 'https://www.googleapis.com/calendar/v3';
@@ -55,11 +56,12 @@ export class GoogleApi {
   }
 
   private async call<T>(url: string, init: { method?: string; json?: unknown } = {}): Promise<T> {
+    checkProvider();
     const done = init.method && init.method !== 'GET' ? this.guard() : undefined;
     const run = (fresh: boolean) => this.token(fresh, (token) =>
       callJson<T>(this.fetchFn, url, { ...init, headers: { authorization: `Bearer ${token}` } }, 'Google Calendar'));
     try { return await run(false); } catch (error) {
-      if (error instanceof HttpFailure && error.status === 401) return await run(true);
+      if (error instanceof HttpFailure && error.status === 401) { checkProvider(); return await run(true); }
       throw error;
     } finally { done?.(); }
   }

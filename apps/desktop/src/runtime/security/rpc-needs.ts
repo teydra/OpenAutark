@@ -49,5 +49,9 @@ export const ownAgent = (other: SecuritySwitch): RpcNeed => (params, agentId) =>
  */
 export const crossCompany: RpcNeed = (_params, agentId) => (agentId ? { kind: 'switch', capability: 'setup' } : OPEN);
 
-/** settings.update: its `security` section is the person's own in every mode; any other section is setup. */
-export const settingsNeed: RpcNeed = (params) => (Object.hasOwn(params, 'security') ? { kind: 'person', always: true } : { kind: 'switch', capability: 'setup' });
+/** Security and the local calendar polling opt-in belong to the person in every mode. */
+export const settingsNeed: RpcNeed = (params) => {
+  const calendar = params.calendar;
+  if (Object.hasOwn(params, 'security') || (calendar && typeof calendar === 'object' && Object.hasOwn(calendar, 'rangeSync'))) return { kind: 'person', always: true };
+  return { kind: 'switch', capability: 'setup' };
+};

@@ -13,9 +13,7 @@ import type { Agent, AgentPatch, AgentTemplate, OrgNode, Space } from '../shared
 import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, MessageMeta, SendMessageInput, StatusLine,
 } from '../shared/model/chat.ts';
-import type {
-  CreateTaskInput, Schedule, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
-} from '../shared/model/tasks.ts';
+import type { CreateTaskInput, Schedule, Task, TaskFilter, TaskResult, TaskView, TodoRepeat } from '../shared/model/tasks.ts';
 import type { FinishInput, TaskPatch } from './tasks/service.ts';
 import type { CardAnswer } from './tasks/cards.ts';
 import type { NextRoute } from './agents/next-route.ts';
@@ -68,6 +66,8 @@ export interface Paths {
 // ------------------------------------------------------------------ settings & org
 
 export interface SettingsService {
+  calendarRangeEnabled?(): boolean;
+  calendarRangeDecision?(): symbol | undefined;
   get(): Settings;
   update(patch: SettingsPatch): Settings;
 }

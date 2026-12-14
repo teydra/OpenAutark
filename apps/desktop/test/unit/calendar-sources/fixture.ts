@@ -5,7 +5,7 @@
 // Owns: fixtures only. Never imported by src/.
 
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { DEFAULT_DAY_SETTINGS } from '../../../src/shared/model/day-settings.ts';
+import { DEFAULT_DAY_SETTINGS, type CalendarSettings } from '../../../src/shared/model/day-settings.ts';
 import type { CreateTaskInput } from '../../../src/shared/model/tasks.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import '../../../src/runtime/contracts/calendar.ts';
@@ -53,14 +53,15 @@ export function fakeLoopback() {
   return { factory, hit, isOpen: () => open };
 }
 
-export function world(options: { now?: number; fetch?: FetchFn; env?: Record<string, string>; googleClientId?: string; start?: boolean; pcId?: string; pcKey?: string; pcName?: string; peers?: Peer[] } = {}) {
+export function world(options: { now?: number; fetch?: FetchFn; env?: Record<string, string>; googleClientId?: string; rangeSync?: boolean; start?: boolean; pcId?: string; pcKey?: string; pcName?: string; peers?: Peer[] } = {}) {
   const h = harness();
   const s = h.services as RuntimeServices;
   const settings = {
     profile: { timezone: VIENNA, name: 'Robin' }, day: { ...DEFAULT_DAY_SETTINGS },
-    calendar: options.googleClientId ? { googleClientId: options.googleClientId } as { googleClientId?: string; googleSecretId?: string } : {} as { googleClientId?: string; googleSecretId?: string },
+    calendar: { googleClientId: options.googleClientId } as CalendarSettings,
   };
-  s.settings = { get: () => settings, update: () => settings } as unknown as RuntimeServices['settings'];
+  const decision = options.rangeSync ? Symbol() : undefined;
+  s.settings = { get: () => settings, update: () => settings, calendarRangeDecision: () => decision } as unknown as RuntimeServices['settings'];
   h.clock.set(options.now ?? vienna('2026-10-24', '09:00'));
   const vault = new SecretVault({ db: h.db, clock: h.clock, host: {
     encrypt: async (plain: string) => Uint8Array.from(Buffer.from(plain, 'utf8'), (byte) => byte ^ 0x5a),

@@ -140,7 +140,7 @@ export class SecretVault implements SecretService {
   }
 
   /** X05: a grouped row (or `groupId` + `field`) is saved through its group – route and tags go to the GROUP. */
-  async save(input: SecretSaveInput, options?: { updateOnly: true }): Promise<SecretInfo> {
+  async save(input: SecretSaveInput, options?: Parameters<SecretService['save']>[1]): Promise<SecretInfo> {
     const label = input.label.trim();
     if (!label) throw new WorkforceError('bad_request', 'A secret needs a label.');
     if (label.length > 120) throw new WorkforceError('bad_request', 'A secret name may have at most 120 characters.');
@@ -156,7 +156,7 @@ export class SecretVault implements SecretService {
     const groupId = existing?.group_id ?? input.groupId;
     if (groupId) {
       const field = { id: existing?.id ?? input.id, field: existing?.field ?? input.field ?? '', kind: input.kind, value: input.value };
-      const saved = await this.saveGroup({ id: groupId, route: input.route, tags: input.tags, ...(input.source ? { source: input.source } : {}), fields: [field] });
+      const saved = await this.saveGroup({ id: groupId, route: input.route, tags: input.tags, ...(input.source ? { source: input.source } : {}), fields: [field] }, { beforeWrite: options?.beforeWrite });
       return saved.fields.find((info) => info.field === field.field)!;
     }
     const id = existing?.id ?? input.id ?? newEntryId(this.list(), this.groups(), label); // owner 29.10.2026: generated from the name
@@ -168,6 +168,7 @@ export class SecretVault implements SecretService {
     const route = cleanRoute(input.route) ?? existing?.route ?? autoSecretRoute(input.kind, `${label} ${description}`);
     const tags = cleanTags(input.tags) ?? (existing ? json<string[]>(existing.tags ?? '[]', []) : []);
     const safe = (text: string) => this.redact(input.value ? text.split(input.value).join(`secret://${id}`) : text);
+    options?.beforeWrite?.(); // No await between the final check and either database write.
     if (existing) {
       const guard = options?.updateOnly ? ' AND group_id IS NULL AND cipher IS ?' : '';
       const result = db.run(`UPDATE secrets SET label = ?, kind = ?, cipher = ?, hint = ?, domains = '[]', description = ?, source = ?, route = ?, tags = ? WHERE id = ?${guard}`,
@@ -188,7 +189,7 @@ export class SecretVault implements SecretService {
   }
 
   /** X05: creates or edits a group and its fields – every field is checked before anything is encrypted or written (groups.ts); a known value in the name or purpose is stored as its handle, like save(). `createdBy`: the agent creating it. */
-  async saveGroup(input: SecretGroupInput, options: { createdBy?: string; createOnly?: boolean } = {}): Promise<SecretGroupSaved> {
+  async saveGroup(input: SecretGroupInput, options: { createdBy?: string; createOnly?: boolean; beforeWrite?: () => void } = {}): Promise<SecretGroupSaved> {
     const now = this.options.clock.now();
     const text = {
       ...(input.label !== undefined ? { label: this.redact(input.label) } : {}), ...(input.description !== undefined ? { description: this.redact(input.description) } : {}),
@@ -198,6 +199,7 @@ export class SecretVault implements SecretService {
     const ciphers = new Map<string, Uint8Array>();
     for (const field of plan.fields) if (field.stored !== undefined) ciphers.set(field.id, await this.options.host.encrypt(field.stored));
     if (options.createOnly) claimId(this.options.db, input.id); // another import wrote it while this one encrypted (no await from here to the write)
+    options.beforeWrite?.();
     writeGroup(this.options.db, plan, ciphers, now);
     for (const id of plan.remove) this.forget(id);
     for (const field of plan.fields) if (field.stored !== undefined) this.teach(field.id, field.kind, field.stored);

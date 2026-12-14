@@ -10,6 +10,7 @@ import { onUnitChange } from '../../../src/runtime/calendar/writer-record.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
+import { FakeTimers } from '../apps/oauth-fixture.ts';
 import { ManualClock } from '../fakes.ts';
 
 function gate() {
@@ -19,7 +20,7 @@ function gate() {
 }
 
 // In-memory SQLite and the real vault, with an invented account and no network or system keychain.
-async function fixture(t: TestContext, elapsed = 7_200_000) {
+async function fixture(t: TestContext, elapsed = 7_200_000, decision?: symbol) {
   const db = new Db(':memory:');
   t.after(() => db.close());
   migrate(db);
@@ -33,7 +34,7 @@ async function fixture(t: TestContext, elapsed = 7_200_000) {
     decrypt: async (value: Uint8Array) => Buffer.from(value).toString(),
   };
   const secrets = new SecretVault({ db, clock, host: fake });
-  const settings = { get: () => ({ profile: { timezone: 'UTC' } }) } as unknown as SourcesDeps['settings'];
+  const settings = { calendarRangeDecision: () => decision, get: () => ({ profile: { timezone: 'UTC' } }) } as unknown as SourcesDeps['settings'];
   let callback: LoopbackHandler;
   const calls: string[] = [];
   const fetch: FetchFn = async (url, init) => {
@@ -48,10 +49,11 @@ async function fixture(t: TestContext, elapsed = 7_200_000) {
     return fake.read();
   };
   const restart = () => new CalendarSourcesImpl({ db, bus, clock, secrets, settings }, {
-    fetch, env: { WORKFORCE_OAUTH_BUILT_IN: 'off' },
+    fetch, timers: new FakeTimers(), env: { WORKFORCE_OAUTH_BUILT_IN: 'off' },
     loopback: (handler) => { callback = handler; return { listen: async () => 51234, close() {} }; },
   });
   const sources = restart();
+  if (decision) { sources.start(); t.after(() => sources.stop()); }
   const connect = async () => {
     const { authUrl } = await sources.connectGoogle('fixture');
     const state = new URL(authUrl).searchParams.get('state');
@@ -200,7 +202,7 @@ for (const phase of ['initial decrypt', 'response', 'response without rotation',
         return Response.json({ access_token: 'late', refresh_token: phase === 'slot recheck' ? 'later' : undefined });
       };
     } else fake.refresh = async () => { await wait.pause(); return Response.json({ access_token: 'late', refresh_token: phase === 'response' ? 'late' : undefined }); };
-    const pending = sources.sync(id);
+    const pending = sources.human.sync(id);
     await wait.entered;
     secrets.remove(original.secretId!);
     wait.resume();
@@ -211,6 +213,34 @@ for (const phase of ['initial decrypt', 'response', 'response without rotation',
   });
 }
 
+for (const operation of ['rotation', 'sign-in']) {
+  test(`a same-account reconnect supersedes a pending ${operation} during encryption with range consent on`, async (t) => {
+    const decision = Symbol();
+    const { sources, secrets, fake, original, id, connect, snapshot, repo, bus } = await fixture(t, 7_200_000, decision);
+    const wait = gate();
+    const encrypt = fake.encrypt;
+    fake.encrypt = async (value) => { fake.encrypt = encrypt; await wait.pause(); return encrypt(value); };
+    const pending = operation === 'rotation' ? sources.human.sync(id) : connect();
+    await wait.entered;
+    await connect();
+    const live = repo.get(id)!;
+    assert.notEqual(live.generation, original.generation);
+    assert.notEqual(live.secretId, original.secretId);
+    const replacement = snapshot();
+    const writes: string[] = [];
+    secrets.observe((id) => writes.push(id));
+    bus.on('calendar.sources', () => writes.push('sources'));
+    wait.resume();
+    await pending;
+    await setImmediate(); // completion of the sign-in callback runs independently of the browser
+    assert.equal(sources.s.settings.calendarRangeDecision?.(), decision);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(snapshot(), replacement);
+    assert.deepEqual(await secrets.holding('initial'), [live.secretId]);
+    assert.deepEqual(await secrets.holding('rotated'), []);
+  });
+}
+
 test('a same-account reconnect during the final no-rotation decrypt keeps the new grant', async (t) => {
   const { sources, id, original, repo, fake, calls, connect, snapshot } = await fixture(t);
   const wait = gate();
@@ -218,7 +248,7 @@ test('a same-account reconnect during the final no-rotation decrypt keeps the ne
     fake.decrypt = async (value) => { await wait.pause(); return Buffer.from(value).toString(); };
     return Response.json({ access_token: 'late' });
   };
-  const pending = sources.sync(id);
+  const pending = sources.human.sync(id);
   await wait.entered;
   await connect();
   assert.notEqual(repo.get(id)?.generation, original.generation);
@@ -246,7 +276,7 @@ test('a cached request can retry a 401 without rotation and reuse the renewed be
 test('an unreadable vault stops renewal without treating a local failure as revocation', async (t) => {
   const { sources, id, original, fake, calls, repo } = await fixture(t);
   fake.decrypt = async () => { throw new Error('fixture'); };
-  await sources.sync(id);
+  await sources.human.sync(id);
   assert.deepEqual(calls, []);
   assert.equal(repo.get(id)?.status, 'error');
   assert.equal(repo.get(id)?.generation, original.generation);
@@ -257,7 +287,7 @@ test('a late invalid_grant cannot invalidate the reconnected account', async (t)
   const { sources, id, fake, connect, snapshot } = await fixture(t);
   const wait = gate();
   fake.refresh = async () => { await wait.pause(); return Response.json({ error: 'invalid_grant' }, { status: 400 }); };
-  const pending = sources.sync(id);
+  const pending = sources.human.sync(id);
   await wait.entered;
   await connect();
   const replacement = snapshot();
@@ -267,12 +297,14 @@ test('a late invalid_grant cannot invalidate the reconnected account', async (t)
 });
 
 test('rotation keeps the generation and slot, and a restarted provider uses the rotated value', async (t) => {
-  const { sources, original, id, restart, calls } = await fixture(t);
-  await sources.sync(id);
+  const { sources, original, id, restart, calls, clock } = await fixture(t);
+  await sources.human.sync(id);
   const next = restart();
   assert.equal(next.repo.get(id)?.generation, original.generation);
   assert.equal(next.repo.get(id)?.secretId, original.secretId);
-  assert.equal(await next.refreshForWrite(id), true);
+  assert.equal(await next.refreshForWrite(id), false, 'agent preflight cannot use Google');
+  clock.advance(60_000);
+  await next.human.sync(id);
   assert.deepEqual(calls, ['initial', 'read', 'rotated', 'read']);
 });
 
@@ -285,7 +317,7 @@ test('slot loss during a cached read rolls back publication and clears freshness
     secrets.remove(original.secretId!);
     return Response.json({ nextSyncToken: 'stale', items: [{ id: 'example', status: 'cancelled' }] });
   };
-  await sources.sync(id);
+  await sources.human.sync(id);
   assert.deepEqual(calls, ['read']);
   assert.deepEqual(sources.rows.calendar.bySource(id), before);
   assert.deepEqual(removed, []);
@@ -301,7 +333,7 @@ for (const change of ['account', 'generation']) {
       await wait.pause();
       return Response.json({ nextSyncToken: 'stale', items: [{ id: 'example', status: 'cancelled' }] });
     };
-    const pending = sources.sync(id);
+    const pending = sources.human.sync(id);
     await wait.entered;
     fake.read = read;
     if (change === 'generation') await connect();
@@ -324,7 +356,7 @@ test('a failed freshness write rolls back the full read including rows, cursor a
   bus.on('calendar.removed', (row) => removed.push(row.id));
   db.exec("CREATE TEMP TRIGGER fail_sync BEFORE UPDATE OF last_sync_at ON calendar_sources BEGIN SELECT RAISE(ABORT, 'fixture'); END");
   fake.read = async () => Response.json({ nextSyncToken: 'discard', items: [] });
-  await sources.sync(id);
+  await sources.human.sync(id);
   const live = repo.get(id);
   assert.deepEqual([live?.status, live?.lastSyncAt, live?.syncToken], ['error', original.lastSyncAt, original.syncToken]);
   assert.deepEqual([repo.state(id), sources.rows.calendar.bySource(id), removed], [state, rows, []]);
@@ -339,6 +371,6 @@ test('shared invalid_grant invalidates once before notifying, including for dire
   await Promise.all([assert.rejects(api.listEvents('primary', {})), assert.rejects(api.listCalendars())]);
   lost();
   assert.deepEqual(seen, [[false, undefined]]);
-  await restart().sync(id);
+  await restart().human.sync(id);
   assert.deepEqual(calls, ['initial']);
 });

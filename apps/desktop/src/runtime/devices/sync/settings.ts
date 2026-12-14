@@ -41,6 +41,7 @@ export const MAX_KEPT_CHARS = 64 * 1024;
 const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security']); // usage.count (10.12.2026) is one value for all devices: its own unit
 /** Keys of a travelling section that stay on each PC. */
 const LOCAL_KEYS: ReadonlySet<string> = new Set([
+  'calendar.rangeSync',
   'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth', 'preferences.memoryAwareTurns',
   'preferences.relistCodexOnQuickRestart',
   'calls.audioPort', 'calls.audioPortNumber', 'calls.phone',
@@ -79,6 +80,7 @@ export function syncedSettings(settings: Settings, kept: ReadonlyMap<string, Kep
   for (const [section, value] of Object.entries(all)) {
     if (LOCAL_SECTIONS.has(section) || value === undefined) continue;
     if (FREE.has(section) || !plain(value)) { out[section] = value; continue; }
+    if (section === 'calendar' && Object.keys(value).every((key) => localKey(section, key))) continue;
     const base = BASE[section];
     if (base) out[section] = pick(value, base);
     for (const key of KEYS.get(section) ?? []) {
@@ -87,8 +89,10 @@ export function syncedSettings(settings: Settings, kept: ReadonlyMap<string, Kep
   }
   for (const [name, entry] of kept) {
     if (!travels(name)) continue; // kept before the key became this PC's own: it goes no further
-    if (entry.keys) out[name] = { ...(plain(out[name]) ? out[name] : {}), ...entry.keys };
-    else out[name] = entry.v ?? null;
+    if (entry.keys) {
+      const keys = Object.keys(entry.keys).filter((key) => !localKey(name, key));
+      if (keys.length) out[name] = { ...(plain(out[name]) ? out[name] : {}), ...pick(entry.keys, keys) };
+    } else out[name] = entry.v ?? null;
   }
   return out;
 }
@@ -134,6 +138,7 @@ export function settingsPatch(local: Settings, incoming: Plain, merge = false): 
     }
     const change = diff(plain(mine[name]) ? mine[name] : {}, plain(theirs) ? theirs : {}, merge);
     for (const key of unknownKeys(name, change)) delete change[key]; // a key this PC does not know stays kept (receive)
+    for (const key of Object.keys(change)) if (localKey(name, key)) delete change[key];
     if (Object.keys(change).length) addPart(patch, name, change);
   }
   // An older PC still sends a system voice name, which the store refuses: the name stays out, the rest applies.

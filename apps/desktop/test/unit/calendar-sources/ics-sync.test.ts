@@ -13,14 +13,14 @@ import { GOOGLE_EXPORT, vienna } from './ics-fixtures.ts';
 const LINK = 'https://calendar.google.com/calendar/ical/robin%40example.com/private-5ecret/basic.ics';
 const WEBCAL = LINK.replace('https:', 'webcal:');
 
-function setup() {
-  const w = world();
+function setup(rangeSync = false) {
+  const w = world({ rangeSync });
   w.feeds.set(LINK, answer(200, GOOGLE_EXPORT, { 'content-type': 'text/calendar' }));
   return w;
 }
 
 test('adding a link: the address lives only in the vault (bound to its host); rows are read-only mirrors', async () => {
-  const w = setup();
+  const w = setup(true);
   const source = await w.sources.addIcs({ url: WEBCAL }, 'human');
   assert.deepEqual([source.kind, source.label, source.status, source.visible, source.writable], ['ics', 'Robin', 'ok', true, false]);
   assert.equal(source.lastSyncAt, w.clock.now());
@@ -35,11 +35,12 @@ test('adding a link: the address lives only in the vault (bound to its host); ro
   assert.ok(rows.every((row) => row.read_only === 1 && row.set_by === 'sync' && row.kind === 'event' && row.owner_id === 'human' && row.created_by === 'system'));
   assert.equal(w.of('calendar.upserted').length, rows.length, 'every row is announced');
   assert.ok(w.of('calendar.sources').length >= 1);
-  // the window is −7 … +60 days: the September review is too early, the November one is in
+  // the window is −30 … +365 days: the September review is in it too
   const reviews = rows.filter((row) => String(row.external_id).startsWith('review@')).map((row) => row.start_at);
-  assert.deepEqual(reviews, [vienna('2026-10-30', '15:00'), vienna('2026-11-27', '15:00')]);
-  // the calendar sees them: a mirrored event is busy time for the planner
-  assert.ok(w.calendar.busy('human', vienna('2026-10-24', '18:00'), vienna('2026-10-24', '20:00')).length === 1);
+  assert.deepEqual(reviews, [vienna('2026-09-25', '15:00'), vienna('2026-10-30', '15:00'), vienna('2026-11-27', '15:00')]);
+  // Human view keeps the mirror; agent-facing busy must not disclose unverified feed times.
+  assert.equal(w.calendar.list('human', vienna('2026-10-24', '18:00'), vienna('2026-10-24', '20:00')).events.filter((row) => row.sourceId === source.id).length, 1);
+  assert.deepEqual(w.calendar.busy('human', vienna('2026-10-24', '18:00'), vienna('2026-10-24', '20:00')), []);
 });
 
 test('a link that does not return a calendar is refused and nothing is stored', async () => {
@@ -64,7 +65,7 @@ test('a sync changes only what changed (same row, next rev), removes vanished oc
   w.feeds.set(LINK, answer(200, changed));
   w.events.length = 0;
   w.clock.advance(60_000);
-  const [after] = await w.sources.sync(source.id, 'button');
+  const [after] = await w.sources.sync(source.id);
   assert.equal(after.status, 'ok');
   const rows = new Map(w.eventRows(source.id).map((row) => [row.external_id, row]));
   const dinner = rows.get('dinner@google.com')!;
@@ -82,7 +83,7 @@ test('a failing link keeps the rows and shows a sentence without the address; th
   const count = w.eventRows(source.id).length;
   w.feeds.set(LINK, answer(403, 'forbidden'));
   w.clock.advance(60_000);
-  const [failed] = await w.sources.sync(undefined, 'resume');
+  const [failed] = await w.sources.sync();
   assert.equal(failed.status, 'error');
   assert.match(failed.error!, /refused \(HTTP 403\)/);
   assert.equal(failed.error!.includes('google.com'), false);
@@ -136,8 +137,8 @@ test('triggers: one timer after start, resume and unlock; a sync runs once per s
   await tick();
   assert.equal(fetches(), 1, 'synced 10 s ago: not read again');
   w.clock.advance(60_000);
-  const first = w.sources.sync(undefined, 'resume');
-  const second = w.sources.sync(source.id, 'button');
+  const first = w.sources.sync();
+  const second = w.sources.sync(source.id);
   assert.equal(w.sources.list('human')[0].status, 'syncing');
   await Promise.all([first, second]);
   assert.equal(fetches(), 2, 'two callers, one read');

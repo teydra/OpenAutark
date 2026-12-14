@@ -58,7 +58,7 @@ for (const same of [true, false]) {
     google.put(event('late'));
     w.clock.advance(same ? 60_000 : 9 * 24 * hour);
     const old = defer();
-    const run = w.sources.sync(id);
+    const run = w.sources.human.sync(id);
     await old.reached;
     assert.equal(google.calls.at(-1)!.url.includes('syncToken='), same);
     if (!same) google.sub = 'other-account';
@@ -84,7 +84,7 @@ test('the verified account must still match at publication even when the generat
   google.put(event('late'));
   w.clock.advance(60_000);
   const old = defer();
-  const run = w.sources.sync(id);
+  const run = w.sources.human.sync(id);
   await old.reached;
   repo.setState(id, { ...repo.state(id), account: 'different' }, w.clock.now());
   await finishStale(old, run);
@@ -108,7 +108,7 @@ test('ordinary renewal keeps the grant and listeners see the entire committed re
   google.put(event('renewed'));
   w.clock.advance(9 * 24 * hour);
   const gate = defer('/token');
-  const run = w.sources.sync(id);
+  const run = w.sources.human.sync(id);
   await gate.reached;
   assert.equal(google.tokenForms.at(-1)?.get('grant_type'), 'refresh_token');
   const seen: unknown[] = [];
@@ -126,14 +126,14 @@ for (const failure of [false, true]) {
     w.clock.advance(2 * hour);
     if (failure) google.refreshError = 'invalid_grant';
     const old = defer('/token');
-    const run = w.sources.sync(id);
+    const run = w.sources.human.sync(id);
     await old.reached;
     google.refreshError = undefined;
     await connect();
     const bearer = google.calls.at(-1)!.headers.authorization;
     await finishStale(old, run);
     const calls = google.calls.length;
-    await w.sources.sync(id);
+    await w.sources.human.sync(id);
     assert.deepEqual(google.calls.slice(calls).map((call) => call.headers.authorization), [bearer]);
   });
 }
@@ -144,17 +144,17 @@ for (const remove of [false, true]) {
     w.clock.advance(60_000);
     google.put(event('late'));
     const old = defer();
-    const run = w.sources.sync(id);
+    const run = w.sources.human.sync(id);
     await old.reached;
     const revoke = remove ? defer('/revoke') : undefined;
     google.refreshError = 'invalid_grant';
     const removal = remove ? w.sources.remove(id, 'human') : undefined;
     if (revoke) await revoke.reached;
-    else await restart().sync(id);
+    else await restart().human.sync(id);
     assert.equal(repo.get(id)?.status, 'reconnect');
     assert.deepEqual([repo.state(id).generation, repo.state(id).horizon, repo.get(id)?.syncToken, repo.get(id)?.lastSyncAt], Array(4).fill(undefined));
     const calls = google.calls.length;
-    await restart().sync(id);
+    await restart().human.sync(id);
     assert.equal(google.calls.length, calls);
     await finishStale(old, run);
     revoke?.release();
@@ -179,7 +179,7 @@ test('legacy or mismatched connection state cannot borrow the held bearer', asyn
   for (const patch of [{ account: undefined }, { account: 'different' }, { generation: undefined }]) {
     repo.setState(id, { ...state, ...patch }, w.clock.now());
     repo.patch(id, { status: 'ok' });
-    await w.sources.sync(id);
+    await w.sources.human.sync(id);
     assert.equal(repo.get(id)?.status, 'reconnect');
     assert.equal(google.calls.length, calls);
   }
@@ -192,7 +192,7 @@ test('a failed freshness update rolls back rows, cursor and horizon without row 
   google.put(event('discard'));
   w.clock.advance(9 * 24 * hour);
   w.events.length = 0;
-  await w.sources.sync(id);
+  await w.sources.human.sync(id);
   assert.equal(repo.get(id)?.status, 'error');
   assert.deepEqual([w.eventRows(id), repo.state(id), repo.get(id)?.syncToken, repo.get(id)?.lastSyncAt], before);
   assert.deepEqual([w.of('calendar.upserted'), w.of('calendar.removed')], [[], []]);

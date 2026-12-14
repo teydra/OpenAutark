@@ -4,6 +4,7 @@
 // Owns: fixtures only. Never imported by src/.
 
 import assert from 'node:assert/strict';
+import { humanCalendar } from '../../../src/runtime/calendar/sources/index.ts';
 import type { GoogleEvent } from '../../../src/runtime/calendar/sources/google-events.ts';
 import { tick, world } from './fixture.ts';
 import { FakeGoogle } from './google-fake.ts';
@@ -15,6 +16,9 @@ export const timed = (id: string, date: string, from: string, to: string, extra:
   id, summary: id, start: { dateTime: new Date(vienna(date, from)).toISOString(), timeZone: 'Europe/Vienna' }, end: { dateTime: new Date(vienna(date, to)).toISOString(), timeZone: 'Europe/Vienna' }, ...extra,
 });
 
+/** The person's own door (rpc calendar.view / calendar.sync): the only one that reaches Google besides the schedule. */
+export const person = (w: ReturnType<typeof world>) => humanCalendar(w.sources)!;
+
 export async function until(check: () => boolean, rounds = 200): Promise<void> {
   for (let i = 0; i < rounds && !check(); i++) await tick();
   assert.ok(check(), 'the condition was reached');
@@ -24,10 +28,10 @@ export async function until(check: () => boolean, rounds = 200): Promise<void> {
  * `own: false`: no app of the person's own in the settings – Autark's built-in one signs in. `google`: one fake Google shared
  * by several PCs (each its own world); `pc`: that PC's id, key, name and the other PCs it knows (fixture.ts world options).
  */
-export async function setup(options: { secret?: boolean; own?: boolean; env?: Record<string, string>; google?: FakeGoogle; pc?: Pick<Parameters<typeof world>[0] & object, 'pcId' | 'pcKey' | 'pcName' | 'peers'> } = {}) {
+export async function setup(options: { rangeSync?: boolean; secret?: boolean; own?: boolean; env?: Record<string, string>; google?: FakeGoogle; pc?: Pick<Parameters<typeof world>[0] & object, 'pcId' | 'pcKey' | 'pcName' | 'peers'> } = {}) {
   const google = options.google ?? new FakeGoogle();
   const own = options.own !== false;
-  const w = world({ fetch: google.fetch, env: options.env, ...options.pc, ...(own ? { googleClientId: CLIENT } : {}) });
+  const w = world({ fetch: google.fetch, env: options.env, rangeSync: options.rangeSync, ...options.pc, ...(own ? { googleClientId: CLIENT } : {}) });
   if (own && options.secret !== false) {
     const secret = await w.vault.save({ label: 'Google client secret', kind: 'api_key', value: 'GOCSPX-secret-1', source: 'oauth2.googleapis.com' });
     w.settings.calendar.googleSecretId = secret.id;

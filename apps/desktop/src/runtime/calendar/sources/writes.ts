@@ -12,11 +12,12 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { MEETING_LIMITS, WRITABLE_CALENDARS, type CalendarEvent, type CalendarSource, type CalendarSourceKind, type FreeBusy, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
 import type { Logger } from '../../contracts.ts';
 import type { SourceOccurrence, SourceRows } from './apply.ts';
+import { providerCall, requireCurrent, type Current } from './consent.ts';
 import { googleFailureText } from './google-api.ts';
 import { HttpFailure } from './http.ts';
 import { ReconnectNeeded } from './oauth-account.ts';
 import type { Provider } from './provider.ts';
-import type { SourceRecord, SourcesRepo } from './repo.ts';
+import { sourceName, type SourceRecord, type SourcesRepo } from './repo.ts';
 
 const DAY_MS = 86_400_000;
 /** The longest entry the AI writes (a vacation, a fair). */
@@ -93,8 +94,8 @@ export class SourceWrites {
   /** Why the AI's entries cannot go into `record` now (undefined: they can). */
   whyNot(record: SourceRecord): string | undefined {
     const provider = this.d.providers[record.kind];
-    if (!provider) return `${record.label} is a kind of calendar this version does not know.`;
-    if (!provider.put) return `${record.label} is read only (added by link). ${CONNECT_TO_WRITE}`;
+    if (!provider) return `${sourceName(record)} is a kind of calendar this version does not know.`;
+    if (!provider.put) return `${sourceName(record)} is read only (added by link). ${CONNECT_TO_WRITE}`;
     if (record.status === 'reconnect') return record.error ?? signInExpired(record.kind); // the source's own line: an expired sign-in, or a connection that must name its account once
     return provider.cannotWrite?.(record);
   }
@@ -112,7 +113,7 @@ export class SourceWrites {
     return { reason: why ?? `No calendar can take appointments yet. ${CONNECT_TO_WRITE}` };
   }
 
-  async put(ownerId: string, input: MeetingInput, options: { rowId?: string; sourceId?: string } = {}): Promise<CalendarEvent> {
+  async put(ownerId: string, input: MeetingInput, options: { rowId?: string; sourceId?: string } = {}, current?: Current): Promise<CalendarEvent> {
     const clean = cleanMeeting(input);
     let record: SourceRecord;
     let row: CalendarEvent | undefined;
@@ -126,29 +127,30 @@ export class SourceWrites {
       record = this.sourceOf({ sourceId: chosen.source.id });
     }
     const provider = this.provider(record, 'put');
-    const written = await this.writing(record, () => provider.put!(record, clean, row));
-    return this.landed(record, written, row);
+    const written = await this.writing(record, () => provider.put!(record, clean, row), current);
+    return this.landed(record, written, row, current);
   }
 
-  async remove(rowId: string, reason?: string): Promise<void> {
+  async remove(rowId: string, reason?: string, current?: Current): Promise<void> {
     const row = this.requireRow(rowId);
     const record = this.sourceOf(row);
     const provider = this.provider(record, 'remove');
-    await this.writing(record, () => provider.remove!(record, row, reason?.trim().slice(0, 500) || undefined));
-    if (row.externalId) this.d.rows.change(record, [], [row.externalId]);
+    await this.writing(record, () => provider.remove!(record, row, reason?.trim().slice(0, 500) || undefined), current);
+    if (row.externalId) this.d.rows.change(record, [], [row.externalId], { current });
   }
 
-  async reply(rowId: string, answer: MeetingReply, comment?: string): Promise<CalendarEvent | undefined> {
+  async reply(rowId: string, answer: MeetingReply, comment?: string, current?: Current): Promise<CalendarEvent | undefined> {
     const row = this.requireRow(rowId);
     const record = this.sourceOf(row);
     const provider = this.provider(record, 'reply');
-    const after = await this.writing(record, () => provider.reply!(record, row, answer, comment?.trim().slice(0, 500) || undefined));
+    const after = await this.writing(record, () => provider.reply!(record, row, answer, comment?.trim().slice(0, 500) || undefined), current);
+    requireCurrent(current);
     this.d.resync(record.id);
     if (!after) {
-      if (row.externalId) this.d.rows.change(record, [], [row.externalId]);
+      if (row.externalId) this.d.rows.change(record, [], [row.externalId], { current });
       return undefined;
     }
-    return this.landed(record, after, row);
+    return this.landed(record, after, row, current);
   }
 
   async freeBusy(ownerId: string, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]> {
@@ -170,17 +172,19 @@ export class SourceWrites {
     const why = this.whyNot(record);
     if (why) throw new WorkforceError('bad_request', why);
     const provider = this.d.providers[record.kind];
-    if (!provider[op]) throw new WorkforceError('bad_request', `${record.label} cannot do that.`);
+    if (!provider[op]) throw new WorkforceError('bad_request', `${sourceName(record)} cannot do that.`);
     return provider;
   }
 
   /** Runs a write; a sign-in that expired marks the source, every failure becomes a user-safe refusal. */
-  private async writing<T>(record: SourceRecord, write: () => Promise<T>): Promise<T> {
+  private async writing<T>(record: SourceRecord, write: () => Promise<T>, current?: Current): Promise<T> {
     try {
-      const answer = await write();
+      const answer = await providerCall(current, write);
+      requireCurrent(current);
       if (record.kind === 'google' && !this.d.repo.current(record)) throw new WorkforceError('conflict', 'Calendar connection changed.');
       return answer;
     } catch (error) {
+      requireCurrent(current);
       this.d.log?.warn('calendar entry not written', { sourceId: record.id, kind: record.kind, code: error instanceof WorkforceError ? error.code : error instanceof HttpFailure ? error.status : 'error' });
       if (error instanceof ReconnectNeeded) { this.d.needsReconnect(record); throw new WorkforceError('unavailable', signInExpired(record.kind)); }
       if (error instanceof WorkforceError) throw error;
@@ -189,9 +193,9 @@ export class SourceWrites {
   }
 
   /** The calendar's answer to a write becomes the source's row now; the row as stored. */
-  private landed(record: SourceRecord, written: SourceOccurrence, before?: CalendarEvent): CalendarEvent {
+  private landed(record: SourceRecord, written: SourceOccurrence, before?: CalendarEvent, current?: Current): CalendarEvent {
     const gone = before?.externalId && before.externalId !== written.externalId ? [before.externalId] : [];
-    this.d.rows.change(record, [written], gone);
+    this.d.rows.change(record, [written], gone, { current });
     const row = this.d.rows.calendar.byExternal(record.id, written.externalId);
     if (!row) throw new WorkforceError('conflict', 'The calendar was removed meanwhile.');
     return row;

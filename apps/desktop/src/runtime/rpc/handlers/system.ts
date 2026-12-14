@@ -84,6 +84,23 @@ function subscribe(params: unknown, ctx: HandlerContext): { ok: true } {
 
 function updateSettings(params: unknown, ctx: HandlerContext) {
   const patch = input(params) as SettingsPatch;
+  // Only an explicit change from the owner's Electron window. Never treat a settings import as consent.
+  if (patch.calendar && Object.hasOwn(patch.calendar, 'rangeSync')) {
+    const { scope, services, extras } = ctx;
+    if (!ctx.secure) throw new WorkforceError('forbidden', 'Change calendar range sync in the desktop app.');
+    if (typeof patch.calendar.rangeSync !== 'boolean' || Object.keys(patch).length !== 1 || Object.keys(patch.calendar).length !== 1) {
+      throw new WorkforceError('bad_request', 'Change calendar.rangeSync separately using true or false.');
+    }
+    if (!extras.setCalendarRangeSync) throw new WorkforceError('unavailable', 'Calendar consent is unavailable on this PC.');
+    const before = services.settings.calendarRangeEnabled?.();
+    try {
+      extras.setCalendarRangeSync(scope, patch.calendar.rangeSync);
+    } finally {
+      // Even if revocation could not be saved, stop both paths in this process.
+      if (before !== services.settings.calendarRangeEnabled?.()) services.bus.emit('settings.updated', services.settings.get());
+    }
+    return services.settings.get();
+  }
   if (ctx.scope.kind === 'device' && ctx.scope.secure !== true) {
     for (const section of Object.keys(patch)) {
       if (!PLAIN_SECTIONS.has(section)) throw new WorkforceError('forbidden', 'Open the HTTPS address to change this; over plain LAN http only the look and notifications change.', { details: { section, needsSecure: true } });

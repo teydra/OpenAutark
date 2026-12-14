@@ -80,7 +80,10 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   const security = (ctx.services as Partial<Pick<HandlerContext['services'], 'security'>> | undefined)?.security;
   // Trust AI mode stays the open system (owner 19.11.2026): only the security setup itself, the answers to its requests and
   // the links that mint a person's session are the person's there; exports, restore and linked PCs are theirs in Secure mode.
-  if (need.kind === 'person' && (need.always || modeOf(security) !== 'trust')) throw new WorkforceError('forbidden', personOnlyText(method, name));
+  if (need.kind === 'person' && (need.always || modeOf(security) !== 'trust')) {
+    if (method === 'settings.update' && Object.hasOwn(p, 'calendar') && !Object.hasOwn(p, 'security')) throw new WorkforceError('forbidden', 'Only the owner can change calendar range sync on this PC.');
+    throw new WorkforceError('forbidden', personOnlyText(method, name));
+  }
   if (need.kind === 'person') return;
   if (!security) return; // a runtime without the security service (narrow test rigs): nothing to gate by
   const summary = method === 'settings.update' ? `Change settings: ${Object.keys(p).join(', ') || 'none'}` : `wf ${method}${need.path ? ` ${need.path}` : ''}`;

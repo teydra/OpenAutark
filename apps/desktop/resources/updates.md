@@ -21,6 +21,7 @@ Calls with several AIs: the turns now decide who speaks. An AI that was picked o
 ## 0.3.59
 Phone use also controls ADB steps. Autark only takes ADB screenshots on phones it can identify as unmanaged.
 After Autark reconnects, removed appointments no longer reappear on your calendar.
+Regular calendar checks, wider date ranges and direct meeting edits stay off until you turn on Calendar range sync in Settings › Calendar for this company on this PC.
 On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
 The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 Google Calendar’s read-only scope address (calendar.events.readonly) now stays readable in page text. Sign-in secrets stay hidden. Nothing from an older version needs repair.

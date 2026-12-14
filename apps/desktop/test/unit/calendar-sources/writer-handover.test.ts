@@ -11,7 +11,7 @@ import { mirrorId } from '../../../src/runtime/calendar/sources/google-events.ts
 import { ackSeen } from '../../../src/runtime/calendar/writer.ts';
 import { summarize, type WriterUnit } from '../../../src/runtime/calendar/writer-record.ts';
 import { ALL_SCOPES } from './google-fake.ts';
-import { setup, until } from './google-world.ts';
+import { setup, until, person } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 import { carry, changes, DAY, exchange, unitKeyOf, pcsOf, place, settle, type Pc } from './writer-world.ts';
 
@@ -111,13 +111,13 @@ test('changing the writer leaves one event per row in Google, whichever PC made 
   exchange(a, b);
   assert.equal(b.sources.writerStatus(sb).canWrite, true);
   b.clock.advance(60_000);
-  await b.sources.sync(sb);
+  await person(b).sync(sb);
   await settle();
   assert.deepEqual(pcs.google.mirrors().map((event) => event.id), [mirrorId(row.id)], 'one event for the row: the other writer\'s copy is not doubled, the legacy copy is deleted');
   assert.equal(pcs.google.calendars.size, 1, 'and still one app calendar');
   a.clock.advance(60_000);
   const before = changes(pcs.google).length;
-  await a.sources.sync(sa);
+  await person(a).sync(sa);
   assert.equal(changes(pcs.google).length, before, 'the old writer changes nothing any more');
 });
 
@@ -138,11 +138,14 @@ test('a reconnect clears the Google account id: nothing is written until the new
   const line = w.sources.list(HUMAN_ID).find((one) => one.id === again.id)!;
   assert.deepEqual([line.status, /Connect Google again once/.test(line.error ?? '')], ['reconnect', true], 'the source\'s own status line says what to do, once');
   w.clock.advance(5 * 60_000);
-  assert.deepEqual(await w.sources.freshen([HUMAN_ID]), {}, 'unverified consent cannot refresh a calendar');
-  assert.equal(w.sources.list(HUMAN_ID).find((one) => one.id === again.id)!.lastSyncAt, undefined);
+  const asked = google.calls.length;
+  await w.sources.freshen([HUMAN_ID]);
+  assert.equal(google.calls.length, asked, 'an agent\'s read never asks Google');
+  await person(w).sync(again.id);
+  assert.equal(w.sources.list(HUMAN_ID).find((one) => one.id === again.id)!.lastSyncAt, undefined, 'unverified consent cannot refresh a calendar');
   place(w, 'Wäsche', '11:00');
   w.clock.advance(60_000);
-  await w.sources.sync(again.id);
+  await person(w).sync(again.id);
   await settle();
   assert.equal(changes(google).length, before, 'no write while the account is not known');
   google.grantedScope = ALL_SCOPES;
@@ -170,7 +173,7 @@ test('an event made in the app on the old writer is not deleted when another PC 
   assert.equal(b.sources.writerStatus(sb).canWrite, true);
   b.clock.advance(60_000);
   const before = changes(pcs.google).length;
-  await b.sources.sync(sb);
+  await person(b).sync(sb);
   await settle();
   assert.ok(pcs.google.mirrors().some((one) => one.id === mirrorId(event.id)), 'the event of the former writer is still in Google');
   assert.equal(changes(pcs.google).slice(before).filter((call) => call.startsWith('DELETE') && call.includes(mirrorId(event.id))).length, 0, 'the new writer did not delete it: a missing local row proves nothing for an event (its to-do block mirror is another matter: tasks sync)');

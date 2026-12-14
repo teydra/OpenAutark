@@ -82,6 +82,9 @@ function toRecord(row: Row): SourceRecord {
   return record;
 }
 
+/** How a message an agent may read names a source: a Google account's label is its address, so it is never said. */
+export const sourceName = (record: Pick<SourceRecord, 'kind' | 'label'>): string => (record.kind === 'google' ? 'This Google calendar' : record.label);
+
 /** The public shape (no vault id, no sync token, no write calendar id). */
 export function publicSource(record: SourceRecord, status: CalendarSource['status'] = record.status, writable = record.writable): CalendarSource {
   const source: CalendarSource = { id: record.id, ownerId: record.ownerId, kind: record.kind, label: record.label, visible: record.visible, writable, status };

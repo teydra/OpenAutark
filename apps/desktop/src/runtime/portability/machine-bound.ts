@@ -7,10 +7,27 @@
 // start, as a new PC does: each folder has a key of its own, so the backup's identity could not be read there.
 // Never: decrypts anything or touches account homes.
 
+import { randomUUID } from 'node:crypto';
+import { copyFileSync, renameSync, rmSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
+import { forgetRestoredCalendarConsent, RANGE_CONSENT } from '../../host/calendar-restore.ts';
 
-/** kv rows whose value holds a ciphertext of the OS key (devices/identity.ts, pwa/vapid.ts). */
+export { RANGE_CONSENT };
+
+/** Both restore paths install self-contained SQLite snapshots. Never expose the unfiltered copy,
+ * even if the subsequent best-effort carry-over fails or startup is interrupted. */
+export function installSnapshot(source: string, target: string): void {
+  const part = `${target}.${randomUUID()}.part`;
+  try {
+    copyFileSync(source, part);
+    forgetRestoredCalendarConsent(part);
+    renameSync(part, target);
+  } finally { rmSync(part, { force: true }); }
+}
+
+/** Local key material and this PC's own calendar decision. */
 export const BOUND_KV: ReadonlyArray<readonly [ns: string, key: string]> = [
+  RANGE_CONSENT,
   ['device', 'identity'],
   ['device', 'identity-before-recovery'],
   ['pwa', 'vapid'],
@@ -55,6 +72,11 @@ export function carryOver(restored: DatabaseSync, previousFile: string): void {
         ON CONFLICT(account_id) DO UPDATE SET secret_id = excluded.secret_id, held = 1`);
       restored.prepare(`DELETE FROM main.kv WHERE ${kv.sql}`).run(...kv.params);
       restored.prepare(`INSERT INTO main.kv (ns, key, value, updated_at) SELECT p.ns, p.key, p.value, p.updated_at FROM previous.kv p WHERE ${kvPrevious.sql}`).run(...kvPrevious.params);
+      // Only carry a live decision across an unchanged company key envelope. The runtime
+      // still has to open that key and verify the device signature before enabling anything.
+      restored.prepare(`DELETE FROM main.kv WHERE ns = ? AND key = ? AND NOT EXISTS (
+        SELECT 1 FROM main.kv m JOIN previous.kv p ON m.ns = p.ns AND m.key = p.key AND m.value = p.value
+        WHERE m.ns = 'company' AND m.key = 'key')`).run(...RANGE_CONSENT);
       restored.exec(`UPDATE main.secrets SET cipher = (SELECT p.cipher FROM previous.secrets p WHERE p.id = main.secrets.id)
         WHERE cipher IS NULL AND EXISTS (SELECT 1 FROM previous.secrets p WHERE p.id = main.secrets.id AND p.cipher IS NOT NULL)`);
       const replaced = restored.prepare(`SELECT id FROM main.devices WHERE self = 1 AND id NOT IN (SELECT id FROM previous.devices WHERE self = 1)`).all() as Array<{ id: string }>;

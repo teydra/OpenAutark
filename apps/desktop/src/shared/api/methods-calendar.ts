@@ -2,7 +2,8 @@
 // delegating to services.calendar / services.calendarSources ('unavailable' while one is missing). Tiers: the
 // person's own rows (list, add, move, remove) with 'todo' – a To-do-only phone plans its day too; reading the
 // connected calendars with 'settings'; adding, changing, syncing and connecting them stays with the owner (an ICS
-// address, the Google / Microsoft sign-in and a CalDAV password are credentials of this PC). No person variants in this build (a colleague's
+// address, the Google / Microsoft sign-in and a CalDAV password are credentials of this PC); view and sync are the
+// person's alone (an agent is refused: they reach the person's Google calendar over REST). No person variants in this build (a colleague's
 // own calendar comes later). Merged into Methods by module augmentation (methods.ts is at its size limit).
 // Owns: these method shapes. Never: behaviour.
 
@@ -21,6 +22,8 @@ declare module '../api/methods.ts' {
     'calendar.move': { params: { id: string; startAt: number; endAt: number; rev: number }; result: CalendarEvent };
     /** 'todo': removes an event; a to-do only loses its time (the to-do stays). */
     'calendar.remove': { params: { id: string }; result: void };
+    /** The owner's visible range and focus. False means range sync is off and focus still uses calendar.sync. */
+    'calendar.view': { params: { visible: boolean; from?: number; to?: number; front?: boolean }; result: boolean };
     /** 'settings': the connected calendars (no addresses, no tokens). */
     'calendar.sources': { params: void; result: CalendarSource[] };
     /** Owner: a read-only calendar by its ICS address (stored in the vault, bound to its host); `room` (a room's name or room:… id): it belongs to that room. */
@@ -29,7 +32,7 @@ declare module '../api/methods.ts' {
     'calendar.updateSource': { params: { id: string; label?: string; visible?: boolean; color?: string }; result: CalendarSource };
     /** Owner: removes a source and its mirrored rows. */
     'calendar.removeSource': { params: { id: string }; result: void };
-    /** Owner: syncs one source now (or all). */
+    /** The person only: syncs one source now (or all). */
     'calendar.sync': { params: { id?: string }; result: CalendarSource[] };
     /** Owner: Google configured / connected; `waiting` while the consent is open, `error` the last connect failure. */
     'calendar.google': { params: void; result: CalendarAccountState };

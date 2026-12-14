@@ -134,6 +134,7 @@ export interface BridgesApi {
 
 export interface RpcExtras {
   media: MediaApi;
+  setCalendarRangeSync?(scope: ClientScope, enabled: boolean): void;
   portability: PortabilityApi;
   bridges: BridgesApi;
   pwa: PwaApi;

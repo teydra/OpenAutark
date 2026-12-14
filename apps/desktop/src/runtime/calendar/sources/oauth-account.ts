@@ -14,6 +14,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { openLoopback, type LoopbackListener } from '../../apps/oauth/loopback.ts';
 import { CONNECT_ONCE } from '../writer.ts';
+import { checkProvider, providerWriteGuard, SharedProviderCalls } from './consent.ts';
 import { callJson, formBody, HttpFailure, type FetchFn } from './http.ts';
 import type { ProviderDeps } from './provider.ts';
 import { googleGeneration, type SourceRecord, type SourceState } from './repo.ts';
@@ -102,12 +103,13 @@ export async function revokeToken(fetchFn: FetchFn, preset: OAuthPreset, token: 
 }
 
 /** Only consent may create a slot. Renewal replaces the value of an existing slot. */
-export async function storeRefreshToken(secrets: RuntimeServices['secrets'], preset: OAuthPreset, token: string, id?: string, options?: { updateOnly: true }): Promise<string> {
+export async function storeRefreshToken(secrets: RuntimeServices['secrets'], preset: OAuthPreset, token: string, id?: string, options?: { updateOnly?: true; checkAccount: () => void }): Promise<string> {
   const label = `${preset.label} sign-in`;
-  const saved = id || options?.updateOnly
-    ? await secrets.save({ id, label, kind: 'token', value: token }, options)
+  const guard = { updateOnly: options?.updateOnly, beforeWrite: providerWriteGuard(options?.checkAccount) };
+  const saved = id || guard.updateOnly
+    ? await secrets.save({ id, label, kind: 'token', value: token }, guard)
     : await secrets.save({ label, kind: 'token', value: token, source: preset.tokenHost,
-      ...(preset.kind === 'google' ? { id: newId('sec'), createOnly: true, createdBy: SYSTEM_ID } : {}) });
+      ...(preset.kind === 'google' ? { id: newId('sec'), createOnly: true, createdBy: SYSTEM_ID } : {}) }, guard);
   return saved.id;
 }
 
@@ -125,7 +127,7 @@ export interface AccountTokensDeps {
 export class AccountTokens {
   private readonly deps: AccountTokensDeps;
   private readonly held = new Map<string, { token: string; expiresAt: number }>();
-  private readonly pending = new Map<string, Promise<string>>();
+  private readonly pending = new SharedProviderCalls<string>();
 
   constructor(deps: AccountTokensDeps) { this.deps = deps; }
 
@@ -142,15 +144,12 @@ export class AccountTokens {
 
   /** An access token of the source whose refresh token is vault entry `secretId` (`fresh`: refresh even when one is held). */
   async access(sourceId: string, secretId: string, fresh = false, key = sourceId): Promise<string> {
+    checkProvider();
     const check = () => this.check(sourceId, secretId, key);
     check();
     const held = this.held.get(key);
     if (!fresh && held && held.expiresAt - EARLY_MS > this.deps.clock.now()) return held.token;
-    const running = this.pending.get(key);
-    if (running) return running;
-    const next = this.renew(sourceId, secretId, key, check).finally(() => this.pending.delete(key));
-    this.pending.set(key, next);
-    return next;
+    return this.pending.run(key, () => this.renew(sourceId, secretId, key, check));
   }
 
   forget(key: string): void {
@@ -179,19 +178,21 @@ export class AccountTokens {
     check();
     const answer = await refreshAccess(this.deps.fetch, this.deps.preset, client, refresh, this.deps.clock.now());
     check();
+    checkProvider();
     // The slot can disappear or change while the provider answers, even without token rotation.
     if (this.deps.preset.kind === 'google') {
       if (await this.readRefresh(secretId) !== refresh) throw new WorkforceError('conflict', 'Calendar connection changed.');
       check();
     }
     if (answer.refreshToken && answer.refreshToken !== refresh) {
-      try { await storeRefreshToken(this.deps.secrets, this.deps.preset, answer.refreshToken, secretId, { updateOnly: true }); }
+      try { await storeRefreshToken(this.deps.secrets, this.deps.preset, answer.refreshToken, secretId, { updateOnly: true, checkAccount: check }); }
       catch (error) {
         if (error instanceof WorkforceError && error.code === 'not_found') throw new ReconnectNeeded(this.deps.preset.name);
         throw error;
       }
       check();
     }
+    checkProvider();
     this.hold(key, answer.accessToken, answer.expiresAt);
     return answer.accessToken;
   }
@@ -289,17 +290,20 @@ export class AccountConsent {
     const generation = google ? googleGeneration(ownerId, about.state?.account) : undefined;
     const unverified = google && !generation;
     const status = unverified ? 'reconnect' : 'ok';
-    // A grant gets its own vault slot. An outstanding refresh can only replace the old slot.
-    const secretId = unverified ? undefined : await storeRefreshToken(d.s.secrets, preset, granted.refreshToken, google ? undefined : existing?.secretId);
-    const label = about.label?.trim().slice(0, 80);
-    const id = existing?.id ?? newId('cal', now);
-    const save = () => {
+    const checkAccount = () => {
       if (google) {
         const live = lookup();
         if (this.consent !== consent || live?.id !== existing?.id || live?.secretId !== existing?.secretId || live?.generation !== existing?.generation) {
           throw new WorkforceError('conflict', 'Calendar connection changed.');
         }
       }
+    };
+    // A grant gets its own vault slot. Check the original connection both at encryption's end and in the row transaction.
+    const secretId = unverified ? undefined : await storeRefreshToken(d.s.secrets, preset, granted.refreshToken, google ? undefined : existing?.secretId, { checkAccount });
+    const label = about.label?.trim().slice(0, 80);
+    const id = existing?.id ?? newId('cal', now);
+    const save = () => {
+      checkAccount();
       const before: SourceState = existing ? d.repo.state(id) : {};
       if (existing) {
         const sameAccount = !google || (!!generation && before.account === about.state?.account);

@@ -7,6 +7,7 @@
 
 import { WorkforceError } from '../../../../shared/errors.ts';
 import { callJson, HttpFailure, type FetchFn } from '../http.ts';
+import { checkProvider } from '../consent.ts';
 import { ReconnectNeeded } from '../oauth-account.ts';
 import { EVENT_FIELDS, type GraphEvent } from './graph-events.ts';
 
@@ -43,11 +44,12 @@ export class GraphApi {
 
   /** One call; `tolerate` statuses come back as undefined instead of an error. */
   private async call<T>(url: string, init: { method?: string; json?: unknown } = {}, tolerate: readonly number[] = []): Promise<T | undefined> {
+    checkProvider();
     const run = async (fresh: boolean) => callJson<T>(this.fetchFn, url.startsWith('https://') ? url : `${GRAPH_API}${url}`,
       { ...init, headers: { ...HEADERS, authorization: `Bearer ${await this.token(fresh)}` } }, 'Outlook');
     try {
       try { return await run(false); } catch (error) {
-        if (error instanceof HttpFailure && error.status === 401) return await run(true);
+        if (error instanceof HttpFailure && error.status === 401) { checkProvider(); return await run(true); }
         throw error;
       }
     } catch (error) {
