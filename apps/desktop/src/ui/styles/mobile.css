@@ -113,7 +113,6 @@
 .mobile-shell > .mobile-main .settings-body { padding-top: var(--stack-body-top); }
 .mobile-main > .settings-nav { padding: 0 0 calc(16px + env(safe-area-inset-bottom)); } /* the reserved notice line above is its top air */
 .mobile-main .settings-nav-item { min-height: 48px; }
-.mobile-shell .tour-top { height: 40px; } /* the tour's title row holds its 40 px phone buttons (Connect, Skip) inside it */
 /* a flat row first: its own air above the label is the inset */
 .mobile-main > .chat-list, .mobile-main > .sidebar-section { padding-top: 0; }
 .mobile-main .chat-row { min-height: calc(var(--row-h) + 6px); padding-inline: 16px; }

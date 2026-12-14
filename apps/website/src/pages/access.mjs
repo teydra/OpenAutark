@@ -166,7 +166,7 @@ ${pageHero({
           <dt>Other services</dt><dd>What agents open or connect sees the request, as if you did it: websites, connected apps, your mail server, Google Calendar, Telegram. When a mailbox is added, its domain may be looked up in Mozilla’s public mail directory and at the domain itself.</dd>
           <dt>Updates</dt><dd>The app asks GitHub for new versions. If you have it install Codex or Claude Code, it runs that provider’s official installer.</dd>
           <dt>Phone notifications</dt><dd>Small encrypted notifications through your phone browser’s push service, if you use them.</dd>
-          <dt>Feedback</dt><dd>Reports, also those agents write, are saved on your PC. Nothing goes out unless you press send, and then it is encrypted on your PC so that only the Teydra team can read it. The app says whether this version can send at all.</dd>
+          <dt>Feedback</dt><dd>Nothing you write goes out until you press Send. It then goes over HTTPS straight to the makers of Autark, who can read it. In Trust AI mode an agent may report a problem too, as your feedback permission allows.</dd>
         </dl>
         <p>For ${maker.company} as a company, see the <a href="${maker.privacyUrl}" rel="noopener">privacy policy</a> and the <a href="${maker.imprintUrl}" rel="noopener">imprint</a>.</p>
 

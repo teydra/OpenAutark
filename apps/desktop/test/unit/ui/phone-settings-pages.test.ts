@@ -45,7 +45,7 @@ test('the owner\'s phone lists every Settings page and opens each as itself; pla
     for (const section of SECTIONS) assert.equal(resolveVisibleSection(section.id, can).id, section.id, section.id);
     assert.equal(canEditOwnerSettings(), true, 'profile, day, calendar app: the owner\'s');
     for (const method of ['system.backup', 'system.restore', 'chats.export', 'system.root', 'calendar.addIcs', 'calendar.connectGoogle', 'skills.delete',
-      'modes.delete', 'secrets.export', 'privacy.purgeProviderHistory', 'feedback.inboxList', 'files.writePath', 'side.open'] as const) {
+      'modes.delete', 'secrets.export', 'privacy.purgeProviderHistory', 'files.writePath', 'side.open'] as const) {
       assert.equal(can(method), true, method);
     }
     assert.equal(can('files.openPath'), true, "Einfach-Runde 2: the PC's own file manager too (the rules apply to everyone)");

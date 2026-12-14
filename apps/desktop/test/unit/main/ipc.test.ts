@@ -68,7 +68,7 @@ function setup(overrides: Partial<IpcDeps> = {}) {
 
 test('every channel of the contract is registered', () => {
   const { ipc } = setup();
-  const pushOnly = new Set<string>([IPC.runtimePort, IPC.runtimeStatus, IPC.updateState, IPC.prepareRestart, IPC.navigate, IPC.feedbackKey, IPC.bubbleEnd, IPC.bubbleState, IPC.brokerState]);
+  const pushOnly = new Set<string>([IPC.runtimePort, IPC.runtimeStatus, IPC.updateState, IPC.prepareRestart, IPC.navigate, IPC.bubbleEnd, IPC.bubbleState, IPC.brokerState]);
   for (const channel of Object.values(IPC)) {
     if (pushOnly.has(channel)) continue;
     assert.ok(ipc.handlers.has(channel) || ipc.listeners.has(channel), channel);

@@ -1,5 +1,5 @@
 // Dependencies of the RPC surface that are not part of RuntimeServices (they serve clients,
-// not agents): phone/browser access, the linked PCs, feedback, onboarding, system/restart, live
+// not agents): phone/browser access, the linked PCs, onboarding, system/restart, live
 // screen preview, transcription, model policies, legacy import, the media library, agent
 // portability/backup, chat bridges and connecting PCs.
 // The composition root (compose/network.ts) fills one RpcExtras object.
@@ -14,7 +14,6 @@ import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
 import type { Bridge, ConnectTelegramInput } from '../../shared/model/bridges.ts';
-import type { FeedbackContext, FeedbackHandled, FeedbackImageType, FeedbackInboxFetch, FeedbackInboxItem, FeedbackSetupResult, FeedbackStatus } from '../../shared/model/feedback-delivery.ts';
 
 export interface PwaApi {
   state(): Promise<PwaState>;
@@ -50,28 +49,6 @@ export interface CompanyApi {
 export interface RpcExtras {
   /** P5 (merged into RpcExtras): absent until the composition root wires it – devices.revoke then removes here only. */
   company?: CompanyApi;
-}
-
-/** The runtime's feedback parts: no report is created or kept here (each device writes its own row); status, the window's context, the team's reading tool. */
-export interface FeedbackApi {
-  /** Whether this build can send at all (a receiver is shipped) and whether this PC holds the team key; optional for simple fakes. */
-  status?(): FeedbackStatus;
-  /** Owner 24.11.2026: the runtime's part of a report the window seals itself (feedback.context); optional for simple fakes. */
-  context?(text: string): FeedbackContext;
-  /** B-055: the team inbox on the PC holding the team key (owner only; runtime/feedback/inbox.ts); optional for simple fakes. */
-  inbox?: {
-    list(): FeedbackInboxItem[];
-    fetch(): Promise<FeedbackInboxFetch>;
-    remove(id: string): { ok: true };
-    /** Feedback 16.11.2026: done / not relevant (null clears); removed FEEDBACK_HANDLED_KEEP_MS later. */
-    mark(id: string, as: FeedbackHandled | null): FeedbackInboxItem;
-    /** Image `index` (0-based) of a stored report. */
-    image(id: string, index: number): { mime: FeedbackImageType; dataBase64: string };
-    /** R42: file `index` (0-based) of a stored report; optional for fakes. */
-    file?(id: string, index: number): { name: string; mime: string; dataBase64: string };
-  };
-  /** B-055: wf feedback setup (owner only; runtime/feedback/setup.ts). */
-  setup?(input: { project: string; apiKey: string; serviceAccountPath: string; rotate?: boolean }): Promise<FeedbackSetupResult>;
 }
 
 export interface OnboardingApi {
@@ -138,7 +115,6 @@ export interface RpcExtras {
   bridges: BridgesApi;
   pwa: PwaApi;
   mesh: MeshApi;
-  feedback: FeedbackApi;
   onboarding: OnboardingApi;
   system: SystemApi;
   computer: ComputerPreviewApi;

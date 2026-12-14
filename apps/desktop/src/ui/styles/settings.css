@@ -294,7 +294,6 @@ dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dia
 .apps-mail-servers .input { width: 100%; min-width: 0; }
 .secret-band-body.apps-rows { height: 116px; } /* the own-server form's Name | Value rows: one height, a new row scrolls inside */
 .apps-paste { height: 240px; resize: none; } /* the pasted mcpServers block: one height, the check line below never moves */
-.feedback-review-text { max-height: 50vh; overflow-y: auto; white-space: pre-wrap; user-select: text; }
 
 /* Settings › Devices › Connection › Your own meeting server (own-server.tsx, 18.11.2026) */
 .own-server p { margin: 0 0 10px; line-height: 1.5; }

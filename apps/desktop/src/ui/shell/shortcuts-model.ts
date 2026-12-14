@@ -3,7 +3,6 @@
 // Owns: the list's rows and where each applies. Never: handles a key.
 
 import { FLOAT_KEYS } from '../../shared/api/desktop.ts';
-import { FEEDBACK_COMBO } from '../../shared/api/workspace-browser-keys.ts';
 import { WORK_STOP_KEYS } from '../../shared/model/work-stop.ts';
 import { comboLabel, listHotkeys } from '../lib/hotkeys.ts';
 
@@ -14,8 +13,6 @@ export interface ShortcutsHere {
   desktopApp: boolean;
   /** The message field: Enter sends (the preference), else Ctrl/Cmd+Enter. */
   enterSends: boolean;
-  /** The feedback key reaches this window and it can send. */
-  feedback: boolean;
   /** This PC shows the floating bubble. */
   bubble: boolean;
   /** Keys that work from any app: the desktop window on a session that has global shortcuts (not Wayland). */
@@ -33,7 +30,6 @@ export function shortcutGroups(here: ShortcutsHere): { groups: ShortcutGroup[]; 
   const app: ShortcutGroup = { title: 'Autark', rows: listHotkeys().map((key) => ({ label: key.label, keys: label(key.combo) })) };
   // lib/text-size.ts zoomKey; a web browser has its own zoom
   if (here.desktopApp) app.rows.push({ label: 'Text bigger, smaller, normal', keys: `${here.mac ? '⌘' : 'Ctrl'} + / − / 0` });
-  if (here.feedback) app.rows.push({ label: 'Feedback', keys: label(FEEDBACK_COMBO) });
   const message: ShortcutGroup = { title: 'Message field', rows: [
     { label: 'Send', keys: here.enterSends ? 'Enter' : label('mod+Enter') },
     { label: 'New line', keys: here.enterSends ? label('shift+Enter') : 'Enter' },

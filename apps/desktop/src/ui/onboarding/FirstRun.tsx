@@ -5,8 +5,7 @@
 // About you (AboutCard.tsx) and "Bring in your saved passwords?" (BrowsersCard.tsx, skippable), one at a time in a fixed column; the last ends the layer (onboarding.start opens the
 // Manager's chat with the app's start text as the person's line). On the computer "Connect to an existing company" opens
 // the Connect card (ConnectCard.tsx: "Enter a code", identity-sync P5) in the same column; its Back returns to the
-// choice. The feedback video is no step any more (the choice card's "Watch how it works", Settings › Feedback, the
-// palette). B-078: a company started from the company menu's "+" to join (companies.list current entry's `start`
+// choice. B-078: a company started from the company menu's "+" to join (companies.list current entry's `start`
 // 'join') opens that card at once – one card, no role; the code typed decides. The phone stack draws its own top row
 // (shell/views.ts tabTitle), so the layer draws its header row on the desktop only.
 // 11.12.2026: under the choice card, the app's open old-data questions (OldDataChoices.tsx) – the Tasks page that lists them

@@ -14,10 +14,8 @@
 // start's crash report when there is one (CrashReport; its Report hands the trace to the page through NativePort); a
 // failing optional part (bar colours, the foreground service, the notification question, the update line) never keeps
 // the app from showing its screen. A PC that refused the page (the page's 'refused', 4401) hands the page to the
-// company's next PC (CompanyLink). The old company's link closes off the main thread. Feedback 16.11.2026 (F15): the
-// feedback video over the pairing screens from their "How feedback works" only (IntroTour; owner 26.11.2026: no start of its own), and on
-// the page volume up and volume down pressed together as the feedback cell's press (VolumePair → the page's
-// {t:'feedback', down}); one key alone stays the volume. W (19.11.2026): the page's 'wake' goes to CompanyLink.wake.
+// company's next PC (CompanyLink). The old company's link closes off the main thread.
+// W (19.11.2026): the page's 'wake' goes to CompanyLink.wake.
 // Owner 19.11.2026: with the page's voice live ('voice.live') a pause leaves the WebView running, KeepAlive the microphone.
 // A call the to-do bubble asked for (phoneuse/DotCall) opens here and, once the page says it is connected, the app steps back
 // behind what the person was doing; the call button inside the app is unchanged.
@@ -35,7 +33,6 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -43,7 +40,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
-import android.view.KeyEvent;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.Button;
@@ -94,11 +90,6 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private PhoneConnection.Pairing pairing;
     private String pendingRoute;
     private ShareIn.Shared pendingShare;
-    /** The feedback video over the pairing screens while it shows (null: none). */
-    private IntroTour tour;
-    /** Volume up + down together on the page: the feedback cell's press; its wait runs on `keys`. */
-    private final VolumePair volume = new VolumePair();
-    private final Handler keys = new Handler(Looper.getMainLooper());
     private long stoppedAt = -1;
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
     /** The microphone question asked at an accepted ring's tap (PhoneChrome's own requests are 41–48; its grant waits for the page). */
@@ -132,7 +123,6 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root); // first: the window's decor exists before SystemBars asks it for the insets controller
         optional(() -> { SystemBars.install(this, root, content); PairScreens.bars(SystemBars::apply); });
-        PairScreens.tour(IntroTour.carried(this) ? this::showTour : null); // "How feedback works" on the first level
         PairScreens.usage(() -> UsageCount.on(this), on -> UsageCount.set(this, on)); // the first level's tick of the anonymous usage count (owner 25.11.2026)
         createWebView();
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
@@ -148,7 +138,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         Runnable proceed = () -> {
             PhoneConnection.Paired paired = companies.current();
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
-            else showPair(null, false); // no video on its own (owner 26.11.2026: the PC introduction explains the feedback bubble); "How feedback works" on the first level plays it
+            else showPair(null, false);
             if (state == null) arrive(getIntent()); // a recreated activity already handled its intent
             forgetNote();
         };
@@ -260,7 +250,6 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void open(PhoneConnection.Paired paired) {
         if (forgetting != null && forgetting.equals(companies.currentId())) return; // its Forget runs: its page never loads again
         PairScreens.stop();
-        closeTour();
         String gate = CompanyLink.gate(preferences);
         if (link == null || !link.company.equals(companies.currentId())) {
             teardown();
@@ -305,20 +294,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The pairing levels; adding: Back on the first level returns to the current company. */
     private void showPair(String code, boolean adding) {
-        closeTour();
         leaveWeb();
         if (pairing != null) { pairing.cancel(); pairing = null; } // a new pair link replaces a running pairing
         PairScreens.show(this, content, code, adding, this::pairOrCancel, adding ? () -> { PhoneConnection.Paired p = companies.current(); if (p != null) open(p); else showPair(null, false); } : null);
-    }
-
-    /** The feedback video over the pairing screens (their "How feedback works" link only); closing it leaves them as they were. */
-    private void showTour() {
-        if (tour == null || !tour.shown()) tour = IntroTour.show(this, content);
-    }
-
-    private void closeTour() {
-        if (tour != null) tour.close();
-        tour = null;
     }
 
     /** A code from the levels starts the pairing (its success adds the company); null cancels the wait. */
@@ -681,7 +659,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The Activity has really left the screen, not just lost focus to a dialog. Main thread only. */
     boolean updateIdleNow(long now) {
         return !isFinishing() && !isDestroyed() && UpdateIdle.quiet(stoppedAt, now) && !voiceLive && pairing == null
-                && tour == null && pendingShare == null && (chrome == null || !chrome.updateBusy())
+                && pendingShare == null && (chrome == null || !chrome.updateBusy())
                 && (setup ? PairScreens.updateIdle(this) : pageUp && web != null && web.getProgress() == 100);
     }
 
@@ -699,7 +677,6 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** Back: the pairing levels walk back; a native screen returns to the app; the web UI goes back one layer; with none left the app goes to the background. */
     private void goBack() {
         if (port == null) { moveTaskToBack(true); return; } // the crash report's screen
-        if (tour != null && tour.shown()) { closeTour(); return; } // Back skips the feedback video
         if (setup && PairScreens.back()) return;
         PhoneConnection.Paired paired = companies.current();
         if (setup && paired != null && pairing == null) { open(paired); return; }
@@ -741,40 +718,15 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());
         if (place != null) out.putString("route", place);
     }
-    /** Volume up and down pressed together on the app's page are the feedback cell's press (VolumePair: short opens, held
-     *  talks; the page's native-port.ts {t:'feedback', down}); one key alone stays the volume, as Android's own. */
-    @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        int code = event.getKeyCode(), action = event.getAction();
-        if ((code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) || (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP)) return super.dispatchKeyEvent(event);
-        if (port == null || !pageUp || setup) { volumeStep(volume.reset()); return super.dispatchKeyEvent(event); }
-        VolumePair.Step step = volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,
-                action == KeyEvent.ACTION_DOWN, event.getRepeatCount(), event.getEventTime());
-        volumeStep(step);
-        return step.consumed || super.dispatchKeyEvent(event);
-    }
-
-    private void volumeStep(VolumePair.Step step) {
-        if (step.volume != 0) {
-            AudioManager audio = getSystemService(AudioManager.class);
-            if (audio != null) audio.adjustSuggestedStreamVolume(step.volume > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI);
-        }
-        if (step.feedback != 0 && port != null) port.feedback(step.feedback > 0);
-        if (step.waitMs > 0) keys.postDelayed(() -> volumeStep(volume.expired(SystemClock.uptimeMillis())), step.waitMs);
-    }
-
-    /** The keyboard went elsewhere (a dialog, another app): a held pair is let go. */
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused) optional(() -> SelfUpdate.maybeShowConfirm(this));
-        if (!focused) volumeStep(volume.reset());
     }
 
     @Override protected void onDestroy() {
         if (current == this) current = null;
         if (pairing != null) { pairing.cancel(); pairing = null; } // a recreated activity shows the first level again
-        keys.removeCallbacksAndMessages(null);
         PhoneUseCard.close();
-        closeTour();
         PairScreens.stop();
         if (port != null) port.dispose();
         if (chrome != null) chrome.dispose();

@@ -88,6 +88,6 @@ test('the privacy notice says what is counted, what is not, why, and how to avoi
 });
 
 test('the rules file keeps the feedback mailbox and limits the counters to +1 for today', () => {
-  for (const term of ["match /feedback/{id}", "request.resource.data.keys().hasOnly(['v', 'sealed', 'exp'])", "request.resource.data.n == before('n') + 1", "pad(request.time.hours())", 'allow read: if owner();']) assert.ok(rules.includes(term), term);
+  for (const term of ["match /feedback/{id}", "request.resource.data.keys().hasOnly(['text', 'image', 'appVersion', 'device', 'company', 'at'])", "request.resource.data.n == before('n') + 1", "pad(request.time.hours())", 'allow read: if owner();']) assert.ok(rules.includes(term), term);
   assert.ok(!/allow (read|write|create|update)[^:]*: if true/.test(rules));
 });

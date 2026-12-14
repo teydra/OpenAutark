@@ -4,8 +4,7 @@
 // and crash recovery (window-recovery.ts decides: reload, or stop and tell the person). Closing it
 // destroys the renderer (frees its memory); agents keep running in the runtime and the tray stays.
 // Feedback 16.11.2026: the caption controls dim while the page says a modal's backdrop dims it (setTitleBarDim; a
-// reload starts undimmed), and the feedback shortcut pressed in the page goes to the page as IPC feedbackKey
-// (shared/api/workspace-browser-keys.ts FeedbackKey) – read before the page, so it works under every dialog.
+// reload starts undimmed).
 // Owner 19.11.2026: load() makes the page without showing the window (the floating bubble's call runs in it), and while
 // the page's voice is live (setVoiceLive) its background throttling is off, so a call or dictation goes on hidden;
 // onPageGone tells the bubble that a call held by the page ended with it (window closed, renderer gone). Closing the
@@ -18,7 +17,6 @@
 import { BrowserWindow, nativeTheme, powerMonitor, screen, shell } from 'electron';
 import { IPC } from '../shared/api/desktop.ts';
 import type { TitleBarLayout } from '../shared/api/desktop.ts';
-import { FeedbackKey } from '../shared/api/workspace-browser-keys.ts';
 import type { AppPaths } from './app-paths.ts';
 import type { RendererLink } from './renderer-link.ts';
 import { mainFrameNavigation, subFrameNavigationAllowed, windowOpenDecision } from './security.ts';
@@ -213,13 +211,6 @@ export class MainWindow {
     contents.on('did-navigate', () => { deps.renderer.loading(); this.setTitleBarDim(false); }); // a reloaded page has no dialog open
     contents.on('did-finish-load', () => deps.renderer.finishedLoading());
     contents.on('render-process-gone', (_event, details) => { this.goneNow(); this.recover(details.reason); });
-    const feedbackKey = new FeedbackKey(); // the feedback cell's press from the keyboard, also under a modal dialog
-    contents.on('before-input-event', (event, input) => {
-      const step = feedbackKey.step(input, mac);
-      if (!step) return;
-      event.preventDefault();
-      if (step !== 'swallow') contents.send(IPC.feedbackKey, step);
-    });
     if (deps.devTools) {
       contents.on('before-input-event', (_event, input) => {
         const toggle = input.type === 'keyDown' && (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i'));

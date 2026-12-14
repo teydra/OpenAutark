@@ -14,7 +14,10 @@ export const APP_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: wf-file:",
   "media-src 'self' blob: wf-file:",
-  "connect-src 'self'",
+  // The window sends its own feedback straight to the team's mailbox (ui/feedback/direct.ts) – the phone page's CSP
+  // (runtime/http/static.ts) allowed it since 18.11., this one did not: from 0.3.20 to 0.3.57 no window report ever left
+  // the window (14.12.2026, held in its IndexedDB with "Failed to fetch").
+  "connect-src 'self' https://firestore.googleapis.com",
   'frame-src wf-sandbox: wf-file:', // issue #1: a stored PDF shows in the Media tab in Chromium's own viewer (its FILE_CSP sandbox keeps any other blob inert)
   "object-src 'none'",
   "base-uri 'none'",

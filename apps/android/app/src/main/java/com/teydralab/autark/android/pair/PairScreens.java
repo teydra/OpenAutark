@@ -1,6 +1,5 @@
 // Owns: the native pairing levels (B-084 decision 3), also used for "Add a company": 1 "Connect to Autark" (icon, where
-// the code is – a Company ID or My ID on a device of the company, identity-sync P5 –, "How feedback works" – the feedback
-// video again, 16.11.2026 F15 –, the one big "Scan QR code", a small "Enter a code instead"); 2 the full-height scanner
+// the code is – a Company ID or My ID on a device of the company, identity-sync P5 –, the one big "Scan QR code", a small "Enter a code instead"); 2 the full-height scanner
 // (ScanView) with the one "Choose QR image" button (ChooseImage) pinned below and a status overlay that never moves anything; 2b
 // "Enter a code": the 9 digits grouped 3-3-3 with "Connect" enabled at 9 digits; 3 the wait while a person accepts on a
 // device of the company ("Joining …", the 4-digit code large, Cancel). Light/dark from uiMode. Back walks the levels. Every
@@ -35,7 +34,6 @@ public final class PairScreens {
     private static Consumer<String> onCode;
     private static Runnable onCancel;
     private static BiConsumer<String, String> bars;
-    private static Runnable tour;
     private static BooleanSupplier usageOn;
     private static Consumer<Boolean> usageSet;
     private static int level, from;
@@ -63,9 +61,6 @@ public final class PairScreens {
 
     /** Optional (owner 25.11.2026): the anonymous usage count's switch on level 1 (its tick is pending until the PC's setting hears it, ui/pwa/usage-sync.ts) – its state and what a tap on it does; null shows no row. */
     public static void usage(BooleanSupplier on, Consumer<Boolean> set) { usageOn = on; usageSet = set; }
-
-    /** Optional: what "How feedback works" on level 1 plays (MainActivity: the feedback video); null shows no link. */
-    public static void tour(Runnable play) { tour = play; }
 
     /** No entered code, camera or outstanding pairing. */
     public static boolean updateIdle(Activity owner) {
@@ -142,8 +137,6 @@ public final class PairScreens {
         page.addView(look.icon(), look.centred(96));
         page.addView(look.text("Connect to Autark", 26, look.ink, true), look.spaced(24, 0));
         page.addView(look.text("The Company ID or My ID: Settings › Devices on a device of the company", 15, look.muted, false), look.spaced(8, 0));
-        Runnable play = tour;
-        if (play != null) page.addView(look.quiet("How feedback works", look.link, play), look.spaced(8, 0));
         page.addView(new View(activity), PairLook.fill());
         if (usageOn != null && usageSet != null) page.addView(look.check(UsageText.TITLE, UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
         page.addView(slot(), PairLook.row(look.dp(64)));

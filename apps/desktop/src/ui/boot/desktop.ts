@@ -15,7 +15,7 @@ import { dictationLive } from '../lib/dictation.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { callRequest, navigate, route } from '../lib/router.ts';
-import { feedbackOpen, focusMessage, paletteOpen, voiceSession, voiceSessions } from '../lib/shell-state.ts';
+import { focusMessage, paletteOpen, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
 import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draft.ts';
 import { attachingIn } from '../chat/composer/record-take.ts';
@@ -85,7 +85,7 @@ function watchRestartReadiness(setReady: (ready: boolean) => void): void {
     const draft = id ? draftFor(id).value : undefined;
     notify(isRestartReady({
       view: route.value.view,
-      overlayOpen: dialogOpen.value || paletteOpen.value || !!feedbackOpen.value,
+      overlayOpen: dialogOpen.value || paletteOpen.value,
       composerDirty: !!draft && (draft.text.trim().length > 0 || draft.attachments.length > 0),
       listening: dictating.value !== null || voiceSession.value !== null || realtimeChat.value !== null,
     }));
@@ -132,7 +132,7 @@ export function startDesktopBridge(): void {
       const ready = isPhoneUpdateReady({
         hidden: document.visibilityState === 'hidden',
         view: route.peek().view,
-        overlayOpen: !!document.querySelector('dialog[open]') || paletteOpen.peek() || !!feedbackOpen.peek(),
+        overlayOpen: !!document.querySelector('dialog[open]') || paletteOpen.peek(),
         composerDirty: hasRestartDraft(),
         listening: voice.live.peek() || !!dictationStarting.peek(),
         // a line on its way is no unfinished work: the chat outbox keeps it on the device across the update (pending-sends.ts)

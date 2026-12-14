@@ -1,58 +1,69 @@
-// Settings › Feedback: how a report travels (Einfach-Runde 29.11.2026: every device encrypts and sends its own report straight to
-// the team – there is no list of reports here and nothing is saved on a PC; a report that cannot go yet waits in the page's
-// outbox and goes by itself), "New report" (opens the feedback menu under the header cell), "Watch how it works" (the tour
-// video), B-085 "Show the tour" (the spotlight tour again over the Manager's chat, opened first; ui/tour/Spotlight.tsx) and, on
-// the one PC that holds the team's key, the "Inbox" (ui/feedback/FeedbackInbox.tsx: what people sent, fetched when it opens).
-// Owns: this page. Never: sends or keeps a report.
+// The one feedback page: a text field (typed or dictated), an optional screenshot, Send. Under it, what has not arrived
+// yet and why.
+// Owns: the page's layout. Never: storage or the sending.
 
 import { useState } from 'preact/hooks';
-import type { FeedbackStatus } from '../../shared/model/feedback-delivery.ts';
-import { FeedbackInbox } from '../feedback/FeedbackInbox.tsx';
-import { canSendFeedback } from '../feedback/direct.ts';
-import { openFeedback } from '../feedback/popover-state.ts';
-import { bridge } from '../lib/platform.ts';
-import { rpc } from '../lib/rpc.ts';
-import { can } from '../lib/session.ts';
-import { go } from '../lib/router.ts';
-import { agents, conversations } from '../lib/store.ts';
-import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
-import { openTour } from '../tour/open.ts';
-import { startSpotlight } from '../tour/Spotlight.tsx';
-import { ActionButton, Group, Row, useAsync } from './controls.tsx';
-import { reportsHint } from './feedback-text.ts';
-
-/** Where the inbox lives: "this PC" in the desktop window, "your PC" on a phone. */
-const pc = (): string => (bridge ? 'this PC' : 'your PC');
-
-/** The Manager's chat, where the spotlight tour points (none yet: the button rests). */
-function managerChatId(): string | undefined {
-  const manager = managerAgent(agents.value);
-  return manager && managerFirstChat(conversations.value, manager.id)?.id;
-}
+import { Icon } from '../lib/icons.tsx';
+import { MicCell } from '../lib/field/MicCell.tsx';
+import { pickFiles } from '../lib/field/pick-files.ts';
+import { useFieldDictation } from '../tasks/use-dictation.ts';
+import { joinSaid } from '../tasks/when-text.ts';
+import { TEXT_MAX } from '../../shared/feedback.ts';
+import { canSendFeedback, discardFeedback, draftImage, draftText, sending, shrink, submitFeedback, unsent } from '../feedback/feedback.ts';
 
 export function FeedbackPage() {
-  const status = useAsync<FeedbackStatus>(() => (can('feedback.status') ? rpc.call('feedback.status') : Promise.resolve({ sending: false, receiving: false })), []);
-  const [inbox, setInbox] = useState(false);
-  const tourChat = managerChatId();
+  const mic = useFieldDictation('feedback', (said) => { draftText.value = joinSaid(draftText.peek(), said); });
+  const [note, setNote] = useState('');
+  if (!canSendFeedback()) return <p class="muted">Feedback cannot be sent from this version.</p>;
+
+  const attach = async (file: File | null | undefined) => {
+    if (!file?.type.startsWith('image/')) return;
+    const url = URL.createObjectURL(file);
+    try { draftImage.value = await shrink(url); setNote(''); }
+    catch { setNote('This image could not be opened.'); }
+    finally { URL.revokeObjectURL(url); }
+  };
+  const pick = async () => { await attach((await pickFiles({ accept: 'image/*' }))[0]); };
+  const send = async () => {
+    const said = await mic.settle();
+    if (said) draftText.value = joinSaid(draftText.peek(), said);
+    const text = draftText.peek().trim();
+    if (!text) return;
+    const image = draftImage.peek();
+    draftText.value = '';
+    draftImage.value = undefined;
+    setNote('');
+    if (await submitFeedback(text, image)) setNote('Sent. Thank you.');
+  };
+
   return (
-    <>
-      <Group title="Reports" id="settings-feedback" hint={reportsHint()} actions={(
-        <>
-          <button type="button" class="button ghost small" onClick={() => openTour()}>Watch how it works</button>
-          <button type="button" class="button ghost small" disabled={!tourChat} onClick={() => { if (tourChat) { go.chat(tourChat); startSpotlight(); } }}>Show the tour</button>
-          {canSendFeedback() && <button type="button" class="button ghost small" onClick={() => openFeedback()}>New report</button>}
-        </>
-      )}>
-        <Row label="Send a report" hint="Use the megaphone in the header, or type /feedback in a chat" reserve />
-      </Group>
-      {status.data?.receiving === true && (
-        <Group title="Inbox" id="feedback-inbox">
-          <Row label="What people sent" hint={`Opened with the team key on ${pc()}; fetched when it opens`} reserve>
-            <span class="account-slot"><ActionButton label="Open" onClick={() => setInbox(true)} /></span>
-          </Row>
-        </Group>
+    <div class="feedback-page" id="settings-feedback">
+      <textarea class="feedback-field" rows={6} maxLength={TEXT_MAX} value={draftText.value} aria-label="Feedback"
+        placeholder={mic.active ? 'Listening…' : 'What is wrong, or what would be better?'}
+        onInput={(event) => { draftText.value = event.currentTarget.value; setNote(''); }}
+        onPaste={(event) => { void attach([...(event.clipboardData?.files ?? [])][0]); }}
+        onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void send(); }} />
+      {draftImage.value && (
+        <div class="feedback-shot">
+          <img src={draftImage.value} alt="Screenshot that goes along" />
+          <button type="button" class="icon-button small" aria-label="Remove screenshot" title="Remove screenshot" onClick={() => { draftImage.value = undefined; }}><Icon name="x" size={14} /></button>
+        </div>
       )}
-      <FeedbackInbox open={inbox} onClose={() => setInbox(false)} />
-    </>
+      <div class="feedback-actions">
+        <button type="button" class="button ghost small" onClick={() => { void pick(); }}>Add screenshot</button>
+        <MicCell draftKey="feedback" size="small" onToggle={() => { void mic.toggle(); }} />
+        <button type="button" class="button primary" disabled={!draftText.value.trim() && !mic.active} onClick={() => { void send(); }}>Send</button>
+      </div>
+      <p class="muted" role="status">{sending.value ? 'Sending…' : note || 'Goes straight to the makers of Autark, as you see it here.'}</p>
+      {unsent.value.filter((entry) => entry.error).map((entry) => (
+        <div class="feedback-unsent" key={entry.clientId}>
+          <div>
+            <p>{entry.text}</p>
+            <p class="feedback-error" role="alert">Not sent – {entry.error}</p>
+          </div>
+          <button type="button" class="icon-button small" aria-label="Delete this report" title="Delete" onClick={() => { void discardFeedback(entry.clientId); }}><Icon name="x" size={14} /></button>
+        </div>
+      ))}
+    </div>
   );
 }
