@@ -8,6 +8,7 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ingressSnapshot, matchesRunInitiator } from '../../../src/runtime/store/run-initiator.ts';
 import { originalsOf, putOriginals, type WireRow } from '../../../src/runtime/devices/sync/ledger-wire.ts';
 import { RunRepo } from '../../../src/runtime/store/runs.ts';
+import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 
 test('only the original insertion verifies across compaction, reopen and chat recreation', t => {
   const tmp = tempDir();
@@ -29,12 +30,16 @@ test('only the original insertion verifies across compaction, reopen and chat re
     throw new Error('test rollback');
   }), /test rollback/);
   const run = { id: 'run', agentId: 'agent', conversationId: 'chat', trigger: 'message', status: 'running', startedAt: 1 } as const;
-  const source = { ...snapshot(), runId: run.id, agentId: run.agentId, conversationId: run.conversationId };
+  const queue = new WakeQueueImpl({ db, clock: { now: () => 1 } });
+  queue.wake({ agentId: run.agentId, conversationId: run.conversationId, reason: 'message' }, snapshot());
+  const ids = queue.claim(run.agentId).map(wake => wake.id);
+  const source = { ...queue.takeRunInitiator(ids, () => true)!, runId: run.id, agentId: run.agentId, conversationId: run.conversationId };
   assert.notEqual(source.contentHash, rolledBack, 'a rolled-back counter allocation cannot replay its binding');
   const original = db.get('SELECT rowid, * FROM messages');
   const identity = () => db.get<{ insertion_id: number }>('SELECT insertion_id FROM initiator_insertions')?.insertion_id;
   const first = identity()!;
   assert.ok(new RunRepo(db).create(run, source));
+  queue.done(ids);
   assert.equal(matchesRunInitiator(db, run.id, source), true);
   const compact = () => {
     db.exec('VACUUM');

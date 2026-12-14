@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { constants } from 'node:sqlite';
 import { peopleRig } from './rig.ts';
 import { TestClient, fakeExtras, s1Table } from '../rpc/s1-helpers.ts';
 import { boot } from '../integration/world.ts';
@@ -144,6 +145,10 @@ test('member RPC delivers once and attributes only an unchanged, verified messag
     { name: 'sync during planning', duringPlan: 'replace', attributed: false },
     { name: 'deletion during planning', duringPlan: 'delete', attributed: false },
     { name: 'identical recreation during planning', duringPlan: 'recreate', attributed: false },
+    { name: 'claim removed during planning', duringPlan: 'missing claim', attributed: false },
+    { name: 'identical claim recreated during planning', duringPlan: 'replaced claim', attributed: false },
+    { name: 'claimed input changed by the run insert', duringPlan: 'changed claim', attributed: false },
+    { name: 'wake revision unreadable at run insertion', duringPlan: 'read error', attributed: false },
     { name: 'unchanged across planning with a reversing clock', duringPlan: 'keep', attributed: true },
   ]) {
     await t.test(name, async () => {
@@ -192,6 +197,7 @@ test('member RPC delivers once and attributes only an unchanged, verified messag
           BEGIN SELECT RAISE(ABORT, 'metadata unavailable'); END;`);
         const resume = Promise.withResolvers<undefined>();
         let planning = false;
+        let denied = false;
         if (duringPlan) services.subconscious.beforeTurn = async () => {
           planning = true;
           return resume.promise;
@@ -212,9 +218,29 @@ test('member RPC delivers once and attributes only an unchanged, verified messag
               assert.deepEqual(messages.get(original.id), original);
             });
             if (duringPlan === 'keep') clock.advance(-1000);
+            if (duringPlan === 'missing claim') {
+              const [claim] = w.wakes.list('ag_reader');
+              assert.ok(claim.claimedAt);
+              w.wakes.done([claim.id]);
+            }
+            if (duringPlan === 'replaced claim') {
+              const before = w.wakes.list('ag_reader');
+              assert.equal(db.run('INSERT OR REPLACE INTO wakes SELECT * FROM wakes WHERE claimed_at IS NOT NULL').changes, 1);
+              assert.deepEqual(w.wakes.list('ag_reader'), before, 'even the full claim ID and claim time were reused');
+            }
+            if (duringPlan === 'changed claim') db.exec(`CREATE TEMP TRIGGER change_input AFTER INSERT ON runs
+              BEGIN UPDATE wakes SET note = 'Changed input' WHERE agent_id = NEW.agent_id AND claimed_at IS NOT NULL; END;`);
+            if (duringPlan === 'read error') db.raw.setAuthorizer((action, table, column) => {
+              if (!denied && action === constants.SQLITE_READ && table === 'wakes' && column === 'ROWID') {
+                denied = true;
+                return constants.SQLITE_DENY;
+              }
+              return constants.SQLITE_OK;
+            });
           } finally { resume.resolve(undefined); }
         }
         await w.settle();
+        if (duringPlan === 'read error') assert.ok(denied, 'the persisted revision was read again after planning');
         assert.equal(w.turns.length, 1);
         assert.ok(w.wakes.list('ag_reader').every(wake => wake.claimedAt === undefined && wake.reason !== 'message'),
           'the message wake settled, a future check-in may remain');
@@ -240,16 +266,20 @@ test('member RPC delivers once and attributes only an unchanged, verified messag
 });
 
 test('only the freshly inserted run can capture, and later checks still require its exact source', async t => {
-  const { anna, direct, services, db, calls, of } = await setup(t);
+  const { anna, direct, services, db, wakes, of } = await setup(t);
   const body = 'Check the title.';
   const sent = await anna.client.call<Message>('messages.send', { conversationId: direct.id, body });
   const run = { id: 'run_bound', agentId: 'ag_research', conversationId: direct.id, trigger: 'message' as const };
-  const candidate = { ...calls[0][1]!, runId: run.id, agentId: run.agentId, conversationId: direct.id };
+  const ids = wakes.claim(run.agentId).map(wake => wake.id);
+  const candidate = { ...wakes.takeRunInitiator(ids, () => true)!, runId: run.id, agentId: run.agentId, conversationId: direct.id };
   assert.equal(matchesRunInitiator(db, run.id, candidate, 'capture'), false, 'no run yet');
   const other = { ...run, id: 'run_other' };
   services.runs.start(other, candidate);
   assert.equal(db.get('SELECT initiator_person_id FROM runs WHERE id = ?', [other.id])?.initiator_person_id, null);
   assert.throws(() => services.runs.start(other, { ...candidate, runId: other.id }), { code: 'conflict' });
+  const wrongAgent = { ...run, id: 'run_wrong_agent', agentId: 'ag_manager' };
+  services.runs.start(wrongAgent, { ...candidate, runId: wrongAgent.id, agentId: wrongAgent.agentId });
+  assert.equal(db.get('SELECT initiator_person_id FROM runs WHERE id = ?', [wrongAgent.id])?.initiator_person_id, null);
 
   // Observe SQL statement order independently of started_at, which can equal the message time.
   db.exec(`CREATE TEMP TABLE steps(step TEXT);
@@ -260,6 +290,7 @@ test('only the freshly inserted run can capture, and later checks still require 
   services.runs.start(run, candidate);
   assert.deepEqual(db.all('SELECT step FROM steps ORDER BY rowid').map(row => row.step), ['bare run', 'capture']);
   services.runs.finish(run.id, { status: 'done' });
+  wakes.done(ids);
   assert.doesNotMatch(JSON.stringify(of('run.upserted')), /initiator|contentHash/i);
   assert.equal(matchesRunInitiator(db, run.id, candidate), true);
   assert.equal(matchesRunInitiator(db, other.id, candidate), false);

@@ -1,7 +1,7 @@
 // Owns: the authenticated message snapshot and integrity check for local attribution. No access decision or getter.
 import { createHash } from 'node:crypto';
 import type { Message } from '../../shared/model/chat.ts';
-import type { RunInitiatorCandidate, WakeInitiatorEvidence } from '../contracts.ts';
+import type { ClaimedWakeInitiator, RunInitiatorCandidate, WakeInitiatorEvidence } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 
 // Bind the ingress digest to the private insertion key as well as the raw message fields.
@@ -16,6 +16,23 @@ const MESSAGE = `SELECT CAST(body AS BLOB) AS body,
 
 function contentHash(row: Content): string {
   return createHash('sha256').update(row.fields).update(row.body).digest('hex');
+}
+
+// Claiming changes only id, claimed_at and attempts. Check those separately so the
+// revision taken at enqueue survives exactly that transition. Keep notes out of evidence.
+export function wakeRevision(db: Db, id: string, source: WakeInitiatorEvidence | RunInitiatorCandidate, claimedAt?: number): string | undefined {
+  const row = db.get<{ fields: string; agent_id: string; conversation_id: string }>(`SELECT agent_id, conversation_id,
+      json_array(rowid, agent_id, conversation_id, note, due_at, created_at) AS fields
+    FROM main.wakes WHERE id = ? AND rowid < 0 AND claimed_at IS ? AND attempts = ?
+      AND reason = 'message' AND task_id IS NULL AND source IS NULL AND source_label IS NULL AND mail_origin IS NULL`,
+    [id, claimedAt ?? null, claimedAt === undefined ? 0 : 1]);
+  if (!row || ('runId' in source && (source.agentId !== row.agent_id || source.conversationId !== row.conversation_id))) return undefined;
+  return createHash('sha256').update(row.fields).update(source.contentHash).digest('hex');
+}
+
+export function matchesClaimedWake(db: Db, source: ClaimedWakeInitiator): boolean {
+  return !!source.wakeId && Number.isSafeInteger(source.claimedAt) && !!source.wakeRevision
+    && wakeRevision(db, source.wakeId, source, source.claimedAt) === source.wakeRevision;
 }
 
 /** Called only inside the fresh send transaction. A failed snapshot must leave delivery intact. */
@@ -37,6 +54,8 @@ export function matchesRunInitiator(
   try {
     if (!runId || source.runId !== runId || !source.agentId || !source.conversationId || !source.memberId
       || !source.messageId || !Number.isSafeInteger(source.messageSeq) || source.messageSeq < 1 || !source.contentHash) return false;
+    // The run INSERT and both reads share the writer transaction. Finished runs outlive their wakes.
+    if (phase === 'capture' && !matchesClaimedWake(db, source)) return false;
     const row = db.get<Content>(`${MESSAGE} AND EXISTS (
       SELECT 1 FROM runs WHERE id = ? AND agent_id = ? AND conversation_id = m.conversation_id AND started_at IS NOT NULL
         AND trigger = 'message' AND task_id IS NULL AND split_id IS NULL AND source IS NULL

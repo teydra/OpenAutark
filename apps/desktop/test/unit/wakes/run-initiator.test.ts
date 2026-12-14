@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { constants } from 'node:sqlite';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
@@ -22,17 +23,24 @@ function setup(t: TestContext) {
   return { db, queue: new WakeQueueImpl({ db, clock }) };
 }
 
-test('exact-message coalescing succeeds once; different messages or missing evidence stay unknown', t => {
+test('only an unmerged singleton succeeds once, even an identical merge stays unknown', t => {
   const { queue } = setup(t);
   for (const [evidence, expected] of [
-    [[a, a], a], [[a, { ...a, contentHash: b.contentHash }], undefined],
+    [[a], a], [[a, a], undefined], [[a, { ...a, contentHash: b.contentHash }], undefined],
     [[a, b, a], undefined], [[a, sameAuthor, a], undefined], [[a, { ...a, messageSeq: 4 }], undefined], [[null, a], undefined], [[a, null, a], undefined],
   ] as const) {
     for (const item of evidence) queue.wake(line, item ?? undefined);
     const ids = claimed(queue);
     assert.equal(ids.length, 1);
     const actual = queue.takeRunInitiator(ids, verify);
-    assert.deepEqual(actual && { ...actual }, expected);
+    if (expected) {
+      assert.ok(actual);
+      const { wakeId, claimedAt, wakeRevision, ...source } = actual;
+      assert.equal(wakeId, ids[0]);
+      assert.equal(claimedAt, clock.now());
+      assert.match(wakeRevision, /^[0-9a-f]{64}$/);
+      assert.deepEqual(source, expected);
+    } else assert.equal(actual, undefined);
     assert.equal(queue.takeRunInitiator(ids, verify), undefined);
     queue.done(ids);
   }
@@ -43,7 +51,7 @@ test('only explicit local deferral preserves evidence; transfers, attempts and r
   queue.wake(line, a);
   queue.release(claimed(queue), undefined, true, undefined, { localDeferral: true });
   let ids = claimed(queue);
-  assert.deepEqual({ ...queue.takeRunInitiator(ids, verify) }, a);
+  assert.partialDeepStrictEqual({ ...queue.takeRunInitiator(ids, verify) }, a);
   queue.release(ids, undefined, true); // An unsuccessful rider is released as not-run.
   ids = claimed(queue);
   assert.equal(queue.takeRunInitiator(ids, verify), undefined);
@@ -72,7 +80,7 @@ test('failed verification still consumes the exact source once', t => {
   queue.wake(line, a);
   const ids = claimed(queue);
   assert.equal(queue.takeRunInitiator(ids, source => {
-    assert.deepEqual({ ...source }, a);
+    assert.partialDeepStrictEqual({ ...source }, a);
     return false;
   }), undefined);
   assert.equal(queue.takeRunInitiator(ids, verify), undefined);
@@ -86,6 +94,26 @@ test('an unavailable evidence read during local deferral leaves the wake due and
   queue.release(ids, undefined, true, undefined, { localDeferral: true });
   const [wake] = queue.claim(line.agentId);
   assert.equal(wake.attempts, 1);
+  assert.equal(queue.takeRunInitiator([wake.id], verify), undefined);
+  queue.done([wake.id]);
+  assert.deepEqual(queue.list(line.agentId), []);
+});
+
+test('a failed revision read cannot block enqueue, coalescing or settlement', t => {
+  const { db, queue } = setup(t);
+  let denied = false;
+  db.raw.setAuthorizer((action, table, column) => {
+    if (action === constants.SQLITE_READ && table === 'wakes' && column === 'ROWID') {
+      denied = true;
+      return constants.SQLITE_DENY;
+    }
+    return constants.SQLITE_OK;
+  });
+  queue.wake(line, a);
+  assert.ok(denied);
+  queue.wake({ ...line, note: 'Still due' });
+  const [wake] = queue.claim(line.agentId);
+  assert.equal(wake.note, 'Still due');
   assert.equal(queue.takeRunInitiator([wake.id], verify), undefined);
   queue.done([wake.id]);
   assert.deepEqual(queue.list(line.agentId), []);
@@ -125,13 +153,41 @@ test('queue mutation and evidence roll back together; cancel does not transfer e
     throw new Error('test rollback');
   }), /test rollback/);
   const ids = claimed(queue);
-  assert.deepEqual({ ...queue.takeRunInitiator(ids, verify) }, a);
+  assert.partialDeepStrictEqual({ ...queue.takeRunInitiator(ids, verify) }, a);
   queue.done(ids);
 
   queue.wake(line, a);
   queue.cancel(line.agentId);
   queue.wake(line);
   assert.equal(queue.takeRunInitiator(claimed(queue), verify), undefined);
+});
+
+test('a second connection cannot pass stale evidence through reuse, a merge or local deferral', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'autark-initiator-'));
+  const file = join(dir, 'wakes.sqlite');
+  const db = new Db(file);
+  migrate(db);
+  const other = new Db(file);
+  t.after(() => { other.close(); db.close(); rmSync(dir, { recursive: true, force: true }); });
+  const queue = new WakeQueueImpl({ db, clock });
+  const peer = new WakeQueueImpl({ db: other, clock });
+  for (const change of ['merge', 'reuse', 'requeue', 'defer', 'unrelated']) {
+    queue.wake(line, a);
+    const pending = queue.list(line.agentId);
+    if (change === 'reuse') {
+      peer.cancel(line.agentId);
+      peer.wake(line, b);
+    } else if (change === 'requeue') peer.release(claimed(peer), undefined, true);
+    else if (change === 'unrelated') peer.wake({ ...line, agentId: 'other' });
+    else peer.wake(line);
+    assert.deepEqual(queue.list(line.agentId), pending);
+    if (change === 'defer') queue.release(claimed(queue), undefined, true, undefined, { localDeferral: true });
+    const ids = claimed(queue);
+    assert.equal(ids.length, 1);
+    assert.equal(queue.takeRunInitiator(ids, verify)?.messageId, change === 'unrelated' ? a.messageId : undefined, change);
+    queue.done(ids);
+    assert.deepEqual(peer.list(line.agentId), []);
+  }
 });
 
 test('opening the same database loses evidence but keeps the original durable wake', t => {

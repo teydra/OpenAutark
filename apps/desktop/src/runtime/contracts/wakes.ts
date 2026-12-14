@@ -8,8 +8,11 @@ export type RunInitiatorEvidence = Readonly<{ memberId: string }>;
 /** Snapshot taken inside the authenticated send transaction, before publishing. No run exists yet. */
 export type WakeInitiatorEvidence = RunInitiatorEvidence & Readonly<{ messageId: string; messageSeq: number; contentHash: string }>;
 
+/** Private binding to the single claimed input, retained through asynchronous turn planning. */
+export type ClaimedWakeInitiator = WakeInitiatorEvidence & Readonly<{ wakeId: string; claimedAt: number; wakeRevision: string }>;
+
 /** Dispatch binds the snapshot to one planned turn. Only the journal can capture it after creating that run. */
-export type RunInitiatorCandidate = WakeInitiatorEvidence & Readonly<{ runId: string; agentId: string; conversationId: string }>;
+export type RunInitiatorCandidate = ClaimedWakeInitiator & Readonly<{ runId: string; agentId: string; conversationId: string }>;
 
 export interface WakeRequest {
   agentId: string;
@@ -40,8 +43,8 @@ export interface Wake {
 
 export interface WakeQueue {
   wake(request: WakeRequest, evidence?: WakeInitiatorEvidence): void;
-  /** Consume evidence for all selected claimed wakes, including riders; retain the snapshot only for one verified source. */
-  takeRunInitiator?(ids: readonly string[], verify: (source: WakeInitiatorEvidence) => boolean): WakeInitiatorEvidence | undefined;
+  /** Consume all selected claims, including riders. Only a single unmerged wake can supply evidence. */
+  takeRunInitiator?(ids: readonly string[], verify: (source: WakeInitiatorEvidence) => boolean): ClaimedWakeInitiator | undefined;
   /** Clear all local attribution for an agent before publishing a takeover lease. Leaves wakes unchanged. */
   discardRunInitiators(agentId: string): void;
   cancel(agentId: string, filter?: { taskId?: string; conversationId?: string }): void;

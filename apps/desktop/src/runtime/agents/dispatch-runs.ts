@@ -42,7 +42,7 @@
 import { mailMarker } from '../tools/mail-scope.ts';
 import { verifyWakeInitiator } from '../chat/delivery-initiator.ts';
 import { roomOf } from '../tasks/thread.ts';
-import type { RuntimeServices, WakeInitiatorEvidence } from '../contracts.ts';
+import type { ClaimedWakeInitiator, RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity, WakeReason } from '../../shared/model/runs.ts';
 import type { Effort } from '../../shared/model/providers.ts';
@@ -219,7 +219,7 @@ export class RunningTurns {
     });
     if (!riders.length && group.wakes.length && group.wakes.every(isCheckInWake)) entry.checkIn = true;
     if (personWaits(services, agent.id, group, conversationId)) entry.person = true;
-    let snapshot: WakeInitiatorEvidence | undefined;
+    let snapshot: ClaimedWakeInitiator | undefined;
     try {
       snapshot = services.wakes.takeRunInitiator?.([...entry.wakeIds, ...(entry.riderWakeIds ?? [])], source =>
         !!group.conversationId && !group.taskId && !group.origin && group.reason === 'message'

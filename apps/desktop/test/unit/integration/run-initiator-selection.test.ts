@@ -1,13 +1,62 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { agent } from '../chat/harness.ts';
+import { tempDir } from '../store/helpers.ts';
 import { boot } from './world.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ingressSnapshot } from '../../../src/runtime/store/run-initiator.ts';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 
-test('real dispatcher attributes only an unread, qualifying exact message across all selected wakes', async t => {
+for (const merge of [false, true]) {
+  test(merge ? 'shared wake loses attribution when a second connection merges input' : 'shared wake credits an unchanged singleton', async t => {
+    const tmp = tempDir();
+    const file = join(tmp.dir, 'shared.sqlite');
+    const db = new Db(file);
+    migrate(db);
+    const other = new Db(file);
+    t.after(() => { other.close(); db.close(); tmp.cleanup(); });
+    const options = { agents: [agent('ag_tom', 'Tom')], brain: async () => ({ text: '<idle/>' }) };
+    const w = boot({ db, ...options });
+    const { bus, clock, services } = w;
+    const peer = boot({ db: other, clock, ...options });
+    services.catalog.list = () => { throw new Error('test router does not use catalog'); };
+    const settings = services.settings.get();
+    services.settings.get = () => ({ ...settings, routing: { ...settings.routing, allowPaidFallback: true } });
+    const people = new PeopleService({ db, bus, clock, log: services.log, settings: services.settings, services: () => services });
+    services.people = people;
+    people.ensureOwner();
+    const authorId = people.save({ name: 'Member A' }).id;
+    const chat = w.chats.create({ agentIds: ['ag_tom'], people: [authorId], createdBy: 'human' });
+    const line = { conversationId: chat.id, authorId, authorKind: 'human' as const };
+    const first = w.chats.send({ ...line, body: 'Original input' }, { memberId: authorId });
+    assert.equal(db.get('SELECT message_id FROM temp.wake_initiator')?.message_id, first.id);
+    const pending = peer.wakes.list('ag_tom');
+    assert.equal(pending.length, 1);
+    if (merge) {
+      peer.chats.send({ ...line, body: 'Additional input' }, { memberId: authorId });
+      assert.deepEqual(w.wakes.list('ag_tom'), pending, 'same key, clock and visible wake fields');
+    }
+    try {
+      w.start();
+      await w.settle();
+      assert.equal(w.turns.length, 1);
+      assert.match(w.turns[0].input, /Original input/);
+      if (merge) assert.match(w.turns[0].input, /Additional input/);
+      assert.ok(w.wakes.list('ag_tom').every(wake => !wake.claimedAt && wake.reason !== 'message'));
+      const row = db.get('SELECT initiator_person_id FROM runs WHERE id = ?', [w.turns[0].runId]);
+      assert.equal(row?.initiator_person_id, merge ? null : authorId);
+    } finally {
+      w.crash();
+      await w.dispatcher.stop();
+    }
+  });
+}
+
+test('real dispatcher requires one unmerged claim for an unread, qualifying exact message', async t => {
   for (const label of [
-    'same message', 'mixed group', 'different messages coalesced', 'unknown rider', 'already read', 'deleted',
+    'singleton', 'same message in two claims', 'mixed group', 'different messages coalesced', 'unknown rider', 'already read', 'deleted',
     'reused message ID', 'edited', 'wrong author', 'wrong chat', 'unavailable row', 'important source', 'failed transfer',
   ]) {
     await t.test(label, async () => {
@@ -42,9 +91,9 @@ test('real dispatcher attributes only an unread, qualifying exact message across
         if (label === 'edited') w.chats.edit(first.id, 'Edited member message', author);
         // Keep the turn legitimately runnable even when the exact original is no longer an unread source.
         // Also makes substituting a later line by the same member an incorrect way to verify.
-        const second = post('Later unseen line');
-        if (label === 'same message' || label === 'mixed group') {
-          w.wakes.wake({ ...line, coalesceKey: 'second-wake-in-same-group' }, label === 'same message'
+        const second = label === 'singleton' ? first : post('Later unseen line');
+        if (label === 'same message in two claims' || label === 'mixed group') {
+          w.wakes.wake({ ...line, coalesceKey: 'second-wake-in-same-group' }, label === 'same message in two claims'
             ? source : ingressSnapshot(db, second)!);
         }
         if (label === 'different messages coalesced') w.wakes.wake(line, ingressSnapshot(db, second)!);
@@ -67,7 +116,7 @@ test('real dispatcher attributes only an unread, qualifying exact message across
         assert.equal(w.turns.length, 1, 'one main turn, including any rider');
         const runId = w.turns[0]!.runId;
         assert.equal(w.db.get<{ initiator_person_id: string | null }>('SELECT initiator_person_id FROM runs WHERE id = ?', [runId])?.initiator_person_id,
-          label === 'same message' ? author : null);
+          label === 'singleton' ? author : null);
         assert.equal('initiatorPersonId' in w.runs.get(runId)!, false);
         assert.equal(w.wakes.pending('ag_tom'), 0);
       } finally {
