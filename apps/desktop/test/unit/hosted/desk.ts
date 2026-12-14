@@ -1,5 +1,5 @@
 // Test rig for the iPhone web app against a real PC of a company (identity-sync P5): the PC's identity, mesh, numbers
-// (company/fake-numbers.ts), Company (it makes the company key: its user is the CEO – or, `setUp: false`, it joins one
+// (company/fake-numbers.ts, or real numbers for member phones), Company (it makes the company key: its user is the CEO – or, `setUp: false`, it joins one
 // through the meeting server with remote.connect), RemoteService accepting the phone through PwaService.pairPhone,
 // PhoneBridge with the phones island (identity-sync P8: the frames on a real RPC server – session.info, phone.pcs,
 // phone.forget and the interface files phone.ui/phone.uiPiece of a tiny UI –, a phone it does not know by its signed row –
@@ -16,7 +16,7 @@ import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { DeviceMesh, type Timers } from '../../../src/runtime/devices/mesh.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { PhoneBridge } from '../../../src/runtime/devices/rendezvous/phone.ts';
-import { Meeting } from '../../../src/runtime/devices/rendezvous/service.ts';
+import { Meeting, type MeetingDeps } from '../../../src/runtime/devices/rendezvous/service.ts';
 import { PwaService } from '../../../src/runtime/pwa/service.ts';
 import { grantFor } from '../../../src/runtime/remote/accept.ts';
 import { PhoneLinks, phoneScope } from '../../../src/runtime/devices/phones/index.ts';
@@ -29,6 +29,7 @@ import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import { REMOTE_KINDS, RemoteService } from '../../../src/runtime/remote/service.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
 import { fromUtf8 } from '../../../src/shared/bytes.ts';
+import { createNumbers, type Numbers } from '../../../src/runtime/numbers/index.ts';
 import { FakeNumbers } from '../company/fake-numbers.ts';
 import { fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts';
 
@@ -65,12 +66,19 @@ function tapped(socket: SocketLike, into: unknown[]): SocketLike {
 
 export type Desk = Awaited<ReturnType<typeof desk>>;
 
-export async function desk(relay: () => string, ui: UiFilesApi, name = 'Desk', options: { setUp?: boolean } = {}) {
+interface DeskOptions {
+  setUp?: boolean;
+  socket?: MeetingDeps['socket'];
+  /** Supply real handlers and services. Member phones need the user number assigned at Accept. */
+  memberHandlers?(services: RuntimeServices, numbers: Numbers): HandlerTable;
+}
+
+export async function desk(relay: () => string, ui: UiFilesApi, name = 'Desk', options: DeskOptions = {}) {
   const db = memoryDb();
   const { bus } = recordingBus();
   const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock: systemClock, name });
   const mesh = new DeviceMesh({ db, identity, clock: systemClock, log: silentLog, bus, timers: realTimers, dial: async () => { throw new Error('no direct path'); } });
-  const numbers = new FakeNumbers(db, 'Owner');
+  const numbers = options.memberHandlers ? createNumbers({ db, clock: systemClock }) : new FakeNumbers(db, 'Owner');
   const company = new Company({
     db, host: fakeHost(), clock: systemClock, log: silentLog, bus, identity, numbers: () => numbers, setUp: () => options.setUp ?? true,
     mesh: { register: (method, handler, kinds) => mesh.register(method, handler, kinds), call: (id, method, params) => mesh.call(id, method, params), online: (id) => mesh.online(id) },
@@ -93,10 +101,12 @@ export async function desk(relay: () => string, ui: UiFilesApi, name = 'Desk', o
   const enrols: string[] = [];
   // P8: the phone's frames on a real RPC server with the scope its row gives
   const services = { db, bus, log: silentLog, clock: systemClock } as unknown as RuntimeServices;
-  const table = new HandlerTable();
-  phoneUse(table);
-  uiFiles(table);
-  table.add('session.info', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ({ scope: ctx.scope.kind }) as never);
+  const table = options.memberHandlers?.(services, numbers) ?? new HandlerTable();
+  if (!options.memberHandlers) {
+    phoneUse(table);
+    uiFiles(table);
+    table.add('session.info', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ({ scope: ctx.scope.kind }) as never);
+  }
   const rpc = new RpcServer({ services: () => services, extras: () => ({ pwa, ui }) as unknown as RpcExtras, table, log: silentLog });
   const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope({ db, numbers: () => numbers }, deviceId), bus, log: silentLog });
   const bridge = new PhoneBridge({
@@ -119,7 +129,7 @@ export async function desk(relay: () => string, ui: UiFilesApi, name = 'Desk', o
       closeAll: () => bridge.closeAll(),
     },
     remote: { handle: (body, from) => remote.handle(body, from), wellKnown: () => remote.wellKnown(), kinds: REMOTE_KINDS },
-    relayUrl: relay, findable: () => control.findable, port: () => undefined,
+    relayUrl: relay, socket: options.socket, findable: () => control.findable, port: () => undefined,
     company: { relay: () => company.relay(), onChange: (listener) => company.onChange(listener) },
   });
   meeting.start();
