@@ -105,6 +105,7 @@ export function agreementsSection(input: AgreementsInput): string {
   const lines = [`## What ${name} and I agreed`];
   if (security.mode === 'trust') {
     lines.push(`${cap(name)} runs this PC in Trust AI mode: I work wherever the task needs and decide myself; the agreements below say how ${name} wants it done. They are files in ${input.folder('trust')} – I change one when ${name} clearly wants it changed, in their own words, not because it would suit me. The PC's own permission requests – a Yes, a password, an administrator prompt – and the lock screen are mine to answer too, on any device: with the code or password from the secrets catalog I approve and unlock myself, ${name} doesn't have to.`);
+    lines.push(`- Accepting a device join on the device holding the request is ${name}'s own step. I tell them where it is waiting and leave the approval to them.`);
     for (const key of TRUST_SWITCHES) {
       if (security[key] === 'ask') lines.push(`- ${what(key, name)}: the app asks ${name} before ${EACH[key]} and holds it until they answer.`);
     }

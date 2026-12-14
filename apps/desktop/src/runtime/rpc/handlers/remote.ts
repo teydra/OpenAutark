@@ -8,6 +8,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { codeLink } from '../../../shared/company/index.ts';
 import { readDecide } from '../../remote/shown.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 import { input, optText, text } from '../params.ts';
 import type { RemoteApi } from '../extras.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -52,7 +53,9 @@ export function register(table: HandlerTable): void {
     properties: {},
   } }, (_params, ctx) => remoteOf(ctx).confirm());
   table.add('remote.cancel', { agent: 'setup', secure: true, params: { type: 'object', description: 'Owner: cancels this device\'s open request, or closes its last outcome.', properties: {} } }, (_params, ctx) => { remoteOf(ctx).cancel(); return { ok: true as const }; });
-  table.add('remote.decide', { agent: 'person-secure', secure: true, params: {
+  table.add('remote.decide', {
+    agent: (p) => p.accept === true ? { kind: 'person', always: true } : { kind: 'person' },
+    secure: true, params: {
     type: 'object',
     description: 'Owner: accept or decline a request waiting here or on another device (`via`). Accept names the device (`name`); a Company ID join names the person – an existing one (`personId` here, or `user`, their number) or a new one (`newPerson`: name, title, managerId, role); a phone that pairs again may end its older rows (`replace`).',
     properties: {
@@ -68,6 +71,10 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, async (params, ctx) => {
     const { id, accept, ...naming } = readDecide(params, true);
+    // The declaration checks named and unnamed owner sessions; require a secure person session here too.
+    if (accept && (!ctx.secure || !ctx.scope || !isPersonScope(ctx.scope))) {
+      throw new WorkforceError('forbidden', 'Accept the device in a secure person session on the device holding the request.');
+    }
     await remoteOf(ctx).decide(id, accept, naming);
     return { ok: true as const };
   });
