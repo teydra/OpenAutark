@@ -293,8 +293,12 @@ export function isStaleMessageGroup(chats: Pick<ChatService, 'members' | 'messag
  * after the line while it still runs (the asker then needed a second turn for what followed). Live round 5: a pure pickup
  * also waits beside lines of finished runs (a colleague still answers there). Empty: it runs now – any other wake, a
  * person's line, a line of a finished run (a pickup: only such lines), nothing unseen, or unknown state.
+ * 11.12.2026 (22.1.66): a line waits for its sender's running turn at most WAIT_CAP_MS – a sender's turn may run for a quarter
+ * of an hour on its split parts (Vera → Mia: three lines, 13 min, no turn); older lines count as lines of a finished run.
+ * `retryAt` hears when the oldest still waiting line reaches the cap, so the dispatcher pumps again then.
  */
-export function waitsFor(chats: Pick<ChatService, 'members' | 'messages'>, agentId: string, group: WakeGroup, running: readonly RunningTurn[]): string[] {
+export const WAIT_CAP_MS = 60_000;
+export function waitsFor(chats: Pick<ChatService, 'members' | 'messages'>, agentId: string, group: WakeGroup, running: readonly RunningTurn[], now: number, retryAt?: (at: number) => void): string[] {
   const colleagues = new Set<string>();
   for (const wake of group.wakes) {
     if (answersLines(wake)) continue;
@@ -312,11 +316,14 @@ export function waitsFor(chats: Pick<ChatService, 'members' | 'messages'>, agent
         .filter((message) => message.authorId !== agentId && message.kind !== 'status' && !(message.silent && message.state === 'streaming'));
       if (!unseen.length) return [];
       const pickup = group.wakes.every(quietPickup); // live round 5: a pure pickup also waits for colleagues still answering there
+      let oldest: number | undefined; // the oldest line still waiting: the cap reaches it first
       for (const message of unseen) {
-        const turn = message.runId ? running.find((item) => item.agentId === message.authorId && item.runId === message.runId) : undefined;
-        if (turn) colleagues.add(turn.agentId);
+        const turn = message.runId && now - message.createdAt < WAIT_CAP_MS
+          ? running.find((item) => item.agentId === message.authorId && item.runId === message.runId) : undefined;
+        if (turn) { colleagues.add(turn.agentId); oldest = Math.min(oldest ?? message.createdAt, message.createdAt); }
         else if (!pickup) return [];
       }
+      if (oldest !== undefined) retryAt?.(oldest + WAIT_CAP_MS);
     } catch {
       return [];
     }

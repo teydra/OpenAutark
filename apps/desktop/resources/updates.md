@@ -6,6 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.61
+A message from a colleague now waits at most 60 seconds for the sender’s current turn to finish.
 Back then: added tests with invented data for when the agent would use old context. No live recall was enabled.
 Search by meaning: Large runs on your PC. Auto chooses it when Autark detects at least 28,000 MB of RAM. It searches the same local notes without sending them to a new service. You can still choose Standard, Small or Off.
 The Codex version check can now tell whether a published release is newer than the installed version.
