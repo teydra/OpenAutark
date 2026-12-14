@@ -1,7 +1,8 @@
 // Pause real replacement calls at filesystem boundaries, without production test hooks.
-import './synthetic-replacement.ts';
 import assert from 'node:assert/strict';
-import { applyFreshStart, moveAsideOldProfile, stageBringBack, stageFreshStart } from '../../../src/main/old-profile.ts';
+import { companyOwnership, replacementEnabled, replacementPolicy, startupOwnership } from '../../../src/host/company-ownership.ts';
+import { applyFreshStart, moveAsideOldProfile, oldProfileVerdict, stageBringBack, stageFreshStart } from '../../../src/main/old-profile.ts';
+import { disabled, requestToken } from './replacement-refusal.ts';
 import { openDatabase, upgradePending } from '../../../src/runtime/db/upgrade.ts';
 import { readSchema } from '../../../src/host/aside-profile.ts';
 import { OldDb } from '../../../src/runtime/old-data/read-db.ts';
@@ -11,16 +12,18 @@ import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
-import { applyPendingRestore } from '../../../src/runtime/portability/restore.ts';
+import { applyPendingRestore, stagedRestore, stageRestore } from '../../../src/runtime/portability/restore.ts';
 import { BootJournal } from '../../../src/runtime/repair/journal.ts';
-import { RepairService } from '../../../src/runtime/repair/service.ts';
 
 const [dir, entry, mode] = process.argv.slice(2);
+const refusal = mode === 'refuse' || mode === 'veto';
+if (['veto', 'attempt', 'pause', 'restart'].includes(mode) || mode.startsWith('kill-')) await import('./synthetic-replacement.ts');
 const live = path.join(dir, 'workforce.db');
 const canonicalLive = fs.existsSync(dir) ? path.join(fs.realpathSync.native(dir), 'workforce.db') : live;
 const manifest = entry === 'restore' ? 'manifest.json' : 'copy.json';
 const seen = new Set();
 function pause(stage) {
+  if (refusal) assert.fail('Unexpected replacement boundary: ' + stage);
   if (mode.startsWith('kill-')) {
     if (mode === 'kill-' + stage) {
       fs.writeFileSync(path.join(path.dirname(dir), 'interrupted'), stage);
@@ -57,7 +60,37 @@ for (const method of ['copyFileSync', 'cpSync']) {
 syncBuiltinESMExports();
 
 const profile = { dataDir: dir, version: 'test' };
-if (mode === 'restart') {
+async function repair() {
+  const { RepairService } = await import('../../../src/runtime/repair/service.ts');
+  return new RepairService({
+    dataDir: dir, journal: new BootJournal({ dataDir: dir }), version: 'test',
+    problem: { code: 'migration_failed', version: 'test', at: 1 },
+    host: { restart: async () => { if (refusal) assert.fail('unexpected restart'); } },
+  }).restore('copy');
+}
+if (refusal) {
+  if (mode === 'veto') assert.equal(process.platform, 'win32');
+  assert.equal(replacementPolicy.verified(), mode === 'veto');
+  assert.equal(replacementEnabled(), false);
+  companyOwnership(dir, 'exclusive').close();
+  if (entry === 'restore') {
+    const pending = stagedRestore(dir);
+    assert.ok(pending && fs.existsSync(path.join(pending.path, 'workforce.db')));
+    assert.throws(() => stageRestore(dir, pending.path, 2), disabled);
+    assert.throws(() => startupOwnership(dir), disabled);
+    assert.throws(() => applyPendingRestore(dir, console), disabled);
+  } else if (entry === 'repair') {
+    await assert.rejects(repair(), disabled);
+  } else if (entry === 'aside') {
+    assert.deepEqual(oldProfileVerdict(dir, 'test'), { reason: 'older_schema', schema: 90 });
+    assert.deepEqual(moveAsideOldProfile(profile), { kind: 'held' });
+  } else {
+    assert.ok(entry === 'fresh' || entry === 'bring');
+    assert.throws(() => entry === 'fresh' ? stageFreshStart(dir, 'test', 113) : stageBringBack(dir, 'test', 114), disabled);
+    assert.ok(fs.existsSync(path.join(dir, `.repair-fresh-${requestToken}.json`)));
+    assert.equal(applyFreshStart(profile, requestToken).kind, 'failed');
+  }
+} else if (mode === 'restart') {
   const conflict = { code: 'conflict' };
   const more = path.dirname(dir);
   const first = path.join(path.dirname(more), 'first');
@@ -77,7 +110,10 @@ if (mode === 'restart') {
   assert.throws(() => openDatabase({ ...profile, file: live }), conflict);
   if (entry === 'restore') assert.throws(() => applyPendingRestore(dir, console), conflict);
 } else try {
-  if (entry === 'fresh' || entry === 'bring') {
+  if (mode === 'exclusive' || mode === 'probe') {
+    using lease = companyOwnership(dir, 'exclusive');
+    if (mode === 'exclusive') pause(mode);
+  } else if (entry === 'fresh' || entry === 'bring') {
     const token = entry === 'fresh' ? stageFreshStart(dir, 'test', 113) : stageBringBack(dir, 'test', 114);
     applyFreshStart(profile, token);
   } else if (entry === 'aside') {
@@ -89,14 +125,10 @@ if (mode === 'restart') {
   } else if (entry === 'restore') {
     if (!applyPendingRestore(dir, console)) throw new Error('Restore failed');
   } else {
-    await new RepairService({
-      dataDir: dir, journal: new BootJournal({ dataDir: dir }), version: 'test',
-      problem: { code: 'migration_failed', version: 'test', at: 1 },
-      host: { restart: async () => {} },
-    }).restore('copy');
+    await repair();
   }
-  fs.writeFileSync(path.join(dir, 'done'), '');
+  if (mode === 'pause' || mode.startsWith('kill-')) fs.writeFileSync(path.join(dir, 'done'), '');
 } catch (error) {
-  if (error.code !== 'conflict') throw error;
+  if (error.code !== 'conflict' || disabled.message.test(error.message)) throw error;
   process.exitCode = 42;
 }

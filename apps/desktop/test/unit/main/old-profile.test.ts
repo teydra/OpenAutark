@@ -3,6 +3,7 @@
 // supported data stay where they are (repair screen or normal upgrade); a rename that keeps failing moves nothing.
 
 import '../db/synthetic-replacement.ts';
+import { assertDisabled, unchanged, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -19,6 +20,15 @@ import { writeOldProfile } from '../repair/old-profile.ts';
 
 const VERSION = '0.3.29';
 const NOW = Date.UTC(2026, 11, 4, 18, 30, 0);
+
+function assertHeld(dataDir: string) {
+  assert.ok(oldProfileVerdict(dataDir, VERSION), 'profile qualifies for displacement');
+  const check = unchanged(path.dirname(dataDir));
+  let renames = 0;
+  assert.deepEqual(moveAsideOldProfile({ dataDir, version: VERSION, now: () => NOW, rename: () => { renames++; } }), { kind: 'held' });
+  assert.equal(renames, 0);
+  check();
+}
 
 function temp(t: { after(fn: () => void): void }): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-old-profile-aside-'));
@@ -77,6 +87,7 @@ test('a schema-90 profile goes aside whole and byte for byte; the fresh folder s
   assert.throws(() => openDatabase({ file: path.join(data, 'workforce.db'), dataDir: data, version: VERSION }), (error: unknown) => isUpgradeError(error) && error.stage === 'migration_failed' && error.dataSchema === 90);
   const before = hashes(data);
 
+  if (windows) return assertHeld(data);
   const result = moveAsideOldProfile({ dataDir: data, version: VERSION, now: () => NOW });
   assert.equal(result.kind, 'moved');
   const aside = path.join(parent, 'Autark-old-2026-12-04T18-30-00');
@@ -106,9 +117,12 @@ test('an unreadable database goes aside; data from a newer app, supported data a
   mkdirSync(broken);
   writeFileSync(path.join(broken, 'workforce.db'), Buffer.alloc(8192, 0x5a));
   assert.deepEqual(oldProfileVerdict(broken, VERSION), { reason: 'unreadable' });
-  const moved = moveAsideOldProfile({ dataDir: broken, version: VERSION, now: () => NOW });
-  assert.equal(moved.kind, 'moved');
-  assert.ok(existsSync(path.join(parent, 'broken-old-2026-12-04T18-30-00', 'workforce.db')));
+  if (windows) assertHeld(broken);
+  else {
+    const moved = moveAsideOldProfile({ dataDir: broken, version: VERSION, now: () => NOW });
+    assert.equal(moved.kind, 'moved');
+    assert.ok(existsSync(path.join(parent, 'broken-old-2026-12-04T18-30-00', 'workforce.db')));
+  }
 
   const newer = path.join(parent, 'newer');
   oldProfile(newer, SCHEMA_VERSION + 5);
@@ -134,6 +148,7 @@ test('a migration of supported data that failed at the last start of this versio
   assert.equal(oldProfileVerdict(data, VERSION), undefined, 'another version\'s failure: this version tries the migration itself');
   journal(VERSION);
   assert.deepEqual(oldProfileVerdict(data, VERSION), { reason: 'migration_failed', schema: MIN_UPGRADE_SCHEMA + 3 });
+  if (windows) return assertHeld(data);
   const result = moveAsideOldProfile({ dataDir: data, version: VERSION, now: () => NOW });
   assert.equal(result.kind, 'moved');
   assert.ok(existsSync(path.join(parent, 'Autark-old-2026-12-04T18-30-00', 'boot.json')));
@@ -149,6 +164,7 @@ test('data only in the folder of the old name: that folder stays, "Autark" start
   writeFileSync(path.join(data, 'boot.json'), '{"version":"0.3.28","attempts":1,"phase":"repair","at":1,"repair":{"code":"migration_failed","version":"0.3.28","at":1}}');
   assert.throws(() => openDatabase({ file: path.join(data, 'workforce.db'), dataDir: data, version: VERSION }), (error: unknown) => isUpgradeError(error) && error.stage === 'migration_failed');
 
+  if (windows) return assertHeld(data);
   const result = moveAsideOldProfile({ dataDir: data, version: VERSION, now: () => NOW });
   assert.equal(result.kind, 'moved');
   assert.deepEqual(hashes(old), before, 'the old name\'s folder is untouched');
@@ -169,7 +185,14 @@ test('a folder that stays busy is not moved: nothing changes and the repair scre
   let tries = 0;
   const waits: number[] = [];
   const busy = (_from: string, _to: string) => { tries += 1; throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' }); };
+  const check = windows && unchanged(parent);
   const result = moveAsideOldProfile({ dataDir: data, version: VERSION, now: () => NOW, rename: busy, sleep: (ms) => waits.push(ms) });
+  if (check) {
+    assert.deepEqual(result, { kind: 'held' });
+    assert.equal(tries, 0);
+    assert.deepEqual(waits, []);
+    return check();
+  }
   assert.deepEqual(result, { kind: 'failed', reason: 'older_schema', code: 'EPERM' });
   assert.equal(tries, RETRIES);
   assert.equal(waits.length, RETRIES - 1);
@@ -189,19 +212,20 @@ test('a folder that stays busy is not moved: nothing changes and the repair scre
   assert.deepEqual(moved, before);
 });
 
-test('Windows: an open file in the folder (as Chromium\'s lockfile once the lock is taken) blocks the real rename – nothing moves', { skip: process.platform !== 'win32' }, (t) => {
+test('Windows refuses displacement both with an open lockfile and after close', { skip: process.platform !== 'win32' }, (t) => {
   const parent = temp(t);
   const data = path.join(parent, 'Autark');
   oldProfile(data, 90);
   const handle = openSync(path.join(data, 'lockfile'), 'w');
   try {
-    const result = moveAsideOldProfile({ dataDir: data, version: VERSION, now: () => NOW, sleep: () => undefined });
-    assert.equal(result.kind, 'failed');
+    assertHeld(data);
+    // Test the filesystem separately. The policy never reaches rename.
+    assert.throws(() => renameSync(data, asideName(data, NOW)), { code: /^(EPERM|EACCES|EBUSY)$/ });
     assert.deepEqual(readdirSync(parent).filter(name => !name.endsWith('.workforce-lock')), ['Autark']);
   } finally {
     closeSync(handle);
   }
-  assert.equal(moveAsideOldProfile({ dataDir: data, version: VERSION, now: () => NOW }).kind, 'moved', 'once nothing holds it, it goes');
+  assertHeld(data);
 });
 
 test('another company\'s folder beside it is not touched; the dated name is no company id and never taken twice', (t) => {
@@ -212,6 +236,13 @@ test('another company\'s folder beside it is not touched; the dated name is no c
   writeOldProfile(current);
   const other = hashes(current);
   mkdirSync(path.join(companies, 'company-2-old-2026-12-04T18-30-00'));
+  if (windows) {
+    assert.equal(path.basename(asideName(old, NOW)), 'company-2-old-2026-12-04T18-30-00-2');
+    assert.equal(isCompanyId(path.basename(asideName(old, NOW))), false);
+    assertHeld(old);
+    assert.deepEqual(hashes(current), other);
+    return;
+  }
   const result = moveAsideOldProfile({ dataDir: old, version: VERSION, now: () => NOW });
   assert.equal(result.kind === 'moved' && path.basename(result.aside!), 'company-2-old-2026-12-04T18-30-00-2');
   assert.deepEqual(hashes(current), other);
@@ -238,6 +269,7 @@ test('confirmed start moves only the selected numbered company, on the next laun
   oldProfile(dir, SCHEMA_VERSION + 10);
   const before = hashes(dir);
   const primaryBefore = hashes(primary);
+  if (windows) return assertDisabled(parent, () => stageFreshStart(dir, VERSION, SCHEMA_VERSION + 10));
   const token = stageFreshStart(dir, VERSION, SCHEMA_VERSION + 10);
   assert.deepEqual(applyFreshStart({ dataDir: primary, version: VERSION }, token).kind, 'failed');
   assert.deepEqual(hashes(primary), primaryBefore);
@@ -260,6 +292,7 @@ test('confirmed start reports a failed rename and keeps all data in place; a fai
   const dir = path.join(parent, 'Autark');
   oldProfile(dir, SCHEMA_VERSION + 5);
   const before = hashes(dir);
+  if (windows) return assertDisabled(parent, () => stageFreshStart(dir, VERSION));
   for (const fail of ['first', 'second']) {
     const token = stageFreshStart(dir, VERSION);
     const result = applyFreshStart({

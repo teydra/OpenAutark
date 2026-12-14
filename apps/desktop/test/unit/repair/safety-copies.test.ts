@@ -3,6 +3,7 @@
 // (never the one just made).
 
 import '../db/synthetic-replacement.ts';
+import { assertRejected, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -47,7 +48,8 @@ test('a copy newer than this app is refused and nothing moves', async (t) => {
   writeFileSync(path.join(backupDir(dir), `${id}.db`), 'x');
   writeFileSync(path.join(backupDir(dir), `${id}.json`), JSON.stringify({ id, appVersion: '1.2.0', schema: SCHEMA_VERSION + 3, bytes: 1, createdAt: 2_000 }));
   const restarts = { n: 0 };
-  await assert.rejects(service(dir, restarts).restore(id), (error: unknown) => error instanceof WorkforceError && error.code === 'conflict' && /newer version/.test(error.message));
+  if (windows) await assertRejected(path.dirname(dir), () => service(dir, restarts).restore(id));
+  else await assert.rejects(service(dir, restarts).restore(id), (error: unknown) => error instanceof WorkforceError && error.code === 'conflict' && /newer version/.test(error.message));
   assert.equal(restarts.n, 0);
   assert.deepEqual(replacedFolders(dir), [], 'the live data was not moved');
   assert.ok(existsSync(path.join(dir, 'workforce.db')));
@@ -59,6 +61,12 @@ test('restores keep only the newest set-aside folders (never the one just made)'
   const restarts = { n: 0 };
   let now = Date.UTC(2026, 9, 23, 10);
   const kept: string[] = [];
+  if (windows) {
+    await assertRejected(path.dirname(dir), () => service(dir, restarts).restore('0.9.0-s113'));
+    assert.equal(restarts.n, 0);
+    assert.deepEqual(replacedFolders(dir), []);
+    return;
+  }
   for (let index = 0; index < KEEP_REPLACED + 2; index++) {
     now += 60_000;
     kept.push((await service(dir, restarts, () => now).restore('0.9.0-s113')).kept);
@@ -77,11 +85,18 @@ test('repair rejects a dependent copy before moving live data and fences a corru
   const file = path.join(backupDir(dir), id + '.db');
   const sidecar = file + '-wal';
   writeFileSync(sidecar, 'dependent');
-  await assert.rejects(service(dir, restarts).restore(id), { code: 'conflict' });
+  if (windows) await assertRejected(path.dirname(dir), () => service(dir, restarts).restore(id));
+  else await assert.rejects(service(dir, restarts).restore(id), { code: 'conflict', message: /unexpected safety copy sidecars/ });
   assert.deepEqual(replacedFolders(dir), []);
   rmSync(sidecar);
   writeFileSync(file, Buffer.alloc(512, 1));
-  await assert.rejects(service(dir, restarts).restore(id), { code: 'conflict' });
+  if (windows) {
+    await assertRejected(path.dirname(dir), () => service(dir, restarts).restore(id));
+    assert.equal(restarts.n, 0);
+    assert.deepEqual(replacedFolders(dir), []);
+    return;
+  }
+  await assert.rejects(service(dir, restarts).restore(id), { code: 'conflict', message: /Replacement interrupted/ });
   const [kept] = replacedFolders(dir);
   assert.throws(() => new Db(path.join(dir, 'workforce.db')), { code: 'conflict' });
   assert.throws(() => new Db(path.join(kept.path, 'workforce.db')), { code: 'conflict' });

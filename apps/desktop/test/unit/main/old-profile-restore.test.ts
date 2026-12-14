@@ -4,6 +4,7 @@
 // right before, so a folder that no longer opens moves nothing and the note carries one line for the to-do.
 
 import '../db/synthetic-replacement.ts';
+import { assertDisabled, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,6 +20,11 @@ import { writeOldProfile } from '../repair/old-profile.ts';
 
 const VERSION = '0.3.40';
 const NOW = Date.UTC(2026, 11, 8, 22, 0, 0);
+
+function assertBringBackDisabled(data: string) {
+  assertDisabled(path.dirname(data), () => stageBringBack(data, VERSION, SCHEMA_VERSION));
+  assert.deepEqual(tokens(data), []);
+}
 
 function temp(t: { after(fn: () => void): void }): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-old-profile-restore-'));
@@ -76,6 +82,7 @@ test('the choice stages a one-use token in the data folder, as Start fresh does'
   const parent = temp(t);
   const data = path.join(parent, 'Company');
   freshWithNote(data, path.join(parent, 'Company-old-2026-12-01T10-00-00'));
+  if (windows) return assertBringBackDisabled(data);
   const token = stageBringBack(data, VERSION, SCHEMA_VERSION);
   assert.match(token, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
   assert.deepEqual(tokens(data), [`.repair-fresh-${token}.json`]);
@@ -94,6 +101,7 @@ test('the start brings the old folder back under the profile name and sets the c
   const oldTables = readdirSync(old).sort();
   freshWithNote(data, old);
   writeFileSync(path.join(data, 'new-work.md'), 'Done since the fresh start.\n');
+  if (windows) return assertBringBackDisabled(data);
   const token = stageBringBack(data, VERSION, SCHEMA_VERSION);
   assert.equal(applyFreshStart({ dataDir: data, version: '0.3.39', now: () => NOW }, token).kind, 'failed', 'another version may not use it');
   const second = stageBringBack(data, VERSION, SCHEMA_VERSION);
@@ -122,6 +130,11 @@ test('a Keychain relaunch after a successful restore keeps the company and does 
   folder(old, SCHEMA_VERSION, 'restored');
   freshWithNote(data, old);
   const input = { dataDir: data, version: VERSION, now: () => NOW };
+  if (windows) {
+    assertBringBackDisabled(data);
+    assert.deepEqual(afterFreshStartArgs(['Autark', '--company=T123', FRESH_FLAG + 'old', '--restarted']), ['--company=T123', '--restarted']);
+    return;
+  }
   const token = stageBringBack(data, VERSION, SCHEMA_VERSION);
   const argv = ['/Applications/Autark.app/Contents/MacOS/Autark', '--company=T123', FRESH_FLAG + token, '--restarted'];
   assert.equal(applyFreshStart(input, token).kind, 'moved');
@@ -139,6 +152,10 @@ test('a folder that no longer opens moves nothing: the token is used up and the 
     const old = path.join(parent, 'Company-old-2026-12-01T10-00-00');
     folder(old, spoil === 'newer' ? SCHEMA_VERSION + 1 : 102, 'old');
     freshWithNote(data, old, { restoreOffered: true });
+    if (windows) {
+      assertBringBackDisabled(data);
+      continue;
+    }
     const token = stageBringBack(data, VERSION, SCHEMA_VERSION); // offered while it still opened
     if (spoil === 'gone') rmSync(old, { recursive: true });
     if (spoil === 'nodb') rmSync(path.join(old, 'workforce.db'));
@@ -165,6 +182,7 @@ test('a folder that is in use: the current folder is put back and the note says 
   const old = path.join(parent, 'Company-old-2026-12-01T10-00-00');
   folder(old, 102, 'old');
   freshWithNote(data, old);
+  if (windows) return assertBringBackDisabled(data);
   const token = stageBringBack(data, VERSION, SCHEMA_VERSION);
   const result = applyFreshStart({
     dataDir: data, version: VERSION, now: () => NOW, sleep: () => undefined,

@@ -5,6 +5,7 @@
 // Owns: these assertions only. Never: a whole runtime, network, real CLIs or timers.
 
 import '../db/synthetic-replacement.ts';
+import { assertRejected, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -32,6 +33,12 @@ test('restore at start: the host waits longer, and a backup brings the workspace
     put(voice, skillMd('house-voice', 'Short and warm.'));
     const backup = await f.portability.backup();
     rmSync(path.dirname(voice), { recursive: true, force: true });
+    if (windows) {
+      await assertRejected(f.root, () => f.portability.restore(backup.path));
+      assert.equal(await restoreAtStart(f.paths, new MemoryLogger(), {}), false);
+      assert.equal(existsSync(voice), false);
+      return;
+    }
     await f.portability.restore(backup.path);
     await assert.rejects(restoreAtStart(f.paths, new MemoryLogger(), {}), { code: 'conflict' });
     assert.ok(existsSync(path.join(f.paths.data, RESTORE_MARKER)));
@@ -58,6 +65,12 @@ test('restore at start: a host that cannot wait longer and a broken marker leave
     writeFileSync(path.join(f.paths.data, RESTORE_MARKER), '{ not json');
     const log = new MemoryLogger();
     const host = { extendBoot: () => Promise.reject(new Error('host gone')) };
+    if (windows) {
+      await assertRejected(f.root, () => restoreAtStart(f.paths, log, host));
+      assert.equal(readFileSync(path.join(f.paths.data, RESTORE_MARKER), 'utf8'), '{ not json');
+      assert.equal(existsSync(path.join(f.paths.data, RESTORE_FAILED)), false);
+      return;
+    }
     assert.equal(await restoreAtStart(f.paths, log, host), false);
     assert.ok(!existsSync(path.join(f.paths.data, RESTORE_MARKER)), 'the broken marker is not retried at every start');
     assert.ok(existsSync(path.join(f.paths.data, RESTORE_FAILED)));

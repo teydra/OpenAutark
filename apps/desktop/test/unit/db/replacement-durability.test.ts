@@ -1,6 +1,7 @@
 // Inject errors into real file operations in this isolated test process only.
 // These checks establish ordering and refusal, not survival of a power cut.
 import './synthetic-replacement.ts';
+import { assertDisabled, assertRejected, unchanged, windows } from './replacement-refusal.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -60,6 +61,10 @@ for (const boundary of ['saved file', 'saved directory', 'main', 'sidecar', 'dat
       db.exec('CREATE TABLE example(x)');
     }
     let finished = false;
+    if (windows) {
+      using owner = companyOwnership(data, 'exclusive');
+      return assertDisabled(root.dir, () => replaceDatabase(owner, kept, source, 'repair', () => assert.fail('unexpected publication')));
+    }
     const target = new Map([
       ['saved file', path.join(kept, 'workforce.db')], ['saved directory', kept],
       ['main', live], ['sidecar', live + '-wal'], ['data', data], ['parent', root.dir],
@@ -97,6 +102,7 @@ for (const boundary of ['carry over', 'forget bound', 'partial copy', 'agent cop
     fs.writeFileSync(skill, 'full text');
     fs.writeFileSync(settings, '{}');
     const backup = await f.portability.backup();
+    if (windows) return assertRejected(f.root, () => f.portability.restore(backup.path));
     await f.portability.restore(backup.path);
     f.db.close();
     fs.writeFileSync(skill, 'newer');
@@ -154,6 +160,14 @@ for (const action of ['aside', 'fresh', 'bring']) {
         profile(old, 113);
         fs.writeFileSync(note, JSON.stringify({ path: old, at: 1, reason: 'older_schema' }));
       }
+      if (windows) {
+        if (action === 'fresh') return assertDisabled(root.dir, () => stageFreshStart(data, 'test', 113));
+        if (action === 'bring') return assertDisabled(root.dir, () => stageBringBack(data, 'test', 114));
+        const check = unchanged(root.dir);
+        assert.deepEqual(moveAsideOldProfile(input), { kind: 'held' });
+        check();
+        return;
+      }
       const target = boundary === 'note' ? note : boundary === 'directory' ? data : root.dir;
       injectSyncFailure(t, file => file === target && fs.existsSync(note) && !fs.existsSync(old));
       const result = action === 'aside' ? moveAsideOldProfile(input)
@@ -173,6 +187,7 @@ test('failure syncing the final intent removal is reported after the unlink', t 
   const data = path.join(root.dir, 'company');
   fs.mkdirSync(data);
   using owner = companyOwnership(data, 'exclusive');
+  if (windows) return assertDisabled(root.dir, () => owner.beginReplacement(root.dir));
   const complete = owner.beginReplacement(root.dir);
   const marker = path.join(root.dir, '.company' + REPLACING);
   injectSyncFailure(t, file => file === root.dir && !fs.existsSync(marker));

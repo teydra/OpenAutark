@@ -6,6 +6,7 @@
 // Owns: these assertions only.
 
 import '../db/synthetic-replacement.ts';
+import { assertRejected, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -55,6 +56,13 @@ test('backup carries the agent folders; restore brings them back with the databa
 
     f.org.update(agent.id, { instructions: 'Changed later.' });
     rmSync(skillDir, { recursive: true, force: true });
+    if (windows) {
+      core.stop();
+      await assertRejected(f.root, () => f.portability.restore(backup.path));
+      assert.equal(text(f.paths.data, 'agents', agent.id, 'SYSTEM.md'), 'Changed later.\n');
+      assert.equal(existsSync(skillDir), false);
+      return;
+    }
     await f.portability.restore(backup.path);
     core.stop();
     f.db.close();
@@ -118,6 +126,10 @@ function withHomes(f: PortabilityFixture) {
 async function backupAndRestore(f: PortabilityFixture, core: AgentCore, before?: () => void): Promise<void> {
   const backup = await f.portability.backup();
   before?.();
+  if (windows) {
+    core.stop();
+    return assertRejected(f.root, () => f.portability.restore(backup.path));
+  }
   await f.portability.restore(backup.path);
   core.stop();
   f.db.close();
@@ -132,6 +144,7 @@ test('restored on the same PC the approved home stays', async () => {
     const { far, outside, manifest } = withHomes(f);
     await backupAndRestore(f, core);
     assert.equal(manifest(far.id).home, outside);
+    if (windows) return assert.equal(existsSync(path.join(f.paths.data, 'restore-result.json')), false);
     assert.equal((JSON.parse(text(f.paths.data, 'restore-result.json')) as { homes?: unknown }).homes, undefined, 'nothing cleared, nothing named');
   } finally { f.cleanup(); }
 });

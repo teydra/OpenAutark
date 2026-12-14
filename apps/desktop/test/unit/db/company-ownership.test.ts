@@ -7,11 +7,11 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { companyOwnership, REPLACING } from '../../../src/host/company-ownership.ts';
+import { companyOwnership, replacementEnabled, replacementPolicy, REPLACING, RESTORE_MARKER } from '../../../src/host/company-ownership.ts';
+import { assertDisabled, requestToken, unchanged, windows } from './replacement-refusal.ts';
 import { spawn } from '../../../src/host/child-process.ts';
 import { readSchema } from '../../../src/host/aside-profile.ts';
 import { createNodeHost } from '../../../src/runtime/host-node.ts';
-import { createRuntime } from '../../../src/runtime/main.ts';
 import type { Host } from '../../../src/runtime/host.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -27,6 +27,7 @@ const conflict = { code: 'conflict' };
 async function assertStartupBlocked(dir: string) {
   const options = { dataDir: dir, resourcesDir: dir, workspaceDir: dir, staticDir: dir, version: 'test', launchToken: 'test', fakeEngine: true };
   assert.throws(() => createNodeHost(options), conflict);
+  const { createRuntime } = await import('../../../src/runtime/main.ts');
   for (const kind of ['electron', 'node'] as const) {
     const host = { kind, app: { dataDir: dir } } as Host;
     await assert.rejects(createRuntime({ ...options, host }), conflict);
@@ -49,9 +50,13 @@ for (const entry of ['restore', 'repair']) {
       migrate(db, { until });
       db.close();
     }
+    // The test mock verifies clients. Windows must still veto replacement.
+    assert.equal(replacementPolicy.verified(), true);
+    assert.equal(replacementEnabled(), !windows);
     if (entry === 'restore') {
       writeFileSync(path.join(backup, 'manifest.json'), JSON.stringify({ format: 'workforce-backup', createdAt: 1 }));
-      stageRestore(dir, backup, 1);
+      if (windows) assertDisabled(root, () => stageRestore(dir, backup, 1));
+      else stageRestore(dir, backup, 1);
     } else {
       writeFileSync(path.join(backup, 'copy.json'), JSON.stringify({ id: 'copy', appVersion: 'test', schema: 114, createdAt: 1 }));
     }
@@ -84,7 +89,8 @@ for (const entry of ['restore', 'repair']) {
     for (const readonly of [true, false]) {
       const db = new Db(file, { readonly });
       try {
-        assert.deepEqual(await once(start('attempt'), 'exit'), [42, null], 'ownership conflict');
+        assert.deepEqual(await once(start('probe'), 'exit'), [42, null], 'exclusive lease conflicts with an open database');
+        if (!windows) assert.deepEqual(await once(start('attempt'), 'exit'), [42, null], 'ownership conflict');
         assert.deepEqual(readFileSync(file), original);
         assert.equal(readdirSync(dir).some(name => name.startsWith('before-')), false);
         assert.equal(dataSchema(dir), 113);
@@ -101,9 +107,50 @@ for (const entry of ['restore', 'repair']) {
     {
       using leases = new DisposableStack();
       assert.ok(droppedLoginFiles(app, accounts, account, [], leases).length);
-      assert.deepEqual(await once(start('attempt'), 'exit'), [42, null], 'cleanup holds the lease until deletion finishes');
+      assert.deepEqual(await once(start('probe'), 'exit'), [42, null], 'cleanup holds the lease until deletion finishes');
+      if (!windows) assert.deepEqual(await once(start('attempt'), 'exit'), [42, null], 'cleanup excludes replacement');
     }
     assert.equal(upgradePending(file), true);
+
+    async function assertArrivalsBlocked() {
+      assert.throws(() => companyOwnership(dir, 'exclusive'), conflict);
+      assert.throws(() => new Db(file, { readonly: true }), conflict);
+      assert.throws(() => new Db(file), conflict);
+      assert.throws(() => openDatabase({ file, dataDir: dir, version: 'test' }), conflict);
+      assert.equal(dataSchema(dir), undefined);
+      assert.equal(readSchema(file), undefined);
+      assert.equal(upgradePending(file), false);
+      assert.deepEqual(cleanup(), []);
+      await assertStartupBlocked(dir);
+      assert.throws(() => OldDb.open(dir, root), conflict);
+    }
+
+    // No replacement call or intent file participates in this exclusion.
+    assert.deepEqual(await once(start('probe'), 'exit'), [0, null]);
+    const holder = start('exclusive');
+    const released = once(holder, 'exit');
+    try {
+      await waitFor(holder, 'exclusive');
+      await assertArrivalsBlocked();
+      writeFileSync(path.join(dir, 'exclusive'), '');
+      assert.deepEqual(await released, [0, null]);
+    } finally {
+      if (holder.exitCode === null && !holder.signalCode) holder.kill('SIGKILL');
+      await released;
+    }
+    assert.equal(dataSchema(dir), 113);
+    assert.deepEqual(readFileSync(file), original);
+    assert.ok(cleanup().length);
+    for (const readonly of [true, false]) new Db(file, { readonly }).close();
+    if (windows) {
+      if (entry === 'restore') writePendingRestore(dir, backup);
+      const check = unchanged(root);
+      assert.deepEqual(await once(start('refuse'), 'exit'), [0, null]);
+      check();
+      assert.deepEqual(await once(start('veto'), 'exit'), [0, null]);
+      check();
+      return;
+    }
 
     for (const crash of [true, false]) {
       const proc = start('pause');
@@ -112,16 +159,8 @@ for (const entry of ['restore', 'repair']) {
         for (const stage of ['validation', 'moved', 'promoted']) {
           await waitFor(proc, stage);
           assert.equal(existsSync(file), stage !== 'moved');
-          assert.throws(() => companyOwnership(dir, 'exclusive'), conflict);
           if (entry === 'restore') assert.throws(() => companyOwnership(backup, 'shared'), conflict);
-          assert.throws(() => new Db(file, { readonly: true }), conflict);
-          assert.throws(() => openDatabase({ file, dataDir: dir, version: 'test' }), conflict);
-          assert.equal(dataSchema(dir), undefined);
-          assert.equal(readSchema(file), undefined);
-          assert.equal(upgradePending(file), false);
-          assert.deepEqual(cleanup(), []);
-          await assertStartupBlocked(dir);
-          assert.throws(() => OldDb.open(dir, root), conflict);
+          await assertArrivalsBlocked();
           if (crash) {
             proc.kill('SIGKILL');
             break;
@@ -147,6 +186,11 @@ for (const entry of ['restore', 'repair']) {
   });
 }
 
+// Simulate a request left by an earlier client without enabling staging.
+function writePendingRestore(dir: string, folder: string) {
+  writeFileSync(path.join(dir, RESTORE_MARKER), JSON.stringify({ format: 'workforce-restore', version: 1, path: folder, stagedAt: 1 }), { flag: 'wx' });
+}
+
 // Capture a real uncheckpointed transaction. A bare main file lacks the
 // committed row, so reopening without its WAL would silently lose work.
 function snapshot(root: string, dir: string, schema: number) {
@@ -161,8 +205,12 @@ function snapshot(root: string, dir: string, schema: number) {
 }
 
 for (const entry of ['repair', 'restore', 'fresh', 'bring', 'aside']) {
-  for (const stage of entry === 'aside' ? ['moved'] : ['moved', 'promoted']) {
-    test(`${entry} killed after ${stage} refuses restart and preserves the login and original WAL`, async t => {
+  const stages = entry === 'aside' ? ['moved'] : ['moved', 'promoted'];
+  for (const stage of ['refuse', ...stages]) {
+    const title = stage === 'refuse' ? `${entry} default refusal preserves the login, markers and original WAL`
+      : windows ? `${entry} killed after ${stage} — Windows veto prevents the move, no kill`
+      : `${entry} killed after ${stage} refuses restart and preserves the login and original WAL`;
+    test(title, async t => {
       const root = mkdtempSync(path.join(os.tmpdir(), 'wf-interrupt-'));
       t.after(() => rmSync(root, { recursive: true, force: true }));
       const more = path.join(root, 'companies');
@@ -184,15 +232,35 @@ for (const entry of ['repair', 'restore', 'fresh', 'bring', 'aside']) {
         copyFileSync(path.join(root, 'fixture.db'), path.join(incoming, 'workforce.db'));
         if (entry === 'restore') {
           writeFileSync(path.join(incoming, 'manifest.json'), JSON.stringify({ format: 'workforce-backup', createdAt: 1 }));
-          stageRestore(dir, incoming, 1);
+          if (stage === 'refuse' || windows) writePendingRestore(dir, incoming);
+          else stageRestore(dir, incoming, 1);
         } else {
           writeFileSync(path.join(dir, 'old-profile.json'), JSON.stringify({ path: incoming, at: 1, reason: 'older_schema' }));
         }
       }
       const run = (folder: string, mode: string) => once(spawn(process.execPath, [child, folder, entry, mode], { timeout: 15000, stdio: 'inherit' }), 'exit');
-      const [status, signal] = await run(dir, 'kill-' + stage);
-      if (process.platform !== 'win32') assert.equal(signal, 'SIGKILL');
-      else assert.notEqual(status, 0);
+      if (stage === 'refuse' || windows) {
+        // The first schema peek can rebuild the copied SHM index.
+        if (entry === 'aside') assert.equal(readSchema(path.join(dir, 'workforce.db')), 90);
+        if (entry === 'repair') {
+          const repair = { code: 'migration_failed', version: 'test', at: 1 };
+          writeFileSync(path.join(dir, 'boot.json'), JSON.stringify({ phase: 'repair', attempts: 1, version: 'test', at: 1, repair }));
+        }
+        // Also preserve an earlier completion record if one already exists.
+        if (stage === 'promoted') writeFileSync(path.join(dir, 'restore-result.json'), JSON.stringify({ ok: true, at: 1, from: 'previous' }));
+        if (entry === 'fresh' || entry === 'bring') {
+          writeFileSync(path.join(dir, `.repair-fresh-${requestToken}.json`),
+            JSON.stringify({ version: 'test', at: Date.now(), restore: entry === 'bring', appSchema: 114 }));
+        }
+        const check = unchanged(more);
+        assert.deepEqual(await run(dir, stage === 'refuse' ? 'refuse' : 'veto'), [0, null]);
+        assert.deepEqual(readFileSync(path.join(dir, 'workforce.db')), old[0]);
+        assert.deepEqual(readFileSync(path.join(dir, 'workforce.db-wal')), old[1]);
+        check();
+        return;
+      }
+      const [, signal] = await run(dir, 'kill-' + stage);
+      assert.equal(signal, 'SIGKILL');
       assert.equal(readFileSync(path.join(more, 'interrupted'), 'utf8'), stage);
       const alias = path.join(root, 'alias');
       symlinkSync(more, alias, 'junction');
@@ -219,6 +287,28 @@ for (const entry of ['repair', 'restore', 'fresh', 'bring', 'aside']) {
     });
   }
 }
+
+test('preexisting synthetic intent blocks startup and login cleanup through a junction without an interrupted replacement', async t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-intent-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const more = path.join(root, 'companies');
+  const dir = path.join(more, 'second');
+  const home = path.join(more, 'logins', 'codex', 'a');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(path.join(home, 'auth.json'), 'keep');
+  mkdirSync(dir);
+  snapshot(root, dir, 113);
+  const alias = path.join(root, 'alias');
+  symlinkSync(more, alias, 'junction');
+  const target = path.join(alias, 'second');
+  assert.ok(droppedLoginFiles({ companies: { first: path.join(root, 'first'), dir: alias }, dataDir: path.join(root, 'first') },
+    path.join(alias, 'logins'), { id: 'a', provider: 'codex', auth: 'cli', home: path.join(alias, 'logins', 'codex', 'a') }, []).length);
+  writeFileSync(path.join(more, '.second' + REPLACING), JSON.stringify({ dir, destination: path.join(more, 'second-old'), files: readdirSync(dir) }));
+  const check = unchanged(more);
+  await assertStartupBlocked(target);
+  assert.deepEqual(await once(spawn(process.execPath, [child, target, 'aside', 'restart'], { timeout: 15000, stdio: 'inherit' }), 'exit'), [0, null]);
+  check();
+});
 
 test('directory aliases share ownership, file aliases and orphan sidecars fail closed', t => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'wf-alias-'));
