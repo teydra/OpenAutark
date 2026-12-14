@@ -88,7 +88,7 @@ test('the card of a tool ask says who asks, the whole question and its context; 
   assert.match(card, /<Markdown text=\{props\.text\} \/>/);
   assert.match(card, /'Show all'/);
   assert.match(card, /<AskBlock block=\{shownBlock\(view\.block, view\)\} target=\{target\} authorId=\{view\.fromId\}/);
-  assert.match(card, /\{props\.who \?\? `\$\{view\.from\} asks`\}/);
+  assert.match(card, /\{view\.from\} asks/);
   assert.match(card, /openTask\(about\.id\)/, 'about which task – a click opens it (its chat)');
   const code = (file: string) => read(file).split('\n').filter((line) => !line.trimStart().startsWith('//')).join('\n');
   for (const file of ['blocks/AskBlock.tsx', 'blocks/AskCard.tsx', 'tasks/TodoWidget.tsx']) assert.doesNotMatch(code(file), /\bbare\b/, `${file}: no bare variant`);
@@ -100,7 +100,7 @@ test('a click turns the card into its receipt and the person\'s line stands in t
   const view = askView(task, names);
   // What AskCard hands AskBlock and reads back: one target, so the receipt AskBlock notes is the one the card shows.
   const card = read('blocks/AskCard.tsx');
-  assert.match(card, /const target: AskTarget = \{ kind: 'task', taskId: view\.taskId \};\n\s+const own = useAnswered\(target\);/);
+  assert.match(card, /const target: AskTarget = \{ kind: 'task', taskId: view\.taskId \};\n\s+const receipt = useAnswered\(target\);/);
   assert.match(read('blocks/AskBlock.tsx'), /await submitAnswer\(target, answer\);\n\s+const summary = receiptFor\(block, answer\);[^]*noteAnswered\(target, summary\)/);
   const target = { kind: 'task' as const, taskId: view.taskId };
   assert.equal(answeredOf(target), undefined, 'open');

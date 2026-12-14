@@ -35,11 +35,11 @@ function open(row: CalendarEvent): void {
 }
 
 /** One entry as a button; `grab` is where in it the drag took hold (kept, so it lands where it looks). */
-function Entry(props: { view: View; row: CalendarEvent; time?: string; style?: Record<string, string> }) {
+function Entry(props: { view: View; row: CalendarEvent; time?: string; style?: Record<string, string>; short?: boolean }) {
   const { view, row } = props;
   const title = view.titleOf(row);
   return (
-    <button type="button" class={`cal-entry ${row.kind}${row.ownerId === 'company' ? ' company' : ''}${chipOf(row) !== 'mine' && row.ownerId !== 'company' ? ' connected' : ''}${row.state === 'done' ? ' done' : ''}`}
+    <button type="button" class={`cal-entry ${row.kind}${row.ownerId === 'company' ? ' company' : ''}${chipOf(row) !== 'mine' && row.ownerId !== 'company' ? ' connected' : ''}${row.state === 'done' ? ' done' : ''}${props.short ? ' short' : ''}`}
       style={props.style} title={props.time ? `${props.time} ${title}` : title} draggable={movable(row)}
       onDragStart={(event) => {
         const grab = event.clientY - (event.currentTarget as HTMLElement).getBoundingClientRect().top;
@@ -98,7 +98,7 @@ function Column(props: { view: View; date: string; items: Placed[]; nowMinute?: 
       {Array.from({ length: 24 }, (_, hour) => <span key={`h${hour}`} class="cal-line" style={{ top: `${hour * HOUR_PX}px` }} />)}
       {props.nowMinute !== undefined && <span class="cal-now" style={{ top: `${px(props.nowMinute)}px` }} />}
       {props.items.map((item) => (
-        <Entry key={item.row.id} view={view} row={item.row} time={`${hhmm(item.from)}–${hhmm(item.to % DAY_MINUTES)}`}
+        <Entry key={item.row.id} view={view} row={item.row} time={`${hhmm(item.from)}–${hhmm(item.to % DAY_MINUTES)}`} short={item.to - item.from < 50}
           style={{ top: `${px(item.from)}px`, height: `${Math.max(px(item.to - item.from), 18)}px`, left: `${(item.lane / item.lanes) * 100}%`, width: `${100 / item.lanes}%` }} />
       ))}
     </div>
