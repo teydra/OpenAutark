@@ -80,8 +80,15 @@ function skipList() {
 
 /** A larger text is refused (an export of thousands of logins is far smaller). */
 export const MAX_IMPORT_CHARS = 5 * 1024 * 1024;
-/** At most this many rows are read. */
+/** The CSV import limit and the existing direct browser read cap. */
 export const MAX_IMPORT_ROWS = 10_000;
+
+/** Only this count-based explanation is safe to pass through the guided export. */
+export class CsvLimitError extends Error {
+  constructor(count: number, unit: 'saved logins' | 'entries') {
+    super(`This CSV contains ${count.toLocaleString('en-US')} ${unit}. Nothing was imported from it. The original CSV is unchanged. Split it into files with at most ${MAX_IMPORT_ROWS.toLocaleString('en-US')} ${unit} each, keeping the header in each file.`);
+  }
+}
 /** The format of a CSV with a password column that no known browser or password manager wrote (e.g. a project's users.csv). */
 export const GENERIC_EXPORT = 'a password export';
 /** The format of the app's own export (secrets/export.ts). */
@@ -154,43 +161,54 @@ function delimiterOf(text: string): string {
 
 /**
  * RFC 4180 rows: quoted fields with "" escapes and line breaks; CRLF or LF; a leading BOM dropped; empty lines skipped.
- * `broken` (optional) gets the index of each row whose quotes are wrong – a quote inside a plain field, text after a closing
- * quote, a quote never closed – so a caller can skip such a row instead of trusting a guessed split.
+ * Yield one logical record at a time so an import can count to the end without collecting the entire CSV.
  */
-export function parseCsv(input: string, maxRows = MAX_IMPORT_ROWS + 1, broken?: Set<number>): string[][] {
+function* csvRows(input: string) {
   const text = input.replace(/^﻿/, '');
   const delimiter = delimiterOf(text);
-  const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
   let quoted = false;
+  let broken = false;
   let i = 0;
-  const endRow = () => {
-    row.push(field);
-    if (row.length > 1 || row[0].trim()) rows.push(row);
-    row = [];
-    field = '';
-  };
-  while (i < text.length && rows.length < maxRows) {
+  while (i < text.length) {
     const char = text[i];
     if (quoted) {
       if (char === '"' && text[i + 1] === '"') { field += '"'; i += 2; continue; }
       if (char === '"') {
         quoted = false; i++;
         const next = text[i];
-        if (next !== undefined && next !== delimiter && next !== '\r' && next !== '\n') broken?.add(rows.length); // text after the closing quote
+        if (next !== undefined && next !== delimiter && next !== '\r' && next !== '\n') broken = true; // text after the closing quote
         continue;
       }
       field += char; i++; continue;
     }
     if (char === '"' && !field.trim()) { field = ''; quoted = true; i++; continue; }
-    if (char === '"') broken?.add(rows.length); // a quote inside a plain field
+    if (char === '"') broken = true; // a quote inside a plain field
     if (char === delimiter) { row.push(field); field = ''; i++; continue; }
-    if (char === '\r' || char === '\n') { endRow(); i += char === '\r' && text[i + 1] === '\n' ? 2 : 1; continue; }
+    if (char === '\r' || char === '\n') {
+      row.push(field);
+      if (row.length > 1 || row[0].trim()) yield { row, broken };
+      row = [];
+      field = '';
+      broken = false;
+      i += char === '\r' && text[i + 1] === '\n' ? 2 : 1;
+      continue;
+    }
     field += char; i++;
   }
-  if (quoted) broken?.add(rows.length); // the last quote is never closed
-  if (rows.length < maxRows && (field || row.length)) endRow();
+  if (row.length || field.trim()) yield { row: [...row, field], broken: broken || quoted };
+}
+
+/** A bounded preview (e.g. just the browser header), optionally reporting rows with malformed quotes. */
+export function parseCsv(input: string, maxRows = MAX_IMPORT_ROWS + 1, broken?: Set<number>): string[][] {
+  const rows: string[][] = [];
+  if (maxRows <= 0) return rows;
+  for (const record of csvRows(input)) {
+    if (record.broken) broken?.add(rows.length);
+    rows.push(record.row);
+    if (rows.length >= maxRows) break;
+  }
   return rows;
 }
 
@@ -238,39 +256,46 @@ function metaOf(get: (column: 'description' | 'tags' | 'route') => string | unde
 }
 
 function fromCsv(text: string, fileName?: string): ParsedExport {
-  const broken = new Set<number>();
-  const rows = parseCsv(text, undefined, broken);
-  if (!rows.length) throw new Error('The file is empty.');
-  const [header, ...body] = rows;
+  const rows = csvRows(text);
+  const first = rows.next();
+  if (first.done) throw new Error('The file is empty.');
+  const header = first.value.row;
   const columns = columnsOf(header);
   if (columns.password === undefined) throw new Error('No password column found. Export the passwords as CSV (or Bitwarden JSON) and choose that file.');
-  if (body.length > MAX_IMPORT_ROWS) throw new Error(`The file has more than ${MAX_IMPORT_ROWS} entries.`);
   const get = (row: string[], column: Column) => (columns[column] === undefined ? undefined : clean(row[columns[column]!]));
   const items: ImportedItem[] = [];
   const skips = skipList();
-  for (const [rowIndex, row] of body.entries()) {
-    if (broken.has(rowIndex + 1)) { skips.skip(`row ${rowIndex + 2}`, 'its quotes are broken, so the columns cannot be told apart'); continue; } // no name: a guessed split could put a password in it
+  let rowNumber = 1;
+  let count = 0;
+  let logins = 0;
+  for (const { row, broken } of rows) {
+    rowNumber++;
+    if (broken) { skips.skip(`row ${rowNumber}`, 'its quotes are broken, so the columns cannot be told apart'); continue; } // no name: a guessed split could put a password in it
     const type = get(row, 'type')?.toLowerCase();
     const kind = get(row, 'kind')?.toLowerCase();
     const password = columns.password === undefined ? undefined : row[columns.password]; // a password keeps its spaces
     const name = get(row, 'name')?.slice(0, 120);
     const notes = get(row, 'notes');
     const meta = metaOf((column) => get(row, column));
-    const label = name ?? safeUrl(get(row, 'url')) ?? get(row, 'username') ?? `row ${rowIndex + 2}`;
+    const label = name ?? safeUrl(get(row, 'url')) ?? get(row, 'username') ?? `row ${rowNumber}`;
     const number = get(row, 'number');
     if (kind === 'card' && number) {
+      if (++count > MAX_IMPORT_ROWS) continue;
       const [expiry, cvc, holder] = [get(row, 'expiry'), get(row, 'cvc'), get(row, 'holder')];
       items.push({ type: 'card', number, ...(name ? { name } : {}), ...(holder ? { holder } : {}), ...(expiry ? { expiry } : {}), ...(cvc ? { cvc } : {}), ...(notes ? { notes } : {}), ...meta });
       continue;
     }
     if (kind && (SECRET_KINDS as readonly string[]).includes(kind)) { // a single secret of the app's own export
       if (!name || !password?.trim()) { skips.skip(label, !name ? 'a single secret without a name' : 'the value is empty'); continue; }
+      if (++count > MAX_IMPORT_ROWS) continue;
       const url = safeUrl(get(row, 'url'));
       items.push({ type: 'value', name, value: password.replace(/\u0000/g, ''), kind: kind as SecretInfo['kind'], ...(url ? { url } : {}), ...meta });
       continue;
     }
     if (type && type !== 'login' && type !== '1' && type !== 'password') { skips.skip(label, `its type is "${type.slice(0, 40)}", not a login`); continue; }
     if (!password?.trim()) { skips.skip(label, 'the password is empty'); continue; }
+    logins++;
+    if (++count > MAX_IMPORT_ROWS) continue;
     const url = safeUrl(get(row, 'url'));
     const item: ImportedLogin = { type: 'login', password: password.replace(/\u0000/g, ''), ...meta };
     const username = get(row, 'username');
@@ -284,6 +309,8 @@ function fromCsv(text: string, fileName?: string): ParsedExport {
     if (folder) item.folder = folder.slice(0, 80);
     items.push(item);
   }
+  if (logins > MAX_IMPORT_ROWS) throw new CsvLimitError(logins, 'saved logins');
+  if (count > MAX_IMPORT_ROWS) throw new CsvLimitError(count, 'entries');
   return { format: formatOf(header, fileName), items, skipped: skips.count, skippedEntries: skips.entries };
 }
 
