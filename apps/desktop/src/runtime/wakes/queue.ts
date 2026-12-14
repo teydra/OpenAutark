@@ -95,6 +95,18 @@ export class WakeQueueImpl implements WakeQueue {
       CREATE TEMP TABLE IF NOT EXISTS wake_initiator (id TEXT PRIMARY KEY, member_id TEXT NOT NULL, message_id TEXT NOT NULL, message_seq INTEGER NOT NULL);
       CREATE TEMP TRIGGER IF NOT EXISTS forget_wake_initiator AFTER DELETE ON main.wakes
       BEGIN DELETE FROM wake_initiator WHERE id = old.id; END;
+
+      -- Sync can rewrite a human message in place without changing its seq or setting edited_at.
+      -- Compare the fields written by MessageRepo so an identical replay keeps its evidence.
+      CREATE TEMP TRIGGER IF NOT EXISTS forget_changed_message_initiators AFTER UPDATE ON main.messages
+      WHEN old.author_kind = 'human' AND (
+        old.seq IS NOT new.seq OR old.body IS NOT new.body OR old.state IS NOT new.state
+        OR old.meta IS NOT new.meta OR old.edited_at IS NOT new.edited_at
+        OR old.attachments IS NOT new.attachments OR old.mentions IS NOT new.mentions
+        OR old.kind IS NOT new.kind OR old.silent IS NOT new.silent
+        OR old.priority IS NOT new.priority OR old.created_at IS NOT new.created_at
+      )
+      BEGIN DELETE FROM wake_initiator WHERE message_id = old.id; END;
     `);
   }
 

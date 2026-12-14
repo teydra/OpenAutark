@@ -5,6 +5,7 @@ import { TestClient, fakeExtras, s1Table } from '../rpc/s1-helpers.ts';
 import { boot } from '../integration/world.ts';
 import { agent } from '../chat/harness.ts';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
+import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { register as people } from '../../../src/runtime/rpc/handlers/people.ts';
 import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import type { WakeQueue } from '../../../src/runtime/contracts.ts';
@@ -89,9 +90,39 @@ test('a task thread and a message that answers a waiting task still wake without
   assert.ok(calls.every(([wake, evidence]) => wake.taskId === task.id && evidence === undefined));
 });
 
-test('named member RPC reaches the real run row, while an uncertified send stays unresolved', async t => {
-  for (const secure of [true, false]) {
-    await t.test(secure ? 'verified token session' : 'insecure token session', async () => {
+test('synced mentions invalidate pending and claimed evidence only for the changed message', async t => {
+  const { anna, direct, chats, services, db, wakes } = await setup(t);
+  const recipients = ['ag_manager', 'ag_research'];
+  const group = chats.create({ agentIds: recipients, people: [anna.person.id], createdBy: 'human' });
+  const sent = await anna.client.call<Message>('messages.send', {
+    conversationId: group.id, body: 'Check the dates.', mentions: recipients,
+  });
+  await anna.client.call('messages.send', { conversationId: direct.id, body: 'Check the title.' });
+  const claimed = wakes.claim('ag_manager');
+  const table = TABLE.get('messages')!;
+  const wire = readRow(services, table, sent.id, 'dev_local')!;
+  db.tx(() => table.write!({ ...wire, mentions: '[]' }, { s: services, first: false }, true));
+  assert.deepEqual(chats.message(sent.id)?.mentions, []);
+  const pending = wakes.claim('ag_research');
+  assert.equal(claimed.length, 1);
+  assert.equal(pending.length, 2);
+  for (const wake of [...claimed, ...pending]) {
+    assert.equal(wakes.takeRunInitiator([wake.id], () => true), wake.conversationId === direct.id ? anna.person.id : undefined);
+  }
+});
+
+test('member RPC delivers once and attributes only an unchanged, verified message', async t => {
+  const body = 'Please check the release notes.';
+  const replacement = 'Please check the dates.';
+  for (const { name, secure = true, updates = [], rollback, attributed } of [
+    { name: 'verified token session', attributed: true },
+    { name: 'insecure token session', secure: false, attributed: false },
+    { name: 'identical sync', updates: [body], attributed: true },
+    { name: 'sync rollback', updates: [replacement], rollback: true, attributed: true },
+    { name: 'sync replacement', updates: [replacement], attributed: false },
+    { name: 'sync change then revert', updates: [replacement, body], attributed: false },
+  ]) {
+    await t.test(name, async () => {
       const w = boot({ agents: [agent('ag_reader', 'Reader')], brain: async () => ({ text: '<idle/>' }) });
       const { services, db, clock, bus } = w;
       services.catalog.list = () => { throw new Error('test router does not use catalog'); };
@@ -112,14 +143,29 @@ test('named member RPC reaches the real run row, while an uncertified send stays
         assert.equal(scope?.kind, 'person');
         const client = new TestClient(server, { ...scope, secure });
         const chat = w.chats.create({ agentIds: ['ag_reader'], people: [person.id], createdBy: 'human' });
-        await client.call('messages.send', { conversationId: chat.id, body: 'Please check the release notes.' });
+        const sent = await client.call<Message>('messages.send', { conversationId: chat.id, body });
+        const original = w.chats.message(sent.id)!;
+        const table = TABLE.get('messages')!;
+        const wire = readRow(services, table, sent.id, 'dev_local')!;
+        for (const text of updates) {
+          const sync = () => db.tx(() => {
+            table.write!({ ...wire, body: text }, { s: services, first: false }, true);
+            if (rollback) throw new Error('test rollback');
+          });
+          if (rollback) assert.throws(sync, /test rollback/);
+          else sync();
+        }
+        const delivered = rollback ? body : updates.at(-1) ?? body;
+        assert.deepEqual(w.chats.message(sent.id), { ...original, body: delivered });
         w.start();
         await w.settle();
+        assert.equal(w.turns.length, 1);
+        assert.ok(w.turns[0]!.input.includes(delivered));
         const runs = w.runs.list('ag_reader', 10);
         assert.equal(runs.length, 1);
         const runId = runs[0]!.id;
         const row = db.get<{ initiator_person_id: string | null }>('SELECT initiator_person_id FROM runs WHERE id = ?', [runId]);
-        assert.equal(row?.initiator_person_id, secure ? person.id : null);
+        assert.equal(row?.initiator_person_id, attributed ? person.id : null);
         assert.ok(!('initiatorPersonId' in w.runs.get(runId)!));
       } finally {
         w.crash();
