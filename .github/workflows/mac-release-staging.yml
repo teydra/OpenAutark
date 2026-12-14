@@ -93,7 +93,7 @@ jobs:
           sparse-checkout: .github/release-ci
       - name: Pin the internal recipient and age tool before packaging
         if: inputs.release_tag == 'internal-mac-836f74bdf'
-        run: python3 -I mac-policy/.github/release-ci/mac_internal_age.py install
+        run: cd mac-policy && python3 -I .github/release-ci/mac_internal_age.py install
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24.22.2'
@@ -139,7 +139,7 @@ jobs:
       - name: Seal the internal unsigned wrapper before any artifact upload
         if: inputs.release_tag == 'internal-mac-836f74bdf'
         id: seal
-        run: python3 -I mac-policy/.github/release-ci/mac_internal_age.py seal
+        run: cd mac-policy && python3 -I .github/release-ci/mac_internal_age.py seal
       - name: Upload only the encrypted internal wrapper
         if: inputs.release_tag == 'internal-mac-836f74bdf'
         id: sealed
