@@ -17,7 +17,7 @@
 // that holds the phone (UseState.Run, the step's `job`) as one phoneUse.line – no chat line – and ends that run's open question
 // or its phone.wait – personWrote); the AI's screenshot leaves it out and its own
 // gestures pass through it – unless it asks for the screen as the person sees it (`bubble`, to check Autark's own
-// overlays): then screenshot keeps the bubble and the to-do button, ui_tree lists both first (ScreenTree.withOverlays)
+// overlays): then screenshot can keep closed controls, ui_tree lists both first (ScreenTree.withOverlays)
 // and bubble_tap lets the to-do button take the finger. The AI's bubble never takes one: Pause, ✕ and the answers to its
 // questions stay the person's. Who has the phone is UseState (owner 10.11.2026 16:18, 15.11.2026, 20.11.2026): their Pause
 // holds until Continue, their ✕ ends the job for good; a touch or typing of the person changes nothing – the AI's next
@@ -63,6 +63,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import com.teydralab.autark.android.R;
 import com.teydralab.autark.android.relay.Json;
 
 public final class UseService extends AccessibilityService {
@@ -170,6 +171,8 @@ public final class UseService extends AccessibilityService {
 
     /** Tells the listener again (the person just agreed to the disclosure: UseLink reports "ready"). */
     public static void notifyChanged() {
+        UseService service = current;
+        if (service != null) service.startButton();
         Runnable listener = changed;
         if (listener != null) listener.run();
     }
@@ -181,6 +184,7 @@ public final class UseService extends AccessibilityService {
     }
 
     @Override protected void onServiceConnected() {
+        BubbleTyping.connect(this);
         bubble = new UseBubble(this, new UseBubble.Person() {
             @Override public void pause() { synchronized (state) { if (state.pause()) show(); } }
             @Override public void resume() { synchronized (state) { if (state.resume()) show(); } }
@@ -192,8 +196,7 @@ public final class UseService extends AccessibilityService {
         current = this;
         notices = new Notices(this);
         awake = new Awake(this);
-        todo = new TodoButton(this);
-        todo.start();
+        startButton();
         // Turned on by hand in Android's settings without the in-app disclosure: show it now (on "Not now" it switches itself off).
         if (!UseConsent.agreed(this)) {
             try { startActivity(new Intent(this, UseDisclosure.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
@@ -201,6 +204,13 @@ public final class UseService extends AccessibilityService {
         } else com.teydralab.autark.android.PhoneUseAsk.settle(this); // on and agreed: the standing request ("Let the AI use this phone") goes
         Runnable listener = changed;
         if (listener != null) listener.run();
+    }
+
+    /** Main thread, both when already agreed and when the disclosure returns while connected. */
+    private void startButton() {
+        if (todo != null || !UseConsent.agreed(this)) return;
+        todo = new TodoButton(this);
+        todo.start();
     }
 
     @Override public boolean onUnbind(Intent intent) {
@@ -306,6 +316,7 @@ public final class UseService extends AccessibilityService {
                 if (say) throw new UseError("ended", "The person ended my phone use for this task with ✕, so the bubble stays closed for it; I tell them in the chat.");
                 throw new UseError(refused.code, refused.message);
             }
+            if ("screenshot".equals(op)) target.beginScreenshot(step);
             state.present(step, sameJob -> bubble.stepFrom(by, step, sameJob));
             Awake hold = awake;
             if (hold != null) hold.step();
@@ -317,21 +328,21 @@ public final class UseService extends AccessibilityService {
             }
             show();
         }
-        return () -> runStep(step, op, args, job, by);
+        return () -> runStep(step, op, args);
     }
 
-    private Object runStep(UseState.Run step, String op, Map<String, Object> args, String job, String by) throws UseError {
+    private Object runStep(UseState.Run step, String op, Map<String, Object> args) throws UseError {
         TodoButton button = todo;
         if (button != null) button.clearAgent(); // an open panel moves below the AI's bubble (it would cover its buttons)
         try {
             switch (op) {
-                case "ui_tree": return tree(job, Boolean.TRUE.equals(args.get("bubble")));
-                case "screenshot": return screenshot(job, Boolean.TRUE.equals(args.get("bubble")));
-                case "tap": tap(job, num(args, "x"), num(args, "y"), false); return Json.map();
+                case "ui_tree": return tree(step, Boolean.TRUE.equals(args.get("bubble")));
+                case "screenshot": return screenshot(step, Boolean.TRUE.equals(args.get("bubble")));
+                case "tap": tap(step, num(args, "x"), num(args, "y"), false); return Json.map();
                 // An op of its own: an app that does not know it touches nothing, where an unknown argument would tap the app below.
-                case "bubble_tap": tap(job, num(args, "x"), num(args, "y"), true); return Json.map();
+                case "bubble_tap": tap(step, num(args, "x"), num(args, "y"), true); return Json.map();
                 case "swipe": swipe(num(args, "x1"), num(args, "y1"), num(args, "x2"), num(args, "y2"), (long) num(args, "durationMs"), args.get("via")); return Json.map();
-                case "type": { String now = type(job, Json.str(args, "text")); return now == null ? Json.map() : Json.map("text", now); }
+                case "type": { String now = type(step, Json.str(args, "text")); return now == null ? Json.map() : Json.map("text", now); }
                 case "key": return Json.map("key", key(step, Json.str(args, "key")));
                 case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"));
                 case "record": return record(Json.num(args, "seconds", RECORD_SECONDS));
@@ -412,27 +423,37 @@ public final class UseService extends AccessibilityService {
 
     // ------------------------------------------------------------------ steps
 
-    private Map<String, Object> tree(String job, boolean asSeen) throws UseError {
+    private Map<String, Object> tree(UseState.Run step, boolean asSeen) throws UseError {
         String recording = RecordRule.whileRecording(recordClicks != null, "reading the screen (phone.ui_tree)");
         if (recording != null) throw new UseError("conflict", recording);
         if (asSeen) SystemClock.sleep(ShotHide.COMMIT_LIMIT_MS); // the bar this very step brought up is a window by now
-        AccessibilityNodeInfo root = root();
-        look(job, root);
+        // The panel can still expose its marked actions when the app beneath it has no readable root.
+        AccessibilityNodeInfo root = asSeen ? front() : root();
+        TypeTarget.Field field = focused(root);
+        String pkg = root == null ? null : str(root.getPackageName());
+        synchronized (state) {
+            if (state.presenting(step)) target.looked(step, pkg, field);
+        }
         if (!asSeen) return describeTree(root);
-        Map<String, Object> out = screenRows(ScreenTree.withOverlays(ownOverlays(), new Wrapped(root)));
+        Map<String, Object> out = screenRows(bubbleTree(root));
         out.put("bubble", true); // the PC knows by this that the app understood the question
         return out;
     }
 
-    /** My own overlay windows on the screen: the AI's bubble and the to-do button. */
-    private List<ScreenTree.Node> ownOverlays() {
+    /** Only the explicit bubble route includes controls from the floating activity. */
+    private List<Map<String, Object>> bubbleTree(AccessibilityNodeInfo app) {
+        ScreenTree.Node panel = null;
         List<ScreenTree.Node> out = new ArrayList<>();
         for (AccessibilityWindowInfo window : getWindows()) {
-            if (window.getType() != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
+            int type = window.getType();
+            if (type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && type != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
             AccessibilityNodeInfo root = window.getRoot();
-            if (root != null && getPackageName().equals(str(root.getPackageName()))) out.add(new Wrapped(root));
+            if (root == null || !getPackageName().equals(str(root.getPackageName()))) continue;
+            Wrapped node = new Wrapped(root);
+            if (type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) out.add(node);
+            else if (panel == null && ScreenTree.isPanel(node, getPackageName(), BubbleTyping.class.getName())) panel = node;
         }
-        return out;
+        return ScreenTree.withOverlays(out, app == null ? null : new Wrapped(app), panel);
     }
 
     private Map<String, Object> passiveTree() throws UseError {
@@ -451,42 +472,59 @@ public final class UseService extends AccessibilityService {
         return Json.map("nodes", rows, "screen", Json.map("width", screen[0], "height", screen[1]));
     }
 
-    private Map<String, Object> screenshot(String job, boolean asSeen) throws UseError {
+    private Map<String, Object> screenshot(UseState.Run step, boolean asSeen) throws UseError {
         String recording = RecordRule.whileRecording(recordClicks != null, "screenshots");
         if (recording != null) throw new UseError("conflict", recording);
-        if (Build.VERSION.SDK_INT < 30) throw new UseError("unavailable", "Screenshots need Android 11 or newer.");
-        AccessibilityNodeInfo root = front(); // none on some lock screens: the picture is taken all the same
-        if (root != null) look(job, root);
+        if (Build.VERSION.SDK_INT < 30) throw new UseError("unavailable", "Screenshots need Android 11 or newer; phone.ui_tree reads the screen.");
+        BubbleCapture.Session session = BubbleTyping.session();
+        TypeTarget.Screenshot observation = new TypeTarget.Screenshot(screenshotField(null));
         Bitmap full;
-        try { full = capture(Long.MAX_VALUE, false, asSeen); } catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new UseError("conflict", "The step was interrupted on the phone."); }
-        if (full == null) throw new UseError("unavailable", "Android did not hand over a screenshot right now (at most one per second).");
+        try { full = capture(session, Long.MAX_VALUE, false, asSeen, observation); }
+        catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new UseError("conflict", "The step was interrupted on the phone."); }
+        if (full == null) throw new UseError("unavailable", BubbleTyping.session().exposed
+                ? "No safe screenshot is available after Bubble editing. Use phone.ui_tree."
+                : "Android did not hand over a screenshot right now (at most one per second).");
         int width = Math.min(SHOT_WIDTH, full.getWidth());
         int height = Math.round(full.getHeight() * (width / (float) full.getWidth()));
-        Bitmap scaled = width == full.getWidth() ? full : Bitmap.createScaledBitmap(full, width, height, true);
+        Bitmap scaled = checkedImage(full, width, height);
         ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
-        scaled.compress(Bitmap.CompressFormat.JPEG, 70, jpeg);
+        if (scaled == null || !scaled.compress(Bitmap.CompressFormat.JPEG, 70, jpeg) || jpeg.size() == 0)
+            throw new UseError("unavailable", "No usable screenshot is available. Use phone.ui_tree.");
         Map<String, Object> out = Json.map("data", Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP), "mime", "image/jpeg", "width", width, "height", height,
                 "screen", Json.map("width", full.getWidth(), "height", full.getHeight()));
         if (asSeen) out.put("bubble", true);
+        TypeTarget.Field after = screenshotField(null);
+        synchronized (state) {
+            notLate();
+            if (session != BubbleTyping.session() || current != this || !state.presenting(step) || !state.acting())
+                throw new UseError("unavailable", "The Bubble changed during the screenshot. Use phone.ui_tree.");
+            target.captured(step, observation, after);
+        }
         return out;
     }
 
-    /** The screen as the person's apps draw it – without the bubble and the to-do button (Android 11+; a thread of the
-     *  caller's, never the main one). One at a time: Android hands out at most one screenshot per second. Null when
-     *  Android handed none over. */
-    Bitmap capture() throws InterruptedException { return capture(Long.MAX_VALUE, false); }
+    /** One attempt per attachment. A delayed retry could capture a different page. */
+    Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard) throws InterruptedException {
+        Bitmap full = capture(session, deadline, waitForKeyboard, false, null);
+        if (full == null) return null;
+        int[] size = TodoPlace.shotSize(full.getWidth(), full.getHeight());
+        Bitmap image = checkedImage(full, size[0], size[1]);
+        return session == BubbleTyping.session() && current == this && SystemClock.elapsedRealtime() < deadline ? image : null;
+    }
 
-    /** A user send has a deadline: don't attach a different page because another capture held the lock. */
-    Bitmap capture(long deadline, boolean waitForKeyboard) throws InterruptedException { return capture(deadline, waitForKeyboard, false); }
-
-    /** `asSeen` (the AI's screenshot with bubble): the overlays stay on; every other picture is taken without them. */
-    private Bitmap capture(long deadline, boolean waitForKeyboard, boolean asSeen) throws InterruptedException {
-        if (Build.VERSION.SDK_INT < 30) return null;
+    /** One gate for both agent modes, manual attachment, Send and hold. Never on the main thread. */
+    private Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard, boolean asSeen,
+                           TypeTarget.Screenshot observation) throws InterruptedException {
+        if (Build.VERSION.SDK_INT < 30) return null; // Both callers need the platform screenshot API, including attachments.
+        BubbleCapture.Route route = session.route(Build.VERSION.SDK_INT, asSeen);
+        if (route == BubbleCapture.Route.DENY) return null;
         synchronized (shooting) {
+            if (session != BubbleTyping.session() || current != this) return null;
+            BubbleCapture.Page page = route == BubbleCapture.Route.WINDOW ? capturePage(session) : null;
+            if (route == BubbleCapture.Route.WINDOW && page == null) return null;
             if (waitForKeyboard) {
                 boolean waited = false;
-                // The keyboard of the person's typing closes (ShotWait.KEYBOARD_MS at most); still up after that, the page is
-                // taken with it – a picture with the keyboard in it, not "no screenshot" (the first Send tap, 29.11.2026).
+                // Give the page room to resize. IME visibility never authorizes display capture.
                 while (keyboardVisible() && !ShotWait.keyboardWaitOver(SystemClock.elapsedRealtime(), deadline)) {
                     waited = true;
                     Thread.sleep(16);
@@ -496,19 +534,28 @@ public final class UseService extends AccessibilityService {
             if (SystemClock.elapsedRealtime() >= deadline) return null;
             AtomicReference<Bitmap> shot = new AtomicReference<>();
             CountDownLatch done = new CountDownLatch(1);
+            UseBubble shown = bubble;
             TodoButton button = todo;
+            ShotHide hide = new ShotHide(asSeen);
+            BubbleCapture.Shot request = hide.shot;
             try {
-                // A hide that did not finish in time never costs the picture (it is taken, a bubble in it at worst): the person
-                // asked for a screenshot of the page (owner 25.11.2026), and "no screenshot" helps nobody.
-                if (asSeen) Thread.sleep(ShotHide.COMMIT_LIMIT_MS); // the bar this very step brought up is on the screen by now
-                else {
-                    if (!bubble.hideForShot()) Log.w("autark", "the AI's bubble did not hide in time for a screenshot");
-                    if (button != null && !button.hideForShot()) Log.w("autark", "the to-do button did not hide in time for a screenshot");
-                }
+                if (asSeen) Thread.sleep(ShotHide.COMMIT_LIMIT_MS); // let the new bar appear
+                getMainExecutor().execute(() -> {
+                    if (request.cancelled()) return; // the worker timed out before this main-thread turn
+                    if (session != BubbleTyping.session() || shown != bubble || button != todo) { request.cancel(); return; }
+                    if (shown == null) request.confirmed(); else shown.prepareShot(hide);
+                    if (button == null) request.confirmed(); else button.prepareShot(hide);
+                });
+                if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) return null;
+                if (observation != null) observation.dispatch(screenshotField(page));
+                if (page != null && !page.matches(capturePage(session))) return null;
                 if (SystemClock.elapsedRealtime() >= deadline || Thread.currentThread().isInterrupted()) return null;
-                takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                if (session != BubbleTyping.session() || current != this || !request.ready()) return null;
+                TakeScreenshotCallback callback = new TakeScreenshotCallback() {
                     @Override public void onSuccess(ScreenshotResult result) {
                         try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
+                            if (!request.ready() || session != BubbleTyping.session() || shown != bubble || button != todo) return;
+                            if (page != null && !page.fits(buffer.getWidth(), buffer.getHeight())) return;
                             Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
                             if (hardware != null) shot.set(hardware.copy(Bitmap.Config.ARGB_8888, false));
                         } catch (RuntimeException error) {
@@ -517,17 +564,91 @@ public final class UseService extends AccessibilityService {
                             done.countDown();
                         }
                     }
-                    @Override public void onFailure(int code) { done.countDown(); }
-                });
-                done.await(5_000, TimeUnit.MILLISECONDS);
+                    @Override public void onFailure(int code) { request.cancel(); done.countDown(); }
+                };
+                if (route == BubbleCapture.Route.DISPLAY) {
+                    takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), callback);
+                } else if (Build.VERSION.SDK_INT >= 34 && page != null) {
+                    takeScreenshotOfWindow(page.id, getMainExecutor(), callback);
+                } else return null;
+                if (!done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000), TimeUnit.MILLISECONDS)
+                        || SystemClock.elapsedRealtime() >= deadline) return null;
+                if (shot.get() == null || (page != null && !page.matches(capturePage(session)))) return null;
+                return request.ready() && session == BubbleTyping.session() && current == this
+                        && shown == bubble && button == todo ? shot.get() : null;
+            } catch (RuntimeException unavailable) {
+                return null;
             } finally {
-                if (!asSeen) {
-                    bubble.showAfterShot();
-                    if (button != null) button.showAfterShot();
-                }
+                request.cancel();
+                getMainExecutor().execute(() -> {
+                    hide.release();
+                    if (shown != null) shown.finishShot(request);
+                    if (button != null) button.finishShot(request);
+                });
             }
-            return shot.get();
         }
+    }
+
+    private static Bitmap checkedImage(Bitmap full, int width, int height) {
+        Bitmap image = width == full.getWidth() && height == full.getHeight() ? full : Bitmap.createScaledBitmap(full, width, height, true);
+        return BubbleCapture.hasContent(width, height,
+                (row, y) -> image.getPixels(row, 0, width, 0, y, width, 1)) ? image : null;
+    }
+
+    /** Only for an isolated window capture. The type alone cannot distinguish
+     *  system bars from the notification shade or our overlays from another service. */
+    private boolean knownCover(AccessibilityWindowInfo window, Rect display) {
+        if (Build.VERSION.SDK_INT < 34) return false;
+        int type = window.getType();
+        if (type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && type != AccessibilityWindowInfo.TYPE_INPUT_METHOD
+                && type != AccessibilityWindowInfo.TYPE_SYSTEM) return false;
+        AccessibilityNodeInfo root = window.getRoot();
+        if (root == null || root.getWindowId() != window.getId()) return false;
+        String pkg = str(root.getPackageName());
+        if (type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) {
+            String id = root.getViewIdResourceName();
+            return getPackageName().equals(pkg) && (getResources().getResourceName(R.id.autark_todo).equals(id)
+                    || getResources().getResourceName(R.id.autark_ai_bar).equals(id));
+        }
+        if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+            android.view.inputmethod.InputMethodInfo ime = getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .getCurrentInputMethodInfo();
+            return ime != null && ime.getPackageName().equals(pkg);
+        }
+        if (!"com.android.systemui".equals(pkg) || getPackageManager().checkSignatures("android", pkg)
+                != android.content.pm.PackageManager.SIGNATURE_MATCH) return false;
+        Rect bounds = new Rect();
+        window.getBoundsInScreen(bounds);
+        android.graphics.Insets bars = getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics()
+                .getWindowInsets().getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars());
+        return !bounds.isEmpty() && display.contains(bounds) && (bounds.bottom <= bars.top || bounds.right <= bars.left
+                || bounds.top >= display.bottom - bars.bottom || bounds.left >= display.right - bars.right);
+    }
+
+    /** API 34+ only. A window image omits other windows, including keyboard, panel and
+     *  system UI. Never look through a lock screen, a focused system window or another app. */
+    private BubbleCapture.Page capturePage(BubbleCapture.Session session) {
+        try {
+            if (Build.VERSION.SDK_INT < 34 || locked() || !interactive()) return null;
+            int[] size = screen();
+            Rect display = new Rect(0, 0, size[0], size[1]);
+            BubbleCapture.Windows windows = new BubbleCapture.Windows();
+            for (AccessibilityWindowInfo window : getWindows()) {
+                if (window.getDisplayId() != Display.DEFAULT_DISPLAY) return null;
+                if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    windows.other(window.getId(), window.getLayer(), window.isFocused(), knownCover(window, display));
+                    continue;
+                }
+                AccessibilityNodeInfo root = window.getRoot();
+                if (root == null || root.getWindowId() != window.getId()) return null;
+                Rect bounds = new Rect();
+                window.getBoundsInScreen(bounds);
+                String pkg = str(root.getPackageName());
+                boolean editor = getPackageName().equals(pkg) && BubbleTyping.class.getName().equals(str(root.getClassName()));
+                windows.application(window.getId(), pkg, window.getLayer(), window.isFocused(), editor, display.equals(bounds));
+            }
+            return windows.page(session.editing, size[0], size[1], rotation());
+        } catch (RuntimeException unavailable) { return null; }
     }
 
     private boolean keyboardVisible() {
@@ -539,12 +660,16 @@ public final class UseService extends AccessibilityService {
 
     /** A finger's short press at (x, y) – what the person's own tap does, in every app. `onTodo` (bubble_tap): the to-do
      *  button takes it; the app's field under that point is then no target for typing. */
-    private void tap(String job, float x, float y, boolean onTodo) throws UseError {
+    private void tap(UseState.Run step, float x, float y, boolean onTodo) throws UseError {
         AccessibilityNodeInfo root = front(); // none on some lock screens: the finger works there too
         if (root != null) {
             List<ScreenTree.Node> visited = new ArrayList<>();
             if (!onTodo) ScreenTree.flatten(new Wrapped(root), visited);
-            target.tapped(job, str(root.getPackageName()), fieldAt(visited, Math.round(x), Math.round(y)));
+            TypeTarget.Field field = fieldAt(visited, Math.round(x), Math.round(y));
+            String pkg = str(root.getPackageName());
+            synchronized (state) {
+                if (state.presenting(step)) target.tapped(step, pkg, field);
+            }
         }
         int[] screen = screen();
         gesture(Gestures.tap(x, y, screen[0], screen[1], random), onTodo);
@@ -619,12 +744,12 @@ public final class UseService extends AccessibilityService {
     private static final long WAKE_ON_MS = 3_000;
 
     /** Types `text`; what the field reads afterwards (TypedText.readback: null for a password field). */
-    private String type(String job, String text) throws UseError {
+    private String type(UseState.Run step, String text) throws UseError {
         if (text == null) throw new UseError("bad_request", "No text.");
         AccessibilityNodeInfo root = root();
         String app = str(root.getPackageName());
         AccessibilityNodeInfo field = editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
-        String refused = target.refuse(job, app, field == null ? null : TypeTarget.Field.of(identity(field), new Wrapped(field)));
+        String refused = target.refuse(step, app, field == null ? null : TypeTarget.Field.of(identity(field), new Wrapped(field)));
         if (refused != null) throw new UseError("conflict", refused);
         String[] lines = text.split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
@@ -880,10 +1005,21 @@ public final class UseService extends AccessibilityService {
         return null;
     }
 
-    /** phone.ui_tree / phone.screenshot: what the AI saw – the app in front and its focused text field. */
-    private void look(String job, AccessibilityNodeInfo root) {
-        AccessibilityNodeInfo focused = editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
-        target.looked(job, str(root.getPackageName()), focused == null ? null : TypeTarget.Field.of(identity(focused), new Wrapped(focused)));
+    private static TypeTarget.Field focused(AccessibilityNodeInfo root) {
+        AccessibilityNodeInfo field = root == null ? null : editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
+        return field == null ? null : TypeTarget.Field.of(identity(field), new Wrapped(field));
+    }
+
+    /** A display image may still be useful without a readable window, but cannot authorize typing there. */
+    private TypeTarget.Field screenshotField(BubbleCapture.Page page) {
+        if (locked() || !interactive()) return null;
+        AccessibilityNodeInfo root = front();
+        if (root == null || root.getWindowId() < 0 || (page != null && page.id != root.getWindowId())) return null;
+        AccessibilityNodeInfo field = editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT));
+        String pkg = str(root.getPackageName());
+        if (field == null || !field.isVisibleToUser() || field.getWindowId() != root.getWindowId()
+                || pkg.isEmpty() || !pkg.equals(str(field.getPackageName())) || (page != null && !pkg.equals(page.pkg))) return null;
+        return TypeTarget.Field.of(identity(field), new Wrapped(field));
     }
 
     /** The smallest visible editable field under the point, or null. */
@@ -917,7 +1053,7 @@ public final class UseService extends AccessibilityService {
     }
 
     /** The window in front as the person sees it: the active one – unless that is my own typing window (BubbleTyping,
-     *  one invisible pixel, while the person types into the to-do bubble); then the topmost app window under it, so the
+     *  the floating panel); then the topmost app window under it, so the
      *  AI never reads, types into or measures the person's draft. */
     private AccessibilityNodeInfo front() {
         AccessibilityNodeInfo active = getRootInActiveWindow();
@@ -934,12 +1070,13 @@ public final class UseService extends AccessibilityService {
         return best;
     }
 
-    /** My own typing window: this app's, one pixel big. */
+    /** My own typing window: the activity decor, or a one-pixel picker/permission window. */
     private boolean typingWindow(AccessibilityNodeInfo root) {
         if (!getPackageName().equals(str(root.getPackageName()))) return false;
+        if (BubbleTyping.class.getName().equals(str(root.getClassName()))) return true;
         Rect bounds = new Rect();
         root.getBoundsInScreen(bounds);
-        return bounds.width() <= BubbleTyping.SIZE && bounds.height() <= BubbleTyping.SIZE;
+        return bounds.width() <= BubblePick.SIZE && bounds.height() <= BubblePick.SIZE;
     }
 
     private void enter(AccessibilityNodeInfo field) throws UseError {

@@ -1,8 +1,4 @@
-// Owns: host checks for FCMXDOZB / 23.1.3 (owner, Android 0.3.35, 08.12.2026): in the bubble's field a tap into the middle
-// of the typed text and a delete took the caret to the end, and the delete and the next letters happened there. Checks
-// BubbleCaret's arithmetic and the wiring read from the sources: the tap's place reaches BubbleTyping (at the start and
-// while typing), BubbleTyping's field is the one owner of the caret, and the bubble's field mirrors it instead of jumping
-// to the end. Never: a device test – that the keyboard really edits in the middle needs a phone.
+// Native editor wiring and selection arithmetic. Android gestures are checked in the lab.
 package com.teydralab.autark.android.phoneuse;
 
 import java.nio.charset.StandardCharsets;
@@ -19,12 +15,89 @@ public final class BubbleCaretTest {
 
     public static void main(String[] args) throws Exception {
         arithmetic();
+        interleavings();
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String typing = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleTyping.java");
-        tapReachesTheCaret(button);
-        oneOwnerOfTheCaret(button, typing);
-        dictationAtTheCaret(button);
+        String reply = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
+        replyUpdates(reply);
+        check(button.contains("busy && field != null && dest == field.getText()") && button.contains("if (field != null) field.setEnabled(!busy)"), "no late IME mutation during send");
+        check(typing.contains("if (!protectEditor())") && typing.indexOf("if (!protectEditor())") < typing.indexOf("owner.attach(this)") && typing.contains("session = session.attached()"), "protect both editors before attachment");
+        check(reply.indexOf("if (!person.mayWrite())") > 0 && reply.indexOf("if (!person.mayWrite())") < reply.indexOf("stack.sent(words)"), "lock check before consuming reply");
+        String manifest = source("app/src/main/AndroidManifest.xml");
+        String activity = manifest.substring(manifest.indexOf("android:name=\".phoneuse.BubbleTyping\""));
+        activity = activity.substring(0, activity.indexOf("/>"));
+        check(activity.contains("orientation|screenSize") && activity.contains("smallestScreenSize")
+                && activity.contains("stateHidden|adjustNothing"), "the panel handles rotation and resize in place");
+        check(reply.contains("editor = window.editor()") && !reply.contains("showDraft(") && !reply.contains("▏"), "no simulated reply caret");
+        String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
+        check(button.contains("window.show(panel)") && !button.contains("root.addView(panel"), "only the activity hosts the panel");
+        check(button.contains("field = window.editor()") && typing.contains("new EditText(this)"), "the activity creates the visible editor");
+        check(!button.contains("field.setOnTouchListener") && !button.contains("getOffsetForPosition")
+                && !typing.contains("mirror(") && !typing.contains("setAlpha("), "native gestures and selection");
+        check(!typing.contains("LengthFilter") && !button.contains("LengthFilter"), "no phone length cap");
+        check(button.contains("field.setSelection(BubbleCaret.at(caret, field.length()))"), "programmatic edits clamp to actual length");
+        check(button.contains("field.getSelectionStart(), field.getSelectionEnd()")
+                && button.contains("BubbleCaret.insert(field.getText().toString(), field.getSelectionStart(), field.getSelectionEnd(), text)"), "dictation uses both native endpoints");
+        check(typing.contains("info.setClassName(BubbleTyping.class.getName())") && service.contains("BubbleTyping.class.getName().equals(str(root.getClassName()))"), "phone use skips the panel regardless of size");
+        check(button.contains("draftCaret = field.getSelectionEnd()") && button.contains("editorSlot.removeAllViews()"), "release the editor with its caret saved");
+        check(button.contains("void resized() { resizePanel(); }") && typing.contains("owner.resized()"), "resize the same panel");
         System.out.println("BubbleCaretTest: " + assertions + " assertions passed");
+    }
+
+    private static void replyUpdates(String reply) {
+        UseStack stack = new UseStack();
+        stack.type("Which link?", true);
+        UseStack.Bubble field = stack.bubbles().get(1);
+        stack.ai("Checking", false);
+        stack.answered(false);
+        stack.ai("Opening", false);
+        check(stack.bubbles().get(0) == field && field.field() && stack.bubbles().get(1).text.equals("Opening"),
+                "when a question above the reply expires the same field moves first, before the newest status");
+
+        String render = reply.substring(reply.indexOf("private void render()"), reply.indexOf("private ImageView sendArrow()"));
+        String attach = reply.substring(reply.indexOf("public void attach("), reply.indexOf("public void resized()"));
+        String ended = reply.substring(reply.indexOf("public void ended()"), reply.indexOf("private void send()"));
+        check(attach.contains("replyPill.addView(editor,") && attach.contains("view.addView(replyPill)")
+                && ended.contains("view.removeView(replyPill)"), "the activity owns one reply pill for the editing session");
+        check(!render.contains("removeView(") && !render.contains("addView(editor") && !render.contains("editor.")
+                && !render.contains("view.removeAllViews()") && !render.contains("replyPill.removeAllViews()"),
+                "status updates neither detach nor refocus the native reply editor");
+        check(render.contains("first.field() ? afterReply : below") && render.contains("target = afterReply;"),
+                "new lines follow the reply whether it started first or below another line");
+    }
+
+    private static void interleavings() {
+        BubbleCapture capture = new BubbleCapture();
+        float[] alpha = {1, 1};
+        capture.bind(value -> alpha[0] = value, value -> alpha[1] = value);
+        for (int first : new int[]{0, 1}) {
+            capture.hide(true);
+            check(alpha[first] == 0 && alpha[1 - first] == 0, "transition during capture cannot reveal either surface");
+            capture.hide(false);
+            check(alpha[1 - first] == 1 && alpha[first] == 1, "both surfaces reusable after collapse or reopen");
+        }
+        capture.bind();
+        capture.hide(true);
+        capture.bind(value -> alpha[0] = value, value -> alpha[1] = value);
+        check(alpha[0] == 0 && alpha[1] == 0, "window created while hidden");
+        capture.bind();
+        capture.hide(false);
+        capture.bind(value -> alpha[0] = value);
+        check(alpha[0] == 1, "recreated head is visible");
+
+        for (String choice : new String[]{null, "unknown", BubbleLock.OFF, BubbleLock.ON, BubbleLock.NOTE}) {
+            boolean allowed = BubbleLock.ON.equals(choice) || BubbleLock.NOTE.equals(choice);
+            check(BubbleLock.access(choice, false) == (allowed ? BubbleLock.Access.OVER_LOCK : BubbleLock.Access.UNLOCKED_ONLY), "open unlocked");
+            check(BubbleLock.access(choice, true) == (allowed ? BubbleLock.Access.OVER_LOCK : BubbleLock.Access.CLOSE), "screen off during pending or active reply");
+            String reply = BubbleLock.reply(choice, true, "local");
+            check(allowed == (reply != null), "lock change between opening and dispatch");
+            if (allowed) check(reply.contains(BubbleLock.NOTE_TEXT) == BubbleLock.NOTE.equals(choice), "only Note annotates the reply");
+            check(BubbleLock.reply(BubbleLock.OFF, true, "local") == null, "revocation blocks dispatch");
+            check("local".equals(BubbleLock.reply(choice, false, "local")), "unlocked retry has no note");
+        }
+        BubbleCaret.Edit restored = BubbleCaret.restore("one two three", 7, 4);
+        check(restored.start == 7 && restored.end == 4, "consent restores both endpoints in original direction");
+        check(BubbleCaret.insert(restored.text, restored.start, restored.end, "new").text.equals("one new three"), "dictation replaces only selected words");
     }
 
     private static void arithmetic() {
@@ -46,55 +119,11 @@ public final class BubbleCaretTest {
         check(nothing.text.equals("Hello") && nothing.start == 2, "no words change nothing");
         BubbleCaret.Edit backwards = BubbleCaret.insert("abcdef", 4, 2, "X");
         check(backwards.text.equals("ab X ef"), "a selection made backwards is replaced too: " + backwards.text);
-    }
-
-    /** The bug's cause: typing began with the caret at the text's end, and a tap while typing never reached BubbleTyping. */
-    private static void tapReachesTheCaret(String button) {
-        check(button.contains("typeHere(field.getOffsetForPosition(event.getX(), event.getY()))"), "the touch gives the tapped offset");
-        check(!button.contains("BubbleTyping.begin(service, now, now.length(),"), "typing no longer begins at the end");
-        check(button.contains("BubbleTyping.begin(service, now, BubbleCaret.at(at, now.length()),"), "typing begins at the tap");
-        check(button.contains("if (typing) { BubbleTyping.caret(at); return; }"), "a tap while typing moves the typing caret");
-    }
-
-    /** BubbleTyping's field owns the caret; the bubble's field mirrors it and never jumps to the end on its own. */
-    private static void oneOwnerOfTheCaret(String button, String typing) {
-        int typed = button.indexOf("public void typed(String text, int start, int end)");
-        check(typed > 0, "the bubble gets text and selection");
-        String body = button.substring(typed, button.indexOf("public boolean inside(", typed));
-        check(!body.contains("field.getText().length()") && body.contains("field.setSelection(BubbleCaret.at(start, length), BubbleCaret.at(end, length))"),
-                "the bubble's caret follows BubbleTyping's, not the end");
-        check(!typing.contains("setSelection(typing.input.length())"), "set() no longer moves the caret to the end");
-        check(typing.contains("typing.input.setSelection(BubbleCaret.at(at, typing.input.length()))"), "set() puts the caret where it is told, inside the field's own text");
-        longDraft(typing);
-        check(typing.contains("public void afterTextChanged(Editable now) { mirror(); }")
-                && typing.contains("protected void onSelectionChanged(int start, int end) { super.onSelectionChanged(start, end); mirror(); }"),
-                "each text or caret change is mirrored");
-        check(typing.contains("field.typed(now.getText().toString(), now.getSelectionStart(), now.getSelectionEnd())"), "the mirror carries the caret");
-    }
-
-    /** 12.12.2026, S23 0.3.55: a 42,442-character dictated draft opened the typing field, an 8000 LengthFilter kept 8000 of
-     *  it and setSelection(42442) threw – the app died with the draft. The field takes any length, and every caret set on it
-     *  is clamped to the field's own length, never to the length it was asked to hold. */
-    private static void longDraft(String typing) {
-        check(!typing.contains("new InputFilter.LengthFilter") && !typing.contains("setFilters("), "the typing field cuts nothing");
-        check(!typing.contains("input.setSelection(caret);"), "the start caret is not set unclamped");
-        check(typing.contains("input.setSelection(BubbleCaret.at(caret, input.length()));"), "the start caret is clamped to the field");
-        int sets = 0;
-        for (int at = typing.indexOf(".setSelection("); at >= 0; at = typing.indexOf(".setSelection(", at + 1)) {
-            sets++;
-            String call = typing.substring(at, typing.indexOf(';', at));
-            check(call.contains("BubbleCaret.at(") && call.contains("input.length()"), "every caret set is clamped to the field's own length: " + call);
-        }
-        check(sets == 3, "the three caret sets (begin, set, caret): " + sets);
-        check(BubbleCaret.at(42_442, 8000) == 8000 && BubbleCaret.at(42_442, 42_444) == 42_442, "a caret past a shorter text lands at its end");
-    }
-
-    /** Dictated words while typing go in at the caret, not at the end with a jump. */
-    private static void dictationAtTheCaret(String button) {
-        check(button.contains("int[] caret = window && typing ? BubbleTyping.selection() : null;")
-                && button.contains("BubbleCaret.insert(field.getText().toString(), caret[0], caret[1], text)")
-                && button.contains("setText(put.text, put.start);"), "dictation inserts at BubbleTyping's caret");
-        check(button.contains("if (typing) BubbleTyping.set(text, caret);"), "the typing field gets the caret with the text");
+        String longText = "vex-lumi ".repeat(1100);
+        BubbleCaret.Edit across = BubbleCaret.insert(longText, 8100, 7992, "orbit");
+        check(across.text.equals(longText.substring(0, 7992) + "orbit " + longText.substring(8100)), "replace across the old cap");
+        check(BubbleCaret.insert(longText, 0, longText.length(), "fresh").text.equals("fresh"), "replace all");
+        check(BubbleCaret.at(42_442, 8000) == 8000 && BubbleCaret.at(42_442, 42_444) == 42_442, "clamp stale offsets");
     }
 
     private static String source(String path) throws Exception {

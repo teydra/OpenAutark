@@ -2,6 +2,12 @@
 <!-- Owns: platform-native chrome colors in light mode (values-night has the dark twin, so the WebView reports
      prefers-color-scheme from the system; SystemBars repaints the bars from the page). Never: restyles the shared web app. -->
 <resources>
+    <style name="BubblePanelTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
     <style name="AppThemeBase" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#2C665A</item>

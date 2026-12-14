@@ -1,5 +1,5 @@
 // Owns: knowing that a view's change has reached the screen – used when the bubble and the to-do button go off for a
-// screenshot (UseBubble/TodoButton.hideForShot). Cause of the bubble in the picture (Mika, emulator API 34, 29.11.2026: the
+// screenshot (UseBubble/TodoButton.prepareShot). Cause of the bubble in the picture (Mika, emulator API 34, 29.11.2026: the
 // "Sending …" panel lay over the headline in 3 of 10 attachments): the old wait was one animation frame plus a fixed 32 ms
 // after the view was set invisible, but a slow screen (the emulator's software GPU) needs longer from drawing to the screen,
 // so Android's screenshot got the frame before. Now the wait is for the frame commit (ViewTreeObserver.registerFrameCommitCallback,
@@ -10,19 +10,44 @@ package com.teydralab.autark.android.phoneuse;
 import android.os.Build;
 import android.os.Handler;
 import android.view.View;
+import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-final class ShotHide {
-    private ShotHide() {}
+final class ShotHide implements View.OnAttachStateChangeListener {
+    final BubbleCapture.Shot shot;
+    private final ArrayList<View> watched = new ArrayList<>(2);
+
+    ShotHide(boolean explicit) { shot = new BubbleCapture.Shot(explicit); }
+
+    @Override public void onViewAttachedToWindow(View view) {}
+    @Override public void onViewDetachedFromWindow(View view) { shot.cancel(); }
+
+    void release() {
+        for (View view : watched) view.removeOnAttachStateChangeListener(this);
+        watched.clear();
+    }
 
     /** After the frame that shows the change was rendered, this long until the screen has it (composition, two frames at 60 Hz). */
     static final long SETTLE_MS = 48;
-    /** No frame commit within this: go on all the same. */
+    /** Only the recording path may continue without a commit. */
     static final long COMMIT_LIMIT_MS = 400;
 
-    /** Main thread: `then` runs on `main` once `view`'s next frame is on its way to the screen and SETTLE_MS have passed. */
+    /** Recording keeps its bounded best-effort wait. Screenshots use confirm below. */
     static void afterFrame(View view, Handler main, Runnable then) {
         if (view == null || !view.isAttachedToWindow()) { then.run(); return; }
+        waitForFrame(view, main, then, () -> main.postDelayed(then, SETTLE_MS));
+    }
+
+    /** A missing overlay needs no frame. A detached or uncommitted window cannot certify a screenshot. */
+    void confirm(View view, Handler main) {
+        if (view == null) { shot.confirmed(); return; }
+        if (!view.isAttachedToWindow()) { shot.cancel(); return; }
+        watched.add(view);
+        view.addOnAttachStateChangeListener(this);
+        waitForFrame(view, main, shot::confirmed, shot::cancel);
+    }
+
+    private static void waitForFrame(View view, Handler main, Runnable then, Runnable timeout) {
         AtomicBoolean once = new AtomicBoolean();
         Runnable settle = () -> main.post(() -> { if (once.compareAndSet(false, true)) main.postDelayed(then, SETTLE_MS); });
         if (Build.VERSION.SDK_INT >= 29) {
@@ -30,6 +55,6 @@ final class ShotHide {
             catch (RuntimeException unavailable) { /* the limit below ends the wait */ }
         }
         view.invalidate(); // a frame must be drawn for the commit to come
-        main.postDelayed(settle, COMMIT_LIMIT_MS);
+        main.postDelayed(() -> { if (once.compareAndSet(false, true)) timeout.run(); }, COMMIT_LIMIT_MS);
     }
 }

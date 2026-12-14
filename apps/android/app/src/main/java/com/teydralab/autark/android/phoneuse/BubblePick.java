@@ -1,6 +1,6 @@
 // Owns: the bubble's way to the camera app and to the phone's file picker (owner 24.11.2026, task_r0y9wcex: "ein Foto
-// aufnehmen kann, also in die Kamera-App kommt" – "Dateien vom Handy anhängen"). The bubble is an accessibility overlay
-// and cannot wait for an activity's result, so this invisible activity (one pixel like BubbleTyping, so phone use reads
+// aufnehmen kann, also in die Kamera-App kommt" – "Dateien vom Handy anhängen"). The panel folds for the picker.
+// This invisible activity (one pixel, so phone use reads
 // the app under it; a task of its own, not in Recents) starts the camera app (ACTION_IMAGE_CAPTURE into a CaptureFiles
 // file; the camera right is asked first, as Android refuses the capture to an app that declares it without having it)
 // or Android's document picker (ACTION_OPEN_DOCUMENT, any type, several at once), and copies what came back into the
@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Locale;
 
 public final class BubblePick extends Activity {
+    static final int SIZE = 1;
     /** What came back (main thread, once). */
     interface Done { void picked(List<Got> files, String problem); }
 
@@ -135,8 +136,8 @@ public final class BubblePick extends Activity {
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
         WindowManager.LayoutParams at = window.getAttributes();
-        at.width = BubbleTyping.SIZE; // phone use takes a window this small for the bubble's own (UseService.front)
-        at.height = BubbleTyping.SIZE;
+        at.width = SIZE; // phone use takes a window this small for the bubble's own (UseService.front)
+        at.height = SIZE;
         at.gravity = Gravity.TOP | Gravity.START;
         window.setAttributes(at);
         if (action == Action.CLIPBOARD) {

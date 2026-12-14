@@ -23,19 +23,20 @@ public final class ConsentReattachTest {
         prefs.edit().putInt("disclosureAgreed", ConsentRule.VERSION - 1).apply();
         UseLink link = new UseLink(disclosure, "synthetic", "phone", new byte[32], pcs -> {}, page, () -> {});
         try {
+            UseService.notifyChanged(); // a connected service, but consent is stale
             link.start();
             expectAttach(false);
             Map<String, Object> refused = status(1);
             check(refused.get("error") instanceof Map<?, ?> error && "off".equals(error.get("code")),
                     "old agreement must refuse status", refused);
-            check(UseService.steps == 0, "step reached service before consent", refused);
+            check(UseService.steps == 0 && TodoButton.starts == 0, "step or Bubble before consent", refused);
 
             disclosure.clickAgree();
             expectAttach(true);
             check(prefs.getInt("disclosureAgreed", 0) == ConsentRule.VERSION, "wrong saved version", prefs);
             Map<String, Object> allowed = status(2);
-            check("synthetic status".equals(allowed.get("result")) && UseService.steps == 1,
-                    "Phone use must serve status after Agree", allowed);
+            check("synthetic status".equals(allowed.get("result")) && UseService.steps == 1 && TodoButton.starts == 1,
+                    "Phone use must serve status and start the Bubble after Agree", allowed);
         } finally {
             link.stop();
         }
