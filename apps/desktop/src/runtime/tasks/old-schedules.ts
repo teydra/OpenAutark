@@ -41,9 +41,10 @@ export function adoptSchedules(s: Deps): number {
     }
   }
   if (!taken.length) return 0;
-  s.knowledge.save({
-    title: 'What was scheduled before', scope: 'global', createdBy: SYSTEM_ID, kind: 'note',
-    body: `Scheduled messages and reminders are gone: a task's time (\`at\`, \`repeat\`, \`when\`) does that now. What had been scheduled, and what became of it:\n\n${lines.join('\n\n')}`,
+  s.knowledge.memoryWrite({
+    folder: 'company', title: 'What was scheduled before', by: SYSTEM_ID, kind: 'note',
+    description: 'When someone asks what happened to an old reminder or scheduled message.',
+    text: `Scheduled messages and reminders are gone: a task's time (\`at\`, \`repeat\`, \`when\`) does that now. What had been scheduled, and what became of it:\n\n${lines.join('\n\n')}`,
   });
   for (const id of taken) s.db.run('DELETE FROM schedules WHERE id = ?', [id]);
   return taken.length;
