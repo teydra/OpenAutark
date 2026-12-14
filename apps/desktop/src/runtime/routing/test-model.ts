@@ -36,8 +36,8 @@ export async function chatModelFor(s: RuntimeServices, account: Account, own: re
     };
     const services = new Proxy(s, { get: (target, key) => (Object.hasOwn(view, key) ? view[key as keyof RuntimeServices] : Reflect.get(target, key)) });
     const manager = managerAgent(s.org.list().filter((agent) => agent.archivedAt === undefined));
-    const agent = manager ?? { ...runtimeAgent(s.clock.now(), true), id: 'ag_test', name: 'Any agent', modelPolicy: {} };
-    const route = await new RouterImpl({ services: () => services }).route({ agent, mode: GENERAL_MODE, text: '' });
+    const agent = manager ?? { ...runtimeAgent(s.clock.now()), id: 'ag_test', name: 'Any agent' };
+    const route = await new RouterImpl({ services: () => services }).route({ agent, mode: GENERAL_MODE, best: true }); // the best this account runs, not the agent's or company's own
     const model = models.find((entry) => entry.id === route.modelId);
     return model && { id: model.id, model: model.model, engine: model.engine, effort: route.effort };
   } catch { return undefined; }

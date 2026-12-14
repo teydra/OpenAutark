@@ -41,13 +41,8 @@ export function partsAtOnceOf(value: unknown): number {
 /** At most this many groups an agent's own turn shows in "My parts" and reads for "My parts said" (SPLIT_LIMITS.activeGroupsPerAgent keeps an agent there anyway). */
 export const ACTIVE_SHOWN = 3;
 
-/** Halb 21.11.2026: what a fresh part's hardest step asks – the router turns it into a tier and an effort of its own pool
- *  (routing/split-route.ts). A part stores it as its `model` word until it names a model itself (splits/validate.ts). */
-export const SPLIT_NEEDS = ['check', 'chain', 'judgment'] as const;
-export type SplitNeeds = typeof SPLIT_NEEDS[number];
-
 /** One part as the agent asks for it (agents.split input). B-083: `temperature` (0..2) like model and effort – engines that take one send it. */
-export interface SplitPartInput { title: string; brief: string; returns?: string; context?: SplitContext; needs?: SplitNeeds;
+export interface SplitPartInput { title: string; brief: string; returns?: string; context?: SplitContext;
   model?: string; effort?: Effort; temperature?: number; after?: number[]; worktree?: boolean; chat?: string }
 
 /** How a split's session was seeded (set at its first start). F26: 'ledger' – from its own copy of its parent's record, condensed with its notes (splits/fork.ts). */

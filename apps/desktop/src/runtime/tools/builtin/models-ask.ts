@@ -85,17 +85,17 @@ export const ask = defineTool<AskArgs>({
     if (!question) return failure('Ask a question.');
     const info = catalogModel(s.catalog, args.model, routeOrder(s));
     if (typeof info === 'string') return failure(info);
-    // The router decides whether it runs now, as for my own model.set: its reason is the answer when it cannot.
+    // The router decides whether it runs now: its reason is the answer when it cannot. Exactly this id (it names its
+    // provider): another model or provider is never asked in its place.
     let route: RouteDecision;
     try {
       route = await s.router.route({
-        agent: ctx.agent, mode: GENERAL_MODE, boundary: true,
-        previous: { modelId: info.id, effort: info.defaultEffort ?? 'medium', explicit: true, asked: 'model' },
+        agent: ctx.agent, mode: GENERAL_MODE, model: info.id, effort: info.defaultEffort ?? 'medium',
+        exclude: s.catalog.list().filter((model) => model.id !== info.id).map((model) => model.id),
       });
     } catch (error) {
       return failure(`${info.name} cannot run now: ${error instanceof Error ? error.message : String(error)}. Nothing was sent.`);
     }
-    // Exactly this model (its id names its provider): another model or provider is never asked in its place.
     if (route.modelId !== info.id) return failure(`${capital(route.reason.split(' · ')[0])}. Nothing was sent.`);
     const account = s.accounts.get(route.accountId);
     if (!account) return failure(`${info.name} has no usable account right now. Nothing was sent.`);

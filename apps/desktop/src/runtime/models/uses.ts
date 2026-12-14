@@ -49,7 +49,7 @@ const KIND_OF: Partial<Record<ModelUse, GenerationKind>> = { tts: 'speech', spee
 
 /** Work is routed for a plain agent: no agent's or chat's own choice, the same rules a turn goes through. */
 function plainAgent(now: number): Agent {
-  return { ...runtimeAgent(now, true), id: 'ag_uses', name: 'Any agent', modelPolicy: {} };
+  return { ...runtimeAgent(now), id: 'ag_uses', name: 'Any agent', modelPolicy: {} };
 }
 
 function shown(s: RuntimeServices, modelId: string): { modelId: string; name: string } {
@@ -61,8 +61,8 @@ async function routedUse(s: RuntimeServices, use: 'work' | 'decision', stored: s
   const connection = use === 'decision' ? quiet(() => decisionConnection(s), undefined) : undefined;
   if (connection) return { kind: 'model', accountId: connection.account.id, modelId: `${connection.account.id}:${connection.model}`, name: connection.model };
   const route = async (): Promise<RouteDecision> => use === 'work'
-    ? s.router.route({ agent: plainAgent(s.clock.now()), mode: GENERAL_MODE, text: '' })
-    : routeHelper({ router: s.router, clock: s.clock }, 'Which model decides', {});
+    ? s.router.route({ agent: plainAgent(s.clock.now()), mode: GENERAL_MODE })
+    : routeHelper({ router: s.router, clock: s.clock }, {});
   let decision: RouteDecision;
   try { decision = await route(); } catch { return { ...NONE, ...(stored === USE_AUTO ? {} : { gone: stored }) }; }
   const account = quiet(() => s.accounts.get(decision.accountId), undefined);

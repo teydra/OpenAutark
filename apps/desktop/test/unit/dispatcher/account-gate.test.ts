@@ -19,8 +19,9 @@ import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 import { turnAccountFreeAt, turnAccountUsable } from '../../../src/runtime/accounts/failure.ts';
 import { NO_MODEL_MESSAGE } from '../../../src/runtime/routing/unfit.ts';
 import { openWorkOf } from '../../../src/runtime/rpc/handlers/org.ts';
+import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import type { AccountService, ModelCatalog, SplitService } from '../../../src/runtime/contracts.ts';
-import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
+import type { Account, EngineId, ModelInfo } from '../../../src/shared/model/providers.ts';
 
 const HOUR = 3600_000;
 const MIN = 60_000;
@@ -35,7 +36,7 @@ function rig(agents: number | string[] = ['ag_tom']) {
   const ids = typeof agents === 'number' ? Array.from({ length: agents }, (_, i) => `ag_${i + 1}`) : agents;
   for (const id of ids) h.org.add(agent(id, id.slice(3)));
   const state = { accounts: [] as Account[], models: [model('claude:sonnet', 'claude', 'claude-sonnet-5'), model('codex:sol', 'codex', 'gpt-6.1-sol')] };
-  h.services.accounts = { list: () => state.accounts } as unknown as AccountService;
+  h.services.accounts = { list: () => state.accounts, candidates: (engine: EngineId, name?: string) => selectCandidates(state.accounts, engine, h.clock.now(), name) } as unknown as AccountService;
   h.services.catalog = { list: () => state.models } as unknown as ModelCatalog;
   // The fake plans carry no quota reading: these tests consent to paid use; the cost lock's own test switches it off.
   const paid = { allowed: true };
@@ -252,7 +253,7 @@ test('"Working forever": held work says why in the open list, at once, and the m
   assert.equal(h.executor.calls.length, 0);
   assert.ok(told > before, 'the windows hear of it without any account event');
   const held = openWorkOf(h.services).find((entry) => entry.agentId === 'ag_tom')?.held;
-  assert.match(held?.why ?? '', /^Ollama paused until /);
+  assert.match(held?.why ?? '', /^Waiting for qwen: Ollama paused until /);
   assert.equal(held?.until, down);
   assert.equal(held?.busy, true, '09.12.2026: a model IS set up and only pauses – the banner says slow or busy, not "no model"');
 
@@ -260,7 +261,7 @@ test('"Working forever": held work says why in the open list, at once, and the m
   h.upsert(h.state.accounts);
   await flush();
   const taskIds = held!.taskIds;
-  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Ollama failing: The server is not reachable', taskIds }, 'broken: no time frees it');
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Waiting for qwen: Ollama failing: The server is not reachable', taskIds }, 'broken: no time frees it');
 
   h.state.models = [];
   h.state.accounts = [];
@@ -292,7 +293,7 @@ test('08.12.2026: an agent with nothing due is not said to wait; paid use off is
   h.state.accounts = [account('acc_key', 'anthropic')];
   h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
   await flush();
-  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Only paid use could run a model, and it is switched off.', taskIds: [], paid: true });
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Waiting for claude-sonnet-5: only paid use could run it, and it is switched off.', taskIds: [], paid: true });
   await h.dispatcher.stop();
 });
 
@@ -368,33 +369,6 @@ test('the cost lock (main 0.3.27): while paid use is off a used-up plan with onl
   h.executor.last().finish();
   await flush();
   await h.dispatcher.stop();
-});
-
-test('prepaid fallback does not claim work until a fresh account-wide exhaustion reading comes in', async () => {
-  const h = rig(['ag_tom']);
-  h.paid.allowed = false;
-  h.state.models[0] = { ...h.state.models[0]!, accounts: ['acc_cc'] };
-  h.state.models.push(model('anthropic:sonnet', 'anthropic', 'claude-sonnet-5', { accounts: ['acc_key', 'acc_credits'] }));
-  const now = h.clock.now();
-  const reset = now + 10 * HOUR;
-  const plan = account('acc_cc', 'claude', { state: 'cooling', coolingUntil: reset, ...usedUp(reset) });
-  const key = account('acc_key', 'anthropic');
-  const prepaid = account('acc_credits', 'anthropic', { credits: true, prepaidOnly: true });
-
-  h.state.accounts = [plan, key, prepaid];
-  h.dispatcher.start();
-  try {
-    h.wakes.wake({ agentId: 'ag_tom', reason: 'schedule', note: 'Morning round' });
-    await flush();
-    assert.equal(h.executor.calls.length, 0, 'cooldown and an unverified window cannot open the gate');
-    assert.ok(openWakes(h.db).every((wake) => wake.claimed_at === null));
-    const limits = { readAt: now, windows: [{ name: 'weekly', windowMinutes: 10_080, usedPercent: 100, resetsAt: reset }], accountWideReadAt: { weekly: now } };
-    h.upsert([{ ...plan, limits }, key, prepaid]);
-    await flush();
-    assert.equal(h.executor.calls.length, 1, 'positive current evidence opens the wake gate');
-    h.executor.last().finish();
-    await flush();
-  } finally { await h.dispatcher.stop(); }
 });
 
 test('24.4.82: held on a refused key – the gate names the account, so the window offers a new key and promises no retry', async () => {

@@ -143,7 +143,7 @@ export function createListener(deps: ListenerDeps): Listener {
     if (!options.free && options.paid.length && !paidAllowed(deps.settings)) throw paidOffError(ONLY_PAID, { purpose: 'listening' });
     const keepOut = [...(allowPaid ? avoid : [...avoid, ...options.paid.map((account) => account.id)]), ...(options.scoped ?? [])];
     const exclude = [...deps.catalog.list().filter((model) => !hearing.has(model.id)).map((model) => model.id), ...keepOut];
-    const route = await routeHelper(deps, 'listen', { exclude, ...(use ? { alsoUse: use } : {}) });
+    const route = await routeHelper(deps, { exclude, ...(use ? { alsoUse: use } : {}) });
     const account = deps.accounts.get(route.accountId);
     const model = deps.catalog.get(route.modelId);
     if (!account || !model || !hearing.has(model.id) || !canListen(account.id, model.model, providerEntries(deps), use)) throw new WorkforceError('unavailable', NO_LISTENER);

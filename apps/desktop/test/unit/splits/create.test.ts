@@ -1,8 +1,7 @@
 // B-057 track A: what create() refuses, before anything is written, with one clear sentence each – the goal and the
-// 1–100 parts, titles/briefs/returns within SPLIT_LIMITS, context, model (same | cheap | strong | a known, usable catalog
+// 1–100 parts, titles/briefs/returns within SPLIT_LIMITS, context, model (same | a known, usable catalog
 // model), effort, temperature (B-083), `after` naming only earlier parts, a worktree without a working folder, the
-// active groups per agent, a fresh part's needs (Halb 21.11.2026: check | chain | judgment, stored as its model word; a
-// fork's plays no part); and what it stores (trimmed texts, 'same' as no model, catalog ids). B-083: a part's own call
+// active groups per agent; and what it stores (trimmed texts, 'same' as no model, catalog ids). B-083: a part's own call
 // adds parts to its running group (numbered after it, `after` by group numbers, at most 12 in all) and they start at once.
 // Owns: these checks. Never: an engine or the real dispatcher.
 
@@ -41,8 +40,6 @@ test('B-083: a part adds parts to its own running group – numbered after it, s
   assert.deepEqual(other, { code: 'conflict', message: 'My group is no longer at work, so I add no parts to it.' });
   const bad = refusal(() => w.splits.create(w.ctx({ split: self }), { goal: 'g', parts: [part('E', { after: [5] })] }));
   assert.equal(bad.message, 'Part #5: after names earlier parts only (#1–#4).');
-  const blind = refusal(() => w.splits.create(w.ctx({ split: self }), { goal: 'g', parts: [part('F', { needs: undefined })] }));
-  assert.match(blind.message, /^Part #5 starts fresh: needs says what its hardest step asks/, 'a part from inside a part says its needs too');
 });
 
 test('the input checks, each with a clear sentence, and nothing is stored', () => {
@@ -58,18 +55,14 @@ test('the input checks, each with a clear sentence, and nothing is stored', () =
     [[part('A', { returns: 'r'.repeat(401) })], /returns is 401 characters long; at most 400/],
     [[part('A', { context: 'full' as never })], /^Part #1: context must be fork or brief\.$/],
     [[part('A', { effort: 'minimal' as never })], /^Part #1: effort must be one of none, low, medium, high, xhigh, max\.$/],
-    [[part('A', { model: 'gpt-9-ultra' })], /^Part #1: Unknown model "gpt-9-ultra"\..* It also takes same, cheap or strong\.$/], // B-080 wave 3: the one lookup's text (catalogModel)
-    [[part('A', { model: 'claude:claude-opus-5-5' })], /^Part #1: Claude Opus 5\.5 has no usable account right now.* It also takes same, cheap or strong\.$/],
+    [[part('A', { model: 'gpt-9-ultra' })], /^Part #1: Unknown model "gpt-9-ultra"\..* It also takes same\.$/], // B-080 wave 3: the one lookup's text (catalogModel)
+    [[part('A', { model: 'claude:claude-opus-5-5' })], /^Part #1: Claude Opus 5\.5 has no usable account right now.* It also takes same\.$/],
     [[part('A', { after: [1] })], /^Part #1: the first part waits for no other – leave its after out\.$/],
     [[part('A'), part('B', { after: [3] })], /^Part #2: after names earlier parts only \(#1–#1\)\.$/],
     [[part('A'), part('B', { after: 1 as never })], /^Part #2: after must be a list of part numbers\.$/],
     [[part('A', { worktree: 'yes' as never })], /^Part #1: worktree must be true or false\.$/],
     [[part('A', { temperature: 2.5 })], /^Part #1: temperature is a number from 0 to 2\.$/],
     [[part('A', { temperature: '0.3' as never })], /^Part #1: temperature is a number from 0 to 2\.$/],
-    // Halb 21.11.2026: an old call without needs, and a wrong word, get the three values with what each means
-    [[part('A', { needs: undefined })], /^Part #1 starts fresh: needs says what its hardest step asks: check \(.+\), chain \(.+\) or judgment \(.+\)\.$/],
-    [[part('A', { model: 'same', needs: undefined })], /^Part #1 starts fresh: needs says/],
-    [[part('A', { needs: 'hard' as never })], /^Part #1: needs says what its hardest step asks: check/],
     ['not a list', /^Give 1–100 parts \(got none\)\.$/],
   ];
   for (const [parts, pattern, code] of cases) {
@@ -85,21 +78,21 @@ test('the input checks, each with a clear sentence, and nothing is stored', () =
   assert.equal(w.of('split.upserted').length, 0);
 });
 
-test('stored as given: trimmed texts, the needs word for a fresh part, catalog ids for a model name (it wins over needs), after sorted', () => {
+test('stored as given: trimmed texts, catalog ids for a model name, after sorted', () => {
   const w = world();
   const parts: SplitPartInput[] = [
-    { title: '  Tests  ', brief: ' Run them. ', returns: ' Failures ', model: 'same', needs: 'check' },
-    { title: 'Docs', brief: 'Check docs.', model: 'GPT-6.1 Sol', needs: 'judgment', effort: 'high', after: [1, 1] },
-    { title: 'Judge', brief: 'Try to refute #1.', model: 'STRONG', context: 'brief', after: [2, 1] },
-    { title: 'Mine', brief: 'Go on from here.', context: 'fork', needs: 'judgment' },
+    { title: '  Tests  ', brief: ' Run them. ', returns: ' Failures ', model: 'same' },
+    { title: 'Docs', brief: 'Check docs.', model: 'GPT-6.1 Sol', effort: 'high', after: [1, 1] },
+    { title: 'Judge', brief: 'Try to refute #1.', context: 'brief', after: [2, 1] },
+    { title: 'Mine', brief: 'Go on from here.', context: 'fork' },
   ];
   const view = w.splits.create(w.ctx(), { goal: '  Release check  ', parts });
   assert.equal(view.goal, 'Release check');
   const [one, two, three, four] = view.splits;
-  assert.deepEqual([one.title, one.brief, one.returns, one.model], ['Tests', 'Run them.', 'Failures', 'check']);
+  assert.deepEqual([one.title, one.brief, one.returns, one.model], ['Tests', 'Run them.', 'Failures', undefined]);
   assert.deepEqual([two.model, two.effort, two.after], ['codex:gpt-6.1-sol', 'high', [1]]);
-  assert.deepEqual([three.model, three.context, three.after], ['strong', 'brief', [1, 2]]);
-  assert.deepEqual([four.model, four.context], [undefined, 'fork'], 'a fork runs on my model: its needs plays no part');
+  assert.deepEqual([three.model, three.context, three.after], [undefined, 'brief', [1, 2]]);
+  assert.deepEqual([four.model, four.context], [undefined, 'fork'], 'a part without a named model runs on mine');
   assert.equal(view.cwd, 'C:/work/repo');
   assert.equal(view.modeKey, 'general');
   assert.equal(view.ultra, false);

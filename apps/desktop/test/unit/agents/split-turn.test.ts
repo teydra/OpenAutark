@@ -136,13 +136,10 @@ test('a split turn runs on its own thread, internal: no cursor, no post; cost an
   assert.deepEqual(h.calls.ends, [{ splitId: 'sp_2', end: { runId: 'run_s2', status: 'done' } }]);
   assert.deepEqual(h.calls.after, [], 'a split turn is no parent turn');
   assert.deepEqual(h.calls.asked, [], 'a split never gets split results');
-  // Its input: the brief; its route, without a chat: a fresh part that names no model starts from its origin's model and effort – the
-  // router keeps it there or, when the origin is above what executing needs, takes the executing default (17.11.2026).
+  // Its input: the brief; its route, without a chat: a part that names no model starts on its origin's model and effort.
   assert.match(String(h.inputs[0].input[0].type === 'text' ? h.inputs[0].input[0].text : ''), /cut the middle section to 40 seconds/);
   assert.equal(h.routes[0].conversationId, undefined);
-  assert.deepEqual(h.routes[0].split, { splitId: 'sp_2', fresh: true });
-  assert.deepEqual(h.routes[0].previous, { modelId: h.opus.id, effort: 'high' }, 'nobody asked for a model: not an explicit request');
-  assert.equal(h.routes[0].boundary, undefined, 'no session of its own yet: the router is free to choose');
+  assert.deepEqual([h.routes[0].model, h.routes[0].on, h.routes[0].effort], [undefined, h.opus.id, 'high'], 'nobody named a model: it stays on its origin\'s');
 });
 
 test('the volatile split section is there; the agent\'s own turn has none', async () => {
@@ -351,7 +348,7 @@ test('what a part did reaches its origin: a step its run made stands under its l
   h.s.dispatcher = dispatcher;
   h.s.runs.start({ id: 'run_split', agentId: h.agentId, conversationId: h.chat.id, trigger: 'message' });
   splits.create({ agentId: h.agentId, runId: 'run_split', conversationId: h.chat.id, thread: 'main', modeKey: 'general', cwd: 'C:/work' },
-    { goal: 'Cut the launch video', parts: [{ title: 'Middle section', brief: 'Cut the middle section.', needs: 'chain' }] });
+    { goal: 'Cut the launch video', parts: [{ title: 'Middle section', brief: 'Cut the middle section.' }] });
   h.s.runs.finish('run_split', { status: 'done', endedAt: h.clock.now() });
   splits.afterParentTurn('run_split', 'done');
   await tick();

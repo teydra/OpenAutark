@@ -2,16 +2,8 @@
 // (TurnRequest.split, started on its own dispatcher lane – dispatch-lanes.ts) is its parent agent working on one part:
 //   plan   – its own thread `split:<id>`, no task or member cursor (its run carries the chat its work is for – the
 //            part's `chat`), in the parent's mode at the split while it still exists;
-//   route  – S10 (routing/split-route.ts): a part names its model where its context starts – a catalog model id = that
-//            model; 'cheap' = the router's 'cheaper' need from the parent's model; 'strong' = the strong tier or above;
-//            Halb 21.11.2026: a needs word (check | chain | judgment – a fresh part's own) = the kind default in the cost
-//            mode and at the effort it asks for (RouteRequest.needs.work, routing/split-route.ts SPLIT_NEED).
-//            17.11.2026 (measured: 12 of 56 parts named none and ran on their origin's model, 9 of them on the frontier
-//            tier, with the reason "requested by the agent"): a part that names none starts on its origin's model – a fresh
-//            one (from its brief) on the executing default when its origin is above it (RouteRequest.split.fresh,
-//            routing/kind.ts) – with the origin's effort unless it names one; from its second turn on it stays on the
-//            model its own session is on (boundary.ts, asked for its thread). The part's choice beats the agent's pin and
-//            fixed effort; B-083: its temperature goes on the plan like a model.set request's (engines that take one send it);
+//   route  – the model and effort it names, else its origin's effort on the agent's own model (routing/router.ts: else the
+//            model its session, or its origin's, is on); B-083: its temperature goes on the plan, engines that take one send it;
 //   session – the first turn without a binding on its thread is seeded from its parent (splits/fork.ts) and that ref is
 //            bound under (agent, split thread, engine) – a native fork with its parent session's start record and key, any
 //            other seed with this turn's prompt key; the seed's text goes before the input; FIXES-3 B1: a native fork's
@@ -29,7 +21,7 @@
 // cursor, or decides a split's lifecycle (runtime/splits/service.ts does).
 
 import { isDeclined } from '../engines/shared.ts';
-import type { RouteRequest, RuntimeServices } from '../contracts.ts';
+import type { RuntimeServices } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import type { Engine } from '../engines/types.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
@@ -41,14 +33,11 @@ import { effectsKnown } from '../context/recent-actions.ts';
 import { seedSplitSession, type SeedResult } from '../splits/fork.ts';
 import { SHUTDOWN_CUT } from '../splits/reconcile.ts';
 import { resultOf } from '../splits/results.ts';
-import { SPLIT_NEED, needsOfModel, workNeeds } from '../routing/split-route.ts';
 import { isPaidLock } from '../accounts/paid-lock.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import type { AttemptResult, RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 
 const FOCUS_CHARS = 4000;
-
-type Previous = NonNullable<RouteRequest['previous']>;
 
 /** The plan of a split's turn (planTurn's split branch); undefined when its agent is gone, archived or paused. */
 export function planSplit(services: RuntimeServices, request: TurnRequest, resolveMode: (services: RuntimeServices, keys: Array<string | undefined>) => ModeInfo): TurnPlan | undefined {
@@ -58,70 +47,18 @@ export function planSplit(services: RuntimeServices, request: TurnRequest, resol
   const thread = splitThread(split.splitId);
   // The model the origin is on while its splitting run still runs (agents.split with wait: true): a run's row gets its model
   // only when it ends, so its session there says it (measured 18.11.2026: parts of a waiting Terra turn ran on Sonnet).
+  let parent: Run | undefined;
   let origin: string | undefined;
-  try { origin = new SessionStore(services.db).newest(agent.id, split.parentThread)?.model; } catch { origin = undefined; }
-  const live = new SessionStore(services.db).newest(agent.id, thread);
-  const previous = splitPrevious(services, split, live?.model, origin);
+  try { parent = services.runs.get(split.parentRunId); origin = new SessionStore(services.db).newest(agent.id, split.parentThread)?.model; } catch (error) {
+    services.log.warn('reading the parent run failed; the split routes as usual', { runId: split.parentRunId, error: String(error) });
+  }
+  const on = new SessionStore(services.db).newest(agent.id, thread)?.model ?? parent?.model ?? origin;
+  const effort = split.effort ?? parent?.effort;
   return {
     agent, mode: resolveMode(services, [split.modeKey, agent.mode]), ...(request.origin ? { origin: request.origin } : {}),
     thread, memberCursor: 0, focus: request.notes.map((note) => note.text).join('\n').slice(-FOCUS_CHARS),
-    ...(previous ? { previous } : {}), ...(live ? { boundary: false as const } : {}), ...(split.temperature !== undefined ? { temperature: split.temperature } : {}), // B-083
+    ...(on ? { on } : {}), ...(effort ? { effort } : {}), ...(split.temperature !== undefined ? { temperature: split.temperature } : {}), // B-083
     needsVision: false, split,
-  };
-}
-
-/**
- * S10: RouteRequest.previous of a split's turn. `on` = the model the part's own session is on (none before its first turn):
- * where it is, else its origin's model. A model it names is its explicit request; without one the model is where it is and
- * only an effort it names is asked for.
- */
-export function splitPrevious(services: Pick<RuntimeServices, 'runs' | 'log'>, split: Pick<SplitTurn, 'parentRunId' | 'model' | 'effort'>, on?: string, origin?: string): Previous | undefined {
-  let parent: Run | undefined;
-  try { parent = services.runs.get(split.parentRunId); } catch (error) {
-    services.log.warn('reading the parent run failed; the split routes as usual', { runId: split.parentRunId, error: String(error) });
-  }
-  // `origin`: the model of the origin's session, for a parent run that is still running and names none yet
-  const from = parent?.model ?? (parent ? origin : undefined);
-  const effort = split.effort;
-  const base = parent?.effort ?? 'medium';
-  const choice = split.model?.trim();
-  /** Where the part is – its session's model, else `start` – with an effort it names (or its needs asks for) as its request. */
-  const where = (start: string | undefined, asked = effort): Previous | undefined => {
-    const modelId = on ?? start ?? '';
-    if (asked) return { modelId, effort: asked, explicit: true, asked: 'effort' };
-    return modelId ? { modelId, effort: base } : undefined;
-  };
-  if (!choice || choice === 'same') return where(from); // none named: its origin's model, with the origin's effort
-  if (choice === 'strong') return where(undefined); // needs.tier (splitRoute) – the executing default inside it
-  // Halb 21.11.2026: its needs – the kind default in the cost mode they ask for (needs.work, routing/split-route.ts), at their effort
-  const needs = needsOfModel(choice);
-  if (needs) return where(undefined, effort ?? SPLIT_NEED[needs].effort);
-  // B-083 D1: `from` – the model the part is on (its origin's before its first turn); it stays there while the one it asks for cannot run.
-  const stay = on ?? from;
-  if (choice === 'cheap') {
-    const need = { kind: 'cheaper' as const, ...(from ? { from } : {}) };
-    const model = { modelId: from ?? '', explicit: true as const, need, ...(stay ? { from: stay } : {}) };
-    return effort ? { ...model, effort } : { ...model, effort: base, asked: 'model' };
-  }
-  // A model it names takes the part's effort, else the rules'.
-  const model = { modelId: choice, explicit: true as const, ...(stay ? { from: stay } : {}) };
-  return effort ? { ...model, effort } : { ...model, effort: base, asked: 'model' };
-}
-
-/**
- * The split fields of a RouteRequest (routeRequest in turn-prepare.ts): the split marker – `fresh` on the first turn of a part
- * that starts from its brief and names no model, `needs` for a part that says what its hardest step asks – and the tier
- * floor of 'strong' or of its needs.
- */
-export function splitRoute(plan: Pick<TurnPlan, 'split'>): Partial<Pick<RouteRequest, 'split' | 'needs'>> {
-  const split = plan.split;
-  if (!split) return {};
-  const model = split.model?.trim();
-  const fresh = split.firstTurn && split.context === 'brief' && (!model || model === 'same');
-  const needs = needsOfModel(model);
-  return {
-    split: { splitId: split.splitId, ...(fresh ? { fresh: true as const } : {}) },
-    ...(model === 'strong' ? { needs: { tier: 'strong' as const } } : needs ? { needs: workNeeds(needs) } : {}),
   };
 }
 

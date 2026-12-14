@@ -102,6 +102,7 @@ export interface RoutingSettings {
   sound: string;
   costMode: 'economy' | 'balanced' | 'best';
   allowPaidFallback: boolean; // false: a hard lock on paid use (runtime/accounts/paid-lock.ts); true: paid accounts compete with plans
+  standIn?: boolean; // true: while an agent's model cannot run, the same maker's model of equal or higher tier takes the turn
 }
 
 /**

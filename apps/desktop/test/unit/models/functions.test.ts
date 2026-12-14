@@ -78,15 +78,14 @@ test('the router never chooses a speech or image model for a chat turn, not even
   h.settings.update({ routing: { costMode: 'balanced', work: 'openai:whisper-1' } });
   const pinned = await h.router.route(chat);
   assert.equal(pinned.modelId, 'openai:gpt-6-luna');
-  assert.equal(pinned.by, 'fallback');
-  assert.match(pinned.reason, /pinned model unsuitable/);
+  assert.equal(pinned.by, 'rules', 'a setting that names no chat model is no choice');
 
   // Only specialists connected: a chat turn fails clearly instead of transcribing.
   const only = setup();
   only.accounts.upsert(account('acc_openai', 'openai'), false);
   only.engine('openai').lists.set('openai', OPENAI_LIST.filter((entry) => entry.model !== 'gpt-6-luna'));
   await only.catalog.refresh({ force: true });
-  await assert.rejects(only.router.route(chat), (error: unknown) => error instanceof WorkforceError && /suitable for/.test(error.message));
+  await assert.rejects(only.router.route(chat), (error: unknown) => error instanceof WorkforceError && /No model is connected/.test(error.message));
 });
 
 test('prior overrides: a curated function makes a specialist; a prior naming the function keeps a name match general', () => {

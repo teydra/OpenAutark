@@ -1,6 +1,5 @@
 // Turn phase 1 – plan and route: who runs, in which mode, on which model/account, with which session, prompt and input.
-// Owns: mode resolution (the agent's own mode), the focus text for routing, the model the turn starts from
-// (next-route.ts: the request in force on top), the
+// Owns: mode resolution (the agent's own mode), what the turn is asked, the route's request (routing/router.ts), the
 // session choice (session-choice.ts: resume or fresh, agents/compact.ts) and the input: notes, the new lines, a fresh
 // session's look back (context/fresh-start.ts), a split's results, the closing line. The tool offer, attachment extraction
 // before the delta, and one note for cut-off work (interruption-context.ts).
@@ -41,7 +40,7 @@ import { writeLastPrompt } from '../context/last-prompt.ts';
 import { contextText } from '../engines/shared.ts';
 import { isRestartNote } from './restart-note.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
-import { pendingRoute, returnChoice } from './next-route.ts';
+import { pendingRoute } from './next-route.ts';
 import { offeredTools, promptKey } from './session-key.ts';
 import { carries, sentTo, volatileDelta } from './volatile-delta.ts'; // B-049 F6
 import { compactNudge, foldPending, readFold } from './compact.ts';
@@ -51,8 +50,7 @@ import { chooseSession } from './session-choice.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
 import { callStartedAt } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
-import { planSplit, splitResults, splitRoute } from './split-turn.ts'; // B-057
-import { callRoute } from '../routing/split-route.ts';
+import { planSplit, splitResults } from './split-turn.ts'; // B-057
 import { visionInputs } from '../media/vision-image.ts'; // B-058 G10 (T4): image inputs normalized for every engine
 import { interruptionNote } from './interruption-context.ts';
 import { reminderSnapshot } from '../context/quest-text.ts'; // FIXREAL 5: a reminder's note carries its quest as it stands
@@ -64,7 +62,6 @@ import { closingLine } from './closing-line.ts';
 import { hadTo } from './turn-types.ts';
 
 /** Runs read for the effort and kind of work of my newest done run on the model I am on. */
-const RETURN_WINDOW = 50;
 /** Wakes the human caused (a retry of a stopped answer is 'manual'): the only ones that end the human's pause of a task. */
 const BY_HUMAN: ReadonlySet<WakeReason> = new Set(['answer', 'manual']);
 /** Task states in which a bare 'task' wake has nothing to continue (the owner set the work aside, or it is over). */
@@ -88,7 +85,7 @@ export function resolveMode(services: RuntimeServices, keys: Array<string | unde
   return services.modes.get('general');
 }
 
-/** Loads agent, task, chat and mode; then asks whether the turn stands at a boundary and reads the request in force – model.set's or my task's (B-080: turn.ts takes what the turn used up). */
+/** Loads agent, task, chat and mode, and reads the effort and temperature asked for this turn (turn.ts takes what the turn used up). */
 export async function planTurn(services: RuntimeServices, request: TurnRequest): Promise<TurnPlan | undefined> {
   if (request.split) return planSplit(services, request, resolveMode); // B-057: a split's own plan (agents/split-turn.ts)
   const agent = services.org.get(request.agentId);
@@ -128,26 +125,22 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const callStarted = lineCall && conversationId ? callStartedAt(services, conversationId, lineCall) : undefined;
   const onCall = callStarted !== undefined ? lineCall : undefined;
   const callId = task ? undefined : onCall;
-  // Routing reads what I am asked now: the person's newest line, else my task. Colleagues' reports, paths and
-  // addresses in this chat name the topics of the work, not its kind (routing/categories.ts). The card of my task
-  // (its title only) reads as the whole task, so every turn of a task has one kind.
+  // What I am asked now (the fresh session's look back, the failover's record): the person's newest line, else my task
+  // (the card of my own task reads as the whole task).
   const asked = lastInput && !(lastInput.kind === 'task' && lastInput.taskId === task?.id) ? lastInput.body : undefined;
   const focus = asked ?? (task ? `${task.title}\n${task.notes}` : undefined);
   const needsVision = unseen.some((message) => message.attachments.some((file) => file.mime.startsWith('image/')));
 
   const thread = MAIN_THREAD; // one context per agent
   const origin = request.origin;
-  // The model I am on is my session's, else my newest done run's (next-route.ts returnChoice). A request in force – my step's effort over my task's, the model
-  // I asked for – rides on it, marked explicit. B-080: taken by turn.ts as the engine starts (those it read: their `at`
-  // rides on the plan, as the temperature does).
+  // The effort and temperature asked for this turn (model.set, the task's giver) – taken by turn.ts as the engine starts;
+  // and the model the live session is on, which the router keeps while nothing names another (not on a call).
   const requested = pendingRoute(services.db, agent.id, task?.id, (taskId) => finished(services, taskId));
   const live = new SessionStore(services.db).newest(agent.id, thread);
-  const previous = returnChoice(services.runs.list(agent.id, RETURN_WINDOW), requested, { on: live?.model });
   return {
     agent, mode, task, conversationId, ...(origin ? { origin } : {}), thread,
-    memberCursor, callId, focus, previous, ...(live && !onCall ? { boundary: false as const } : {}), ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}),
-    ...(requested?.stepAt !== undefined ? { nextStepAt: requested.stepAt } : {}),
-    ...(requested?.modelAt !== undefined ? { nextModelAt: requested.modelAt } : {}), needsVision,
+    memberCursor, callId, focus, ...(live?.model && !onCall ? { on: live.model } : {}), ...(requested?.effort ? { effort: requested.effort } : {}),
+    ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}), ...(requested?.stepAt !== undefined ? { nextStepAt: requested.stepAt } : {}), needsVision,
   };
 }
 
@@ -179,14 +172,13 @@ export function withoutImages(plan: TurnPlan): TurnPlan {
 export const IMAGES_HIDDEN_NOTE = 'I cannot see the images in this chat right now: no connected model can read images. They are listed by name and stored path. I use a saved description (media.search) when there is one, and say so when I would need to see an image.';
 
 export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
-  const route = { ...splitRoute(plan), ...callRoute(plan) }; // B-057 S10: a split's own model choice; 3.4.69: a call's turn asks for 'check' (routing/split-route.ts)
+  const named = plan.split?.model?.includes(':') ? plan.split.model : undefined; // B-057 S10: the part's own model (a catalog id)
   return {
-    agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode, text: plan.focus,
-    previous: plan.previous, exclude, ...(plan.boundary === false ? { boundary: false } : {}),
-    ...route, needs: plan.needsVision || route.needs ? { ...route.needs, ...(plan.needsVision ? { vision: true } : {}) } : undefined,
+    agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode, exclude,
+    ...(named ? { model: named } : {}), ...(plan.effort ? { effort: plan.effort } : {}), ...(plan.on ? { on: plan.on } : {}),
+    ...(plan.needsVision ? { needs: { vision: true } } : {}),
   };
 }
-
 /**
  * Each note under the one label (note-label.ts) with its own subject: the turn's task (a reminder about a quest or to-do
  * names it). `snapshot` – the task's quest as it stands now – follows the last

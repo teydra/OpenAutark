@@ -64,7 +64,7 @@ export const KEY_MISSING = 'Add an API key for this connection.';
 /**
  * 11.12.2026: whether `account` is switched on and is one of the accounts that serve `model` (its provider; when the catalog names
  * accounts, one of them). Signed-out, cooling or failing accounts still serve it – they come back; off ones do not. The one rule
- * for "a model has an account": the router (routing/unfit.ts hasLiveAccount, pins.ts) and the composer's model chip both call it.
+ * for "a model has an account": the router (routing/router.ts, pins.ts) and the composer's model chip both call it.
  */
 export function servesModel(account: Pick<Account, 'id' | 'provider' | 'enabled' | 'state'>, model: Pick<ModelInfo, 'provider' | 'accounts'>): boolean {
   return account.enabled && account.state !== 'disabled' && account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id));
@@ -245,10 +245,11 @@ export interface ModelInfo {
 
 /** Agent/chat level preference. Router stays inside these bounds. */
 export interface ModelPolicy {
-  pin?: string; // B-083: the agent's start model (undefined = chosen per task); its own model.set changes a turn's model
+  pin?: string; // the agent's model, set by the person or itself (model.set); undefined = the company default, else the best connected
   /** B-083: who set the start model last and when (the agent reads it in "## Now"; a person's choice on the agent page names that person). */
   pinBy?: { name: string; at: number; self?: boolean };
   effort?: Effort; // fixed effort
+  account?: string; // the account the agent chose to run on (model.set); used while it can run the model
   floorTier?: ModelInfo['tier'];
   ceilingTier?: ModelInfo['tier'];
   costMode?: 'economy' | 'balanced' | 'best';
