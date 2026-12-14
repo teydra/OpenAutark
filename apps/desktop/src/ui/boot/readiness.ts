@@ -5,7 +5,7 @@
 export interface ReadinessFacts {
   /** Current route view; Settings counts as "busy" (forms may be half filled). */
   view: string;
-  /** Any modal <dialog> or overlay panel (palette, new chat, feedback) open. */
+  /** Any modal <dialog> or overlay panel (palette, feedback) open. */
   overlayOpen: boolean;
   /** The visible composer has text or attachments. */
   composerDirty: boolean;

@@ -1,10 +1,10 @@
 // Command palette (Ctrl/Cmd+K; search icon on mobile): chats (main chats and Team activity rooms, never
 // the app-owned system chats), agents, Settings (F20: also the pages a query finds by their keywords or what they hold –
-// settings/settings-words.ts –, opened with the settings search set to it) and actions (new chat, new task in this chat, Tasks, feedback, "Keyboard
+// settings/settings-words.ts –, opened with the settings search set to it) and actions (new task in this chat, Tasks, feedback, "Keyboard
 // shortcuts" (not on a phone), the feedback tour's replay "Watch how it works", "Set up team again" for the owner while a Manager exists, "Stop all
 // agent work" / "Resume agent work"), and calls (Calls rebuilt 07.12.2026: "Call everyone", "Call <agent>"). Actions this connection may not call are left out (shell/gates.ts
 // paletteActions). Matching: a label that starts with or contains the query, then a hint; a loose subsequence only
-// for 3+ characters starting at a word ("nwc" → New chat); the matched words are marked. The list keeps one
+// for 3+ characters starting at a word ("tsb" → Toggle sidebar); the matched words are marked. The list keeps one
 // height, so typing never resizes it.
 // Phone: full screen with Back at the start of the search row.
 // Owns: the palette dialog, ranking and keyboard navigation. Never: implements the actions' business logic.
@@ -24,7 +24,7 @@ import { platform } from '../lib/platform.ts';
 import { searchSections, visibleSections } from '../settings/sections.ts';
 import { settingsWords, useSettingsWords } from '../settings/settings-words.ts';
 import { settingsSearch } from '../settings/SettingsNav.tsx';
-import { composerFill, newChatOpen, paletteOpen, shortcutsOpen } from '../lib/shell-state.ts';
+import { composerFill, paletteOpen, shortcutsOpen } from '../lib/shell-state.ts';
 import { shownConversationId } from '../lib/store.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { setupAgainAllowed, startSetupAgain } from '../onboarding/setup-again.ts';
@@ -52,7 +52,6 @@ function buildEntries(): Entry[] {
   const chatId = shownConversationId.value;
   const allowed = paletteActions(chatId);
   const own: Array<Entry & { id: PaletteActionId }> = [
-    { id: 'a:new-chat', group: 'Actions', label: 'New chat', icon: 'plus', run: () => { newChatOpen.value = {}; } },
     ...(chatId ? [{ id: 'a:new-task' as const, group: 'Actions', label: 'New task in this chat', icon: 'chat-text' as IconName, run: () => { composerFill.value = { conversationId: chatId, text: '/task ' }; /* only into an empty composer */ } }] : []),
     { id: 'a:tasks', group: 'Actions', label: DESTINATIONS.tasks, icon: 'list-checks', run: () => go.tasks() },
     ...(isMobile.value ? [] : [{ id: 'a:sidebar' as const, group: 'Actions', label: 'Toggle sidebar', icon: 'sidebar-simple' as IconName, run: toggleSidebar }]), // the phone stack has no sidebar
@@ -113,7 +112,7 @@ function score(entry: Entry, query: string): number {
   if (words.some((word) => word.startsWith(query))) return 8;
   if (label.includes(query)) return 6;
   if (entry.hint?.toLowerCase().includes(query)) return 3;
-  // loose subsequence match ("nwc" → "new chat"): 3+ characters, from a word that starts with the
+  // loose subsequence match ("tsb" → "toggle sidebar"): 3+ characters, from a word that starts with the
   // first one – two letters scattered over a label ("la" in "Toggle sidebar") are no match
   const first = words.findIndex((word) => word.startsWith(query[0]));
   if (query.length < 3 || first < 0) return -1;

@@ -2,7 +2,7 @@
 // before-input-event, key down only, and the page never gets it – main/workspace-chrome.ts) and with the keyboard in the
 // pane (ui/workspace/pane-shortcuts.ts). Three kinds: 'main' – what the tab itself does (reload, back/forward, zoom,
 // DevTools, stop, reopen a closed tab); 'app' – what the app's browser does (a new tab, closing or choosing a tab, the
-// address field, find, history); 'host' – the app's own shortcuts (sidebar, palette, settings, new chat) that a page
+// address field, find, history); 'host' – the app's own shortcuts (sidebar, palette, settings) that a page
 // passes on. mod is Cmd on macOS and Ctrl elsewhere; Ctrl+Tab is Ctrl everywhere, as in Chrome. Escape only stops a page
 // that is loading – otherwise it is the page's.
 // Feedback 16.11.2026 (F15): the feedback shortcut Ctrl+Shift+F (Cmd+Shift+F on macOS; free in pageKey) is the feedback
@@ -50,8 +50,8 @@ export class FeedbackKey {
   }
 }
 
-/** The app's own shortcuts that reach the app from inside a page (lib/hotkeys.ts: sidebar, palette, settings, new chat). */
-const HOST_KEYS = new Set(['b', 'k', ',', 'n']);
+/** The app's own shortcuts that reach the app from inside a page (lib/hotkeys.ts: sidebar, palette, settings). */
+const HOST_KEYS = new Set(['b', 'k', ',']);
 
 export function pageKey(input: KeyInput, mac: boolean, loading: boolean): PageKey | undefined {
   if (input.type !== 'keyDown' && input.type !== 'rawKeyDown') return undefined;

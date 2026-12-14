@@ -23,7 +23,7 @@ import { setChatPanel } from '../lib/shell-state.ts';
 import { allAgents, isMobile, upsertById, upsertChat } from '../lib/store.ts';
 import { dropPerson, upsertPerson } from '../lib/people.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { directReachable, messageMember, openDirect } from '../chat/direct.ts';
+import { directReachable, openDirect } from '../chat/direct.ts';
 import { openAgentBrowser } from '../workspace/pages.ts';
 import { personDialog } from './person-dialogs.tsx';
 import { duplicateRequest, reportsToRequest, setUpWithAi } from './set-up-with-ai.ts';
@@ -80,7 +80,7 @@ export function agentMenu(agent: Agent): MenuSection[] {
   const browserShown = agentBrowser.value === agent.id && route.value.view === 'team' && route.value.agentId === agent.id;
   return [
     { items: [
-      { label: 'Message', onSelect: () => messageMember(agent.id) },
+      ...(directReachable() ? [{ label: 'Message', onSelect: () => void openDirect(agent.id) }] : []),
       { label: browserShown ? 'Profile' : 'Browser', onSelect: () => { agentBrowser.value = browserShown ? null : agent.id; if (!browserShown) go.agent(agent.id); } },
       ...(!isMobile.value ? [{ label: 'Open in side panel', onSelect: () => openAgentBrowser(agent.id) }] : []),
       { label: 'Connect Telegram…', onSelect: () => void connectTelegram(agent) },

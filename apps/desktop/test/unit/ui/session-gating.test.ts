@@ -1,7 +1,7 @@
 // DEV3 UI gating by session.info (src/ui/lib/session.ts): for the owner, a phone (one tier, Einfach-Runde 2) and a phone
 // on plain LAN http, the session answers come from the real handler table (rpc/handlers/session.ts –
 // what the server enforces), and the UI's gates follow them: can()/secure/notes, the profile menu items, the shell
-// gates (palette actions, new-chat hotkey, chat route) and which snapshots the boot asks for (none the runtime
+// gates (palette actions, chat route) and which snapshots the boot asks for (none the runtime
 // would refuse).
 
 import { test } from 'node:test';
@@ -16,7 +16,7 @@ import { rpc, RpcError } from '../../../src/ui/lib/rpc.ts';
 import { platform } from '../../../src/ui/lib/platform.ts';
 import { HTTPS_NOTE, blockedNote, can, isOwner, loadSession, secure, session } from '../../../src/ui/lib/session.ts';
 import { accounts, loadAll, loaded, loadError, usage } from '../../../src/ui/lib/store.ts';
-import { canStartChat, chatRouteAllowed, paletteActions } from '../../../src/ui/shell/gates.ts';
+import { chatRouteAllowed, paletteActions } from '../../../src/ui/shell/gates.ts';
 
 const table = createHandlerTable();
 
@@ -117,15 +117,15 @@ test('phone on plain LAN http: sensitive controls say to open the HTTPS address;
   assert.equal(can('accounts.list'), false, 'B-078: accounts need the secure tunnel too');
 });
 
-test('shell gates: the owner and phones keep New chat (palette, mod+n) and the chat view', () => {
+test('shell gates: the owner and phones keep the chat view but not manual chat creation', () => {
   session.value = null;
   assert.equal(chatRouteAllowed(), true, 'before the session answers, a chat route renders as before');
   as(OWNER);
-  assert.deepEqual([...paletteActions('ch_main')].sort(), ['a:new-chat', 'a:new-task', 'a:sidebar', 'a:tasks', 'a:work-resume', 'a:work-stop']);
+  assert.deepEqual([...paletteActions('ch_main')].sort(), ['a:new-task', 'a:sidebar', 'a:tasks', 'a:work-resume', 'a:work-stop']);
   assert.equal(paletteActions().has('a:new-task'), false, 'New task in this chat needs an open chat');
   as(FULL);
-  assert.equal(paletteActions('ch_main').has('a:new-chat'), true);
-  assert.equal(canStartChat(), true);
+  const actions: ReadonlySet<string> = paletteActions('ch_main');
+  assert.equal(actions.has('a:new-chat'), false);
   assert.equal(chatRouteAllowed(), true);
   assert.ok(paletteActions('ch_main').has('a:tasks'), 'Tasks (todos.list) is on every paired device');
 });

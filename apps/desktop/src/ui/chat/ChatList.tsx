@@ -1,7 +1,6 @@
 // Sidebar chat list: its header data (chatListHeader – "Chats", the destination's one name (lib/vocab.ts,
 // as the rail and the phone tab say it), with the in-place search, drawn by the frame's side header
-// row, shell/views.ts; the phone's Chats tab uses its search), "New chat" (as the palette says it; only
-// where chats.create is allowed, shell/gates.ts canStartChat), one flat list (pinned first,
+// row, shell/views.ts; the phone's Chats tab uses its search), one flat list (pinned first,
 // then recent activity; an empty default 1:1 after every chat with a line – list-order.ts) and
 // two collapsed, muted sections at the end: "Team activity"
 // for agent-only rooms and "Archived" (C2: archived chats – their agents keep working; a chat
@@ -22,8 +21,7 @@
 // work or with open tasks always – recent.ts); the rest sits in a collapsed "Older than 7 days" section before "Team
 // activity". The search also finds agents by name and role under "People" (people-search.ts), each with its team and
 // "Message", which opens the default 1:1 (direct.ts) – a sub-agent is two taps away without filling the list.
-// Owns: list ordering, search and rendering the sections. Never: creates chats itself
-// (NewChatDialog), draws header markup (lib/header.tsx does) or defines which chat goes where
+// Owns: list ordering, search and rendering the sections. Never: creates chats itself, draws header markup (lib/header.tsx does) or defines which chat goes where
 // (shared/text/chat-sections.ts, archive.ts).
 
 import { useEffect, useState } from 'preact/hooks';
@@ -38,13 +36,12 @@ import { draftText } from './composer/draft.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { go, navigate } from '../lib/router.ts';
-import { messageMember } from './direct.ts';
+import { directReachable, openDirect } from './direct.ts';
 import { findAgents, teamLine } from './people-search.ts';
 import { RECENT_DAYS, splitRecent } from './recent.ts';
 import { runsIn } from '../lib/working.ts';
-import { focusMessage, newChatOpen } from '../lib/shell-state.ts';
+import { focusMessage } from '../lib/shell-state.ts';
 import { listTime } from '../lib/format.ts';
-import { canStartChat } from '../shell/gates.ts';
 import { listSection, type ListSection } from './archive.ts';
 import { ChatRow, previewText } from './ChatRow.tsx';
 import { nestChats, orderChats, type ChatNode } from './list-order.ts';
@@ -185,11 +182,6 @@ export function ChatList() {
 
   return (
     <div class="chat-list">
-      {canStartChat() && (
-        <button type="button" class="sidebar-action" onClick={() => { newChatOpen.value = {}; }}>
-          <Icon name="plus" size={18} /> New chat
-        </button>
-      )}
       <div class="chat-rows" role="list">
         <Rows nodes={nestChats(main, agentMap.value)} activeId={activeId} mark={q} />
       </div>
@@ -208,7 +200,7 @@ export function ChatList() {
                     {team && <span class="people-hit-team">{team}</span>}
                   </span>
                 </button>
-                <button type="button" class="button secondary people-hit-message" onClick={() => messageMember(agent.id)}>Message</button>
+                {directReachable() && <button type="button" class="button secondary people-hit-message" onClick={() => void openDirect(agent.id)}>Message</button>}
               </div>
             );
           })}

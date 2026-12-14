@@ -97,6 +97,14 @@ test('a discarded tab is an entry again: its whole address in memory, only the k
 
 const key = (key: string, mods: Partial<KeyInput> = {}): KeyInput => ({ type: 'keyDown', key, control: false, meta: false, shift: false, alt: false, ...mods });
 
+for (const mac of [false, true]) {
+  const mod = mac ? { meta: true } : { control: true };
+  test(`host shortcuts in a page: ${mac ? 'Cmd' : 'Ctrl'}+N stays with the page`, () => {
+    assert.equal(pageKey(key('n', mod), mac, false), undefined);
+    for (const host of ['b', 'k', ',']) assert.deepEqual(pageKey(key(host, mod), mac, false), { host });
+  });
+}
+
 test("browser shortcuts in a page: Chrome's keys that the browser keeps", () => {
   const ctrl = { control: true };
   const cases: Array<[KeyInput, unknown]> = [
