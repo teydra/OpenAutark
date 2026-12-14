@@ -6,12 +6,36 @@
 // Owns: the page's selectors and when the finished window loads. Never: a copy of a task, renders, or polls.
 
 import { computed } from '@preact/signals';
+import { useLayoutEffect, useMemo } from 'preact/hooks';
+import { createDayView, dayRange, daySession } from '../lib/day-store.ts';
 import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { readsLocal } from '../lib/local-store.ts';
 import { activity } from '../lib/store.ts';
 import { finishedTasks, putTasks, setFinishedWindow, taskViews, tasks } from '../lib/task-map.ts';
+import { lineDays, windowSpan } from './day-strip.ts';
+import { shiftDate } from './when-text.ts';
+
+/** Fixed for this page's runtime. Electron selects an empty window during render and retires it at unmount,
+ *  before a pending frame can land. Equal ranges in different mounts never share a destination. */
+export function useDayView(first: string | undefined, days: number, zone: string, selection: readonly unknown[]) {
+  if (!daySession) return undefined;
+  const owner = daySession.value;
+  const view = useMemo(() => first ? createDayView(dayRange(first, zone, days), owner) : undefined, [owner, first, days, zone, ...selection]);
+  useLayoutEffect(() => view?.mount(), [view]);
+  return view;
+}
+
+/** Electron keeps the selection's normal week and preview while the strip pages independently.
+ *  Only dots outside that window need another bounded range through the same mounted reader. */
+export function usePageDays(date: string, today: string, days: readonly string[], zone: string, selection: readonly unknown[]) {
+  const span = windowSpan(date, today, daySession ? lineDays(date, days.length, null) : days);
+  const view = useDayView(span.first, span.days, zone, [date, today, ...selection]);
+  const outside = view && (days[0] < span.first || days[days.length - 1] >= shiftDate(span.first, span.days));
+  const strip = useDayView(outside ? days[0] : undefined, days.length, zone, [view]);
+  return { span, view, stripRows: strip?.window.value?.list.events };
+}
 
 /** Tasks finished (done or dropped) since the window's start, every level – Done today, a quest's done to-dos, the AI's day. */
 export const finished = finishedTasks;

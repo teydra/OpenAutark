@@ -30,6 +30,8 @@ public final class LinksTest {
         failover();
         refusals();
         behind();
+        equalPeerReconnects();
+        betterPeerReturns();
         cap();
         retry();
         flapping();
@@ -214,6 +216,47 @@ public final class LinksTest {
         unknown.put("u", u, 0); // a PC whose protocol is not known (0)
         unknown.put("k", k, 0, 4);
         check(unknown.pick(Arrays.asList("u", "k")) == k, "a PC that named no protocol is behind one that named one");
+    }
+
+    private static void equalPeerReconnects() {
+        PcLinks<Fake> links = links();
+        List<String> order = Arrays.asList("notebook", "server");
+        Fake server = new Fake("server");
+        links.put("server", server, 0, 4);
+        check(links.pick(order, 0) == server, "the server has the page");
+        for (long now = 10_000; now <= 50_000; now += 10_000) {
+            Fake notebook = new Fake("notebook");
+            links.put("notebook", notebook, now, 4);
+            check(links.pick(order, now) == server, "an equal peer first in pin order cannot take the page at " + now);
+            notebook.closed = true;
+            links.ended("notebook", notebook, now + 800);
+            links.prune(order);
+            check(links.pick(order, now + 800) == server, "the page stays on the server when the peer drops at " + (now + 800));
+        }
+    }
+
+    private static void betterPeerReturns() {
+        PcLinks<Fake> links = links();
+        List<String> order = Arrays.asList("old", "current");
+        Fake old = new Fake("old"), current = new Fake("current");
+        links.put("old", old, 0, 3);
+        links.put("current", current, 0, 4);
+        check(links.pick(order, 0) == current, "the current PC has the page");
+        current.closed = true;
+        links.ended("current", current, 800);
+        links.prune(order);
+        check(links.pick(order, 800) == old, "the older PC serves the page during the outage");
+
+        Fake back = new Fake("current");
+        long returned = 10_000;
+        links.put("current", back, returned, 4);
+        boolean switched = false;
+        for (long now = returned; now <= returned + 60_000; now += 1_000) {
+            Fake page = links.pick(order, now);
+            check(page == back || (!switched && page == old), "the page stays live and never switches back at " + now);
+            switched = page == back;
+        }
+        check(switched && "current".equals(links.usedPc()), "the better live PC wins within a minute of reconnecting");
     }
 
     private static void cap() {

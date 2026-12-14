@@ -111,6 +111,7 @@ test('a pick writes the keys that make it real', () => {
   assert.deepEqual(writeModel('embeddings', THIS_PC, 'local', MODELS, []), { routing: { embeddings: 'auto' } }, 'an older file\'s "local" is auto');
   assert.deepEqual(writeModel('embeddings', THIS_PC, 'small', MODELS, []), { routing: { embeddings: 'small' } });
   assert.deepEqual(writeModel('embeddings', THIS_PC, 'standard', MODELS, []), { routing: { embeddings: 'standard' } });
+  assert.deepEqual(writeModel('embeddings', THIS_PC, 'large', MODELS, []), { routing: { embeddings: 'large' } });
   assert.deepEqual(writeModel('voice', THIS_PC, '', MODELS, []), { routing: { voice: 'local' }, voice: { realtime: 'off' } });
 });
 
@@ -180,7 +181,14 @@ test('21.11.2026: Speech to text offers the ChatGPT plan’s dictation; Voice on
   assert.deepEqual(writeProvider('voice', THIS_PC, MODELS, ACCOUNTS, OFFERS, undefined), { routing: { voice: 'local' }, voice: { realtime: 'off' } }, 'This PC alone leaves Speech to text as it is');
   const fits = [offer('canary', 'stt', { installed: true, fit: 'good' }), offer('parakeet', 'stt', { fit: 'too-big', downloadMb: 487 })];
   assert.deepEqual(modelOptions('stt', THIS_PC, undefined, MODELS, ACCOUNTS, fits).map((option) => option.hint), ['On this PC · fits well', '487 MB download · too big for this PC']);
-  const local = now('embeddings', { kind: 'this-pc', modelId: 'auto', name: 'Auto: Standard', thisPc: true, choices: [{ value: 'auto', label: 'Auto: Standard for this PC' }, { value: 'off', label: 'Off' }, { value: 'small', label: 'Small', fit: 'good', note: 'Light · fits this PC' }, { value: 'standard', label: 'Standard', fit: 'tight', note: 'Better · tight on this PC' }] });
+  const local = now('embeddings', { kind: 'this-pc', modelId: 'auto', name: 'Auto: Standard', thisPc: true, choices: [
+    { value: 'auto', label: 'Auto: Standard for this PC' }, { value: 'off', label: 'Off' },
+    { value: 'large', label: 'Large', fit: 'too-big', note: 'Large · too big for this PC' },
+    { value: 'standard', label: 'Standard', fit: 'tight', note: 'Better · tight on this PC' },
+    { value: 'small', label: 'Small', fit: 'good', note: 'Light · fits this PC' },
+  ] });
   const picks = modelOptions('embeddings', THIS_PC, local, MODELS, ACCOUNTS, []);
-  assert.deepEqual(picks.map((option) => [option.value, option.hint]), [['auto', undefined], ['small', 'Light · fits this PC'], ['standard', 'Better · tight on this PC']], 'Auto, Small, Standard – Off is the provider');
+  assert.deepEqual(picks.map((option) => [option.value, option.hint]), [
+    ['auto', undefined], ['large', 'Large · too big for this PC'], ['standard', 'Better · tight on this PC'], ['small', 'Light · fits this PC'],
+  ], 'Off is the provider');
 });

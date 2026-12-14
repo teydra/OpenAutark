@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { BrowserWindow, Menu, Notification, app, protocol, screen } from 'electron';
-import { launchFlags } from './app-paths.ts';
+import { launchFlags, shouldFailStart } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
 import type { Desktop } from './desktop.ts';
@@ -203,7 +203,9 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
     const passwordStore = addedPasswordStore(process.platform, process.env, app.commandLine.hasSwitch('password-store'));
     if (passwordStore) app.commandLine.appendSwitch('password-store', passwordStore);
   }
-  const composition = import('./desktop.ts'); // loaded only for a start that goes on (resolves before 'ready')
+  const composition = shouldFailStart(testData, process.env.WORKFORCE_TEST_FAIL_START)
+    ? Promise.reject(new Error('Forced startup failure for testing.'))
+    : import('./desktop.ts'); // loaded only for a start that goes on (resolves before 'ready')
   composition.catch(() => {}); // a failed load is reported below, once ready
   const restarted = launch.notice ?? (flags.restarted ? 'restarted' : undefined);
   let desktop: Desktop | null = null;

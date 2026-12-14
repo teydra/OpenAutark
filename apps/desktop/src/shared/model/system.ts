@@ -38,6 +38,8 @@ export interface Preferences {
   enterSends: boolean;
   openAtLogin: boolean;
   autoDownloadUpdates: boolean;
+  /** Ask Codex for models again on this PC even when the last full refresh is recent. */
+  relistCodexOnQuickRestart?: boolean;
   /** 0.3.20: this device does not go to standby while the app runs on mains power, or at night while work is queued (runtime/day/keep-awake.ts, the one rule); the screen may still turn off. */
   keepPcAwake: boolean;
   /** Queue additional turns while this device is low on available memory (default on). */

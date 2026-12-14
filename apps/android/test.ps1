@@ -2,8 +2,8 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $java = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin' } else { '' }
-$javac = if ($java) { Join-Path $java 'javac.exe' } else { 'javac' }
-$runtime = if ($java) { Join-Path $java 'java.exe' } else { 'java' }
+$javac = if ($java) { Join-Path $java 'javac.exe' } else { (Get-Command javac -CommandType Application -TotalCount 1).Source }
+$runtime = if ($java) { Join-Path $java 'java.exe' } else { (Get-Command java -CommandType Application -TotalCount 1).Source }
 # The same BouncyCastle the app bundles (app/build.gradle), from Gradle's cache after the first build resolved it, else
 # the identical 1.79 jar the Android SDK's command-line tools carry (a cleaned Gradle cache, 16.11.2026).
 $bc = Get-ChildItem -Path (Join-Path $env:USERPROFILE '.gradle/caches/modules-2/files-2.1/org.bouncycastle/bcprov-jdk18on/1.79') -Recurse -Filter 'bcprov-jdk18on-1.79.jar' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -104,3 +104,6 @@ foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairT
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
+# Keep the fixture's Android stand-ins off the shared host classpath.
+& python (Join-Path $root 'test/phoneuse/reattach/run.py') --java $runtime --javac $javac
+if ($LASTEXITCODE -ne 0) { throw 'Host test ConsentReattachTest failed.' }

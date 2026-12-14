@@ -9,11 +9,13 @@
 
 import { useState } from 'preact/hooks';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
+import { ChatFace, chatTitle } from '../lib/chat-face.tsx';
 import { can } from '../lib/session.ts';
+import { showsGroupInfo } from '../lib/shell-state.ts';
 import { Icon } from '../lib/ui.tsx';
 import { TaskFacts } from '../tasks/TaskFacts.tsx';
 import { Bridges } from './details/Bridges.tsx';
-import { Members } from './details/Members.tsx';
+import { Members, visibleMemberRows } from './details/Members.tsx';
 import { MessageSearch } from './details/MessageSearch.tsx';
 import { Notes } from './details/Notes.tsx';
 import { Schedules } from './details/Schedules.tsx';
@@ -21,9 +23,18 @@ import { Schedules } from './details/Schedules.tsx';
 export function ChatDetails(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const [query, setQuery] = useState('');
+  const group = showsGroupInfo(chat);
+  const rows = visibleMemberRows(chat);
+  const count = rows.members.length + rows.external.length + rows.humans.length;
+  const countLabel = count === 1 ? '1 member' : `${count} members`;
   return (
     <div class="chat-details">
       {chat.task && <TaskFacts roomId={chat.id} />}
+      {group && <header class="group-info-header">
+        <ChatFace chat={chat} size={64} />
+        <h2>{chatTitle(chat)}</h2>
+        <p>Group · {countLabel}</p>
+      </header>}
       <label class="details-search">
         <Icon name="magnifying-glass" size={16} />
         <input type="search" placeholder="Search messages" aria-label="Search this chat's messages" value={query}
@@ -33,7 +44,7 @@ export function ChatDetails(props: { chat: ConversationSummary }) {
       <MessageSearch conversationId={chat.id} query={query} />
       {!query.trim() && (
         <>
-          <Members chat={chat} />
+          <Members chat={chat} rows={rows} heading={group ? 'Members' : countLabel} />
           <Notes chat={chat} />
           <Schedules conversationId={chat.id} />
           {can('bridges.list') && <Bridges conversationId={chat.id} />}

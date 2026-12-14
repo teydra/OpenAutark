@@ -7,7 +7,7 @@
 // its models "<id>:<model>" and what the file says joins its listing (catalog-named.ts); an older "<provider>:<model>" still finds them.
 // B-078 (D16): a started catalog's full refresh also asks for the daily keyless price list (price-feed.ts) – it prices only
 // models the curated priors leave unpriced – and, since 14.11., for the daily global model rating (priors-feed.ts).
-// Every 30 min a started catalog lists all accounts again (cooling ones too), so a model a provider adds while the app
+// Every 6 h a started catalog lists all accounts again (cooling ones too), so a model a provider adds while the app
 // runs is in the catalog, the menu and the routing without a restart.
 // Never: proves entitlement (only a completed turn does) or throws from refresh (per-account errors are logged).
 
@@ -33,7 +33,7 @@ export interface CatalogDeps {
   priors: Priors;
   /** Debounce for account events (default 1500 ms). */
   debounceMs?: number;
-  /** How often a started catalog lists every account again (default 30 min). */
+  /** How often a started catalog lists every account again (default 6 h). */
   relistMs?: number;
   /** B-078: the daily keyless price list (price-feed.ts) of a started catalog – false: never (tests; nor the global model rating, priors-feed.ts); a function: its GET. */
   priceFeed?: false | FeedDeps['fetch'];
@@ -127,8 +127,8 @@ export class Catalog implements ModelCatalog {
     return this.cache;
   }
 
-  /** settings.json as far as the catalog reads it (a fake without settings: nothing named). */
-  private named(): Pick<Settings, 'providers' | 'routing'> | Record<string, never> {
+  /** Without settings, use no named models or extra startup reads. */
+  private settings(): Pick<Settings, 'providers' | 'routing' | 'preferences'> | Record<string, never> {
     try { return this.s.settings.get(); } catch { return {}; }
   }
 
@@ -141,11 +141,21 @@ export class Catalog implements ModelCatalog {
   // ---------------------------------------------------------------- refresh
 
   /** Re-lists every listable account (unforced: at most every 10 min) and rebuilds. */
-  refresh(options: { force?: boolean } = {}): Promise<void> {
+  refresh(options: { force?: boolean; startup?: boolean } = {}): Promise<void> {
     if (this.inflight && this.inflightFull) return this.inflight; // coalesce with the running full refresh
     if (!options.force) {
       const last = this.kv().get<number>(NS, 'refreshed_at') ?? 0;
-      if (this.s.clock.now() - last < REFRESH_INTERVAL_MS) return this.inflight ?? Promise.resolve();
+      if (this.s.clock.now() - last < REFRESH_INTERVAL_MS) {
+        if (!options.startup || this.settings().preferences?.relistCodexOnQuickRestart !== true) {
+          return this.inflight ?? Promise.resolve();
+        }
+        // A plan can gain models without changing the account fingerprint. On a quick restart,
+        // merge Codex reads with pending detection events and leave the full refresh timestamp alone.
+        for (const account of this.s.accounts.list()) {
+          if (account.provider === 'codex' && isListable(account)) this.pendingAccounts.add(account.id);
+        }
+        return this.flush();
+      }
     }
     this.pendingFull = true;
     return this.drain();
@@ -288,7 +298,7 @@ export class Catalog implements ModelCatalog {
     const accounts = new Map(s.accounts.list().map((account) => [account.id, account]));
     const now = s.clock.now();
     const next = new Map<string, ModelInfo>();
-    const named = this.named();
+    const named = this.settings();
     for (const [accountId, listing] of withNamedModels(rebuildListings(this.loadListings(), accounts.values(), now), accounts.values(), named, now)) {
       const account = accounts.get(accountId);
       const engine = account ? this.engineOf(account) ?? mediaEngineOf(account.provider) : undefined;
@@ -324,19 +334,19 @@ export class Catalog implements ModelCatalog {
     if (this.unsubscribe.length) return;
     const s = this.s;
     for (const account of s.accounts.list()) this.seen.set(account.id, this.snapshot(account));
-    let said = JSON.stringify([this.named().providers, this.named().routing]);
+    let said = JSON.stringify([this.settings().providers, this.settings().routing]);
     this.unsubscribe.push(
       s.bus.on('account.upserted', (account) => this.onAccount(account)),
       s.bus.on('account.removed', ({ id }) => { this.seen.delete(id); this.failedAt.delete(id); this.dropListing(id); this.schedule({ rebuild: true }); }),
       s.bus.on('settings.updated', () => { // a model settings.json names is in the catalog at once
-        const now = JSON.stringify([this.named().providers, this.named().routing]);
+        const now = JSON.stringify([this.settings().providers, this.settings().routing]);
         if (now !== said) { said = now; this.schedule({ rebuild: true }); }
       }),
     );
     this.relist = setInterval(() => void this.refresh(), this.deps.relistMs ?? RELIST_EVERY_MS);
     this.relist.unref?.();
     // A connection the file added while the app was closed: listed and in the catalog without waiting for the next refresh.
-    const fresh = s.accounts.list().filter((account) => this.named().providers?.[account.id]);
+    const fresh = s.accounts.list().filter((account) => this.settings().providers?.[account.id]);
     if (fresh.length) this.schedule({ accounts: fresh.filter((account) => isListable(account) && !this.loadListings().has(account.id)).map((account) => account.id), rebuild: true });
   }
 

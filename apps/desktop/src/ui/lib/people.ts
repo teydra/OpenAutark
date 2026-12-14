@@ -41,10 +41,13 @@ export function takePeople(list: Person[]): void {
   people.value = list;
 }
 
-export async function loadPeople(): Promise<void> {
+export async function loadPeople(current?: () => boolean): Promise<void> {
   if (fromStore) return;
   if (!can('people.list')) { people.value = []; return; }
-  try { people.value = await rpc.call('people.list'); } catch { /* keep what is shown; the next connect loads again */ }
+  try {
+    const list = await rpc.call('people.list');
+    if (!current || current()) people.value = list;
+  } catch { /* keep what is shown; the next connect loads again */ }
 }
 
 export function upsertPerson(person: Person): void {

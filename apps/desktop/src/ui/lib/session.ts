@@ -38,7 +38,7 @@ function isSessionInfo(value: unknown): value is SessionInfo {
  * default (null); a call the connection lost ('unavailable') keeps the last answer and rejects (store.loadAll then records
  * the error and keeps its data).
  */
-export async function loadSession(call: (method: 'session.info') => Promise<SessionInfo>): Promise<SessionInfo | null> {
+export async function loadSession(call: (method: 'session.info') => Promise<SessionInfo>, accept?: (answer: SessionInfo | null) => boolean): Promise<SessionInfo | null> {
   let info: unknown;
   try {
     info = await call('session.info');
@@ -46,7 +46,9 @@ export async function loadSession(call: (method: 'session.info') => Promise<Sess
     if (!(error instanceof RpcError) || error.code === 'unavailable') throw error;
     info = null;
   }
-  session.value = isSessionInfo(info) ? info : null;
+  const answer = isSessionInfo(info) ? info : null;
+  if (accept && !accept(answer)) return null; // superseded desktop answer, including a refusal
+  session.value = answer;
   return session.value;
 }
 

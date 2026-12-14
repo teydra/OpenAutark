@@ -223,19 +223,21 @@ function StartGroup(props: { chat: ConversationSummary }) {
   );
 }
 
-export function Members(props: { chat: ConversationSummary }) {
-  const { chat } = props;
-  const [connecting, setConnecting] = useState(false);
-  useEffect(() => setConnecting(false), [chat.id]); // another chat: the form (and a shown token) goes away
+export function visibleMemberRows(chat: ConversationSummary) {
   const members = chat.members.filter((member) => member.kind === 'agent' && !member.leftAt);
   const external = chat.members.filter((member) => member.kind === 'external' && isExternalAgent(member.memberId) && !member.leftAt);
-  const humans = personMembers(chat); // F-52: people of the organisation (PeopleMembers.tsx)
+  return { members, external, humans: personMembers(chat) };
+}
+
+export function Members(props: { chat: ConversationSummary; rows: ReturnType<typeof visibleMemberRows>; heading: string }) {
+  const { chat, rows: { members, external, humans } } = props;
+  const [connecting, setConnecting] = useState(false);
+  useEffect(() => setConnecting(false), [chat.id]); // another chat: the form (and a shown token) goes away
   const canEdit = can('chats.members');
   const connectVisible = can('chats.connectExternal') && !chat.settings.system && chat.archivedAt === undefined; // the runtime refuses the others
-  const count = members.length + external.length + humans.length;
   return (
     <section class="details-section" aria-label="Members">
-      <h3 class="details-heading">{count === 1 ? '1 member' : `${count} members`}</h3>
+      <h3 class="details-heading">{props.heading}</h3>
       {canEdit && !chat.settings.direct && <AddMember chat={chat} />}
       {chat.settings.direct && canStartChat() && <StartGroup chat={chat} />}
       {connectVisible && !connecting && (

@@ -22,7 +22,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Bus } from '../bus.ts';
 import type { Device } from '../../shared/model/devices.ts';
-import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX, type PhoneUseAttach, type PhoneUseOp, type PhoneUseReply } from '../../shared/api/methods-phone.ts';
+import { PHONE_BUTTON_MAX, type PhoneUseAttach, type PhoneUseOp, type PhoneUseReply } from '../../shared/api/methods-phone.ts';
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
@@ -31,7 +31,10 @@ import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, 
 import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
+import { sayButtons, sayLine } from './bubble-text.ts';
 import { phoneGone, phoneLate } from './late.ts';
+
+export { sayButtons, sayLine };
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
@@ -53,7 +56,7 @@ const ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'interrupted']);
 
 export interface AppPhonesDeps {
   bus: Pick<Bus, 'on' | 'emit'>;
-  /** The device list (names of phones). */
+  /** Durable device inventory, including paired phones before they reconnect. */
   devices(): Device[];
   /** Where a line typed into the bubble goes: the run's turn, else the chat (bubble-input.ts lineDeps); without it no line is taken. */
   lines?: Pick<BubbleInputDeps, 'tell' | 'post'>;
@@ -80,11 +83,23 @@ const NOT_SENT = 'The step was not sent.';
 /** Without a phone step of its run for this long (and none waiting), the phone hears 'done' – the AI is thinking or finished (owner 24.11.2026). */
 export const PHONE_IDLE_MS = 15_000;
 
-
 const KNOWN: ReadonlySet<string> = new Set(['bad_request', 'not_found', 'forbidden', 'conflict', 'unavailable', 'timeout', 'cancelled', 'rate_limited']);
 
 export class AppPhones implements PhoneDriver {
   private readonly deps: AppPhonesDeps;
+  private revision = 0;
+  private readonly disconnected = new Map<string, string | undefined>();
+  /** A dropped socket does not make its phone unmanaged for screenshots. */
+  get attachmentRevision(): number { return this.revision; }
+  *disconnectedModels(): Iterable<string | undefined> {
+    yield* this.disconnected.values();
+    // After restart a paired phone has only an editable name, so its hardware model is unknown.
+    for (const { id, kind, self, status, revokedAt } of this.deps.devices()) {
+      if (kind !== 'phone' || self || status === 'revoked' || revokedAt != null) continue;
+      if (!this.attached.has(id) && !this.disconnected.has(id)) yield undefined;
+    }
+  }
+
   private readonly attached = new Map<string, Attached>();
   /** The steps waiting for their phone (shared/flow/pending.ts); a step that ends lets its run's phone hear 'done' soon. */
   private readonly steps: PendingCalls<Step>;
@@ -145,7 +160,7 @@ export class AppPhones implements PhoneDriver {
   async screenshot(serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> {
     const device = this.pick(serial);
     const shot = await this.ask(device, 'screenshot', step?.bubble ? { bubble: true } : {}, step) as { data?: unknown; mime?: unknown; width?: unknown; height?: unknown; screen?: { width?: unknown; height?: unknown }; bubble?: unknown };
-    if (typeof shot?.data !== 'string') throw new WorkforceError('unavailable', 'The phone sent no screenshot (it needs Android 11 or newer).');
+    if (typeof shot?.data !== 'string' || !shot.data) throw new WorkforceError('unavailable', 'The phone sent no screenshot.');
     if (step?.bubble && shot.bubble !== true) throw new WorkforceError('unavailable', NEEDS_BUBBLE_APP);
     const width = num(shot.width);
     const screen = { width: num(shot.screen?.width) || width, height: num(shot.screen?.height) || num(shot.height) };
@@ -367,38 +382,23 @@ export class AppPhones implements PhoneDriver {
   }
 
   private attach(event: PhoneUseAttach & { deviceId: string; on: boolean }): void {
+    this.revision++;
     const current = this.attached.get(event.deviceId);
     if (!event.on) {
       if (!current) return;
       current.sockets--;
       this.drops.set(event.deviceId, (this.drops.get(event.deviceId) ?? 0) + 1); // a waiting step's timeout names the drop
       if (current.sockets > 0) return;
+      this.disconnected.set(event.deviceId, current.model);
       this.attached.delete(event.deviceId);
       this.steps.close((step) => new WorkforceError('unavailable', phoneGone(step.acts)), (step) => step.deviceId === event.deviceId && !step.files);
       return;
     }
+    this.disconnected.delete(event.deviceId);
     this.attached.set(event.deviceId, {
       model: event.model ?? current?.model, screen: event.screen ?? current?.screen, ready: event.ready ?? current?.ready ?? false, sockets: (current?.sockets ?? 0) + 1,
     });
   }
-}
-
-/** The bubble's one line: whitespace folded, at most PHONE_SAY_MAX characters (cut with an ellipsis). */
-export function sayLine(value: string): string {
-  const line = String(value ?? '').replace(/\s+/g, ' ').trim();
-  return line.length > PHONE_SAY_MAX ? `${line.slice(0, PHONE_SAY_MAX - 1)}…` : line;
-}
-
-/** The question's buttons: whitespace folded, cut to PHONE_BUTTON_MAX, distinct, at most PHONE_SAY_BUTTONS_MAX; empty
- *  ones dropped. An empty list still asks (✕ alone; the app adds ✓ for ask). */
-export function sayButtons(values: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    let label = String(value ?? '').replace(/\s+/g, ' ').trim();
-    if ([...label].length > PHONE_BUTTON_MAX) label = `${[...label].slice(0, PHONE_BUTTON_MAX - 1).join('')}…`;
-    if (label && !out.includes(label) && out.length < PHONE_SAY_BUTTONS_MAX) out.push(label);
-  }
-  return out;
 }
 
 const str = (value: unknown, max = 300) => (typeof value === 'string' && value ? value.slice(0, max) : undefined);
