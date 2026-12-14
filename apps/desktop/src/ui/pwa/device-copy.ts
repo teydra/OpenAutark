@@ -5,9 +5,9 @@
 //  - the app snapshot (key `offline`): the frame and everything store.loadAll loaded – the session, settings, chats list (rows
 //    without any line: a chat's lines are its own copy), agents, the tasks (the window's one task map, lib/task-map.ts: all
 //    open work and to-dos and the newest TASKS_KEEP others), accounts, drafts, the PC's system info and the calendar window;
-//  - each chat's newest KEEP lines (key `chat-lines:<id>`; owner: "eine Datei von dem Chat auf jedem Endgerät … der User klickt
+//  - each chat's lines (key `chat-lines:<id>`; owner: "eine Datei von dem Chat auf jedem Endgerät … der User klickt
 //    drauf und innerhalb von Millisekunden ist der ganze Chat da"), never a line on its way (the outbox holds those).
-// At the next start, before a PC answers, the snapshot and the 40 chats written last come back (store `cachedAt` marks the data as
+// At the next start, before a PC answers, the snapshot and the chats come back (store `cachedAt` marks the data as
 // the copy; the status line says "as of 14:02" – shell/connection-line.ts – until a live load replaces it; a chat's lines go back
 // into store.ts restoreList and are replaced by the PC's page). A cold start without a PC opens the whole app with its last data.
 // Written only from live data (loaded, not from the copy, the connection open, nothing refused): the snapshot once when the page
@@ -53,10 +53,6 @@ export const COPY_VERSION = 5;
 /** The snapshot's IndexedDB key (the store also holds the record widget's unsent takes and the outbox). */
 export const APP_KEY = 'offline';
 export const CHAT_PREFIX = 'chat-lines:';
-/** The newest lines kept per chat (the PC's page is as long). */
-export const KEEP = 60;
-/** At start the chats written to last come back; the others load when opened. */
-export const RESTORE_MAX = 40;
 /** The finished tasks kept in the snapshot besides all open work (newest first). */
 export const TASKS_KEEP = 100;
 const WRITE_AFTER_MS = 1_000;
@@ -207,10 +203,8 @@ export async function restoreDeviceCopy(store: CopyStore = idbCopyStore, phone: 
     if (!copy) void store.removeChat(key.slice(CHAT_PREFIX.length)).catch(() => undefined);
     else if (copy.list.length) copies.push([key.slice(CHAT_PREFIX.length), copy]);
   }
-  copies.sort((a, b) => b[1].at - a[1].at);
-  const kept = copies.slice(0, RESTORE_MAX);
-  for (const [id, copy] of kept) restoreList(id, copy.list);
-  return { app: app ? applyCopy(app) : false, chats: kept.length };
+  for (const [id, copy] of copies) restoreList(id, copy.list);
+  return { app: app ? applyCopy(app) : false, chats: copies.length };
 }
 
 export interface KeepOptions {
@@ -250,7 +244,7 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
       const all = messages.get(id)?.peek();
       const lines = all?.filter((line) => !isSending(line));
       if (all?.length && !lines?.length) continue; // only a line on its way: the copy on disk stays
-      const done = lines?.length ? store.writeChat(id, { v: COPY_VERSION, at: now(), list: lines.slice(-KEEP) }) : store.removeChat(id);
+      const done = lines?.length ? store.writeChat(id, { v: COPY_VERSION, at: now(), list: lines }) : store.removeChat(id);
       void done.catch(() => undefined);
     }
   };

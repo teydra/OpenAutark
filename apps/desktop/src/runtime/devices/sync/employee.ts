@@ -46,6 +46,7 @@ const IDS: Readonly<Record<string, readonly string[]>> = {
   messages: ['author_id'],
   tasks: ['created_by', 'assigned_by'],
   agents: ['created_by', 'person_manager_id'], // 21.11.2026: on the person's PC their own personal manager is theirs ('human')
+  calendar_events: ['created_by'],
 };
 
 /**
@@ -169,6 +170,8 @@ export function seatAt(db: Db, peer: string, now = Date.now()): boolean {
  */
 export function goesBack(item: Unit, peer: string, db: Db, now = Date.now()): boolean {
   const row = item.row;
+  // The company calendar goes both ways; a removal names no owner – the company's PC drops only a company appointment.
+  if (item.t === 'calendar_events') return item.gone || row?.owner_id === 'company';
   if (!row || item.gone) return false;
   if (item.t === 'messages') {
     const chat = String(row.conversation_id);
@@ -270,6 +273,10 @@ export function moveStatus(s: Pick<RuntimeServices, 'tasks' | 'log'>, move: Stat
  */
 export function takenFrom(item: Unit, personId: string, db: Db, from?: string): boolean {
   const row = item.row;
+  if (item.t === 'calendar_events') {
+    const here = db.get<{ owner_id: string }>('SELECT owner_id FROM calendar_events WHERE id = ?', [item.id]);
+    return here ? here.owner_id === 'company' && (item.gone === true || row?.owner_id === 'company') : !item.gone && row?.owner_id === 'company';
+  }
   if (!row || item.gone) return false;
   if (item.t === 'conversations') {
     // 21.11.2026: a new chat they started on their PC with agents of this company (active ones); a change of one stays there.

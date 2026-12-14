@@ -329,7 +329,6 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
       });
     },
     drop: () => {}, // a removal without what it removed deletes nothing: the file here goes back (wireOf restamps it)
-    forget: (key) => { const unit = parse(key); if (unit?.rel !== undefined && entry(unit.agentId, unit.rel)?.sha === '') kv.delete(NS, key); },
     emit: () => {},
     refresh: async (changed) => {
       let agents: Array<{ id: string }> = [];

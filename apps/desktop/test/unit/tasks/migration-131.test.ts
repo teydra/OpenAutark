@@ -9,7 +9,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { TaskRepo } from '../../../src/runtime/tasks/repo.ts';
 import { compared, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
-import { hashOf } from '../../../src/runtime/devices/sync/units.ts';
+import { hashOf } from '../../../src/runtime/devices/sync/feed.ts';
 import { ownerOf, type Task } from '../../../src/shared/model/tasks.ts';
 import { toTask } from '../../../src/shared/model/from-row.ts';
 

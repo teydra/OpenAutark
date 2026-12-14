@@ -121,8 +121,9 @@ test('hosted pairing, offline restore, account switch, same-member replacement a
     entries: async (prefix) => [...data].filter(([key]) => key.startsWith(prefix)),
   };
   const stale = { id: 'task_cached', title: 'Cached prism', status: 'open', kind: 'todo', assignee_kind: 'human', rev: 1 };
-  await new PhoneUnits(backend).take({ units: [{ k: 'tasks', id: stale.id, v: '1.1.1', at: 1, s: stale }] });
-  const phone = new LocalPage(new PhoneUnits(backend));
+  const ask = async () => ({ rows: [{ k: 'tasks', id: stale.id, l: 1, at: 1, by: '1', s: stale }], next: 1, more: false, epoch: 'e' });
+  await new PhoneUnits(backend, ask).pull();
+  const phone = new LocalPage(new PhoneUnits(backend, ask));
   t.after(() => {
     phone.stop();
     dropTask(stale.id);

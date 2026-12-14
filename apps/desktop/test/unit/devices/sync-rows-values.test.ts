@@ -1,10 +1,10 @@
-// Rows between linked devices, what B-075 added (version-vector sync: devices/sync/engine.ts, kinds/rows.ts, tables.ts): a streaming answer travels like
-// any message, with its live values; changes that come quickly go once, in their latest state (FLUSH_MS); an answer
+// Rows between linked devices, what B-075 added (devices/sync/pull.ts, kinds/rows.ts, tables.ts): a streaming answer travels like
+// any message, with its live values; changes that come quickly go once, in their latest state; an answer
 // that ends after other lines moves to the end on the other PC too (a fresh seq there); a row naming a stored file
 // takes that file's row along (no text cache, no use count); knowledge rows travel without their embedding and a
 // removal follows; a plan login a PC found travels as metadata – the other PC gives it its own home, a PC with the
 // same login keeps one account – and what else a PC found (an environment key) stays on it; such rows from before
-// (never stamped) get their stamp at the next link-up, so a link that synced before gets them; a memory file's old version
+// (no event named them) are noted by the change list, so a link that synced before gets them; a memory file's old version
 // travels with its file's event.
 
 import { test } from 'node:test';
@@ -20,10 +20,8 @@ import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import { deleteRows, insertItem } from '../../../src/runtime/knowledge/rows.ts';
-import { FLUSH_MS } from '../../../src/runtime/devices/sync/engine.ts';
+import type { Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** An answer row written straight into the chat (the chat service's own live writes: other tests). */
 function answer(pc: Pc, conversationId: string, id: string): Message {
@@ -45,28 +43,28 @@ function rewrite(pc: Pc, message: Message, patch: Partial<Message>): void {
   pc.h.bus.emit('message.updated', message);
 }
 
-const itemsFor = (net: Net, id: string) => net.calls.flatMap((call) => ((call.params as { units?: Array<{ id: string; s?: Record<string, unknown> | null }> }).units ?? []).filter((unit) => unit.id === id));
+const itemsFor = (net: Net, id: string) => net.calls.flatMap((call) => (call.method === 'rows' ? (call.params as Page).rows.filter((row) => row.id === id) : []));
 
 test('a streaming answer travels with its live values – quick changes once, in their latest state – and moves to the end there when it ends', async () => {
   const net = new Net();
-  const a = makePc(net, 'dev_a', FLUSH_MS);
-  const b = makePc(net, 'dev_b', FLUSH_MS);
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
   link(a, b);
   for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
   const chat = a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
   const live = answer(a, chat.id, 'msg_live');
   for (const note of ['Reading the plan', 'Searching the web', 'Writing']) rewrite(a, live, { body: `${note} …`, meta: { live: { note } } as unknown as Message['meta'] });
   assert.equal(itemsFor(net, 'msg_live').length, 0, 'nothing went yet: the changes gather');
-  await wait(FLUSH_MS + 100);
+  await settle();
   assert.equal(itemsFor(net, 'msg_live').length, 1, 'the row went once');
   const there = b.h.chats.message('msg_live')!;
   assert.equal(there.state, 'streaming');
   assert.deepEqual([there.body, (there.meta as { live?: { note: string } }).live?.note], ['Writing …', 'Writing'], 'in its latest state');
 
   b.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'Und die Kosten?' }); // a line on B while it streams
-  await wait(FLUSH_MS + 100);
+  await settle();
   rewrite(a, live, { state: 'final', body: 'Der Plan steht.', meta: {} });
-  await wait(FLUSH_MS + 100);
+  await settle();
   const order = (pc: Pc) => pc.h.chats.messages(chat.id).map((message) => message.body);
   assert.deepEqual(order(b), ['Und die Kosten?', 'Der Plan steht.'], 'the finished answer moved below the line that came while it ran');
   assert.equal(b.h.chats.message('msg_live')!.state, 'final');
@@ -74,17 +72,17 @@ test('a streaming answer travels with its live values – quick changes once, in
 
 test('a silent live row (a background run) that ends as the chat\'s last line gets a fresh seq on the other PC too', async () => {
   const net = new Net();
-  const a = makePc(net, 'dev_a', FLUSH_MS);
-  const b = makePc(net, 'dev_b', FLUSH_MS);
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
   link(a, b);
   for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_a' }));
   const chat = a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
   const live = answer(a, chat.id, 'msg_quiet');
   rewrite(a, live, { silent: true });
-  await wait(FLUSH_MS + 100);
+  await settle();
   const before = b.h.chats.message('msg_quiet')!.seq;
   rewrite(a, live, { state: 'final', silent: false, body: 'Erledigt.' });
-  await wait(FLUSH_MS + 100);
+  await settle();
   const after = b.h.chats.message('msg_quiet')!;
   assert.equal(after.state, 'final');
   assert.ok(after.seq > before, `a fresh seq at the end (${before} -> ${after.seq}), so no cursor here has passed it`);

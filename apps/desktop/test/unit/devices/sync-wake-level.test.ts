@@ -13,6 +13,7 @@ test('a line written on another PC reaches the agent\'s turn on its home PC by i
   const notebook = makePc(net, 'dev_notebook');
   const server = makePc(net, 'dev_server');
   link(notebook, server);
+  await settle(); // the first link-up's history counts as read; what follows is new
   for (const pc of [notebook, server]) pc.h.org.add(agent('ag_jonas', 'Jonas', { deviceId: 'dev_server' }));
   const calls: string[] = [];
   Object.assign(server.h.services.dispatcher, {

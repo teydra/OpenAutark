@@ -119,7 +119,7 @@ export class Relogin implements ReloginService {
     }
   }
 
-  /** 3.1.167: the linked PC `peer` sent its claim – all it had is here (main.ts, from the sync engine's claims). */
+  /** 3.1.167: all the linked PC `peer` had is here now (main.ts, from the sync's pulls). */
   claimed(peer: string): void {
     this.claims.add(peer);
     if (this.held.size) this.release();

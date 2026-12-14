@@ -19,6 +19,7 @@ import { MAX_FILES, PIECE, ROOTS, appendPiece, newerToken, pieceOf, pull, pullBy
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { link, makePc, Net, settle } from './sync-net.ts';
 import { until, withFolders, withSettings } from './sync-kinds-rig.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const tmp = async (t: { after(fn: () => Promise<void>): void }, prefix: string) => {
@@ -119,7 +120,7 @@ test('the data root never follows a link inside the data folder: a file behind o
   for (let i = 0; i < 4; i++) await settle();
   assert.equal(await readFile(path.join(b.data, 'theme.css'), 'utf8'), ':root {}');
   assert.equal(existsSync(path.join(outside, 'note.md')), false, 'nothing is written through the link');
-  assert.equal(b.sync.engine.holes.size, 0, 'what lies behind a link there is left alone – no failure');
+  assert.deepEqual(new KvRepo(b.h.db).get<{ retry: unknown[] }>('sync.pos', 'dev_a')?.retry, [], 'what lies behind a link there is left alone – no failure');
   await assert.rejects(() => servePiece(b.h.services, { op: 'get', rel: 'memory/private.md', offset: 0 }, 'dev_a'), /not here/);
   assert.equal(existsSync(path.join(a.data, 'memory', 'private.md')), false, 'nothing behind the link is offered');
 });

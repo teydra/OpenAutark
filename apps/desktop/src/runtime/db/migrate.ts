@@ -36,6 +36,7 @@ import { sql as planVoiceOn } from './migrations/134-plan-voice-on.ts';
 import { sql as agentLook } from './migrations/135-agent-look.ts';
 import { sql as creditOwner } from './migrations/137-credit-owner.ts';
 import { sql as syncUnitsLogical } from './migrations/138-sync-units-logical.ts';
+import { sql as feed } from './migrations/142-feed.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
 import { sql as runInitiatorSource } from './migrations/140-run-initiator-source.ts';
 import { sql as initiatorInsertions } from './migrations/141-initiator-insertions.ts';
@@ -100,6 +101,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 139, name: 'run-initiator', sql: runInitiator },
   { version: 140, name: 'run-initiator-source', sql: runInitiatorSource },
   { version: 141, name: 'initiator-insertions', sql: initiatorInsertions },
+  { version: 142, name: 'feed', sql: feed }, // the sync is one change list per device (devices/sync/feed.ts)
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

@@ -1,6 +1,6 @@
 // The numbers lists first (devices/sync/lists.ts with the real numbers island, runtime/numbers – stamps as ids on): two
 // devices that both started as number 1 each make a chat whose id is the same stamp; at their link-up the lists go first,
-// the later device moves to the next free number and its stamps (the chat's id, the sync's own versions and vectors) move
+// the later device moves to the next free number and its stamps (the chat's id, the lines of the change list) move
 // with it – so after the exchange both devices hold both chats under two ids, and nothing was merged.
 // Owns: these assertions. Never: a real channel.
 
@@ -10,8 +10,7 @@ import { harness } from '../chat/harness.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
-import { SyncEngine, HAVE_METHOD, SEEN_METHOD, UNITS_METHOD } from '../../../src/runtime/devices/sync/engine.ts';
-import { receiveHave, receiveSeen, receiveUnits } from '../../../src/runtime/devices/sync/apply.ts';
+import { CHANGED_METHOD, DeviceSync, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
@@ -38,13 +37,12 @@ function device(id: string, later = 0) {
       return JSON.parse(JSON.stringify(await handler(JSON.parse(JSON.stringify(params ?? null)), id) ?? null));
     },
   } as unknown as DeviceService;
-  const engine = new SyncEngine(h.services, numbers, [...numberKinds(h.services, numbers), ...rowKinds(h.services)], { flushMs: 0, tellMs: 0 });
-  handlers.set(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from));
-  handlers.set(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from));
-  handlers.set(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from));
-  handlers.set(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from));
-  engine.attach();
-  const pc = { id, h, repo, numbers, engine, handlers };
+  const core = new DeviceSync(h.services, numbers, [...numberKinds(h.services, numbers), ...rowKinds(h.services)], { pokeMs: 0 });
+  handlers.set(LISTS_METHOD, async (params, from) => receiveLists(core, params, from));
+  handlers.set(PULL_METHOD, async (params, from) => core.serve(params, from));
+  handlers.set(CHANGED_METHOD, async (_params, from) => { void core.pull(from); return { ok: true }; });
+  core.attach();
+  const pc = { id, h, repo, numbers, core, handlers };
   devices.set(id, pc);
   return pc;
 }
@@ -59,8 +57,8 @@ test('two devices that both started as number 1 never merge two different things
 
   a.repo.upsert(record('dev_b')); // B joined A (pairing stores each other's row)
   b.repo.upsert(record('dev_a', { joinedAs: 'ceo', pairedAt: b.h.clock.now() }));
-  a.engine.online('dev_b');
-  b.engine.online('dev_a');
+  a.core.online('dev_b');
+  b.core.online('dev_a');
   for (let i = 0; i < 6; i++) await settle();
 
   assert.deepEqual(a.numbers.self(), { user: 1, device: 1 }, 'A came first and keeps its number');
@@ -74,6 +72,6 @@ test('two devices that both started as number 1 never merge two different things
   const movedId = b.h.db.get<{ id: string }>("SELECT id FROM conversations WHERE title = 'Made on B'")!.id;
   assert.equal(movedId.split('.')[1], '2', 'B\'s chat took B\'s new number');
   assert.equal(a.h.db.get<{ id: string }>("SELECT id FROM conversations WHERE title = 'Made on B'")!.id, movedId, 'and arrived on A under it');
-  assert.ok(!b.h.db.get("SELECT 1 FROM sync_units WHERE src = '1.1' AND key = ?", [movedId]), 'B\'s own versions moved with it');
-  assert.ok(a.engine.vectors.holds(a.numbers.self()!.device, a.engine.units.get('conversations', movedId)!.v), 'A holds B\'s change in its vector');
+  assert.ok(b.core.feed.get('conversations', movedId), 'its line in B\'s change list moved with it');
+  assert.equal(a.core.feed.get('conversations', movedId)?.l, b.core.feed.get('conversations', movedId)?.l, 'A holds the same version');
 });

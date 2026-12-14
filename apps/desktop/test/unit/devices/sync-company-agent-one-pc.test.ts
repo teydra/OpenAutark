@@ -85,7 +85,7 @@ test('a move to her PC takes the agent there and the company PC gives it up; a m
   assert.equal(runsOn(a), false, 'the company PC gave it up');
   assert.deepEqual(left.dev_a, [MIRA], 'its work on the company PC stopped');
   const arrival = takeRepairNotes(e.h.services, MIRA, 'main').join('\n');
-  assert.match(arrival, /moved from dev_a; my record did not come with me/, 'it reads where it runs, not that a PC went away');
+  assert.match(arrival, /moved from dev_a; what I did on dev_a stays there/, 'it reads where it runs, not that a PC went away');
 
   a.h.services.wakes.wake({ agentId: MIRA, reason: 'message', conversationId: 'cnv_x' });
   a.sync.resume();
@@ -96,5 +96,5 @@ test('a move to her PC takes the agent there and the company PC gives it up; a m
   assert.equal(runsOn(a), true, 'the company PC holds it again');
   assert.equal(runsOn(e), false, 'her PC gave it up');
   assert.deepEqual(left.dev_e, [MIRA], 'its work on her PC stopped');
-  assert.match(takeRepairNotes(a.h.services, MIRA, 'main').join('\n'), /moved from dev_e; my record did not come with me – what I did on dev_e stays there/);
+  assert.match(takeRepairNotes(a.h.services, MIRA, 'main').join('\n'), /moved from dev_e; what I did on dev_e stays there/);
 });

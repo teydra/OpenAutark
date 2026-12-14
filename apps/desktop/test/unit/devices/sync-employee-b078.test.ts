@@ -92,13 +92,13 @@ test('a to-do an agent on her PC made for her reaches the company as hers, with 
 
 test('the employer\'s rows go on to her other PC with their origin, and that PC sends her line straight back', async () => {
   const { net, a, e } = company();
-  const e2 = makePc(net, 'dev_e2', 0, { user: e.device.user });
+  const e2 = makePc(net, 'dev_e2', { user: e.device.user });
   link(e, e2); // her second PC, linked as her own device
   const chat = a.h.chats.create({ agentIds: [], people: [LENA], createdBy: 'human', title: 'With Lena' });
   a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'Hi Lena' });
   await settle();
   assert.equal(e2.h.chats.get(chat.id)?.title, 'With Lena', 'her other PC has the chat through her first PC');
-  assert.ok(net.calls.filter((call) => call.from === 'dev_e' && call.to === 'dev_e2').some((call) => (call.params as { units?: Array<{ o?: string }> }).units?.some((unit) => unit.o === 'dev_a')), 'with the company it came from');
+  assert.ok(net.calls.filter((call) => call.method === 'rows' && call.from === 'dev_e' && call.to === 'dev_e2').some((call) => (call.params as { rows: Array<{ o?: string }> }).rows.some((row) => row.o === 'dev_a')), 'with the company it came from');
 
   // The company stores her second PC; her line from there goes straight to it.
   link(a, e2, LENA);

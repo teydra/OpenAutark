@@ -7,7 +7,7 @@ import { Bus } from '../../../src/runtime/bus.ts';
 import { ConversationRepo } from '../../../src/runtime/chat/conversation-repo.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { ContextLedgerService } from '../../../src/runtime/context/ledger/service.ts';
-import { restoreFetched } from '../../../src/runtime/context/ledger/restore.ts';
+import { restoreItems } from '../../../src/runtime/context/ledger/restore.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
@@ -184,7 +184,7 @@ test('ledger withholds search pairs, lone and unresolved results before original
   assert.equal(reads.length, 0);
   const view = ledger.view(agent.id, 'main');
   const trace = ledger.traceView(agent.id, 'main', 10);
-  const restored = await restoreFetched(services, agent.id, 'main', { ids });
+  const restored = restoreItems(services, agent.id, 'main', { ids });
   assert.match(restored, /Nothing restored/);
   assert.deepEqual(ledger.noticeMarks(agent.id, 'main'), []);
   assert.deepEqual(ledger.lines(agent.id, 'main'), []);

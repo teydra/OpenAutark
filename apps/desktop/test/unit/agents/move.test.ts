@@ -25,9 +25,15 @@ import { companiesLine } from '../../../src/runtime/context/environment.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
-import { link, Net, settle } from '../devices/sync-net.ts';
+import { link, makePc, Net, settle, type Pc } from '../devices/sync-net.ts';
 import { registerHome } from '../../../src/runtime/devices/sync/kinds/homes.ts';
-import { homeOf, ledgerPc, MARA, record, row, type LedgerPc } from '../devices/sync-ledger-rig.ts';
+
+const MARA = 'ag_mara';
+
+/** Mara now runs on `home` as `pc` sees it. */
+function homeOf(pc: Pc, home: string): void {
+  pc.h.org.add({ ...pc.h.org.get(MARA)!, deviceId: home });
+}
 
 const pc = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({
   id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra,
@@ -82,18 +88,17 @@ test('noteMove: the newest line of each kind among the other notes – a newer o
   noteMove(h.services, 'ag_tom', 'Since 09:00 I run on Tower, moved from Laptop.', 'arrival');
   noteMove(h.services, 'ag_tom', 'Since 09:05 I run on Tower, moved from Attic.', 'arrival');
   noteMove(h.services, 'ag_tom', 'Laptop is reachable again; I stay on Tower.', 'back');
-  noteMove(h.services, 'ag_tom', 'While Laptop could not reach Tower I also worked on Laptop: 3 items.'); // the record sync's line (kind branch)
   assert.deepEqual(takeRepairNotes(h.services, 'ag_tom', 'main'), [
     'A block was not posted.', 'Since 09:05 I run on Tower, moved from Attic.', 'Laptop is reachable again; I stay on Tower.',
-    'While Laptop could not reach Tower I also worked on Laptop: 3 items.',
   ], 'the newest of each kind; different kinds stand together');
 });
 
-/** Two PCs with the record sync (LEDGER's rig): Mara runs on A; an org fake that saves and announces an edit. */
+/** Two linked PCs: Mara runs on A; an org fake that saves and announces an edit. */
 function pair() {
   const net = new Net();
-  const a = ledgerPc(net, 'dev_a', 'dev_a');
-  const b = ledgerPc(net, 'dev_b', 'dev_a');
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
+  for (const pc of [a, b]) pc.h.org.add(agent(MARA, 'Mara', { deviceId: 'dev_a' }));
   link(a, b);
   for (const pc of [a, b]) {
     Object.assign(pc.h.org, {
@@ -108,19 +113,19 @@ function pair() {
   return { net, a, b };
 }
 
-const toolCtx = (pc: LedgerPc): ToolContext => ({
+const toolCtx = (pc: Pc): ToolContext => ({
   agent: pc.h.org.require(MARA), services: pc.h.services, runId: 'run_move', mode: 'general', signal: new AbortController().signal, status: () => {},
 } as unknown as ToolContext);
 
 /** The fake mesh's register: a peer method on that PC's handlers. */
-const meshOf = (pc: LedgerPc) => ({ register: (method: string, handler: PeerHandler) => { pc.handlers.set(method, (params, from) => handler(params, from, new AbortController().signal)); } });
+const meshOf = (pc: Pc) => ({ register: (method: string, handler: PeerHandler) => { pc.handlers.set(method, (params, from) => handler(params, from, new AbortController().signal)); } });
 
 test('the app\'s "Works on": the same refusal for one of my PCs that cannot be reached', () => {
   const { net, a, b } = pair();
   net.pcs.delete('dev_b');
   const ctx = { services: a.h.services } as unknown as HandlerContext;
   assert.throws(() => updateAgent({ id: MARA, patch: { deviceId: 'dev_b' } }, ctx, 'human'), (error: Error & { code?: string }) =>
-    error.code === 'unavailable' && error.message === 'dev_b cannot be reached right now, so the record cannot go there – nothing changed.');
+    error.code === 'unavailable' && error.message === 'dev_b cannot be reached right now, so it cannot move there – nothing changed.');
   assert.equal(a.h.org.require(MARA).deviceId, 'dev_a', 'nothing changed');
   net.pcs.set('dev_b', b); // reachable again
   assert.equal(updateAgent({ id: MARA, patch: { deviceId: 'dev_b' } }, ctx, 'human').deviceId, 'dev_b');
@@ -154,7 +159,7 @@ test('arrival: the first turn waits for the answer of the PC it came from, then 
   await flush();
   assert.deepEqual(calls, [{ to: 'dev_a', method: HANDOVER_METHOD, params: { agentId: 'ag_tom' } }]);
   assert.equal(isArriving(h.services, 'ag_tom'), true);
-  assert.equal(h.executor.calls.length, 0, 'no turn on a part of the record');
+  assert.equal(h.executor.calls.length, 0, 'no turn before the old PC is done');
   answer().resolve({ ok: true });
   await flush();
   assert.equal(isArriving(h.services, 'ag_tom'), false);
@@ -169,7 +174,7 @@ test('arrival: the first turn waits for the answer of the PC it came from, then 
   dropped.answer().reject(new Error('the link closed'));
   await flush();
   assert.equal(dropped.h.executor.calls.length, 1, 'it goes on with what is here');
-  assert.ok(dropped.log.entries.some((entry) => entry.message === 'hand-over not answered, going on with the record here'));
+  assert.ok(dropped.log.entries.some((entry) => entry.message === 'hand-over not answered, going on with what is here'));
   dropped.off();
 });
 
@@ -189,20 +194,19 @@ test('agents.update device: refused while that PC is out of reach – nothing ch
   const update = agentTools.find((tool) => tool.name === 'agents.update')!;
   const out = await update.run({ device: 2 }, toolCtx(a));
   assert.equal(out.isError, true);
-  assert.match(String((out.content[0] as { text: string }).text), /^dev_b cannot be reached right now, so the record cannot go there – nothing changed\.$/);
+  assert.match(String((out.content[0] as { text: string }).text), /^dev_b cannot be reached right now, so it cannot move there – nothing changed\.$/);
   assert.equal(a.h.org.require(MARA).deviceId, 'dev_a');
 });
 
-test('a move by the tool: the turn ends, the record goes first, then the wakes with the continue-wake; the new PC starts fresh with one line', async () => {
+test('a move by the tool: the turn ends first, then the wakes go with the continue-wake; the new PC starts fresh with one line', async () => {
   const { net, a, b } = pair();
   const offs = [startMoves(a.h.services, { mesh: meshOf(a) }), startMoves(b.h.services, { mesh: meshOf(b) })];
   const atAnswer: number[] = [];
   const serve = a.handlers.get(HANDOVER_METHOD)!;
-  a.handlers.set(HANDOVER_METHOD, async (params, from) => { const out = await serve(params, from); atAnswer.push(record(b).length); return out; });
-  row(a, 'message', { title: 'the brief' });
-  // Part 2: what else her homes keep the same goes at the leave (devices/sync/kinds/homes.ts homesNow) – after the record, before the wakes.
+  a.handlers.set(HANDOVER_METHOD, async (params, from) => { const out = await serve(params, from); atAnswer.push(1); return out; });
+  // Part 2: what else her homes keep the same goes at the leave (devices/sync/kinds/homes.ts homesNow) – before the wakes.
   const shared: string[] = [];
-  const at = (what: string) => async (agentId: string) => { shared.push(`${what} ${agentId}: ${record(b).length} row on B, ${b.h.wakes.pending(MARA)} wakes on B`); };
+  const at = (what: string) => async (agentId: string) => { shared.push(`${what} ${agentId}: ${b.h.wakes.pending(MARA)} wakes on B`); };
   const piece = async () => undefined;
   registerHome(a.h.services, 'browser', { piece, now: at('browser') });
   registerHome(a.h.services, 'home', { piece, now: at('project') });
@@ -219,7 +223,7 @@ test('a move by the tool: the turn ends, the record goes first, then the wakes w
 
   const update = agentTools.find((tool) => tool.name === 'agents.update')!;
   const out = await update.run({ device: 2 }, toolCtx(a));
-  assert.equal((out.structured as { moved?: string }).moved, 'I move to dev_b; this turn ends here, my next turn runs there with my record.');
+  assert.equal((out.structured as { moved?: string }).moved, 'I move to dev_b; this turn ends here, my next turn runs there.');
   assert.equal(homeElsewhere(a.h.services, MARA), 'dev_b');
   assert.deepEqual(notes, [CUT_NOTE, 'run_move'], 'the own turn is told to end, right after its own call');
   assert.equal(isLeaving(a.h.services, MARA), true);
@@ -227,22 +231,21 @@ test('a move by the tool: the turn ends, the record goes first, then the wakes w
   homeOf(b, 'dev_b'); // the agents row reached B
   b.h.bus.emit('agent.upserted', b.h.org.require(MARA));
   assert.equal(b.h.db.get('SELECT 1 AS hit FROM engine_sessions WHERE agent_id = ?', [MARA]), undefined, 'B\'s stale session went');
-  assert.match(takeRepairNotes(b.h.services, MARA, 'main').join('\n'), /I run on dev_b, moved from dev_a; my record came with me\./);
+  assert.match(takeRepairNotes(b.h.services, MARA, 'main').join('\n'), /I run on dev_b, moved from dev_a; my chats, tasks and memory are here\./);
   assert.equal(isArriving(b.h.services, MARA), true, 'B waits for A\'s hand-over');
   assert.deepEqual(net.calls.filter((call) => call.method === HANDOVER_METHOD).map((call) => [call.from, call.to, call.params]), [['dev_b', 'dev_a', { agentId: MARA }]]);
 
   a.h.wakes.wake({ agentId: MARA, reason: 'manual', note: 'while the turn still ends' });
   await settle();
-  assert.equal(b.h.wakes.pending(MARA), 0, 'nothing goes before the record'); // the record itself mirrors live (units of the sync, kinds/record.ts)
+  assert.equal(b.h.wakes.pending(MARA), 0, 'nothing goes while the turn still ends');
   assert.deepEqual(atAnswer, [], 'A has not answered: its turn has not ended');
 
   saveRepairNotes(a.h.services, MARA, 'main', ['The file intro.mp4 is in my outputs.']); // what the ending turn left for my next one
   cut();
   await settle();
   await settle();
-  assert.deepEqual(record(b).map((item) => [item.title, item.pc]), [['the brief', 'dev_a']], 'the record went first');
-  assert.deepEqual(atAnswer, [1], 'A answered once its record was on B');
-  assert.deepEqual(shared, [`browser ${MARA}: 1 row on B, 0 wakes on B`, `project ${MARA}: 1 row on B, 0 wakes on B`], 'her browser state and project changes went at the leave: after the record, before the wakes');
+  assert.deepEqual(atAnswer, [1], 'A answered once its turn had ended');
+  assert.deepEqual(shared, [`browser ${MARA}: 0 wakes on B`, `project ${MARA}: 0 wakes on B`], 'her browser state and project changes went at the leave, before the wakes');
   assert.equal(isArriving(b.h.services, MARA), false);
   assert.equal(a.h.wakes.pending(MARA), 0);
   assert.ok(b.h.wakeRows().some((wake) => wake.agent_id === MARA && wake.note?.includes(CUT_NOTE)), 'the continue-wake is on B');
@@ -281,7 +284,7 @@ test('agents.update device from a part of my own work is refused – the part go
   assert.equal(a.h.org.require(MARA).deviceId, 'dev_a');
 });
 
-test('the environment line: my record goes with me; while my PC is off another of my PCs goes on with me, or I wait when it is my only home', () => {
+test('the environment line: where my chats, tasks and memory are; while my PC is off another of my PCs goes on with me, or I wait when it is my only home', () => {
   const h = harness();
   const repo = new DevicesRepo(h.db);
   repo.upsert(pc('dev_n', { self: true }));
@@ -291,7 +294,7 @@ test('the environment line: my record goes with me; while my PC is off another o
     host: { app: {} },
     devices: { list: () => [{ id: 'dev_t', name: 'Tower', kind: 'pc', self: false, status: 'online' }], online: () => true },
   } as unknown as RuntimeServices;
-  assert.match(companiesLine(services, new Set(), { id: 'ag_tom' }), /Linked PCs: Tower \(online\) – my record goes with me to the PC I work on; while mine is off a PC I am at home on goes on with me from my complete record\.$/);
+  assert.match(companiesLine(services, new Set(), { id: 'ag_tom' }), /Linked PCs: Tower \(online\) – my chats, tasks and memory are on the PC I work on; while mine is off a PC I am at home on goes on with me\.$/);
   assert.match(companiesLine(services, new Set(), { id: 'ag_tom', homes: ['dev_n'] }), /while mine is off I wait for it – agents\.update homes names the PCs that go on with me \(\[\] = all of the person's own\)\.$/);
-  assert.doesNotMatch(companiesLine(services, new Set()), /record/, 'without the agent: the line as before');
+  assert.doesNotMatch(companiesLine(services, new Set()), /memory are on/, 'without the agent: the line as before');
 });

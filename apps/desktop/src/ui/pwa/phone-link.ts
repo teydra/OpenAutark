@@ -29,7 +29,7 @@ function traceSocket(event: 'open' | 'unavailable'): void {
 }
 
 /**
- * A device's call (the sync's window, ui/pwa/units.ts) that reaches the page while none of its sockets is open – the page still
+ * A device's call (the sync's "ask me", ui/pwa/units.ts) that reaches the page while none of its sockets is open – the page still
  * starting, or between two sockets after the link went down and up – had no one to hear it, and the device waited for its call
  * deadline (2 min) with every line to this phone held back (iOS Store-E2E 47135782265, 03.12.2026: the link-up waited at 'lists').
  * It hears 'unavailable' at once, as from an app with no page (apps/ios PageLink), and the device tries again.
@@ -82,7 +82,6 @@ export class NativeLinkSocket implements HostedSocket {
     }));
     this.offs.push(onNative('link', ({ f }) => {
       if (this.readyState !== 1 || !f || typeof f !== 'object') return;
-      if (syncTrace && isCall(f) && f.method === 'sync.lists') sendNative({ t: 'sync.lists-received', id: f.id });
       this.onmessage?.({ data: f });
     }));
   }
@@ -112,7 +111,7 @@ export function phoneSocket(): HostedSocket | undefined {
   return inNativeApp() ? new NativeLinkSocket() : undefined;
 }
 
-/** identity-sync P8: what this phone answers when a device of the company calls it on the link (ui/pwa/units.ts: the sync's window). */
+/** What this phone answers when a device of the company calls it on the link. */
 const served = new Map<string, (params: unknown) => Promise<unknown>>();
 
 /** Answers `method` when a device calls this phone on its link; returns the off switch. */
