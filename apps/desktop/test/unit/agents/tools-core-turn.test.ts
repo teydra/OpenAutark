@@ -49,7 +49,6 @@ function setup(sessions = true) {
     engines: { get: () => engine },
     accounts: { get: (id: string) => (id === acc.id ? acc : undefined), markLimited: () => {}, updateLimits: () => {} },
     catalog: { get: (id: string) => models.get(id), list: () => [...models.values()] },
-    subconscious: {},
     tools: {
       get: () => undefined,
       specsFor: () => ALL.map(spec),

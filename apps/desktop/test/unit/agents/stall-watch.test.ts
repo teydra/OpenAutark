@@ -111,7 +111,7 @@ test('runAttempt: a silent engine is cut after 10 minutes, ends unavailable and 
   }
 });
 
-test('runAttempt: timeout review status keeps an approved long-running local tool alive', async () => {
+test('runAttempt: a tool that reports its status stays alive', async () => {
   const h = setup({ dynamicTools: true, mcp: false });
   const plan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, memberCursor: 0, focus: '' } as unknown as TurnPlan;
   let started!: () => void;
@@ -138,9 +138,9 @@ test('runAttempt: timeout review status keeps an approved long-running local too
     for (let minute = 0; minute < 60; minute++) {
       h.clock.advance(MINUTE);
       mock.timers.tick(MINUTE);
-      if (minute % 25 === 0) report('Subconscious chose another 1800 seconds');
+      if (minute % 25 === 0) report('Still working');
     }
-    assert.equal(signal.aborted, false, 'a reviewed tool may keep running beyond the old 45-minute limit');
+    assert.equal(signal.aborted, false, 'a reporting tool may keep running beyond the old 45-minute limit');
     finish();
     assert.equal((await attempt).result.stop, 'done');
   } finally { mock.timers.reset(); }

@@ -64,7 +64,6 @@ function setup(caps: Partial<EngineCaps> = {}) {
     engines: { get: () => engine },
     accounts: { get: (id: string) => (id === acc.id ? acc : undefined), markLimited: () => {}, markUnavailable: () => {}, updateLimits: () => {} },
     catalog: { get: (id: string) => (id === opus.id ? opus : undefined), list: () => [opus] },
-    subconscious: {},
     tools: { get: () => undefined, specsFor: () => [], call: async (_name: string, _args: unknown, ctx: ToolContext) => { toolCtxs.push(ctx); return { content: [{ type: 'text', text: 'ok' }] }; } },
   });
   Object.assign(s, { spend: { record: (input: { agentId: string; ref?: string }) => { spends.push({ agentId: input.agentId, ref: input.ref }); } } });
