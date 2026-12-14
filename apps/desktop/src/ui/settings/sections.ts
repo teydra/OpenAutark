@@ -26,6 +26,7 @@ const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' };
 
 export const SECTIONS: readonly SectionInfo[] = [
   { id: 'general', title: 'General', icon: 'gear-six', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
+    'team language', 'same language', 'same as with you', 'english inside the team',
     'profile', 'name', 'company', 'photo', 'appearance', 'theme', 'dark', 'light',
     'enter sends', 'send', 'tray', 'close', 'login', 'startup', 'start with windows', 'notifications', 'sound', 'phone audio',
     'pointer', 'mouse', 'pointer speed', 'cursor speed', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'lock screen',
@@ -64,8 +65,8 @@ export const SECTIONS: readonly SectionInfo[] = [
   ] },
   // KI-Texte 02.12.2026: how the AI works – the team's "How I work", the language, the updates of these texts (AiPage.tsx).
   { id: 'ai', title: 'AI', icon: 'sparkle', file: SETTINGS_FILE, requires: ['texts.company'], keywords: [
-    'ai', 'prompt', 'system prompt', 'how i work', 'how the ai works', 'instructions', 'language', 'english', 'same language', 'agreement', 'parts', 'parts at once', 'split', 'splits', 'parallel', 'ultra',
-    'texts', 'standard', 'updates', 'github', 'check now', 'tasks from autark', 'team language',
+    'ai', 'prompt', 'system prompt', 'how i work', 'how the ai works', 'instructions', 'language', 'agreement', 'parts', 'parts at once', 'split', 'splits', 'parallel', 'ultra',
+    'texts', 'standard', 'updates', 'github', 'check now', 'tasks from autark',
   ] },
   { id: 'apps', title: 'Apps', icon: 'squares-four', file: { path: 'connectors/mcp.json', label: 'Open mcp.json' }, requires: ['apps.list'], keywords: [
     'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
