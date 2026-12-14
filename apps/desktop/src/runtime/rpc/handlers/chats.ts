@@ -16,12 +16,15 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
+import { isHumanActor } from '../../../shared/model/people.ts';
 import { HINT_ID } from '../../../shared/model/model-guide.ts';
 import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
+import { membership } from '../../people/access.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 import { threadNews, threadOf } from '../../tasks/thread.ts';
 import { displayTitle } from '../../../shared/text/chat-names.ts';
-import { bad, id, ids, input, num, obj, onlyKeys, optBool, optId, optIds, optMemberIds, optNum, optOneOf, optText, text } from '../params.ts';
+import { bad, id, ids, input, isIdLike, num, obj, onlyKeys, optBool, optId, optIds, optMemberIds, optNum, optOneOf, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf, type Actor } from '../actor.ts';
 import { personChats, personMembers, personNewChat } from '../../people/rpc-chats.ts';
@@ -76,6 +79,23 @@ function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
 
 /** People of the organisation call these too (rpc/actor.ts decides what each sees). */
 const PEOPLE = { agent: 'open', person: 'member' } as const;
+
+/** Only http/ws.ts binds an agent to a client scope, after checking its proof.
+ * A launch token alone names nobody. Recheck the bound agent on each search. */
+function searchCaller(ctx: HandlerContext): Actor | { kind: 'agent'; id: string } {
+  const { scope } = ctx;
+  if (scope?.kind === 'person' || scope?.kind === 'device') {
+    if (isIdLike(scope.deviceId) && !('agentId' in scope)) return actorOf(ctx);
+  } else if (scope?.kind === 'owner') {
+    if (isPersonScope(scope)) return actorOf(ctx);
+    const id = scope.agentId;
+    if (!scope.person && !scope.main && !scope.desktop && isIdLike(id) && !isHumanActor(id) && !id.startsWith('ext:')) {
+      const agent = ctx.services.org.get(id);
+      if (agent?.id === id && agent.archivedAt === undefined) return { kind: 'agent', id };
+    }
+  }
+  throw new WorkforceError('forbidden', 'Chat search requires a verified caller.');
+}
 
 /** A summary as this caller sees it, with the name the app shows them for that chat (`displayTitle`: the phone bubble reads
  *  it here and derives none of its own). Left out for a connector, which sees its one chat, and when nothing names it. */
@@ -208,11 +228,25 @@ export function register(table: HandlerTable): void {
     },
   } }, (params, ctx) => {
     const o = input(params);
-    const who = actorOf(ctx);
+    const who = searchCaller(ctx);
     const query = text(o, 'text', { max: 200 });
     const conversationId = optId(o, 'conversationId');
-    if (conversationId && who.person) who.reads(conversationId);
+    if (conversationId) {
+      if (who.kind === 'person') who.reads(conversationId);
+      if (who.kind === 'agent' && !membership(ctx.services.db, who.id, conversationId)) {
+        throw new WorkforceError('not_found', 'Chat not found.');
+      }
+    }
     const limit = optNum(o, 'limit', { min: 1, max: 100 }) ?? 30;
+    if (who.kind === 'agent') {
+      // Both search modes apply active membership in SQL before selecting messages or limiting hits.
+      const titles = new Map<string, string>();
+      return ctx.services.chats.search(query, { conversationId, memberId: who.id, limit }).map(({ message, snippet }) => {
+        const chatId = message.conversationId;
+        if (!titles.has(chatId)) titles.set(chatId, chatTitleFor(ctx.services, chatId, who.id));
+        return { message, conversationTitle: titles.get(chatId)!, snippet };
+      });
+    }
     const chats = new Map<string, { title: string; from: number } | null>(); // K2: titled as the caller sees it; a person's hits from their visible time on
     const reads = (chatId: string) => {
       if (!chats.has(chatId)) { const access = who.access(chatId); chats.set(chatId, access ? { title: chatTitleFor(ctx.services, chatId, who.id), from: access.from } : null); }
