@@ -2,11 +2,14 @@
 import type { TestContext } from 'node:test';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { agent as fixtureAgent } from '../chat/harness.ts';
 import { ledgerSetup } from './ledger-fixture.ts';
 
 export function unbound(services: RuntimeServices, id: string, thread: string): ToolContext {
-  return { services, agent: { id }, runId: 'unbound', mode: 'general', status() {}, signal: new AbortController().signal,
-    ...(thread.startsWith('split:') ? { split: { splitId: thread.slice(6) } } : {}) } as ToolContext;
+  // The lightweight ledger fixtures have no org.
+  const agent = services.org?.get(id) ?? fixtureAgent(id, id);
+  return { services, agent, runId: 'unbound', mode: 'general', status() {}, signal: new AbortController().signal,
+    ...(thread.startsWith('split:') ? { split: { splitId: thread.slice(6) } as NonNullable<ToolContext['split']> } : {}) };
 }
 
 export function restoreRows(t: TestContext) {

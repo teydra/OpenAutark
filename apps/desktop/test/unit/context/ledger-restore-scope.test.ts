@@ -765,6 +765,7 @@ test('the tool cannot take a person from arguments, and current denials never re
   joined(at + 1);
   await denied(claimed);
   joined(at);
+  assert.ok(ctx.conversationId);
   db.run("UPDATE runs SET conversation_id = ? WHERE id = 'capture'", [ctx.conversationId]);
   await denied(claimed);
   db.run("UPDATE runs SET conversation_id = 'garden' WHERE id = 'capture'");
