@@ -9,18 +9,17 @@
 // the pair are members and ends when one of them leaves (chat/members-change.ts keepDirectPair), so a pair
 // never gets a second default 1:1. B-078 D7: a 1:1 stays two – nobody joins it (members-change.ts refuses). Rebuild tasks
 // P2 (30.11.2026): work never moves into a 1:1 or seats anyone – a task lives in its own room (tasks/thread.ts).
-// B-050 K1, Nachtrag Runde 4 ("Standardmäßig soll es mit jedem Agent … einen Chat geben"): the owner's default
-// 1:1 with every active agent – sub-agents too – exists from the start (keepOwnerDirects: backfilled at start in
-// one transaction, a hire or a restored agent gets it right after the org announces it); an empty one posts no line,
-// counts nothing unread and wakes nobody. Every other pair – a person and an agent too – gets it when first used.
-// 25.11.2026 (Konrad): an archived agent takes its default 1:1 with the owner out of the list with it – chat/lifecycle.ts
-// archive, so the windows and the phone's list drop it, the history stays under "archived" – and a restored agent brings
-// the same chat back (unarchive; found, not made anew): the start archives the 1:1 of every archived agent still listed,
-// and the org's announcements (agent.upserted) do the rest. Only that one chat – a group chat with the agent, a task's
-// thread and the 1:1 with another agent stay as they are.
-// Owns: finding, adopting and creating the default 1:1, the owner's with every active agent, and keeping it hidden while its
-// agent is archived. Never: adds a third member, renames a chat, adopts a chat named after a topic, gives an archived agent
-// a new one by itself, or knows an agent without the org service.
+// Rebuild B step 1 (12.12.2026, cross-check #13): a 1:1 is found by (viewer, agent) and comes into being on first open
+// (rpc chats.direct – the profile's "Open chat") or first line (an agent's chat.direct, the phone, onboarding) – never at a
+// hire and never at a start, so no row is made in a viewer's name by a PC that does not hold their scope, and a person who
+// joins later has one with every agent as well as with the ones hired before. What stays: the first run's Manager chat
+// (firstDirect – the list is not empty), every chat that exists (nothing is deleted), and the archive follow
+// (keepArchivedDirects, 25.11.2026): an archived agent takes its default 1:1 with the owner out of the list with it – the
+// history stays under "archived" – and a restored agent brings the same chat back (found, not made).
+// Only that one chat – a group chat with the agent, a task's thread and the 1:1 with another agent stay as they are.
+// Owns: finding, adopting and creating the default 1:1 on demand, and keeping it hidden while its agent is archived.
+// Never: makes one at a hire or a start, adds a third member, renames a chat, adopts a chat named after a topic, gives an
+// archived agent a new one by itself, or knows an agent without the org service.
 
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -33,8 +32,8 @@ import { memberName } from './titles.ts';
 import '../contracts/people.ts';
 
 type DirectDeps = Pick<RuntimeServices, 'db' | 'chats'> & Partial<Pick<RuntimeServices, 'people' | 'clock' | 'settings'>> & { org?: Pick<OrgService, 'get'> };
-/** What the owner's default 1:1s with the agents need: the org's agents, the bus that announces a hire, a log for a failure. */
-type OwnerDeps = DirectDeps & Pick<RuntimeServices, 'bus'> & { org: Pick<OrgService, 'get' | 'list'>; log?: Pick<Logger, 'warn'> };
+/** What the archive follow needs: the org's agents, the bus that announces an archive or a restore, a log for a failure. */
+type FollowDeps = DirectDeps & Pick<RuntimeServices, 'bus'> & { org: Pick<OrgService, 'get' | 'list'>; log?: Pick<Logger, 'warn'> };
 
 const ACTIVE = 'EXISTS (SELECT 1 FROM members m WHERE m.conversation_id = c.id AND m.member_id = ? AND m.left_at IS NULL)';
 const COUNT = '(SELECT COUNT(*) FROM members m WHERE m.conversation_id = c.id AND m.left_at IS NULL)';
@@ -113,6 +112,7 @@ export function findOrCreateDirect(s: DirectDeps, a: string, b: string, opts: { 
   });
 }
 
+
 /**
  * The members that have a default 1:1 with the owner (value: one of them is still listed, not archived) – findDirect's rule for every partner at once, in one
  * query over the owner's own memberships (members_member index), so a start stays cheap on a large database.
@@ -132,19 +132,16 @@ function ownerPartners(s: Pick<RuntimeServices, 'db'>): Map<string, boolean> {
 }
 
 /**
- * B-050 K1, Nachtrag Runde 4: every active agent without the owner's default 1:1 gets it now (findOrCreateDirect:
- * an older chat of the two adopted, else a new empty one), all in one transaction; returns those agents' ids.
- * Idempotent: a second call finds them all. Archived agents get none – and the one they have is archived with them
- * (hideArchivedDirects); people keep getting theirs when first used.
+ * The first run's chat (main.ts, right after the seed makes the Manager): the person's 1:1 with the Manager, so the list is
+ * not empty and onboarding.start finds it. The one 1:1 that is made without a first open or line. Never throws.
  */
-export function ensureOwnerDirects(s: Omit<OwnerDeps, 'bus'>): string[] {
-  return s.db.tx(() => {
-    const have = ownerPartners(s);
-    const missing = s.org.list().filter((agent) => !agent.archivedAt && !have.has(agent.id));
-    for (const agent of missing) findOrCreateDirect(s, HUMAN_ID, agent.id, { createdBy: HUMAN_ID });
-    hideArchivedDirects(s, s.org.list({ includeArchived: true }).filter((agent) => agent.archivedAt && have.get(agent.id)).map((agent) => agent.id));
-    return missing.map((agent) => agent.id);
-  });
+export function firstDirect(s: Pick<FollowDeps, 'db' | 'chats' | 'org' | 'log'>, agentId: string): string | undefined {
+  try {
+    return findOrCreateDirect(s, HUMAN_ID, agentId, { createdBy: HUMAN_ID });
+  } catch (error) {
+    s.log?.warn('first chat with the Manager not made', { agentId, error: String(error) });
+    return undefined;
+  }
 }
 
 /** The owner's default 1:1 with an archived agent leaves the list (archive: history kept; events as the person's own archive); returns whether it did. */
@@ -155,11 +152,6 @@ function hideDirect(s: Pick<DirectDeps, 'db' | 'chats'>, agentId: string): boole
   return true;
 }
 
-/** Archives the default 1:1 of each given archived agent that is still listed; idempotent (a second call changes nothing). */
-function hideArchivedDirects(s: Pick<DirectDeps, 'db' | 'chats'>, agentIds: string[]): void {
-  for (const agentId of agentIds) hideDirect(s, agentId);
-}
-
 /** A restored agent's default 1:1 is back in the list – the same chat (findDirect), never a new one. */
 function showDirect(s: Pick<DirectDeps, 'db' | 'chats'>, agentId: string): void {
   const id = findDirect(s, HUMAN_ID, agentId);
@@ -167,45 +159,44 @@ function showDirect(s: Pick<DirectDeps, 'db' | 'chats'>, agentId: string): void 
 }
 
 /**
- * Keeps the owner's default 1:1 with every active agent (main.ts, at start): the backfill (ensureOwnerDirects), then
- * a hire – or an archived agent restored – gets it right after the org announces it (agent.upserted; agents known to
- * have one are skipped without a query, so status changes stay free). Right after, not inside: a microtask, so every
- * listener – the windows too – hears of the agent before its chat, and a hire whose transaction is rolled back (a
- * team proposal) makes none. Never throws: a failure is logged, chats.direct still makes the chat on first open.
- * Returns the unsubscribe.
+ * Keeps the owner's default 1:1 with an agent in step with its archive (main.ts, at start): at the start the 1:1 of every
+ * archived agent that is still listed is archived (one query over the owner's chats), then an agent archived – or restored –
+ * takes its chat out of the list – or back – right after the org announces it (agent.upserted; an agent not known to be
+ * archived is skipped without a query, so status changes stay free). Right after, not inside: a microtask, so a change whose
+ * transaction is rolled back moves nothing. It makes no chat – a hire and a restore only touch one that exists. Never throws:
+ * a failure is logged. Returns the unsubscribe.
  */
-export function keepOwnerDirects(s: OwnerDeps): () => void {
-  const known = new Set<string>();
+export function keepArchivedDirects(s: FollowDeps): () => void {
+  const hidden = new Set<string>();
   const queued = new Set<string>();
   let stopped = false;
   try {
-    ensureOwnerDirects(s);
-    for (const agent of s.org.list()) if (!agent.archivedAt) known.add(agent.id);
+    const have = ownerPartners(s);
+    const archived = s.org.list({ includeArchived: true }).filter((agent) => agent.archivedAt);
+    for (const agent of archived) hidden.add(agent.id);
+    s.db.tx(() => { for (const agent of archived) if (have.get(agent.id)) hideDirect(s, agent.id); });
   } catch (error) {
-    s.log?.warn('default chats with the agents not backfilled', { error: String(error) });
+    s.log?.warn('default chats of archived agents not hidden', { error: String(error) });
   }
-  const make = (agentId: string): void => {
+  const follow = (agentId: string): void => {
     queued.delete(agentId);
     const agent = s.org.get(agentId);
     if (stopped || !agent) return;
     try {
       if (agent.archivedAt) {
-        known.delete(agentId); // restored later: its chat comes back (below)
+        hidden.add(agentId);
         hideDirect(s, agentId);
-        return;
+      } else if (hidden.delete(agentId)) {
+        showDirect(s, agentId); // restored: its chat comes back – found, never made anew
       }
-      if (known.has(agentId)) return;
-      showDirect(s, agentId);
-      findOrCreateDirect(s, HUMAN_ID, agentId, { createdBy: HUMAN_ID });
-      known.add(agentId);
     } catch (error) {
-      s.log?.warn('default chat with the agent not kept', { agentId, error: String(error) });
+      s.log?.warn('default chat of the agent not kept in step', { agentId, error: String(error) });
     }
   };
   const off = s.bus.on('agent.upserted', (agent) => {
-    if (queued.has(agent.id) || (!agent.archivedAt && known.has(agent.id))) return;
+    if (queued.has(agent.id) || (!agent.archivedAt && !hidden.has(agent.id))) return;
     queued.add(agent.id);
-    queueMicrotask(() => make(agent.id));
+    queueMicrotask(() => follow(agent.id));
   });
   return () => { stopped = true; off(); };
 }

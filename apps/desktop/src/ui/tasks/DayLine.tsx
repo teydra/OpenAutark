@@ -13,7 +13,8 @@
 // rule (day-preview.ts), or the page state (page-state.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { dayRange, dayZone, listEvents } from '../lib/day-store.ts';
+import { dayRange, daySession, dayZone, listEvents, type DayView } from '../lib/day-store.ts';
+import { useDayView } from './page-data.ts';
 import { Popover } from '../lib/popover.tsx';
 import { Icon, IconButton } from '../lib/ui.tsx';
 import { hiddenSources } from './calendar-sources.ts';
@@ -23,6 +24,7 @@ import { calendarSpan, linePaged, oneColumn, showDay, type PageScope } from './p
 import { headTitle, weekdayOf } from './when-text.ts';
 
 export interface DayLineProps {
+  view?: DayView;
   scope: PageScope;
   /** The chosen day and the person's today (YYYY-MM-DD). */
   date: string;
@@ -38,8 +40,14 @@ export interface DayLineProps {
 const MONTH_HEAD = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
 /** The days of `month`'s grid that hold something: the line's ones at once, the rest once calendar.list answers. */
-function useMonthBusy(month: string, known: ReadonlySet<string>): ReadonlySet<string> {
+function useMonthBusy(month: string, known: ReadonlySet<string>, parent?: DayView): ReadonlySet<string> {
   const zone = dayZone.value;
+  if (daySession) { // fixed at boot, including while signed out
+    const dates = monthGrid(month).flat().map((day) => day.date);
+    const view = useDayView(dates[0], dates.length, zone, [month, parent]);
+    const events = view?.window.value?.list.events ?? [];
+    return new Set([...known, ...busyDays(events, dates, zone, hiddenSources.value)]);
+  }
   const [read, setRead] = useState<{ month: string; days: ReadonlySet<string> } | null>(null);
   useEffect(() => {
     let live = true;
@@ -53,9 +61,9 @@ function useMonthBusy(month: string, known: ReadonlySet<string>): ReadonlySet<st
 }
 
 /** The small month: its own ‹ › and ×, six weeks Monday first with their dots, Today at its foot. */
-function MonthPop(props: { scope: PageScope; date: string; today: string; busy: ReadonlySet<string>; anchor: HTMLElement | null; onClose: () => void }) {
+function MonthPop(props: { view?: DayView; scope: PageScope; date: string; today: string; busy: ReadonlySet<string>; anchor: HTMLElement | null; onClose: () => void }) {
   const [month, setMonth] = useState(monthOf(props.date));
-  const busy = useMonthBusy(month, props.busy);
+  const busy = useMonthBusy(month, props.busy, props.view);
   const choose = (date: string) => {
     showDay(props.scope, date === props.today ? null : date);
     linePaged[props.scope].value = null;
@@ -146,7 +154,7 @@ export function DayLine(props: DayLineProps) {
         {monthShort(monthOf(date))}<Icon name="caret-down" size={12} />
       </button>
       <span class={`tasks-seg${props.wide ? '' : ' icons'}`} role="tablist" aria-label="Show">{tabs}</span>
-      {monthAnchor && <MonthPop scope={scope} date={date} today={today} busy={props.busy} anchor={monthAnchor} onClose={() => setMonthAnchor(null)} />}
+      {monthAnchor && <MonthPop view={props.view} scope={scope} date={date} today={today} busy={props.busy} anchor={monthAnchor} onClose={() => setMonthAnchor(null)} />}
     </div>
   );
 }

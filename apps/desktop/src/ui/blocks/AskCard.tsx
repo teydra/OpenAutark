@@ -4,7 +4,7 @@
 // lines, then "Show all") and the controls: the ask's own block through AskBlock – never bare – or the caller's quick
 // answers (a waiting card). After the answer it is its receipt in the same place ("You answered: …" – the person's line
 // stands in the room); a waiting card that changed meanwhile shows why in the card. In the room the asker's message itself
-// is the drawing (chat/MessageBody.tsx); in a task's chat the ask strip above the composer leads there (chat/AskStrip.tsx).
+// is the drawing (chat/MessageBody.tsx); the message names its task with one chip (tasks/ask-task-row.ts).
 // Owns: the card's markup and the context fold.
 // Never: answers by itself (AskBlock, the caller's controls), reads the task store, or cuts the question.
 

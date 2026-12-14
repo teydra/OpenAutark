@@ -15,7 +15,7 @@ const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../
 
 /** The modules replaced, by their path under src/ui. A new TaskInput import that needs a browser needs a stub line here. */
 const STUBS: Record<string, string> = {
-  'lib/rpc.ts': `export const rpc = { call: (...args) => globalThis.__rpc(...args) }; export class RpcError extends Error {} export const errorText = (error) => String(error?.message ?? error);`,
+  'lib/rpc.ts': `export const desktopPort = undefined; export const rpc = { call: (...args) => globalThis.__rpc(...args) }; export class RpcError extends Error {} export const errorText = (error) => String(error?.message ?? error);`,
   'lib/store.ts': 'export const isMobile = { value: false }; export const todoClock = { value: false };',
   'lib/ui.tsx': 'export const Icon = () => null; export const IconButton = () => null; export const Spinner = () => null;',
   'lib/field/auto-height.ts': 'export const fitHeight = () => undefined;',

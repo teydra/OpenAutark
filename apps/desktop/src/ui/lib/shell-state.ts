@@ -5,10 +5,15 @@
 // runtime: settings.preferences, drafts) – except the per-chat panel and area choices in localStorage.
 
 import { computed, signal } from '@preact/signals';
+import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
-import { shownConversationId } from './store.ts';
+import { profilePartner } from '../team/profile-model.ts';
+import { conversationMap, shownConversationId } from './store.ts';
 
-export type ChatPanel = 'details';
+export type ChatPanel = 'details' | 'profile';
+
+/** Which chats show Group info in their details panel. */
+export const showsGroupInfo = (chat: Pick<ConversationSummary, 'task' | 'settings'>): boolean => !chat.task && !chat.settings.direct;
 
 /** A per-chat choice kept on this device (`valid` drops what an older version stored). */
 function perChat<T>(key: string, valid: (value: unknown) => value is T) {
@@ -25,13 +30,15 @@ function perChat<T>(key: string, valid: (value: unknown) => value is T) {
   return { kept, set };
 }
 
-const panels = perChat('wf.chatPanels', (value): value is ChatPanel => value === 'details');
+const panels = perChat('wf.chatPanels', (value): value is ChatPanel => value === 'details' || value === 'profile');
 const areas = perChat('wf.chatAreas', (value): value is true => value === true);
 
 /** Side panel of the open chat (remembered per chat on this device). */
 export const chatPanel = computed<ChatPanel | null>(() => {
   const id = shownConversationId.value;
-  return id ? panels.kept.value[id] ?? null : null;
+  const panel = id && panels.kept.value[id];
+  const chat = id ? conversationMap.value.get(id) : undefined;
+  return panel && chat && (panel === 'profile') === !!profilePartner(chat) ? panel : null;
 });
 
 export function setChatPanel(conversationId: string, panel: ChatPanel | null): void {

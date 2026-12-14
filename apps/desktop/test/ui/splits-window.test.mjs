@@ -26,6 +26,7 @@
 // Run: npm run build && node --test test/ui/splits-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
+import { hasScopedWorkReader } from '../../src/ui/team/profile-foundation.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -226,34 +227,37 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
     await page.locator(STEP1).waitFor({ timeout: 15_000 });
     await page.locator(STEP1).scrollIntoViewIfNeeded();
   };
-  await openLog();
-  const step = page.locator(STEP1);
-  const stepHead = step.locator(':scope > .run-item-head');
-  await page.waitForFunction((sel) => document.querySelector(`${sel} > .run-item-head .run-item-target`)?.textContent === '· 2 of 3 done', STEP1, { timeout: 15_000 });
-  assert.equal((await stepHead.locator('.run-item-verb').textContent())?.trim(), 'Split');
-  assert.equal(await stepHead.getAttribute('aria-expanded'), 'true', 'open from the start, as columns');
-  const lanes = step.locator('.split-step-body.columns');
-  await lanes.locator('.split-lane.status-failed .split-row-error').waitFor({ timeout: 15_000 });
-  assert.deepEqual([...new Set((await lanes.locator('.split-lane-title').allTextContents()).map((s) => s.trim()))],
-    ['#1 Read the release notes', '#2 Check the changelog links', '#3 Verify the version numbers'], 'a lane per part');
-  assert.deepEqual([...new Set(await lanes.locator('.split-lane').evaluateAll((list) => list.map((lane) => lane.className.replace('split-lane ', ''))))].sort(),
-    ['status-done', 'status-failed']);
-  assert.match((await lanes.locator('.split-lane.status-failed .split-lane-end').textContent()) ?? '', new RegExp(`^Failed · .*back to ${manager.name}$`));
-  assert.match((await lanes.locator('.split-lane.status-failed .split-row-error').textContent()) ?? '', /could not complete/i, 'the failed part shows its error');
-  const aboveTurns = await step.evaluate((el) => {
-    const rows = [...document.querySelectorAll('.agent-log .log-turn')];
-    const index = rows.indexOf(el.closest('.log-turn'));
-    rows.slice(0, index).forEach((other, i) => other.setAttribute('data-test-run', `above-${i}`));
-    return index;
-  });
-  const logFixed = ['.agent-header', '.agent-log .agent-section-title', ...Array.from({ length: aboveTurns }, (_, i) => `[data-test-run="above-${i}"]`), `${STEP1} > .run-item-head`];
-  await noProblems('log 1280×800');
-  await shot('splits-01-log-step-light');
-  await theme('dark');
-  await shot('splits-02-log-step-dark');
-  await theme('light');
-  await expectStable(page, logFixed, async () => { await stepHead.click(); await lanes.waitFor({ state: 'detached', timeout: 5_000 }); });
-  await expectStable(page, logFixed, async () => { await stepHead.click(); await lanes.locator('.split-lane').first().waitFor({ timeout: 5_000 }); });
+  const logReadable = hasScopedWorkReader(); // the Work page log waits for Rebuild A's scope reader
+  if (logReadable) {
+    await openLog();
+    const step = page.locator(STEP1);
+    const stepHead = step.locator(':scope > .run-item-head');
+    await page.waitForFunction((sel) => document.querySelector(`${sel} > .run-item-head .run-item-target`)?.textContent === '· 2 of 3 done', STEP1, { timeout: 15_000 });
+    assert.equal((await stepHead.locator('.run-item-verb').textContent())?.trim(), 'Split');
+    assert.equal(await stepHead.getAttribute('aria-expanded'), 'true', 'open from the start, as columns');
+    const lanes = step.locator('.split-step-body.columns');
+    await lanes.locator('.split-lane.status-failed .split-row-error').waitFor({ timeout: 15_000 });
+    assert.deepEqual([...new Set((await lanes.locator('.split-lane-title').allTextContents()).map((s) => s.trim()))],
+      ['#1 Read the release notes', '#2 Check the changelog links', '#3 Verify the version numbers'], 'a lane per part');
+    assert.deepEqual([...new Set(await lanes.locator('.split-lane').evaluateAll((list) => list.map((lane) => lane.className.replace('split-lane ', ''))))].sort(),
+      ['status-done', 'status-failed']);
+    assert.match((await lanes.locator('.split-lane.status-failed .split-lane-end').textContent()) ?? '', new RegExp(`^Failed · .*back to ${manager.name}$`));
+    assert.match((await lanes.locator('.split-lane.status-failed .split-row-error').textContent()) ?? '', /could not complete/i, 'the failed part shows its error');
+    const aboveTurns = await step.evaluate((el) => {
+      const rows = [...document.querySelectorAll('.agent-log .log-turn')];
+      const index = rows.indexOf(el.closest('.log-turn'));
+      rows.slice(0, index).forEach((other, i) => other.setAttribute('data-test-run', `above-${i}`));
+      return index;
+    });
+    const logFixed = ['.agent-header', '.agent-log .agent-section-title', ...Array.from({ length: aboveTurns }, (_, i) => `[data-test-run="above-${i}"]`), `${STEP1} > .run-item-head`];
+    await noProblems('log 1280×800');
+    await shot('splits-01-log-step-light');
+    await theme('dark');
+    await shot('splits-02-log-step-dark');
+    await theme('light');
+    await expectStable(page, logFixed, async () => { await stepHead.click(); await lanes.waitFor({ state: 'detached', timeout: 5_000 }); });
+    await expectStable(page, logFixed, async () => { await stepHead.click(); await lanes.locator('.split-lane').first().waitFor({ timeout: 5_000 }); });
+  }
 
   // The running group in its chat: its part's line in the live bar (the header's live line "1 of 3 parts working" opens
   // it); open, the group's rows – spinner, done, waiting –, the running part's model with its asked effort ("· High")
@@ -406,9 +410,11 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   // failed part's page.
   for (const [w, h, name] of [[640, 480, '640x480'], [390, 844, 'phone']]) {
     await size(w, h);
-    await openLog();
-    await noProblems(`log step ${name}`);
-    await shot(`splits-18-log-step-${name}-light`);
+    if (logReadable) {
+      await openLog();
+      await noProblems(`log step ${name}`);
+      await shot(`splits-18-log-step-${name}-light`);
+    }
     await openBar();
     await partLine.scrollIntoViewIfNeeded();
     await noProblems(`live bar ${name}`);

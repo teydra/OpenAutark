@@ -43,7 +43,8 @@ test('Connect external agent: name, token once, member row, remove', { timeout: 
   const info = await runtimeInfo(profile);
   rpc = await connect(info.port, info.token, 'cli');
   const agents = await rpc.call('agents.list');
-  const chat = await rpc.call('chats.create', { title: 'Outside help', agentIds: [agents[0].id] });
+  const observer = await rpc.call('agents.create', { name: 'Observer', role: 'Observe group details' });
+  const chat = await rpc.call('chats.create', { title: 'Outside help', agentIds: [agents[0].id, observer.id] });
 
   const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => { const [win] = BrowserWindow.getAllWindows(); win.setSize(w, h); }, [width, height]);
   const shot = async (name) => { await page.waitForTimeout(400); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };

@@ -114,6 +114,18 @@ test('the meeting server: Autark\'s own by default (null in the file too), "" tu
   assert.equal(meetingAddress('ws://127.0.0.1:8790', { WORKFORCE_TEST_DATA: 'C:/tmp/x' }), 'ws://127.0.0.1:8790', 'its own address still works');
 });
 
+test('the extra Codex check requires a boolean opt-in and survives a restart', (t) => {
+  const h = setup();
+  t.after(h.done);
+  assert.equal(h.settings.get().preferences.relistCodexOnQuickRestart, false);
+  assert.throws(() => h.settings.update({ preferences: { relistCodexOnQuickRestart: 'true' as never } }), /preferences\.relistCodexOnQuickRestart/);
+  h.settings.update({ preferences: { relistCodexOnQuickRestart: true } });
+  h.settings.close();
+  const again = h.make();
+  t.after(() => again.close());
+  assert.equal(again.get().preferences.relistCodexOnQuickRestart, true);
+});
+
 test('update() writes the file whole and survives a restart', (t) => {
   const h = setup();
   t.after(h.done);

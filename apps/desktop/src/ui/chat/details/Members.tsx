@@ -7,7 +7,7 @@
 // session.can; not in system or archived chats) asks for a name and shows the agent's token once,
 // with Copy, until Done – together with the `/ws` address(es) it can use (the PC: pwa.state through
 // shared externalSocketUrls, read again after every reconnect – lib/use-load.ts; a phone: the address it reached the PC on).
-// F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries, history rule).
+// F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries).
 // B-078 D7: a 1:1 stays two – it has no "Add"; "Start a group with them" opens New chat with its members chosen.
 // Owns: member rows, the picker and the connect form. Never: deletes agents (only membership),
 // hides historical authors (their messages stay in the chat) or keeps a token after Done.
@@ -31,7 +31,7 @@ import { pushToast, toastError } from '../../lib/toasts.ts';
 import { AgentAvatar, Button, confirm, Icon, Popover } from '../../lib/ui.tsx';
 import { useLoad } from '../../lib/use-load.ts';
 import type { MenuItem } from '../../lib/ui.tsx';
-import { HistoryRow, PersonMemberRow, peopleCandidates, personMembers } from './PeopleMembers.tsx';
+import { PersonMemberRow, peopleCandidates, personMembers } from './PeopleMembers.tsx';
 
 async function changeMembers(chatId: string, change: { add?: string[]; remove?: string[]; lead?: string }, failTitle: string): Promise<void> {
   try { await rpc.call('chats.members', { id: chatId, ...change }); } catch (error) { toastError(error, failTitle); }
@@ -223,19 +223,21 @@ function StartGroup(props: { chat: ConversationSummary }) {
   );
 }
 
-export function Members(props: { chat: ConversationSummary }) {
-  const { chat } = props;
-  const [connecting, setConnecting] = useState(false);
-  useEffect(() => setConnecting(false), [chat.id]); // another chat: the form (and a shown token) goes away
+export function visibleMemberRows(chat: ConversationSummary) {
   const members = chat.members.filter((member) => member.kind === 'agent' && !member.leftAt);
   const external = chat.members.filter((member) => member.kind === 'external' && isExternalAgent(member.memberId) && !member.leftAt);
-  const humans = personMembers(chat); // F-52: people of the organisation (PeopleMembers.tsx)
+  return { members, external, humans: personMembers(chat) };
+}
+
+export function Members(props: { chat: ConversationSummary; rows: ReturnType<typeof visibleMemberRows>; heading: string }) {
+  const { chat, rows: { members, external, humans } } = props;
+  const [connecting, setConnecting] = useState(false);
+  useEffect(() => setConnecting(false), [chat.id]); // another chat: the form (and a shown token) goes away
   const canEdit = can('chats.members');
   const connectVisible = can('chats.connectExternal') && !chat.settings.system && chat.archivedAt === undefined; // the runtime refuses the others
-  const count = members.length + external.length + humans.length;
   return (
     <section class="details-section" aria-label="Members">
-      <h3 class="details-heading">{count === 1 ? '1 member' : `${count} members`}</h3>
+      <h3 class="details-heading">{props.heading}</h3>
       {canEdit && !chat.settings.direct && <AddMember chat={chat} />}
       {chat.settings.direct && canStartChat() && <StartGroup chat={chat} />}
       {connectVisible && !connecting && (
@@ -250,7 +252,6 @@ export function Members(props: { chat: ConversationSummary }) {
         {external.map((member) => <ExternalRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
         {humans.map((member) => <PersonMemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
       </ul>
-      {(humans.length > 0 || canEdit) && <HistoryRow chat={chat} />}
     </section>
   );
 }

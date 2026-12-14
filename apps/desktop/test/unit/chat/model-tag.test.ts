@@ -1,5 +1,5 @@
 // B-050 K6 – the model tag on human messages (chat/sticky-model.ts modelTag via ChatService.send): a human
-// text message carries the addressed agent's current choice (the pin with pinned: true, else the hint,
+// text message carries the addressed agent's current choice (the hint, else the pin with pinned: true,
 // with the chat's effort); Auto carries none; the addressed agent is the first @mention, else the agent
 // replied to, else the lead; agents' lines, status lines and a client's own meta.modelHint never count.
 // K2: the default 1:1 keeps its empty title after the first message. K4: an agent's answer carries the
@@ -20,6 +20,17 @@ function setup() {
 
 const OPUS = 'claude:claude-opus-5-5';
 const LUNA = 'codex:gpt-6-luna';
+
+test('a saved qualified hint wins over a conflicting legacy pin on the outgoing human line', () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
+  h.chats.update(chat.id, { settings: { modelHints: { ag_mara: 'plan:old' }, models: { ag_mara: 'paid:old' } } }, 'human');
+  const sent = h.chats.send({ conversationId: chat.id, body: 'Hello', authorId: 'human' });
+  assert.deepEqual(sent.meta.modelHint, { modelId: 'plan:old' });
+  assert.deepEqual(h.chats.message(sent.id)!.meta.modelHint, { modelId: 'plan:old' });
+  const next = h.chats.send({ conversationId: chat.id, body: 'Again', authorId: 'human' });
+  assert.equal(next.meta.modelHint, undefined);
+});
 
 test('a human message carries the addressed agent\'s pick: hint, pin (pinned), effort; Auto carries nothing – and the pick is gone from the chat after it', () => {
   const h = setup();

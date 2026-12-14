@@ -16,7 +16,7 @@ import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
 import type { Task, TaskView, TodoRepeat } from '../../shared/model/tasks.ts';
 import { newId } from '../../shared/ids.ts';
-import { calendarWindow, withEvent } from '../lib/day-store.ts';
+import { calendarWindow, daySession, withEvent, type DayView } from '../lib/day-store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { dropTask } from '../lib/task-map.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
@@ -30,8 +30,8 @@ export function applyTask(view: TaskView): void {
   putTask(view);
 }
 
-async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | undefined> {
-  try { return await call(); } catch (error) { toastError(error, failed); return undefined; }
+async function attempt<T>(call: () => Promise<T>, failed: string, current?: () => boolean): Promise<T | undefined> {
+  try { return await call(); } catch (error) { if (!current || current()) toastError(error, failed); return undefined; }
 }
 
 /**
@@ -153,14 +153,16 @@ export async function removeOwn(task: Task): Promise<void> {
 }
 
 /** Puts a calendar row into the window at once (its event follows). */
-function showRow(row: CalendarEvent): void {
-  const window = calendarWindow.peek();
-  if (window) calendarWindow.value = withEvent(window, row);
+function showRow(row: CalendarEvent, view?: DayView): void {
+  const target = view?.window ?? calendarWindow;
+  const window = target.peek();
+  if (window) target.value = withEvent(window, row);
 }
 
 /** A to-do dragged on the calendar: its `at` moves there (shown at once, back where it was when the call fails). */
-export async function moveRow(row: CalendarEvent, startAt: number, endAt: number): Promise<void> {
-  showRow({ ...row, startAt, endAt });
-  const moved = await attempt(() => rpc.call('calendar.move', { id: row.id, startAt, endAt, rev: row.rev }), 'Could not move it');
-  showRow(moved ?? row);
+export async function moveRow(row: CalendarEvent, startAt: number, endAt: number, view?: DayView): Promise<void> {
+  if (daySession && !view?.current()) return;
+  showRow({ ...row, startAt, endAt }, view);
+  const moved = await attempt(() => rpc.call('calendar.move', { id: row.id, startAt, endAt, rev: row.rev }), 'Could not move it', view?.current);
+  if (!view || view.current()) showRow(moved ?? row, view);
 }

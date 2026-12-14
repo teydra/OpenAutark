@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after } from 'node:test';
 import type { UpdateState } from '../../../src/shared/model/system.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { appInfo, appPaths, launchFlags } from '../../../src/main/app-paths.ts';
+import { appInfo, appPaths, launchFlags, shouldFailStart } from '../../../src/main/app-paths.ts';
 import { PICK_LIMIT, dialogOptions, folderFiles, pickAndUpload } from '../../../src/main/files-pick.ts';
 import { armQuitWatchdog, beforeDesktopQuit, QUIT_MS, quitSteps, runShutdown } from '../../../src/main/shutdown.ts';
 import { DesktopUpdates, inactiveUpdater } from '../../../src/main/updates-wiring.ts';
@@ -30,6 +30,13 @@ test('app paths follow the build layout; AppInfo points the runtime at the app r
   assert.deepEqual(launchFlags(['app.exe', '--background', '--launcher']), { background: true, launcher: true, restarted: false });
   assert.deepEqual(launchFlags(['app.exe', '--background', '--restarted']), { background: true, launcher: false, restarted: true });
   assert.deepEqual(launchFlags(['app.exe']), { background: false, launcher: false, restarted: false });
+});
+
+test('forced startup failure requires a test profile and the exact opt-in flag', () => {
+  assert.equal(shouldFailStart(null, '1'), false);
+  assert.equal(shouldFailStart(tmp, undefined), false);
+  assert.equal(shouldFailStart(tmp, '0'), false);
+  assert.equal(shouldFailStart(tmp, '1'), true);
 });
 
 test('shutdown runs steps in order, skips failures and hung steps', async () => {

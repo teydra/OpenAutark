@@ -39,7 +39,7 @@ import { HUMAN_ID } from '../ids.ts';
 import { callRecord } from '../model/call.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, sentencesDone, speakable, unread } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readOut, readingAloud, remember, sentencesDone, speakable, unread } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -200,8 +200,10 @@ export class VoiceSessions {
   /** The page finished reading aloud: the next reply, or listen again. */
   spokenDone(micId: string): void {
     if (micId !== this.micId || !this.reading) return;
+    const done = this.reading;
     this.reading = null;
     if (!this.readNext()) this.publish();
+    readOut(this.deps.rpc, done, this.queue);
     if (!this.reading && !this.transcribing && this.held.length) void this.drainHeld(micId);
   }
 
@@ -305,7 +307,9 @@ export class VoiceSessions {
     if (chat.pending && !begun) { chat.said = undefined; void this.drain(chat); return; } // the person already spoke again
     const whole = message.state === 'final' ? speakable(message.body) : '';
     const text = unread(chat, message, whole); // KI-Runde 17.11.: what of this answer was not already read while it was written
-    if (text) this.read(chat, message, text); else this.publish();
+    if (text) { this.read(chat, message, text); return; }
+    this.publish();
+    if (this.reading?.row !== message.id) readOut(this.deps.rpc, { chat, row: message.id }, this.queue); // every sentence was read while it was written
   }
 
   /** Owner 19.11.2026: a person's line of my call, here or on another device; said there, this device goes quiet: the other one reads. */
