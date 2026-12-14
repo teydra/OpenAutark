@@ -8,6 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.59
 On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
 The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
+The Codex worker now waits for account and model checks to finish before shutting down due to inactivity.
 Autark keeps the last good model list for a Codex account if a refresh returns incomplete or malformed data. To check for new Codex models even on a quick restart, set `preferences.relistCodexOnQuickRestart` to `true` in settings.json on this PC. This extra check is off by default. Normal refreshes continue as before.
 
 ## 0.3.58
