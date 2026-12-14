@@ -135,11 +135,10 @@ export class ContextLedgerService implements ContextLedger {
     return rows.map((row) => this.item(row, turns));
   }
 
-  /** A notice never reads titles or condensed text. Check provenance only where it can make a hidden row unrestorable. */
+  /** A notice never reads titles or condensed text. Omit marks for unrestorable tools. */
   noticeMarks(agentId: string, conversationId: string): Array<Pick<LedgerItem, 'itemId' | 'state'>> {
     const rows = this.store.noticeRows(agentId, conversationId);
-    const needsCheck = rows.filter((row) => row.state === 'hidden'
-      && (row.kind === 'tool' || row.kind === 'skill' || row.kind === 'file')
+    const needsCheck = rows.filter((row) => (row.kind === 'tool' || row.kind === 'skill' || row.kind === 'file')
       && (!row.result_name || legacyNativeShell({ name: row.result_name }, row.origin_engine ?? undefined)));
     const db = this.s.db;
     const journal = readJournal(db, needsCheck);
@@ -209,6 +208,7 @@ export class ContextLedgerService implements ContextLedger {
     const row = this.store.row(agentId, conversationId, itemId.trim().toLowerCase());
     if (!row) return undefined;
     const deps = this.viewDeps();
+    deps.journal = readJournal(deps.db, [row]);
     const found = originalOf(deps, row, ORIGINAL_CHARS);
     const args = found.pruned ? undefined : callArgsOf(deps, row);
     return { text: found.text, pruned: found.pruned, ...(found.withheld ? { withheld: found.withheld } : {}), ...(args ? { args } : {}) };
@@ -237,7 +237,9 @@ export class ContextLedgerService implements ContextLedger {
 
   traceView(agentId: string, conversationId: string, limit: number): LedgerView {
     const deps = this.viewDeps();
-    return this.store.traceRows(agentId, conversationId, limit).flatMap((row) => viewItem(deps, row) ?? []);
+    const rows = this.store.traceRows(agentId, conversationId, limit);
+    deps.journal = readJournal(deps.db, rows);
+    return rows.flatMap((row) => viewItem(deps, row) ?? []);
   }
 
   fileCalls(agentId: string, conversationId: string): Array<{ itemId: string; observation: FileObservation }> {

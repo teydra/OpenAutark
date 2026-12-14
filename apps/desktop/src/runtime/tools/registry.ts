@@ -96,14 +96,14 @@ export function maskedThrow(services: RuntimeServices, thrown: unknown): unknown
   } catch { return thrown; }
 }
 
-const WITHHELD_RESULT ='The earlier result is withheld by this tool’s current output policy. The call was not repeated.';
+const WITHHELD_RESULT = 'The earlier result is withheld by this tool’s current output policy. The call was not repeated.';
 const CUT_OFF = 'This call already started earlier, but no result was recorded (it was probably cut off), so whether it had an effect is unknown. I check that before doing it again.';
 
 export class Registry implements ToolRegistry {
   private tools = new Map<string, ToolDef>();
   private options: ToolRegistryOptions;
   /** Calls running in this process by idempotency key (a resend gets the same result). */
-  private readonly running = new Map<string, Promise<ToolOutput>>();
+  private readonly running = new Map<string, { tool: ToolDef; call: Promise<ToolOutput> }>();
 
   constructor(options: ToolRegistryOptions) {
     this.options = options;
@@ -187,6 +187,27 @@ export class Registry implements ToolRegistry {
     return forGuest(await this.pipeline(call.name, admitted.args, base, callId, { guest }), guest);
   }
 
+  /** Only a resend of the original tool can share its result. Both journal writes are best effort. */
+  private replay(services: RuntimeServices, runId: string, idemKey: string, tool: ToolDef): ToolOutput | Promise<ToolOutput> | undefined {
+    const running = this.running.get(idemKey);
+    if (running) {
+      if (running.tool !== tool || running.tool.suppressResultReplay?.()) return failure(WITHHELD_RESULT);
+      // A connector may have enabled projection while the call ran.
+      return running.call.then(output => running.tool.suppressResultReplay?.() ? failure(WITHHELD_RESULT) : output);
+    }
+    let entries;
+    try { entries = journaled(services, idemKey); } catch { return failure(WITHHELD_RESULT); }
+    if (!entries.length) return undefined;
+    const result = entries.find(row => row.idem_key === `${idemKey}:result`);
+    if (!result) return failure(CUT_OFF);
+    const original = result.name && this.tools.get(result.name);
+    if (!original || original !== tool || original.suppressResultReplay?.()) return failure(WITHHELD_RESULT);
+    const call = entries.find(row => row.idem_key === idemKey);
+    if (result.kind !== 'tool_result' || result.run_id !== runId
+      || (call && (call.kind !== 'tool_call' || call.run_id !== runId || call.name !== result.name))) return failure(WITHHELD_RESULT);
+    return cachedResult(services, result) ?? failure(WITHHELD_RESULT);
+  }
+
   /** The one call path (see the file header): a call of this runtime's agent, or a guest's (`guest`: never placed elsewhere). */
   private async pipeline(name: string, args: unknown, base: Omit<ToolContext, 'services'>, callId: string, through: { company?: unknown; guest?: Guest }): Promise<ToolOutput> {
     const { company, guest } = through;
@@ -228,22 +249,8 @@ export class Registry implements ToolRegistry {
     // Idempotency: the same (run, call id) never executes twice (engine retries, reconnects): a
     // resend while it runs gets its result; one whose result was never journaled is told so.
     const idemKey = `${ctx.runId}:${callId}`;
-    const running = this.running.get(idemKey);
-    // A connector may have enabled projection after the previous output was produced.
-    if (running) {
-      if (tool.suppressResultReplay?.()) return failure(WITHHELD_RESULT);
-      const output = await running;
-      return tool.suppressResultReplay?.() ? failure(WITHHELD_RESULT) : output;
-    }
-    const resultKey = `${idemKey}:result`;
-    if (tool.suppressResultReplay?.()) {
-      // Check only existence, even if the journal lost the corresponding call row.
-      if (journaled(services, resultKey)) return failure(WITHHELD_RESULT);
-    } else {
-      const cached = cachedResult(services, resultKey);
-      if (cached) return cached;
-    }
-    if (journaled(services, idemKey)) return failure(CUT_OFF);
+    const replay = this.replay(services, ctx.runId, idemKey, tool);
+    if (replay) return replay;
 
     let action: ActionDescription = { summary: name, external: false };
     if (tool.describe) {
@@ -273,8 +280,11 @@ export class Registry implements ToolRegistry {
       if (gated.refused) { report(false); return refuse(gated.refused); }
       waited = gated.note;
     }
+    // Another invocation may have claimed either key while this call waited at a gate.
+    const claimed = this.replay(services, ctx.runId, idemKey, tool);
+    if (claimed) { report(false); return claimed; }
     const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest, ...(waited ? { waited } : {}) }, callId, idemKey, target?.name);
-    this.running.set(idemKey, call);
+    this.running.set(idemKey, { tool, call });
     try { return await call; } finally { this.running.delete(idemKey); report(false); }
   }
 
@@ -304,7 +314,8 @@ export class Registry implements ToolRegistry {
     const idemKey = `${base.runId}:${callId}`;
     const shown = safeRedact(services.secrets, name); // the name asked for is as free as the reason: "Unknown tool" quotes it
     try {
-      if (journaled(services, idemKey)) return output;
+      // Journal.item returns an existing row including its data. Never collide with a result-only record.
+      if (this.running.has(idemKey) || journaled(services, idemKey).length) return output;
       safeItem(services, base.runId, { kind: 'tool_call', name: shown, data: { callId, args: preview(services.secrets, this.journalable(name, args, argsRefused)), summary: shown, refused: true }, effectStatus: 'none', idemKey });
       journalResult(services, base.runId, shown, callId, idemKey, output, []);
     } catch { /* the journal is best effort: the refusal is answered all the same */ }
