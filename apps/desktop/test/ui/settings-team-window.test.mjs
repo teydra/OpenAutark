@@ -40,7 +40,7 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
   };
   const profile = page.locator('.agent-view .profile');
   const person = page.locator('.person-view .profile');
-  const row = (name) => page.locator('.team-nav:visible .team-row-open').filter({ hasText: name });
+  const row = (name) => page.locator('.team-nav:visible .team-row').filter({ hasText: name });
 
   for (const width of [1440, 412]) {
     const mobile = width < 500;
@@ -71,27 +71,17 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await go('#/settings/team');
     await page.waitForURL(/#\/settings\/team$/);
 
-    const add = page.locator('.team-nav .team-add');
-    await add.click();
-    await item('Set up with AI…').waitFor();
-    await item('Agent').click();
-    const dialog = page.getByRole('dialog', { name: 'New agent' });
-    await dialog.getByLabel('Role').waitFor();
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await dialog.waitFor({ state: 'hidden' });
-    await add.click();
-    await item('Person').click();
-    await page.getByRole('form', { name: 'Add person' }).waitFor();
-    await back(mobile);
-    await page.waitForURL(/#\/settings\/team$/);
+    const add = page.locator('.team-nav').getByLabel('New agent – its role');
+    await add.waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0, 'adding is two fields, no dialog');
 
     await button('Search settings').click();
     await page.locator('.frame-header-search').fill('Test Orchard');
     await row('Test Orchard').waitFor();
     assert.equal(await row('Test Meadow').count(), 0, 'Settings search filters the directory');
     await row('Test Orchard').click();
-    await profile.getByRole('heading', { name: 'Test Orchard', exact: true }).waitFor();
-    await profile.getByRole('button', { name: 'Open chat', exact: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector('.agent-view .profile-name')?.value === 'Test Orchard');
+    await profile.getByRole('button', { name: 'Message', exact: true }).waitFor();
     await page.locator('.agent-header .title-menu').click();
     await item('Archive').waitFor();
     await page.keyboard.press('Escape');
@@ -101,8 +91,6 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await add.waitFor();
 
     await go('#/team/person/human');
-    await person.getByRole('button', { name: 'Edit', exact: true }).waitFor();
-    await go(`#/team/${agent.id}/prompt`);
-    await profile.getByRole('heading', { name: 'Texts you can change for Test Orchard' }).waitFor();
+    await person.getByRole('textbox', { name: 'Name', exact: true }).waitFor();
   }
 });

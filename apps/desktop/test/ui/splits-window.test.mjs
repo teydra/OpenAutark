@@ -8,17 +8,11 @@
 //      #2 answers → gathered;
 //   3. "Launch check" chat: #1 hangs ([[hang:bash]] – running until stopped), #2 answers, #3 waits for #1 (after).
 // Checked:
-//   (a) Team › agent › Work › Activity log (a run is no row in the chat since 13.11.2026): the parent's agents.split step
-//       "Split · 2 of 3 done", open from the start as columns – a lane per part, the failed one ends with its error –,
-//       closing/opening it moves nothing above; the running group in its chat: the live bar's part line ("1 of 3 parts
-//       working" in the header), its group's rows (spinner / done / waiting, the asked effort, one model name); a part
-//       row opens its own steps and the rows above it stay;
-//   (b) Team sidebar: the Manager row shows the running split count in its reserved cell; the caret opens reports and
-//       split rows below the agent (split rows are not team rows); open/close moves nothing above;
+//   (a) the running group in its chat: the live bar's part line ("1 of 3 parts working" in the header), its group's rows
+//       (spinner / done / waiting, the asked effort, one model name); a part row opens its own steps, rows above stay;
 //   (c) #/team/<agent>/split/<split>: title, status, error of the failed part, brief, answer of a done part, a running
 //       part's start time, live model and Stop (title menu); the worktree part's page has no Merge / Discard cell (merging is the
 //       agent's job, split_merge) and its branch holds the change; Stop keeps every fact row in place;
-//       the open part's sidebar row stays in view;
 //   (d) B-083: the composer has no Ultra switch (the agent splits itself when it pays, owner 08.11.2026);
 //   (e) light and dark at 1280×800, 640×480 and 390×844: no horizontal overflow of the main containers, no overlapping
 //       or clipped text in the split elements, the composer's model chip keeps room for its words;
@@ -26,7 +20,6 @@
 // Run: npm run build && node --test test/ui/splits-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
-import { hasScopedWorkReader } from '../../src/ui/team/profile-foundation.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -218,47 +211,6 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   const g3 = await group(G3, (g) => g.splits[0].status === 'running' && g.splits[1].status === 'done', 'group 3 runs #1 and finished #2');
   assert.match(g3.splits[2].status, /^(pending|queued)$/);
 
-  // (a) Team › agent › Work › Activity log (13.11.2026: a run is no row in the chat; F11: the log is on the Work page):
-  // group 1's Split line "Split · 2 of 3 done", open from the start as columns – a lane per part, the failed part's end
-  // line with its error; closing and opening it move nothing above.
-  const STEP1 = `.agent-log .run-item.split-step:has(> .run-item-head[title="${G1}"])`;
-  const openLog = async () => {
-    await go(`#/team/${manager.id}/work`, '.agent-log .log-turn');
-    await page.locator(STEP1).waitFor({ timeout: 15_000 });
-    await page.locator(STEP1).scrollIntoViewIfNeeded();
-  };
-  const logReadable = hasScopedWorkReader(); // the Work page log waits for Rebuild A's scope reader
-  if (logReadable) {
-    await openLog();
-    const step = page.locator(STEP1);
-    const stepHead = step.locator(':scope > .run-item-head');
-    await page.waitForFunction((sel) => document.querySelector(`${sel} > .run-item-head .run-item-target`)?.textContent === '· 2 of 3 done', STEP1, { timeout: 15_000 });
-    assert.equal((await stepHead.locator('.run-item-verb').textContent())?.trim(), 'Split');
-    assert.equal(await stepHead.getAttribute('aria-expanded'), 'true', 'open from the start, as columns');
-    const lanes = step.locator('.split-step-body.columns');
-    await lanes.locator('.split-lane.status-failed .split-row-error').waitFor({ timeout: 15_000 });
-    assert.deepEqual([...new Set((await lanes.locator('.split-lane-title').allTextContents()).map((s) => s.trim()))],
-      ['#1 Read the release notes', '#2 Check the changelog links', '#3 Verify the version numbers'], 'a lane per part');
-    assert.deepEqual([...new Set(await lanes.locator('.split-lane').evaluateAll((list) => list.map((lane) => lane.className.replace('split-lane ', ''))))].sort(),
-      ['status-done', 'status-failed']);
-    assert.match((await lanes.locator('.split-lane.status-failed .split-lane-end').textContent()) ?? '', new RegExp(`^Failed · .*back to ${manager.name}$`));
-    assert.match((await lanes.locator('.split-lane.status-failed .split-row-error').textContent()) ?? '', /could not complete/i, 'the failed part shows its error');
-    const aboveTurns = await step.evaluate((el) => {
-      const rows = [...document.querySelectorAll('.agent-log .log-turn')];
-      const index = rows.indexOf(el.closest('.log-turn'));
-      rows.slice(0, index).forEach((other, i) => other.setAttribute('data-test-run', `above-${i}`));
-      return index;
-    });
-    const logFixed = ['.agent-header', '.agent-log .agent-section-title', ...Array.from({ length: aboveTurns }, (_, i) => `[data-test-run="above-${i}"]`), `${STEP1} > .run-item-head`];
-    await noProblems('log 1280×800');
-    await shot('splits-01-log-step-light');
-    await theme('dark');
-    await shot('splits-02-log-step-dark');
-    await theme('light');
-    await expectStable(page, logFixed, async () => { await stepHead.click(); await lanes.waitFor({ state: 'detached', timeout: 5_000 }); });
-    await expectStable(page, logFixed, async () => { await stepHead.click(); await lanes.locator('.split-lane').first().waitFor({ timeout: 5_000 }); });
-  }
-
   // The running group in its chat: its part's line in the live bar (the header's live line "1 of 3 parts working" opens
   // it); open, the group's rows – spinner, done, waiting –, the running part's model with its asked effort ("· High")
   // and one model name in every row; a part row opens its own steps and the rows above it stay (the bar keeps its height).
@@ -297,56 +249,9 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   // (d) B-083: no Ultra switch in the composer any more (the agent splits itself when it pays, owner 08.11.2026).
   assert.equal(await page.locator('.composer .ultra-switch').count(), 0);
 
-  // (b) Team sidebar: the count in the reserved cell; the caret opens reports and split rows under the agent.
-  await go(`#/team/${manager.id}`, '.team-nav .team-row');
-  const row = page.locator('.team-nav .team-row:not(.person)', { has: page.locator('.row-title', { hasText: exact(manager.name) }) }).first();
-  await row.locator('.team-split-count', { hasText: /^1$/ }).waitFor({ timeout: 15_000 });
-  const caret = row.locator('.team-caret');
-  assert.equal(await caret.getAttribute('aria-label'), `Show reports and splits of ${manager.name}`);
-  // The rows above the Manager's (people first) and its own cells – marked for the measurement only.
-  const above = await row.evaluate((agentRow) => {
-    const rows = [...document.querySelectorAll('.team-nav .team-row')];
-    const index = rows.indexOf(agentRow);
-    rows.slice(0, index).forEach((other, i) => other.setAttribute('data-test-row', `above-${i}`));
-    agentRow.setAttribute('data-test-row', 'agent');
-    return index;
-  });
-  const agentSel = '[data-test-row="agent"]';
-  const navFixed = ['.team-nav .team-space-title', ...Array.from({ length: above }, (_, i) => `[data-test-row="above-${i}"]`),
-    agentSel, `${agentSel} .team-row-open`, `${agentSel} .agent-status-avatar`,`${agentSel} .team-split-count`, `${agentSel} .team-caret`];
-  await expectStable(page, navFixed, async () => { await caret.click(); await page.locator('.team-splits .team-split-row').first().waitFor({ timeout: 10_000 }); });
-  const splitRows = page.locator('.team-splits .team-split-row');
-  const parts = (await rpc.call('splits.list', { agentId: manager.id })).slice(0, 4).reduce((sum, g) => sum + g.splits.length, 0);
-  assert.equal(await splitRows.count(), parts, 'every part of its newest groups (at most 4)');
-  assert.equal(await page.locator('.team-splits .team-row').count(), 0, 'split rows are not team rows');
-  const order = await row.evaluate((agentRow) => {
-    const box = agentRow.getBoundingClientRect();
-    const reports = agentRow.nextElementSibling?.classList.contains('team-reports') ? agentRow.nextElementSibling : null;
-    const splits = (reports ?? agentRow).nextElementSibling;
-    const at = splits?.getBoundingClientRect();
-    return { reports: Boolean(reports), splits: Boolean(splits?.classList.contains('team-splits')), below: Boolean(at && at.top >= box.bottom - 0.5),
-      afterReports: Boolean(at && (!reports || at.top >= reports.getBoundingClientRect().bottom - 0.5)) };
-  });
-  assert.deepEqual(order, { reports: true, splits: true, below: true, afterReports: true }, 'split rows sit under the agent, after its reports');
-  const newestInView = await page.evaluate(() => {
-    const box = document.querySelector('.team-splits');
-    const last = [...box.querySelectorAll('.team-split-row')].at(-1).getBoundingClientRect();
-    const view = box.getBoundingClientRect();
-    return last.top >= view.top - 0.5 && last.bottom <= view.bottom + 0.5;
-  });
-  assert.ok(newestInView, 'opened, the block shows its newest group (the running one)');
-  await noProblems('team sidebar 1280×800');
-  await shot('splits-08-team-sidebar-light');
-  await theme('dark');
-  await shot('splits-09-team-sidebar-dark');
-  await theme('light');
-  await expectStable(page, navFixed, async () => { await caret.click(); await page.locator('.team-splits').waitFor({ state: 'detached', timeout: 5_000 }); });
-  await caret.click();
-  await splitRows.first().waitFor({ timeout: 10_000 });
-
   // (c) The failed part's page: title, status, error, brief (opening it moves nothing above).
   const failed = g1.splits[2];
-  await page.locator(`.team-split-row[title="${failed.title}"]`).click();
+  await go(`#/team/${manager.id}/split/${failed.id}`, '.split-page-name');
   await page.waitForFunction(([a, s]) => location.hash === `#/team/${a}/split/${s}`, [manager.id, failed.id], { timeout: 10_000 });
   await page.locator('.split-page-name').waitFor({ timeout: 15_000 });
   assert.equal((await page.locator('.split-header .frame-header-title').textContent())?.trim(), `${manager.name} · Part 3 of 3`);
@@ -356,7 +261,6 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   assert.match(await fact('Error'), /could not complete/i, 'the failed part says why');
   assert.match(await fact('Model'), /\S/, 'no blank model fact');
   assert.match(await fact('Cost'), /\S/, 'no blank cost fact');
-  assert.equal(await page.locator('.team-split-row.active').getAttribute('title'), failed.title, 'the open part is selected in the sidebar');
   assert.equal((await page.locator('.split-brief-first').textContent())?.trim(), 'Check every version number against the tags.');
   await expectStable(page, ['.split-header', '.split-page-title', '.split-facts', '.split-brief-toggle'], async () => { await page.locator('.split-brief-toggle').click(); await page.locator('.split-brief-text').waitFor(); });
   await noProblems('failed split page 1280×800');
@@ -366,7 +270,7 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   await theme('light');
 
   // A done part's page: its answer (kept internal) opens to the text.
-  await page.locator(`.team-split-row[title="${g1.splits[0].title}"]`).click();
+  await go(`#/team/${manager.id}/split/${g1.splits[0].id}`, '.split-page-name');
   await page.locator('.split-page-name', { hasText: '#1 Read the release notes' }).waitFor({ timeout: 15_000 });
   const answer = page.locator('.split-page-items .run-item.answer');
   await answer.waitFor({ timeout: 15_000 });
@@ -377,7 +281,7 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   // The worktree part: its page opens; merging is the agent's job (no Merge / Discard cell); its branch holds the change
   // and the main checkout is untouched.
   const tree = g2.splits[0];
-  await page.locator(`.team-split-row[title="${tree.title}"]`).click();
+  await go(`#/team/${manager.id}/split/${tree.id}`, '.split-page-name');
   await page.locator('.split-page-name', { hasText: '#1 Update the site title' }).waitFor({ timeout: 15_000 });
   assert.equal(await page.getByRole('button', { name: 'Merge', exact: true }).count(), 0, 'no Merge cell');
   assert.ok(tree.branch?.name, 'the part has its branch');
@@ -399,22 +303,12 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
   assert.match((await page.locator('.split-facts > div', { hasText: 'Status' }).locator('dd').textContent()) ?? '', /^Running/);
   assert.match(await fact('Time'), /^Started \d{1,2}[:.]\d{2}/, 'a running part shows when it started (no clock that stands still)');
   assert.match(await fact('Model'), /^\S.* · High$/, 'and the model it runs on');
-  assert.ok(await page.evaluate(() => {
-    const row = document.querySelector('.team-splits .team-split-row.active')?.getBoundingClientRect();
-    const view = document.querySelector('.team-splits').getBoundingClientRect();
-    return Boolean(row && row.top >= view.top - 0.5 && row.bottom <= view.bottom + 0.5);
-  }), 'the open part\'s sidebar row is in view after the page changed to it');
   await shot('splits-17-split-running-light');
 
-  // (e) Smaller windows and the phone: the log with the open Split line, the chat with the bar's open part line, the
+  // (e) Smaller windows and the phone: the chat with the bar's open part line, the
   // failed part's page.
   for (const [w, h, name] of [[640, 480, '640x480'], [390, 844, 'phone']]) {
     await size(w, h);
-    if (logReadable) {
-      await openLog();
-      await noProblems(`log step ${name}`);
-      await shot(`splits-18-log-step-${name}-light`);
-    }
     await openBar();
     await partLine.scrollIntoViewIfNeeded();
     await noProblems(`live bar ${name}`);

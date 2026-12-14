@@ -28,7 +28,7 @@ export type Route =
   | { view: 'meeting'; chat: string; messages?: true }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
-  | { view: 'team'; agentId?: string; personId?: string; splitId?: string; work?: true; prompt?: true; addPerson?: true }
+  | { view: 'team'; agentId?: string; personId?: string; splitId?: string }
   | { view: 'settings'; section?: string };
 
 export type RouteView = Route['view'];
@@ -88,10 +88,8 @@ export function parseRoute(hash: string): Route {
       return { ...tasksRoute(isLocalDate(date) ? date : undefined), ...(task ? { task } : {}), ...(owner ? { owner } : {}) };
     }
     case 'team':
-      if (parts[1] === 'person') return parts[2] === 'new' ? { view: 'team', addPerson: true } : parts[2] ? { view: 'team', personId: parts[2] } : teamDirectory();
+      if (parts[1] === 'person') return parts[2] && parts[2] !== 'new' ? { view: 'team', personId: parts[2] } : teamDirectory();
       if (parts[1] && parts[2] === 'split' && parts[3]) return { view: 'team', agentId: parts[1], splitId: parts[3] }; // B-057
-      if (parts[1] && parts[2] === 'work') return { view: 'team', agentId: parts[1], work: true }; // F11
-      if (parts[1] && parts[2] === 'prompt') return { view: 'team', agentId: parts[1], prompt: true }; // old bookmark: focus Profile text overrides
       return parts[1] ? { view: 'team', agentId: parts[1] } : teamDirectory();
     case 'settings': return settingsRoute(parts[1]);
     default: return { view: 'tasks' };
@@ -107,11 +105,8 @@ export function formatRoute(route: Route): string {
       return `#/tasks${route.task ? `/${enc(route.task)}` : ''}${query ? `?${query}` : ''}`;
     }
     case 'team':
-      if (route.addPerson) return '#/team/person/new';
       if (route.personId) return `#/team/person/${enc(route.personId)}`;
       if (route.agentId && route.splitId) return `#/team/${enc(route.agentId)}/split/${enc(route.splitId)}`;
-      if (route.agentId && route.work) return `#/team/${enc(route.agentId)}/work`;
-      if (route.agentId && route.prompt) return `#/team/${enc(route.agentId)}/prompt`;
       return route.agentId ? `#/team/${enc(route.agentId)}` : formatRoute(teamDirectory());
     case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
     case 'calls': return route.chat ? `#/calls/${enc(route.chat)}` : '#/calls';
@@ -140,7 +135,7 @@ export function roomOpensTask(at: Route, chat: { task?: true } | undefined): Rou
 
 export function navigate(requested: Route, options: { replace?: boolean; fromGroupInfo?: boolean } = {}): void {
   const next = requested.view === 'settings' ? settingsRoute(requested.section)
-    : requested.view === 'team' && !requested.agentId && !requested.personId && !requested.addPerson ? teamDirectory()
+    : requested.view === 'team' && !requested.agentId && !requested.personId ? teamDirectory()
     : requested;
   const hash = formatRoute(next);
   const current = route.value;
@@ -247,12 +242,10 @@ export const go = {
   agent: (agentId: string) => navigate({ view: 'team', agentId }),
   /** B-057: a split's page under its agent. */
   split: (agentId: string, splitId: string) => navigate({ view: 'team', agentId, splitId }),
-  /** F11: an agent's Work page – what it does now, its active tasks, its activity log. */
-  work: (agentId: string) => navigate({ view: 'team', agentId, work: true }),
+  /** What an agent does: its page. */
+  work: (agentId: string) => navigate({ view: 'team', agentId }),
   /** A person's page in Team (F-52 people: 'per_…'). */
   person: (personId: string) => navigate({ view: 'team', personId }),
-  /** F13: Team › Add person, a page. */
-  addPerson: () => navigate({ view: 'team', addPerson: true }),
   settings: (section?: string) => navigate(section ? { view: 'settings', section } : { view: 'settings' }),
   /** The Tasks page; `owner` narrows "At work" to that agent (an older first argument, a Work filter, means nothing now). */
   tasks: (_filter?: string, owner?: string) => navigate({ view: 'tasks', ...(owner ? { owner } : {}) }),

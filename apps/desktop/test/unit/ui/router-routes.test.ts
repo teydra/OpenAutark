@@ -9,16 +9,9 @@ import type { Route } from '../../../src/ui/lib/router.ts';
 
 const TASK = 'task_0123456789ab';
 
-test('any other address opens the Tasks page; an agent’s Work page stays its own', () => {
+test('any other address opens the Tasks page; an older agent Work or prompt link opens the agent', () => {
   for (const link of ['', '#/', '#/home', '#/day/2026-10-24', '#/work', '#/nothing']) assert.deepEqual(parseRoute(link), { view: 'tasks' }, link);
-  assert.equal(formatRoute(parseRoute('#/team/ag_1/work')), '#/team/ag_1/work');
-});
-
-test('KI-Texte: an older /prompt bookmark focuses the Profile text controls, and Settings › AI is a page', () => {
-  assert.deepEqual(parseRoute('#/team/ag_1/prompt'), { view: 'team', agentId: 'ag_1', prompt: true });
-  assert.equal(formatRoute(parseRoute('#/team/ag_1/prompt')), '#/team/ag_1/prompt');
-  assert.deepEqual(parseRoute('#/settings/ai'), { view: 'settings', section: 'ai' });
-  assert.ok((SETTINGS_PAGES as readonly string[]).includes('ai'));
+  for (const link of ['#/team/ag_1/work', '#/team/ag_1/prompt']) assert.deepEqual(parseRoute(link), { view: 'team', agentId: 'ag_1' }, link);
 });
 
 test('#/tasks/<id>: the open to-do or quest; an older ?task= opens it too; an old Work filter is no task', () => {
@@ -45,10 +38,8 @@ test('#/team/person/<id>; an agent page stays as it was', () => {
   assert.equal(formatRoute({ view: 'team' }), '#/settings/team');
 });
 
-test('F13: #/team/person/new is the Add person page – never looked up as a person id', () => {
-  assert.deepEqual(parseRoute('#/team/person/new'), { view: 'team', addPerson: true });
-  assert.equal(formatRoute({ view: 'team', addPerson: true }), '#/team/person/new');
-  assert.deepEqual(parseRoute(formatRoute({ view: 'team', addPerson: true })), { view: 'team', addPerson: true });
+test('#/team/person/new, the former Add person page, is the team list – never looked up as a person id', () => {
+  assert.deepEqual(parseRoute('#/team/person/new'), { view: 'settings', section: 'team' });
   assert.deepEqual(parseRoute('#/team/person/per_new00001'), { view: 'team', personId: 'per_new00001' }, 'a person id stays one');
 });
 

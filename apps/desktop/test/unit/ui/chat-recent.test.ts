@@ -1,8 +1,7 @@
 // Entwurf 2 (Mika 24.11.2026; owner 17.11.: sub-agents must not stay open in the list all the time): the chat list shows
 // chats with activity in the last 7 days, pinned/unread/at-work/open-task chats always, and puts the rest into the
 // collapsed "Older" group (src/ui/chat/recent.ts, ChatList.tsx); a new sub-agent's empty 1:1 does not appear by itself.
-// The chat search finds agents by name and role with their team (src/ui/chat/people-search.ts), and the team sidebar
-// says how many sit in a closed manager's team (src/ui/team/model.ts teamMoreLabel).
+// The chat search finds agents by name and role with their team (src/ui/chat/people-search.ts).
 // Owns: these assertions. Never: renders (checked in the window).
 
 import { test } from 'node:test';
@@ -11,7 +10,6 @@ import type { ConversationSummary, Member } from '../../../src/shared/model/chat
 import { isRecent, RECENT_WINDOW_MS, splitRecent } from '../../../src/ui/chat/recent.ts';
 import { orderChats } from '../../../src/ui/chat/list-order.ts';
 import { findAgents, teamLine } from '../../../src/ui/chat/people-search.ts';
-import { countReports, teamMoreLabel, type OrgEntry } from '../../../src/ui/team/model.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 
 const NOW = Date.UTC(2026, 10, 25, 9);
@@ -92,14 +90,4 @@ test('teamLine: names the manager; none for a top agent', () => {
   const names: Record<string, string> = { paula: 'Paula' };
   assert.equal(teamLine(team[1]!, (id) => names[id] ?? ''), "In Paula's team");
   assert.equal(teamLine(team[0]!, (id) => names[id] ?? ''), '');
-});
-
-test('teamMoreLabel: counts every agent below a closed manager', () => {
-  const leaf = (id: string): OrgEntry => ({ agent: { id, name: id } as Agent, reports: [] });
-  const konrad: OrgEntry = { agent: { id: 'konrad', name: 'Konrad' } as Agent, reports: [
-    { agent: { id: 'felix', name: 'Felix' } as Agent, reports: [leaf('noah'), leaf('mika')] },
-    leaf('lena'), leaf('juri'), leaf('theo'),
-  ] };
-  assert.equal(countReports(konrad), 6);
-  assert.equal(teamMoreLabel(konrad), "6 in Konrad's team");
 });

@@ -22,7 +22,6 @@ import { formatRoute, parseRoute } from '../../../src/ui/lib/router.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { activity } from '../../../src/ui/lib/store.ts';
-import { runningSplits } from '../../../src/ui/team/org-state.ts';
 import { isWorking, ownRun } from '../../../src/ui/lib/working.ts';
 
 const NOW = 1_800_000_000_000;
@@ -156,11 +155,11 @@ test('the agent\'s own run ignores its split runs, which still make it work; the
   try {
     activity.value = [splitEntry('run_s1', 'sg_1', 1), splitEntry('run_s2', 'sg_1', 2), activityEntry('run_main', { conversationId: 'c9' })];
     assert.equal(ownRun('ag_mira')?.runId, 'run_main', 'the main turn, never a split\'s run');
-    assert.equal(runningSplits.value.get('ag_mira'), 2);
+    assert.equal(runningByAgent(activity.value).get('ag_mira'), 2);
     activity.value = [splitEntry('run_s1', 'sg_1', 1)];
     assert.equal(ownRun('ag_mira'), undefined, 'only splits run: no own run');
     assert.equal(isWorking('ag_mira'), true, 'but it works');
-    assert.equal(runningSplits.value.get('ag_mira'), 1);
+    assert.equal(runningByAgent(activity.value).get('ag_mira'), 1);
   } finally {
     activity.value = previous;
   }
@@ -203,7 +202,7 @@ test('the split route: #/team/<agentId>/split/<splitId>', () => {
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
 const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');
 
-test('wiring and fixed boxes: the step, the sidebar cell; no Ultra cell (B-083)', () => {
+test('wiring and fixed boxes: the step; no Ultra cell (B-083)', () => {
   assert.match(read('team/run-steps.tsx'), /entry\.call\.name === SPLIT_TOOL && entry\.result\?\.data\.ok !== false\) return <SplitStep /, 'a refused split call stays an ordinary line');
   assert.match(read('lib/store-events.ts'), /wireSplits\(\);/);
   // B-083 (owner 08.11.2026: "Die soll es einfach selbst erkennen"): the composer has no Ultra switch – the agent splits
@@ -213,14 +212,7 @@ test('wiring and fixed boxes: the step, the sidebar cell; no Ultra cell (B-083)'
   assert.doesNotMatch(read('chat/composer/draft.ts'), /ultra\?:/, 'the draft keeps no Ultra flag');
   assert.match(read('chat/MessageItem.tsx'), /message\.meta\.ultra === true && <Icon name="lightning" size=\{12\} class="ultra-marker"/, 'an older message shows it');
   assert.doesNotMatch(read('styles/splits.css'), /visibility\s*:/);
-  const nav = read('splits/SplitNav.tsx');
-  assert.match(nav, /<span class="team-split-count tabular"/, 'the count cell is always drawn');
-  assert.match(read('team/TeamTree.tsx'), /\{splits && open && <SplitNavRows /, 'split rows only inside the person\'s expansion');
   const css = read('styles/splits.css');
-  const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
-  assert.match(rule('.team-split-count'), /min-width: 20px/);
-  assert.match(rule('.team-splits'), /scrollbar-gutter: stable/);
-  assert.match(rule('.team-split-row'), /height: 34px/);
   assert.match(css, /\.split-row-head \{[^}]*height: 24px/);
   assert.match(read('styles/index.css'), /@import "\.\/splits\.css";/);
 });

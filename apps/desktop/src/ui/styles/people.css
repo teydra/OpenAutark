@@ -1,22 +1,8 @@
-/* People of the organisation (F-52): Team › People rows and dialogs, the Add person page, a person's details and history line.
+/* People (F-52): the permission ticks on a person's page and the person fields (team/person-fields.tsx).
    Owns: these layouts only (colors and radii come from tokens.css). Never: global rules. */
 
-.person-scopes { display: flex; flex-direction: column; gap: 6px; margin: 14px 0 0; padding: 0; border: 0; min-width: 0; }
-.person-scopes legend { padding: 0; }
 .check-row { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); }
 .check-row input { flex: none; width: 16px; height: 16px; margin: 0; }
 .person-manager.select-button { width: 100%; min-height: 40px; padding: 8px 12px; font-size: calc(14px * var(--ui-text, 1)); }
-.person-list { display: flex; flex-direction: column; margin: 0 0 6px; padding: 0; list-style: none; }
-.person-list-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 4px 0; border-bottom: 1px solid var(--line); min-width: 0; }
-.person-list-row:last-child { border-bottom: 0; }
-.person-list-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.person-list-text > span, .person-list-text > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.person-privacy { margin: 10px 0 0; font-size: calc(12px * var(--ui-text, 1)); color: var(--muted); }
-/* F13: Team › Add person (PersonNew.tsx) – the person fields (team/person-fields.tsx) and Add */
-.person-new { display: flex; flex-direction: column; gap: 14px; margin: 0 0 28px; }
-.person-new .agent-field .field-label { margin: 0 0 6px; }
-.person-new-actions { display: flex; justify-content: flex-end; }
 /* F13: the role's line keeps two lines' room for either role, so nothing below moves when it changes */
 .person-role-hint { display: block; margin: 4px 0 0; min-height: calc(2 * 1.4em); color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; }
-.person-details .details-heading { margin: 16px 0 4px; }
-.person-details .details-heading:first-child { margin-top: 0; }

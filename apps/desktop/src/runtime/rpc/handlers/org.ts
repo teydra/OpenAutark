@@ -34,6 +34,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import { staleBase } from '../../root/text-doc.ts';
 import { readAgentLog } from '../../runs/log.ts';
+import { rawContext } from '../../context/raw.ts';
 import { allActivity, chatLiveOf } from '../../chat/live.ts';
 import { liveSyncOf } from '../../devices/sync/live.ts';
 import { moveRefused } from '../../agents/move.ts'; // Umzug 21.11.2026
@@ -109,6 +110,9 @@ export function register(table: HandlerTable): void {
     const agent = ctx.services.org.require(id(input(params)));
     return { text: person && ownersOwnAgent(ctx.services.org, person.id, agent) ? '' : ctx.services.org.instructions(agent.id) }; // F13: never the owner's own agents' SYSTEM.md
   });
+  // Everything the model reads, the owner's chats with it included: the owner only.
+  table.add('agents.context', { agent: 'person', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) =>
+    ({ parts: await rawContext(ctx.services, ctx.services.org.require(id(input(params))).id) }));
   table.add('agents.org', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.org.tree());
   table.add('agents.templates', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => { stillHere(ctx); return ctx.services.org.templates(); });
   // F13: a CEO's hire names an agent as manager (org/hire.ts); a person manager (in her view) is set right after it, the owner is the top.

@@ -1,5 +1,5 @@
-// Team route and its existing management menu; the profile content is shared with the chat.
-// Owns: The Team route, management menu and agent lookup. Never: copies an active agent row.
+// An agent's page: the profile it shares with the chat, its right-click menu, and its browser when asked for.
+// Owns: the route, the menu and the agent lookup. Never: copies an active agent row.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { Agent } from '../../shared/model/org.ts';
@@ -15,7 +15,6 @@ import { Profile } from './Profile.tsx';
 import { AgentBrowser } from './AgentBrowser.tsx';
 import { TitleMenu } from './TitleMenu.tsx';
 import { agentBrowser, agentMenu } from './menus.ts';
-import { ensureSpaces } from './org-state.ts';
 import { keptPage } from '../lib/kept-page.ts';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
 
@@ -39,10 +38,9 @@ function phoneBack(): HeaderCell | undefined {
   return isMobile.value ? backCell(back) : undefined;
 }
 
-export function AgentView(props: { agentId: string; focusTexts?: boolean }) {
+export function AgentView(props: { agentId: string }) {
   const { agent, missing } = useAgent(props.agentId);
   const menu = useContextMenu(() => (agent ? agentMenu(agent) : [])); // a right click on the page opens the agent menu (not over the browser view)
-  useEffect(() => { ensureSpaces(); }, []);
   useEffect(() => () => { if (agentBrowser.peek() === props.agentId) agentBrowser.value = null; }, [props.agentId]); // leaving the page ends the browser view
 
   if (!agent) {
@@ -54,14 +52,12 @@ export function AgentView(props: { agentId: string; focusTexts?: boolean }) {
     );
   }
 
-  const archived = agent.archivedAt !== undefined;
   return (
     <div class="agent-view">
       <Header zone="main" class="agent-header" lead={phoneBack()} title={<TitleMenu name={agent.name} sections={() => agentMenu(agent)} />} cells={phoneFeedbackCells()} />
-      {!props.focusTexts && agentBrowser.value === agent.id ? <AgentBrowser agentId={agent.id} /> : <div class="agent-scroll" {...keptPage}>
+      {agentBrowser.value === agent.id ? <AgentBrowser agentId={agent.id} /> : <div class="agent-scroll" {...keptPage}>
         <div class="agent-column" {...menu}>
-          {archived && <p class="agent-archived">Archived</p>}
-          <Profile key={agent.id} member={{ kind: 'agent', agent }} focusTexts={props.focusTexts} />
+          <Profile key={agent.id} member={{ kind: 'agent', agent }} />
         </div>
       </div>}
     </div>
