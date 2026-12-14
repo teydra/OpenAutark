@@ -42,6 +42,7 @@ const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security
 /** Keys of a travelling section that stay on each PC. */
 const LOCAL_KEYS: ReadonlySet<string> = new Set([
   'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth', 'preferences.memoryAwareTurns',
+  'preferences.relistCodexOnQuickRestart',
   'calls.audioPort', 'calls.audioPortNumber', 'calls.phone',
 ]);
 export const FREE: ReadonlySet<string> = new Set(SECTIONS.filter((section) => section.free).map((section) => section.key));

@@ -5,11 +5,30 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.61
+Search by meaning: Large runs on your PC. Auto chooses it when Autark detects at least 28,000 MB of RAM. It searches the same local notes without sending them to a new service. You can still choose Standard, Small or Off.
+The Codex version check can now tell whether a published release is newer than the installed version.
+Autark keeps the last good model list for a Codex account if a refresh returns incomplete or malformed data. To check for new Codex models even on a quick restart, set `preferences.relistCodexOnQuickRestart` to `true` in settings.json on this PC. This extra check is off by default. Normal refreshes continue as before.
+Android relay tests cover repeated reconnects by an equal peer and the return of a peer with a newer protocol.
+
+## 0.3.60
+Calls with several AIs: the turns now decide who speaks. An AI that was picked or asked to speak does so when the one before has been heard; AIs you name in one sentence answer one after another, each once; an AI that was not picked, named or waiting does not cut in; a waiting request is not dropped when you speak on – it is checked again; names still work when speech recognition spells them a little differently; and the box that shows who speaks next is no longer cut off in a small window. Nothing from an older version has to be repaired.
+
+## 0.3.59
+Phone use also controls ADB steps. Autark only takes ADB screenshots on phones it can identify as unmanaged.
+After Autark reconnects, removed appointments no longer reappear on your calendar.
+On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
+The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
+Google Calendar’s read-only scope address (calendar.events.readonly) now stays readable in page text. Sign-in secrets stay hidden. Nothing from an older version needs repair.
+The Codex worker now waits for account and model checks to finish before shutting down due to inactivity.
+
 ## 0.3.58
 Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
 A one-to-one chat now appears when you first open it or write in it, not when an agent is hired; chats you already have stay.
 A question from an agent stays in its message, with a chip for its task; the extra bar above the input line is gone.
 Chats no longer have the setting “People added later see”.
+
+Calls: a chat without a name of its own now keeps showing who is in it – the first sentence said in a call no longer becomes its name. The call screens also no longer say "Luna" (the line under an agent's face now gives just the reason), because another model, or none, may be the one deciding who comes in. A chat an earlier version renamed this way keeps that name until you rename it.
 
 ## 0.3.57
 Dictation: a Gemini key (or another model that hears audio and is billed per use) now writes your dictation when no free or plan way can and paid use is allowed – before, it was left out and this PC's small model wrote it. A key may be named for speech to text only in settings.json (models with "uses": ["stt"]). When only the small local model could hear you, Autark says so once.

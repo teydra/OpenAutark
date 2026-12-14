@@ -3,12 +3,13 @@
 // Devices (ui/settings/connect-text.ts).
 // Owns: these assertions. Never: renders.
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { autarkBack, nextBack, startBack } from '../../../src/ui/pwa/back.ts';
 import { addBackLayer, backLayerOpen } from '../../../src/ui/lib/back-layers.ts';
+import { back as headerBack, formatRoute, go, navigate, parseRoute, startRouter, type Route } from '../../../src/ui/lib/router.ts';
 import { conversations, isMobile, route } from '../../../src/ui/lib/store.ts';
-import { chatPanel, setChatPanel } from '../../../src/ui/lib/shell-state.ts';
+import { chatPanel, setChatPanel, showsGroupInfo } from '../../../src/ui/lib/shell-state.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { isAndroidApp } from '../../../src/ui/pwa/native.ts';
 import { EDGE_PX, OWNS_SIDEWAYS, SWIPED_MESSAGE, chatSwipe, swipeTurn } from '../../../src/ui/workspace/phone-swipe.ts';
@@ -63,19 +64,35 @@ test('on Chats with the profile sheet open one Back closes the sheet and the tab
   assert.deepEqual(nextBack(route.value, none), { view: 'tasks' }, 'only the next Back leaves Chats (for the Tasks page, the tab root)');
 });
 
-test('browser Back closes Profile search before Profile, including after a visible Back', (t) => {
-  const id = 'ch_back_profile';
-  const chat = { view: 'chat', id } as const;
+const groupId = 'ch_back_group';
+const group = { view: 'chat', id: groupId } as const;
+const calls = { view: 'calls', chat: groupId } as const;
+const grid = { view: 'meeting', chat: groupId } as const;
+const messages = { ...grid, messages: true } as const;
+
+test('Group info labels ordinary groups and rooms but excludes direct chats and tasks', () => {
+  assert.equal(showsGroupInfo({ settings: {} }), true);
+  assert.equal(showsGroupInfo({ settings: { room: true } }), true);
+  assert.equal(showsGroupInfo({ settings: { direct: true } }), false);
+  assert.equal(showsGroupInfo({ settings: {}, task: true }), false);
+});
+
+function phoneHistory(t: TestContext, initial: Route, { direct = false, android = false, mobile = true } = {}) {
+  const id = initial.view === 'chat' ? initial.id : groupId;
   const host = new EventTarget();
-  const states: unknown[] = [null];
-  let at = 0;
+  const location = { hash: formatRoute(initial) };
+  const states: { state: unknown; hash: string }[] = [{ state: null, hash: location.hash }];
   let queued = 0;
   const history = {
-    get state() { return states[at]; },
-    pushState(state: unknown) { states.splice(++at, states.length, state); },
+    get state() { return states.at(-1)?.state; },
+    get queued() { return queued; },
+    pushState(state: unknown, _title: string, hash: string) {
+      location.hash = hash;
+      states.push({ state, hash });
+    },
     back() { queued++; },
   };
-  const globals = { window: host, history, location: { hash: '#/chat/' + id } };
+  const globals = { window: host, history, location, navigator: { userAgent: android ? 'AutarkAndroid/1' : '' } };
   const prior = Object.entries(globals).map(([key, value]) => {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { configurable: true, value });
@@ -84,10 +101,12 @@ test('browser Back closes Profile search before Profile, including after a visib
   const flush = () => {
     assert.equal(queued, 1, 'one Back traversal was requested');
     queued--;
-    assert.ok(at > 0, 'there is an app entry to pop');
-    at--;
-    route.value = { ...chat }; // the router sees popstate before the layer listener
+    const previous = states.pop(); // only Back traversals in this harness
+    const landed = states.at(-1);
+    assert.ok(landed, 'there is an app entry to return to');
+    location.hash = landed.hash;
     host.dispatchEvent(new Event('popstate'));
+    if (previous?.hash !== location.hash) host.dispatchEvent(new Event('hashchange'));
   };
   const old = { chat: route.value, mobile: isMobile.value, conversations: conversations.value };
   let stop = () => {};
@@ -102,12 +121,32 @@ test('browser Back closes Profile search before Profile, including after a visib
       else Reflect.deleteProperty(globalThis, key);
     }
   });
-  route.value = chat;
-  isMobile.value = true;
-  conversations.value = [{ id, settings: { direct: true }, members: [
+  route.value = initial;
+  isMobile.value = mobile;
+  conversations.value = [{ id, titleNamed: !direct, settings: initial.view === 'meeting' ? { room: true } : { direct }, members: [
     { memberId: 'human', kind: 'human' }, { memberId: 'ag_one', kind: 'agent' },
+    ...(direct ? [] : [{ memberId: 'per_one', kind: 'human' }]),
   ] } as ConversationSummary];
+  startRouter(); // the router sees popstate before the layer listener
   stop = startBack();
+  const back = (request = history.back) => { request(); flush(); assert.equal(queued, 0); };
+  const notify = () => { // pwa/install.ts wf.navigate pushes even an identical hash
+    history.pushState(null, '', formatRoute(group));
+    route.value = parseRoute(location.hash);
+  };
+  const restart = () => {
+    stop();
+    const saved = conversations.value;
+    conversations.value = [];
+    stop = startBack();
+    conversations.value = saved;
+  };
+  return { history, flush, back, notify, restart };
+}
+
+test('browser Back closes Profile search before Profile, including after a visible Back', (t) => {
+  const id = 'ch_back_profile';
+  const { history, flush, back } = phoneHistory(t, { view: 'chat', id }, { direct: true });
   let closed = 0;
   let remove = () => {};
   const openSearch = () => {
@@ -115,31 +154,201 @@ test('browser Back closes Profile search before Profile, including after a visib
   };
 
   setChatPanel(id, 'profile');
-  assert.equal(at, 1);
+  assert.equal(chatPanel.value, 'profile');
   openSearch();
-  assert.equal(at, 2);
-  history.back(); flush();
+  back();
   assert.equal(closed, 1);
   assert.equal(chatPanel.value, 'profile');
-  assert.equal(queued, 0);
 
   openSearch();
   remove(); // visible Back: search is already closed when popstate arrives
   flush();
   assert.equal(closed, 1);
   assert.equal(chatPanel.value, 'profile');
-  assert.equal(queued, 0);
-  history.back(); flush();
+  assert.equal(history.queued, 0);
+  back();
   assert.equal(chatPanel.value, null);
-  assert.equal(at, 0);
+  assert.deepEqual(route.value, { view: 'chat', id });
 
   setChatPanel(id, 'profile');
   openSearch();
   setChatPanel(id, null); // a hit dismisses both
   remove();
   flush(); flush();
-  assert.equal(at, 0);
+  assert.equal(history.queued, 0);
+  assert.equal(chatPanel.value, null);
   assert.equal(closed, 1);
+});
+
+test('browser Back closes Group info on Chat before ordinary Back returns to Chats', (t) => {
+  const { back } = phoneHistory(t, { view: 'chats' });
+  go.chat(groupId);
+  setChatPanel(groupId, 'details');
+  assert.equal(chatPanel.value, 'details');
+  back();
+  assert.equal(chatPanel.value, null);
+  assert.deepEqual(route.value, group);
+  back();
+  assert.deepEqual(route.value, { view: 'chats' });
+});
+
+test('Android Back takes the menu, then Group info, then goes to Chats', (t) => {
+  const { history } = phoneHistory(t, group, { android: true });
+  const push = t.mock.method(history, 'pushState');
+  setChatPanel(groupId, 'details');
+  let menu = true;
+  t.after(addBackLayer({ open: () => menu, close: () => { menu = false; } }));
+  assert.equal(window.autarkBack?.(), true);
+  assert.equal(menu, false);
+  assert.equal(chatPanel.value, 'details');
+  assert.deepEqual(route.value, group);
+  assert.equal(window.autarkBack?.(), true);
+  assert.equal(chatPanel.value, null);
+  assert.deepEqual(route.value, group);
+  assert.equal(push.mock.callCount(), 0);
+  assert.equal(history.queued, 0);
+  assert.equal(window.autarkBack?.(), true);
+  assert.deepEqual(route.value, { view: 'chats' });
+});
+
+for (const [source, previous, target] of [
+  [calls, { view: 'calls' }, { view: 'tasks' }],
+  [messages, grid, grid],
+] as const) {
+  test(`details on ${source.view} stay outside history and Back leaves the route`, (t) => {
+    assert.deepEqual(nextBack(source, { ...none, panel: true }), target);
+    const { history, back, restart } = phoneHistory(t, previous);
+    navigate(source);
+    const push = t.mock.method(history, 'pushState');
+    setChatPanel(groupId, 'details');
+    assert.equal(chatPanel.value, 'details');
+    restart();
+    assert.equal(chatPanel.value, 'details');
+    assert.equal(push.mock.callCount(), 0);
+    back();
+    assert.deepEqual(route.value, previous);
+    // The grid still selects its room, but renders no details panel.
+    assert.equal(chatPanel.value, source.view === 'meeting' ? 'details' : null);
+    navigate(source);
+    assert.equal(chatPanel.value, 'details');
+    back(headerBack);
+    assert.deepEqual(route.value, previous);
+  });
+}
+
+for (const request of ['browser', 'header']) test(`Calls details then a same-chat notification: ${request} Back stays in Chat`, (t) => {
+  const { notify, back } = phoneHistory(t, calls);
+  setChatPanel(groupId, 'details');
+  notify();
+  assert.deepEqual(route.value, group);
+  assert.equal(chatPanel.value, 'details');
+  back(request === 'header' ? headerBack : undefined);
+  assert.deepEqual(route.value, group);
+  assert.equal(chatPanel.value, null);
+});
+
+test('Back from Calls with a menu restores Chat without keeping the shared details panel open', (t) => {
+  const { back } = phoneHistory(t, group);
+  navigate(calls);
+  setChatPanel(groupId, 'details');
+  let menu = true;
+  t.after(addBackLayer({ open: () => menu, close: () => { menu = false; } }));
+  assert.equal(chatPanel.value, 'details');
+  back();
+  // Main can leave a marker when the router restores details before the layer listener runs.
+  assert.deepEqual(route.value, group);
+  assert.equal(chatPanel.value, null);
+  assert.equal(menu, true);
+});
+
+for (const notices of [0, 1, 2]) test(`Back takes one layer above Chat with a menu and ${notices} notifications`, (t) => {
+  const { notify, back } = phoneHistory(t, group);
+  setChatPanel(groupId, 'details');
+  let menu = true;
+  t.after(addBackLayer({ open: () => menu, close: () => { menu = false; } }));
+  for (let i = 0; i < notices; i++) notify();
+  assert.equal(chatPanel.value, 'details');
+  assert.equal(backLayerOpen(), true);
+  back();
+  // A notification can leave main's old panel entry behind. Check only the visible layers.
+  assert.deepEqual(route.value, group);
+  assert.equal(Number(menu) + Number(chatPanel.value === 'details'), 1);
+});
+
+test('browser Back with two registered overlays above Group info dismisses only one layer', (t) => {
+  const { back } = phoneHistory(t, group);
+  setChatPanel(groupId, 'details');
+  const open = new Set(['call', 'add']);
+  for (const name of open) t.after(addBackLayer({ open: () => open.has(name), close: () => { open.delete(name); } }));
+  back();
+  assert.deepEqual(route.value, group);
+  assert.equal(open.size + Number(chatPanel.value === 'details'), 2);
+});
+
+test('two notifications without a menu leave Chat visible when Back dismisses Group info', (t) => {
+  const { notify, back } = phoneHistory(t, group);
+  setChatPanel(groupId, 'details');
+  notify(); notify();
+  assert.equal(chatPanel.value, 'details');
+  back();
+  // Main can leave a buried marker below the notifications.
+  assert.equal(chatPanel.value, null);
+  assert.deepEqual(route.value, group);
+});
+
+for (const member of ['agent', 'person']) test(`a group ${member} opens Team and Back returns to Chat`, (t) => {
+  const { back } = phoneHistory(t, group);
+  setChatPanel(groupId, 'details');
+  assert.equal(chatPanel.value, 'details');
+  if (member === 'agent') go.agent('ag_one'); else go.person('per_one');
+  assert.deepEqual(route.value, member === 'agent' ? { view: 'team', agentId: 'ag_one' } : { view: 'team', personId: 'per_one' });
+  assert.equal(chatPanel.value, null);
+  back(headerBack);
+  // Main may leave stale markers when restoring the panel on return from Team.
+  assert.deepEqual(route.value, group);
+  assert.equal(chatPanel.value, null);
+});
+
+test('one Back closes Group info after restarting with a saved panel choice', (t) => {
+  const { restart, back } = phoneHistory(t, group);
+  setChatPanel(groupId, 'details');
+  restart();
+  assert.equal(chatPanel.value, 'details');
+  back();
+  // Main can leave an old panel marker from before restart.
+  assert.equal(chatPanel.value, null);
+  assert.deepEqual(route.value, group);
+});
+
+for (const first of ['panel', 'notification']) test(`Calls to the same group, ${first} first, then Team and Open chat`, (t) => {
+  const { notify, back } = phoneHistory(t, calls);
+  if (first === 'notification') notify();
+  setChatPanel(groupId, 'details');
+  if (first === 'panel') notify();
+  assert.deepEqual(route.value, group);
+  assert.equal(chatPanel.value, 'details');
+  go.agent('ag_one');
+  go.chat('ch_direct');
+  assert.deepEqual(route.value, { view: 'chat', id: 'ch_direct' });
+  back();
+  assert.deepEqual(route.value, { view: 'team', agentId: 'ag_one' });
+  assert.equal(chatPanel.value, null);
+  back();
+  // Main can leave stale markers on returning from Team. Do not count further Backs.
+  assert.deepEqual(route.value, group);
+  assert.equal(chatPanel.value, null);
+});
+
+test('desktop Group info leaves browser Back to the router across restart', (t) => {
+  const { back, restart } = phoneHistory(t, { view: 'chats' }, { mobile: false });
+  go.chat(groupId);
+  setChatPanel(groupId, 'details');
+  restart();
+  assert.equal(chatPanel.value, 'details');
+  back();
+  assert.deepEqual(route.value, { view: 'chats' });
+  go.chat(groupId);
+  assert.equal(chatPanel.value, 'details', 'the per-chat choice survived');
 });
 
 test('a swipe counts only away from the edges, clearly sideways and long enough', () => {

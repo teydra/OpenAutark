@@ -27,7 +27,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
-import { expectStable } from './lib/stable.mjs';
+import { expectStable, measureBoxes } from './lib/stable.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 import { VOICE_DEFAULTS } from '../../src/shared/model/models-uses.ts';
 
@@ -114,6 +114,25 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   const ROW = `#settings-uses .use-row:has(${PROVIDER})`;
   const provider = page.locator(`#settings-uses ${PROVIDER}`);
   const conversation = page.locator(ROW);
+  const accountRow = (label) => page.locator('#settings-models .account-row', { hasText: label });
+  async function waitForVoiceRow(label) {
+    // the key's row comes in above and pushes the use row down: measure once it is in and the row is in view (else the click's
+    // own scroll-into-view reads as a move)
+    await accountRow(label).waitFor({ timeout: 15_000 });
+    await conversation.scrollIntoViewIfNeeded();
+    // The connection check can add a hint later. A page scroll closes the open select.
+    let [previous] = await measureBoxes(page, [ROW]);
+    let steady = 0;
+    for (const end = Date.now() + 15_000; Date.now() < end;) {
+      await page.waitForTimeout(100);
+      const [box] = await measureBoxes(page, [ROW]);
+      const unchanged = box && box.width && box.height && previous && ['x', 'y', 'width', 'height'].every((key) => box[key] === previous[key]);
+      steady = unchanged ? steady + 1 : 0;
+      if (steady === 5) return;
+      previous = box;
+    }
+    assert.fail(`Voice conversation row did not settle for 500 ms after adding "${label}" (last box: ${JSON.stringify(previous)})`);
+  }
   await provider.waitFor({ timeout: 15_000 });
   await provider.scrollIntoViewIfNeeded();
   assert.equal((await voice()).realtime, 'off', 'calls use this PC by default');
@@ -135,10 +154,7 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   assert.notEqual((await current()).routing.allowPaidFallback, true, 'paid use starts off');
   const key = await rpc.call('accounts.add', { provider: 'openai', label: 'Voice key', apiKey: 'sk-test-voice-0000000000', baseUrl: openai.url });
   const rows = [ROW, `${ROW} .set-row-hint`, '#settings-voice'];
-  // the key's row comes in above and pushes the use row down: measure once it is in and the row is in view (else the click's
-  // own scroll-into-view reads as a move)
-  await page.locator('#settings-models .account-row', { hasText: 'Voice key' }).waitFor({ timeout: 15_000 });
-  await conversation.scrollIntoViewIfNeeded();
+  await waitForVoiceRow('Voice key');
   await provider.click();
   const locked = page.getByRole('option', { name: /Voice key/ });
   await locked.waitFor({ timeout: 15_000 });
@@ -182,6 +198,7 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   // runtime rightly serves calls with the working key and says the pick is not available (calls/realtime/setup.ts usable);
   // so here only what the pick writes is checked, and "the row names the chosen key" below with a second key that works.
   const gemini = await rpc.call('accounts.add', { provider: 'google', label: 'Gemini key', apiKey: 'g-test-voice-0000000000' });
+  await waitForVoiceRow('Gemini key');
   await provider.click();
   await page.getByRole('option', { name: 'Gemini key' }).click();
   await until(async () => { const voiceRoute = (await current()).routing.voice ?? ''; return voiceRoute === VOICE_DEFAULTS.google || voiceRoute.endsWith(`:${VOICE_DEFAULTS.google}`); }, 'routing.voice names Gemini Live (VOICE_DEFAULTS)');
@@ -189,11 +206,11 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   assert.equal((await voice()).realtime, 'auto', 'picking a model turns Realtime voice on');
   await shot('voice-settings-06-gemini-live');
   await rpc.call('accounts.remove', { id: gemini.id });
+  await accountRow('Gemini key').waitFor({ state: 'detached', timeout: 15_000 });
 
   // A second OpenAI key, as good as the first: picking it, the row names that key, not the first one of its provider.
   const second = await rpc.call('accounts.add', { provider: 'openai', label: 'Second voice key', apiKey: 'sk-test-voice-1111111111', baseUrl: openai.url });
-  await page.locator('#settings-models .account-row', { hasText: 'Second voice key' }).waitFor({ timeout: 15_000 });
-  await conversation.scrollIntoViewIfNeeded();
+  await waitForVoiceRow('Second voice key');
   await provider.click();
   await page.getByRole('option', { name: 'Second voice key' }).click();
   await until(async () => (await current()).routing.voice === `${second.id}:${VOICE_DEFAULTS.openai}`, 'routing.voice names the second key');

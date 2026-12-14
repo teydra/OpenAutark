@@ -15,6 +15,7 @@ on:
       - apps/desktop/scripts/codex-watch.mjs
       - apps/desktop/scripts/codex-watch.d.mts
       - apps/desktop/test/unit/scripts/codex-watch.test.ts
+      - apps/desktop/src/runtime/engines/codex/release.ts
       - apps/desktop/src/runtime/engines/managed-path.ts
 
 permissions:

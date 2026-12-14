@@ -7,6 +7,12 @@ Components that ship with or are fetched by Autark besides its npm dependencies.
 Runs the local embedding model in a worker thread (apps/desktop, src/runtime/vectors/local-model.ts); shipped in the desktop package.
 Copyright (c) Microsoft Corporation. MIT License, https://github.com/microsoft/onnxruntime/blob/main/LICENSE
 
+## IBM Granite Embedding 97M Multilingual R2
+
+The Large search setting downloads IBM's fp32 ONNX model and tokenizer from
+https://huggingface.co/ibm-granite/granite-embedding-97m-multilingual-r2/tree/d0638e6c9b1f30388df3fd3187951b547c422883.
+Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+
 ## paraphrase-multilingual-MiniLM-L12-v2
 
 The small embedding model this PC runs itself (384 numbers, 50+ languages). Not shipped: downloaded on first need from Hugging Face, the int8 ONNX export and tokenizer by Xenova (https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2) of the sentence-transformers model (https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2).
