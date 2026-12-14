@@ -1,3 +1,4 @@
+// Owns: deny-only restore responses. Never: reads stored items or grants restore access.
 // Standalone ledger builds have no restore authorization. Preserve the unbound
 // response using request ids alone, before any lookup, fetch or pin.
 import { normalizeItemId } from '../../../shared/model/context-ledger.ts';
