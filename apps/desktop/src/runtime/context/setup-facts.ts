@@ -245,7 +245,7 @@ function lines(facts: SetupFacts): string[] {
       : `Strong model: none usable${other.length ? ` (usable: ${other.join(', ')})` : ' (no model usable)'}`);
   }
   if (facts.uses) add(300, usesText(facts.uses));
-  if (facts.routing) add(70, `Routing: cost mode ${facts.routing.costMode} · paid use ${facts.routing.paidFallback ? 'on' : 'off'}`);
+  if (facts.routing) add(70, `Routing: paid use ${facts.routing.paidFallback ? 'on' : 'off'}`);
   if (facts.linkedPcs) out.push(listLine('- Linked PCs: ', facts.linkedPcs.map((pc) => `${name(pc.name)} (${pc.online ? 'online' : 'offline'})`), 130));
   if (facts.phones) {
     const phones = facts.phones;
