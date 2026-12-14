@@ -50,8 +50,8 @@ export async function readUnit(db: Db, decrypt: Decrypt, id: string): Promise<Se
 /** One entry of the catalog as a unit: its id, name and route (the vault's, chosen automatically when none is stored). */
 export interface CatalogUnit { id: string; name: string; route: string; group: boolean }
 
-/** The developer company's key for receiving feedback (feedback/receive.ts SERVICE_ACCOUNT_ID). */
-export const FEEDBACK_SECRET_IDS = ['feedback-service-account'] as const;
+/** The developer company's key for receiving feedback (feedback/receive.ts SERVICE_ACCOUNT_IDS). */
+export const FEEDBACK_SECRET_IDS = ['feedback-service-account', 'sec_feedback-service-account'] as const;
 
 type Held = Pick<RuntimeServices, 'db'> & { settings?: Pick<RuntimeServices['settings'], 'get'> };
 

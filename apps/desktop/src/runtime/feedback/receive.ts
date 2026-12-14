@@ -1,5 +1,5 @@
 // Receiving, in the developer company only: the company whose secrets hold the Firebase service account (its key file,
-// saved as a secret with the id "feedback-service-account") asks every few minutes for new reports, makes one task of each and
+// saved as a secret with the id "feedback-service-account", or "sec_feedback-service-account" after a secrets export/import) asks every few minutes for new reports, makes one task of each and
 // deletes it in Firebase. No inbox of its own – the tasks are the list.
 // Owns: picking reports up and turning each into a task. Never: sending.
 
@@ -10,7 +10,8 @@ import { documentsUrl } from '../../shared/feedback.ts';
 import { readReceiver } from './receiver.ts';
 import { request } from './transport.ts';
 
-export const SERVICE_ACCOUNT_ID = 'feedback-service-account';
+/** Its secret's id as saved by hand, and as a secrets export/import names it. */
+export const SERVICE_ACCOUNT_IDS = ['feedback-service-account', 'sec_feedback-service-account'] as const;
 export const POLL_MS = 5 * 60_000;
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
@@ -35,8 +36,10 @@ interface Doc { name: string; fields?: Record<string, { stringValue?: string; in
 /** Fetches the new reports, one task each; answers how many. 0 where this company holds no service account. */
 export async function receiveFeedback(s: RuntimeServices, run: typeof fetch = fetch): Promise<number> {
   const to = readReceiver(s);
-  if (!to || !s.secrets.list().some((entry) => entry.id === SERVICE_ACCOUNT_ID)) return 0;
-  const account = JSON.parse(await s.secrets.use(SERVICE_ACCOUNT_ID, SYSTEM_ID)) as { client_email: string; private_key: string };
+  const held = new Set(s.secrets.list().map((entry) => entry.id));
+  const id = SERVICE_ACCOUNT_IDS.find((candidate) => held.has(candidate));
+  if (!to || !id) return 0;
+  const account = JSON.parse(await s.secrets.use(id, SYSTEM_ID)) as { client_email: string; private_key: string };
   const headers = { authorization: `Bearer ${await token(account, s.clock.now(), to.endpoint ? `${to.endpoint}/token` : TOKEN_URL, run)}` };
   // Ordering by `at` leaves out every document without it (the sealed letters of apps before 14.12.2026).
   const list = await request(run, `${documentsUrl(to)}/feedback?orderBy=at&pageSize=20`, { method: 'GET', headers }, 25 * 1024 * 1024);
