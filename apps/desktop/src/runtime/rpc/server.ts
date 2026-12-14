@@ -75,6 +75,7 @@ const runsNow = (services: RuntimeServices): AgentActivity[] => { try { return a
 
 interface Client {
   connection: RpcConnection;
+  ownerPc?: string;
   scope: ClientScope;
   topics: Set<Topic>;
   abort: AbortController;
@@ -122,8 +123,20 @@ export class RpcServer {
 
   /** Serves one authenticated connection. The returned function detaches and closes it. */
   attach(connection: RpcConnection, scope: ClientScope): () => void {
+    return this.connect(connection, scope);
+  }
+
+  /** Only the utility process entry receives these ports from main. A matching scope on
+   * an ordinary attachment or in-process call carries no startup identity. */
+  attachElectron(connection: RpcConnection, client: 'desktop' | 'main', ownerPc?: string): () => void {
+    return client === 'desktop'
+      ? this.connect(connection, { kind: 'owner', desktop: true, person: true }, ownerPc)
+      : this.connect(connection, { kind: 'owner', main: true, person: true });
+  }
+
+  private connect(connection: RpcConnection, scope: ClientScope, ownerPc?: string): () => void {
     const client: Client = {
-      connection, scope, topics: new Set(), abort: new AbortController(), inflight: 0, closed: false,
+      connection, scope, ownerPc, topics: new Set(), abort: new AbortController(), inflight: 0, closed: false,
       detach: () => {
         if (client.closed) return;
         client.closed = true;
@@ -195,6 +208,7 @@ export class RpcServer {
     let replied = false;
     try {
       const ctx = this.context(client.scope, client.topics, client.abort.signal);
+      ctx.ownerPc = client.ownerPc;
       ctx.replyNow = (result) => {
         if (replied) return;
         replied = true;

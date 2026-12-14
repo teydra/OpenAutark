@@ -5,7 +5,8 @@
 // too when it brings none. A row an older PC sends with only a chat reads that chat as its origin (rebuild tasks P2).
 // Never: emits events, posts chat lines or wakes agents (tasks/service.ts does).
 
-import { toJson, type Db } from '../db/database.ts';
+import { createHash } from 'node:crypto';
+import { json, toJson, type Db } from '../db/database.ts';
 import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
 import { isPaused, type Task, type TaskFilter } from '../../shared/model/tasks.ts';
@@ -13,6 +14,7 @@ import { toTask } from '../../shared/model/from-row.ts';
 import { readableTasksSql } from '../people/access.ts';
 
 type Row = Record<string, unknown>;
+export type OwnerTickRow = Pick<Task, 'id' | 'rev' | 'title' | 'at' | 'widget'> & { doneCount: number; binding: string };
 
 /** The own-place columns (migration 082) at insert: space_id, source, source_label. */
 const ownValues = (t: Task) => [nul(t.spaceId), nul(t.origin?.source), nul(t.origin?.source ? t.origin.label : undefined)];
@@ -147,6 +149,45 @@ export class TaskRepo {
        ORDER BY CASE WHEN status = 'waiting' THEN 1 ELSE 0 END, CASE WHEN "at" IS NULL THEN 1 ELSE 0 END, "at", priority DESC, created_at LIMIT ?`,
       personId ? [personId, limit] : [limit],
     ).map(toTask);
+  }
+
+  /** The PC checkbox list and its write precondition. Filter the stored assignment before any
+   *  projection (toTask normalises legacy ids). Only standalone work: no quest, steps, task
+   *  room of another task, or dependents the ordinary completion would need to visit.
+   *  Keep the action and receipt destination bound even if a sync replaced a row at equal rev. */
+  ownerTicks(now: number, id?: string): OwnerTickRow[] {
+    return this.db.all<{
+      id: string; rev: number; title: string; at: number | null; widget: string | null; doneCount: number;
+      created_by: string; assigned_by: string | null; conversation_id: string | null; message_id: string | null;
+    }>(
+      `SELECT id, rev, title, "at", widget, created_by, assigned_by, conversation_id, message_id, COALESCE(json_extract(ledger, '$.doneCount'), 0) AS doneCount
+       FROM tasks WHERE ${OWNERS_TODO} AND kind = 'todo' AND status = 'open'
+       AND waiting_on IS NULL AND completed_at IS NULL AND ("at" IS NULL OR "at" <= ?)
+       AND parent_id IS NULL AND depends_on = '[]'
+       AND NOT EXISTS (SELECT 1 FROM tasks part WHERE part.parent_id = tasks.id)
+       AND NOT EXISTS (SELECT 1 FROM tasks room WHERE room.id = tasks.conversation_id)
+       AND (message_id IS NULL OR EXISTS (
+         SELECT 1 FROM messages m WHERE m.id = tasks.message_id AND m.author_id = tasks.created_by
+         AND (m.task_id IS NULL OR m.task_id = tasks.id)
+         AND m.conversation_id = COALESCE(tasks.conversation_id, tasks.id)))
+       AND NOT EXISTS (SELECT 1 FROM tasks w WHERE w.status IN ('open','waiting')
+         AND (w.depends_on LIKE '%"' || tasks.id || '"%' OR (w.status = 'waiting' AND w.waiting_on LIKE '%"' || tasks.id || '"%')))
+       AND created_by <> 'system' AND COALESCE(client_id, '') NOT LIKE 'apr:%'
+       AND json_valid(ledger) AND json_type(ledger) = 'object'
+       AND COALESCE(json_type(ledger, '$.doneCount'), 'integer') = 'integer'
+       AND NOT EXISTS (SELECT 1 FROM json_each(ledger) GROUP BY key
+         HAVING count(*) > 1 OR key IN ('item', 'checklist', 'plan', 'askDetail', 'askedIn', 'askedFor'))
+       AND (widget IS NULL OR (json_valid(widget) AND json_extract(widget, '$.type') IN ('confirm', 'timer')
+         AND NOT EXISTS (SELECT 1 FROM json_each(widget) GROUP BY key
+           HAVING count(*) > 1 OR key IN ('accessRequestId', 'items', 'checklist', 'plan'))))
+       ${id === undefined ? '' : 'AND id = ?'}
+       ORDER BY "at" IS NULL, "at", priority DESC, created_at LIMIT 200`,
+      id === undefined ? [now] : [now, id],
+    ).map(row => ({
+      id: row.id, rev: row.rev, title: row.title, at: row.at ?? undefined, doneCount: row.doneCount,
+      widget: json<Task['widget']>(row.widget, undefined),
+      binding: createHash('sha256').update(JSON.stringify(row)).digest('hex'),
+    }));
   }
 
   openFor(agentId: string): Task[] {

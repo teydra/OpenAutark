@@ -12,6 +12,7 @@ import type { Person } from '../../../shared/model/people.ts';
 import { personOf } from '../actor.ts';
 import { scopeDenial, secureScope } from '../table.ts';
 import type { HandlerTable } from '../table.ts';
+import { ownerPc } from './owner-todos.ts';
 
 /** The old capability list older interfaces check (shared/api/methods-devices.ts SessionInfo.capabilities). */
 export const OLD_CAPABILITIES: Readonly<Record<'owner' | 'device' | 'person', readonly string[]>> = {
@@ -21,12 +22,12 @@ export const OLD_CAPABILITIES: Readonly<Record<'owner' | 'device' | 'person', re
 };
 
 /** The methods `scope` may call, and those it could call over a secure transport only; `also` narrows the allowed ones. */
-export function methodsFor(table: HandlerTable, scope: ClientScope, also: (method: string) => boolean = () => true): Pick<SessionInfo, 'allowedMethods' | 'insecure'> {
+export function methodsFor(table: HandlerTable, scope: ClientScope, also: (method: string) => boolean = () => true, verifiedPc = false): Pick<SessionInfo, 'allowedMethods' | 'insecure'> {
   const allowedMethods: string[] = [];
   const insecure: string[] = [];
   for (const method of table.methods()) {
     const entry = table.get(method);
-    if (!entry) continue;
+    if (!entry || (entry.rule.ownerPc && !verifiedPc)) continue;
     const denial = scopeDenial(entry.rule, scope);
     if (denial === undefined && also(method)) allowedMethods.push(method);
     else if (denial === 'insecure') insecure.push(method);
@@ -35,7 +36,7 @@ export function methodsFor(table: HandlerTable, scope: ClientScope, also: (metho
 }
 
 /** The session as `scope` sees it on this table; `person`: the person of the organisation it belongs to (see the header). */
-export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Person): SessionInfo {
+export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Person, verifiedPc = false): SessionInfo {
   if (person) {
     return {
       kind: 'person', secure: scope.kind === 'person' && scope.secure === true, capabilities: OLD_CAPABILITIES.person,
@@ -44,11 +45,11 @@ export function sessionInfo(table: HandlerTable, scope: ClientScope, person?: Pe
     };
   }
   const kind = scope.kind === 'owner' ? 'owner' : 'device';
-  return { kind, secure: secureScope(scope), ...methodsFor(table, scope), capabilities: OLD_CAPABILITIES[kind] };
+  return { kind, secure: secureScope(scope), ...methodsFor(table, scope, undefined, verifiedPc), capabilities: OLD_CAPABILITIES[kind] };
 }
 
 export function register(table: HandlerTable): void {
   table.add('session.info', { agent: 'open', person: 'member', params: {
     type: 'object', description: 'Who this connection is and which methods it may call (open to every authenticated client).', properties: {},
-  } }, (_params, ctx) => sessionInfo(table, ctx.scope, personOf(ctx)));
+  } }, (_params, ctx) => sessionInfo(table, ctx.scope, personOf(ctx), ownerPc(ctx) !== undefined));
 }

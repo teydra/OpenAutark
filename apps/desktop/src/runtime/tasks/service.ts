@@ -56,8 +56,12 @@ export type WaitInput = Omit<TaskWait, 'since'>;
 export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'sort' | 'widget' | 'dependsOn' | 'status' | 'private' | 'kind'>>
   & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; plan?: string[]; checklist?: PlanItem[]; fact?: string; facts?: string[]; doneCount?: number };
 
+/** Only the personal tick stages its effects until the revision-checked transaction commits. */
+export interface PendingTick { rev: number; effects: Array<() => void> }
+
 /** What finish() takes. */
 export interface FinishInput {
+  tick?: PendingTick;
   status: 'done' | 'dropped';
   summary: string;
   evidence?: TaskResult['evidence'];
@@ -266,9 +270,10 @@ export class TaskServiceImpl implements TaskService {
       draft.completedAt = now;
       delete draft.waitingOn;
       recordChange(draft, before, by, 'finish', now);
-    });
-    const view = this.emit(task);
-    this.life.finished(task, by);
+    }, input.tick?.rev);
+    const view = this.emit(task, input.tick);
+    if (input.tick) input.tick.effects.push(() => this.life.finished(task, by));
+    else this.life.finished(task, by);
     return view;
   }
 
@@ -352,9 +357,10 @@ export class TaskServiceImpl implements TaskService {
     return draft;
   }
 
-  emit(task: Task): TaskView {
+  emit(task: Task, tick?: PendingTick): TaskView {
     const view = this.views([task])[0];
-    this.s.bus.emit('task.upserted', view);
+    if (tick) tick.effects.push(() => this.s.bus.emit('task.upserted', view));
+    else this.s.bus.emit('task.upserted', view);
     return view;
   }
 

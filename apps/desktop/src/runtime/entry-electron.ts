@@ -61,7 +61,7 @@ function portConnection(port: PortMainLike): RpcConnection {
 /** Main's own port is marked `main` (secrets.fillLogin answers it alone); both it and the window's are the person (`person`, FX1 19.11.2026: the person's own methods and the Security log's name take only these and the person token). */
 function serve(port: PortMainLike, client: 'desktop' | 'main'): void {
   if (!runtime && !repair) { pendingPorts.push({ port, client }); return; }
-  if (runtime) runtime.attach(portConnection(port), client === 'main' ? { kind: 'owner', main: true, person: true } : { kind: 'owner', desktop: true, person: true });
+  if (runtime) runtime.network.rpc.attachElectron(portConnection(port), client, runtime.core.ownerPc);
   else repair!.attach(portConnection(port));
   port.start();
 }

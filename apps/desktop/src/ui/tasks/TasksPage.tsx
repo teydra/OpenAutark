@@ -36,6 +36,7 @@ import { ensureSchedules, schedules } from './schedules.ts';
 import { TaskCalendar } from './TaskCalendar.tsx';
 import { TaskInput } from './TaskInput.tsx';
 import { TaskLists } from './TaskLists.tsx';
+import { OwnerTodos } from './OwnerTodos.tsx';
 import { searchHits, searchState, taskSearch, useFound } from './task-search.ts';
 import { taskMenu } from './task-menu.ts';
 import { TodoRow } from './TodoRow.tsx';
@@ -158,7 +159,9 @@ export function TasksPage(props: { scope?: PageScope }) {
       {searching ? <Found index={index} selected={selected} now={now} /> : !onToday ? (
         <DayList scope={scope} date={date} today={today} lines={dayAgenda(rows, windowList?.agentRuns ?? [], date, zone, lookup, hiddenSources.value)} />
       ) : (
-        <TaskLists lists={lists} index={index} selected={selected} now={now} {...(owner ? { owner } : {})} />
+        <OwnerTodos available={scope === 'main' && !owner && !selected && !otherOnly.value}>
+          <TaskLists lists={lists} index={index} selected={selected} now={now} {...(owner ? { owner } : {})} />
+        </OwnerTodos>
       )}
     </section>
   );

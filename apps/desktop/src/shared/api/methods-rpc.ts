@@ -11,7 +11,9 @@ export interface RpcMethodInfo {
    * params, e.g. a file path), 'none' (a method for people of the organisation only).
    */
   agent: string;
-  /** A phone or browser reaches it only over a secure transport (the owner's window and every paired device call every method). */
+  /** Only the verified owner's native PC window can use this method. */
+  ownerPc?: true;
+  /** A phone or browser reaches it only over a secure transport. */
   secure?: true;
   /** A chat's connector token (chats.connectExternal) reaches it too, only for its own chat. */
   connector?: true;

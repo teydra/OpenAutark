@@ -215,7 +215,7 @@ export class HumanTodos {
     const message = messageId ? s.chats.message(messageId) : undefined;
     // The message's own chat (P6); an agent's ask whose line could not be posted (the start's repair, watch.ts recover, tries
     // again) answers into its own room (A3 rule 1); B-054: none for the person's own chat-free to-do.
-    const conversationId = message?.conversationId ?? task?.conversationId ?? (task ? this.askRoom(task, input.by) : undefined);
+    const conversationId = message?.conversationId ?? task?.conversationId ?? (task && !input.tick ? this.askRoom(task, input.by) : undefined);
     if (!task && !message) throw new WorkforceError('not_found', 'Message not found.');
     const block = task?.widget;
     const blockKey = typeof block?.id === 'string' && block.id ? block.id
@@ -250,14 +250,20 @@ export class HumanTodos {
         draft.ledger = { ...draft.ledger, doneCount: count };
         draft.at = next;
         if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(next).toISOString(), repeat };
-      }));
+      }, input.tick?.rev), input.tick);
     } else if (task) {
-      view = this.t.finish(task.id, { status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer }, input.by);
+      view = this.t.finish(task.id, { status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer, tick: input.tick }, input.by);
     }
     // The person's line (with the answer's files; only in a chat) and, for the first answer, the author's wake.
     const question = asked ? titleForBlock(asked) : task?.title; // review fix: which ask this line answers
-    postAnswer({ ...s, tasks: this.t }, { conversationId, text, summary, question, by: input.by, message, task, blockKey, receiptKey, clientId: input.clientId, files, wake: first });
-    releaseAppFiles(s, block, files.map((file) => file.attachment.fileId)); // the takes it did not hand back go
+    const publish = () => {
+      // Making the room can itself publish events. A personal tick waits for commit for that too.
+      const room = conversationId ?? (task && input.tick ? this.askRoom(task, input.by) : undefined);
+      postAnswer({ ...s, tasks: this.t }, { conversationId: room, text, summary, question, by: input.by, message, task, blockKey, receiptKey, clientId: input.clientId, files, wake: first });
+      releaseAppFiles(s, block, files.map((file) => file.attachment.fileId)); // the takes it did not hand back go
+    };
+    if (input.tick) input.tick.effects.push(publish);
+    else publish();
     return view;
   }
 

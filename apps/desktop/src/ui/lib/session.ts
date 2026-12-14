@@ -20,6 +20,8 @@ import { RpcError } from './rpc-error.ts';
 
 /** The last `session.info` answer (kept over a failed one); null before the first. */
 export const session = signal<SessionInfo | null>(null);
+/** Only store.loadAll's current claimed-port admission can enable the PC list. */
+export const ownerTodoSession = signal<(() => boolean) | null>(null);
 
 const allowed = computed(() => new Set<string>(session.value?.allowedMethods ?? []));
 const needsHttps = computed(() => new Set<string>(session.value?.insecure ?? []));
@@ -54,6 +56,7 @@ export async function loadSession(call: (method: 'session.info') => Promise<Sess
 
 /** True when this connection may call `method` (reactive inside components). */
 export function can(method: MethodName): boolean {
+  if (method === 'todos.personal' || method === 'todos.tick') return ownerTodoSession.value?.() === true;
   const info = session.value;
   if (!info) return assumeOwner;
   return info.kind === 'owner' || allowed.value.has(method);

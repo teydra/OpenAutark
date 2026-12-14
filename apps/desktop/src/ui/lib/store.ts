@@ -26,7 +26,7 @@ import { desktopPort, rpc, RpcError } from './rpc.ts';
 import { route } from './router.ts';
 import { isMobile } from './platform.ts';
 import { loadSnapshots } from './load.ts';
-import { can, loadSession, session } from './session.ts';
+import { can, loadSession, ownerTodoSession, session } from './session.ts';
 import { countNow } from '../../shared/model/todo-later.ts';
 import { loadPeople, personName } from './people.ts';
 import { loadDay, setDaySession, setDayZone } from './day-store.ts';
@@ -191,7 +191,7 @@ export async function loadModels(refresh = false, current?: () => boolean): Prom
 }
 
 // Each Electron load, including a refresh on the same port, retires the last one before session.info.
-// The retained session still drives can() as before. It cannot admit a calendar or revive an old attempt.
+// The retained session still drives can() as before. It cannot admit a calendar or personal list.
 let retireLoad: (() => void) | undefined;
 function beginDesktopLoad(port: NonNullable<typeof desktopPort>) {
   retireLoad?.();
@@ -204,6 +204,7 @@ function beginDesktopLoad(port: NonNullable<typeof desktopPort>) {
     if (!live) return;
     live = false;
     stopZone?.();
+    ownerTodoSession.value = null;
     setDaySession(null);
   };
   const stop = effect(() => {
@@ -222,6 +223,10 @@ function beginDesktopLoad(port: NonNullable<typeof desktopPort>) {
       const timezone = computed(() => settings.value?.profile?.timezone);
       stopZone = effect(() => setDayZone(timezone.value));
       if (can('calendar.list')) setDaySession(current);
+      if (expected.kind === 'owner' && expected.secure === true && expected.person === undefined
+        && expected.allowedMethods.includes('todos.personal') && expected.allowedMethods.includes('todos.tick')) {
+        ownerTodoSession.value = current;
+      }
     },
   };
 }

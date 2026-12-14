@@ -113,7 +113,7 @@ export class TestClient {
   readonly detach: () => void;
   private nextId = 1;
 
-  constructor(server: RpcServer, scope: ClientScope) {
+  constructor(server: Pick<RpcServer, 'attach'>, scope: ClientScope) {
     const pair = memoryConnection();
     this.raw = pair.client;
     this.detach = server.attach(pair.server, scope);

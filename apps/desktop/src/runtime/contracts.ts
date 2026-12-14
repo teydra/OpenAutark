@@ -16,7 +16,7 @@ import type {
 import type {
   CreateTaskInput, Schedule, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
 } from '../shared/model/tasks.ts';
-import type { FinishInput, TaskPatch } from './tasks/service.ts';
+import type { FinishInput, PendingTick, TaskPatch } from './tasks/service.ts';
 import type { CardAnswer } from './tasks/cards.ts';
 import type { NextRoute } from './agents/next-route.ts';
 import type { Handoff, KnowledgeHit, KnowledgeItem, KnowledgeQuery, ModeInfo, SkillInfo } from '../shared/model/knowledge.ts';
@@ -184,7 +184,7 @@ export interface TaskService {
   ingestBlocks(message: Message, blocks: UiBlock[], indexes?: number[]): TaskView[];
   /** The person answered a widget/to-do: store, post their line, wake the author; {declined: true, reason?} with
    *  `decline` (todos.decline) drops it instead (tasks/decline.ts). A mini-app's data never declines. */
-  answer(input: { taskId?: string; messageId?: string; blockIndex?: number; answer: unknown; by: string; clientId?: string; decline?: boolean }): TaskView | undefined;
+  answer(input: { taskId?: string; messageId?: string; blockIndex?: number; answer: unknown; by: string; clientId?: string; decline?: boolean; tick?: PendingTick }): TaskView | undefined;
   /** "Show as" another widget; `repeat` (with 'timer') makes the to-do repeat at its time. */
   changeWidget(id: string, type: string, repeat?: TodoRepeat): TaskView;
   /** A to-do waits until `until` and rings again (no receipt, nobody woken). */

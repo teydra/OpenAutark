@@ -11,8 +11,8 @@
 //            and the handler with the tools' own validator (tools/validate.ts), so a key the method does not take, a wrong
 //            type or a missing required key is a bad_request; rpc.methods hands out the schema itself. The handler still
 //            reads its values with rpc/params.ts (ids, lengths, defaults), but keeps no key list of its own.
-// The owner's window and every paired phone or browser of theirs (a device token is the owner's, one tier) call every
-// method under that one rule. The server (server.ts), session.info (with the methods that would need a secure transport)
+// The owner's paired phones and browsers share one tier. An ownerPc method requires the renderer port and a
+// verified local owner. The server (server.ts), session.info (with the methods that would need a secure transport)
 // and rpc.methods read this statement; nothing else lists who may do what.
 // C8: an external agent (scope kind 'external', bridges/external-agents.ts) reaches only methods registered `external`
 // (one handler for every caller, point 22 – it works through who calls, rpc/actor.ts) or with an external variant
@@ -37,6 +37,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 /** One method's statement at its registration (see the header). */
 export interface MethodSpec {
   agent: RpcNeed;
+  ownerPc?: true;
   secure?: true;
   params: JsonSchema;
   /**
@@ -49,6 +50,8 @@ export interface MethodSpec {
 
 /** What the server checks for a call: the method's transport rule, and which other kinds of caller reach their variants. */
 export interface CallRule {
+  /** The Electron renderer only. The handler also verifies the PC's current owner. */
+  ownerPc?: true;
   secure?: true;
   /** F-52: people of the organisation reach the person variant; F13 'ceo': only a CEO. */
   person?: 'member' | 'ceo';
@@ -67,6 +70,8 @@ export interface HandlerContext {
   topics: Set<Topic>;
   /** Aborted when the connection closes (long calls may observe it). */
   signal: AbortSignal;
+  /** Existing local identity on the desktop port only. Never read from the request or scope. */
+  ownerPc?: string;
   /** Send this request's result now, if its next synchronous step will disconnect the caller. */
   replyNow?(result: unknown): void;
   /** Set by the server: owner, or a device on a secure transport. Absent counts as not secure. */
@@ -100,6 +105,7 @@ export class HandlerTable {
     const run = guarded(method, spec.agent, handler as unknown as Handler<MethodName>);
     const checked: Handler<MethodName> = (params, ctx) => { checkParams(spec.params, params); return run(params, ctx); };
     const rule: CallRule = {
+      ...(spec.ownerPc ? { ownerPc: true as const } : {}),
       ...(spec.secure ? { secure: true as const } : {}), ...(spec.external ? { external: true as const } : {}),
       ...(spec.person ? { person: spec.person } : {}),
     };
@@ -187,11 +193,18 @@ export function secureScope(scope: ClientScope): boolean {
   return scope.kind === 'owner' || (scope.kind === 'device' && scope.secure === true);
 }
 
+/** The exact port scope assigned by entry-electron. Main, CLI and agent scopes cannot stand in for it. */
+export function ownerWindow(scope: ClientScope): boolean {
+  return scope.kind === 'owner' && scope.desktop === true && scope.person === true
+    && Object.keys(scope).every(key => key === 'kind' || key === 'desktop' || key === 'person');
+}
+
 /**
  * Why `scope` may not call a method with `rule`: 'scope' (a caller the method is not open to), 'insecure' (open to it, but
  * only over a secure transport and this one is plain LAN http – absent `secure` counts as plain), or undefined.
  */
 export function scopeDenial(rule: CallRule, scope: ClientScope): 'scope' | 'insecure' | undefined {
+  if (rule.ownerPc) return ownerWindow(scope) ? undefined : 'scope';
   const transport = (secure: boolean | undefined) => (secure === true && (scope as { secure?: boolean }).secure !== true ? 'insecure' : undefined);
   switch (scope.kind) {
     case 'owner': return undefined;
