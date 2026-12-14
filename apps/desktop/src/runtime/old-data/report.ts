@@ -56,14 +56,13 @@ const names = (list: readonly string[]) => (list.length ? list.join(', ') : 'non
 /** True when something was not taken over – then the person is asked whether their AI should try (consent.ts). */
 export function leftOver(t: Takeover): boolean {
   return t.database === 'unreadable' || t.agents.length > 0 || t.chats.count > 0 || t.tasks > 0 || t.secrets.unreadable.length > 0 || t.secrets.failed.length > 0
-    || t.left.length > 0 || t.workspaceInside || Object.keys(t.memory.keyed).length > 0;
+    || t.left.length > 0 || t.workspaceInside;
 }
 
 /** REPORT.md. */
 export function reportText(t: Takeover): string {
   const old = t.source;
   const taken = [
-    `- Memory notes: ${t.memory.copied} copied into memory/${t.memory.skipped ? ` (${t.memory.skipped} were already there)` : ''}.`,
     ...(t.workspaceInside ? [`- Shared skills: ${t.skills.copied} (${names(t.skills.names)}).`] : []),
     `- Settings: ${names(t.settings)}.`,
     ...(t.theme ? ['- Your look (theme.css).'] : []),
@@ -76,7 +75,6 @@ export function reportText(t: Takeover): string {
     const where = agent.folder ? ` – ${path.join(old, 'agents', agent.folder)}${files.length ? ` (${files.join(', ')})` : ''}` : '';
     return `  - ${agent.name}${agent.role ? ` (${agent.role})` : ''}${agent.archived ? ', archived' : ''}${where}`;
   });
-  const keyed = Object.entries(t.memory.keyed).map(([folder, n]) => `memory/${folder}/ (${n} notes)`);
   const notTaken = [
     ...(t.database === 'unreadable' ? [`- The database could not be read${t.problem ? ` (${t.problem})` : ''}. Chats, tasks, agents' settings and secrets inside it are not here.`] : []),
     ...(t.database === 'read' && t.problem ? [`- The database was only partly read (${t.problem}).`] : []),
@@ -85,7 +83,6 @@ export function reportText(t: Takeover): string {
     ...(t.chats.cut ? [`- ${t.chats.cut} chats did not fit into the readable files (50 MB in all).`] : []),
     ...(t.secrets.unreadable.length ? [`- Secrets this PC can no longer decrypt (their key belonged to the old folder): ${names(t.secrets.unreadable)}. Enter them again.`] : []),
     ...(t.secrets.failed.length ? [`- Secrets this version does not accept: ${names(t.secrets.failed)}.`] : []),
-    ...(keyed.length ? [`- Memory of old agents, spaces and chats: ${keyed.join(', ')} in ${path.join(old, 'memory')}.`] : []),
     ...(t.workspaceInside ? [`- Your workspace files and projects: ${path.join(old, 'workspace')}.`] : []),
     ...t.left.map((item) => `- ${item.what}: ${path.join(old, item.entry)}.`),
   ];
@@ -101,7 +98,7 @@ export function reportText(t: Takeover): string {
     '',
     '## Not taken over',
     '',
-    ...(notTaken.length ? notTaken : ['- Nothing.']),
+    ...(notTaken.length ? notTaken : ['- No other items identified.']),
     '',
     '## What can go wrong when someone recovers the rest',
     '',
