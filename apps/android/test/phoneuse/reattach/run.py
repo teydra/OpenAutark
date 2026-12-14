@@ -1,7 +1,13 @@
 """Isolated offline JVM fixture. Keep Android stand-ins out of the regular relay test classpath."""
+from argparse import ArgumentParser
 from pathlib import Path
-from subprocess import run
+from subprocess import PIPE, run
 from tempfile import TemporaryDirectory
+
+parser = ArgumentParser(description=__doc__)
+parser.add_argument("--java", required=True)
+parser.add_argument("--javac", required=True)
+args = parser.parse_args()
 
 here = Path(__file__).resolve().parent
 app = here.parents[2] / "app/src/main/java/com/teydralab/autark/android"
@@ -134,5 +140,9 @@ with TemporaryDirectory() as out:
         parent = " extends " + base if base else ""
         source.write_text(f"package {namespace}; public class {cls}{parent} {{\n{body}\n}}", encoding="utf-8")
         sources.append(source)
-    run(["javac", "-encoding", "UTF-8", "-cp", out, "-d", out, *sources], check=True)
-    run(["java", "-cp", out, package + ".phoneuse.ConsentReattachTest"], check=True, timeout=15)
+    run([args.javac, "-encoding", "UTF-8", "-cp", out, "-d", out, *sources], check=True)
+    fixture = run([args.java, "-cp", out, package + ".phoneuse.ConsentReattachTest"],
+                  check=True, timeout=15, stdout=PIPE, text=True)
+    if fixture.stdout != "ConsentReattachTest PASS (1 test, 12 checks)\n":
+        raise SystemExit(f"Unexpected ConsentReattachTest output: {fixture.stdout!r}")
+    print(fixture.stdout, end="")

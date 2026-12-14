@@ -1,4 +1,4 @@
-// Run with python3 apps/android/test/phoneuse/reattach/run.py from the repository root.
+// Run with python3 apps/android/test/phoneuse/reattach/run.py --java <java> --javac <javac> from the repository root.
 package com.teydralab.autark.android.phoneuse;
 
 import com.teydralab.autark.android.relay.Json;
@@ -8,12 +8,13 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 public final class ConsentReattachTest {
+    private static int checks;
     private final PeerChannel peer = new PeerChannel();
     private final PageLink page = new PageLink(() -> peer, Runnable::run);
 
     public static void main(String[] args) throws InterruptedException {
         new ConsentReattachTest().run();
-        System.out.println("ConsentReattachTest passed");
+        System.out.println("ConsentReattachTest PASS (1 test, " + checks + " checks)");
     }
 
     private void run() throws InterruptedException {
@@ -62,5 +63,6 @@ public final class ConsentReattachTest {
 
     private static void check(boolean ok, String message, Object actual) {
         if (!ok) throw new AssertionError(message + " (" + actual + ")");
+        checks++;
     }
 }
