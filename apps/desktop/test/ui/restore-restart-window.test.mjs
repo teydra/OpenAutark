@@ -59,6 +59,18 @@ test('a refused restore keeps the running desktop and its chats intact', { timeo
   rpc = await connect(info.port, info.token);
   const manager = (await rpc.call('agents.list')).find(agent => agent.template === 'manager');
   const local = await rpc.call('chats.create', { title: 'Kept on this desktop', agentIds: [manager.id] });
+  await page.evaluate(() => { location.hash = '#/chats'; });
+  const titles = page.locator('.chat-list .row-title');
+  await titles.filter({ hasText: local.title }).waitFor({ timeout: 20_000 });
+  const original = await rpc.call('chats.get', { id: local.id });
+  // Independent companies can issue the same user.device.counter stamp. Compare the
+  // whole local inventory, including hidden chats, without relying on list order.
+  const inventory = async () => (await rpc.call('chats.list', { includeHidden: true }))
+    .map(({ id, title, createdAt }) => ({ id, title, createdAt }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const before = await inventory();
+  assert.ok(before.some(chat => chat.id === local.id && chat.title === local.title));
+  assert.ok(!before.some(chat => chat.title === foreign.title));
   await page.evaluate(() => { location.hash = '#/settings/about'; });
   const restoreRow = await checkSettingsRestore(page, profile, backup.path);
   await restoreRow.scrollIntoViewIfNeeded();
@@ -69,12 +81,10 @@ test('a refused restore keeps the running desktop and its chats intact', { timeo
   await page.emulateMedia({ colorScheme: 'light' });
 
   await page.evaluate(() => { location.hash = '#/chats'; });
-  const titles = page.locator('.chat-list .row-title');
   await titles.filter({ hasText: local.title }).waitFor({ timeout: 20_000 });
   assert.equal(await titles.filter({ hasText: foreign.title }).count(), 0);
-  const chats = await rpc.call('chats.list', { includeHidden: true });
-  assert.ok(chats.some(chat => chat.id === local.id));
-  assert.ok(!chats.some(chat => chat.id === foreign.id));
+  assert.deepEqual(await rpc.call('chats.get', { id: local.id }), original);
+  assert.deepEqual(await inventory(), before, 'same local chats and no imported chats');
   const status = await rpc.call('system.restoreStatus');
   assert.equal(status.staged, undefined);
   assert.equal(status.last, undefined);

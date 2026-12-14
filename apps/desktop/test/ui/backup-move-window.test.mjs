@@ -16,6 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { connect } from '../e2e/lib/runtime-client.mjs';
+import { runtimeInfo } from './lib/runtime-info.mjs';
 import { checkSettingsRestore } from './lib/restore-checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -42,8 +44,9 @@ test('backups go to the data folder without Electron\'s own entries; the next st
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-backup-move-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
-  let current;
+  let current, rpc;
   t.after(async () => {
+    rpc?.close();
     await current?.app.close().catch(() => undefined);
     if (!process.env.SCREENSHOTS) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
   });
@@ -81,8 +84,18 @@ test('backups go to the data folder without Electron\'s own entries; the next st
   current = undefined;
 
   // 2. The next start: the backup is still there and Restore refuses to stage it.
+  const launchedAt = Date.now();
   current = await launch(profile);
   ({ page, size } = current);
+  // The shell can precede the initial 'up'. Wait for this launch's renderer to
+  // show a chat absent from the backup before watching every runtime transition.
+  const info = await runtimeInfo(profile, 60_000, launchedAt);
+  rpc = await connect(info.port, info.token);
+  const manager = (await rpc.call('agents.list')).find(agent => agent.template === 'manager');
+  const local = await rpc.call('chats.create', { title: 'Added after backup', agentIds: [manager.id] });
+  await page.evaluate(() => { location.hash = '#/chats'; });
+  await page.locator('.chat-list .row-title', { hasText: local.title }).waitFor({ timeout: 20_000 });
+  const original = await rpc.call('chats.get', { id: local.id });
   await page.evaluate(() => { location.hash = '#/settings/about'; });
   const restoreRow = await checkSettingsRestore(page, profile, made);
   await restoreRow.scrollIntoViewIfNeeded();
@@ -99,6 +112,11 @@ test('backups go to the data folder without Electron\'s own entries; the next st
     assert.ok(overflow <= 1, `no horizontal page scroll at ${width} px (${overflow}px)`);
   }
 
+  // This socket does not reconnect, even if a replacement reuses the port.
+  assert.deepEqual(await rpc.call('chats.get', { id: local.id }), original);
+  const status = await rpc.call('system.restoreStatus');
+  assert.equal(status.staged, undefined);
+  assert.equal(status.last, undefined);
   t.diagnostic(`screenshots: ${shots}`);
   assert.deepEqual(relevant(current.errors), [], 'no renderer errors');
 });
