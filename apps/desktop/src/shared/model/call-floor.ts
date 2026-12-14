@@ -11,13 +11,15 @@
 export type FloorSignal = 'speaking' | 'next' | 'wants' | 'listening';
 export const FLOOR_SIGNAL_ORDER: readonly FloorSignal[] = ['speaking', 'next', 'wants', 'listening'];
 
-/** An agent's wish to speak, from the listener pass. One per agent: a new one replaces the old. */
+/** An agent's place in line: a wish to speak from the listener pass, or a turn the person asked for by name. One per agent. */
 export interface FloorBid {
   agentId: string;
   /** ≤ FLOOR_ABOUT_CHARS, in the call's language, shown on the chip and given to the agent when it gets the floor. */
   about: string;
   at: number;
   expiresAt: number;
+  /** The person named this agent: it gets its turn whatever the AI chain says, and no pass takes it away. */
+  named?: true;
 }
 
 export interface FloorState {
@@ -25,19 +27,23 @@ export interface FloorState {
   person?: number;
   /** The agent brought in and not yet speaking. Withdrawn back to the queue head when the person starts to speak. */
   next?: { agentId: string; why: 'named' | 'tap' | 'bid'; about?: string; at: number };
-  /** Waiting bids, oldest first (FIFO). */
+  /** Who speaks after `next`: the agents named in the person's final first, in the order said, then bids, first in first out. */
   queue: FloorBid[];
   /** AI turns since the person's last turn. */
   aiChain: number;
   /** The speaking agent's last sign of life (its answer's start or a delta) – the dead-holder guard reads it. */
   aliveAt?: number;
+  /** The free voice holds the floor: it sends no deltas, so the holder keeps it until then at the latest. */
+  until?: number;
+  /** Its words are written and the device only still reads them aloud. */
+  read?: true;
 }
 
 /** What the floor reads from the call as it is now – passed in, never copied into FloorState. */
 export interface FloorView {
   /** The agent the voice speaks as now (CallAgentState.speaking). */
   speaking?: string;
-  /** Agents with role 'listening'. */
+  /** The agents that may bid: every agent in the call or listening to it, but its lead. */
   listening: readonly string[];
   /** When the person's newest final line was heard (the hub's lines) – a pass that read an older one is dropped. */
   heard?: number;
@@ -50,10 +56,14 @@ export type FloorInput =
   | { t: 'person'; phase: 'start' | 'final'; at: number }
   /** Agents named in the person's final (names.ts namedAgents, computed once on the gate path). */
   | { t: 'named'; agentIds: string[]; at: number }
-  /** The voice's answer as an agent: started, a delta (keeps a live holder alive), done or its session ended. */
-  | { t: 'answer'; agentId: string; phase: 'start' | 'delta' | 'done' | 'end'; at: number }
-  /** A listener pass's bids; heard: the newest final it read – a pass older than the newest final is dropped. */
-  | { t: 'bids'; bids: Array<{ agentId: string; about: string }>; heard: number; at: number }
+  /** The voice's answer as an agent: started, a delta (keeps a live holder alive), done or its session ended. The free
+   *  voice sends `until` with its start, and `said` once its words are written: the device reads them until `until` at the
+   *  latest – `done` ends it sooner. */
+  | { t: 'answer'; agentId: string; phase: 'start' | 'delta' | 'done' | 'end'; until?: number; at: number }
+  | { t: 'answer'; agentId: string; phase: 'said'; until: number; at: number }
+  /** A listener pass's bids; heard: the newest final it read – a pass older than the newest final is dropped. asked: the
+   *  agents that waited and were put to the pass again – one it does not bid for again leaves the line. */
+  | { t: 'bids'; bids: Array<{ agentId: string; about: string }>; asked?: readonly string[]; heard: number; at: number }
   /** The person's taps: "Let speak" and "Not now". */
   | { t: 'tap'; op: 'grant' | 'dismiss'; agentId: string; at: number }
   | { t: 'tick'; at: number };

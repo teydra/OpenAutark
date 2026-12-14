@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Task } from '../../shared/model/tasks.ts';
 import { wallOf, wallTime } from '../../shared/text/when.ts';
-import { calendarWindow, dayClock, dayRange, dayZone, loadDay } from '../lib/day-store.ts';
+import { calendarWindow, dayClock, dayRange, daySession, dayZone, loadDay } from '../lib/day-store.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { Header } from '../lib/header.tsx';
 import { isMobile, todoClock, todos } from '../lib/store.ts';
@@ -26,9 +26,9 @@ import { hiddenSources, watchSources } from './calendar-sources.ts';
 import { DayLine } from './DayLine.tsx';
 import { busyDays, dayAgenda, nextUp } from './day-preview.ts';
 import { DayList, NextUp } from './DayPreview.tsx';
-import { lineDays, windowSpan } from './day-strip.ts';
+import { lineDays } from './day-strip.ts';
 import { waitingCards } from '../../shared/model/waiting-cards.ts';
-import { finished, runningTasks, taskIndex, watchFinished } from './page-data.ts';
+import { finished, runningTasks, taskIndex, usePageDays, watchFinished } from './page-data.ts';
 import { childrenOf, pageLists, questLines, type QuestLine } from './page-model.ts';
 import { openTask } from './jump.ts';
 import { calendarSpan, followRouteDay, keepView, linePaged, oneColumn, otherOnly, routePart, settleKept, shownDay, type PageScope } from './page-state.ts';
@@ -121,8 +121,10 @@ export function TasksPage(props: { scope?: PageScope }) {
   const dayEnd = wallTime(shiftDate(today, 1), 0, zone);
   useEffect(() => watchFinished(dayStart), [dayStart]);
   useEffect(() => { ensureSchedules(); return watchSources(); }, []);
-  const span = windowSpan(date, today, days);
+  const mode = daySession && (wide ? calendarSpan.value : oneColumn.value);
+  const { span, view, stripRows } = usePageDays(date, today, days, zone, [scope, wide, mode]);
   useEffect(() => { // the shown day's week (the day and week views), the line's days (dots) and on today the next two (Next)
+    if (view) return;
     const range = dayRange(span.first, zone, span.days);
     const window = calendarWindow.peek();
     if (!window || window.from > range.from || window.to < range.to) void loadDay(range);
@@ -137,7 +139,7 @@ export function TasksPage(props: { scope?: PageScope }) {
     index, todos: todos.value, finished: finished.value, cards, running: runningTasks.value, schedules: schedules.value, now, dayStart, dayEnd,
     otherOnly: otherOnly.value, children, ...(owner ? { owner } : {}),
   }), [index, todos.value, finished.value, cards, runningTasks.value, schedules.value, Math.floor(now / 60_000), dayStart, dayEnd, otherOnly.value, children, owner]);
-  const windowList = calendarWindow.value?.list;
+  const windowList = (view?.window ?? calendarWindow).value?.list;
   const windowTasks = windowList?.tasks;
   const lookup = (id: string) => index.get(id) ?? windowTasks?.find((task) => task.id === id);
   const rows = windowList?.events ?? [];
@@ -146,7 +148,7 @@ export function TasksPage(props: { scope?: PageScope }) {
 
   const searching = scope === 'main' && taskSearch.value.query.trim() !== '';
   const calendar = (
-    <TaskCalendar scope={scope} date={date} today={today} span={wide ? calendarSpan.value : 'day'} lookup={lookup} hidden={hiddenSources.value} now={now} readOnly={past} todayButton={!wide} />
+    <TaskCalendar view={view} scope={scope} date={date} today={today} span={wide ? calendarSpan.value : 'day'} lookup={lookup} hidden={hiddenSources.value} now={now} readOnly={past} todayButton={!wide} />
   );
   const list = (
     <section class="tasks-list" aria-label="Tasks">
@@ -160,7 +162,7 @@ export function TasksPage(props: { scope?: PageScope }) {
       )}
     </section>
   );
-  const head = <DayLine scope={scope} date={date} today={today} days={days} busy={busyDays(rows, days, zone, hiddenSources.value)} wide={wide} onCount={setCount} />;
+  const head = <DayLine view={view} scope={scope} date={date} today={today} days={days} busy={busyDays(stripRows ?? rows, days, zone, hiddenSources.value)} wide={wide} onCount={setCount} />;
   return (
     <div ref={root} class={`tasks-page${wide ? ' wide' : ' narrow'}${scope === 'pane' ? ' in-pane' : ''}`}>
       {scope === 'main' && !phone ? <Header zone="main" class="tasks-header" title={head} search={searchState()} /> : <div class="tasks-toolbar">{head}</div>}
