@@ -73,7 +73,6 @@ function groupName(group: Group): string {
 }
 
 function author(by: string): string {
-  if (by === 'subconscious') return 'Subconscious';
   if (by === HUMAN_ID) return 'You';
   const name = agentName(by);
   return name === 'Former member' ? by : name;

@@ -8,6 +8,7 @@
 // vault's redactor (redacted.ts – the one choke point at the engine-call boundary).
 // Never: routes (router does) or starts processes at construction time (engines start lazily).
 
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { EngineId } from '../../shared/model/providers.ts';
 import type { AccountLimits, Account } from '../../shared/model/providers.ts';
@@ -26,7 +27,7 @@ import type { SecurityLookup } from './codex/native-gate.ts';
 import { redactedEngine, type RedactLookup } from './redacted.ts';
 import type { FetchFn } from './http/common.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { engineCwd, homeRoots } from '../system/paths.ts';
+import { engineCwd } from '../system/paths.ts';
 import { agentEnv } from './wf-shim.ts';
 import type { ManagedPathStore } from './managed-path.ts';
 
@@ -64,11 +65,6 @@ export class EngineRegistry implements EngineRegistryContract {
   }
 }
 
-/** B-048 E2: where Claude Code transcripts rebuilt by the app live (<data>/engine-transcripts/claude). */
-export function claudeTranscriptsDir(data: string): string {
-  return path.join(data, 'engine-transcripts', 'claude');
-}
-
 /** Default wiring used by the composition root. */
 export function createEngineRegistry(deps: {
   supervisor: Supervisor; finder: ExecutableFinder; paths: { temp: string; data: string; accounts?: string }; version: string;
@@ -87,15 +83,15 @@ export function createEngineRegistry(deps: {
 }): EngineRegistry {
   const http = { apiKey: deps.apiKey, fetch: deps.fetch };
   const processCwd = engineCwd(deps.paths);
+  // Earlier versions wrote rebuilt session copies here; nothing reads them any more, and they hold chat history.
+  void rm(path.join(deps.paths.data, 'engine-transcripts'), { recursive: true, force: true }).catch(() => undefined);
   let shared: NodeJS.ProcessEnv | undefined;
   const env = () => (shared ??= agentEnv(deps.paths.data));
   const factories: EngineFactories = {
     codex: () => new CodexEngine({ supervisor: deps.supervisor, finder: deps.finder, cwd: processCwd, version: deps.version, onLimits: deps.onLimits, log: deps.warn, env: env(), security: deps.security, tempDir: deps.paths.temp, managed: deps.managed }),
-    // B-048 E2: rebuilt transcripts live in the app's data folder; only the app's own homes may take the 'project' tier.
     claude: () => new ClaudeEngine({
       supervisor: deps.supervisor, finder: deps.finder, tempDir: deps.paths.temp, env: env(),
-      transcriptsDir: claudeTranscriptsDir(deps.paths.data), accountsRoots: homeRoots(deps.paths), security: deps.security, // the plans' homes (Paths.accounts) and <data>/accounts
-      managed: deps.managed, lifecycle: deps.lifecycle,
+      security: deps.security, managed: deps.managed, lifecycle: deps.lifecycle,
     }),
     openai: () => new OpenAiEngine(http),
     anthropic: () => new AnthropicEngine(http),

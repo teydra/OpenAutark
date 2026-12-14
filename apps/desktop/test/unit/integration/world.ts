@@ -113,9 +113,6 @@ export function boot(options: { agents: Agent[]; db?: Db; clock?: ManualClock; b
     paths: { workspace: 'workspace', temp: 'temp' },
     secrets: { redact: (value: string) => value },
     mcp: { lease: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'lease', release: () => {} }) },
-    subconscious: {
-      verify: async () => ({ ok: true, reason: '', checked: false }),
-    },
     context: {
       prompt: () => ({ stable: 'You are an agent of the workforce.', volatile: '' }),
       prepare: async () => {},

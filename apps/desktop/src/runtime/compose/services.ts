@@ -116,7 +116,6 @@ import { LocalSpeech } from '../voice/local/service.ts';
 import { LocalSpeechAuto } from '../voice/local/auto.ts'; // B-058 G1
 import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
-import '../contracts/evidence.ts';
 import '../contracts/numbers.ts';
 import { createNumbers } from '../numbers/index.ts'; // identity-sync P4: s.numbers
 
@@ -333,7 +332,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.usage.start();
   startSecurityLog({ bus, settings, kv: new KvRepo(db), now: () => clock.now() }); // Settings › Security's change log (settings/security-log.ts)
   securityTopics(s); // Sicher-Runde: the topic files' watcher entry exists before the first turn (security/topics.ts)
-  s.subconscious = {} as RuntimeServices['subconscious']; // gone (runtime/subconscious deleted); its optional calls find nothing
   knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher, chats get tagged; stop step 'memory'
   const localSpeech = new LocalSpeech({ services });
   s.stt = new Transcriber({ services, local: localSpeech }); // dictation (RPC voice) and agents hearing recordings; B-047 D14: local speech models

@@ -245,7 +245,7 @@ export interface ModelInfo {
 
 /** Agent/chat level preference. Router stays inside these bounds. */
 export interface ModelPolicy {
-  pin?: string; // B-083: the agent's start model (undefined = chosen per task); its own model.set and its subconscious change a turn's model
+  pin?: string; // B-083: the agent's start model (undefined = chosen per task); its own model.set changes a turn's model
   /** B-083: who set the start model last and when (the agent reads it in "## Now"; a person's choice on the agent page names that person). */
   pinBy?: { name: string; at: number; self?: boolean };
   effort?: Effort; // fixed effort

@@ -18,7 +18,6 @@ import type { AgentActivity, RunStatus, WakeReason } from '../../shared/model/ru
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
-import type { SubconsciousTrace } from '../../shared/model/subconscious.ts';
 import type { ActionCategory, ToolSpec } from '../tools/types.ts';
 import { CODE_EXEC, CODE_WAIT } from '../engines/code-mode.ts'; // B-080: the script wrapper is no work in itself
 import type { SessionBinding } from './sessions.ts';
@@ -129,9 +128,7 @@ export interface TurnPlan {
   callId?: string;
   /** B-080: what this turn is asked – the routing category's text (the person's newest line, else the task); undefined: the mode's own category. */
   focus?: string;
-  /** What the subconscious shows this turn, as real tool calls in the main AI's history (subconscious/service.ts beforeTurn). */
-  trace?: SubconsciousTrace;
-  /** The model I am on with my last effort there; `explicit` when a request is in force on it (model.set, my task's or my subconscious's effort), `asked`/`category` as in RouteRequest. */
+  /** The model I am on with my last effort there; `explicit` when a request is in force on it (model.set or my task's effort), `asked`/`category` as in RouteRequest. */
   previous?: RouteRequest['previous'];
   /** The thread has a live session: the turn stays on its model (routing/router.ts). */
   boundary?: false;
@@ -171,8 +168,6 @@ export interface RoutedTurn {
   foldAt?: number;
   /** B-057 S6: the split parts whose results ("Split results") are in this turn's input (gathered when it ends 'done'). */
   splitParts?: string[];
-  /** The subconscious's calls for this turn (TurnPlan.trace), handed to the engine (EngineTurnInput.trace). */
-  trace?: SubconsciousTrace;
 }
 
 export interface AttemptResult {

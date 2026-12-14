@@ -28,7 +28,6 @@ import type { Device } from '../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../shared/model/runs.ts';
 import type { RunInitiatorEvidence, WakeInitiatorEvidence, WakeQueue } from './contracts/wakes.ts';
 export type * from './contracts/wakes.ts';
-import type { SubconsciousTrace } from '../shared/model/subconscious.ts';
 import type { FileRef, Settings, SettingsPatch } from '../shared/model/system.ts';
 import type { UiBlock } from '../shared/blocks/catalog.ts';
 import type { ActionDescription } from './tools/types.ts';
@@ -315,26 +314,6 @@ export interface ContextService {
   prepare?(input: { agentId: string; conversationId: string; sinceSeq: number }): Promise<void>;
 }
 
-/** One service for the subconscious: the routing call before a turn, the main AI's own call, and the small side-work around turns. */
-export interface Subconscious {
-  /** A running call reached its estimate: choose another interval in seconds or abort it. */
-  toolTimeout?(input: import('./tools/timeout.ts').ToolTimeoutInput & { agent: Agent; signal: AbortSignal }): Promise<import('./tools/timeout.ts').ToolTimeoutDecision>;
-  /** Verifies a task result against its done-condition (clean context). */
-  /** `checked` (addition, R3-C): false when no real check ran (no done-condition, no decision
-   * model, unsure or failed verifier) – then `ok` only means "do not reopen", not "verified".
-   * `fact` (addition, B-080): the failure is a runtime fact (a named file is missing, a link does not answer), not a
-   * model's doubt – only such a failure wakes the assignee (tasks/verification.ts). */
-  verify(task: Task, result: TaskResult): Promise<{ ok: boolean; reason: string; checked?: boolean; fact?: boolean }>;
-  /** Addition (01.11.2026), optional: what the main AI's history gets before this turn's model call – the trace kept for the thread; undefined = nothing. `said`: what people wrote for this turn; `woke` (v1, 14.11.2026): what other agents wrote for it; `taskText`: the turn's task as it reads it, its title and newest note (else its notes) – with content (`said` when a person wrote, else `woke` with content, else `taskText`), one call sets the turn's model and effort – not while a request of the agent's own or of its task (`taskId`) holds the turn –, opens the hits of the word search it chooses (first in the trace) and condenses context items whose job is done, and the turn waits for it, bounded (subconscious/service.ts, route-turn.ts, look.ts); `vision`: the turn shows an image (the call offers only models that see); `callId` (FIXES-3 D2): this turn answers a line of that running call (a task's turn too) – it does not wait for the call. `signal`: the turn's stop, which ends that call too. Never throws. */
-  beforeTurn?(input: { agent: Agent; thread: string; conversationId?: string; taskId?: string; mode?: string; said?: string; woke?: string; taskText?: string; vision?: boolean; callId?: string; signal?: AbortSignal }): Promise<SubconsciousTrace | undefined>;
-  /** Addition (01.11.2026), optional: a turn that never reached its engine gives back what beforeTurn gave it, a native turn the timeout decisions it could not take in (agents/native-timeout.ts); the next turn on the thread shows it. Never throws. */
-  putBack?(agentId: string, thread: string, trace: SubconsciousTrace): void;
-  /** Addition (01.11.2026), optional: the main AI's own call (tools/builtin/subconscious.ts): `ask` is any text; the answer is its tool output. Never throws. */
-  ask?(input: { agent: Agent; conversationId?: string; thread?: string; taskId?: string; mode?: string; ask: string; context?: 'none' | 'recent' | 'chat'; signal?: AbortSignal }): Promise<string>;
-  /** Addition (01.11.2026), optional: the person's Forget – a kept trace that mentions it goes. Never throws. */
-  forget?(match: (text: string) => boolean): void;
-}
-
 /** Everything a tool or module may reach. Filled by the composition root. */
 export interface RuntimeServices {
   clock: Clock;
@@ -355,7 +334,6 @@ export interface RuntimeServices {
   /** 08.12.2026: the turn gate's waits for memory now (agents/dispatch-memory.ts) – STATUS.md's Memory line reads it. */
   memoryWaits?: () => import('./agents/dispatch-memory.ts').MemoryWaitState | undefined;
   context: ContextService;
-  subconscious: Subconscious;
   decisions: DecisionService;
   catalog: ModelCatalog;
   router: Router;

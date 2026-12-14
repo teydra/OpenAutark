@@ -14,7 +14,7 @@ import { TaskWatcher } from '../../../src/runtime/tasks/watch.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 import { SchedulerImpl } from '../../../src/runtime/schedules/scheduler.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
-import type { DecisionService, Dispatcher, NotificationService, OrgService, RunJournal, RuntimeServices, Subconscious } from '../../../src/runtime/contracts.ts';
+import type { DecisionService, Dispatcher, NotificationService, OrgService, RunJournal, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { EventMap, EventName } from '../../../src/shared/api/events.ts';
 import type { AgentActivity, Run, RunItem, WakeReason } from '../../../src/shared/model/runs.ts';
@@ -96,7 +96,7 @@ export function fakeJournal() {
 }
 
 /** `db`: a database to run on (migrated here) instead of a new one in memory – a copy of a real company in a test that has one. */
-export function harness(options: { decisions?: DecisionService; subconscious?: Partial<Subconscious>; maxPerMinute?: number; runs?: RunJournal; db?: Db } = {}) {
+export function harness(options: { decisions?: DecisionService; maxPerMinute?: number; runs?: RunJournal; db?: Db } = {}) {
   const db = options.db ?? new Db(':memory:');
   migrate(db);
   const bus = new Bus(error => { throw error; });
@@ -119,7 +119,6 @@ export function harness(options: { decisions?: DecisionService; subconscious?: P
       activity: () => [...running],
     } as unknown as Dispatcher,
     decisions: options.decisions,
-    subconscious: options.subconscious as Subconscious | undefined,
     host: { onPower: (listener: (event: PowerEvent) => void) => { powerListeners.push(listener); return () => {}; } },
     log: { debug() {}, info() {}, warn() {}, error() {} },
     ...(options.runs ? { runs: options.runs } : {}),

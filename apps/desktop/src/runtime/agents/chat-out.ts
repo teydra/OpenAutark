@@ -56,7 +56,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { imitatedCall } from '../engines/rebuild-text.ts';
+import { imitatedCall } from '../engines/call-rules.ts';
 import { roomOf } from '../tasks/thread.ts';
 import { lineTarget, postLine, type ChatLevel } from './chat-line.ts';
 import { quotedTags, type InlineSeen } from './chat-quoted.ts';

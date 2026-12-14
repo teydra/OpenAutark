@@ -17,7 +17,7 @@
 // a tenth of the input price (CACHED_SHARE, Anthropic's and OpenAI's discount); the input the turn wrote into the cache
 // (Claude's cache writes) counts at the write price – the prior's priceCacheWritePerM, else the input price; the rest at
 // the input price.
-// Owns: tokenPrice, cachePrices (the write and read price of one model – splits/fork.ts, subconscious/route-turn.ts),
+// Owns: tokenPrice, cachePrices (the write and read price of one model – splits/fork.ts),
 // listPrice, attemptCost, combineCosts. Never: I/O, books spend (agents/turn-cost.ts does).
 
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';

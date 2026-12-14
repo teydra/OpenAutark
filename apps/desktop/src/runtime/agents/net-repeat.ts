@@ -14,7 +14,7 @@
 // Owns: that judgement. Never: posts or decides whether the outbox allows a fallback.
 
 import type { RuntimeServices } from '../contracts.ts';
-/** BEFUND §3 + 09.12.2026 (task 3.4.32): a final text that is a written call (rebuild-text.ts writtenCall) is never posted. The
+/** BEFUND §3 + 09.12.2026 (task 3.4.32): a final text that is a written call (engines/call-rules.ts writtenCall) is never posted. The
  * person who waits reads WRITTEN_CALL_LINE as a failed line with Retry; the next turn reads MIMICKED_NOTE. */
 export const MIMICKED_NOTE = 'My last turn ended with a tool call written as text ("[ran …]", "<tool>…" or its JSON). Nothing of it ran: a tool runs only as a real tool call.';
 export const WRITTEN_CALL_LINE = 'The model wrote its tool call as text instead of running it, so nothing ran. Press Retry, or pick a model that can use tools.';

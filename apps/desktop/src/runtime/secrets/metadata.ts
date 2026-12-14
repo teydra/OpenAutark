@@ -204,13 +204,6 @@ export function secretFinds(services: Pick<RuntimeServices, 'secrets'>, text: st
     .slice(0, limit);
 }
 
-/** The best entries for a text as catalog lines (redacted), for the subconscious's knowledge.find. */
-export function findSecretLines(services: Pick<RuntimeServices, 'secrets'>, query: string, limit = SECRET_FINDS): string[] {
-  let hits: SecretHit[] = [];
-  try { hits = secretFinds(services, query, limit); } catch { return []; }
-  return hits.map((hit) => `- ${services.secrets.redact(catalogLine(hit.entry, hit.entry.handles))}`);
-}
-
 /** The chat attachment lines of the secrets a message names (current metadata; ids that are gone are left out). */
 export function secretLines(services: RuntimeServices, _agentId: string, ids: string[] | undefined): string[] {
   if (!ids?.length) return [];

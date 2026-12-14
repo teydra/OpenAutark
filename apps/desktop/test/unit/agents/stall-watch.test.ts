@@ -9,7 +9,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { ManualClock } from '../fakes.ts';
 import { STALL_IDLE_MS, STALL_LOCAL_WAIT_MS, STALL_MESSAGE, STALL_TOOL_MS, StallWatch, sameFailure, stallError, stallLine } from '../../../src/runtime/agents/stall-watch.ts';
-import { MAX_COMMAND_SECONDS } from '../../../src/runtime/tools/timeout.ts';
+import { MAX_COMMAND_SECONDS } from '../../../src/runtime/tools/builtin/command.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
 import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { accountFailure, recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';

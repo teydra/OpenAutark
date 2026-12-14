@@ -10,7 +10,6 @@
 import type { EngineId, Effort } from '../../../shared/model/providers.ts';
 import type { CacheTokens, EngineEvent, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
-import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { ToolNames, addCache, contextText, isRecord, nearestEffort, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
 import { isNarration } from '../narration.ts';
 import { HttpEngine, splitInput, type LoopStep } from './base.ts';
@@ -191,12 +190,6 @@ export class AnthropicEngine extends HttpEngine {
       if (last?.role === 'user' && Array.isArray(last.content)) last.content = [...last.content, { type: 'text', text }];
       else messages.push({ role: 'user', content: [{ type: 'text', text }] });
     };
-    // The subconscious's calls: one assistant turn of tool_use blocks, all results in ONE user message. A request's first turn
-    // holds no thinking block yet, so nothing here is bound to thinking (a history of tool_use without thinking is valid).
-    const injectTrace = (calls: readonly TraceCall[]) => {
-      messages.push({ role: 'assistant', content: calls.map((call, index) => ({ type: 'tool_use', id: traceCallId(input.runId, index), name: names.wire(call.tool), input: call.args })) });
-      messages.push({ role: 'user', content: calls.map((call, index) => ({ type: 'tool_result', tool_use_id: traceCallId(input.runId, index), content: call.output })) });
-    };
-    return { step, addResults, addUserText, injectTrace };
+    return { step, addResults, addUserText };
   }
 }

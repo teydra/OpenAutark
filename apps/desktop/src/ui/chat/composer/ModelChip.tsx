@@ -10,7 +10,7 @@
 // Account details are informational. A suggestion cannot constrain billing or the route.
 // Everything here is a suggestion (B-083, owner 08.11.: "nur … ein kleiner Tipp"): a pick writes settings.modelHints –
 // 13.11.2026: information for the agent on the person's line (runtime/context/render.ts suggestionTag), never a route;
-// the agent or its subconscious set the model with model.set; Auto clears this agent's model, effort and
+// the agent sets the model with model.set; Auto clears this agent's model, effort and
 // temperature (pickPatch). A connection that may not change the chat sees a plain label.
 // Owns: the chip and its menu. Never: changes the agent's identity or global defaults, or routes.
 

@@ -18,8 +18,8 @@
 // Feedback F10/F21 (16.11.2026): agents.activity lists the runs of the person's other PCs too (deviceId set), and
 // runs.cancel of a run this PC does not have goes to the PC that runs it (devices/sync/live.ts cancelOn).
 // Feedback 20.11.2026 (2F66178A, "Could not stop Martin · Run not found." while the bar showed him working): a turn is
-// live (dispatcher.activity, the bar) from its start, but its run row is written only after the subconscious' look
-// before the turn (agents/turn-prepare.ts, up to ROUTE_WAIT_MS) – a Stop in that window found no row. Now a Stop asks
+// live (dispatcher.activity, the bar) from its start, but its run row is written only once the turn
+// is prepared (agents/turn-prepare.ts) – a Stop in that window found no row. Now a Stop asks
 // the dispatcher first; and the bar's Stop names the agent and the chat (agentId, chatId), so a bar a moment behind (that
 // run over, the same agent's next one running, here or on another PC) stops what that chat's bar shows now – nothing
 // of it running any more tells the bar again (stopShown).

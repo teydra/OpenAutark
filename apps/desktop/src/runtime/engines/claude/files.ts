@@ -1,0 +1,41 @@
+// The Claude Code engine's file operations (on this PC's disk; tests give in-memory ones) and where Claude Code keeps a
+// session's transcript: <home>/projects/<folder>/<id>.jsonl, found by listing folder names.
+// Never: reads a file of a home to find a transcript (folder names and file sizes only).
+
+import { promises as fsp } from 'node:fs';
+import * as path from 'node:path';
+
+export interface FileOps {
+  writeFile(file: string, data: string): Promise<void>;
+  readFile(file: string): Promise<Uint8Array>;
+  mkdir(dir: string): Promise<void>;
+  rm(file: string): Promise<void>;
+  /** Size in bytes, undefined when the file is missing. */
+  size(file: string): Promise<number | undefined>;
+  /** Names of the sub-folders of `dir` (none when it is missing). */
+  folders(dir: string): Promise<string[]>;
+}
+
+/** FileOps on this PC's disk (a written file readable by its owner only). */
+export const nodeFiles: FileOps = {
+  writeFile: (file, data) => fsp.writeFile(file, data, { mode: 0o600 }),
+  readFile: (file) => fsp.readFile(file),
+  mkdir: async (dir) => { await fsp.mkdir(dir, { recursive: true }); },
+  rm: (file) => fsp.rm(file, { force: true }),
+  size: (file) => fsp.stat(file).then((stat) => (stat.isFile() ? stat.size : undefined), () => undefined),
+  folders: (dir) => fsp.readdir(dir, { withFileTypes: true }).then((entries) => entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name), () => [] as string[]),
+};
+
+/**
+ * The transcript of session `id` in `home`; undefined when there is none – also for a ref that is no session id (a path or
+ * `project:` ref an earlier version's rebuild bound): such a session does not resume, the next turn starts fresh.
+ */
+export async function findTranscript(files: Pick<FileOps, 'folders' | 'size'>, home: string, id: string): Promise<string | undefined> {
+  if (/[\\/:]/.test(id)) return undefined;
+  const projects = path.join(home, 'projects');
+  for (const folder of await files.folders(projects)) {
+    const file = path.join(projects, folder, `${id}.jsonl`);
+    if ((await files.size(file)) !== undefined) return file;
+  }
+  return undefined;
+}

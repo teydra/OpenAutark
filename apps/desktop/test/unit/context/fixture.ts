@@ -1,4 +1,4 @@
-// Test fixture for package R3-C (context + subconscious): the chat/task harness plus a real
+// Test fixture for package R3-C (context): the chat/task harness plus a real
 // KnowledgeStore and run journal, and small fakes for settings, skills, modes, catalog,
 // files, permissions and decisions. Services are late-bound like the composition root does.
 

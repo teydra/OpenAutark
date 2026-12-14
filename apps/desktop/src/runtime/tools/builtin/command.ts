@@ -1,8 +1,9 @@
 // The command runner of shell.exec (files.ts): one shell command on this PC in a
-// folder the caller resolved, with adaptive timeout reviews, an output cap and the run's abort. B-080: the shell is
+// folder the caller resolved, with a time limit, an output cap and the run's abort. B-080: the shell is
 // the caller's ShellSpawn – files.ts defaultShell: PowerShell on Windows (7 where found, else 5.1), sh on macOS and Linux.
-// B-080 wave 3: output is decoded as UTF-8 per stream across reads, and each timeout review learns how many characters
-// the command printed since the review before (newOutputChars) – the one fact between a working call and a hung one.
+// B-080 wave 3: output is decoded as UTF-8 per stream across reads.
+// Time limit: the call's `timeoutSeconds`, else DEFAULT_COMMAND_SECONDS; then the app ends the command's own process tree
+// by PID – never by program name, other runs use the same executables (feedback 0B998EAF: a dev server held the pipes 4.8 h).
 // B-044: `env` adds variables; a value may hold secret://<id> handles, resolved at spawn by the vault
 // (secrets/handles.ts – owner 29.10.2026: every stored secret works in a command, any length – card data, CVCs and
 // 2FA codes included). The output has each value the command received masked by its handle (its raw and encoded
@@ -21,10 +22,17 @@ import { agentEnv, asAgent } from '../../engines/wf-shim.ts';
 import { ENV_NAME, MAX_ENV, handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
 import type { ActionDescription } from '../types.ts';
 import type { ShellSpawn } from './files.ts';
-import { commandCapNote, initialTimeoutSeconds, MAX_COMMAND_SECONDS, reviewToolTimeout, timeoutDecisionText } from '../timeout.ts';
-
 import { maskKeyShapes } from '../../secrets/redact.ts';
 import { ShellOutput, WITHHELD } from './shell-output.ts';
+
+/** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
+export const DEFAULT_COMMAND_SECONDS = 600;
+export const MAX_COMMAND_SECONDS = 3600;
+
+/** What the result says when the limit ended the command (B-072: the app stopped it, nobody declined it). */
+export function commandCapNote(seconds: number): string {
+  return `The app stopped the command after its time limit of ${seconds} s and ended its process tree – nobody declined it. Its output is withheld, as for every stopped command. A longer job: a larger timeoutSeconds (up to ${MAX_COMMAND_SECONDS}), or start it detached, write its log to a file and read that.`;
+}
 
 /** The `env` argument of a command tool. */
 export const ENV_SCHEMA = Object.freeze({
@@ -53,26 +61,16 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
   const { values: extra, mask } = await resolveMasked(ctx, checkEnv(input.env)); // at spawn, never earlier
   if (ctx.signal.aborted) return { content: [{ type: 'text', text: 'Stopped before the command started.' }], isError: true };
   const controller = new AbortController();
-  let review: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let done = false;
   let timedOut = false;
   let finish: (code: number | null) => void = () => {};
   const abort = () => { if (!done) { controller.abort(); finish(null); } };
-  const started = Date.now();
-  const decisions: string[] = [];
-  let reviews = 0;
-  const tool = 'shell.exec';
-  let seconds = Math.min(initialTimeoutSeconds(tool, input), MAX_COMMAND_SECONDS);
+  const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS));
   const streams = [new ShellOutput(), new ShellOutput()];
   const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));
-  let printed = 0;
-  let looked = 0;
-  let lookedAt = started;
-  const take = (index: number, text: string) => {
-    printed += text.length;
-    streams[index].append(text); // bounded per pipe: whole up to its half of MAX_CAPTURE, beyond it start and end (shell-output.ts)
-  };
+  // Bounded per pipe: whole up to its half of MAX_CAPTURE, beyond it start and end (shell-output.ts).
+  const take = (index: number, text: string) => streams[index].append(text);
   // Separate pipes: interleaved stderr must not split a match in stdout (or vice versa).
   const decoders = [new StringDecoder('utf8'), new StringDecoder('utf8')];
   const collect = (index: number) => (chunk: Buffer | string) => take(index, typeof chunk === 'string' ? chunk : decoders[index].write(chunk));
@@ -81,7 +79,6 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
       finish = (exitCode) => {
         if (done) return;
         done = true;
-        review?.abort();
         resolve(exitCode);
       };
       const data = ctx.services.paths?.data;
@@ -91,42 +88,22 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
       child.stderr?.on('data', collect(1));
       child.stdout?.on('error', abort);
       child.stderr?.on('error', abort);
-      child.on('error', () => { if (controller.signal.aborted) finish(null); else { done = true; review?.abort(); reject(new Error('Could not run the command.')); } });
+      child.on('error', () => { if (controller.signal.aborted) finish(null); else { done = true; reject(new Error('Could not run the command.')); } });
       child.on('close', finish);
-      const timeout = async () => {
-        if (done || ctx.signal.aborted) return;
-        const now = Date.now();
-        // Total limit first: no review can extend a call past it (feedback 0B998EAF – 'wait 15 s' answered for 17,329 s).
-        if (now - started >= MAX_COMMAND_SECONDS * 1000) { timedOut = true; decisions.push(commandCapNote((now - started) / 1000)); ctx.status('Command ended at its total limit'); abort(); return; }
-        review = new AbortController();
-        ctx.status('Reviewing command timeout');
-        const observation = { tool, args: { command: '[command arguments withheld during execution]' }, elapsedSeconds: Math.round((now - started) / 1000), timeoutSeconds: seconds, output: '', newOutputChars: printed - looked, secondsSinceLastLook: Math.round((now - lookedAt) / 1000) };
-        looked = printed;
-        lookedAt = now;
-        const decision = await reviewToolTimeout(ctx, observation, review.signal);
-        if (done || ctx.signal.aborted) return;
-        decisions.push(timeoutDecisionText(observation, decision));
-        reviews++;
-        if (decisions.length > 20) decisions.shift();
-        ctx.status(decisions.at(-1)!.slice(0, 140));
-        if (decision.action === 'wait') { seconds = Math.max(1, Math.min(decision.seconds!, Math.ceil((started + MAX_COMMAND_SECONDS * 1000 - Date.now()) / 1000))); timer = setTimeout(() => { void timeout(); }, seconds * 1000); }
-        else { timedOut = true; abort(); }
-      };
       ctx.signal.addEventListener('abort', abort, { once: true });
       if (ctx.signal.aborted) abort();
-      else timer = setTimeout(() => { void timeout(); }, seconds * 1000);
+      else timer = setTimeout(() => { timedOut = true; abort(); }, seconds * 1000);
     });
     decoders.forEach((decoder, index) => take(index, decoder.end()));
     const completed = code !== null && !controller.signal.aborted;
     const parts = streams.map((stream) => stream.safe(completed, redact));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
-    const earlier = reviews > decisions.length ? [`${reviews - decisions.length} earlier timeout decisions are recorded in the run journal.`] : [];
-    return { content: [{ type: 'text', text: [...earlier, ...decisions, `exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}`].join('\n') }], isError: timedOut || code !== 0 };
+    const note = timedOut ? `${commandCapNote(seconds)}\n` : '';
+    return { content: [{ type: 'text', text: `${note}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };
   } catch {
     return { content: [{ type: 'text', text: 'Could not run the command.' }], isError: true };
   } finally {
     clearTimeout(timer);
-    review?.abort();
     ctx.signal.removeEventListener('abort', abort);
   }
 }

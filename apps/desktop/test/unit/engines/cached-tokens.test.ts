@@ -1,6 +1,5 @@
 // Cached input is counted, nothing else changes: Codex's `cachedInputTokens` and Claude's and the Anthropic API's cache reads and writes
-// reach the usage event, the turn's usage, the structured runner's answer (the helper-call log reads it there), its onUsage booking and the
-// subconscious's tally, while inputTokens stays the total of all input. Pricing (package C, 17.11.2026) counts the cached part at the
+// reach the usage event, the turn's usage, the structured runner's answer (the helper-call log reads it there), its onUsage booking, while inputTokens stays the total of all input. Pricing (package C, 17.11.2026) counts the cached part at the
 // prior's cached price, else at a tenth of the input price, and a cache write at the prior's write price, else the input price.
 // Owns: these assertions only. Never: real models or network.
 

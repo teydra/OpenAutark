@@ -81,7 +81,7 @@ function oneLine(text: string, max: number): string {
  * Outcome of one tool call: an effect status our external tools settled decides; everything
  * else – engine-native calls and our internal tools (effect 'none', e.g. shell.exec,
  * files.write) – by its result item: none (cut off by a crash or a stop) is unknown, ok:false failed.
- * `results`: the run's tool_result items by call id. Also the guard's and the nudge's tool summary (subconscious/turn-tools.ts).
+ * `results`: the run's tool_result items by call id.
  */
 export function outcomeOf(call: RunItem, results: ReadonlyMap<string, RunItem>): ActionOutcome {
   if (call.data.own !== true) {

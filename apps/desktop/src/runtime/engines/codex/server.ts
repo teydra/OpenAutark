@@ -11,7 +11,7 @@
 // Einfach-Runde 2 (30.11.2026, point 2): a reading (quota, model list – reading()) never makes a start/stop cycle. It uses the
 // running process; without one, a process starts for that reading alone and ends right after it – its input closes and Codex
 // exits by itself (killed only READING_GRACE_MS later, an info line) – unless work took it over meanwhile. Only work
-// (rpc('work'): turns, forks, rebuilds, a reset, a dictation, a warm-up) arms the idle shutdown. Before, the monitor's read every
+// (rpc('work'): turns, forks, a reset, a dictation, a warm-up) arms the idle shutdown. Before, the monitor's read every
 // 10 min started the server and the 10-min idle stop ended it 3 s before the next read: 603 of 615 cold starts in 4 days.
 // Owns: the process lease, the initialize handshake (and the Codex version its userAgent names), routing notifications and
 // server requests to the thread that owns them, the account-level limits push, the end of a reading's own process and the
@@ -280,9 +280,9 @@ export class CodexServer {
     try {
       const init = await client.request<{ userAgent?: unknown }>('initialize', {
         clientInfo: { name: 'workforce', title: 'Autark', version: this.options.version },
-        capabilities: { experimentalApi: true }, // dynamicTools and inject_items are experimental
+        capabilities: { experimentalApi: true }, // dynamicTools are experimental
       }, 30_000);
-      // "<client>/0.165.0-alpha.1.2 (…)" – the Codex version the rebuild probe is kept for.
+      // "<client>/0.165.0-alpha.1.2 (…)" – the Codex version the managed-shell mark keeps.
       this.cliVersion = /\/(\d+\.\d+\.\d+[^\s()]*)/.exec(typeof init?.userAgent === 'string' ? init.userAgent : '')?.[1] ?? this.cliVersion;
       client.notify('initialized', {});
     } catch (error) {

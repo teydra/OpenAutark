@@ -30,7 +30,7 @@
 //   (FIXES-3b F2), and every agent finds the call's lines as one block at its next turn (agents/turn-finish.ts notes). A
 //   verdict in the form of silence names nobody; one that cannot be read otherwise wakes the agents who took part in the
 //   call. One log line counts the verdict, nothing of the call's content. A call that left this PC another way only closes
-//   its session. No per-agent subconscious run.
+//   its session.
 // A call with a floor (calls/floor): the floor says who speaks – a named or granted agent, else the lead – and the voice
 // writes that agent's part only; it takes the floor as it starts, gives it up when nothing is said, and speaks the turns the
 // floor grants (turn).

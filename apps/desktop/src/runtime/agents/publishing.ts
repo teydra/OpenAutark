@@ -26,7 +26,7 @@ export function fromPerson(message: Pick<Message, 'authorId' | 'authorKind' | 'k
     && (message.authorKind === 'human' || (message.authorKind === 'external' && !isExternalAgent(message.authorId)));
 }
 
-/** A line of a person of the organisation (the owner, a colleague), no bridged contact's: the only words that can grant a go-ahead (subconscious/grounds.ts). */
+/** A line of a person of the organisation (the owner, a colleague), no bridged contact's: the only words that can grant a go-ahead. */
 export function fromOwnPerson(message: Pick<Message, 'authorId' | 'authorKind' | 'kind'>, agentId: string): boolean {
   return fromPerson(message, agentId) && message.authorKind === 'human';
 }

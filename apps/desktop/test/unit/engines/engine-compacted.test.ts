@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
-import { nodeFiles, type FileOps } from '../../../src/runtime/engines/claude/rebuild.ts';
+import { nodeFiles, type FileOps } from '../../../src/runtime/engines/claude/files.ts';
 import { ClaudeStreamParser } from '../../../src/runtime/engines/claude/stream.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 

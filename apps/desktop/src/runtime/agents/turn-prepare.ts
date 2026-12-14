@@ -1,6 +1,6 @@
 // Turn phase 1 – plan and route: who runs, in which mode, on which model/account, with which session, prompt and input.
-// Owns: mode resolution (the agent's own mode), the focus text for routing, the subconscious's look before this turn
-// (subconscious/service.ts beforeTurn), the model the turn starts from (next-route.ts: the request in force on top), the
+// Owns: mode resolution (the agent's own mode), the focus text for routing, the model the turn starts from
+// (next-route.ts: the request in force on top), the
 // session choice (session-choice.ts: resume or fresh, agents/compact.ts) and the input: notes, the new lines, a fresh
 // session's look back (context/fresh-start.ts), a split's results, the closing line. The tool offer, attachment extraction
 // before the delta, and one note for cut-off work (interruption-context.ts).
@@ -32,7 +32,6 @@ import type { WakeReason } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import { MAIN_THREAD, ORIGINS } from '../../shared/model/origin.ts';
-import { hasTrace, type SubconsciousTrace } from '../../shared/model/subconscious.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { DeltaInput, DeltaResult } from '../context/delta.ts';
@@ -41,8 +40,6 @@ import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '
 import { writeLastPrompt } from '../context/last-prompt.ts';
 import { contextText } from '../engines/shared.ts';
 import { isRestartNote } from './restart-note.ts';
-import { fromPerson } from './publishing.ts';
-import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { pendingRoute, returnChoice } from './next-route.ts';
 import { offeredTools, promptKey } from './session-key.ts';
@@ -91,7 +88,7 @@ export function resolveMode(services: RuntimeServices, keys: Array<string | unde
   return services.modes.get('general');
 }
 
-/** Loads agent, task, chat and mode; the subconscious's trace; then asks whether the turn stands at a boundary and reads the request in force – model.set's, my task's or my subconscious's for this turn (B-080: turn.ts takes what the turn used up). */
+/** Loads agent, task, chat and mode; then asks whether the turn stands at a boundary and reads the request in force – model.set's or my task's (B-080: turn.ts takes what the turn used up). */
 export async function planTurn(services: RuntimeServices, request: TurnRequest): Promise<TurnPlan | undefined> {
   if (request.split) return planSplit(services, request, resolveMode); // B-057: a split's own plan (agents/split-turn.ts)
   const agent = services.org.get(request.agentId);
@@ -126,8 +123,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const lastInput = unseen.filter(message => message.authorKind === 'human' && message.kind !== 'status').at(-1);
   // KI-Runde 17.11.2026 (decision 8.3): a turn is a call turn only while that call still runs; the lines of an ended call
   // read as said in a call that has ended (context/speech-notes.ts) and the turn posts only what it addresses.
-  // FIXES-3 D2 (review R2): a line of a running call does not wait for the subconscious, also when it resumes my task
-  // (onCall); its answer is spoken only from a turn without a task (callId).
+  // FIXES-3 D2 (review R2): a call turn also when it resumes my task (onCall); its answer is spoken only from a turn without a task (callId).
   const lineCall = request.reason === 'message' ? lastInput?.meta.call?.id : undefined;
   const callStarted = lineCall && conversationId ? callStartedAt(services, conversationId, lineCall) : undefined;
   const onCall = callStarted !== undefined ? lineCall : undefined;
@@ -141,57 +137,18 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
 
   const thread = MAIN_THREAD; // one context per agent
   const origin = request.origin;
-  // The person's lines; a message with only files names them, so a screenshot alone still is the person's turn (v1 routes it as theirs).
-  const said = unseen.filter((message) => fromPerson(message, agent.id)).map((message) => message.body.trim() || `[${message.attachments.map((file) => `${file.name} (${file.mime})`).join(', ')}]`).filter((line) => line !== '[]').join('\n');
-  const woke = unseen.filter((message) => message.authorId !== agent.id && message.kind !== 'status' && (message.authorKind === 'agent' || isExternalAgent(message.authorId))).map((message) => message.body).join('\n'); // colleagues' lines (v1: routed when no person wrote)
-  // My task as this turn reads it (its title, the wake's newest note, else its notes): v1 routes a wake with nobody's words on it. A chat
-  // wake's ('message') note is a mini-app event or a waiting task's notice, not the work – there the task's own notes stand.
-  const taskNote = request.reason === 'message' ? undefined : request.notes.at(-1)?.text;
-  const taskText = task ? [task.title, taskNote ?? task.notes].map((part) => part.trim()).filter(Boolean).join('\n') : undefined;
-  // The call before the turn stores its hints for this turn's live block (subconscious/hints.ts); the trace is what was kept for the thread.
-  const trace = await subconsciousTrace(services, request.signal, { agent, thread, conversationId, taskId: task?.id, mode: mode.key, said, woke, ...(taskText ? { taskText } : {}), ...(needsVision ? { vision: true } : {}), ...(onCall ? { callId: onCall } : {}), signal: request.signal }); // FIXES-3 D2: a running call's line does not wait for it
   // The model I am on is my session's, else my newest done run's (next-route.ts returnChoice). A request in force – my step's effort over my task's, the model
   // I asked for – rides on it, marked explicit. B-080: taken by turn.ts as the engine starts (those it read: their `at`
-  // rides on the plan, as the temperature does). B-083: read after the look, so the effort my subconscious set for this
-  // turn (subconscious/route-turn.ts) runs it; a failing read gives the trace it took back to the thread.
-  let requested: ReturnType<typeof pendingRoute>;
-  let previous: ReturnType<typeof returnChoice>;
-  let live: ReturnType<SessionStore['newest']>;
-  try {
-    requested = pendingRoute(services.db, agent.id, task?.id, (taskId) => finished(services, taskId));
-    live = new SessionStore(services.db).newest(agent.id, thread);
-    previous = returnChoice(services.runs.list(agent.id, RETURN_WINDOW), requested, { on: live?.model });
-  } catch (error) {
-    if (trace) services.subconscious.putBack?.(agent.id, thread, trace);
-    throw error;
-  }
+  // rides on the plan, as the temperature does).
+  const requested = pendingRoute(services.db, agent.id, task?.id, (taskId) => finished(services, taskId));
+  const live = new SessionStore(services.db).newest(agent.id, thread);
+  const previous = returnChoice(services.runs.list(agent.id, RETURN_WINDOW), requested, { on: live?.model });
   return {
     agent, mode, task, conversationId, ...(origin ? { origin } : {}), thread,
-    memberCursor, callId, focus, ...(trace ? { trace } : {}), previous, ...(live && !onCall ? { boundary: false as const } : {}), ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}),
+    memberCursor, callId, focus, previous, ...(live && !onCall ? { boundary: false as const } : {}), ...(requested?.temperature !== undefined ? { temperature: requested.temperature } : {}),
     ...(requested?.stepAt !== undefined ? { nextStepAt: requested.stepAt } : {}),
     ...(requested?.modelAt !== undefined ? { nextModelAt: requested.modelAt } : {}), needsVision,
   };
-}
-
-/**
- * What the subconscious shows this turn (runAttempt journals its calls: the run does not exist yet here); nothing when it has nothing or fails.
- * A stop (the emergency stop, a chat's stop) does not wait for its look: the turn ends now, what the look still hands over waits for the thread's next turn.
- */
-async function subconsciousTrace(services: RuntimeServices, signal: AbortSignal, input: Parameters<NonNullable<RuntimeServices['subconscious']['beforeTurn']>>[0]): Promise<SubconsciousTrace | undefined> {
-  try {
-    if (signal.aborted) return undefined;
-    const look = Promise.resolve(services.subconscious.beforeTurn?.(input));
-    const stopped = new Promise<'stopped'>((resolve) => signal.addEventListener('abort', () => resolve('stopped'), { once: true }));
-    const trace = await Promise.race([look, stopped]);
-    if (trace === 'stopped') {
-      look.then((late) => { if (hasTrace(late)) services.subconscious.putBack?.(input.agent.id, input.thread, late); }).catch((error) => services.log.warn('the subconscious before the turn failed', { agentId: input.agent.id, error: String(error) }));
-      return undefined;
-    }
-    return trace ?? undefined; // an empty one is kept too: it carries the turn's hints back if the turn never reaches its engine (service.ts putBack)
-  } catch (error) {
-    services.log.warn('the subconscious before the turn failed', { agentId: input.agent.id, error: String(error) });
-    return undefined;
-  }
 }
 
 /** RT2: a task's model.set request ends with the task (done, cancelled or gone). */
@@ -331,11 +288,10 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const dataDir = plan.split ? undefined : services.paths?.data;
   if (dataDir) writeLastPrompt(dataDir, plan.agent.id, { system: prompt.stable, input: services.secrets.redact([contextText(volatile), ...input.map(inputLine)].filter(Boolean).join('\n\n')) }, (message, data) => services.log?.debug(message, data));
 
-  const trace = plan.trace;
   return {
     route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
     ...(foldPending(fold) ? { foldAt: fold!.at } : {}),
-    input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor), ...(shown ? { volatileSent: { sections: shown.sections } } : {}), ...(trace ? { trace } : {}),
+    input, lastSeq: Math.max(delta.lastSeq, plan.memberCursor), ...(shown ? { volatileSent: { sections: shown.sections } } : {}),
     ...(results ? { splitParts: results.splitIds } : {}), // B-057: these parts are gathered when this turn ends done
   };
 }

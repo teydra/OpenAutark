@@ -41,11 +41,6 @@
    "sha256": "f07618dbdd6e40450402e3cae1150ba88c29f81a4345f4ec86d614e704798578",
    "minApp": "0.3.57"
   },
-  "prompts/subconscious.md": {
-   "v": 3,
-   "sha256": "1136fb3f85bf3d56331c2a467d1843087be450beb25c805d8a60b2a9c623172b",
-   "minApp": "0.3.37"
-  },
   "security/secure/accounts.md": {
    "v": 1,
    "sha256": "d1482a3c51d96e56b37868edbb64e9af8729f4a9813df4e1e3afa7c7fb2666dd",
@@ -217,9 +212,9 @@
    "minApp": "0.3.27"
   },
   "skills/chats/SKILL.md": {
-   "v": 8,
-   "sha256": "138ff248f5703370910f1629a4ea9442b74f0f6253f580b509afbd5319218c61",
-   "minApp": "0.3.53"
+   "v": 9,
+   "sha256": "b734aa9b44416c3c41fd6d4eac0c552cce772af00bd3214302e5816812d7c5a1",
+   "minApp": "0.3.57"
   },
   "skills/competing-attempts/SKILL.md": {
    "v": 2,
@@ -257,9 +252,9 @@
    "minApp": "0.3.27"
   },
   "skills/finding-skills/SKILL.md": {
-   "v": 3,
-   "sha256": "2c0e08336a5c272fc503032605e934fae1533b3797591c0e6affdb5fd5b2785c",
-   "minApp": "0.3.34"
+   "v": 4,
+   "sha256": "174286783134344059f78ff1e3c393dcfa1b6447d2b0721e46eab9020d13bd9a",
+   "minApp": "0.3.57"
   },
   "skills/head-of-staff/SKILL.md": {
    "v": 3,
@@ -297,9 +292,9 @@
    "minApp": "0.3.27"
   },
   "skills/memory/SKILL.md": {
-   "v": 3,
-   "sha256": "f167f4822096a2d22df2c5f6d27f4b4b2ad9d033f255972fed2f8f10bbe51353",
-   "minApp": "0.3.37"
+   "v": 4,
+   "sha256": "c98307e8ff8af215ed3af6bcb992292f639ae18bbb1cfd64ff11f6910ae16446",
+   "minApp": "0.3.57"
   },
   "skills/memory-hygiene/SKILL.md": {
    "v": 1,

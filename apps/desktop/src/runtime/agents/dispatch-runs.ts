@@ -31,7 +31,7 @@
 // runtime/idle/turn-end.ts turnEnded in finish, once its wakes are settled: its outcome (RunEntry.outcome: idle, worked,
 // unanswered, call, error; a crash is 'failed', a turn released or never started 'interrupted'), the person's Stop, whether
 // its wakes went back (`back`) and whether only check-ins started it (RunEntry.checkIn) decide the agent's check-in.
-// Owns: the running map (from before routing and the subconscious to the run's end), RunEntry, abort kinds, settling a
+// Owns: the running map (from before routing to the run's end), RunEntry, abort kinds, settling a
 // turn's wakes (done, released, or released for a retry), closing a crashed run, live notes and the activity rows (with the route the turn reports,
 // B-048 E4.5 – B-080: also after a model switch inside the turn, setModelInTurn – and the origin, B-054; B-083: with the
 // turn's temperature and whether its engine sends it, turn-attempt.ts liveRoute).
@@ -230,7 +230,7 @@ export class RunningTurns {
   launch(services: RuntimeServices, entry: RunEntry, base: Omit<TurnRequest, 'signal' | 'control' | 'onStatus' | 'onTool' | 'onRoute'>): void {
     this.running.set(entry.lane, entry);
     armRelease(entry, this.deps.releaseMs ?? RELEASE_MS, () => this.release(entry)); // B-059 #18 (B-057: split lanes too)
-    this.live.emit(); // the agent works from now on, before routing and the subconscious
+    this.live.emit(); // the agent works from now on, before routing
     const request: TurnRequest = {
       ...base, signal: entry.controller.signal, control: entry.control,
       onStatus: (note) => this.onStatus(entry, note),
