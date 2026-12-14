@@ -26,10 +26,7 @@ public final class BubbleCallLanguageTest {
 
     public static void main(String[] args) throws Exception {
         // (2) the words are the app's own (English like Accept, Decline and Calls) – not the profile's and not the phone's
-        String ui = source("phoneuse/UiLang.java");
-        check(ui.contains("public static boolean german() { return false; }"), "the app's words are English");
-        check(!ui.contains("getSharedPreferences") && !ui.contains("speech_lang") && !ui.contains("Locale"), "UiLang reads neither the profile language nor the phone's");
-        check(!source("phoneuse/SpeechLang.java").contains("static boolean german("), "the profile language never decides the words");
+        check(!new java.io.File(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/phoneuse/UiLang.java").exists(), "the German variant of the app's words is gone (UiLang deleted)");
         for (String file : new String[] {"CallNotice.java", "CallScreen.java", "KeepAlive.java", "phoneuse/TodoButton.java"}) {
             String text = source(file);
             check(!text.contains("profileLanguage") || file.endsWith("TodoButton.java"), file + " takes no word from the profile language");
@@ -50,7 +47,6 @@ public final class BubbleCallLanguageTest {
         int at = 0, uses = 0;
         while ((at = todo.indexOf("Locale.getDefault()", at)) >= 0) { uses++; at++; }
         check(uses == 1 && method(todo, "private String language()").contains("Locale.getDefault()"), "only the speech language reads the phone's language");
-        check(todo.contains("this.german = UiLang.german();") && !todo.contains("german = UiLang.german(found)"), "the bubble's words never follow the profile language");
         String refresh = method(todo, "private void refreshLanguage()");
         check(refresh.contains("SpeechLang.due(languageAt, now)"), "the speech language is asked again when due");
         check(method(todo, "private void show(Look next)").contains("refreshLanguage()"), "every look change may ask again");

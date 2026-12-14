@@ -61,7 +61,6 @@
 .app-frame-foot .text-button { padding: 4px 0 0; font-size: calc(12px * var(--ui-text, 1)); color: var(--muted); }
 .app-frame-foot .text-button:hover, .app-frame-foot .text-button[aria-expanded=true] { color: var(--secondary); }
 .app-activity .menu-item:hover:not(:disabled) { background: none; }
-dialog.dialog.app-fullscreen { width: min(1200px, calc(100vw - 32px)); height: calc(100vh - 48px); }
 .app-fullscreen .dialog-body { display: flex; flex-direction: column; height: 100%; padding-bottom: 16px; }
 .app-fullscreen .dialog-header { flex: none; margin-bottom: 10px; }
 .app-fullscreen .app-frame-iframe { flex: 1 1 auto; min-height: 0; height: 100%; }

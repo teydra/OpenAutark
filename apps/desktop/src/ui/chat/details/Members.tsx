@@ -2,31 +2,25 @@
 // lead marker; right-click (long press) on a row makes the member lead or removes it (the composer's
 // model chip picks a member's model). "Add" opens a searchable agent picker. Changing members needs
 // chats.members (session.can); without it the list is read-only (open the agent only).
-// C8: external agents ('ext:api:' members) are listed by their label as "External agent";
-// removing one ends its access at once. "Connect external agent" (chats.connectExternal,
-// session.can; not in system or archived chats) asks for a name and shows the agent's token once,
-// with Copy, until Done – together with the `/ws` address(es) it can use (the PC: pwa.state through
-// shared externalSocketUrls, read again after every reconnect – lib/use-load.ts; a phone: the address it reached the PC on).
+// C8: external agents ('ext:api:' members, connected by an agent) are listed by their label as "External agent";
+// removing one ends its access at once.
 // F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries).
 // B-078 D7: a 1:1 stays two – it has no "Add".
-// Owns: member rows, the picker and the connect form. Never: deletes agents (only membership),
-// hides historical authors (their messages stay in the chat) or keeps a token after Done.
+// Owns: member rows and the picker. Never: deletes agents (only membership) or hides historical authors (their
+// messages stay in the chat).
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { useContextMenu } from '../../lib/context-menu.tsx';
 import type { ConversationSummary, Member } from '../../../shared/model/chat.ts';
-import { externalAgentName, externalSocketUrls, isExternalAgent, type ExternalAgentToken } from '../../../shared/model/external-agents.ts';
+import { externalAgentName, isExternalAgent } from '../../../shared/model/external-agents.ts';
 import { agentMembers } from '../../lib/avatar.tsx';
-import { platform } from '../../lib/platform.ts';
-import { inHostedApp } from '../../pwa/native.ts';
-import { errorText, rpc } from '../../lib/rpc.ts';
+import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { agents, knownAgentMap } from '../../lib/store.ts';
 import { workingIn } from '../../lib/working.ts';
 import { openMemberProfile } from '../../lib/shell-state.ts';
-import { pushToast, toastError } from '../../lib/toasts.ts';
-import { AgentAvatar, Button, confirm, Icon, Popover } from '../../lib/ui.tsx';
-import { useLoad } from '../../lib/use-load.ts';
+import { toastError } from '../../lib/toasts.ts';
+import { AgentAvatar, confirm, Icon, Popover } from '../../lib/ui.tsx';
 import type { MenuItem } from '../../lib/ui.tsx';
 import { PersonMemberRow, peopleCandidates, personMembers } from './PeopleMembers.tsx';
 
@@ -37,7 +31,7 @@ async function changeMembers(chatId: string, change: { add?: string[]; remove?: 
 function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: boolean; canRemove: boolean }) {
   const { chat, member } = props;
   const agent = knownAgentMap.value.get(member.memberId);
-  const name = agent?.name ?? 'Former member';
+  const name = agent?.name ?? '';
   const openPage = () => openMemberProfile(chat, member);
   const lead = member.role === 'lead';
   const working = workingIn(chat.id).includes(member.memberId);
@@ -137,102 +131,19 @@ function AddMember(props: { chat: ConversationSummary }) {
   );
 }
 
-/** C8: the `/ws` addresses an external agent can use – the PC's (pwa.state), else the one this page reached the PC on. */
-function useSocketUrls(): string[] {
-  const [urls, setUrls] = useState<string[]>([]);
-  useLoad(() => {
-    if (!can('pwa.state')) {
-      // Inside the iPhone web app the page's host is the website, not the PC: no address to show.
-      const web = platform === 'pwa' && !inHostedApp() && (location.protocol === 'https:' || location.protocol === 'http:') && location.host;
-      if (web) setUrls([`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`]);
-      return;
-    }
-    let alive = true;
-    rpc.call('pwa.state').then((state) => { if (alive) setUrls(externalSocketUrls(state)); }, () => undefined);
-    return () => { alive = false; };
-  }, []);
-  return urls;
-}
-
-/** C8: names the external agent, then shows its token once (Copy, Done – the token is gone after Done). */
-function ConnectExternal(props: { chat: ConversationSummary; onClose: () => void }) {
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [made, setMade] = useState<ExternalAgentToken | null>(null);
-  const urls = useSocketUrls();
-  const submit = async () => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      setMade(await rpc.call('chats.connectExternal', { conversationId: props.chat.id, name: name.trim() }));
-    } catch (error) {
-      setProblem(errorText(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const copy = (token: string) => {
-    navigator.clipboard.writeText(token).then(() => pushToast({ title: 'Copied' }), (error: unknown) => toastError(error, 'Could not copy'));
-  };
-  if (made) {
-    return (
-      <div class="bridge-form">
-        <label class="bridge-field">
-          <span>Token for {externalAgentName(made.memberId)}</span>
-          <input class="input" type="text" readOnly spellcheck={false} value={made.token} onFocus={(event) => (event.currentTarget as HTMLInputElement).select()} />
-          <small style={{ overflowWrap: 'anywhere' }}>
-            Shown only this once. The agent connects to {urls.length ? urls.join(' or ') : "this PC's /ws address"} and sends it as the token of its first message.
-            From another computer it connects over the tailnet or the HTTPS address. It can read and write in this chat only and never approves anything.
-          </small>
-        </label>
-        <div class="bridge-actions">
-          <Button variant="ghost" onClick={() => copy(made.token)}>Copy</Button>
-          <Button variant="primary" onClick={() => { setMade(null); props.onClose(); }}>Done</Button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <form class="bridge-form" onSubmit={(event) => { event.preventDefault(); if (name.trim()) void submit(); }}>
-      <label class="bridge-field">
-        <span>Name</span>
-        <input class="input" type="text" autocomplete="off" spellcheck={false} value={name} maxLength={60} autoFocus
-          onInput={(event) => setName((event.currentTarget as HTMLInputElement).value)} />
-        <small>An agent outside this app joins this chat and can read its earlier messages. Agents here can @mention it; it never acts for you.</small>
-      </label>
-      {problem && <p class="bridge-problem" role="alert">{problem}</p>}
-      <div class="bridge-actions">
-        <Button variant="ghost" onClick={props.onClose}>Cancel</Button>
-        <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>Connect</Button>
-      </div>
-    </form>
-  );
-}
-
 export function visibleMemberRows(chat: ConversationSummary) {
-  const members = chat.members.filter((member) => member.kind === 'agent' && !member.leftAt);
+  const members = chat.members.filter((member) => member.kind === 'agent' && !member.leftAt && knownAgentMap.value.has(member.memberId)); // an agent this device does not know is not listed
   const external = chat.members.filter((member) => member.kind === 'external' && isExternalAgent(member.memberId) && !member.leftAt);
   return { members, external, humans: personMembers(chat) };
 }
 
 export function Members(props: { chat: ConversationSummary; rows: ReturnType<typeof visibleMemberRows>; heading: string }) {
   const { chat, rows: { members, external, humans } } = props;
-  const [connecting, setConnecting] = useState(false);
-  useEffect(() => setConnecting(false), [chat.id]); // another chat: the form (and a shown token) goes away
   const canEdit = can('chats.members');
-  const connectVisible = can('chats.connectExternal') && !chat.settings.system && chat.archivedAt === undefined; // the runtime refuses the others
   return (
     <section class="details-section" aria-label="Members">
       <h3 class="details-heading">{props.heading}</h3>
       {canEdit && !chat.settings.direct && <AddMember chat={chat} />}
-      {connectVisible && !connecting && (
-        <button type="button" class="details-add" onClick={() => setConnecting(true)}>
-          <span class="details-add-icon"><Icon name="plugs" size={16} /></span>
-          <span>Connect external agent</span>
-        </button>
-      )}
-      {connecting && <ConnectExternal chat={chat} onClose={() => setConnecting(false)} />}
       <ul class="details-members">
         {members.map((member) => <MemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} canRemove={members.length > 1} />)}
         {external.map((member) => <ExternalRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}

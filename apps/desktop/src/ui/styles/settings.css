@@ -207,7 +207,6 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .set-input.narrow { width: 80px; }
 .set-suffix { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 /* The dialog has one fixed height; the form stays on top and the list fills the rest as the one part that scrolls. */
-dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dialog-top))); }
 .voice-words-dialog .dialog-content { display: flex; flex-direction: column; padding-right: var(--dialog-pad-x); overflow: hidden; scrollbar-gutter: auto; scroll-timeline: none; }
 .voice-words-hint { flex: none; margin: 0 0 14px; font-size: calc(13px * var(--ui-text, 1)); }
 .voice-word-add { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 12px; }

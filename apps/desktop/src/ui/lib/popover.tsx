@@ -1,12 +1,9 @@
-// Popover and Menu primitives. A popover is portalled to <body> (inside the open modal dialog that holds
-// its anchor, like lib/select.tsx – outside it a modal dialog makes it inert – and there shown in the top
-// layer, lib/top-layer.ts, so the dialog's scrollbar never takes its clicks), placed next to its anchor
-// element and clamped to the viewport – again whenever its content changes size (a ResizeObserver,
-// so a list that fills in or grows while open stays on screen); it closes on outside click and Escape.
+// Popover and Menu primitives. A menu floats at its anchor element (portalled to <body>, clamped to the viewport –
+// again whenever its content changes size); it closes on outside press and Escape. Every other popover – a picker, a
+// card – is no pop-up: it shows in the window's one fixed area (lib/panel.tsx), except inside that area or a floating
+// sheet, where it floats like a dropdown (the profile sheet's plan details lie over the sheet, not under it).
 // Feedback 16.11.2026 (F11: "dann kann man von allem Feedback machen"): a press on an element marked
-// data-keeps-popovers (the feedback cell, whose press snapshots the window as it is) leaves it open, so the snapshot
-// shows it; and Escape belongs to the layer that has the keyboard – a modal opened over the popover (the snapshot
-// overlay) takes it first.
+// data-keeps-popovers (the feedback cell) leaves a floating one open.
 // 30.11.2026 (S9: the phone's Back with the profile menu open put the app in the background): every open popover is a
 // layer of the phone's Back (back-layers.ts), which closes it first.
 // FCMX3SKZ (phone: closing the plan details took the profile menu with it, Settings out of reach): a popover whose
@@ -16,13 +13,12 @@
 // 20.11.2026: a menu row may carry its own ⋯ (MenuItem.more) in a reserved slot at its end – shown on hover or keyboard
 // focus, always on touch; the arrows keep moving between the rows, Tab reaches it.
 // Owns: placement, dismissal, menu keyboard navigation. Never: holds business logic.
-
 import type { ComponentChildren, JSX } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
-import { showInTopLayer } from './top-layer.ts';
+import { Panel } from './panel.tsx';
 import { addBackLayer } from './back-layers.ts';
 
 export type Placement = 'top-start' | 'top-end' | 'bottom-start' | 'bottom-end' | 'right-end' | 'right-start';
@@ -40,7 +36,7 @@ export interface PopoverProps {
   class?: string;
   width?: number;
   children: ComponentChildren;
-  /** Keep open when the pointer moves between anchor and popover (hover cards). */
+  /** 'menu' floats at the anchor; anything else shows in the panel. */
   role?: string;
   label?: string;
 }
@@ -76,12 +72,16 @@ function endTapHere(): void {
 const covered = (element: Node | null): boolean => openAnchors.some((anchor) => element?.contains(anchor));
 
 export function Popover(props: PopoverProps) {
+  if (props.role !== 'menu' && !props.anchor?.closest('.panel-view, .popover')) {
+    return <Panel open={props.open} onClose={props.onClose} title={props.label}><div class={props.class}>{props.children}</div></Panel>;
+  }
+  return <Floating {...props} />;
+}
+
+function Floating(props: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [size, setSize] = useState(''); // the rendered size; a change places the popover again
-
-  // Inside a dialog: the top layer, before it is measured (lib/top-layer.ts).
-  useLayoutEffect(() => (props.open ? showInTopLayer(ref.current) : undefined), [props.open]);
 
   useLayoutEffect(() => {
     if (!props.open || !props.anchor || !ref.current) return;
@@ -134,11 +134,9 @@ export function Popover(props: PopoverProps) {
       if (event.pointerType !== 'mouse') endTapHere();
       close.current();
     };
-    const layerOf = (node: Element | null | undefined) => node?.closest('dialog[open]') ?? null;
     const onKey = (event: KeyboardEvent) => {
-      const focused = layerOf(document.activeElement); // the keyboard in another dialog (one opened over this popover): its Escape
-      if (event.key !== 'Escape' || (focused !== null && focused !== layerOf(ref.current)) || covered(ref.current)) return;
-      // preventDefault: Escape closes only the popover, never a surrounding dialog (like lib/select.tsx).
+      if (event.key !== 'Escape' || covered(ref.current)) return;
+      // preventDefault: Escape closes only the popover, never the panel around it (like lib/select.tsx).
       event.preventDefault(); event.stopPropagation(); close.current();
       const target = props.returnFocusTo === undefined ? props.anchor : props.returnFocusTo;
       if (target?.isConnected) target.focus({ preventScroll: true });
@@ -162,7 +160,7 @@ export function Popover(props: PopoverProps) {
     >
       {props.children}
     </div>,
-    props.anchor?.closest<HTMLElement>('dialog[open]') ?? document.body,
+    document.body,
   );
 }
 

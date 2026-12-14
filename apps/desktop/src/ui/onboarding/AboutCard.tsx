@@ -4,8 +4,8 @@
 // MODE_ROWS; a choice changes only the rows' colour, nothing moves). Start writes settings.json `security` as that
 // mode's defaults (firstRunSecurity: Secure starts with much closed; Set up again keeps a company's own switches when
 // the mode stays) and ends the first run: onboarding.start has the runtime post the app's start text in the Manager's
-// chat as the person's own line, and the Manager answers it; then the short spotlight tour (ui/tour/Spotlight.tsx) runs
-// once over that chat. The mode can be changed later in Settings › Security.
+// chat as the person's own line, and the Manager answers it.
+// The mode can be changed later in Settings › Security.
 // No dictation button here: the app's dictation hooks belong to their own fields (chat, the Tasks page's line, feedback).
 // 17.11.2026 (owner 06.11.: sharing stays on by default; it must be seen and easy to turn off): under the mode rows one
 // box, "Public library" – a new company's first run finds it unticked (aboutDefaults); Start writes settings.library.publish false when unticked (Settings › Security has the switch).

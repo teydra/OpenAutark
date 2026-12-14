@@ -260,7 +260,7 @@
 .usage-wait, .usage-name { display: block; flex: none; align-self: stretch; height: 11px; overflow: hidden; font-size: calc(10px * var(--ui-text, 1)); line-height: max(11px, calc(11px * var(--ui-text, 1))); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .usage-wait { color: var(--secondary); }
 .usage-name { color: var(--muted); }
-.popover.usage-popover { padding: 14px 16px; font-size: calc(12px * var(--ui-text, 1)); }
+.usage-popover { padding: 14px 16px; font-size: calc(12px * var(--ui-text, 1)); }
 .usage-card { --plan: var(--provider-codex); --plan-bar: var(--provider-codex-bar); }
 .usage-card h4 { margin: 0 0 8px; color: var(--plan); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
 .usage-window + .usage-window { margin-top: 10px; }
@@ -301,19 +301,19 @@
 .nav-count { margin-left: auto; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-variant-numeric: tabular-nums; }
 
 /* ---------------------------------------------------------------- command palette */
-dialog.dialog.palette { margin-top: 12vh; margin-bottom: auto; }
-.palette .dialog-body { padding: 0; }
+.palette .dialog-content { display: flex; flex-direction: column; margin: 0; padding: 0; overflow: hidden; }
 .palette-search { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .palette-input { flex: 1 1 auto; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); }
 .palette-input:focus-visible { outline: none; }
 .palette-input::placeholder { color: var(--muted); }
-/* one height and the scrollbar's room always: typing never resizes the dialog or narrows a row */
-.palette-list { height: min(420px, 60vh); padding: 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* the scrollbar's room always: typing never narrows a row */
+.palette-list { flex: 1 1 auto; min-height: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .palette-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); text-align: left; }
 .palette-row .icon { opacity: .64; }
 .palette-row[aria-selected=true] { background: var(--hover); }
 .palette-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-empty { padding: 18px 10px; text-align: center; }
+.mobile-shell .palette-row { min-height: 48px; }
 .shortcuts { display: grid; gap: 10px; font-size: calc(13px * var(--ui-text, 1)); }
 .shortcuts .menu-title { margin: 0; padding-inline: 0; }
 .shortcuts dl, .shortcuts dd { margin: 0; }

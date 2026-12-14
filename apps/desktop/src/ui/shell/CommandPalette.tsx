@@ -11,7 +11,7 @@
 
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { Icon, IconButton, Dialog } from '../lib/ui.tsx';
+import { Icon, Dialog } from '../lib/ui.tsx';
 import type { IconName } from '../lib/ui.tsx';
 import { Marked } from '../lib/mark.tsx';
 import { chatSection } from '../../shared/text/chat-sections.ts';
@@ -167,9 +167,9 @@ export function CommandPalette() {
 
   let lastGroup = '';
   return (
-    <Dialog open={open} onClose={close} class="palette" width={560}>
+    <Dialog open={open} onClose={close} title="Search" class="palette">
       <div class="palette-search">
-        {isMobile.value ? <IconButton icon="arrow-left" label="Close" iconSize={20} class="palette-back" onClick={close} /> : <Icon name="magnifying-glass" size={18} />}
+        <Icon name="magnifying-glass" size={18} />
         <input ref={inputRef} class="palette-input" placeholder="Search" value={query} aria-label="Search commands"
           role="combobox" aria-expanded="true" aria-controls="palette-list"
           onInput={(event) => setQuery((event.target as HTMLInputElement).value)} onKeyDown={onKeyDown} />

@@ -1,6 +1,6 @@
 // Where a personal tab's native view sits (main's WebContentsView over the app's page): exactly on
 // its slot element (the whole pixels inside it, so it never covers an edge beside it), and hidden
-// whenever something of the app's own would lie over it – an open dialog, a popover or menu, a toast
+// whenever something of the app's own would lie over it – the panel, a popover or menu, a toast
 // over the slot, a hidden window; for a chat area's page also the global pane (in full view, or the phone's
 // pushed one) or the chat's details floating over it – or while `shown` is false (blank tab, a message over the
 // page). The status line never hides a page: its lines lie beside the pane and under a chat's open area
@@ -18,7 +18,7 @@ import { useEffect } from 'preact/hooks';
 import type { WorkspaceBrowserApi, WorkspaceBrowserCommand } from '../../shared/api/workspace-browser.ts';
 
 /** What may lie over a slot: anywhere popovers and toasts; over a chat area also the global pane (the phone's too) and the chat's details. */
-const OVER = '.popover, .toast';
+const OVER = '.popover, .panel-view, .toast';
 /** The call bar (calls/CallPill.tsx): it lies over a slot as a card of the window (calls.css); see clearOf. */
 const CALL_BAR = '.global-call-bar';
 /** Pixels of air between the call pill and the page moved below it. */
@@ -77,7 +77,7 @@ export function useNativeSurface(slot: RefObject<HTMLElement>, id: string, nativ
       frame = 0;
       const rect = element.getBoundingClientRect();
       const floating = document.querySelectorAll(over); // B-044: the status notes hide no page (they last)
-      const covered = document.querySelector('dialog[open]') !== null || [...floating].some((item) => {
+      const covered = [...floating].some((item) => {
         if (item.contains(element)) return false;
         const box = item.getBoundingClientRect(); // 1 px of slack: a pane or panel right beside the slot does not cover it
         return box.width > 0 && box.height > 0 && box.left < rect.right - 1 && box.right > rect.left + 1 && box.top < rect.bottom - 1 && box.bottom > rect.top + 1;

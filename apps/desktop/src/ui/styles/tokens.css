@@ -116,7 +116,6 @@
   --row-h: 56px;
   --msg-gap: 24px;
   --set-row-h: 56px;
-  --dialog-top: min(10vh, 72px); /* where an anchored dialog's top edge stays (overlays.css dialog.dialog.anchored) */
   /* Native controls occupy the edges of the existing header; browser/PWA pages reserve neither. */
   --caption-left: 0px;
   --caption-reserve: 0px;

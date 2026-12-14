@@ -13,7 +13,7 @@ import { invite, setRole } from './call-live-store.ts';
 import { addRow, privateChat, type SheetMember } from './call-sheet-model.ts';
 import { chatMembers, MemberList, MemberRow, SheetFrame } from './CallSheet.tsx';
 
-export function AddSheet(props: { state: CallLiveState; open: boolean; onClose(): void; anchor: HTMLElement | null }) {
+export function AddSheet(props: { state: CallLiveState; open: boolean; onClose(): void }) {
   const [whole, setWhole] = useState(false);
   const chat = conversationMap.value.get(props.state.conversationId);
   const members = chatMembers(chat);
@@ -24,7 +24,7 @@ export function AddSheet(props: { state: CallLiveState; open: boolean; onClose()
     else invite(props.state.callId, member.kind === 'person' ? { people: [member.id] } : { agents: [member.id] });
   };
   return (
-    <SheetFrame open={props.open} onClose={props.onClose} anchor={props.anchor} label="Add to the call">
+    <SheetFrame open={props.open} onClose={props.onClose} label="Add to the call">
       <header class="call-sheet-head">
         <strong>Add to the call</strong>
         <button type="button" class="icon-button small" aria-label="Close" onClick={props.onClose}><Icon name="x" size={16} /></button>

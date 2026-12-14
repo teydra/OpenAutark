@@ -167,7 +167,7 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
               <button ref={callAnchor} type="button" class="profile-row profile-action" aria-haspopup="dialog" aria-expanded={callOpen} onClick={() => setCallOpen(!callOpen)}>
                 <Icon name="phone" size={18} /><span>{words.call}</span>
               </button>
-              <CallSheet open={callOpen} onClose={() => setCallOpen(false)} anchor={callAnchor.current} chat={existing} onStarted={go.chat} />
+              <CallSheet open={callOpen} onClose={() => setCallOpen(false)} chat={existing} onStarted={go.chat} />
             </>}
             {deviceRows.link?.qrUrl && <section class="profile-row profile-divider profile-device-row" aria-label={words.pairing}>
               <strong>{words.pairing}</strong>

@@ -3,8 +3,6 @@
 // (title-bar.ts), app://app/index.html, navigation and window-open guards, bounds persistence
 // and crash recovery (window-recovery.ts decides: reload, or stop and tell the person). Closing it
 // destroys the renderer (frees its memory); agents keep running in the runtime and the tray stays.
-// Feedback 16.11.2026: the caption controls dim while the page says a modal's backdrop dims it (setTitleBarDim; a
-// reload starts undimmed).
 // Owner 19.11.2026: load() makes the page without showing the window (the floating bubble's call runs in it), and while
 // the page's voice is live (setVoiceLive) its background throttling is off, so a call or dictation goes on hidden;
 // onPageGone tells the bubble that a call held by the page ended with it (window closed, renderer gone). Closing the
@@ -52,8 +50,6 @@ export class MainWindow {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   /** The UI's layout (IPC titleBarLayout); a new window starts in columns until its page reports. */
   private captionLayout: TitleBarLayout = 'columns';
-  /** A modal's backdrop dims the page (IPC titleBarDim); a new or reloaded page starts undimmed. */
-  private captionDim = false;
   /** A window loaded hidden (load) maximizes at its first show – maximize() would show it at once. */
   private maximizeOnShow = false;
   private readonly pageGone = new Set<() => void>();
@@ -137,17 +133,9 @@ export class MainWindow {
     this.recolor();
   }
 
-  /** A modal's backdrop dims the page (true) or none is open: the caption controls follow (title-bar.ts dimmedColors). */
-  setTitleBarDim(dim: boolean): void {
-    if (dim === this.captionDim) return;
-    this.captionDim = dim;
-    this.recolor();
-  }
-
   private create(visible: boolean): void {
     const { deps } = this;
     this.captionLayout = 'columns';
-    this.captionDim = false;
     this.recovery.reset();
     const bounds = clampBounds(this.state.bounds, screen.getAllDisplays().map(display => display.workArea), screen.getPrimaryDisplay().workArea);
     const dark = nativeTheme.shouldUseDarkColors;
@@ -208,7 +196,7 @@ export class MainWindow {
     // A committed main-frame document change (reload) drops the page state. Not did-start-navigation:
     // that also fires for navigations will-navigate cancels (a web link), which would leave the
     // link "loading" forever – pushes queued, readiness lost.
-    contents.on('did-navigate', () => { deps.renderer.loading(); this.setTitleBarDim(false); }); // a reloaded page has no dialog open
+    contents.on('did-navigate', () => { deps.renderer.loading(); });
     contents.on('did-finish-load', () => deps.renderer.finishedLoading());
     contents.on('render-process-gone', (_event, details) => { this.goneNow(); this.recover(details.reason); });
     if (deps.devTools) {
@@ -256,7 +244,7 @@ export class MainWindow {
     const dark = nativeTheme.shouldUseDarkColors;
     window.setBackgroundColor(titleBarColors(dark).color);
     if (this.deps.platform !== 'darwin') {
-      try { window.setTitleBarOverlay(titleBarOverlay(dark, this.captionLayout, this.captionDim)); } catch { /* no overlay on this platform */ }
+      try { window.setTitleBarOverlay(titleBarOverlay(dark, this.captionLayout)); } catch { /* no overlay on this platform */ }
     }
   }
 

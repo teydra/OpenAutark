@@ -3,9 +3,7 @@
 // select-only combobox (arrows, Home/End, PageUp/PageDown, Enter/Space, Escape, Tab,
 // type-ahead); closes on outside press, scroll and resize; opens above when there is no room
 // below; works with touch. `native` keeps the browser's <select> for callers that need it.
-// Owns: look and behaviour of single-value selects. Never: business logic, and never puts its
-// list outside an open modal <dialog> (everything outside one is inert; inside, the list is shown in
-// the top layer, lib/top-layer.ts, so the dialog's scrollbar never takes its clicks).
+// Owns: look and behaviour of single-value selects. Never: business logic.
 
 import type { ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
@@ -13,7 +11,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hook
 import { Icon } from './icons.tsx';
 import { isTypeAheadKey, listKey, placeList, typeAhead, TypeAheadBuffer } from './listbox.ts';
 import type { ListState } from './listbox.ts';
-import { showInTopLayer } from './top-layer.ts';
 
 export interface SelectOption<T extends string> {
   value: T;
@@ -54,11 +51,6 @@ function NativeSelect<T extends string>(props: SelectProps<T>) {
   );
 }
 
-/** Where the list is mounted: inside the open modal dialog that holds the button, else <body>. */
-function portalRoot(anchor: HTMLElement | null): HTMLElement {
-  return anchor?.closest<HTMLElement>('dialog[open]') ?? document.body;
-}
-
 function ListSelect<T extends string>(props: SelectProps<T>) {
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -80,9 +72,6 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
     const option = options[index];
     if (option && !option.disabled && option.value !== props.value) props.onChange(option.value);
   };
-
-  // Inside a dialog: the top layer, before it is measured (lib/top-layer.ts).
-  useLayoutEffect(() => (open ? showInTopLayer(list.current) : undefined), [open]);
 
   // Place the list next to the button (measured once per opening, before paint).
   useLayoutEffect(() => {
@@ -183,7 +172,7 @@ function ListSelect<T extends string>(props: SelectProps<T>) {
           </div>
         ))}
       </div>,
-      portalRoot(button.current),
+      document.body,
     );
   }
 

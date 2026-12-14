@@ -23,10 +23,9 @@ import java.util.Locale;
 public final class UseDisclosure extends Activity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        boolean german = UiLang.german(this);
         if (UseConsent.agreed(this)) { // agreed before, the service is off: settings with one line of what to do there
-            String section = DisclosureText.section(german, android.os.Build.MANUFACTURER, android.os.Build.VERSION.SDK_INT);
-            Toast.makeText(getApplicationContext(), DisclosureText.turnOn(german, section), Toast.LENGTH_LONG).show();
+            String section = DisclosureText.section(android.os.Build.MANUFACTURER, android.os.Build.VERSION.SDK_INT);
+            Toast.makeText(getApplicationContext(), DisclosureText.turnOn(section), Toast.LENGTH_LONG).show();
             openSettings();
             finish();
             return;
@@ -37,13 +36,13 @@ public final class UseDisclosure extends Activity {
         column.setOrientation(LinearLayout.VERTICAL);
         column.setPadding(pad, pad, pad, pad);
         TextView title = new TextView(this);
-        title.setText(DisclosureText.title(german));
+        title.setText(DisclosureText.title());
         title.setTextSize(22);
         title.setTextColor(Color.BLACK);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         column.addView(title);
         TextView body = new TextView(this);
-        body.setText(DisclosureText.body(german));
+        body.setText(DisclosureText.body());
         body.setTextSize(15);
         body.setTextColor(Color.rgb(0x22, 0x22, 0x22));
         body.setLineSpacing(0, 1.15f);
@@ -51,7 +50,7 @@ public final class UseDisclosure extends Activity {
         column.addView(body);
         if (android.os.Build.VERSION.SDK_INT >= 33) { // Android 13+ greys the switch out for an app from outside the store
             TextView restricted = new TextView(this);
-            restricted.setText(DisclosureText.restricted(german));
+            restricted.setText(DisclosureText.restricted());
             restricted.setTextSize(14);
             restricted.setTextColor(Color.rgb(0x44, 0x44, 0x44));
             restricted.setLineSpacing(0, 1.15f);
@@ -65,13 +64,13 @@ public final class UseDisclosure extends Activity {
         buttons.setPadding(pad, pad / 2, pad, pad / 2);
         buttons.setBackgroundColor(Color.rgb(0xF4, 0xF4, 0xF4));
         Button agree = new Button(this);
-        agree.setText(DisclosureText.agree(german));
+        agree.setText(DisclosureText.agree());
         agree.setAllCaps(false);
         // the service already on (switched on by hand, then here): agreeing is all – no settings jump
         agree.setOnClickListener(view -> { UseConsent.agree(this); UseService.notifyChanged(); if (UseService.current() == null) openSettings(); finish(); });
         buttons.addView(agree, new LinearLayout.LayoutParams(-1, (int) (52 * density)));
         Button decline = new Button(this);
-        decline.setText(DisclosureText.decline(german));
+        decline.setText(DisclosureText.decline());
         decline.setAllCaps(false);
         decline.setOnClickListener(view -> { UseService.turnOff(); finish(); });
         buttons.addView(decline, new LinearLayout.LayoutParams(-1, (int) (52 * density)));

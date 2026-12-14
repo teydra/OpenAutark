@@ -85,8 +85,8 @@ final class BubbleChat {
     // ------------------------------------------------------------------ the use bubble's line: a chat line to the agent
 
     /** What the use bubble's empty field says it writes to (owner 08.12.2026). */
-    static String destination(boolean german, String name) {
-        return (german ? "An: " : "To: ") + (name == null || name.isEmpty() ? "Autark" : name);
+    static String destination(String name) {
+        return ("To: ") + (name == null || name.isEmpty() ? "Autark" : name);
     }
 
     /** messages.send's params: the person's words into their 1:1 with the agent on the phone (the step's `chat`), said to
@@ -106,8 +106,8 @@ final class BubbleChat {
     static final String FROM = "phone";
 
     /** What the bubble's head and the dot's hold say a send goes to (main 94892f5b): the person's Tasks, never a chat. */
-    static String destination(boolean german) {
-        return german ? "An: Deine Aufgaben" : "To: Your tasks";
+    static String destination() {
+        return "To: Your tasks";
     }
 
     /** phoneUse.line: the person's line for the exact run that holds the phone (the PC tells it to that running turn at once,
@@ -192,11 +192,11 @@ final class BubbleChat {
     static final int TITLE_MAX = 40;
 
     /** The toast after a send: ✓, the task (its title, cut to TITLE_MAX) and who got it – "✓ Aufgabe „…“ → Mia" / "✓ Task “…” → Mia". */
-    static String sentLine(String title, String name, boolean german) {
+    static String sentLine(String title, String name) {
         String what = title == null ? "" : title.length() <= TITLE_MAX ? title : title.substring(0, TITLE_MAX - 1).trim() + "…";
-        String task = what.isEmpty() ? (german ? "Aufgabe" : "Task") : german ? "Aufgabe „" + what + "“" : "Task “" + what + "”";
+        String task = what.isEmpty() ? ("Task") : "Task “" + what + "”";
         if (name != null && !name.isEmpty()) return "✓ " + task + " → " + name;
-        return "✓ " + task + (german ? " angelegt" : " added");
+        return "✓ " + task + (" added");
     }
 
     /** The assistant that took the line (`assistantId` in the result), or null. */
