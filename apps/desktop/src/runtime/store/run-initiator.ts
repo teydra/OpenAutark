@@ -4,13 +4,15 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { RunInitiatorCandidate, WakeInitiatorEvidence } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 
-// Fixed field order, including the raw JSON for mentions, attachments and metadata. No parse fallbacks.
+// Bind the ingress digest to the private insertion key as well as the raw message fields.
+// No legacy or synchronized row can supply the key from content. No parse fallbacks.
 // The body is bytes so embedded NULs cannot truncate the comparison. No message content is retained.
 type Content = { body: Uint8Array; fields: string };
 const MESSAGE = `SELECT CAST(body AS BLOB) AS body,
-    json_array(id, conversation_id, seq, author_id, author_kind, kind, attachments, mentions, priority,
+    json_array(i.insertion_id, hex(i.nonce), m.id, conversation_id, seq, author_id, author_kind, kind, attachments, mentions, priority,
                reply_to, run_id, task_id, state, silent, meta, created_at, edited_at) AS fields
-  FROM messages AS m WHERE m.id = ? AND m.conversation_id = ? AND m.seq = ? AND m.author_id = ?`;
+  FROM messages AS m JOIN initiator_insertions AS i ON i.message_id = m.id
+  WHERE m.id = ? AND m.conversation_id = ? AND m.seq = ? AND m.author_id = ?`;
 
 function contentHash(row: Content): string {
   return createHash('sha256').update(row.fields).update(row.body).digest('hex');
@@ -19,8 +21,11 @@ function contentHash(row: Content): string {
 /** Called only inside the fresh send transaction. A failed snapshot must leave delivery intact. */
 export function ingressSnapshot(db: Db, message: Message): WakeInitiatorEvidence | undefined {
   try {
-    const row = db.get<Content>(MESSAGE, [message.id, message.conversationId, message.seq, message.authorId]);
-    return row && { memberId: message.authorId, messageId: message.id, messageSeq: message.seq, contentHash: contentHash(row) };
+    return db.tx(() => {
+      if (db.run('INSERT INTO initiator_insertions (message_id) VALUES (?)', [message.id]).changes !== 1) return undefined;
+      const row = db.get<Content>(MESSAGE, [message.id, message.conversationId, message.seq, message.authorId]);
+      return row && { memberId: message.authorId, messageId: message.id, messageSeq: message.seq, contentHash: contentHash(row) };
+    });
   } catch { return undefined; }
 }
 

@@ -13,7 +13,7 @@
 // Never: runs agents or timers (the dispatcher claims; the scheduler arms the single timer).
 
 import { newId } from '../../shared/ids.ts';
-import type { Db } from '../db/database.ts';
+import type { Db, Params } from '../db/database.ts';
 import type { Clock, WakeInitiatorEvidence, Wake, WakeQueue, WakeRequest } from '../contracts.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import { cleanOrigin, mailOriginKey, type Origin } from '../../shared/model/origin.ts';
@@ -29,6 +29,7 @@ function mailJson(origin: Origin | undefined): string | null {
 
 const MAX_NOTE = 4000;
 const CLAIMED = '.'; // claimed id = `<coalesce id>.<unique>`
+const evidenceUnavailable = new WeakSet<Db>();
 
 function toWake(row: Row): Wake {
   const wake: Wake = {
@@ -91,11 +92,28 @@ export class WakeQueueImpl implements WakeQueue {
     this.clock = deps.clock;
     // Private to this connection (temp_store=MEMORY). Evidence and queue writes roll back together;
     // there is nothing to restore after a process restart or to export with a wake.
-    this.db.exec(`
+    this.withEvidence(() => this.db.exec(`
       CREATE TEMP TABLE IF NOT EXISTS wake_initiator (id TEXT PRIMARY KEY, member_id TEXT NOT NULL, message_id TEXT NOT NULL, message_seq INTEGER NOT NULL, content_hash TEXT NOT NULL);
-      CREATE TEMP TRIGGER IF NOT EXISTS forget_wake_initiator AFTER DELETE ON main.wakes
-      BEGIN DELETE FROM wake_initiator WHERE id = old.id; END;
-    `);
+    `));
+  }
+
+  // A failed mutation may leave stale evidence under a reusable coalesce key. Ignore the
+  // entire temp store until this connection closes. Never wrap durable queue work here.
+  private withEvidence<T>(operation: () => T): T | undefined {
+    if (evidenceUnavailable.has(this.db)) return undefined;
+    try { return operation(); }
+    catch { evidenceUnavailable.add(this.db); return undefined; }
+  }
+
+  // A trigger on wakes would let a failed evidence DELETE abort settlement or release.
+  private deleteWakes(where: string, params: Params): boolean {
+    const rows = this.db.all<{ id: string }>(`DELETE FROM wakes WHERE ${where} RETURNING id`, params);
+    for (const { id } of rows) this.forgetInitiator(id);
+    return rows.length > 0;
+  }
+
+  private forgetInitiator(id: string): void {
+    this.withEvidence(() => this.db.run('DELETE FROM temp.wake_initiator WHERE id = ?', [id]));
   }
 
   wake(request: WakeRequest, evidence?: WakeInitiatorEvidence): void {
@@ -126,7 +144,7 @@ export class WakeQueueImpl implements WakeQueue {
     const params: string[] = [agentId];
     if (filter.taskId) { where.push('task_id = ?'); params.push(filter.taskId); }
     if (filter.conversationId) { where.push('conversation_id = ?'); params.push(filter.conversationId); }
-    if (this.db.run(`DELETE FROM wakes WHERE ${where.join(' AND ')}`, params).changes) this.changed(agentId);
+    if (this.deleteWakes(where.join(' AND '), params)) this.changed(agentId);
   }
 
   /** Whether an unclaimed wake of `agentId` waits under `coalesceKey` (a call's stop holds an agent whose hand-over has not started). */
@@ -139,8 +157,7 @@ export class WakeQueueImpl implements WakeQueue {
   /** Withdraws the unclaimed wake of `agentId` under `coalesceKey`; false when none waits (claimed or gone). */
   cancelKey(agentId: string, coalesceKey: string): boolean {
     const id = coalesceId(agentId, coalesceKey);
-    const removed = this.db.run('DELETE FROM wakes WHERE (id = ? OR substr(id, 1, ?) = ?) AND claimed_at IS NULL',
-      [id, id.length + 1, `${id}_`]).changes > 0;
+    const removed = this.deleteWakes('(id = ? OR substr(id, 1, ?) = ?) AND claimed_at IS NULL', [id, id.length + 1, `${id}_`]);
     if (removed) this.changed(agentId);
     return removed;
   }
@@ -151,7 +168,7 @@ export class WakeQueueImpl implements WakeQueue {
       `SELECT id, agent_id FROM wakes WHERE task_id = ? AND claimed_at IS NULL ${reasons ? `AND reason IN (${reasons.map(() => '?').join(',')})` : ''}`,
       [taskId, ...(reasons ?? [])],
     );
-    for (const row of rows) this.db.run('DELETE FROM wakes WHERE id = ?', [String(row.id)]);
+    for (const row of rows) this.deleteWakes('id = ?', [String(row.id)]);
     for (const agent of new Set(rows.map(row => String(row.agent_id)))) this.changed(agent);
   }
 
@@ -181,7 +198,7 @@ export class WakeQueueImpl implements WakeQueue {
           [id, now, wake.id],
         ).changes;
         if (changes) {
-          this.db.run('UPDATE temp.wake_initiator SET id = ? WHERE id = ?', [id, wake.id]);
+          this.withEvidence(() => this.db.run('UPDATE temp.wake_initiator SET id = ? WHERE id = ?', [id, wake.id]));
           claimed.push({ ...wake, id, claimedAt: now, attempts: wake.attempts + 1 });
         }
       }
@@ -190,7 +207,7 @@ export class WakeQueueImpl implements WakeQueue {
   }
 
   takeRunInitiator(ids: readonly string[], verify: (source: WakeInitiatorEvidence) => boolean): WakeInitiatorEvidence | undefined {
-    const source = this.db.tx(() => {
+    const source = this.withEvidence(() => this.db.tx(() => {
       // Consume every selected claim before verification, even if some disagree or the message is no longer available.
       const sources = ids.map(id => this.db.get<WakeInitiatorEvidence>(
         'DELETE FROM temp.wake_initiator WHERE id = ? AND EXISTS (SELECT 1 FROM wakes WHERE id = ? AND claimed_at IS NOT NULL) RETURNING member_id AS memberId, message_id AS messageId, message_seq AS messageSeq, content_hash AS contentHash',
@@ -198,20 +215,20 @@ export class WakeQueueImpl implements WakeQueue {
       ));
       const first = sources[0];
       return first && sources.every(other => sameInitiator(first, other)) ? first : undefined;
-    });
+    }));
     return source && verify(source) ? source : undefined;
   }
 
   discardRunInitiators(agentId: string): void {
-    this.db.run('DELETE FROM temp.wake_initiator WHERE id IN (SELECT id FROM wakes WHERE agent_id = ?)', [agentId]);
+    this.withEvidence(() => this.db.run('DELETE FROM temp.wake_initiator WHERE id IN (SELECT id FROM wakes WHERE agent_id = ?)', [agentId]));
   }
 
   private initiator(id: string): WakeInitiatorEvidence | undefined {
-    return this.db.get<WakeInitiatorEvidence>('SELECT member_id AS memberId, message_id AS messageId, message_seq AS messageSeq, content_hash AS contentHash FROM temp.wake_initiator WHERE id = ?', [id]);
+    return this.withEvidence(() => this.db.get<WakeInitiatorEvidence>('SELECT member_id AS memberId, message_id AS messageId, message_seq AS messageSeq, content_hash AS contentHash FROM temp.wake_initiator WHERE id = ?', [id]));
   }
 
   done(ids: string[]): void {
-    for (const id of ids) this.db.run('DELETE FROM wakes WHERE id = ?', [id]);
+    for (const id of ids) this.deleteWakes('id = ?', [id]);
   }
 
   release(ids: string[], dueAt?: number, notRun = false, restart?: string, options?: { localDeferral: true }): void {
@@ -222,7 +239,7 @@ export class WakeQueueImpl implements WakeQueue {
         if (!row) return;
         const wake = toWake(row);
         const source = notRun && options?.localDeferral && !restart ? this.initiator(id) : undefined;
-        this.db.run('DELETE FROM wakes WHERE id = ?', [id]);
+        this.deleteWakes('id = ?', [id]);
         // Back under its own key, merged with anything that arrived meanwhile. A wake that was claimed but not run (the
         // dispatcher picked another group) does not spend an attempt (B-054 P9 retry budget). Einfach-Runde 2 point 3: a
         // failed turn's wake carries one restart line – what went wrong last (an older one goes).
@@ -257,7 +274,7 @@ export class WakeQueueImpl implements WakeQueue {
     for (const row of rows) {
       const wake = toWake(row);
       this.db.tx(() => {
-        this.db.run('DELETE FROM wakes WHERE id = ?', [wake.id]);
+        this.deleteWakes('id = ?', [wake.id]);
         this.requeue(wake, Math.min(wake.dueAt, this.clock.now()));
       });
     }
@@ -287,12 +304,15 @@ export class WakeQueueImpl implements WakeQueue {
         [id, wake.agentId, wake.conversationId ?? null, wake.taskId ?? null, wake.reason, wake.note ?? null, wake.dueAt, wake.createdAt, wake.attempts,
           wake.origin?.source ?? null, wake.origin?.label ?? null, mailJson(wake.origin)],
       );
-      if (source) this.db.run('INSERT INTO temp.wake_initiator (id, member_id, message_id, message_seq, content_hash) VALUES (?, ?, ?, ?, ?)',
-        [id, source.memberId, source.messageId, source.messageSeq, source.contentHash]);
+      if (source) this.withEvidence(() => this.db.run(
+        'INSERT INTO temp.wake_initiator (id, member_id, message_id, message_seq, content_hash) VALUES (?, ?, ?, ?, ?)',
+        [id, source.memberId, source.messageId, source.messageSeq, source.contentHash],
+      ));
+      else this.forgetInitiator(id);
       return;
     }
     // A merge can keep evidence only when both sides agree. Unknown never becomes known later.
-    if (!source || !sameInitiator(source, this.initiator(id))) this.db.run('DELETE FROM temp.wake_initiator WHERE id = ?', [id]);
+    if (!source || !sameInitiator(source, this.initiator(id))) this.forgetInitiator(id);
     const old = toWake(existing);
     const reason = strongerReason(old.reason, wake.reason); // the one rank (wakes/rank.ts): what runs first is kept
     const note = released ? joinNotes(wake.note, old.note) : joinNotes(old.note, wake.note);

@@ -240,7 +240,7 @@ export class ChatServiceImpl implements ChatService {
         if (taken.changed) { conversation.settings = taken.settings; conversation.updatedAt = message.createdAt; chose = true; resetChip = true; }
       }
       message.seq = this.convs.nextSeq(conversation.id, now, { quiet: message.silent }); // a silent line moves no row in the list
-      this.msgs.insert(message);
+      const inserted = this.msgs.insert(message);
       // A human who writes has read the chat; an agent has only "seen" its own line when it
       // was caught up before (its cursor is otherwise advanced by the turn integration).
       if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq);
@@ -251,7 +251,7 @@ export class ChatServiceImpl implements ChatService {
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
       }
       // Only a fresh authenticated insert can supply the snapshot. Take it before any event or delivery callback.
-      if (evidence && plainInitiatorMessage(message, evidence.memberId) && !input.speech && !input.meta && !conversation.settings.system
+      if (inserted && evidence && plainInitiatorMessage(message, evidence.memberId) && !input.speech && !input.meta && !conversation.settings.system
         && members.some(m => m.kind === 'human' && m.memberId === message.authorId && m.leftAt === undefined)) {
         return ingressSnapshot(this.s.db, message);
       }

@@ -38,12 +38,13 @@ import { sql as creditOwner } from './migrations/137-credit-owner.ts';
 import { sql as syncUnitsLogical } from './migrations/138-sync-units-logical.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
 import { sql as runInitiatorSource } from './migrations/140-run-initiator-source.ts';
+import { sql as initiatorInsertions } from './migrations/141-initiator-insertions.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (140 now).
+ * number above the highest one used so far (141 now).
  */
 export interface Migration {
   version: number;
@@ -98,6 +99,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 138, name: 'sync-units-logical', sql: syncUnitsLogical }, // 23.1.110: sync_units.l – a version's logical time (stamp.ts compareVersions)
   { version: 139, name: 'run-initiator', sql: runInitiator },
   { version: 140, name: 'run-initiator-source', sql: runInitiatorSource },
+  { version: 141, name: 'initiator-insertions', sql: initiatorInsertions },
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

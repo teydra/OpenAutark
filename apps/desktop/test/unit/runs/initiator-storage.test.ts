@@ -1,9 +1,60 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { tempDir } from '../store/helpers.ts';
+import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
+import { ingressSnapshot, matchesRunInitiator } from '../../../src/runtime/store/run-initiator.ts';
 import { originalsOf, putOriginals, type WireRow } from '../../../src/runtime/devices/sync/ledger-wire.ts';
 import { RunRepo } from '../../../src/runtime/store/runs.ts';
+
+test('only the original insertion verifies across compaction, reopen and chat recreation', t => {
+  const tmp = tempDir();
+  const file = join(tmp.dir, 'source.sqlite');
+  let db = new Db(file);
+  t.after(() => { db.close(); tmp.cleanup(); });
+  migrate(db);
+  const insert = () => db.exec(`
+    INSERT INTO conversations (id, title, created_by, created_at, updated_at) VALUES ('chat', 'Test', 'human', 1, 1);
+    INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, body, created_at)
+      VALUES ('msg', 'chat', 1, 'per_fixture', 'human', 'Same text', 1);`);
+  const snapshot = () => db.tx(() => {
+    insert();
+    return ingressSnapshot(db, new MessageRepo(db).get('msg')!)!;
+  });
+  let rolledBack: string | undefined;
+  assert.throws(() => db.tx(() => {
+    rolledBack = snapshot().contentHash;
+    throw new Error('test rollback');
+  }), /test rollback/);
+  const run = { id: 'run', agentId: 'agent', conversationId: 'chat', trigger: 'message', status: 'running', startedAt: 1 } as const;
+  const source = { ...snapshot(), runId: run.id, agentId: run.agentId, conversationId: run.conversationId };
+  assert.notEqual(source.contentHash, rolledBack, 'a rolled-back counter allocation cannot replay its binding');
+  const original = db.get('SELECT rowid, * FROM messages');
+  const identity = () => db.get<{ insertion_id: number }>('SELECT insertion_id FROM initiator_insertions')?.insertion_id;
+  const first = identity()!;
+  assert.ok(new RunRepo(db).create(run, source));
+  assert.equal(matchesRunInitiator(db, run.id, source), true);
+  const compact = () => {
+    db.exec('VACUUM');
+    db.close();
+    db = new Db(file);
+  };
+  compact();
+  assert.equal(matchesRunInitiator(db, run.id, source), true);
+  db.run("DELETE FROM conversations WHERE id = 'chat'");
+  assert.equal(identity(), undefined);
+  compact();
+  const fresh = snapshot();
+  assert.deepEqual(db.get('SELECT rowid, * FROM messages'), original, 'even the implicit rowid was recycled');
+  assert.ok(identity()! > first);
+  assert.notEqual(fresh.contentHash, source.contentHash);
+  assert.equal(matchesRunInitiator(db, run.id, source), false);
+  assert.equal(matchesRunInitiator(db, run.id, { ...source, ...fresh }), false, 'the old run cannot adopt new evidence');
+  assert.ok(new RunRepo(db).create({ ...run, id: 'later' }, { ...source, runId: 'later' }));
+  assert.equal(db.get("SELECT initiator_person_id FROM runs WHERE id = 'later'")?.initiator_person_id, null);
+});
 
 test('reserved initiator is null for old and ordinary runs and not exposed or overwritten by saves', () => {
   const db = new Db(':memory:');

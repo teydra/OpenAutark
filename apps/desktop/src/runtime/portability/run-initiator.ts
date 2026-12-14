@@ -3,6 +3,12 @@ import type { DatabaseSync } from 'node:sqlite';
 import { WorkforceError } from '../../shared/errors.ts';
 
 export function scrubInitiators(db: DatabaseSync): void {
+  if (db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = 'initiator_insertions' COLLATE NOCASE").get()) {
+    db.exec('DELETE FROM main.initiator_insertions');
+    if (db.prepare('SELECT 1 FROM main.initiator_insertions LIMIT 1').get()) {
+      throw new WorkforceError('bad_request', 'Backup source identities could not be cleared.');
+    }
+  }
   // Legacy copies may lack runs or some columns. Include generated/hidden columns
   // and require complete metadata for an existing table before assuming absence.
   if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = 'runs' COLLATE NOCASE AND type IN ('table','view')").get()) return;

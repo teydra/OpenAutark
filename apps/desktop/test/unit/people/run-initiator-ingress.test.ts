@@ -5,6 +5,7 @@ import { TestClient, fakeExtras, s1Table } from '../rpc/s1-helpers.ts';
 import { boot } from '../integration/world.ts';
 import { agent } from '../chat/harness.ts';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
+import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { register as people } from '../../../src/runtime/rpc/handlers/people.ts';
 import { RpcServer } from '../../../src/runtime/rpc/server.ts';
@@ -137,9 +138,12 @@ test('member RPC delivers once and attributes only an unchanged, verified messag
     { name: 'sync rollback', updates: [replacement], rollback: true, attributed: true },
     { name: 'sync replacement', updates: [replacement], attributed: false },
     { name: 'sync change then exact revert', updates: [replacement, body], attributed: true },
-    { name: 'unavailable attribution write', denyWrite: true, attributed: false },
+    { name: 'unavailable insertion identity', denyWrite: 'identity', attributed: false },
+    { name: 'unavailable evidence consumption', denyWrite: 'consume', attributed: false },
+    { name: 'unavailable attribution write', denyWrite: 'capture', attributed: false },
     { name: 'sync during planning', duringPlan: 'replace', attributed: false },
     { name: 'deletion during planning', duringPlan: 'delete', attributed: false },
+    { name: 'identical recreation during planning', duringPlan: 'recreate', attributed: false },
     { name: 'unchanged across planning with a reversing clock', duringPlan: 'keep', attributed: true },
   ]) {
     await t.test(name, async () => {
@@ -163,6 +167,8 @@ test('member RPC delivers once and attributes only an unchanged, verified messag
         assert.equal(scope?.kind, 'person');
         const client = new TestClient(server, { ...scope, secure });
         const chat = w.chats.create({ agentIds: ['ag_reader'], people: [person.id], createdBy: 'human' });
+        if (denyWrite === 'identity') db.exec(`CREATE TEMP TRIGGER unavailable BEFORE INSERT ON initiator_insertions
+          BEGIN SELECT RAISE(ABORT, 'identity unavailable'); END;`);
         const sent = await client.call<Message>('messages.send', { conversationId: chat.id, body });
         const original = w.chats.message(sent.id)!;
         const table = TABLE.get('messages')!;
@@ -177,7 +183,12 @@ test('member RPC delivers once and attributes only an unchanged, verified messag
         }
         const delivered = rollback ? body : updates.at(-1) ?? body;
         assert.deepEqual(w.chats.message(sent.id), { ...original, body: delivered });
-        if (denyWrite) db.exec(`CREATE TEMP TRIGGER unavailable BEFORE UPDATE OF initiator_person_id ON runs
+        if (denyWrite === 'consume') {
+          assert.ok(db.get('SELECT 1 FROM temp.wake_initiator'));
+          db.exec(`CREATE TEMP TRIGGER unavailable BEFORE DELETE ON temp.wake_initiator
+            BEGIN SELECT RAISE(ABORT, 'evidence unavailable'); END;`);
+        }
+        if (denyWrite === 'capture') db.exec(`CREATE TEMP TRIGGER unavailable BEFORE UPDATE OF initiator_person_id ON runs
           BEGIN SELECT RAISE(ABORT, 'metadata unavailable'); END;`);
         const resume = Promise.withResolvers<undefined>();
         let planning = false;
@@ -194,11 +205,19 @@ test('member RPC delivers once and attributes only an unchanged, verified messag
             assert.equal(db.get('SELECT 1 FROM temp.wake_initiator'), undefined, 'the claim was consumed');
             if (duringPlan === 'replace') db.tx(() => table.write!({ ...wire, body: replacement }, { s: services, first: false }, true));
             if (duringPlan === 'delete') w.chats.removeMessage(sent.id, person.id);
+            if (duringPlan === 'recreate') db.tx(() => {
+              const messages = new MessageRepo(db);
+              messages.delete(original.id);
+              messages.insert(original);
+              assert.deepEqual(messages.get(original.id), original);
+            });
             if (duringPlan === 'keep') clock.advance(-1000);
           } finally { resume.resolve(undefined); }
         }
         await w.settle();
         assert.equal(w.turns.length, 1);
+        assert.ok(w.wakes.list('ag_reader').every(wake => wake.claimedAt === undefined && wake.reason !== 'message'),
+          'the message wake settled, a future check-in may remain');
         if (duringPlan !== 'delete') assert.ok(w.turns[0]!.input.includes(duringPlan === 'replace' ? replacement : delivered));
         const runs = w.runs.list('ag_reader', 10);
         assert.equal(runs.length, 1);

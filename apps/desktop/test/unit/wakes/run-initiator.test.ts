@@ -78,6 +78,45 @@ test('failed verification still consumes the exact source once', t => {
   assert.equal(queue.takeRunInitiator(ids, verify), undefined);
 });
 
+test('an unavailable evidence read during local deferral leaves the wake due and unspent', t => {
+  const { db, queue } = setup(t);
+  queue.wake(line, a);
+  const ids = claimed(queue);
+  db.exec('DROP TABLE temp.wake_initiator');
+  queue.release(ids, undefined, true, undefined, { localDeferral: true });
+  const [wake] = queue.claim(line.agentId);
+  assert.equal(wake.attempts, 1);
+  assert.equal(queue.takeRunInitiator([wake.id], verify), undefined);
+  queue.done([wake.id]);
+  assert.deepEqual(queue.list(line.agentId), []);
+});
+
+test('a failed evidence delete cannot strand a claim or restore its evidence on release', t => {
+  const { db, queue } = setup(t);
+  queue.wake(line, a);
+  const ids = claimed(queue);
+  assert.equal(ids.length, 1);
+  db.exec(`CREATE TEMP TRIGGER unavailable BEFORE DELETE ON temp.wake_initiator
+    BEGIN SELECT RAISE(ABORT, 'evidence unavailable'); END;`);
+  assert.equal(queue.takeRunInitiator(ids, verify), undefined);
+  assert.equal(queue.list(line.agentId)[0]?.claimedAt, clock.now());
+  queue.release(ids, 200);
+  const [back] = queue.list(line.agentId);
+  assert.equal(back?.claimedAt, undefined);
+  assert.equal(back?.attempts, 1);
+  assert.equal(back?.dueAt, 200);
+  db.exec('DROP TRIGGER unavailable');
+  const retry = queue.claim(line.agentId, 200).map(wake => wake.id);
+  assert.equal(retry.length, 1);
+  assert.equal(queue.takeRunInitiator(retry, verify), undefined);
+  db.exec(`CREATE TEMP TRIGGER delivery_failure BEFORE DELETE ON wakes
+    BEGIN SELECT RAISE(ABORT, 'durable failure'); END;`);
+  assert.throws(() => queue.done(retry), /durable failure/);
+  db.exec('DROP TRIGGER delivery_failure');
+  queue.done(retry);
+  assert.deepEqual(queue.list(line.agentId), []);
+});
+
 test('queue mutation and evidence roll back together; cancel does not transfer evidence', t => {
   const { db, queue } = setup(t);
   queue.wake(line, a);
