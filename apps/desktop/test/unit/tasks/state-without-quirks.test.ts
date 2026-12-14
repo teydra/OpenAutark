@@ -58,6 +58,23 @@ test('a repeating to-do\'s Done moves to its next time – weekdays skip the wee
   assert.deepEqual([stopped.status, (stopped.widget as { repeat?: unknown }).repeat], ['done', undefined]);
 });
 
+test('an older build\'s wait with a follow-up date gets that time on its task, once; one already followed up stays as it is', () => {
+  const h = setup();
+  const wait = (title: string, extra: Record<string, unknown>) => {
+    const task = h.tasks.create({ title, assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: HUMAN_ID });
+    h.db.run("UPDATE tasks SET status = 'waiting', waiting_on = ? WHERE id = ?", [JSON.stringify({ on: 'outside', why: 'A reply', since: h.clock.now(), ...extra }), task.id]);
+    return task.id;
+  };
+  const due = wait('Ask again', { until: h.clock.now() + H });
+  const done = wait('Asked already', { until: h.clock.now() - H, followedUp: true });
+  adoptSchedules(h.services as never);
+  assert.equal(h.tasks.get(due)!.at, h.clock.now() + H);
+  assert.equal(h.tasks.get(done)!.at, undefined);
+  h.clock.advance(H);
+  h.ring();
+  assert.equal(h.tasks.get(due)!.status, 'open', 'its time came: it opens for its agent');
+});
+
 test('an agent\'s timer block with a repeat word makes its to-do repeat', () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });

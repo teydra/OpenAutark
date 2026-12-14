@@ -1,6 +1,7 @@
 // What an older build scheduled (table `schedules`) is taken over once, at start:
 //  - what still runs becomes a task of its agent with a time, a repeat or a watch (a person's scheduled post: a task of the
 //    chat's agent, with its words);
+//  - a wait's follow-up date and an old timer's repeat rule move onto their task;
 //  - every entry – paused and ended ones too – is written into one company memory note with its words and its old rule.
 // Its row goes afterwards, so this runs once. Each PC takes what fired on it: an agent's rows where the agent lives, the
 // person's on the company's PC.
@@ -22,8 +23,10 @@ interface Rule { everyMs?: number; times?: string[]; tz?: string; watch?: WatchS
 
 export function adoptSchedules(s: Deps): number {
   adoptRepeats(s);
-  // Wakes an older build queued for check-ins and follow-ups: nobody makes them any more.
-  s.db.run("DELETE FROM wakes WHERE source = 'check-in' OR note LIKE '%[[tasks %'");
+  adoptWaits(s);
+  // Wakes an older build queued: a check-in is moot; a follow-up's note named its tasks by a reference nothing fills in now.
+  s.db.run("DELETE FROM wakes WHERE source = 'check-in'");
+  s.db.run("UPDATE wakes SET note = 'It is time to follow up on a task I wait with (tasks.list).' WHERE note LIKE '%[[tasks %'");
   const rows = s.db.all<Row>('SELECT id, owner_id, conversation_id, task_id, kind, title, spec, payload, next_at, active FROM schedules')
     .filter((row) => (row.owner_id === HUMAN_ID ? companyHere(s) : !homeElsewhere(s, row.owner_id)));
   if (!rows.length) return 0;
@@ -54,6 +57,16 @@ function adoptRepeats(s: Deps): void {
     const widget = JSON.parse(row.widget) as { type?: string; repeat?: unknown };
     const repeat = widget.type === 'timer' ? repeatWord(widget.repeat) : undefined;
     if (repeat) s.tasks.update(row.id, { repeat }, SYSTEM_ID);
+  }
+}
+
+/** A wait of an older build carries its follow-up date (`waiting_on.until`): the date becomes the task's time, once. */
+function adoptWaits(s: Deps): void {
+  const rows = s.db.all<{ id: string; until: number }>(
+    `SELECT id, json_extract(waiting_on, '$.until') AS until FROM tasks WHERE status = 'waiting' AND "at" IS NULL AND json_valid(waiting_on)
+       AND json_extract(waiting_on, '$.until') IS NOT NULL AND IFNULL(json_extract(waiting_on, '$.followedUp'), 0) = 0`);
+  for (const row of rows) {
+    try { s.tasks.update(row.id, { at: row.until }, SYSTEM_ID); } catch (error) { s.log?.warn('an old follow-up date was not taken over', { taskId: row.id, error: String(error) }); }
   }
 }
 
