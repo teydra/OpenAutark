@@ -87,6 +87,8 @@ test("a slot click with kind 'event': an event with its title; 'auto' is a to-do
   const resent = await w.calendar.add({ text: 'Zahnarzt', startAt: at('18:00'), clientId: 'e1', kind: 'event' }, HUMAN_ID);
   assert.equal((await w.calendar.add({ text: 'Zahnarzt', startAt: at('18:00'), clientId: 'e1', kind: 'event' }, HUMAN_ID)).event.id, resent.event.id);
   await assert.rejects(w.calendar.add({ text: '   ', startAt: at('18:00') }, HUMAN_ID), { code: 'bad_request' });
+  const all = await w.calendar.add({ text: 'Messe', startAt: at('20:00'), company: true }, HUMAN_ID);
+  assert.deepEqual([all.task, all.event.kind, all.event.ownerId], [undefined, 'event', 'company'], 'a company entry is an event, never one person\'s to-do');
 });
 
 test("an agent's event is refused over an appointment or a to-do the person placed; agents give to-dos through their task tools", async () => {

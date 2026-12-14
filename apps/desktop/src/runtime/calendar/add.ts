@@ -31,7 +31,8 @@ export interface Slot { kind: 'event' | 'todo'; title: string; startAt: number; 
 export function readSlot(input: CalendarAddInput): Slot {
   const line = input.text.trim().split(/\r?\n/)[0].trim(); // the first line names it; more lines are its notes
   if (!line) throw new WorkforceError('bad_request', 'Type what goes into the calendar.');
-  const slot: Slot = { kind: input.kind === 'event' ? 'event' : 'todo', title: excerpt(line, 120), startAt: input.startAt };
+  const slot: Slot = { kind: input.kind === 'event' || input.company ? 'event' : 'todo', // a to-do is one person's, never the company's
+    title: excerpt(line, 120), startAt: input.startAt };
   if (input.endAt !== undefined) slot.endAt = input.endAt;
   return slot;
 }

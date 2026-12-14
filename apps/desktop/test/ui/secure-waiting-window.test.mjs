@@ -79,7 +79,7 @@ test('a held step: the work task says "Waits for you: allow a step", one tap ope
 
   // The Tasks list: the work task says what it waits for; nothing else says "open".
   await page.evaluate(() => { location.hash = '#/tasks'; });
-  const row = page.locator('.work-row', { hasText: 'Check the Documents folder' });
+  const row = page.locator('.todo-row', { hasText: 'Check the Documents folder' });
   await row.waitFor({ timeout: 15_000 });
   const ask = row.locator('.ai-ask');
   await ask.waitFor({ timeout: 15_000 });
@@ -134,7 +134,7 @@ test('asked in chat: the to-do the Manager makes for itself says it waits, while
   const { page, rpc, errors, shot, chat } = await secureWindow(t);
   await rpc.call('messages.send', { conversationId: chat.id, body: 'Make yourself a task [[tool:tasks.add {"title":"List my Documents","plan":[{"text":"List the folder","done":false}]}]] and list them [[tool:shell.exec {"command":"echo moved"}]]' });
   await page.evaluate(() => { location.hash = '#/tasks'; });
-  const row = page.locator('.work-row', { hasText: 'List my Documents' });
+  const row = page.locator('.todo-row', { hasText: 'List my Documents' });
   await row.locator('.ai-ask').waitFor({ timeout: 30_000 });
   assert.equal((await row.locator('.ai-ask').textContent()).trim(), LINE);
   await shot('waiting-07-chat-ask-list');

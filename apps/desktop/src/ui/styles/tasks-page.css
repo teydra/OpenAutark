@@ -59,7 +59,7 @@
 .tasks-sec.toggle { width: fit-content; }
 .tasks-empty { padding: 8px; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); list-style: none; }
 .todo-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.todo-row { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: start; gap: 8px; padding: 9px 8px; border-radius: 9px; }
+.todo-row { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 9px 8px; border-radius: 9px; }
 .todo-row:hover { background: var(--hover); }
 .todo-check { display: grid; place-items: center; width: 20px; height: 20px; margin: 1px 0 0 2px; padding: 0; border: 1.6px solid var(--field); border-radius: 50%; color: transparent; }
 .todo-check:hover:not(:disabled) { border-color: var(--secondary); color: var(--muted); }
@@ -112,9 +112,12 @@
 .cal-grid { display: grid; padding: 8px 0; }
 .cal-axis { min-width: 0; }
 .cal-axis span { display: block; padding-right: 6px; transform: translateY(-7px); color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-variant-numeric: tabular-nums; text-align: right; }
-.cal-column { position: relative; min-width: 0; border-left: 1px solid var(--hover); cursor: copy; }
+.cal-column { position: relative; min-width: 0; border-left: 1px solid var(--hover); cursor: copy; container-type: inline-size; }
+@container (max-width: 80px) { .cal-column .cal-entry { padding-inline: 3px; } .cal-column .cal-entry-time { display: none; } } /* a narrow column shows the name */
 .cal-line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--hover); pointer-events: none; }
 .cal-column .cal-entry { position: absolute; box-sizing: border-box; }
+.cal-column .cal-entry.short { justify-content: center; padding-block: 0; }
+.cal-entry.short .cal-entry-time { display: none; } /* under 50 minutes there is room for the name only */
 .cal-now { position: absolute; z-index: 2; left: 0; right: 0; border-top: 2px solid var(--danger); pointer-events: none; }
 
 /* ---------------------------------------------------------------- the entry's form, above the calendar */
