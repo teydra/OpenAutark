@@ -37,7 +37,7 @@
 // native session the engine announces ('session') is bound at once with the turn's start cursor (finishTurn overwrites it);
 // an in-turn model switch ('model', Engine.setModel – Claude Code reports it once a request runs on it, Codex once it applied
 // it, before a request did: open under FIXES-3 C1) moves the turn's
-// route, the run's books and the activity row to it, ends my now-request (next-route.ts tookInTurn) and names the model my
+// route, the run's books and the activity row to it, names the model my
 // first requests ran on in the route's reason (FIXES-3 C1);
 // the engine's own background work ('background') counts as a call in flight for the stall watch.
 // B-083: the engine gets the turn's temperature – the agent's own request (plan), else the person's suggestion on the route;
@@ -73,7 +73,6 @@ import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
 import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
-import { tookInTurn } from './next-route.ts'; // FIXES-3 C1
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
 
@@ -299,8 +298,6 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           toolCtx.modelId = turn.route.modelId;
           try { request.onRoute?.(liveRoute(turn, temperature)); } catch { /* cosmetic */ }
           if (before.modelId === turn.route.modelId && before.effort === turn.route.effort) break;
-          // FIXES-3 C1: the request is used up once a request of this turn ran on it (until then my next turn takes it); a part's lane holds none
-          if (!toolCtx.split) { try { tookInTurn(services.db, plan.agent.id, services.clock.now()); } catch (error) { services.log.warn('next-step model request not ended', { runId: request.runId, error: String(error) }); } }
           // FIXES-3 C1: the run names the model of its last request; the one its first requests ran on stands in its route's reason
           if (before.modelId !== turn.route.modelId) turn.route = { ...turn.route, reason: [before.reason, `first requests on ${beforeName}`].filter(Boolean).join(' · ') };
           // B-083: the switch inside the turn gets its quiet line too (my model.set now)

@@ -408,9 +408,9 @@ export function abortTurn(entry: RunEntry, reason: string, kind: StopKind, settl
  * B-080 (model.set now): the running turn takes `target` inside itself when that model runs on the turn's engine and on
  * the turn's own account (TurnRoute.accountId) and the engine switches it (Engine.setModel) – a run note
  * {modelSet: 'in-turn'}; the engine's 'model' event, once a request runs on it, moves the turn's books and the activity row
- * and ends the request model.set wrote (turn-attempt.ts, FIXES-3 C1 – until then it stays for my next turn). False: another engine or account,
+ * . False: another engine or account,
  * an engine without setModel, a refusal (B-083: a refusal or a switch the engine does not apply is logged once) – the
- * caller continues in a new turn (which uses that request).
+ * caller continues in a new turn (which routes to my model).
  */
 export async function setModelInTurn(services: RuntimeServices, entry: RunEntry, target: { modelId: string; effort?: Effort }): Promise<boolean> {
   const engine = entry.control.engine;

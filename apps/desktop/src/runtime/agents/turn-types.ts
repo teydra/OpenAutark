@@ -13,7 +13,7 @@ import type { CacheTokens, Engine, EngineTurnResult } from '../engines/types.ts'
 import type { PromptParts, RouteRequest, RunInitiatorCandidate } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
-import type { Account, RouteDecision } from '../../shared/model/providers.ts';
+import type { Account, Effort, RouteDecision } from '../../shared/model/providers.ts';
 import type { AgentActivity, RunStatus, WakeReason } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { Origin } from '../../shared/model/origin.ts';
@@ -130,12 +130,10 @@ export interface TurnPlan {
   callId?: string;
   /** B-080: what this turn is asked – the routing category's text (the person's newest line, else the task); undefined: the mode's own category. */
   focus?: string;
-  /** The model I am on with my last effort there; `explicit` when a request is in force on it (model.set or my task's effort), `asked`/`category` as in RouteRequest. */
-  previous?: RouteRequest['previous'];
-  /** The thread has a live session: the turn stays on its model (routing/router.ts). */
-  boundary?: false;
-  /** The `at` of the model I asked for (next-route.ts) when this turn could apply it – at a boundary, or at once with now; turn.ts ends that one as its engine starts. */
-  nextModelAt?: number;
+  /** The model the thread's live session is on: the turn stays on it while nothing names another (routing/router.ts). */
+  on?: string;
+  /** The effort asked for this turn (my next step over my task's). */
+  effort?: Effort;
   /** B-078/B-080: the temperature (0..2) the agent's model.set request in force asked for (next step over task) – engines that take one send it. */
   temperature?: number;
   /** B-080: the `at` of the next-step model.set request this turn read (next-route.ts) – turn.ts deletes that one as its engine starts; one written since holds for the next turn. */

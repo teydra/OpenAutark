@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { RunningTurns } from '../../../src/runtime/agents/dispatch-runs.ts';
 import { groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
-import { setNextRoute, takeNextRoute, tookInTurn } from '../../../src/runtime/agents/next-route.ts';
+import { setNextRoute, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { shownTemperature, temperatureText, type AgentActivity, type Run } from '../../../src/shared/model/runs.ts';
@@ -117,18 +117,3 @@ test('the activity row carries the temperature and whether it is sent; a change 
   assert.equal(emits.length, 2, 'the same again is quiet');
 });
 
-test('model.set now: once a request of the turn ran on the new model (FIXES-3 C1, next-route.ts tookInTurn) the temperature it carried stays for my next turn, the rest ends', () => {
-  const db = new Db(':memory:');
-  migrate(db);
-  setNextRoute(db, 'ag_tom', { temperature: 0.7, reason: 'loose drafts', at: 1 }); // model.set {temperature: 0.7, now: true}
-  tookInTurn(db, 'ag_tom', 5);
-  assert.deepEqual(takeNextRoute(db, 'ag_tom'), { temperature: 0.7, reason: 'loose drafts', at: 5 });
-  setNextRoute(db, 'ag_tom', { modelId: 'claude:claude-sonnet-5', effort: 'high', at: 2 });
-  tookInTurn(db, 'ag_tom', 6);
-  assert.equal(takeNextRoute(db, 'ag_tom'), undefined, "model and effort were this turn's");
-});
-
-test('a temperature in its shown form', () => {
-  assert.deepEqual([temperatureText(1), temperatureText(0), temperatureText(0.25), temperatureText(0.30000000000000004)], ['1.0', '0.0', '0.25', '0.3']);
-  assert.equal(shownTemperature(0.7, false), '≈0.7');
-});

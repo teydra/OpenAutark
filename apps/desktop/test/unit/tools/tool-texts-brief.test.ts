@@ -28,15 +28,14 @@ test('phone: the one-line list carries the ask and the notification key', () => 
   assert.match(brief(def('phone.ui_tree').description), /^Reads the phone screen/);
 });
 
-test('splits: a note from a part wakes the origin for a whole turn; the brief names what it carries, the model the piece; 12,000 characters', () => {
+test('splits: a note from a part wakes the origin for a whole turn; the brief names what it carries; a part runs on my model; 12,000 characters', () => {
   assert.match(def('agents.split_tell').description, /a note wakes my origin for a whole turn/);
   assert.match(def('agents.split').description, /a note from one wakes me for a whole turn/);
   const part = (prop('agents.split', 'parts') as { items: { properties: Record<string, { description?: string; maxLength?: number }> } }).items.properties;
   assert.match(String(part.brief.description), /for whom and why, what good looks like, what is known and decided, how it checks its result itself/);
-  // Halb 21.11.2026: the piece's hardest step is its needs; a model by name instead
-  assert.match(String(part.needs.description), /^What the piece's hardest step asks of whoever does it\. check: .+ chain: .+ judgment: .+$/);
-  assert.equal(part.model.description, 'A model by name or family (grok, gemini) instead; unset, needs decides.');
-  assert.match(def('agents.split').description, /A fresh part runs on the model its needs asks for, not on mine\./);
+  assert.equal(part.needs, undefined);
+  assert.equal(part.model.description, 'A model by name or family (grok, gemini); unset: mine.');
+  assert.match(def('agents.split').description, /A part runs on my model unless I name one\./);
   assert.equal(SPLIT_LIMITS.briefChars, 12_000);
   assert.equal(part.brief.maxLength, 12_000);
 });

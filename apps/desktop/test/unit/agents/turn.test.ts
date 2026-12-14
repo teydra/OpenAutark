@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
-import { setNextRoute, takeNextModel, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
+import { setNextRoute, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
 import { mergeAttempts, TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { buildTurn, planTurn, routeRequest } from '../../../src/runtime/agents/turn-prepare.ts';
@@ -111,37 +111,21 @@ test('the turn runs in the agent\'s own mode, never a chat\'s', async () => {
   assert.equal((await planTurn(h.services, h.request({ runId: 'run_2' })))?.mode.key ?? 'video', 'video', 'the agent\'s own mode, never a chat\'s');
 });
 
-test('a model.set request reaches the router as an explicit previous choice: its effort for one turn, its model until a turn could apply it', async () => {
+test('an asked effort reaches the router for one turn; the model the session is on is named as the one to stay on', async () => {
   const h = setup();
   h.runs.push({ id: 'run_0', agentId: h.tom.id, conversationId: h.chat.id, model: 'codex:gpt-6.1-sol', effort: 'low', status: 'done' });
 
-  setNextRoute(h.db, h.tom.id, { modelId: 'claude:claude-opus-5-5', effort: 'high', at: h.clock.now() });
-  const asked = (await planTurn(h.services, h.request()))!;
-  // B-083 D1: `from` – the model I am on (my newest done run); the turn stays there off a boundary and while the named one cannot run
-  assert.deepEqual(asked.previous, { modelId: 'claude:claude-opus-5-5', effort: 'high', explicit: true, from: 'codex:gpt-6.1-sol' });
-  assert.equal(routeRequest(asked).previous?.explicit, true);
-  assert.equal(routeRequest(asked).boundary, undefined, 'no session yet: the router is free to choose');
-
-  // 17.11.2026: an effort alone replaces my step; the model I asked for keeps waiting in its own row.
-  h.clock.advance(1_000);
   setNextRoute(h.db, h.tom.id, { effort: 'xhigh', at: h.clock.now() });
-  assert.deepEqual((await planTurn(h.services, h.request()))!.previous, { modelId: 'claude:claude-opus-5-5', effort: 'xhigh', explicit: true, from: 'codex:gpt-6.1-sol' });
+  const asked = (await planTurn(h.services, h.request()))!;
+  assert.equal(routeRequest(asked).effort, 'xhigh');
+  assert.equal(routeRequest(asked).model, undefined, 'no model named: the agent\'s own');
 
-  // B-080: planning leaves both (a turn that fails before its engine keeps them); taken as the engine starts, the plain
-  // choice is not explicit.
-  const again = (await planTurn(h.services, h.request()))!;
-  assert.equal(again.previous?.explicit, true);
-  assert.equal(again.nextStepAt, h.clock.now(), 'the plan carries the at of the step it read');
-  assert.equal(again.nextModelAt, h.clock.now() - 1_000, 'and of the model I asked for, since this turn can apply it');
-  assert.equal(takeNextRoute(h.db, h.tom.id, again.nextStepAt! - 1), undefined, 'another step (an older at) is not taken');
-  takeNextRoute(h.db, h.tom.id, again.nextStepAt);
-  assert.deepEqual((await planTurn(h.services, h.request()))!.previous, { modelId: 'claude:claude-opus-5-5', effort: 'low', explicit: true, asked: 'model', from: 'codex:gpt-6.1-sol' }, 'the step is used up; the model is still asked for');
-  takeNextModel(h.db, h.tom.id, again.nextModelAt!);
-  const plain = (await planTurn(h.services, h.request()))!;
-  assert.deepEqual(plain.previous, { modelId: 'codex:gpt-6.1-sol', effort: 'low' });
-  assert.equal(routeRequest(plain).previous?.explicit, undefined);
+  // B-080: planning leaves it (a turn that fails before its engine keeps it); taken as the engine starts.
+  assert.equal(takeNextRoute(h.db, h.tom.id, h.clock.now() - 1), undefined);
+  assert.equal(routeRequest((await planTurn(h.services, h.request()))!).effort, 'xhigh');
+  takeNextRoute(h.db, h.tom.id, h.clock.now());
+  assert.equal(routeRequest((await planTurn(h.services, h.request()))!).effort, undefined, 'used up');
 });
-
 test('intermediate text before tools never becomes a final answer when no final text arrives', async () => {
   const h = setup();
   h.services.router = { route: async () => h.route } as typeof h.services.router;

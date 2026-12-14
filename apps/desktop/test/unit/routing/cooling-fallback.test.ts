@@ -18,8 +18,8 @@ for (const [label, minTier, work] of [['no mode tier', undefined, undefined], ['
     h.addChat('ch_main', [JONAS]);
     h.accounts.upsert(account('acc_codex', 'codex', { state: 'cooling', coolingUntil: T0 + 5 * 60_000 }), false);
     const decision = await h.router.route({
-      agent: h.agents.get(JONAS)!, conversationId: 'ch_main', mode: mode('chat', minTier ? { minTier } : {}), text: 'mach mal den ton an',
-      previous: { modelId: 'codex:gpt-6.1-sol', effort: 'high' } as never,
+      agent: h.agents.get(JONAS)!, conversationId: 'ch_main', mode: mode('chat', minTier ? { minTier } : {}),
+      on: 'codex:gpt-6.1-sol', effort: 'high',
     });
     assert.equal(decision.engine, 'claude', JSON.stringify(decision));
   });

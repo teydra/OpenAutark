@@ -244,7 +244,7 @@ test('acp providers: routing reaches a Gemini CLI plan; its turn runs through th
   assert.deepEqual([argon?.engine, argon?.tier, argon?.accounts, argon?.available], ['acp', 'frontier', ['acc_gemini'], true], 'listed by the agent, Gemini priors applied');
   try {
     // a lead runs on the frontier tier's first choice (17.11.2026: the model settles by kind); an executor would take Flash
-    const decision = await h.router.route({ agent: agent('ag_1', { template: 'head' }), mode: mode('research'), text: 'Compare the three vendor reports.' });
+    const decision = await h.router.route({ agent: agent('ag_1', { template: 'head' }), mode: mode('research') });
     assert.deepEqual([decision.engine, decision.accountId, decision.modelId], ['acp', 'acc_gemini', 'gemini-cli:gemini-4-argon']);
     const { input } = turnInput({ account: gemini, model: h.catalog.get(decision.modelId)!.model, effort: decision.effort, cwd: WORKSPACE });
     const result = await engine.run(input);

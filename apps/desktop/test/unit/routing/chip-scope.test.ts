@@ -1,7 +1,7 @@
 // 13.11.2026 (owner: the model the person picks in the chat is "einfach nur da, wird der KI so erklärt") – the person's
 // suggestion in a chat (model, effort, temperature: the composer chip) never routes. Every turn in the chat, the one that
-// answers the person's new line too, starts on the agent's start model, else on the rules; the agent's own model.set (or
-// its subconscious's) is what moves it. The suggestion stands on the person's line (context/render.ts suggestionTag).
+// answers the person's new line too, starts on the agent's start model, else on the rules; the agent's own model.set
+// is what moves it. The suggestion stands on the person's line (context/render.ts suggestionTag).
 // Owns: these assertions only. Never: real engines, accounts, timers or network.
 
 import { test } from 'node:test';
@@ -50,7 +50,7 @@ test('the chip routes nothing: the turn answering the person and my other turns 
     h.addChat(id, ['ag_1'], CHIP, lines);
     const turn = await h.route(id);
     assert.deepEqual([turn.modelId, turn.by, turn.temperature], [OPUS, 'pin', undefined], id);
-    assert.match(turn.reason, /^my start model/, id);
+    assert.match(turn.reason, /^my model/, id);
     assert.notEqual(turn.effort, 'low', id);
     assert.notEqual(turn.effortBy, 'chat', id);
   }
@@ -65,11 +65,11 @@ test("without a start model of mine the person's line runs on the rules (the str
   assert.doesNotMatch(turn.reason, /suggested/);
 });
 
-test('what moves the model is my own request (model.set, or my subconscious before the turn)', async () => {
+test('what moves a turn off my model is a model or effort named for it (model.set, a part, a preview)', async () => {
   const h = await chipSetup();
   h.addChat('ch_1', ['ag_1'], CHIP, PERSON_LINE);
-  const mine = await h.route('ch_1', { previous: { modelId: HAIKU, effort: 'low', explicit: true } });
-  assert.deepEqual([mine.modelId, mine.effort, mine.by], [HAIKU, 'low', 'request']);
-  const sub = await h.route('ch_1', { previous: { modelId: SOL, effort: 'high', explicit: true, by: 'subconscious', why: 'hard maths' } });
-  assert.deepEqual([sub.modelId, sub.by], [SOL, 'request']);
+  const named = await h.route('ch_1', { model: HAIKU, effort: 'low' });
+  assert.deepEqual([named.modelId, named.effort, named.by], [HAIKU, 'low', 'pin']);
+  const live = await h.route('ch_1', { on: SOL });
+  assert.deepEqual([live.modelId, live.by], [OPUS, 'pin'], 'the model the session is on never wins over mine');
 });

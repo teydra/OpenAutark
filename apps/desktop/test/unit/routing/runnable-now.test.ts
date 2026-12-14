@@ -46,12 +46,10 @@ test('3.4.60 runnableNow: the plan runs, the pay-per-use key is offered apart, a
   assert.deepEqual(runnableNow(h.services), { runs: [QWEN], paid: [] }, 'once paid use is allowed it simply runs – asked once');
 });
 
-test('3.4.60 a start model whose account is paused: the route\'s reason says until when', async () => {
+test('3.4.60 my model\'s only account is paused: the turn waits and says until when', async () => {
   const h = await world();
   h.settings.update({ routing: { allowPaidFallback: true } });
   h.accounts.markLimited('acc_codex', T0 + 5 * 60_000);
   const pinned = agent('ag_1', { modelPolicy: { pin: SOL, pinBy: { name: 'Person', at: T0 } } });
-  const route = await h.router.route({ agent: pinned, mode: mode('chat'), conversationId: 'ch_1' });
-  assert.equal(route.modelId, QWEN);
-  assert.match(route.reason, /^pinned model unavailable \(GPT-6\.1 Sol: no account of it can run now \(acc_codex paused until 09:05\)\) · /, route.reason);
+  await assert.rejects(h.router.route({ agent: pinned, mode: mode('chat'), conversationId: 'ch_1' }), /Waiting for GPT-6\.1 Sol: .*paused until 09:05/);
 });

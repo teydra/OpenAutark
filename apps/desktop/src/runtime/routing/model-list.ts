@@ -38,12 +38,14 @@ export function modelList(input: ModelListInput): string {
   const access = modelAccess(s);
   const runnable = runnableEntries(models.filter((model) => !policy.avoid.includes(model.id)), access.accountsFor);
   const newest = new Set(newestOnly(runnable).map(({ model }) => model.id));
+  for (const entry of runnable) entry.accounts.sort((a, b) => compareAccounts(a, b, access.now, entry.model.model));
   const rank = (model: ModelInfo) => model.smarts ?? model.aaIndex ?? -1;
   const ready = runnable.sort((a, b) => Number(newest.has(b.model.id)) - Number(newest.has(a.model.id))
-    || tierRank(b.model.tier) - tierRank(a.model.tier) || rank(b.model) - rank(a.model) || a.model.id.localeCompare(b.model.id));
+    || tierRank(b.model.tier) - tierRank(a.model.tier) || rank(b.model) - rank(a.model)
+    || compareAccounts(a.accounts[0], b.accounts[0], access.now) || a.model.id.localeCompare(b.model.id));
   const running = new Set(ready.map(({ model }) => model.id));
   const others = models.filter((model) => !running.has(model.id));
-  const lines = ready.map(({ model, accounts }) => `${lineOf(model, accounts.sort((a, b) => compareAccounts(a, b, access.now, model.model))[0])}${newest.has(model.id) ? '' : ' · older version, runs when named'}`);
+  const lines = ready.map(({ model, accounts }) => `${lineOf(model, accounts[0])}${newest.has(model.id) ? '' : ' · older version, runs when named'}`);
   if (input.includeUnavailable) lines.push(...others.map((model) => `${lineOf(model)} · cannot run now`));
   const own = policy.pin ? `My model is ${policy.pin}.` : 'I have no model of my own: I run on the company default, else the best connected one.';
   return [
@@ -74,7 +76,7 @@ function accountLines(s: RuntimeServices, chosen: string | undefined): string[] 
   return ['Accounts, in the order a turn takes them:', ...accounts.sort((a, b) => compareAccounts(a, b, now)).map((account) => {
     const hold = holdOf(account, now);
     const left = headroom(account, now);
-    const week = account.limits?.windows.find((window) => window.resetsAt && window.resetsAt > now && /week|7.?day/i.test(window.label));
+    const week = account.limits?.windows.find((window) => window.resetsAt && window.resetsAt > now && window.windowMinutes >= 10_000);
     const charge = accountCharge(account);
     return `- ${account.id} · ${account.label || account.provider} · ${charge === 'paid' ? 'billed per use' : account.credits ? 'API credit' : charge}${left !== undefined ? ` · ${Math.round(left)}% left` : ''}${week ? ` · week resets ${stampText(week.resetsAt!, zone, now)}` : ''}${hold ? ` · held until ${stampText(hold.until, zone, now)}` : ''}${account.state === 'ok' || account.state === 'unknown' ? '' : ` · ${account.state}`}${account.id === chosen ? ' · the one I chose' : ''}`;
   })];

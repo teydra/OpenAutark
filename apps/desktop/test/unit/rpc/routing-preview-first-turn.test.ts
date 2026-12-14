@@ -42,7 +42,7 @@ async function sarasPc() {
   /** What the About card's footer asks (ui/lib/route-preview.ts): the Manager as it is, nothing else. */
   const footer = () => entry.handler({ agentId: MANAGER, ignorePin: false } as never, ctx) as Promise<RouteDecision>;
   /** The Manager's first turn: the start line Autark sends as the person's own (ui/onboarding/first-run.ts). */
-  const firstTurn = () => h.router.route({ agent: manager, mode: managerMode, text: 'Ich habe hier gerade meine Firma eingerichtet – lass uns anfangen.' });
+  const firstTurn = () => h.router.route({ agent: manager, mode: managerMode });
   return { footer, firstTurn };
 }
 

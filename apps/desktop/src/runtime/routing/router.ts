@@ -63,7 +63,7 @@ export class RouterImpl implements Router {
 export function choose(services: RuntimeServices, request: RouteRequest): Choice {
   const s = companyPlansOnly(services, request.agent); // Konrad 27.11.2026: a company agent on an employee's PC runs on the company's plans only
   const chat = s.catalog.list().filter((model) => !model.functions?.length);
-  if (!chat.some((model) => model.available)) return { waiting: { error: new WorkforceError('unavailable', NO_MODEL_MESSAGE), models: [] } };
+  if (!chat.some((model) => model.available)) return { waiting: { error: new WorkforceError('unavailable', accountsReason(s, [], s.clock.now()) ?? NO_MODEL_MESSAGE), models: [] } };
 
   const runtime = request.agent.id === SYSTEM_ID;
   const settings = s.settings.get().routing;
@@ -76,7 +76,7 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
 
   const needs = request.needs;
   const structured = (model: ModelInfo) => { try { return s.engines.get(model.engine).caps.structured; } catch { return false; } };
-  const unmet = (model: ModelInfo) => (needs?.vision && !model.caps.vision ? 'vision' : needs?.computerUse && !model.caps.computerUse ? 'computerUse' : needs?.structured && !structured(model) ? 'structured' : undefined);
+  const unmet = (model: ModelInfo) => (needs?.vision && !model.caps?.vision ? 'vision' : needs?.computerUse && !model.caps?.computerUse ? 'computerUse' : needs?.structured && !structured(model) ? 'structured' : undefined);
 
   const seatsOf = (models: readonly ModelInfo[], wanted?: ModelInfo): Seat[] => models
     .flatMap((model) => (unmet(model) ? [] : access.accountsFor(model).map((account) => ({ model, account }))))
@@ -86,12 +86,12 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
   const decide = (seat: Seat, by: RouteDecision['by'], reason: string, standIn = false): Choice => {
     const asked = request.effort;
     const fallback = runtime ? 'low' : 'medium';
-    const effort = clampEffort(asked ?? policy.agentEffort ?? (runtime ? undefined : policy.defaultEffort) ?? fallback, seat.model.efforts);
+    const effort = clampEffort(asked ?? policy.agentEffort ?? (runtime ? undefined : policy.defaultEffort) ?? fallback, seat.model.efforts ?? []);
     return {
       route: {
         modelId: seat.model.id, engine: seat.model.engine, accountId: seat.account.id, effort, category: request.mode.category || 'chat',
-        reason: asked && !runtime && by !== 'request' ? `${reason} · ${EFFORT_TEXT}` : reason,
-        by: asked && by !== 'fallback' ? 'request' : by, effortBy: asked ? 'request' : policy.agentEffort ? 'agent' : 'default',
+        reason: asked && !runtime ? `${reason} · ${EFFORT_TEXT}` : reason,
+        by, effortBy: asked ? 'request' : policy.agentEffort ? 'agent' : 'default',
         ...(standIn ? { standIn: true as const } : {}), alternatives: [],
       },
     };
@@ -132,7 +132,7 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
     // a key billed per use while paid use is off is no connection for "the best" - unless nothing else is there
     const payable = able.filter((model) => access.allowPaid || s.accounts.list().some((account) => servesModel(account, model) && paidCause(account, now, model.model) !== 'pay_per_use'));
     const usable = payable.length ? payable : able;
-    const tools = usable.filter((model) => model.caps.tools !== false); // 3.1.223: a model that cannot call tools only when no other can
+    const tools = usable.filter((model) => model.caps?.tools !== false); // 3.1.223: a model that cannot call tools only when no other can
     const listed = tools.length ? tools : usable;
     const top = Math.max(floor, ...listed.map((model) => tierRank(model.tier)));
     const atTop = listed.filter((model) => tierRank(model.tier) >= top);
@@ -167,7 +167,7 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
 
   const copies = chat.filter((model) => !exclude.has(model.id) && (model.id === wanted.id || modelKey(model) === modelKey(wanted)));
   const [seat] = seatsOf(copies.filter((model) => !policy.avoid.includes(model.id) || model.id === wanted.id), wanted);
-  if (seat) return decide(seat, request.model ? 'request' : 'pin', lead);
+  if (seat) return decide(seat, 'pin', lead);
   // A need no connection of it meets (a picture for a model that reads none): the best at least as strong, and it says so.
   if (copies.length && copies.every(unmet)) return best(tierRank(wanted.tier), `${wanted.name} lacks ${unmet(wanted)}`);
   // Connected nowhere any more (a retired version): its family's newer one is the same model, updated.

@@ -18,7 +18,6 @@ import type {
   Account, AccountHold, AccountLimits, DetectionReport, Effort, EngineId, InstallableCli, ModelInfo, ProviderId, RouteDecision, UsageSummary,
 } from '../../shared/model/providers.ts';
 import type { Device } from '../../shared/model/devices.ts';
-import type { SplitNeeds } from '../../shared/model/splits.ts';
 import type { AgentActivity, Run, RunItem, WakeReason } from '../../shared/model/runs.ts';
 import type { FileRef, Settings, SettingsPatch } from '../../shared/model/system.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
@@ -90,48 +89,15 @@ export interface RouteRequest {
   conversationId?: string;
   taskId?: string;
   mode: ModeInfo;
-  text?: string; // what the turn is asked (for category inference; B-080: the person's newest line, else the task)
-  /** Decision → LLM return rule. `explicit` (addition R3-R): the agent itself asked for this model/effort
-   * (model.set request) – it then beats default pins and weak priors, but never policy bounds.
-   * Additions (RT2, routing/previous.ts): `asked` = what the request named, 'model' or 'effort'
-   * (absent = both); an effort-only request leaves the model to the usual rules. `category` = the
-   * category of the run `previous` comes from: its effort is carried only within that category, and
-   * after a change of category its model only while it scores within 0.3 of the best candidate.
-   * B-048 E4.2 (ROUTING hunk, routing/need.ts): `need` = the agent asked for a kind of model instead of
-   * a concrete one, relative to `from` (the model it ran on); the router resolves it (`modelId` = the
-   * model model.set named in its answer, kept while it still meets the need).
-   * B-080: a requested temperature is no routing input – it rides on TurnPlan.temperature (agents/turn-types.ts).
-   * B-083: `by`/`why` – whose the effort in force is when it is not my own model.set: my subconscious's for this turn
-   * ("my subconscious: <why>") or my task's from its giver ("effort from my task – <why>"), agents/next-route.ts.
-   * 17.11.2026 (the model settles): `now` – my own model.set with now: true, the one request that moves the model
-   * inside a live session. `effort` without a request is my settled effort on that model – the one my newest turn there
-   * ran at without anyone asking; absent: none to carry, the default applies. */
-  previous?: {
-    modelId: string; effort?: Effort; explicit?: boolean; asked?: 'model' | 'effort'; category?: string;
-    need?: { kind: 'stronger' | 'cheaper' | 'faster' | 'vision' | 'long_context'; from?: string }; by?: 'subconscious' | 'task'; why?: string; now?: true;
-    /** 17.11.2026: the model I am on stands in for one that could not run (the run's route says so) – it is not my settled
-     *  model, so at a boundary my kind decides again (routing/router.ts, agents/next-route.ts). */
-    standIn?: true;
-    /** The model I am on when the request names another (agents/next-route.ts): the turn stays there off a boundary and while the named one cannot run (routing/router.ts). */
-    from?: string;
-  };
-  /** 17.11.2026 (agents/boundary.ts): false – the turn goes on in its live session and runs on the model that session is
-   *  on, only its effort moves; true or absent – its context starts anew anyway (no session, a cold cache, a fold; a
-   *  preview, a helper call), so the model is free to change (routing/router.ts). */
-  boundary?: boolean;
+  model?: string; // the model named for this turn (a part, a preview, another AI) – beats the agent's own
+  effort?: Effort; // the effort asked for this turn
+  on?: string; // the model the live session is on: kept while neither the agent nor the company names one
+  best?: true; // the best connected one, whatever the agent's own is (another model after a decline)
   exclude?: string[]; // models/accounts that just failed
   /** Models settings.json names for this use serve too, beside the caller's (work; decision for the runtime): a turn that writes a recording down. */
   alsoUse?: 'stt';
-  /** `work` (11.12.2026, task 3.4.69): what the turn's hardest step asks – check, chain or judgment (routing/split-route.ts SPLIT_NEED).
-   *  A part names it (agents/split-turn.ts), a call's agent turn declares 'check' (callRoute); Auto picks the kind default in the
-   *  cost mode it asks for. The agent's pin, the Work model and a request of the agent's own come first. */
-  needs?: { vision?: boolean; computerUse?: boolean; structured?: boolean; tier?: ModelInfo['tier']; work?: SplitNeeds };
-  /** B-057 S10: a split's turn (routing/split-route.ts) – its own model/effort beats the agent's pin and fixed effort; plan pacing.
-   *  17.11.2026: `fresh` – the first turn of a part that starts from its brief and names no model: `previous.modelId` is its
-   *  origin's model, where it runs unless that is above what executing needs (routing/kind.ts). */
-  split?: { splitId: string; fresh?: true };
+  needs?: { vision?: boolean; computerUse?: boolean; structured?: boolean };
 }
-
 export interface Router {
   route(request: RouteRequest): Promise<RouteDecision>;
 }

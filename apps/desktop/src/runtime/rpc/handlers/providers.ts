@@ -34,7 +34,6 @@ import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import { asCaller, byThePerson, callingAgent } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { returnChoice } from '../../agents/next-route.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
@@ -63,8 +62,6 @@ const TIERS = ['local', 'small', 'strong', 'frontier'] as const;
 const COST_MODES = ['economy', 'balanced', 'best'] as const;
 /** Model ids look like `codex:gpt-6.1-sol` or `openrouter:anthropic/claude-…`. */
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@/+-]{0,199}$/;
-/** Runs a routing preview reads for the choice to return to (agents/turn-prepare.ts RETURN_WINDOW). */
-const PREVIEW_RUNS = 50;
 
 function modelId(o: Obj, key: string): string {
   const value = text(o, key, { max: 200 });
@@ -90,9 +87,10 @@ function baseUrlOf(o: Obj): string | undefined {
 /** Only known policy fields; tier bounds must be ordered. */
 export function policyOf(o: Obj): ModelPolicy {
   // pinBy is the runtime's (withOrigin); a sent one is ignored
-  onlyKeys(o, ['pin', 'effort', 'floorTier', 'ceilingTier', 'costMode', 'prefer', 'avoid', 'pinBy'], 'policy');
+  onlyKeys(o, ['pin', 'account', 'effort', 'floorTier', 'ceilingTier', 'costMode', 'prefer', 'avoid', 'pinBy'], 'policy');
   const policy: ModelPolicy = {};
   if (o.pin !== undefined && o.pin !== null) policy.pin = modelId(o, 'pin');
+  if (o.account !== undefined && o.account !== null) policy.account = text(o, 'account', { max: 128 });
   const effort = optOneOf(o, 'effort', EFFORTS);
   if (effort) policy.effort = effort;
   const floorTier = optOneOf(o, 'floorTier', TIERS);
@@ -415,24 +413,18 @@ export function register(table: HandlerTable): void {
     const agent = ctx.services.org.get(id(o, 'agentId')) ?? notFound('Agent');
     const mode = ctx.services.modes.get(optText(o, 'mode', { max: 80 }) ?? agent.mode);
     const conversationId = optId(o, 'conversationId');
-    // RT5: like a turn (agents/turn-prepare.ts), the model the agent is on (its session's, else its last done run's – any
-    // chat, one context) is where the preview starts (a pending model.set request is not consumed by a preview); a chat's
-    // model choice never routes, so a chat's preview is what Auto runs. `ignorePin` = what the agent page's "nothing chosen"
-    // option would run: without a chat the agent's own pin does not answer. The answer is for the PC this connection is to –
-    // its accounts, its limits, its cooling-down plans; a turn that runs on another PC routes with that PC's own.
+    // RT5: like a turn (agents/turn-prepare.ts), a live session's model is what runs while nothing names one; a chat's
+    // model choice never routes. `ignorePin` = what the agent page's "nothing chosen" option would run: without a chat the
+    // agent's own model does not answer. The answer is for the PC this connection is to – its accounts, its limits, its
+    // cooling-down plans; a turn that runs on another PC routes with that PC's own.
     const ignorePin = optBool(o, 'ignorePin');
     const { pin: _pin, ...unpinned } = agent.modelPolicy ?? {};
     const live = conversationId ? new SessionStore(ctx.services.db).newest(agent.id, MAIN_THREAD) : undefined;
-    const previous = conversationId ? returnChoice(ctx.services.runs.list(agent.id, PREVIEW_RUNS), undefined, { on: live?.model }) : undefined;
     return ctx.services.router.route({
       agent: ignorePin && !conversationId ? { ...agent, modelPolicy: unpinned } : agent,
       conversationId,
       mode,
-      // 3.1.223 p10: a turn always has a line, so its category comes from it (categories.ts resolveCategory: the manager mode's
-      // 'manager-planner' stays only without text) – a preview that sends none named another model than the turn ran on
-      text: optText(o, 'text', { max: 20_000, multiline: true, allowEmpty: true }) ?? '',
-      ...(previous ? { previous } : {}),
-      ...(live ? { boundary: false } : {}),
+      ...(live?.model ? { on: live.model } : {}),
     });
   });
 }

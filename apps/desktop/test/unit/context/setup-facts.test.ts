@@ -4,6 +4,8 @@
 // failing sources skipped; offered by the registry in every mode through tools.call (KI-Runde 17.11.2026), never a core tool.
 // B-080: an account names what holds it – its return time or cooling (09.11.2026: each one its own; every plan takes turns).
 
+import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
+import type { EngineId } from '../../../src/shared/model/providers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -55,7 +57,7 @@ function setup(options: { accounts?: Account[]; devices?: Device[] } = {}) {
   const devices = options.devices ?? [pc('dev_self', 'This desk', { self: true }), pc('dev_a', 'Laptop'), pc('dev_b', 'Office', { status: 'offline' }), pc('dev_c', 'Old', { status: 'revoked', revokedAt: 1 })];
   Object.assign(s, {
     settings: { get: () => settings, update: () => { throw new Error('read-only'); } },
-    accounts: { list: () => accounts },
+    accounts: { list: () => accounts, candidates: (engine: EngineId, name?: string) => selectCandidates(accounts, engine, f.clock.now(), name) },
     devices: { list: () => devices, online: (id: string) => id === 'dev_a', self: () => devices[0] },
     catalog: { get: (id: string) => f.models.get(id), list: () => [model('codex:gpt-6.1-sol', 'frontier', 'GPT-6.1 Sol'), model('ollama:gemma', 'local', 'Gemma')] },
   });

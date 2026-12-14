@@ -1,5 +1,5 @@
 // B-080 – a part names its model through the one model lookup (agents/next-route.ts catalogModel – model.set and
-// agents.delegate use it too; splits/validate.ts modelOf): an id is stored as that id, the words same/cheap/strong stay
+// agents.delegate use it too; splits/validate.ts modelOf): an id is stored as that id, the word same names none
 // words, an unknown or unusable model is refused with the lookup's own answer. Live 09.11.: "GPT-6 Luna" named the
 // Vercel gateway entry for a delegation while the split took codex:gpt-6-luna – once B-083's plain-name lookup is in,
 // both store codex:gpt-6-luna (that case is skipped until then).
@@ -34,10 +34,9 @@ function refused(model: string): { code?: string; message: string } {
 
 test('an id is stored as that id; the words stay words; an unknown or unusable model is refused with the lookup\'s answer', () => {
   assert.equal(stored('codex:gpt-6-luna'), 'codex:gpt-6-luna');
-  assert.equal(stored('Cheap'), 'cheap');
-  assert.equal(stored('same'), 'chain', "'same' names none: the fresh part's needs (the fixture's chain) decides");
-  assert.match(refused('gpt-9-ultra').message, /^Part #1: .*gpt-9-ultra.* It also takes same, cheap or strong\.$/);
-  assert.match(refused('claude:claude-opus-5-5').message, /^Part #1: .*Claude Opus 5\.5.* It also takes same, cheap or strong\.$/);
+  assert.equal(stored('same'), undefined, "'same' names none");
+  assert.match(refused('gpt-9-ultra').message, /^Part #1: .*gpt-9-ultra.* It also takes same\.$/);
+  assert.match(refused('claude:claude-opus-5-5').message, /^Part #1: .*Claude Opus 5\.5.* It also takes same\.$/);
 });
 
 test('"GPT-6 Luna" is stored as codex:gpt-6-luna, the model agents.delegate stores for it', { skip: plainNames ? false : "B-083's plain-name lookup is not in next-route.ts yet" }, () => {

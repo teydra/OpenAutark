@@ -125,7 +125,7 @@ export class AccountGate {
     // 10.12.2026 (task 24.4.82): nothing frees an account by itself and a provider refused a key – the line says so and offers a new one
     const refused = !paid && until === undefined ? accounts.find((account) => account.enabled && keyRefused(account) && engineFor(account.provider)) : undefined;
     return {
-      why: error.message, taskIds,
+      why: paid ? `Waiting for ${models.find((model) => model.id === error.details?.waitingFor)?.name ?? models[0]?.name ?? 'a model'}: only paid use could run it, and it is switched off.` : error.message, taskIds,
       ...(refused ? { keyRefused: { accountId: refused.id, name: refused.label?.trim() || refused.provider, auth: refused.auth as 'api_key' | 'env' } } : {}),
       ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}), ...(busy ? { busy: true as const } : {}),
       ...(stopped ? { notRunning: stopped.label?.trim() || stopped.provider } : {}),

@@ -1,13 +1,13 @@
-// B-083 D5 – one model lookup (routing/pins.ts modelMatches/resolvePin, agents/next-route.ts catalogModel and modelWord):
+// B-083 D5 – one model lookup (routing/pins.ts modelMatches/resolvePin, agents/next-route.ts catalogModel):
 // "GPT-6 Luna", "GPT-6-Luna" and "gpt-6-luna" name the Codex plan's Luna, never a Vercel gateway entry of the same display
 // name (live 09.11.: Nora's delegation landed there); a provider-qualified id stays on its provider; within a step the
-// available model comes first; a split's part takes the same lookup (catalogModel); cheap / strong are needs.
+// available model comes first; a split's part takes the same lookup (catalogModel).
 // Owns: these assertions only. Never: engines, accounts or the router.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { asListed, modelMatches, resolvePin } from '../../../src/runtime/routing/pins.ts';
-import { catalogModel, modelWord } from '../../../src/runtime/agents/next-route.ts';
+import { catalogModel } from '../../../src/runtime/agents/next-route.ts';
 import type { ModelInfo } from '../../../src/shared/model/providers.ts';
 
 const LUNA = 'codex:gpt-6-luna';
@@ -42,17 +42,10 @@ test('two that match in one step: the available one first, the catalog order bre
   assert.equal(resolvePin(models, 'codex:gpt-6-luna', asListed)?.id, 'codex:gpt-6-luna', 'an exact id even when it cannot run');
 });
 
-test('catalogModel takes the one lookup (model.set, agents.delegate, a split\'s part, the subconscious\'s turn) and refuses no effort', () => {
+test('catalogModel takes the one lookup (model.set, a split\'s part, models.ask) and refuses no effort', () => {
   const found = catalogModel(CATALOG, 'GPT-6 Luna', asListed);
   assert.equal(typeof found === 'string' ? found : found.id, LUNA);
   assert.match(String(catalogModel(CATALOG, 'gpt-9', asListed)), /^Unknown model "gpt-9"\. Known: /);
   const off = { get: () => undefined, list: () => [entry(LUNA, 'codex', 'gpt-6-luna', 'GPT-6-Luna', ['low'], false)] };
   assert.equal(catalogModel(off, 'GPT-6 Luna', asListed), 'GPT-6-Luna has no usable account right now.');
-});
-
-test('modelWord: cheap and strong in any case and spacing are the needs cheaper and stronger; anything else is a name', () => {
-  assert.equal(modelWord('cheap'), 'cheaper');
-  assert.equal(modelWord(' Strong '), 'stronger');
-  assert.equal(modelWord('CHEAP'), 'cheaper');
-  for (const named of ['same', 'cheaper', 'GPT-6 Luna', '']) assert.equal(modelWord(named), undefined, named);
 });

@@ -12,7 +12,7 @@ import { agent } from '../chat/harness.ts';
 import type { Engine } from '../../../src/runtime/engines/types.ts';
 import type { SplitService } from '../../../src/runtime/contracts.ts';
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
-import { setNextRoute, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
+import { pendingRoute, setNextRoute } from '../../../src/runtime/agents/next-route.ts';
 import { flush, openWakes, setup } from './fakes.ts';
 
 const TURN: SplitTurn = { splitId: 'sp_1', groupId: 'sg_1', idx: 1, of: 2, title: 'Part one', parentRunId: 'run_old', parentThread: 'ch_x', context: 'brief', firstTurn: true };
@@ -46,12 +46,12 @@ test("continueNow on a part's lane: switched inside its turn – no cut, no wake
   const { h, call, runId, asked } = await lane(true);
   assert.equal(h.dispatcher.splitLanes()[0].runId, runId);
   // The agent's own chat-free next-step request (agent, no chat) is not the part's – an in-lane switch leaves it.
-  const own = { modelId: 'claude:claude-opus-5-5', at: 0 };
+  const own = { effort: 'high' as const, at: 0 };
   setNextRoute(h.db, 'ag_tom', own);
   assert.equal(h.dispatcher.continueNow('ag_tom', runId, '', { modelId: 'claude:claude-sonnet-5', effort: 'high' }), true);
   await flush();
   assert.deepEqual(asked, [{ runId, model: 'claude-sonnet-5', effort: 'high' }]);
-  assert.deepEqual(takeNextRoute(h.db, 'ag_tom'), own, "the agent's own request stays");
+  assert.equal(pendingRoute(h.db, 'ag_tom', undefined, () => false)?.effort, own.effort, "the agent's own request stays");
   assert.equal(call.request.signal.aborted, false, 'never cut');
   assert.equal(h.executor.calls.length, 1, 'no second turn');
   assert.equal(openWakes(h.db).length, 0, 'nothing woken');

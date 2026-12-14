@@ -182,8 +182,8 @@ export function world(options: WorldOptions = {}) {
 
 export type World = ReturnType<typeof world>;
 
-/** A part as the agent writes it – a fresh one says what its hardest step asks (Halb 21.11.2026: needs, splits/validate.ts). */
-export const part = (title: string, over: Partial<SplitPartInput> = {}): SplitPartInput => ({ title, brief: `Do ${title.toLowerCase()}.`, needs: 'chain', ...over });
+/** A part as the agent writes it. */
+export const part = (title: string, over: Partial<SplitPartInput> = {}): SplitPartInput => ({ title, brief: `Do ${title.toLowerCase()}.`, ...over });
 
 /** Parent turn ends 'done' after creating a group of these parts; the group's id. */
 export function splitAndEnd(w: World, parts: SplitPartInput[], goal = 'Review the release'): string {
