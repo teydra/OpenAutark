@@ -42,6 +42,7 @@ import { messageLevel, type Attachment, type Message } from '../../shared/model/
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt, previewText } from '../../shared/text/chat-names.ts';
 import { stampText } from './time.ts';
+import { durationText, sizeText } from './attachment-units.ts';
 import { isRecording, type AttachmentTexts } from './attachments.ts';
 import { secretLines } from '../secrets/metadata.ts';
 import { quote, speechNotes } from './speech-notes.ts';
@@ -62,7 +63,7 @@ import '../contracts/people.ts';
 import { hasMarks, markedForAgent, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { headAndTail, WHOLE_CHARS } from '../tools/outputs.ts';
 import { otherSide } from '../calls/call-row.ts';
-
+export { durationText };
 
 export const BODY_CAP = 6000;
 /** D15: one live-voice line as the agent reads it. */
@@ -201,21 +202,6 @@ export function bodyText(message: Message, cap = BODY_CAP): string {
       : `${body.slice(0, cap)}… [truncated; chat.read shows message #${message.seq} in full]`;
   }
   return neutralize(body);
-}
-
-function sizeText(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${bytes} B`;
-}
-
-/** "0:42", "12:05", "1:02:03". */
-export function durationText(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, '0');
-  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 
 function mediaRow(ctx: RenderContext, fileId: string): ReturnType<MediaRepo['get']> {

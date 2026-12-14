@@ -47,16 +47,16 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, EngineId, RouteDecision } from '../../shared/model/providers.ts';
 import type { Engine, EngineRevertFailure, RebuildItem, RebuildProbe } from '../engines/types.ts';
-import { engineUnit, type LedgerItem, type LedgerViewItem } from '../../shared/model/context-ledger.ts';
+import { engineUnit, type LedgerViewItem } from '../../shared/model/context-ledger.ts';
 import { historyTokens, rebuildItems, scriptProjection } from './rebuild-items.ts'; // B-049 F9: the view → items mapping (nested calls) lives there
 import { createHash } from 'node:crypto';
-import { marksCall } from '../context/ledger/marks.ts';
+import { chatReach, keptByFit, marksItem, withMarks } from './rebuild-window.ts';
 import '../contracts/ledger.ts';
 import { KvRepo } from '../store/kv.ts';
 import { LedgerStore } from '../context/ledger/store.ts';
 import { SessionFence, SessionStore, type SessionBinding } from './sessions.ts';
 import { CACHE_COLD_MS, UNIT_DRIFT, fitLimit } from './compaction-policy.ts';
-import { FIT_REASON, LEAN_REASON, LEAN_TEXT, fitHides, leanCall, leanMarks, oldChatLines, tokensOf, type LeanMark } from '../context/ledger/window.ts';
+import { FIT_REASON, LEAN_REASON, LEAN_TEXT, fitHides, leanCall, leanMarks, tokensOf, type LeanMark } from '../context/ledger/window.ts';
 import { leanKeep } from './rebuild-lean.ts';
 import { turnCwd } from '../git/records.ts';
 import type { ToolOffer } from './session-key.ts';
@@ -64,7 +64,7 @@ import type { TurnPlan, TurnRequest } from './turn-types.ts';
 import { revertPlan } from './rebuild-revert.ts'; // B-049 F7 (with native-turns.ts)
 import { keepTurnsBefore } from './native-turns.ts';
 
-export { rebuildItems };
+export { rebuildItems, withMarks };
 export const PROBE_NS = 'engine-rebuild-probe';
 /** B-049 F9: what a probe checks grew (Codex: custom_tool_call items) – a kept probe of an older revision runs again once. */
 export const PROBE_REV = 2;
@@ -116,26 +116,6 @@ export function lastEngine(services: Pick<RuntimeServices, 'runs'>, agentId: str
     const runs = services.runs.listTopLevel?.(agentId, LAST_RUNS) ?? services.runs.list(agentId, LAST_RUNS);
     return runs.find((run) => run.id !== runId && !run.splitId && run.engine && run.status !== 'queued')?.engine;
   } catch { return undefined; }
-}
-
-/**
- * The call naming every condensed or hidden item the ledger holds (none without marks). Every rebuild starts from the whole view,
- * where a hidden item leaves no trace but this. `since` (the first changed order, 0 without new marks) only names the call.
- */
-function marksItem(notice: Parameters<typeof marksCall>[0], since: number): RebuildItem | undefined {
-  const call = marksCall(notice);
-  return call && { itemId: `marks${since}`, kind: 't', role: 'tool', text: call.output, call: { name: call.tool, args: call.args, callId: `call_context_marks_${since}`, output: call.output } };
-}
-
-/**
- * The history with the marks call in front of the agent's closing words (its trailing text, reasoning or own chat
- * lines without a call), so the rebuilt history still ends at the agent's own answer – a clean turn boundary.
- */
-export function withMarks(items: RebuildItem[], marks: RebuildItem | undefined): RebuildItem[] {
-  if (!marks) return items;
-  let at = items.length;
-  while (at > 0 && items[at - 1].role === 'assistant' && !items[at - 1].call) at--;
-  return [...items.slice(0, at), marks, ...items.slice(at)];
 }
 
 /** The probe of `engine`'s rebuild for its CLI version: kv per version; a failed one again after a day; one at a time. */
@@ -451,36 +431,8 @@ export async function nativeRebuild(services: RuntimeServices, input: NativeRebu
   return { session: binding, sinceSeq: cursor, fence };
 }
 
-/** The view's chat lines past their reach (window.ts oldChatLines over ledger.lines – the others' lines and my own posted words), sized as the rebuilt history counts them. */
-function chatReach(ledger: NonNullable<RuntimeServices['ledger']>, agentId: string, thread: string, entries: readonly LedgerViewItem[], pinned: ReadonlySet<string>): LeanMark[] {
-  let rows: LedgerItem[] = [];
-  try { rows = ledger.lines?.(agentId, thread, { visibleOnly: true }) ?? ledger.items(agentId, thread, { kinds: ['message'] }); } catch { return []; }
-  const shown = new Map(entries.map((entry) => [entry.itemId, entry]));
-  return oldChatLines(rows, pinned).filter((mark) => shown.has(mark.itemId)).map((mark) => ({ ...mark, saves: tokensOf(shown.get(mark.itemId)!.text.length) }));
-}
-
 /** The probe of the turn's engine (a throw reads as a failed probe). */
 function probeOf(services: RuntimeServices, input: NativeRebuildInput): Promise<RebuildProbe> {
   const cwd = turnCwd(services, input.plan.task, input.plan.agent.id);
   return probeFor(services, input.engine, input.account, cwd).catch((error): RebuildProbe => ({ version: 'unknown', ok: false, reason: String(error).slice(0, 120), at: services.clock.now() }));
-}
-
-/**
- * What the fit leaves in place besides chat lines: the newest turn here (its run, not this one), the history's closing words (the
- * last item of the agent's own work – without them the lines before it would fall back to the delta) and what is pinned (what
- * the main AI brought back, its hand-over).
- */
-function keptByFit(
-  ledger: NonNullable<RuntimeServices['ledger']>, agentId: string, conversationId: string, entries: readonly Pick<LedgerViewItem, 'itemId' | 'kind' | 'runId' | 'order'>[], runId: string,
-): { newestRun?: string; pinned: Set<string> } {
-  const own = [...entries].reverse().filter((entry) => entry.kind !== 'message');
-  const newestRun = own.find((entry) => entry.runId && entry.runId !== runId)?.runId;
-  let pinned = new Set<string>();
-  const since = entries[0]?.order ?? 0;
-  try {
-    pinned = new Set(ledger.pinnedIds?.(agentId, conversationId, since)
-      ?? ledger.items(agentId, conversationId, { since }).filter((item) => item.pinnedUntil !== undefined).map((item) => item.itemId));
-  } catch { /* none known */ }
-  if (own[0]) pinned.add(own[0].itemId);
-  return { ...(newestRun ? { newestRun } : {}), pinned };
 }

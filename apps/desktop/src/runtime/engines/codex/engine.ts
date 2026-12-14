@@ -14,7 +14,7 @@
 // turn, fork, revert or rebuild marks a thread; rollout.ts finds its file). Never: reads token files, migrates a running turn between
 // accounts, keeps session state a restart would lose, writes helper turns into the account's Codex history, or decides approvals.
 
-import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../managed-session.ts'; // 0.3.19: which threads resume natively (managed-path.ts marks)
+import { ManagedSessions, LEGACY_SESSION } from '../managed-session.ts'; // 0.3.19: which threads resume natively (managed-path.ts marks)
 import { codexRollout } from './rollout.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, AccountLimits, Effort, EngineId } from '../../../shared/model/providers.ts';
@@ -24,15 +24,14 @@ import { rebuiltTurnFailed } from '../rebuild-text.ts';
 import { traceInput } from '../trace-text.ts';
 import { hasTrace, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { forkParams, forkThread } from './fork.ts'; // B-057
-import type { Supervisor } from '../../system/supervisor.ts';
-import type { ExecutableFinder } from '../../accounts/executables.ts';
+import { cutKey, dynamicTools, type CodexEngineDeps } from './engine-inputs.ts';
 import { CodexServer, pickAgain } from './server.ts';
 import { RPC_TIMEOUT, RpcError, threadGone, type RpcClient } from './rpc.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
 import { dropThread } from './terminals.ts'; // L3 / C4: a thread nobody resumes leaves with its background commands
 import { threadIsolation, trustKeys, turnAccess } from './isolation.ts';
 import { codexSecure } from './approvals.ts';
-import { securityMode, type SecurityLookup } from './native-gate.ts';
+import { securityMode } from './native-gate.ts';
 import { secureShellEnv } from '../temp-env.ts';
 import { imageThread, openAgentThread, startHelperThread, untilStopped } from './helper-thread.ts';
 import { ERR, ToolNames, nearestEffort, sameFolder, str } from '../shared.ts';
@@ -42,38 +41,7 @@ import { consumeResetCredit } from './reset-credit.ts';
 import { checkCodexAccount, listCodexModels } from './reads.ts';
 
 export { threadGone } from './rpc.ts'; // Wave 2 (it lives with RpcError's codes)
-
-/** Our tools as Codex dynamic tools (wire names, as at thread/start). */
-function dynamicTools(tools: EngineTurnInput['tools'], names: ToolNames): Array<Record<string, unknown>> {
-  return tools.map((tool) => ({ type: 'function', name: names.wire(tool.name), description: tool.description, inputSchema: tool.inputSchema }));
-}
-
-// A ref can move between bindings and generation numbers can start over. Codex is implicit in this engine's map.
-function cutKey(input: Pick<EngineTurnInput, 'agentId' | 'account'>, thread: string, session: { ref: string; generation: number }): string {
-  return JSON.stringify([input.agentId, thread, input.account.id, session.ref, session.generation]);
-}
-
-export interface CodexEngineDeps {
-  supervisor: Supervisor;
-  finder: ExecutableFinder;
-  cwd: string; // the server process's own empty folder (system/paths.ts engineCwd); threads get their own cwd, never this one
-  version: string;
-  now?: () => number;
-  idleMs?: number;
-  /** Account-level limit pushes (also outside turns) → AccountService.updateLimits. */
-  onLimits?: (accountId: string, limits: AccountLimits) => void;
-  env?: NodeJS.ProcessEnv;
-  /** A warning for the runtime log (CodexServer: why a connection closed). */
-  log?: (message: string, data: Record<string, unknown>) => void;
-  /** The real path of a thread's cwd (one more spelling to mark untrusted); default fs.realpath. */
-  realpath?: (dir: string) => Promise<string>;
-  /** Variables every agent shell gets (I02: gitSafeEnv; applied after Codex's KEY/SECRET/TOKEN excludes). */
-  shellEnv?: Record<string, string>;
-  /** Sicher-Runde 19.11.2026: services.security – Secure mode's sandbox and approval gate for agent turns (approvals.ts codexSecure). */
-  security?: SecurityLookup;
-  tempDir?: string; // 25.11.2026: <data>/tmp – TMP/TEMP/TMPDIR of a Secure-mode thread's shells (temp-env.ts secureShellEnv)
-  managed?: ManagedPathStore; // 0.3.19: the persistent managed-shell marks (managed-path.ts); none: process memory only
-}
+export type { CodexEngineDeps } from './engine-inputs.ts';
 
 export class CodexEngine implements Engine {
   readonly id: EngineId = 'codex';

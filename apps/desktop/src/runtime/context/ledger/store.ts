@@ -16,95 +16,17 @@ import { isSplitThread } from '../../../shared/model/splits.ts';
 import type { LedgerProjection } from '../../contracts/ledger.ts';
 import type { FileStore } from '../../contracts.ts';
 import type { Db } from '../../db/database.ts';
-import { RUN_ACCESS, readJournal, omission, unresolved, type JournalReader } from './originals.ts';
+import { readJournal, omission, unresolved, type JournalReader } from './originals.ts';
 import { TRACE_CALL_PREFIX } from '../../../shared/model/subconscious.ts';
 import { CODE_EXEC, CODE_WAIT } from '../../engines/code-mode.ts';
-import { KIND_PREFIX, type FileObservation, type LedgerItem, type LedgerKind, type LedgerState, type MarkBy } from '../../../shared/model/context-ledger.ts';
+import { KIND_PREFIX, type LedgerKind, type LedgerState, type MarkBy } from '../../../shared/model/context-ledger.ts';
+import type { LedgerRow, NewRow } from './ledger-row.ts';
+import { COLUMNS, DEFER, KEY, PIN_FIELDS, POSTED, PROJECTED, REPLAY_SQL, SOURCE } from './replay-sql.ts';
 
-export interface LedgerRow {
-  agent_id: string;
-  conversation_id: string;
-  item_id: string;
-  kind: LedgerKind;
-  run_id: string | null;
-  order: number;
-  created_at: number;
-  tokens: number;
-  title: string;
-  state: LedgerState;
-  condensed: string | null;
-  pinned_until: number | null;
-  origin_engine: string | null;
-  origin_model: string | null;
-  ref: string | null;
-  applied: LedgerState;
-  marked_by: MarkBy | null;
-  mark_reason: string | null;
-  marked_at: number | null;
-  bytes: number;
-  pruned_at: number | null;
-  /** B-049 F9: 1 when the row is a call made inside a code-mode script (read from its journal row, not stored). */
-  nested?: number;
-  file_observation?: string | null;
-  pc?: string | null;
-}
+export { toItem, type LedgerRow, type NewRow, type ReplayChange } from './ledger-row.ts';
+export { REPLAY_SQL };
 
-export type ReplayChange = Pick<LedgerRow, 'order' | 'tokens' | 'state' | 'applied' | 'condensed'>;
-
-export type NewRow = Pick<LedgerRow, 'agent_id' | 'conversation_id' | 'kind' | 'run_id' | 'created_at' | 'tokens' | 'title' | 'origin_engine' | 'origin_model' | 'ref' | 'bytes'>;
-
-const COLUMNS = `agent_id, conversation_id, item_id, kind, run_id, "order", created_at, tokens, title, state, condensed, pinned_until, origin_engine, origin_model, ref, applied, marked_by, mark_reason, marked_at, bytes, pruned_at`;
-// Stage local and PC previews alike. Even a mislabeled row can point at a
-// denied tool. SQLite CASE keeps its title, condensation and reason unread.
-const DEFER = `kind IN ('tool','skill','file') OR (ref GLOB 'item:*' AND EXISTS (
-  SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
-    AND (ri.kind IN ('tool_call','tool_result') OR ri.name = 'chat.search')))`;
-const PROJECTED = COLUMNS.replace('title', `CASE WHEN ${DEFER} THEN '' ELSE title END AS title`)
-  .replace('condensed', `CASE WHEN ${DEFER} THEN NULL ELSE condensed END AS condensed`)
-  .replace('mark_reason', `CASE WHEN ${DEFER} THEN NULL ELSE mark_reason END AS mark_reason`) + ', pc';
-const PIN_FIELDS = COLUMNS.replace('title', "'' AS title").replace('condensed', 'NULL AS condensed').replace('mark_reason', 'NULL AS mark_reason');
-const SOURCE = 'agent_id, conversation_id, item_id, kind, run_id, ref, state, origin_engine, pruned_at';
-const POSTED = `kind = 'assistant' AND ref GLOB 'item:?*' AND pruned_at IS NULL AND state IN ('keep','condensed')
-  AND EXISTS (SELECT 1 FROM run_items ri JOIN runs r ON r.id = ri.run_id AND r.agent_id = context_items.agent_id
-    WHERE ri.id = substr(context_items.ref, 6) AND CASE WHEN ri.kind = 'note' AND ri.name IS NOT 'chat.search' AND ri.run_id = context_items.run_id AND ${RUN_ACCESS}
-      THEN CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.messageId') IS NOT NULL OR json_extract(ri.data, '$.visibility') = 'notify' OR json_extract(ri.data, '$.messageIds') IS NOT NULL END END)`;
 const REPLACEMENT = 'ledger-pending-replacement';
-const KEY = 'agent_id = ? AND conversation_id = ?';
-
-export const REPLAY_SQL = {
-  changed: `SELECT ${SOURCE}, "order", tokens, applied, CASE WHEN ${DEFER} THEN NULL ELSE condensed END AS condensed, pc FROM context_items WHERE ${KEY} AND state <> applied AND "order" >= ? ORDER BY "order"`,
-  view: `SELECT ${PROJECTED} FROM context_items WHERE ${KEY}
-        AND (state <> 'hidden' OR CASE WHEN kind = 'tool' AND COALESCE(origin_engine, '') IN ('', 'codex') AND ref GLOB 'item:*'
-          THEN EXISTS (SELECT 1 FROM run_items WHERE id = substr(context_items.ref, 6) AND (name IN (?, ?) OR name IS NULL)) ELSE 0 END)
-        ORDER BY "order"`,
-  lines: `SELECT ${PROJECTED} FROM context_items WHERE ${KEY} AND state <> 'hidden'
-        AND (kind = 'message' OR (${POSTED}))
-        ORDER BY "order"`,
-};
-
-/** The row as callers see it; a pin shows only while it holds (`turns`: the agent's turn count in the chat now). */
-function observation(raw: string | null | undefined): FileObservation | undefined {
-  if (!raw) return undefined;
-  try { return JSON.parse(raw) as FileObservation; } catch { return undefined; }
-}
-
-export function toItem(row: LedgerRow, turns: number): LedgerItem {
-  const pinned = row.pinned_until !== null && Number(row.pinned_until) >= turns;
-  return {
-    agentId: row.agent_id, conversationId: row.conversation_id, itemId: row.item_id, kind: row.kind,
-    ...(row.run_id ? { runId: row.run_id } : {}),
-    order: Number(row.order), createdAt: Number(row.created_at), tokens: Number(row.tokens), title: row.title, state: row.state,
-    ...(row.condensed ? { condensed: row.condensed } : {}),
-    ...(pinned ? { pinnedUntil: Number(row.pinned_until) } : {}),
-    origin: { ...(row.origin_engine ? { engine: row.origin_engine } : {}), ...(row.origin_model ? { model: row.origin_model } : {}) },
-    ...(row.ref ? { ref: row.ref } : {}),
-    ...(row.pruned_at !== null ? { pruned: true } : {}),
-    ...(row.marked_by ? { markedBy: row.marked_by } : {}),
-    ...(row.mark_reason ? { markReason: row.mark_reason } : {}),
-    ...(observation(row.file_observation) ? { fileObservation: observation(row.file_observation) } : {}),
-    ...(Number(row.nested) ? { nested: true } : {}),
-  };
-}
 
 export class LedgerStore {
   private readonly db: Db;

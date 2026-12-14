@@ -69,8 +69,8 @@ import { StallWatch } from './stall-watch.ts';
 import { ReasoningLog } from './reasoning-log.ts';
 import { stepLabel, stepText } from '../../shared/text/step-label.ts';
 import { calledTool } from '../tools/builtin/tools-meta.ts'; // B-049 F4 (TOOLS-CORE)
-import type { AttemptResult, RoutedTurn, ToolUse, TurnPlan, TurnRequest, TurnRoute } from './turn-types.ts';
-import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
+import type { AttemptResult, RoutedTurn, ToolUse, TurnPlan, TurnRequest } from './turn-types.ts';
+import { liveRoute, sendsTemperature, turnTemperature } from './live-route.ts';
 import { postRunLine } from './route-line.ts'; // B-083
 import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
@@ -96,26 +96,10 @@ export function wakeNoteOf(request: Pick<TurnRequest, 'origin' | 'originNote'>):
   return { wakeNote: line.length > WAKE_NOTE_MAX ? `${line.slice(0, WAKE_NOTE_MAX - 1)}…` : line };
 }
 
-/** B-083: the route fields a turn reports (TurnRoute), with its temperature and whether its engine sends it. */
-export type LiveRoute = TurnRoute;
+export { liveRoute, sendsTemperature, turnTemperature };
+export type { LiveRoute } from './live-route.ts';
 
-/** B-083: the temperature a turn runs with – the agent's own request (model.set, its subconscious), else the person's suggestion. */
-export function turnTemperature(plan: Pick<TurnPlan, 'temperature'>, turn: Pick<RoutedTurn, 'route'>): number | undefined {
-  return plan.temperature ?? turn.route.temperature;
-}
-
-/** B-083: the turn's engine puts a temperature on the wire for its model at its effort (else the model samples at its own setting). */
-export function sendsTemperature(turn: Pick<RoutedTurn, 'engine' | 'model' | 'route'>): boolean {
-  return takesTemperature(turn.engine.id, turn.model, turn.route.effort);
-}
 const WORKING = 'Working'; // the plain run's note, written only here (StallWatch says only when a local wait is over)
-/** B-048 E4.5: what the turn runs on, as its activity row reports it (B-080: with its account; B-083: with its temperature). */
-export function liveRoute(turn: RoutedTurn, temperature: number | undefined): LiveRoute {
-  return {
-    model: turn.route.modelId, modelName: turn.modelName, effort: turn.route.effort, engine: turn.engine.id, accountId: turn.account.id, ...(localRuntime(turn.account) ? { local: true as const } : {}), // 3.4.77a: lean (context/lean.ts)
-    ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {}),
-  };
-}
 
 /** The subconscious's calls in the run's journal, as the calls they are (once per run, also over a failover). Never throws. */
 export function journalTrace(services: RuntimeServices, plan: TurnPlan, runId: string): void {

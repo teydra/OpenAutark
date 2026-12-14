@@ -35,6 +35,7 @@ import { forgetChat, prune, pruneAll, type RetentionDeps } from './retention.ts'
 import { forgetInLedger, type LedgerForget } from './forget.ts';
 import { LedgerStore, toItem, type LedgerRow, type ReplayChange } from './store.ts';
 import { goneWithScript, viewItem, VIEW_OWN_OUTPUT_CHARS, type ViewDeps } from './view.ts';
+import { projectItem, versionRow } from './item-projection.ts';
 
 /** Condensed texts and mark reasons are capped (a condensed text is keywords, never a second original). */
 const CONDENSED_CHARS = 4000;
@@ -56,8 +57,6 @@ export interface LedgerOptions {
   /** Tests: a smaller retention budget (bytes). */
   budget?: number;
 }
-
-const versionRow = ({ itemId, kind, state, createdAt, nested, fileObservation }: LedgerItem): LedgerVersionRow => ({ itemId, kind, state, createdAt, nested, fileObservation });
 
 export class ContextLedgerService implements ContextLedger {
   private readonly options: LedgerOptions;
@@ -141,34 +140,8 @@ export class ContextLedgerService implements ContextLedger {
     });
   }
 
-  /** A row as callers see it; title and condensed text redacted on the way out (a secret saved after the capture). */
   private item(row: LedgerRow, turns: number, access: ReturnType<typeof messageAccess>, journal = this.journal([row])): LedgerItem {
-    const item = toItem(row, turns);
-    if (typeof access === 'string') return {
-      agentId: item.agentId, conversationId: item.conversationId, itemId: item.itemId,
-      kind: item.kind, order: item.order, createdAt: item.createdAt, tokens: item.tokens,
-      title: access, state: item.state, origin: {}, pruned: true,
-      ...(item.pinnedUntil !== undefined ? { pinnedUntil: item.pinnedUntil } : {}),
-      ...(item.markedBy ? { markedBy: item.markedBy } : {}),
-    };
-    const held = omission(journal, row);
-    // record() needs a write receipt even when this row cannot be listed.
-    // A visible marker, in contrast, carries no original token estimate.
-    if (omitted(journal, row) || (held && !held.name)) return {
-      agentId: item.agentId, conversationId: item.conversationId, itemId: item.itemId,
-      kind: item.kind, order: item.order, createdAt: item.createdAt, state: item.state,
-      tokens: held ? 0 : item.tokens, title: held?.text ?? '', origin: {}, ...(held?.reason === 'blocked' ? { pruned: true } : {}),
-    };
-    if (unresolved(journal, row)) {
-      item.tokens = 0;
-      delete item.pinnedUntil;
-    }
-    if (held) return { ...item, title: held.text, pruned: true, condensed: undefined, markReason: undefined };
-    if (row.state === 'hidden' && row.pruned_at === null && row.ref?.startsWith('item:'))
-      return { ...item, title: journal.get(row)?.name ?? '[Hidden item]', condensed: undefined, markReason: undefined };
-    item.title = neutralTitle(access) ?? this.redact(item.title);
-    if (item.condensed) item.condensed = this.redact(item.condensed);
-    return item;
+    return projectItem(row, turns, access, journal, this.redact);
   }
 
   items(agentId: string, conversationId: string, opts: { fields: 'versions' }): LedgerVersionRow[];
