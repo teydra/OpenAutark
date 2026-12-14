@@ -141,7 +141,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // agents.split – ends 'stopped' then, so its parts wake the origin instead of counting as read.
   const ended = new AbortController();
   const callSignal = AbortSignal.any([watch.signal, ended.signal]);
-  const guard = accountWatch(services, turn, routeRequest(plan), watch);
+  const guard = accountWatch(services, turn, watch);
   const principal = localAgentTurn(services, plan.agent, request.runId);
   const toolCtx: Omit<ToolContext, 'services'> = {
     ...principal, conversationId: plan.conversationId, taskId: plan.task?.id,

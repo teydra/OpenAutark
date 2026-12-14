@@ -1,49 +1,26 @@
-// Pin helpers of the router (moved out of router.ts unchanged, RT1): the reason texts of start models (B-083),
-// the Settings use pin (Work for agents, Decisions for runtime helper calls – shared/model/models-uses.ts),
-// why a pin is unusable, and how a named model is found (B-083 D5: one lookup for every place that names a model).
-// 08.12.2026 (live: "Claude Fable 5.2" in agents.split took the catalog's first copy, the pay-per-use anthropic: key, and
-// both parts fell back while paid use was off): copies of one name are taken as they can run – routeOrder.
+// How a named model is found (B-083 D5: one lookup for every place that names a model), and what "the same model" is:
+// one provider model on several connections (a plan and a key) is one model for the router.
+// 08.12.2026 (live: "Claude Fable 5.2" in agents.split took the catalog's first copy, the pay-per-use anthropic: key):
+// copies of one name are taken as they can run - routeOrder.
 // 3.4.63: a family or provider word ("grok", "gemini") names that family's best model, the last step of the one lookup.
-// Owns: these lookups and texts. Never: decides whether a pin wins (router.ts does) or reads
-// state beyond the settings, accounts and catalog list it is given.
+// Owns: these lookups. Never: picks what a turn runs on (router.ts does).
 
-import type { RouteRequest, RuntimeServices } from '../contracts.ts';
+import type { RuntimeServices } from '../contracts.ts';
 import { servesModel, type Account, type ModelInfo } from '../../shared/model/providers.ts';
-import type { RoutingSettings } from '../../shared/model/system.ts';
-import { SYSTEM_ID } from '../../shared/ids.ts';
-import { chosenFor, isProviderChoice } from '../../shared/model/models-uses.ts';
 import { compareAccounts } from '../../shared/model/account-order.ts';
 import { ENGINE_PROVIDERS } from '../accounts/candidates.ts';
 import { withinPlan } from '../accounts/paid-lock.ts';
-import { categoryLabel } from './categories.ts';
 import { runnableAccounts } from './pool.ts';
 import { familyOf } from '../models/family.ts';
 
+/** "anthropic/claude-opus-5.5", "claude-opus-5-5" -> "claudeopus55": the maker's model, whichever connection lists it. */
+export const modelKey = (model: Pick<ModelInfo, 'model'>): string => model.model.slice(model.model.lastIndexOf('/') + 1).toLowerCase().replace(/[\s_.-]+/g, '');
+
+/** "claude", "gpt", "gemini" ... - whose model it is, as far as a stand-in cares. */
+export const makerOf = (model: Pick<ModelInfo, 'model'>): string => familyOf(model.model.slice(model.model.lastIndexOf('/') + 1)).family.split('-')[0];
+
 /** Provider prefixes of catalog ids (`${provider}:${model}`). */
 const PROVIDER_IDS: ReadonlySet<string> = new Set(Object.values(ENGINE_PROVIDERS).flat());
-
-/** Route reasons of a start model (B-083: a suggestion and a start, no pin – the agent's own model.set changes it). */
-export const PIN_TEXT: Record<'agent' | 'settings' | 'decision' | 'helper', string> = {
-  agent: 'my start model', settings: 'the Work model in Settings',
-  decision: 'the Decisions model in Settings', // runtime helper calls' Settings use
-  helper: 'helper default', // SG: runtime text calls on a Codex plan's small model (helper-default.ts)
-};
-
-/**
- * The Settings use of a route as a pin: agent turns take the Work model (every kind of work; a plan's provider id is
- * no pin – it is the work plan, preference.ts), runtime helper calls (agent 'system') the Decisions model. "auto" = none.
- */
-export function settingsPin(settings: RoutingSettings, request: RouteRequest): { modelId: string; source: 'settings' | 'decision' } | undefined {
-  const use = request.agent.id === SYSTEM_ID ? 'decision' : 'work';
-  const chosen = chosenFor(settings, use);
-  return chosen && !isProviderChoice(chosen) ? { modelId: chosen, source: use === 'work' ? 'settings' : 'decision' } : undefined;
-}
-
-export function pinProblem(why: string, category: string): string {
-  if (why === 'never') return `not for ${categoryLabel(category)}`;
-  if (why === 'policy') return 'outside the model policy';
-  return `needs ${why}`;
-}
 
 /** D5: the plain form of a model name – "GPT-6 Luna" = "GPT-6-Luna" = "gpt-6-luna" (case, spaces, hyphens, underscores). */
 const plain = (value: string) => value.toLowerCase().replace(/[\s_-]+/g, '');
@@ -60,12 +37,12 @@ export const asListed: ModelOrder = () => 0;
  * accounts (compareAccounts: a key billed per use or a plan on its extra usage last, B-083) – so a used-up plan stays ahead
  * of a key that may not pay.
  */
-export function routeOrder(s: Pick<RuntimeServices, 'accounts' | 'settings' | 'clock'>, plansExhausted?: () => boolean): ModelOrder {
+export function routeOrder(s: Pick<RuntimeServices, 'accounts' | 'settings' | 'clock'>): ModelOrder {
   const seats = new Map<string, { behind: number; account?: Account }>();
   const seatOf = (model: ModelInfo, now: number): { behind: number; account?: Account } => {
     try {
       const candidates = runnableAccounts(s, model);
-      const usable = withinPlan(s.settings, candidates, now, model.model, !candidates.some((a) => a.prepaidOnly) || !(plansExhausted?.() ?? false));
+      const usable = withinPlan(s.settings, candidates, now, model.model);
       const own = usable.length ? usable : s.accounts.list()
         .filter((account) => servesModel(account, model));
       const [account] = [...own].sort((a, b) => compareAccounts(a, b, now, model.model));
