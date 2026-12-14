@@ -64,7 +64,7 @@ export function chatLines(messages: readonly Message[]): Line[] {
 const SILENT = new Set(['context.fold', 'context.list', 'context.restore', 'model.set', 'tools.find', 'wait', 'agents.split_results']);
 
 // Structural labels only: human titles, role names, arguments, file paths and outputs are not source metadata.
-const OWN_LINE = new Set(['chat.send', 'tasks.add', 'tasks.update', 'tasks.remind', 'memory.write', 'skills.save',
+const OWN_LINE = new Set(['chat.send', 'tasks.add', 'tasks.update', 'memory.write', 'skills.save',
   'agents.split', 'agents.split_tell', 'agents.create']);
 const NOTE_LABEL = new Map([
   ['Answer', 'answered'], ['Update', 'gave an update'], ['To my origin', 'reported to the split origin'], ['Hand-over', 'handed work over'],

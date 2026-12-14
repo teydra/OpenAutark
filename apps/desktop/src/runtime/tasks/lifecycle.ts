@@ -181,7 +181,6 @@ export class TaskLifecycle {
     for (const gone of [task, ...parts]) {
       this.verification.forget(gone.id);
       s.wakes.cancelTask(gone.id);
-      for (const schedule of s.scheduler?.list({ taskId: gone.id }) ?? []) s.scheduler!.remove(schedule.id);
       releaseAppFiles(s, gone.widget, []); // a removed mini-app to-do's takes go to the clean-up
     }
     stopRuns(this.t, task, by);

@@ -1,27 +1,21 @@
-// RPC handlers: tasks (quests and to-dos), the person's "For you" list (todos) and schedules.
+// RPC handlers: tasks (quests and to-dos), the person's "For you" list (todos).
 // tasks.create (to: an agent, 'human', a colleague, 'team' – Autark picks – or 'me'; kind 'quest' or a to-do in a quest),
 // tasks.update (fields, its time, its quest, the plan, status 'open' to resume or reopen), tasks.give, tasks.finish (done or dropped – a to-do with a widget done is an
 // *answer*: stored, the person's line posted, its author woken). A task without a chat is chat-free (the origin is
 // runtime-written).
-// Owns: param checks and scope rules. Never: business logic – it delegates to the task service and the scheduler. The owner's
+// Owns: param checks and scope rules. Never: business logic – it delegates to the task service. The owner's
 // phones reach these methods too (`who` 'device').
 
-import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { validateBlock } from '../../../shared/blocks/validate.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
-import { TASK_KINDS, TODO_REPEATS, type CreateTaskInput, type Schedule, type ScheduleSpec, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
+import { TASK_KINDS, TODO_REPEATS, type CreateTaskInput, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
 import type { TaskPatch } from '../../tasks/service.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer, removeTodo } from '../../tasks/decline.ts';
-import { POST_PRIORITIES, rewordPost } from '../../schedules/post.ts';
-import { nextFollowUp } from '../../tasks/follow-up.ts';
-import { dayZone } from '../../day/clock.ts';
-import { PREVIEW_MAX, previewTimes } from '../../schedules/preview.ts';
-import {
-  bad, capJson, id, ids, input, notFound, num, onlyKeys, optBool, optId, optIds, optNum, optObj, optOneOf, optStrings, optText, text,
-} from '../params.ts';
+
+import { bad, capJson, id, input, notFound, num, onlyKeys, optBool, optId, optIds, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { Obj } from '../params.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
 
@@ -121,15 +115,6 @@ async function finish(params: unknown, ctx: HandlerContext): Promise<TaskView> {
   return tasks.finish(taskId, {
     status, summary: note?.trim() || (status === 'done' ? 'Done' : 'Dropped'), ...(o.answer !== undefined ? { answer: o.answer } : {}),
   }, HUMAN_ID);
-}
-
-/** Settings › Scheduled (owner 21.11.2026): a scheduled message moves to another chat – one its author is in. */
-function movedTo(services: RuntimeServices, schedule: Schedule, conversationId: string): string {
-  if (schedule.kind !== 'message') throw new WorkforceError('bad_request', 'Only a scheduled message moves to another chat.', { details: { scheduleId: schedule.id } });
-  services.chats.get(conversationId) ?? notFound('Chat', { conversationId });
-  const member = services.chats.members(conversationId).some((entry) => entry.memberId === schedule.ownerId && !entry.leftAt);
-  if (schedule.ownerId !== HUMAN_ID && !member) throw new WorkforceError('bad_request', 'Its agent is not in that chat.', { details: { scheduleId: schedule.id, conversationId } });
-  return conversationId;
 }
 
 export function register(table: HandlerTable): void {
@@ -274,69 +259,4 @@ export function register(table: HandlerTable): void {
     return { ok: true };
   });
 
-  // ---------------------------------------------------------------- schedules
-  table.add('schedules.list', { agent: 'open', params: {
-    type: 'object',
-    description: '`all`: the paused and ended ones too – the default for the person; an agent\'s own `wf` gets the running ones unless it asks (owner 21.11.2026).',
-    properties: {
-      conversationId: { type: ['string', 'null'], maxLength: 128 },
-      ownerId: { type: ['string', 'null'], maxLength: 128 },
-      all: { type: ['boolean', 'null'] },
-    },
-  } }, (params, ctx) => {
-    const o = input(params);
-    const list = ctx.services.scheduler.list({ conversationId: optId(o, 'conversationId'), ownerId: optId(o, 'ownerId') });
-    const agent = ctx.scope.kind === 'agent' || (ctx.scope.kind === 'owner' && ctx.scope.agentId !== undefined);
-    return (optBool(o, 'all') ?? !agent) ? list : list.filter((schedule) => schedule.active); // what no longer runs reaches an agent when it asks
-  });
-  table.add('schedules.update', { agent: 'open', params: {
-    type: 'object',
-    description: '`body`/`priority`/`mentions` reword a scheduled message (an agent\'s too) – `body` alone an agent\'s reminder note; `conversationId` moves a message to another chat (owner 21.11.2026).',
-    properties: {
-      id: { type: ['string', 'null'], maxLength: 128 },
-      conversationId: { type: ['string', 'null'], maxLength: 128 },
-      active: { type: ['boolean', 'null'] },
-      spec: { type: ['object', 'null'] },
-      title: { type: ['string', 'null'], maxLength: 120 },
-      body: { type: ['string', 'null'], maxLength: 100000 },
-      priority: { type: 'string', enum: ['normal', 'important', 'silent', null] },
-      mentions: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
-    },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const scheduleId = id(o);
-    const current = ctx.services.scheduler.get(scheduleId) ?? notFound('Schedule', { scheduleId });
-    const patch: Parameters<RuntimeServices['scheduler']['update']>[1] = {};
-    const active = optBool(o, 'active');
-    if (active !== undefined) patch.active = active;
-    const spec = optObj(o, 'spec');
-    if (spec) patch.spec = spec as ScheduleSpec; // validated by the scheduler
-    const conversationId = optId(o, 'conversationId');
-    if (conversationId !== undefined && conversationId !== current.conversationId) patch.conversationId = movedTo(ctx.services, current, conversationId);
-    // T11, owner 21.11.2026: rewording any scheduled message or an agent's reminder note (schedules/post.ts).
-    const reword = { body: optText(o, 'body', { max: 100_000, multiline: true }), priority: optOneOf(o, 'priority', POST_PRIORITIES), mentions: optIds(o, 'mentions', 50) };
-    if (reword.body !== undefined || reword.priority !== undefined || reword.mentions !== undefined) Object.assign(patch, rewordPost(current, reword));
-    const title = optText(o, 'title', { max: 120 });
-    if (title !== undefined) patch.title = title;
-    return ctx.services.scheduler.update(scheduleId, patch, HUMAN_ID); // B-044: the person's pause only the person lifts
-  });
-  /** T11: read-only next-run preview for the schedule dialog (the chat tier schedules messages). */
-  table.add('schedules.preview', { agent: 'open', params: {
-    type: 'object',
-    description: 'the next fire times of a spec (default 3, at most 10; `runs` already made count against maxRuns). Read-only.',
-    properties: { spec: { type: ['object', 'null'] }, count: { type: ['integer', 'null'], minimum: 1 }, runs: { type: ['integer', 'null'], minimum: 0 } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const spec = optObj(o, 'spec') ?? bad('spec', 'a schedule spec ({at} | {cron} | {everyMs} | {times})');
-    const options = { count: optNum(o, 'count', { min: 1, max: PREVIEW_MAX }), runs: optNum(o, 'runs', { min: 0 }) };
-    return { times: previewTimes(spec as ScheduleSpec, ctx.services.clock.now(), options) };
-  });
-  table.add('schedules.delete', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
-    const scheduleId = id(input(params));
-    ctx.services.scheduler.get(scheduleId) ?? notFound('Schedule', { scheduleId });
-    ctx.services.scheduler.remove(scheduleId);
-    return { ok: true };
-  });
 }

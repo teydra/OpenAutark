@@ -124,7 +124,7 @@ test('Stufe A (task system wave A, Konrad 27.11.2026): one word, task; its steps
   assert.match(owning, /Steps stand as a checklist \(`plan`; an update replaces the whole list\)/, 'as tasks.add/update say of plan');
   assert.match(owning, /A task waits on one of three, its `waiting` line naming it first/, 'as the waiting field says: a name or task id first');
   assert.match(owning, /another task \(`after`\)/);
-  assert.match(owning, /a date the outside world set \(`until`\).*A wait on neither a person nor a task always has one; without it, tomorrow 09:00/, 'as until says: an outside wait defaults to tomorrow at 09:00');
+  assert.match(owning, /a time \(`at`\).*or a change I watch for \(`when`\)/, 'as tasks.add says: at or when wakes me, nothing else');
   assert.match(owning, /What we need from the person on one matter is one task for them; a new question joins their open one/);
   assert.match(owning, /A task standing still a day is my manager's to take up, three days its area lead's/);
   assert.doesNotMatch(follow, /morning/i, "the morning round is Felix' code and its wake text, not the prompt");

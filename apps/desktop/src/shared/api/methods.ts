@@ -11,7 +11,7 @@
 
 import type { Agent, AgentTemplate, OrgNode, Space } from '../model/org.ts';
 import type { Attachment, Conversation, ConversationSettings, ConversationSummary, Member, Message, SendMessageInput } from '../model/chat.ts';
-import type { CreateTaskInput, Schedule, ScheduleSpec, Task, TaskFilter, TaskStatus, TaskView, TodoRepeat } from '../model/tasks.ts';
+import type { CreateTaskInput, Task, TaskFilter, TaskStatus, TaskView, TodoRepeat } from '../model/tasks.ts';
 import type { KnowledgeItem, KnowledgeKind, ModeInfo, ModeSaveInput, ModeSaveResult, SkillInfo } from '../model/knowledge.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
 import type { FileRef, ResourceState, Settings, SettingsPatch, SystemInfo } from '../model/system.ts';
@@ -121,8 +121,6 @@ export interface Methods {
   'messages.delete': { params: { id: string }; result: { ok: true } };
   'messages.stop': { params: { conversationId: string; agentId?: string }; result: { ok: true } };
   'messages.retry': { params: { messageId: string }; result: { ok: true } };
-  /** T11: `priority` 'important' posts it as important (B-050 K4: 'silent' posts it quietly). */
-  'messages.schedule': { params: { conversationId: string; body: string; spec: ScheduleSpec; mentions?: string[]; priority?: 'normal' | 'important' | 'silent'; ultra?: boolean }; result: Schedule }; // ultra (B-057): Ultra suggested for the scheduled message
   'blocks.answer': { params: { messageId: string; blockIndex: number; answer: unknown; clientId?: string }; result: { ok: true; taskId?: string } };
   'blocks.state': { params: { messageId: string; blockIndex: number; state?: unknown }; result: { state: unknown } };
   /** Added by package B: raw HTML of an ```app fence, served by main at wf-sandbox://app/<messageId>/<blockIndex>. */
@@ -164,12 +162,6 @@ export interface Methods {
   /** F06: removes a to-do the person added (agents' to-dos are declined instead). */
   'todos.remove': { params: { id: string }; result: { ok: true } };
   /** `all`: the paused and ended ones too – the default for the person; an agent's own `wf` gets the running ones unless it asks (owner 21.11.2026). */
-  'schedules.list': { params: { conversationId?: string; ownerId?: string; all?: boolean } | void; result: Schedule[] };
-  /** T11: `body`/`priority`/`mentions` reword a scheduled message (an agent's too) – `body` alone an agent's reminder note; `conversationId` moves a message to another chat (owner 21.11.2026). */
-  'schedules.update': { params: { id: string; conversationId?: string; active?: boolean; spec?: ScheduleSpec; title?: string; body?: string; priority?: 'normal' | 'important' | 'silent'; mentions?: string[] }; result: Schedule };
-  'schedules.delete': { params: { id: string }; result: { ok: true } };
-  /** T11: the next fire times of a spec (default 3, at most 10; `runs` already made count against maxRuns). Read-only. */
-  'schedules.preview': { params: { spec: ScheduleSpec; count?: number; runs?: number }; result: { times: number[] } };
 
   // ----------------------------------------------------------------- knowledge, skills, modes
   /** `kinds` (CTX5): several kinds at once. B-044: `before` = saved before ("Older than"); the first page names the kinds stored at all (`kinds`). */

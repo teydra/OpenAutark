@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { mailGeneration } from './mail-identity.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { AppStatus, ConnectedApp } from '../../shared/model/apps.ts';
-import type { Timers } from '../schedules/scheduler.ts';
+import type { Timers } from '../flow/timers.ts';
 import type { ToolDef } from '../tools/types.ts';
 import { connectorFiles, CONNECTORS_DIR, ensureFiles, mutateConnectors, readConnectors, writeStatus, type ConnectorFiles, type ConnectorMutation } from './connectors.ts';
 import { AppConnections } from './connections.ts';

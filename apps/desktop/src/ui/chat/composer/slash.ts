@@ -1,6 +1,5 @@
 // Slash commands typed into the composer: /task /model /important /silent /todo /feedback (/important and
-// /silent set the level of the next message, or send their text at that level; a schedule is "Schedule…" in the Plus
-// menu). Parsing is pure; execution calls the same RPCs as the menus. A command whose RPC this
+// /silent set the level of the next message, or send their text at that level). Parsing is pure; execution calls the same RPCs as the menus. A command whose RPC this
 // connection may not call (session.can) is neither offered nor parsed – the text then goes to the
 // chat as written. The menus' level entries (sendMenuItems: the Plus menu and the Send button's right-click menu) do
 // the same as /important and /silent, and none is ever greyed out (owner 04.11.2026): with nothing to send yet they set
@@ -33,25 +32,19 @@ import { isTaskRoom } from '../threads.ts';
 
 /** What the Send entries do (the Plus menu and the Send button's right-click menu share them). */
 export interface SendActions {
-  /** Sends the draft now at this level (in schedule mode: schedules it); undefined while there is nothing to send yet. */
+  /** Sends the draft now at this level; undefined while there is nothing to send yet. */
   sendAs?: (level: MessageLevel) => void;
   /** The draft's level and how to set it (what a level entry does while there is nothing to send). */
   level: MessageLevel;
   setLevel: (level: MessageLevel) => void;
-  /** Switches the composer into schedule mode. */
-  schedule?: () => void;
-  /** The composer is in schedule mode. */
-  scheduling?: boolean;
 }
 
-/** Send as important / Send silently / Schedule… – a level entry sends, or with nothing to send sets the draft's level. */
+/** Send as important / Send silently – a level entry sends, or with nothing to send sets the draft's level. */
 export function sendMenuItems(actions: SendActions): MenuItem[] {
-  const verb = actions.scheduling ? 'Schedule' : 'Send';
   const pick = (level: MessageLevel) => (actions.sendAs ? actions.sendAs(level) : actions.setLevel(actions.level === level ? 'normal' : level));
   return [
-    { label: `${verb} as important`, description: 'Reaches agents at work right away', checked: actions.level === 'important', onSelect: () => pick('important') },
-    { label: `${verb} silently`, description: 'No notification; wakes only @mentions', checked: actions.level === 'silent', onSelect: () => pick('silent') },
-    ...(can('messages.schedule') ? [{ label: 'Schedule…', description: 'Later, or on repeat', checked: actions.scheduling, onSelect: () => actions.schedule?.() }] : []),
+    { label: 'Send as important', description: 'Reaches agents at work right away', checked: actions.level === 'important', onSelect: () => pick('important') },
+    { label: 'Send silently', description: 'No notification; wakes only @mentions', checked: actions.level === 'silent', onSelect: () => pick('silent') },
   ];
 }
 

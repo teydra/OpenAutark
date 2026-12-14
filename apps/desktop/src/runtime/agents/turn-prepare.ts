@@ -31,7 +31,7 @@ import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
-import { MAIN_THREAD, ORIGINS } from '../../shared/model/origin.ts';
+import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { hasTrace, type SubconsciousTrace } from '../../shared/model/subconscious.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -61,7 +61,7 @@ import { visionInputs } from '../media/vision-image.ts'; // B-058 G10 (T4): imag
 import { interruptionNote } from './interruption-context.ts';
 import { reminderSnapshot } from '../context/quest-text.ts'; // FIXREAL 5: a reminder's note carries its quest as it stands
 import { displayZone } from '../context/time.ts';
-import { noteLabel, scheduleSubject, taskSubject } from './note-label.ts';
+import { noteLabel, taskSubject } from './note-label.ts';
 import { riderInput } from './turn-riders.ts'; // Runde „Halb“ 21.11.2026
 import { roomFor } from '../tasks/thread.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
@@ -235,24 +235,16 @@ export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
 
 /**
  * Each note under the one label (note-label.ts) with its own subject: the turn's task (a reminder about a quest or to-do
- * names it), else my schedule for a schedule's note ("my check-in" for my check-in's). `snapshot` – the task's quest as it stands now – follows the last
- * schedule's note (a reminder's), in the note's own text – buildTurn gives it when this turn's live block leaves the
+ * names it). `snapshot` – the task's quest as it stands now – follows the last
+ * note of a time or a watch, in the note's own text – buildTurn gives it when this turn's live block leaves the
  * quest's "## Current quest" out (a resumed session whose section did not change; FIXREAL 5), so it comes once.
  */
-export function noteLines(request: Pick<TurnRequest, 'reason' | 'notes' | 'origin'>, timezone: string | undefined, task?: Pick<TaskView, 'id' | 'title'>, scheduleTitle?: string, snapshot?: string): string[] {
-  const id = request.origin?.source.startsWith('schedule:') ? request.origin.source.slice('schedule:'.length) : undefined;
-  const schedule = request.origin?.source === ORIGINS.checkIn.source ? 'my check-in' : scheduleSubject(id, scheduleTitle);
+export function noteLines(request: Pick<TurnRequest, 'reason' | 'notes' | 'origin'>, timezone: string | undefined, task?: Pick<TaskView, 'id' | 'title'>, snapshot?: string): string[] {
   const reminder = task && snapshot ? request.notes.findLastIndex((note) => (note.reason ?? request.reason) === 'schedule') : -1;
   return request.notes.map((note, index) => {
-    const subject = task ? taskSubject(task) : (note.reason ?? request.reason) === 'schedule' ? schedule : undefined;
+    const subject = task ? taskSubject(task) : undefined;
     return `${noteLabel(note.at, timezone, subject)} ${note.text}${index === reminder ? `\n${snapshot}` : ''}`;
   });
-}
-
-/** The title of the schedule a wake came from ('' when it is gone or the wake is not a schedule's). */
-function scheduleTitleOf(services: RuntimeServices, origin: TurnRequest['origin']): string | undefined {
-  if (!origin?.source.startsWith('schedule:')) return undefined;
-  try { return services.scheduler.get(origin.source.slice('schedule:'.length))?.title; } catch { return undefined; }
 }
 
 /**
@@ -318,7 +310,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // FIXREAL: a reminder's quest as it stands comes once – under its note when this turn's live block leaves its section out.
   const snapshot = plan.task && wakeNotes.some((wake) => (wake.reason ?? request.reason) === 'schedule') && !carries(prompt.sections, shown, 'task')
     ? reminderSnapshot(services, plan.task.id, plan.agent.id, displayZone(timezone)) : undefined;
-  const notes = [cut, ...noteLines({ reason: request.reason, notes: wakeNotes, origin: request.origin }, timezone, plan.task, scheduleTitleOf(services, request.origin), snapshot), results?.text, ...repairNotes, compactNudge(session?.contextTokens, contextWindow)].map((line) => line && quoteHeaders(line)); // only the header lines below are headers
+  const notes = [cut, ...noteLines({ reason: request.reason, notes: wakeNotes, origin: request.origin }, timezone, plan.task, snapshot), results?.text, ...repairNotes, compactNudge(session?.contextTokens, contextWindow)].map((line) => line && quoteHeaders(line)); // only the header lines below are headers
   const lines = [...notes, delta.text].filter((line): line is string => Boolean(line && line.trim()));
   const riders = await riderInput(services, plan, request, timezone); // Runde „Halb“ 21.11.2026: other chats due at the start, each under its chat's label
   // Nothing new arrived: said as a note, so it never reads as a person's instruction (B-047 eval: "resumed on the person's instruction").

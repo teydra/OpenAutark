@@ -8,7 +8,7 @@
 
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { EventName } from '../../../../shared/api/events.ts';
-import { compared, placeSchedules, readRow, TABLE, TABLES, upsert, type Table, type Wire as Row } from '../tables.ts';
+import { compared, readRow, TABLE, TABLES, upsert, type Table, type Wire as Row } from '../tables.ts';
 import { selfId } from '../home.ts';
 import type { Changed, Kind, State } from './kind.ts';
 
@@ -19,7 +19,6 @@ const EVENTS: Readonly<Record<string, ReadonlyArray<readonly [EventName, boolean
   conversations: [['conversation.upserted', false], ['conversation.removed', true]],
   agents: [['agent.upserted', false]],
   tasks: [['task.upserted', false], ['task.removed', true]],
-  schedules: [['schedule.upserted', false], ['schedule.removed', true]],
   accounts: [['account.upserted', false], ['account.removed', true]],
   messages: [['message.created', false], ['message.updated', false], ['message.removed', true]],
   chat_notes: [['notes.updated', false, 'conversationId']],
@@ -54,8 +53,6 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
     events: EVENTS[table.name],
     ...(table.retract ? { retract: true as const } : {}),
   };
-  if (table.name === 'agents') kind.settle = (id) => placeSchedules(s, id); // its home may have moved (here or on another device)
-  else if (table.settle) kind.settle = (id) => table.settle!(id, s);
   if (table.name !== 'files') kind.along = (state) => filesIn(state).map((id) => ({ kind: 'files', key: id }));
   if (table.name === 'files') kind.listen = (changed: Changed) => s.bus.on('settings.updated', (settings) => { for (const id of filesIn(settings)) changed('files', id); });
   if (table.name === 'knowledge') {

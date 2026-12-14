@@ -182,18 +182,16 @@ export function formatAgents(agents: readonly Agent[], name: NameOf, active: rea
     const parts = [agent.name];
     if (agent.role && agent.role !== agent.name) parts.push(agent.role);
     const stopped = left.get(agent.id);
-    parts.push(agent.archivedAt ? 'archived' : agent.status === 'paused' ? 'paused' : working.has(agent.id) ? 'working' : stopped ? openWords(stopped, now) : 'idle');
+    parts.push(agent.archivedAt ? 'archived' : agent.status === 'paused' ? 'paused' : working.has(agent.id) ? 'working' : stopped ? openWords(stopped) : 'idle');
     parts.push(`reports to ${agent.managerId ? name(agent.managerId) : 'You'}`);
     parts.push(agent.id);
     return parts.join(' · ');
   });
 }
 
-/** "stuck since 13:10" · "open, not running (2 tasks, next look 14:32)" – the words of agents.list for an agent stopped with work open. */
-function openWords(entry: OpenWork, now: number): string {
-  if (entry.stuck !== undefined) return `stuck since ${clock(entry.stuck, now)}`;
-  const words = [entry.open ? `${entry.open} task${entry.open === 1 ? '' : 's'}` : '', entry.nextLookAt !== undefined ? `next look ${clock(entry.nextLookAt, now)}` : ''].filter(Boolean);
-  return `open, not running${words.length ? ` (${words.join(', ')})` : ''}`;
+/** "open, not running (2 tasks)" – the words of agents.list for an agent stopped with work open. */
+function openWords(entry: OpenWork): string {
+  return `open, not running${entry.open ? ` (${entry.open} task${entry.open === 1 ? '' : 's'})` : ''}`;
 }
 
 /** Frames that are streams, not news: skipped in human output (still printed with --json) – browser frames and a run's live row as it updates. */

@@ -7,6 +7,7 @@
 // Owns: the start order, what a host power event restarts (afterPower) and when the stop runs. Never: business logic; never polls.
 
 import { startupOwnership } from '../host/company-ownership.ts';
+import { adoptSchedules } from './tasks/old-schedules.ts';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ClientScope } from '../shared/api/protocol.ts';
@@ -43,8 +44,7 @@ import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n
 import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
 import { planFrom } from './devices/sync/employee.ts'; // 22.11.2026: a plan that came from the company this PC works for
 import { warmCatalog } from './library/catalog.ts'; // 04.12.2026: the public library's local catalogue
-import { armIfOpen } from './idle/turn-end.ts';
-import { PACE } from '../shared/flow/again.ts';
+
 import { startCompanyPicture } from './router/digest.ts';
 import { pictureModel } from './router/digest-model.ts';
 import { Watches } from './watch/service.ts';
@@ -122,8 +122,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes, asks });
   // C3: human/external messages a crash left without a wake (e.g. during the responder decision) are delivered once more.
   try { log.info('redelivered unanswered messages', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
-  // 04.12.2026: an agent with work open and nothing queued (an app closed mid-turn) gets its check-in, 30 minutes on (idle/turn-end.ts).
-  for (const agent of s.org.list()) armIfOpen(s, agent.id, s.clock.now() + PACE.quiet.first);
   // First run: the Manager. Rebuild B step 1 (12.12.2026): the Manager's 1:1 – untitled, named after the agent, so the person can
   // start talking right away – is the one default 1:1 made here (chat/direct.ts firstDirect; empty, unread nothing, wakes
   // nobody). Every other one is found or made on first open or first line (chats.direct), never at a hire or a start.
@@ -156,6 +154,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   }
   // B-057: a split's cut run is its part's (put back by splits/reconcile.ts) – no recovery note wakes its main self.
   const continued = s.ownership.recover({ interruptedRuns: recoveryRuns(s.runs, runs.runIds) });
+  try { adoptSchedules(s); } catch (error) { log.warn('old schedules not taken over', { error: String(error) }); }
   sendUpdateNote(s, options.version); // before recordStart advances the version marker
   try { giveTeamFaceTasks(s); } catch (error) { log.warn('face tasks not made', { error: String(error) }); } // 3.4.24: every agent without a face gets its own quiet task, once (org/own-face.ts)
   // RC1: one notice after an update or a crash ("Updated to X · N tasks continued"), read by system.info.

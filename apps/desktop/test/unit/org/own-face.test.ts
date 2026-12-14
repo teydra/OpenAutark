@@ -10,7 +10,6 @@ import { readFileSync } from 'node:fs';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { giveOwnFaceTask, giveTeamFaceTasks, PORTRAIT_DICE, faceTaskKey, faceTaskAgainKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
-import { followUpPass } from '../../../src/runtime/tasks/follow-up.ts';
 import { startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
@@ -55,7 +54,7 @@ test('a hire gets its own face task: its own, once, and no ping to the person', 
   assert.match(view.notes, /^Open the skill agent-portrait and follow it\.\nI have no face and voice of my own yet; this task is mine, the person is not asked\.\nDice the app rolled for my portrait: [^\n]+\.$/, 'the skill holds the steps; the note holds only the way in, the reason and the dice');
   assert.deepEqual(h.notified, [], 'the person hears nothing');
   assert.equal(view.status, 'waiting', 'it starts in a short wait: the first chat is not held up behind a portrait');
-  assert.equal(view.waitingOn?.until, h.clock.now() + FACE_START_MS);
+  assert.equal(view.at, h.clock.now() + FACE_START_MS);
   assert.ok(!h.wakeRows().some((row) => row.task_id === rows[0].id), 'no wake now');
 });
 
@@ -63,7 +62,7 @@ test('the wait before its start ends by itself: the task is open and its agent i
   const { h, org, manager, faceTasks } = rig();
   const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
   const id = faceTasks(dev.id)[0].id;
-  const pass = () => followUpPass(h.tasks as never, () => true, true);
+  const pass = () => h.ring();
   const wakes = () => h.wakeRows().filter((row) => row.task_id === id).length;
   pass();
   assert.equal(h.tasks.get(id)!.status, 'waiting', 'not before its time');
@@ -76,20 +75,22 @@ test('the wait before its start ends by itself: the task is open and its agent i
   assert.equal(wakes(), 1, 'once');
 });
 
-test('a face task 0.3.44 left waiting after its follow-up opens after the next company open; a wait the agent set stays', () => {
+test('a face task an older build left waiting without a time opens after the next company open; a wait the agent set stays', () => {
   const { h, org, manager, faceTasks } = rig();
   const make = (name: string) => org.create({ name, role: 'Writer', managerId: manager.id, createdBy: manager.id });
   const stuck = make('Stuck');
   const noModel = make('NoModel');
   const stuckId = faceTasks(stuck.id)[0].id;
   const ownId = faceTasks(noModel.id)[0].id;
-  // as 0.3.44 stored it: no `opens`, the follow-up already sent
-  h.db.run('UPDATE tasks SET waiting_on = ? WHERE id = ?', [JSON.stringify({ on: 'outside', why: FACE_WAIT_WHY, since: h.clock.now(), until: h.clock.now(), followedUp: true }), stuckId]);
+  h.clock.advance(FACE_START_MS + FACE_STAGGER_MS);
+  h.ring(); // both started
+  // as an older build stored it: waiting, no time of its own
+  h.db.run('UPDATE tasks SET status = ?, waiting_on = ?, "at" = NULL WHERE id = ?', ['waiting', JSON.stringify({ on: 'outside', why: FACE_WAIT_WHY, since: h.clock.now() }), stuckId]);
   h.tasks.update(ownId, { status: 'waiting', waitingOn: { on: 'outside', why: 'an image model' } }, noModel.id);
   h.clock.advance(60 * 60_000);
   giveTeamFaceTasks(h.services);
   h.clock.advance(60 * 60_000);
-  followUpPass(h.tasks as never, () => true, true);
+  h.ring();
   assert.equal(h.tasks.get(stuckId)!.status, 'open');
   assert.equal(h.tasks.get(ownId)!.status, 'waiting', 'what the agent waits on stays its own call');
 });
@@ -173,7 +174,7 @@ test('the company open gives the task only to agents without a picture or a voic
   assert.equal(faceTasks().length, 0, 'no hook, no task');
   giveTeamFaceTasks(h.services);
   assert.deepEqual(faceTasks().map((row) => row.assignee_id).sort(), [manager.id, plain.id, emoji.id].sort());
-  const starts = faceTasks().map((row) => h.tasks.get(row.id)!.waitingOn!.until!).sort((a, b) => a - b);
+  const starts = faceTasks().map((row) => h.tasks.get(row.id)!.at!).sort((a, b) => a - b);
   assert.deepEqual(starts.map((at) => at - h.clock.now()), [0, 1, 2].map((i) => FACE_START_MS + i * FACE_STAGGER_MS), 'one after the other');
   assert.equal(personPhoto(h.db, org.get(photo.id)!), true, 'no run made it: it is the person\'s');
 });
@@ -360,7 +361,7 @@ test('in a new company there is no face task before the person\'s first answer; 
   const off = startFirstAnswer(h.services, () => giveTeamFaceTasks(h.services)); // as main.ts wires it
   giveTeamFaceTasks(h.services);
   const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
-  const pass = () => followUpPass(h.tasks as never, () => true, true);
+  const pass = () => h.ring();
   h.clock.advance(3 * 24 * 3600_000);
   pass();
   for (const agentId of [manager.id, dev.id]) assert.equal(faceTasks(agentId).length, 0, 'days later, no answer yet: no task at all');
@@ -370,7 +371,7 @@ test('in a new company there is no face task before the person\'s first answer; 
   assert.equal(faceTasks(manager.id).length, 0, 'asking is not enough');
   h.chats.postAgentMessage(chat.id, manager.id, 'run_1', { body: 'Here is your list.' });
   const ids = [manager.id, dev.id].map((agentId) => faceTasks(agentId)[0].id);
-  const starts = ids.map((id) => h.tasks.get(id)!.waitingOn!.until! - h.clock.now()).sort((a, b) => a - b);
+  const starts = ids.map((id) => h.tasks.get(id)!.at! - h.clock.now()).sort((a, b) => a - b);
   assert.deepEqual(starts, [FACE_START_MS, FACE_START_MS + FACE_STAGGER_MS], 'after the answer: the usual short wait, one after the other');
   h.clock.advance(FACE_START_MS + FACE_STAGGER_MS);
   pass();

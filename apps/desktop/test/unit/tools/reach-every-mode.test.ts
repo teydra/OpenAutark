@@ -194,7 +194,7 @@ test('"My environment now" names the linked phone, its phone use and the PC it h
 });
 
 test('the core set holds the tools every agent looked up by name; the More-tools list opens with how a name is called', () => {
-  for (const name of ['tasks.list', 'shell.exec', 'tasks.remind', 'memory.write', 'agents.split', 'agents.split_tell']) {
+  for (const name of ['tasks.list', 'shell.exec', 'memory.write', 'agents.split', 'agents.split_tell']) {
     assert.ok(Object.hasOwn(BASE_CORE, name), name);
     assert.ok(coreNames({ key: 'writing', tools: ['files.*'] }).has(name), `${name} in writing mode`);
   }

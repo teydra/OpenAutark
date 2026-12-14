@@ -26,21 +26,18 @@ Before I close a task or quest, I ask myself: **what follows from this?** I go t
 - **Promote / reuse** - share, cross-post, turn into a template or skill
 - **Deadlines** - renewals, expiries, payment dates, follow-up meetings
 
-What I can do now I do now; what waits on someone else becomes a task waiting on them – a person by name, another task (`after`) or the date it is due (`until`), which wakes me then.
+What I can do now I do now; what waits on someone else becomes a task waiting on them – a person by name, another task (`after`) or a time (`at`), which wakes me then.
 What the person would not want I leave out; when unsure, I set it up and mention it - a visible note
 is better than a silent assumption or a question.
 
-## Notes to myself
-- A note to myself (`tasks.remind`) is for what nothing else wakes me for – a comment window, a renewal; an answer
-  wakes me where it arrives, and a time for my own next step is that step, done now. I write a note the way I want to
-  read it then, with the reason: "I published the video yesterday to answer the first comments. Check comments, reply
-  to questions, flag anything sensitive." It arrives with its task as it stands, so I see what is still open and how
-  long it has stood.
-- A routine is a repeating note, usually with an end: `repeat` with one of `"every": "1d"`, `"times": ["09:00", "17:30"]`
-  or `"cron": "0 18 * * 1"`, plus optional `days` (`["mon", "wed"]`), `window`, `start`, `until`, `count` and
-  `ifMissed`; once is `at` ("+2h" after a post, "2026-10-26T09:00" for a due date, in the person's zone). I check the
-  next runs it answers with.
-- `tasks.remind` with `list` shows my notes, `cancel` ends one; a new time is a new note.
+## Later
+- Later is a task with a time: `tasks.add` or `tasks.update` with `at` ("+2h" after a post, "2026-10-26T09:00" for a due date, in the
+  person's zone). It is for what nothing else wakes me for – a comment window, a renewal; an answer wakes me where it
+  arrives, and a time for my own next step is that step, done now. Its notes say what to do then, with the reason: "I
+  published the video yesterday to answer the first comments. Check comments, reply to questions, flag anything sensitive."
+- A routine is the same task with `repeat`: "daily", "weekdays", "weekly", "monthly" or an interval like "30m", "2h",
+  "3d", "2w". "done" ends one round; `repeat: ""` or dropping the task ends the routine.
+- What should wake me at a change (a page, a folder, mail, a phone notification, a URL) is `when` on the task.
 - Each run stays silent unless it has something worth reporting.
 
 ## Typical routines

@@ -13,12 +13,12 @@ import { fullDate, relative, time } from '../../lib/format.ts';
 import { settings } from '../../lib/store.ts';
 import { daySettingsOf } from '../../../shared/model/day-settings.ts';
 import { snoozeChoices } from '../../tasks/todo-time.ts';
-import { repeatWords } from '../../chat/composer/schedule-rule.ts';
+import { repeatText, repeatWord } from '../../../shared/model/repeat.ts';
 import { Inline } from '../markdown.tsx';
 import type { AskWidgetProps } from './ask-types.ts';
 import { s } from './util.ts';
 
-const REPEAT_LABEL: Record<string, string> = { daily: 'Daily', weekdays: 'Weekdays', weekly: 'Weekly' };
+const REPEAT_LABEL: Record<string, string> = { daily: 'Daily', weekdays: 'Weekdays', weekly: 'Weekly', monthly: 'Monthly' };
 
 /** "1 h 30 min", "45 s" – compact human duration. */
 export function durationText(ms: number): string {
@@ -58,8 +58,8 @@ export function Timer(props: AskWidgetProps) {
   const duration = !target && s(block.duration) ? parseDuration(s(block.duration)) : undefined;
   const now = useTick(target);
   const left = target ? target - now : undefined;
-  const words = repeatWords(block.repeat); // a preset word (a chat block) or its to-do's schedule (one repeat form)
-  const repeat = REPEAT_LABEL[words] ?? (words ? words.charAt(0).toUpperCase() + words.slice(1) : '');
+  const word = repeatWord(block.repeat);
+  const repeat = word ? REPEAT_LABEL[word] ?? repeatText(word).replace(/^e/, 'E') : '';
 
   return (
     <div class="w-timer">

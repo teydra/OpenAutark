@@ -98,7 +98,7 @@ export function menuOfTask(source: Task | TaskView): MenuSection[] {
   if (own?.decline) first.push({ label: "Can't do…", onSelect: () => { declining.value = task.id; openTask(task.id); } });
   if (own?.sendToTeam) first.push({ label: 'Send to team', onSelect: () => void sendToTeam(task) });
   if (own?.onlyMe) first.push({ label: 'Only me', description: 'I do this one; the AI keeps it in view', checked: Boolean(task.private), onSelect: () => void setOnlyMe(task, !task.private) });
-  if (own && task.widget?.type === 'timer' && task.widget.repeat) first.push({ label: 'Stop repeating', onSelect: () => void stopRepeating(task) });
+  if (own && task.ledger.repeat) first.push({ label: 'Stop repeating', onSelect: () => void stopRepeating(task) });
   if (canOpenChat(task.conversationId)) first.push({ label: 'Open in chat', onSelect: () => openTaskInChat(task) });
   first.push({ label: 'Rename…', onSelect: () => void renameTask(task) });
   sections.push({ items: first }, ...giveTo(task));

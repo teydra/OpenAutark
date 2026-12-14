@@ -2,11 +2,8 @@
 // B-054: a turn carries its wakes' origin (TurnRequest.origin) and its thread (TurnPlan.thread, threadKey in
 // shared/model/origin.ts) – native sessions and turn state are keyed by the thread: 13.11.2026 the agent's one main
 // thread, a split's part its own.
-// 04.12.2026 (idle mark, DESIGN B1): the outcome says whether the final text held <idle/>, whether a call did something,
-// which person's line it left unanswered and whether it was a call turn – runtime/idle/turn-end.ts decides the check-in, which
-// follows a failed turn with nothing to restart it too and quotes its `error`.
 // Owns: request/plan/attempt/outcome types, plus `effectful` – whether a tool call did something (the ownership loop's
-// progress signal, tasks/next.ts; the check-in's count, runtime/idle).
+// progress signal, tasks/next.ts).
 // Never: other behaviour.
 
 import type { CacheTokens, Engine, EngineTurnResult } from '../engines/types.ts';
@@ -202,7 +199,7 @@ export interface TurnOutcome {
   runId: string;
   status: RunStatus | 'skipped';
   messageId?: string;
-  /** Why it failed; a check-in after it quotes the first line (runtime/idle/check-in.ts). */
+  /** Why it failed. */
   error?: string;
   /**
    * Einfach-Runde 2 point 3: the turn failed in a way that heals itself (agents/outages.ts healsItself – an account, a limit,
@@ -212,12 +209,6 @@ export interface TurnOutcome {
   wait?: { note: string };
   /** The turn ended because its model declined it (agents/declined.ts): its wakes are never retried. */
   declined?: boolean;
-  /** 04.12.2026 (idle mark, DESIGN B1): the final text held the mark `<idle/>` (agents/chat-out.ts chatBlocks) – runtime/idle/turn-end.ts reads it. */
-  idle?: boolean;
-  /** 04.12.2026: a call of the turn did something (effectful) – a check-in turn that worked starts its count over. */
-  worked?: boolean;
   /** 04.12.2026: the chat of a person's line this turn left unanswered (turn-finish.ts `silent`) – an open loop. */
   unanswered?: string;
-  /** 04.12.2026: a call (voice) turn – no check-in follows it. */
-  call?: boolean;
 }

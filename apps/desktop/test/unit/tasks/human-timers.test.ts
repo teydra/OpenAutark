@@ -1,10 +1,10 @@
 // A person's timer, "Later" and repeating to-dos (F03; Quests round 20.11.2026: the ring is the to-do's own `at`, the
-// watcher pushes once when it comes – no schedule row rings): a timer's duration is its to-do's time; "Later" moves the
+// app pushes once when it comes – no schedule row rings): a timer's duration is its to-do's time; "Later" moves the
 // time (the to-do stays open, no receipt, nobody woken) and it rings again then; a daily timer's Done posts a receipt and
 // moves its time to the next day – its author hears only the first Done – and "Stop repeating" ends it; a timer block posted again with its id moves the time, and "Later" or an answer on
 // the newer message reaches the same to-do; an ask block sent in a <chat> block is a to-do ("todo": false is not); a
 // To-do-only phone link may use "Later" and stop repeating; a day without a time rings at the start of work, not at
-// midnight; Repeat › Daily · Weekdays · Weekly makes a to-do repeat at its time; a timer's wall time (and a block's due
+// midnight; a timer's wall time (and a block's due
 // time) is read in the person's zone.
 // Owns: these assertions only. Never: real timers or sleeps.
 
@@ -13,7 +13,6 @@ import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import { countNow, isLater } from '../../../src/shared/model/todo-later.ts';
-import { presetOf } from '../../../src/shared/model/tasks.ts';
 import { isDayOnly, nextWorkStart } from '../../../src/shared/model/day-settings.ts';
 import { addDays, wallOf, wallTime } from '../../../src/shared/text/when.ts';
 import { dayZone } from '../../../src/runtime/day/clock.ts';
@@ -32,12 +31,11 @@ function setup() {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
-  const watcher = h.ownership as unknown as { ring(): number };
   /** A timer Ava set in the chat (rebuild tasks P2: only a to-do that points to its message keeps that chat – its receipts go there). */
   const timer = (widget: Record<string, unknown>, title = 'Take the bread out') => h.tasks.create({
     conversationId: chat.id, title, assigneeKind: 'human', createdBy: 'ag_ava', widget: { type: 'timer', label: title, ...widget },
   }, { anchor: h.chats.send({ conversationId: chat.id, authorId: 'ag_ava', authorKind: 'agent', body: title, silent: true }) });
-  const at = (ms: number) => { h.clock.set(ms); watcher.ring(); };
+  const at = (ms: number) => { h.clock.set(ms); h.ring(); };
   /** Pushes for the ring of a to-do (not the 'new to-do' notice). */
   const rings = (title: string) => h.notified.filter((note) => note.kind === 'todo' && note.title === title).length;
   /** B-076: an answer in the chat wakes the author as the person's typed line does ('message'). */
@@ -144,22 +142,19 @@ test('a To-do-only phone link may move a to-do later and stop repeating', () => 
   assert.ok(info.allowedMethods.includes('todos.stopRepeating'));
 });
 
-test('the first ring after the update (or on a new PC) is not swallowed: a time that comes after the watcher\'s start rings at once', () => {
+test('the first ring after the update (or on a new PC) is not swallowed: a time that comes after the start rings at once', () => {
   const h = harness();
-  const watcher = h.ownership as unknown as { start(): () => void; ring(): number };
-  const stop = watcher.start();
-  try {
-    const start = h.clock.now();
-    h.tasks.create({ title: 'Water the plants', assigneeKind: 'human', createdBy: HUMAN_ID, at: start + H });
-    h.clock.set(start + H + 1000);
-    assert.equal(watcher.ring(), 1, 'the first ring after the start pushes');
-    assert.equal(h.notified.filter((note) => note.kind === 'todo' && note.title === 'Due: Water the plants').length, 1);
-  } finally { stop(); }
+  h.times.resumed(h.clock.now());
+  const start = h.clock.now();
+  h.tasks.create({ title: 'Water the plants', assigneeKind: 'human', createdBy: HUMAN_ID, at: start + H });
+  h.clock.set(start + H + 1000);
+  assert.equal(h.ring(), 1, 'the first ring after the start pushes');
+  assert.equal(h.notified.filter((note) => note.kind === 'todo' && note.title === 'Due: Water the plants').length, 1);
 });
 
 test('a day without a time rings once at the start of that working day, not at its midnight', () => {
   const h = setup();
-  const zone = dayZone({}); // the harness has no settings: the process zone, as the watcher reads it
+  const zone = dayZone({}); // the harness has no settings: the process zone, as the ring reads it
   const day = addDays(wallOf(h.clock.now(), zone).date, 2);
   const midnight = wallTime(day, 0, zone);
   const todo = h.tasks.create({ title: 'Call the tax office', assigneeKind: 'human', createdBy: HUMAN_ID, at: midnight });

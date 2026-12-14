@@ -14,7 +14,7 @@ import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, MessageMeta, SendMessageInput, StatusLine,
 } from '../shared/model/chat.ts';
 import type {
-  CreateTaskInput, Schedule, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
+  CreateTaskInput, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
 } from '../shared/model/tasks.ts';
 import type { FinishInput, TaskPatch } from './tasks/service.ts';
 import type { NextRoute } from './agents/next-route.ts';
@@ -191,7 +191,7 @@ export interface TaskService {
   resume(id: string, by: string): TaskView;
 }
 
-/** The follow-up of each turn of an owner on its task, and the start (tasks/watch.ts – the watcher). */
+/** An owner's turn on its task, placing a task and picking up after a restart (tasks/ownership.ts). */
 export interface OwnershipService {
   /** Places a 'team' row on this PC (row first, owner after – tasks/give.ts placeTask), once at a time per row; resolves when done or not this PC's. */
   place?(taskId: string): Promise<void>;
@@ -206,30 +206,24 @@ export interface OwnershipService {
     outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
     approach?: string; plan?: string[];
   }): void;
-  /** On startup: older rows converted, one pass of the watcher, cut-off chat turns woken; returns how many tasks go on. */
+  /** On startup: one pass over task owners and waits, cut-off turns woken; returns how many tasks go on. */
   recover(input?: { interruptedRuns?: readonly string[] }): number;
 }
-// ------------------------------------------------------------------ schedules & wakes
+// ------------------------------------------------------------------ the clock & wakes
 
+/** The one timer (wakes/clock.ts): due wakes, task times and the runtime's own jobs. */
 export interface Scheduler {
-  create(input: Omit<Schedule, 'id' | 'nextAt' | 'lastAt' | 'nextRuns' | 'recentRuns' | 'runs' | 'active' | 'pausedBy' | 'createdAt'> & { active?: boolean }): Schedule;
-  /** `by` ('human' or an agent id): a pause records it; an agent cannot resume what the person paused (B-044). */
-  update(id: string, patch: Partial<Pick<Schedule, 'conversationId' | 'title' | 'spec' | 'payload' | 'active'>>, by?: string): Schedule;
-  remove(id: string): void;
-  list(filter?: { conversationId?: string; ownerId?: string; taskId?: string }): Schedule[];
-  /** Re-arm the single timer (called after changes, resume, clock jumps). */
+  /** Re-arm it (a task time changed, resume, clock jumps). */
   arm(): void;
+  /** Does what is due now, then re-arms. */
+  tick(): void;
   /** A job of the runtime's own on that timer: first at `at`, then `everyMs` after each run ended. Returns its removal. */
   every(everyMs: number, at: number, run: () => Promise<unknown>): () => void;
-  /** Next fire time for a spec (pure; used by UI previews and validation). */
-  next(spec: Schedule['spec'], after: number): number | undefined;
-  // --- additions (A2)
-  /** Arms the timer, subscribes to power events and the wake queue; fires missed schedules. */
+  /** Arms the timer, subscribes to power events and the wake queue; does what came due while the app was closed. */
   start(): void;
-  stop(): void | Promise<void>; // B-044: SchedulerImpl resolves once next-due.json is settled
+  stop(): void | Promise<void>; // resolves once next-due.json is settled
   /** The dispatcher subscribes here: agent ids that have due wakes now. */
   onDueWakes(listener: (agentIds: string[]) => void): () => void;
-  get(id: string): Schedule | undefined;
 }
 // ------------------------------------------------------------------ agents at work
 

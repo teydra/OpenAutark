@@ -97,17 +97,6 @@ test('tasks.delete removes a task', async (t) => {
   assert.equal(f.tasks.get(b.id), undefined);
 });
 
-test('schedules: list, update and delete for every phone and the owner', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const schedule = f.scheduler.create({ ownerId: 'human', conversationId: f.chat.id, kind: 'message', title: 'Weekly recap', spec: { cron: '0 9 * * 1' }, payload: { body: 'Recap please' } });
-  assert.equal((await f.phone.call<unknown[]>('schedules.list', { conversationId: f.chat.id })).length, 1);
-  assert.equal((await f.phone.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: false })).active, false);
-  assert.equal((await f.owner.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: true })).active, true);
-  await f.owner.call('schedules.delete', { id: schedule.id });
-  assert.equal((await f.owner.request('schedules.delete', { id: schedule.id })).error?.code, 'not_found');
-});
-
 test('runs: items, cancel interrupts only running runs; agents.activity comes from the dispatcher', async (t) => {
   const f = setup();
   t.after(f.cleanup);

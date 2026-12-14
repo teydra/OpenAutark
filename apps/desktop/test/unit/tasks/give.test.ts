@@ -1,8 +1,8 @@
-// The task system end to end on the chat harness: the four commands (tools/builtin/tasks.ts – Quests round 20.11.2026:
-// tasks.add, tasks.update, tasks.list, tasks.remind), the one give path (tasks/give.ts – the receiver told at once, the
+// The task system end to end on the chat harness: the three commands (tools/builtin/tasks.ts:
+// tasks.add, tasks.update, tasks.list), the one give path (tasks/give.ts – the receiver told at once, the
 // giver hearing the end, "team" picked now), waits and the person's line, pause and resume, to-dos waking their quest's
-// owner, and the watcher (tasks/watch.ts – no look on a timer of its own; the person's ring at a to-do's `at`, an
-// archived owner's work handed on, outage retries).
+// owner, and the owners (tasks/ownership.ts – no look on a timer of its own, an archived owner's work handed on,
+// outage retries) and the person's ring at a to-do's `at` (tasks/due.ts).
 // 04.12.2026: an ask says what it is about (A3), a give to a colleague its outcome (A4: doneWhen).
 // Owns: these assertions only. Never: real engines or timers.
 
@@ -13,6 +13,7 @@ import { isRestartNote } from '../../../src/runtime/agents/restart-note.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
+import { TaskTimes } from '../../../src/runtime/tasks/due.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -37,14 +38,14 @@ function setup() {
   return { ...h, chat, ctx, run, wakesOf };
 }
 
-test('four commands are offered directly; the descriptions start verb-first, in my own voice, and stand alone', () => {
+test('three commands are offered directly; the descriptions start verb-first, in my own voice, and stand alone', () => {
   for (const tool of taskTools) {
     const first = tool.description.split(/(?<=\.) /)[0];
     assert.ok(first.length <= 90, `${tool.name}: "${first}" is ${first.length} characters`);
     assert.match(first, /^[A-Z][a-z]+s /, `${tool.name} starts verb-first`);
     assert.doesNotMatch(tool.description, /\byou\b|\bmay\b|\ballowed\b|only if/i, `${tool.name} speaks as me`);
   }
-  assert.deepEqual(taskTools.map((tool) => tool.name), ['tasks.add', 'tasks.update', 'tasks.list', 'tasks.remind']);
+  assert.deepEqual(taskTools.map((tool) => tool.name), ['tasks.add', 'tasks.update', 'tasks.list']);
 });
 
 test('tasks.add for a colleague: they hear it at once, it goes into the quest of my turn\'s work, it stands in my quests', async () => {
@@ -60,7 +61,7 @@ test('tasks.add for a colleague: they hear it at once, it goes into the quest of
   assert.match(wake?.note ?? '', /^Ida gave me "Login-Bug nachstellen"\./);
   assert.equal(h.tasks.get(mine.id)!.status, 'open', 'giving a to-do holds my own work back in nothing');
   const live = volatileSections(h.services as RuntimeServices, { agent: h.org.get('ag_ida')!, route: {} as never }).map((section) => section.text).join('\n\n');
-  assert.match(live, new RegExp(`## My quests\\n- Montagstest · ${mine.id} · from the person · Jonas 1 · no next note`)); // A4: work given to me says from whom
+  assert.match(live, new RegExp(`## My quests\\n- Montagstest · ${mine.id} · from the person · Jonas 1`)); // A4: work given to me says from whom
 });
 
 test('the giver hears the end with what it asked; the last to-do\'s end wakes the owner of its quest', async () => {
@@ -149,7 +150,7 @@ test('"team" with the decision model: it sees who fits and who is free right now
   assert.match(asked[0].context, /### Mara – Dev\nagent · specialist · reports to the person · 0 open · free/);
 });
 
-test('the watcher wakes nobody on a timer of its own: open work and a person\'s untouched to-do stay quiet for days', () => {
+test('the app wakes nobody on a timer of its own: open work and a person\'s untouched to-do stay quiet for days', () => {
   const h = setup();
   h.tasks.create({ conversationId: h.chat.id, title: 'Wochenbericht', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida' });
   h.tasks.create({ conversationId: h.chat.id, title: 'Vertrag unterschreiben', assigneeKind: 'human', createdBy: 'ag_ida' });
@@ -159,7 +160,7 @@ test('the watcher wakes nobody on a timer of its own: open work and a person\'s 
   assert.equal(h.wakesOf('ag_ida').length, 0, 'no look, no stall retry, no two-day nudge');
 });
 
-test('an archived owner with no successor: the person hears it once, however often the watcher looks', () => {
+test('an archived owner with no successor: the person hears it once, however often the pass runs', () => {
   const h = setup();
   const task = h.tasks.create({ conversationId: h.chat.id, title: 'Rechnungen', assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
   h.org.get('ag_jonas')!.archivedAt = h.clock.now();
@@ -199,22 +200,23 @@ test('a piece end merged into a queued task wake keeps the piece rank (child win
   assert.deepEqual(h.wakesOf('ag_ida').map((row) => row.reason), ['child']);
 });
 
-test('the watcher rings the person once when a to-do\'s time comes; a time moved later rings again then', () => {
+test('a task\'s time rings the person once when a to-do\'s time comes; a time moved later rings again then', () => {
   const h = setup();
-  const watcher = h.ownership as unknown as { ring(): number };
+  const times = new TaskTimes(h.services as RuntimeServices);
+  const ring = () => { const before = h.notified.length; times.run(h.clock.now()); return h.notified.length - before; };
   const todo = h.tasks.create({ title: 'Zahnarzt anrufen', assigneeKind: 'human', createdBy: 'ag_ida', at: h.clock.now() + 3600_000 });
-  assert.equal(watcher.ring(), 0, 'its time is ahead');
+  assert.equal(ring(), 0, 'its time is ahead');
   h.clock.advance(3600_000 + 1000);
   const before = h.notified.length;
-  assert.equal(watcher.ring(), 1);
+  assert.equal(ring(), 1);
   assert.deepEqual(h.notified.slice(before).map((note) => [note.kind, note.title, note.taskId]), [['todo', 'Due: Zahnarzt anrufen', todo.id]]);
-  assert.equal(watcher.ring(), 0, 'once');
+  assert.equal(ring(), 0, 'once');
   h.tasks.snooze(todo.id, h.clock.now() + 2 * 3600_000);
   h.clock.advance(2 * 3600_000 + 1000);
-  assert.equal(watcher.ring(), 1, '"Later" rings at its new time');
+  assert.equal(ring(), 1, '"Later" rings at its new time');
 });
 
-test('the watcher: an outage plans nothing – Einfach-Runde 2 point 3: the turn\'s own wake goes back (agents/dispatch-runs.ts)', () => {
+test('after a turn: an outage plans nothing – Einfach-Runde 2 point 3: the turn\'s own wake goes back (agents/dispatch-runs.ts)', () => {
   const h = setup();
   const task = h.tasks.create({ conversationId: h.chat.id, title: 'Export', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   h.db.run('DELETE FROM wakes');
@@ -224,7 +226,7 @@ test('the watcher: an outage plans nothing – Einfach-Runde 2 point 3: the turn
   assert.equal(h.tasks.get(task.id)?.status, 'open', 'no stall, no pause');
 });
 
-test('the watcher: a cut-off turn goes on now with one restart line', () => {
+test('after a turn: a cut-off turn goes on now with one restart line', () => {
   const h = setup();
   const task = h.tasks.create({ conversationId: h.chat.id, title: 'Export', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   h.db.run('DELETE FROM wakes');

@@ -1,11 +1,11 @@
-// B-044 launcher hint: <data>/next-due.json says when the earliest schedule or wake is due, so the
-// OS launcher can start a closed app for scheduled work (main/launcher-windows.ts reads it on a deliberate
+// B-044 launcher hint: <data>/next-due.json says when the earliest task time or wake is due, so the
+// OS launcher can start a closed app for it (main/launcher-windows.ts reads it on a deliberate
 // quit for the Windows task's one time trigger; main/launcher.ts at a launcher start). Never a schtasks call.
-// The scheduler reports on every re-arm; only a changed time is written (one small atomic write: the one
+// The clock reports on every re-arm; only a changed time is written (one small atomic write: the one
 // temp file next-due.json.tmp + rename, retried briefly while a reader holds the file on Windows), writes
 // are serialised and the newest value wins – no polling, no timer of its own. At runtime stop the
-// scheduler settles it: the newest value is on disk and no temp file is left behind.
-// Owns: that file's writing. Never: decides anything about starting (main does) or blocks the scheduler.
+// clock settles it: the newest value is on disk and no temp file is left behind.
+// Owns: that file's writing. Never: decides anything about starting (main does) or blocks the clock.
 
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -46,7 +46,7 @@ const fileIo: NextDueIo = {
   },
 };
 
-/** What the scheduler reports to (scheduler.ts): each arm's earliest due time; settled at its stop. */
+/** What the clock reports to (clock.ts): each arm's earliest due time; settled at its stop. */
 export interface NextDueSink {
   report(at: number | undefined): void;
   settle?(): Promise<void>;
@@ -66,7 +66,7 @@ export class NextDueFile implements NextDueSink {
     this.log = options.log;
   }
 
-  /** The scheduler's report: the earliest due time, or undefined when nothing is due. */
+  /** The clock's report: the earliest due time, or undefined when nothing is due. */
   report(at: number | undefined): void {
     const value = at === undefined ? null : Math.round(at);
     if (this.running ? this.pending === value : this.written === value) return;

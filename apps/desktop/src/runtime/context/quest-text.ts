@@ -1,11 +1,11 @@
 // Quests as the agent reads them (Quests round 20.11.2026, CONTRACT "AI" and "Against forgetting and invented dates"):
 // "## My quests" – one line per open quest I own or hold an open to-do in, without a cap (title · id · the person's
-// open to-dos with the next one · mine · each colleague's count · the next note on it, whoever set it), then "Other:" my
-// open to-dos without a quest (five and a count), then the count of what I gave away – my notes and posts with their times stand in
+// open to-dos with the next one · mine · each colleague's count · the next time on it, whoever set it), then "Other:" my
+// open to-dos without a quest (five and a count), then the count of what I gave away – my tasks with a time stand in
 // "## My calendar" (calendar.ts); the quest as it
 // stands now (the snapshot: done-when, every owner's open to-dos with their waits and since when, the person's done ones
-// counted, the thread lines since my last line there) – for the turn's own work, the morning pass, tasks.list and under a
-// reminder's note (reminderSnapshot); the person's lines a turn starts from (personLinesOf) and "## Related open work" –
+// counted, the thread lines since my last line there) – for the turn's own work, tasks.list and under the wake of
+// a task's time or watch (reminderSnapshot); the person's lines a turn starts from (personLinesOf) and "## Related open work" –
 // the open work of others the newest is about (tasks/related.ts). A time is printed only on the person's to-dos: work
 // among agents starts now (VERGESSEN.md finding 1).
 // An "Only me" to-do reads "only me" in its state: the person does it themselves; I see it and help around it.
@@ -19,15 +19,16 @@ import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { isFinished, isPaused, type Schedule, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import { stuckOf, type Stuck } from '../../shared/model/task-stuck.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { repeatText } from '../../shared/model/repeat.ts';
 import { giverOf, namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { checklistSuffix, taskAge, renderTask } from './task-text.ts';
 
-export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'scheduler' | 'db'>>;
+export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'db'>>;
 
 /** "Other:" shows this many to-dos, then a count. */
 const OTHER_MAX = 5;
@@ -93,34 +94,28 @@ function fromWords(task: Pick<Task, 'createdBy' | 'assignedBy'>, me: string, nam
   return giver === me || giver === SYSTEM_ID ? '' : ` · from ${names.nameOf(giver)}`;
 }
 
-/** A quest's next note: when it fires and whose it is. */
+/** The next time that wakes an agent about a quest: whose to-do it is and when. */
 export interface NextNote { at: number; ownerId: string }
 
-/**
- * The next running reminder about any of `ids` (a quest and its to-dos), whoever set it (27.11.2026: tasks.list who=all,
- * search and the id view printed "no next note" while a note stood on the quest – they read no note, the live head only
- * the reader's own). One reading for every view; undefined when none runs.
- */
-export function nextNoteOn(s: Partial<Pick<RuntimeServices, 'scheduler'>>, ids: readonly string[]): NextNote | undefined {
+/** The earliest time ahead of an unfinished agent task among `ids` (a quest and its to-dos); undefined when none. */
+export function nextNoteOn(s: Pick<RuntimeServices, 'tasks' | 'clock'>, ids: readonly string[]): NextNote | undefined {
+  const now = s.clock.now();
   let next: NextNote | undefined;
   for (const id of new Set(ids)) {
-    let found: Schedule[] = [];
-    try { found = s.scheduler?.list({ taskId: id }) ?? []; } catch { found = []; }
-    for (const schedule of found) {
-      if (schedule.kind !== 'reminder' || schedule.taskId !== id || !schedule.active || schedule.nextAt === undefined) continue;
-      if (!next || schedule.nextAt < next.at) next = { at: schedule.nextAt, ownerId: schedule.ownerId };
-    }
+    const task = s.tasks.get(id);
+    if (!task || isFinished(task.status) || isPaused(task) || task.assigneeKind !== 'agent' || task.at === undefined || task.at <= now) continue;
+    if (!next || task.at < next.at) next = { at: task.at, ownerId: ownerOf(task) };
   }
   return next;
 }
 
-/** The ids a quest's next note may be about: the quest and every to-do in it. */
+/** The ids a quest's next time may be on: the quest and every to-do in it. */
 export const noteIdsOf = (quest: Pick<TaskView, 'id' | 'steps'>): string[] => [quest.id, ...(quest.steps ?? []).map((todo) => todo.id)];
 
-/** "next note Fri 27 Nov 15:14" – "(Mika's)" after it when the note is another's; "no next note". */
+/** "next time Fri 27 Nov 15:14" – "(Mika's)" after it when it is another's; '' when nothing is scheduled. */
 export function nextNoteWords(note: NextNote | undefined, me: string, names: NoteNames, now: number): string {
-  if (!note) return 'no next note';
-  return `next note ${dueText(note.at, names.zone, now)}${note.ownerId === me ? '' : ` (${names.nameOf(note.ownerId)}'s)`}`;
+  if (!note) return '';
+  return `next time ${dueText(note.at, names.zone, now)}${note.ownerId === me ? '' : ` (${names.nameOf(note.ownerId)}'s)`}`;
 }
 
 /** The open to-do the person does next: the earliest time, else the oldest – "title, Tue 24 Nov 11:00". */
@@ -152,7 +147,7 @@ export function questLine(quest: TaskView, me: string, names: NoteNames, now: nu
   for (const todo of open) { const who = ownerOf(todo); if (who !== me && who !== HUMAN_ID) others.set(who, (others.get(who) ?? 0) + 1); }
   if (others.size) parts.push([...others].map(([who, count]) => `${names.nameOf(who)} ${count}`).join(', '));
   if (!open.length) parts.push('no open to-dos');
-  parts.push(nextNoteWords(nextNote, me, names, now));
+  if (nextNote) parts.push(nextNoteWords(nextNote, me, names, now));
   if (showAge) parts.push(taskAge(quest, names.zone, now));
   return `- ${parts.join(' · ')}`;
 }
@@ -172,7 +167,7 @@ function openState(todo: Task, names: NoteNames, now: number): string {
   if (wait?.on === 'task') return `after ${(wait.ids ?? []).join(', ') || 'another to-do'}`;
   if (wait) return `waits on ${waitWords(todo, names)} since ${dayName(wait.since, names.zone, now)}: ${excerpt(wait.why, 100)}`;
   const person = todo.assigneeKind !== 'agent';
-  if (person && todo.at !== undefined) return `at ${todoWhen({ at: todo.at, minutes: todo.minutes }, names.zone, now)}`;
+  if (todo.at !== undefined && (person || todo.at > now)) return `at ${todoWhen({ at: todo.at, minutes: todo.minutes }, names.zone, now)}${todo.ledger.repeat ? ` (${repeatText(todo.ledger.repeat)})` : ''}`;
   return `open since ${dayName(todo.createdAt, names.zone, now)}`;
 }
 
@@ -265,7 +260,7 @@ export function currentWorkSection(s: RuntimeServices, taskId: string, readerId:
 }
 
 /**
- * The quest as it stands now under a reminder's note (FIXREAL 5, 20.11.2026: a resumed session's live block left out the
+ * The quest as it stands now under the wake of a task's time or watch (FIXREAL 5, 20.11.2026: a resumed session's live block left out the
  * unchanged "## Current quest", so the note fired without it): part of the note's own text, so the turn has it whatever
  * its live block keeps. Undefined when the task is gone.
  */

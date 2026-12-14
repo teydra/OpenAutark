@@ -1,17 +1,16 @@
 // State without quirks (rebuild tasks P8, 30.11.2026): paused is a kind of wait (`waitingOn.on 'paused'`, who stopped it) –
-// the person's Stop writes it and resuming ends it; one repeat form – a person's to-do repeats by a ScheduleSpec: Repeat › Daily ·
-// Weekdays · Weekly and an agent's timer block write one at the to-do's time in the person's zone, the same spec
-// tasks.remind's words give, its Done moves to the spec's next time, and an older row's word still repeats and is stored
-// as its spec at its next Done.
+// the person's Stop writes it and resuming ends it; one repeat form – a task repeats by a word (ledger.repeat, the timer
+// card shows the same), its Done moves to the next time, and a to-do an older build stored with its repeat in the widget
+// only (a word or a rule) takes the word over at start and goes on repeating.
 // Owns: these assertions only. Never: real timers or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { isPaused, presetOf } from '../../../src/shared/model/tasks.ts';
+import { isPaused } from '../../../src/shared/model/tasks.ts';
 import { addDays, wallOf, wallTime, weekdayOf } from '../../../src/shared/text/when.ts';
 import { dayZone } from '../../../src/runtime/day/clock.ts';
-import { specFromWhen } from '../../../src/runtime/schedules/when.ts';
+import { adoptSchedules } from '../../../src/runtime/tasks/old-schedules.ts';
 import { waitIn } from '../../../src/runtime/tasks/transitions.ts';
 import { waitingLine } from '../../../src/ui/tasks/waiting.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -39,7 +38,7 @@ test('the person\'s Stop is a wait on \'paused\' with who stopped it; resuming e
   assert.deepEqual([open.status, open.waitingOn, isPaused(open)], ['open', undefined, false]);
 });
 
-test('a repeating to-do\'s Done moves to its spec\'s next time – weekdays skip the weekend; an older row\'s word still repeats and is stored as its spec', () => {
+test('a repeating to-do\'s Done moves to its next time – weekdays skip the weekend; an older row\'s rule is taken over and repeats', () => {
   const h = setup();
   let friday = wallOf(h.clock.now(), h.zone).date;
   while (weekdayOf(friday) !== 5) friday = addDays(friday, 1);
@@ -49,17 +48,17 @@ test('a repeating to-do\'s Done moves to its spec\'s next time – weekdays skip
   const done = h.tasks.answer({ taskId: todo.id, answer: { event: 'done' }, by: HUMAN_ID })!;
   assert.deepEqual([done.status, done.at], ['open', wallTime(addDays(friday, 10), 9 * 60, h.zone)], 'Friday → Monday 09:00');
   const old = h.tasks.create({ title: 'Pills', assigneeKind: 'human', createdBy: HUMAN_ID, at: at + H });
-  h.db.run('UPDATE tasks SET widget = ? WHERE id = ?', [JSON.stringify({ type: 'timer', label: 'Pills', at: new Date(at + H).toISOString(), repeat: 'daily' }), old.id]);
-  assert.equal(presetOf(h.tasks.get(old.id)!.widget?.repeat), 'daily', 'the word reads as its preset');
+  h.db.run('UPDATE tasks SET widget = ? WHERE id = ?', [JSON.stringify({ type: 'timer', label: 'Pills', at: new Date(at + H).toISOString(), repeat: { times: ['10:00'] } }), old.id]);
+  adoptSchedules(h.services as never);
+  assert.equal(h.tasks.get(old.id)!.ledger.repeat, 'daily', 'the rule reads as its word');
   h.clock.set(at + H + M);
   const next = h.tasks.answer({ taskId: old.id, answer: { event: 'done' }, by: HUMAN_ID })!;
   assert.equal(next.at, wallTime(addDays(friday, 8), 10 * 60, h.zone), 'it still repeats: the next day at its time');
-  assert.deepEqual(next.widget?.repeat, specFromWhen({ repeat: { times: ['10:00'] } }, h.clock.now(), h.zone), 'stored as its spec now');
   const stopped = h.tasks.stopRepeating(next.id, HUMAN_ID);
   assert.deepEqual([stopped.status, (stopped.widget as { repeat?: unknown }).repeat], ['done', undefined]);
 });
 
-test('an agent\'s timer block with a repeat word is stored as its spec', () => {
+test('an agent\'s timer block with a repeat word makes its to-do repeat', () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
   const day = addDays(wallOf(h.clock.now(), h.zone).date, 1);
@@ -67,5 +66,5 @@ test('an agent\'s timer block with a repeat word is stored as its spec', () => {
   const message = h.chats.send({ conversationId: chat.id, body, authorId: 'ag_ava', authorKind: 'agent' });
   const [todo] = h.tasks.ingestBlocks(message, [JSON.parse(body.split('\n')[1])]);
   assert.equal(todo.at, wallTime(day, 8 * 60 + 30, h.zone));
-  assert.deepEqual(todo.widget?.repeat, specFromWhen({ repeat: { times: ['08:30'] } }, h.clock.now(), h.zone));
+  assert.deepEqual([todo.widget?.repeat, todo.ledger.repeat], ['daily', 'daily']);
 });

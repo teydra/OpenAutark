@@ -1,5 +1,5 @@
 // The tables linked PCs share, row by row (kinds/rows.ts moves them): stored files' metadata (their bytes: blobs.ts),
-// spaces, people, chats with their members, agents, tasks, schedules, accounts (metadata; a plan's login: kinds/logins.ts),
+// spaces, people, chats with their members, agents, tasks, accounts (metadata; a plan's login: kinds/logins.ts),
 // messages (a streaming answer too, with its live values), the chats' shared notes and the knowledge rows (old
 // versions of memory files; no embeddings) – in this order, so what a row points at arrives before
 // it. Per table: its key (`key`, default id), what never leaves this PC (`skip`: per-PC counters, cursors, live
@@ -8,8 +8,7 @@
 // (messages, tasks) or as an upsert of its columns – and the service event that follows. Which rows an employee's
 // PC gets: the chats its person is or was in (so a removal arrives), their messages the person may read, the tasks
 // the person may read (people/access.ts – so a reassignment in their chats arrives; what comes back: employee.ts).
-// A schedule's due time is set only on the PCs that fire it
-// (placeSchedules). Not synced (per PC): devices, tokens, push subscriptions, runs, wakes, context items, engine
+// Not synced (per PC): devices, tokens, push subscriptions, runs, wakes, context items, engine
 // sessions, kv, vectors, drafts, splits, spend, bridges, the model catalog (each PC lists what its accounts run) – the
 // users and devices travel as units of their own (kinds/numbers.ts), push subscriptions too (kinds/push.ts); phones have
 // no tokens since identity-sync P8. The owner's read cursor travels with the chat's members as the last read message's id
@@ -30,12 +29,11 @@ import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
-import { ScheduleRepo } from '../../schedules/repo.ts';
 import { deleteRows, getRow, toItem } from '../../knowledge/rows.ts';
 import { onePerPc, sharedHome } from '../../accounts/cli-homes.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { scheduleFiresHere, selfId } from './home.ts';
+import { selfId } from './home.ts';
 import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
@@ -64,8 +62,6 @@ export interface Table {
   drop(id: string, ctx: Apply): void;
   /** The service event after a write. */
   emit(id: string, ctx: Apply, existed: boolean): void;
-  /** Before a local row leaves: this PC's own fix-up (a schedule that fires elsewhere). */
-  settle?(id: string, s: RuntimeServices): void;
   /** Whether an employee's PC gets the row (absent: never). */
   employee?(row: Wire, personId: string, db: Db): boolean;
   /**
@@ -249,44 +245,6 @@ const tasks: Table = {
   employee: (row, personId, db) => mayReadTask(db, personId, toTask(row)),
 };
 
-/**
- * Puts the due time of each active schedule (of `ownerId`, else all) where it fires (home.ts scheduleFiresHere): an
- * agent's armed on its one PC and none on every other, the person's posts armed on every PC – after a schedule arrives or
- * leaves, an agent's home moves or a PC is linked or removed.
- */
-export function placeSchedules(s: RuntimeServices, ownerId?: string): void {
-  const rows = s.db.all<{ id: string; owner_id: string; spec: string; next_at: number | null }>(
-    `SELECT id, owner_id, spec, next_at FROM schedules WHERE active = 1${ownerId ? ' AND owner_id = ?' : ''}`, ownerId ? [ownerId] : []);
-  let moved = false;
-  for (const row of rows) {
-    const here = scheduleFiresHere(s, String(row.owner_id));
-    if (here === (row.next_at !== null)) continue;
-    let next: number | null = null;
-    try { next = here ? s.scheduler.next(JSON.parse(String(row.spec)), s.clock.now()) ?? null : null; } catch { continue; } // a spec that no longer computes stays as it is
-    if (next === row.next_at) continue;
-    s.db.run('UPDATE schedules SET next_at = ? WHERE id = ?', [next, row.id]);
-    moved = true;
-  }
-  if (moved) s.scheduler.arm();
-}
-
-const schedules: Table = {
-  name: 'schedules', skip: ['next_at', 'last_at', 'runs', 'lease'],
-  // Each PC keeps its own due time (placeSchedules): an agent's schedule has one only where it fires, the person's posts on every PC.
-  write: (row, { s }, existed) => {
-    const spec = existed ? s.db.get<{ spec: string }>('SELECT spec FROM schedules WHERE id = ?', [sqlValue(row.id)])?.spec : undefined;
-    upsert(s.db, 'schedules', row);
-    if (!row.active || spec !== row.spec) s.db.run('UPDATE schedules SET next_at = NULL WHERE id = ?', [sqlValue(row.id)]);
-    placeSchedules(s, String(row.owner_id));
-  },
-  settle: (id, s) => {
-    const owner = s.db.get<{ owner_id: string }>('SELECT owner_id FROM schedules WHERE id = ?', [id])?.owner_id;
-    if (owner) placeSchedules(s, owner);
-  },
-  drop: (id, { s }) => s.scheduler.remove(id),
-  emit: (id, { s }) => { const schedule = s.scheduler.get?.(id) ?? new ScheduleRepo(s.db).get(id); if (schedule) s.bus.emit('schedule.upserted', schedule); s.scheduler.arm(); }, // F06: as read here (its next time where another PC fires it)
-};
-
 /** A CLI plan here that is the login `row` names: same provider and e-mail – any, for a login each PC has one of (AF-024: also Gemini CLI's default home). */
 const sameLogin = (db: Db, row: Wire): boolean => db.all<{ email: string | null; home: string | null }>(
   "SELECT email, home FROM accounts WHERE provider = ? AND auth = 'cli' AND id <> ?", [sqlValue(row.provider), sqlValue(row.id)],
@@ -404,5 +362,5 @@ const knowledge: Table = {
 };
 
 /** In apply order. */
-export const TABLES: readonly Table[] = [files, spaces, people, conversations, agents, tasks, schedules, accounts, messages, notes, knowledge];
+export const TABLES: readonly Table[] = [files, spaces, people, conversations, agents, tasks, accounts, messages, notes, knowledge];
 export const TABLE = new Map(TABLES.map((table) => [table.name, table]));

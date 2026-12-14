@@ -1,4 +1,4 @@
-// The person's ring, stored once (rebuild tasks P8, 30.11.2026; src/runtime/tasks/watch.ts ring, tasks/timers.ts settleRing):
+// A task's time (src/runtime/tasks/due.ts, tasks/timers.ts settleRing). The person's ring is stored once:
 // a ring is due when a to-do's time is reached and the row says it has not rung (ledger.ringedAt – no mark of a PC's own);
 // the stamp goes on the row before the push, so a ring never fires twice and one that could not be stamped comes at the
 // next pass – never lost; a time set more than a minute in the past has passed already and does not ring; a PC that comes
@@ -9,17 +9,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { SETTLE_MS } from '../../../src/runtime/schedules/scheduler.ts';
+import { SETTLE_MS, TaskTimes } from '../../../src/runtime/tasks/due.ts';
+import { nextRepeat, repeatWord } from '../../../src/shared/model/repeat.ts';
 import { watchAwayFrom } from '../../../src/runtime/devices/sync/home.ts';
-import { harness } from '../chat/harness.ts';
+import { agent, harness } from '../chat/harness.ts';
 import { link, makePc, Net, settle, type Pc } from '../devices/sync-net.ts';
 
 const M = 60_000;
 const H = 60 * M;
 
-type Watcher = { ring(): number; start(): () => void };
-const watcherOf = (h: { ownership: unknown }) => h.ownership as Watcher;
-const rings = (h: { notified: Array<{ kind: string; title: string; taskId?: string }> }, taskId?: string) => h.notified.filter((note) => note.kind === 'todo' && note.title.startsWith('Due: ') && (taskId === undefined || note.taskId === taskId)).length;
+type World = { services: unknown; clock: { now(): number }; notified: unknown[] };
+const timesByWorld = new WeakMap<object, TaskTimes>();
+/** The task times of one world; `ring` handles what is due and says how many notices went out; `start` is the app's start. */
+function watcherOf(h: World) {
+  let times = timesByWorld.get(h);
+  if (!times) timesByWorld.set(h, times = new TaskTimes(h.services as ConstructorParameters<typeof TaskTimes>[0]));
+  return {
+    ring(): number { const before = h.notified.length; times.run(h.clock.now()); return h.notified.length - before; },
+    start(): () => void { times.resumed(h.clock.now()); return () => {}; },
+  };
+}const rings = (h: { notified: Array<{ kind: string; title: string; taskId?: string }> }, taskId?: string) => h.notified.filter((note) => note.kind === 'todo' && note.title.startsWith('Due: ') && (taskId === undefined || note.taskId === taskId)).length;
 
 test('a ring is due when its time is reached and it has not rung: once, stamped on the row, no mark of the PC\'s own', () => {
   const h = harness();
@@ -147,4 +156,49 @@ test('two devices: the smaller PC starting again after the other rang waits for 
     assert.equal(ringOf(a), 0, 'the stamp came: dev_a does not ring it again');
     assert.equal(total([a, b], todo.id), 1);
   } finally { stop(); }
+});
+
+test('an agent\'s task wakes its owner when its time comes: once, and a wait on the world opens', () => {
+  const h = harness();
+  h.org.add(agent('ag_ida', 'Ida'));
+  const times = watcherOf(h);
+  const task = h.tasks.create({ title: 'Check the reply', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at: h.clock.now() + H, waitingOn: { on: 'outside', why: 'Paul answers' } });
+  const due = () => h.wakeRows().filter((row) => row.task_id === task.id && row.reason === 'schedule');
+  times.ring();
+  assert.equal(due().length, 0, 'its time is ahead');
+  h.clock.advance(H);
+  times.ring();
+  times.ring();
+  assert.equal(due().length, 1);
+  assert.match(due()[0].note!, /^It is time for "Check the reply"/);
+  assert.equal(h.tasks.get(task.id)!.status, 'open');
+});
+
+test('a repeating task: an agent\'s moves on as it wakes; "done" ends a round, not the task', () => {
+  const h = harness();
+  h.org.add(agent('ag_ida', 'Ida'));
+  const times = watcherOf(h);
+  const at = h.clock.now() + H;
+  const agents = h.tasks.create({ title: 'Daily report', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at, repeat: 'daily' });
+  const persons = h.tasks.create({ title: 'Stretch', assigneeKind: 'human', createdBy: HUMAN_ID, at, repeat: '2h' });
+  h.clock.advance(H);
+  times.ring();
+  assert.equal(h.tasks.get(agents.id)!.at, nextRepeat('daily', at, at), 'moved at the wake');
+  h.tasks.finish(agents.id, { status: 'done', summary: 'sent' }, 'ag_ida');
+  assert.deepEqual([h.tasks.get(agents.id)!.status, h.tasks.get(agents.id)!.at], ['open', nextRepeat('daily', at, at)]);
+  h.tasks.finish(persons.id, { status: 'done', summary: 'Done' }, HUMAN_ID);
+  assert.deepEqual([h.tasks.get(persons.id)!.status, h.tasks.get(persons.id)!.at], ['open', at + 2 * H]);
+  h.tasks.finish(agents.id, { status: 'dropped', summary: 'no longer needed' }, 'ag_ida');
+  assert.equal(h.tasks.get(agents.id)!.status, 'dropped', 'dropping ends it');
+});
+
+test('repeat words and the next time', () => {
+  const monday = Date.parse('2026-12-14T09:00:00Z');
+  const day = 24 * H;
+  assert.equal(nextRepeat('daily', monday, monday, 'UTC'), monday + day);
+  assert.equal(nextRepeat('weekdays', monday + 4 * day, monday + 4 * day, 'UTC'), monday + 7 * day, 'Friday to Monday');
+  assert.equal(nextRepeat('weekly', monday, monday + 20 * day, 'UTC'), monday + 21 * day, 'missed rounds are one');
+  assert.equal(nextRepeat('monthly', Date.parse('2027-01-31T09:00:00Z'), 0, 'UTC'), Date.parse('2027-02-28T09:00:00Z'));
+  assert.equal(nextRepeat('30m', monday, monday + 45 * M, 'UTC'), monday + 60 * M);
+  assert.deepEqual([repeatWord('Daily'), repeatWord('3d'), repeatWord('sometimes'), repeatWord({ times: ['09:00'], days: [1, 2, 3, 4, 5] })], ['daily', '3d', undefined, 'weekdays']);
 });

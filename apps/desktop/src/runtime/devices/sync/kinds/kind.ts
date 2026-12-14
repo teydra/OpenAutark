@@ -85,8 +85,6 @@ export interface Kind {
   emit(key: string, ctx: Ctx, existed: boolean): void;
   /** A unit that became one that stays here (read says undefined while it is here) is a removal for the other devices. */
   retract?: true;
-  /** This device's own fix-up before a local change leaves (a schedule that fires elsewhere). */
-  settle?(key: string): void;
   /** Local events that name changed units: [event, whether they say "removed", the field with the key or keys (default id)]. */
   events?: ReadonlyArray<readonly [EventName, boolean, string?]>;
   /** Other local signals that name changed units of this kind (settings naming stored files …); returns the off switch. */

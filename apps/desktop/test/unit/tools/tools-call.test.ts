@@ -156,7 +156,7 @@ test('tools.find: best fit first, direct tools marked, full schema for a name, f
   const { registry, base } = rig();
   const remind = textOf(await registry.call('tools.find', { query: 'remind me tomorrow to call the bank' }, base, 'f1'));
   const lines = remind.split('\n');
-  assert.equal(lines[1], '- tasks.remind (in my list): Private reminder: at that time you get a turn with your own note (no chat post).');
+  assert.equal(lines[1], '- tasks.remind: Private reminder: at that time you get a turn with your own note (no chat post).');
   assert.match(lines[2], /^ {2}Arguments: \{"type":"object","properties":\{"at":/, 'one find is enough: the best hit with its whole schema');
   assert.ok(lines.slice(3).every((line) => line.includes(' Arguments: ')), 'every other hit with its arguments');
   assert.ok(!remind.includes('computer.click'));

@@ -1,5 +1,5 @@
 // Chat details (inside the chat side panel; its name and X sit in the chat header row): a search over this
-// chat's messages, the members, the notes row (opens the chat's notes in the side pane), what is scheduled and the
+// chat's messages, the members, the notes row (opens the chat's notes in the side pane), and the
 // Telegram link. What can be done
 // with the chat itself – pin, mute, rename, image, export, archive, leave, delete – is its right-click menu
 // (chat-actions.ts) on the chat row and the header's title; anything else the person tells an agent.
@@ -18,7 +18,6 @@ import { Bridges } from './details/Bridges.tsx';
 import { Members, visibleMemberRows } from './details/Members.tsx';
 import { MessageSearch } from './details/MessageSearch.tsx';
 import { Notes } from './details/Notes.tsx';
-import { Schedules } from './details/Schedules.tsx';
 
 export function ChatDetails(props: { chat: ConversationSummary }) {
   const { chat } = props;
@@ -46,7 +45,6 @@ export function ChatDetails(props: { chat: ConversationSummary }) {
         <>
           <Members chat={chat} rows={rows} heading={group ? 'Members' : countLabel} />
           <Notes chat={chat} />
-          <Schedules conversationId={chat.id} />
           {can('bridges.list') && <Bridges conversationId={chat.id} />}
         </>
       )}

@@ -3,7 +3,7 @@
 // gone (home.ts isGone: a minute out of reach, longer while it updates): the online home with the smallest id (goesOn), this PC when it is that one. It
 // writes itself as the agent's PC through the org service (the row is stamped and travels; the PC it left stays one of its
 // homes), keeps whose agent it took and logs one line; the arrival (agents/move.ts) writes the one line the agent reads and
-// runs its wakes here; its schedules follow the lease (home.ts firesHere). No "settled" gate: the record entries are units
+// runs its wakes here; its watches follow the lease (home.ts firesHere). No "settled" gate: the record entries are units
 // that merge by id, so whatever the old holder did meanwhile meets this device's work at their next link-up
 // (kinds/record.ts). wakes.ts handOver asks here where an agent's due wakes go (handOverTargets): they wait while its record
 // is still on its way from this PC (agents/move.ts, leaving); with none of their PCs online they go to the home that takes

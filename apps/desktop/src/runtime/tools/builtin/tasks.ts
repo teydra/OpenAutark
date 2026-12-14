@@ -1,10 +1,10 @@
 // The task tools (Quests round 20.11.2026: four commands instead of twenty – CONTRACT "AI"): tasks.add and tasks.update
-// here, tasks.list (tasks-list.ts) and tasks.remind (tasks-remind.ts). tasks.add puts a to-do into a quest – for me, a
+// here, tasks.list (tasks-list.ts). tasks.add puts a to-do into a quest – for me, a
 // colleague, the person or "team" – or starts a quest (quest "new"); tasks.update keeps one true: words, the person's
-// time, its quest, its owner (= give), a wait in one line, open again, done (with its result – the one verification against
+// time (`at`: the one way to do something later – once or with `repeat`), what it watches (`when`), its quest, its owner (= give), a wait in one line, open again, done (with its result – the one verification against
 // done-when runs as before) or dropped. Every capability of the old commands stays: give is `for`, finish is status done
 // with result, a preparation is notes, an order is `after`, a person's to-do with a time is `at`, an appointment for the
-// person is their to-do with a time. A time on agent work is refused in code (tasks-util.ts AGENT_TIME); one on a person's
+// person is their to-do with a time. On an agent's task `at` wakes its owner then (tasks/due.ts); one on a person's
 // to-do stands when their words this turn name it (on one to-do per quest) or I am their assistant (personTimeRefused); a quest holds no time
 // (QUEST_TIME – its to-dos carry the times); a day without a clock takes no length (DAY_LENGTH – it would ring at
 // midnight). Without an id or quest, the task my turn is about is the default only when the turn began on it – its
@@ -14,7 +14,7 @@
 // is its origin). The same open ask to the
 // same person is made once. R2.13 (measured 20.11.: of 304 old finishes 69 were quiet, 47 had follow-ups, 19 alsoHandled):
 // a close can be quiet and carry its side work (alsoHandled); its follow-ups are what I set up in the same turn – my new
-// to-dos and reminders –, listed with the result by themselves; `priority` (normal · high · urgent) on add and update.
+// to-dos –, listed with the result by themselves; `priority` (normal · high · urgent) on add and update.
 // An "Only me" task is the person's to do: I add notes, a time, its quest around it, but never give it to an agent or
 // close it, nor its quest while it is open (tasks/service.ts onlyMeLine, refused here before anything changes).
 // 02.12.2026 (task_52zcqqxn): done or dropped on a task someone else already ended is an error naming who ended it and
@@ -40,15 +40,15 @@ import { postAsk } from '../../tasks/human.ts';
 import { rateLine } from '../../library/used.ts'; // 04.12.2026: the closing answer asks for a rating of a public skill used
 import { askTarget } from '../../people/ask-target.ts';
 import { chatIfAny, clip, defineTool, internal } from './util.ts';
+import { REPEAT_HINT, repeatWord } from '../../../shared/model/repeat.ts';
+import { WATCH_SCHEMA, watchMade, watchSource, type WhenWatch } from './tasks-watch.ts';
 import { isQuest } from '../../context/quest-text.ts';
-import { AGENT_TIME, DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, turnTask } from './tasks-util.ts';
+import { DAY_LENGTH, QUEST_TIME, answer, isPerson, keepPersonLine, personTimeRefused, questOf, receiverOf, requireTask, startedBy, timeOf, turnTask } from './tasks-util.ts';
 import { isDayOnly } from '../../../shared/model/day-settings.ts';
 import { namesFor, nameOf } from '../../tasks/names.ts';
 import { similarOpen } from '../../tasks/related.ts';
-import { nextFollowUp } from '../../tasks/follow-up.ts';
-import { profileZone } from '../../context/time.ts';
+import { dueText, profileZone } from '../../context/time.ts';
 import { listTool } from './tasks-list.ts';
-import { remindTool } from './tasks-remind.ts';
 import { endedLine } from '../../tasks/taken.ts';
 
 const ASK_TYPES_TEXT = 'record, upload, choice, form, confirm, checklist, review or app';
@@ -117,32 +117,41 @@ const PLAN_PROPERTY = {
 };
 
 const WAIT_PROPERTY = { type: 'string', description: 'What it waits on, in one line: a name or task id first when it waits on them.' };
-const UNTIL_PROPERTY = { ...WHEN_PROPERTY, description: `When to follow up on the wait, not a calendar time. An outside wait defaults to tomorrow at 09:00 local. ${String(WHEN_PROPERTY.description)}` };
+const AT_PROPERTY = { ...WHEN_PROPERTY, description: `When it happens: a person does it then, an agent is woken for it then (work that starts now has none). ${String(WHEN_PROPERTY.description)}` };
+const REPEAT_PROPERTY = { type: 'string', maxLength: 20, description: `It comes again after \`at\`: ${REPEAT_HINT}. "done" ends one round; "" or dropping it ends the repeating.` };
 
-function readWait(ctx: ToolContext, line: string, until?: string, old?: TaskWait) {
-  const wait = waitOf(ctx, line);
-  if (typeof wait === 'string') return wait;
-  const time = timeOf(ctx, until, 'until');
-  if ('refused' in time) return time.refused;
-  const same = old?.on === wait.on && old.why === wait.why;
-  const at = time.at ?? (same ? old?.until : undefined);
-  if (at !== undefined) return { wait: { ...wait, until: at, ...(same && old?.until === at && old.followedUp ? { followedUp: true } : {}) } };
-  if (wait.on !== 'outside') return { wait };
-  const zone = profileZone(ctx.services);
-  const date = nextFollowUp(ctx.services.clock.now(), zone);
-  return { wait: { ...wait, until: date }, followUp: 'Default follow-up: tomorrow at 09:00 local.' };
+/** `repeat` and `when` as a patch takes them (absent: not said; null: ends it), for a task of `owner` with the time `at`; a string says why not. */
+function laterOf(ctx: ToolContext, args: { repeat?: string; when?: WhenWatch }, owner: string, at: number | undefined): Pick<TaskPatch, 'repeat' | 'watch'> | string {
+  const out: Pick<TaskPatch, 'repeat' | 'watch'> = {};
+  if (args.repeat !== undefined) {
+    const word = repeatWord(args.repeat);
+    if (args.repeat.trim() && !word) return `repeat is ${REPEAT_HINT}.`;
+    if (word && at === undefined) return 'A repeat needs at: the first time.';
+    out.repeat = word ?? null;
+  }
+  if (args.when !== undefined) {
+    if (!Object.keys(args.when).length) out.watch = null;
+    else if (isPerson(owner)) return 'when wakes an agent: for names me or a colleague.';
+    else {
+      const source = watchSource(args.when, ctx);
+      if (typeof source === 'string') return source;
+      out.watch = { on: source, since: ctx.services.clock.now() };
+    }
+  }
+  return out;
 }
 
+/** Said when a wait leaves an agent's task with nothing that will wake it. */
+const nothingWakes = (task: Task): Record<string, string> =>
+  task.assigneeKind === 'agent' && task.status === 'waiting' && task.waitingOn?.on === 'outside' && !task.ledger.watch && task.at === undefined
+    ? { wakes: 'Nothing wakes me for this by itself: at (when I look again) or when (what I watch) does.' } : {};
 /** How urgent a to-do is, in words (Task.priority 0 · 1 · 2). */
 const PRIORITIES = ['normal', 'high', 'urgent'] as const;
 type Priority = (typeof PRIORITIES)[number];
 const PRIORITY_PROPERTY = { type: 'string', enum: [...PRIORITIES], description: 'How urgent it is for whoever does it.' } as const;
 const priorityOf = (word: Priority | undefined): Task['priority'] | undefined => (word === undefined ? undefined : PRIORITIES.indexOf(word) as Task['priority']);
 
-/**
- * What I set up in this turn besides `task` – my new open to-dos (not inside it) and my reminders – listed with its
- * result as its follow-ups (R2.13); none when the turn's start is unknown.
- */
+/** My new open to-dos of this turn besides `task` (not inside it), listed with its result as its follow-ups (R2.13); none when the turn's start is unknown. */
 function followUpsOf(ctx: ToolContext, task: Task): TaskResult['followUps'] {
   let since: number | undefined;
   try { since = ctx.services.runs.get(ctx.runId)?.startedAt; } catch { since = undefined; }
@@ -150,13 +159,11 @@ function followUpsOf(ctx: ToolContext, task: Task): TaskResult['followUps'] {
   const todos = ctx.services.db.all<{ id: string; title: string }>(
     `SELECT id, title FROM tasks WHERE created_by = ? AND created_at >= ? AND id <> ? AND parent_id IS NOT ? AND status IN ('open', 'waiting')
      ORDER BY created_at LIMIT 10`, [ctx.agent.id, since, task.id, task.id]);
-  const notes = ctx.services.db.all<{ id: string; title: string }>(
-    `SELECT id, title FROM schedules WHERE owner_id = ? AND kind = 'reminder' AND active = 1 AND created_at >= ? ORDER BY created_at LIMIT 10`, [ctx.agent.id, since]);
-  const items = [...todos.map((row) => ({ taskId: row.id, label: clip(row.title, 120) })), ...notes.map((row) => ({ scheduleId: row.id, label: clip(row.title, 120) }))];
+  const items = todos.map((row) => ({ taskId: row.id, label: clip(row.title, 120) }));
   return items.length ? items : undefined;
 }
 
-type AddArgs = { title: string; for?: string; quest?: string; at?: string; minutes?: number; notes?: string; ask?: Record<string, unknown>; after?: string[]; waiting?: string; until?: string; plan?: PlanItem[]; doneWhen?: string; effort?: Effort; priority?: Priority };
+type AddArgs = { title: string; for?: string; quest?: string; at?: string; minutes?: number; notes?: string; ask?: Record<string, unknown>; after?: string[]; waiting?: string; repeat?: string; when?: WhenWatch; plan?: PlanItem[]; doneWhen?: string; effort?: Effort; priority?: Priority };
 
 const addTool = defineTool<AddArgs>({
   name: 'tasks.add',
@@ -167,13 +174,14 @@ const addTool = defineTool<AddArgs>({
       title: { type: 'string', minLength: 1, maxLength: 300, description: 'What is to be done, in the words of whoever asked for it. With ask: the question, one sentence that stands alone.' },
       for: { type: 'string', description: '"me" (default; with ask: the person of this chat), "person", a colleague or a person by name or id, or "team" – the router picks the one who gets it done best now and answers why (my way to ask who should get it). A colleague owns it from then on and I hear how it ends; a task I give a colleague carries doneWhen.' },
       quest: { type: 'string', description: 'The quest it goes into (a to-do\'s id means its quest), or "none". "new" makes this item itself the quest: its title is the goal, not a step, it holds no time, and its to-dos follow with further tasks.add {quest: <its id>}. Default: the quest my turn is about when it began in that quest\'s thread or from a note or wake on it; a line in a chat names none.' },
-      at: { ...WHEN_PROPERTY, description: `When the person does it, as their own words or their assistant set it; work among agents starts now. ${String(WHEN_PROPERTY.description)}` },
+      at: AT_PROPERTY,
+      repeat: REPEAT_PROPERTY,
+      when: WATCH_SCHEMA,
       minutes: { type: 'integer', minimum: 1, maximum: 1440, description: 'How long the person needs; their calendar shows it.' },
       notes: { type: 'string', maxLength: 20_000, description: "What is to be done now and what whoever takes it on cannot find without me: the person's words, the facts, what good looks like. With ask: what it is about, what I do with the answer and what each option leads to." },
       ask: { type: 'object', properties: { type: { type: 'string' } }, required: ['type'], description: `How the person answers: an ask block – ${ASK_TYPES_TEXT} – with its fields (ui.help shows them). It stands as my line in the task's room, notes above it; their answer comes back as their line there.` },
       after: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'The to-dos it comes after; it waits until the last of them ends.' },
       waiting: WAIT_PROPERTY,
-      until: UNTIL_PROPERTY,
       plan: PLAN_PROPERTY,
       doneWhen: { type: 'string', maxLength: 2000, description: 'The outcome in one line – what exists or changed when it is done. A task I give a colleague needs it.' },
       effort: { ...EFFORT_PROPERTY, description: "The effort a colleague's work runs at from its first turn." },
@@ -186,11 +194,10 @@ const addTool = defineTool<AddArgs>({
   describe: (args, ctx) => internal(`${args.quest === 'new' ? 'Start quest' : 'Add to-do'} "${clip(args.title, 80)}"${args.for ? ` for ${args.for}` : ''}`, ctx.conversationId),
   async run(args, ctx) {
     const quest = args.quest?.trim() === 'new';
-    if (quest && (args.at?.trim() || args.minutes !== undefined)) return failure(QUEST_TIME);
+    if (quest && (args.at?.trim() || args.repeat?.trim() || args.minutes !== undefined)) return failure(QUEST_TIME);
     const time = timeOf(ctx, args.at, 'at');
     if ('refused' in time) return failure(time.refused);
-    if (args.until !== undefined && args.waiting === undefined) return failure('until needs a waiting line.');
-    const wait = args.waiting === undefined ? undefined : readWait(ctx, args.waiting, args.until);
+    const wait = args.waiting === undefined ? undefined : waitOf(ctx, args.waiting);
     if (typeof wait === 'string') return failure(wait);
     const conversationId = chatIfAny(ctx, undefined);
     let widget: UiBlock | undefined;
@@ -213,16 +220,18 @@ const addTool = defineTool<AddArgs>({
       const same = openAsk(ctx, args.title, { owner: to, parentId, type: widget?.type });
       if (same) return json(answer(ctx, same, { already: true }));
     }
-    if (typeof time.at === 'number') {
-      const refused = isPerson(to) ? personTimeRefused(ctx, to, time.at, { quest: parentId }) : AGENT_TIME;
+    if (typeof time.at === 'number' && isPerson(to)) {
+      const refused = personTimeRefused(ctx, to, time.at, { quest: parentId });
       if (refused) return failure(refused);
     }
+    const later = laterOf(ctx, args, to, time.at ?? undefined);
+    if (typeof later === 'string') return failure(later);
     if (time.day && args.minutes !== undefined) return failure(DAY_LENGTH);
     if (givesToColleague(ctx, to) && !args.doneWhen?.trim()) return failure(GIVE_NEEDS_DONE_WHEN); // A4: the outcome travels with the work
     for (const after of args.after ?? []) requireTask(ctx, after);
     const task = await ctx.services.tasks.createTo({
       ...(conversationId ? { conversationId } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...(quest ? { kind: 'quest' as const } : {}),
-      title: args.title, ...(notes ? { notes } : {}), doneWhen: args.doneWhen, parentId, dependsOn: args.after, widget, waitingOn: wait?.wait, ...(args.plan?.length ? { plan: writePlan(args.plan) } : {}),
+      title: args.title, ...(notes ? { notes } : {}), doneWhen: args.doneWhen, parentId, dependsOn: args.after, widget, waitingOn: wait, ...(later.repeat ? { repeat: later.repeat } : {}), ...(later.watch ? { watch: later.watch } : {}), ...(args.plan?.length ? { plan: writePlan(args.plan) } : {}),
       ...(typeof time.at === 'number' ? { at: time.at } : {}), ...(args.minutes ? { minutes: args.minutes } : {}), createdBy: ctx.agent.id,
       ...(args.priority ? { priority: priorityOf(args.priority) } : {}), ...(startedBy(ctx) ? { assignedBy: startedBy(ctx) } : {}),
     }, to, to !== ctx.agent.id && !isPerson(to) && args.effort ? { route: { effort: args.effort } } : {});
@@ -231,9 +240,10 @@ const addTool = defineTool<AddArgs>({
     const line = widget ? postAsk(ctx.services, task.id, ctx.agent.id, ctx.runId) : undefined; // A3 rule 1: my ask stands as my line in its room
     const hit = similarOpen(ctx.services, task);
     const owner = hit?.assigneeId ? namesFor(ctx.services, profileZone(ctx.services)).nameOf(hit.assigneeId) : 'unassigned';
-    return json(answer(ctx, ctx.services.tasks.get(task.id) ?? task, {
+    const made = ctx.services.tasks.get(task.id) ?? task;
+    return json(answer(ctx, made, {
       ...(line ? { room: line.conversationId } : {}),
-      ...(wait?.followUp ? { followUp: wait.followUp } : {}),
+      ...(later.watch ? watchMade(task.id, later.watch.on, ctx) : {}), ...nothingWakes(made),
       ...(hit ? { similar: `Similar open: ${hit.id} ‘${clip(hit.title, 120)}’ (${owner}). Consider adding a checklist point there if it is the same work.` } : {}),
     }));
   },
@@ -241,7 +251,7 @@ const addTool = defineTool<AddArgs>({
 
 type UpdateArgs = {
   id?: string; title?: string; notes?: string; doneWhen?: string; for?: string; at?: string; minutes?: number; quest?: string; after?: string[];
-  status?: 'open' | 'waiting' | 'done' | 'dropped'; waiting?: string; until?: string; plan?: PlanItem[]; result?: string; evidence?: Evidence[]; effort?: Effort;
+  status?: 'open' | 'waiting' | 'done' | 'dropped'; waiting?: string; repeat?: string; when?: WhenWatch; plan?: PlanItem[]; result?: string; evidence?: Evidence[]; effort?: Effort;
   priority?: Priority; quiet?: boolean; alsoHandled?: string[];
 };
 
@@ -256,14 +266,15 @@ const updateTool = defineTool<UpdateArgs>({
       notes: { type: 'string', maxLength: 20_000, description: 'What is to be done now; it replaces the notes.' },
       doneWhen: { type: 'string', maxLength: 2000 },
       for: { type: 'string', description: 'A new owner: "me", "person", a colleague or a person by name or id, or "team". They hear of it at once, and I hear how it ends; it leaves my quests (tasks.list {given: true} shows it). To a colleague only with doneWhen on the task.' },
-      at: { ...WHEN_PROPERTY, description: `When the person does it, as their own words or their assistant set it; work among agents starts now. ${String(WHEN_PROPERTY.description)}` },
+      at: AT_PROPERTY,
+      repeat: REPEAT_PROPERTY,
+      when: WATCH_SCHEMA,
       minutes: { type: 'integer', minimum: 1, maximum: 1440 },
       effort: { ...EFFORT_PROPERTY, description: "With for: the effort the new owner's work runs at from its first turn." },
       quest: { type: 'string', description: 'The quest it moves into, or "none".' },
       after: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'The to-dos it comes after; it replaces the list.' },
       status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'] },
       waiting: WAIT_PROPERTY,
-      until: UNTIL_PROPERTY,
       plan: PLAN_PROPERTY,
       result: { type: 'string', maxLength: 4000, description: 'Done: what came out, in a few lines the person reads; dropped: why.' },
       evidence: {
@@ -294,7 +305,7 @@ const updateTool = defineTool<UpdateArgs>({
     if (isQuest(current) && (typeof time.at === 'number' || args.minutes !== undefined)) return failure(QUEST_TIME);
     const into = args.quest === undefined ? current.parentId : args.quest.trim() === 'none' ? undefined : questOf(ctx, args.quest); // its quest after this call
     if (typeof time.at === 'number') { // on the person's to-do the time it already has stands as it is
-      const refused = !isPerson(ownerAfter) ? AGENT_TIME : time.at === current.at ? undefined : personTimeRefused(ctx, ownerAfter, time.at, { quest: into, id: current.id });
+      const refused = !isPerson(ownerAfter) || time.at === current.at ? undefined : personTimeRefused(ctx, ownerAfter, time.at, { quest: into, id: current.id });
       if (refused) return failure(refused);
     }
     // A day without a clock takes no length – neither with it nor later on a to-do that stands as a day (isDayOnly).
@@ -309,7 +320,9 @@ const updateTool = defineTool<UpdateArgs>({
     // A4: a give to a colleague carries the outcome in one line – this call's doneWhen or the one the task has.
     const doneWhen = args.doneWhen !== undefined ? args.doneWhen.trim() : current.doneWhen?.trim();
     if (typeof to === 'string' && to !== ownerOf(current) && givesToColleague(ctx, to) && !doneWhen) return failure(GIVE_NEEDS_DONE_WHEN);
-    const patch: TaskPatch = {};
+    const later = laterOf(ctx, args, ownerAfter ?? ctx.agent.id, time.at === undefined ? current.at : time.at ?? undefined);
+    if (typeof later === 'string') return failure(later);
+    const patch: TaskPatch = { ...later, ...(time.at === null && current.ledger.repeat ? { repeat: null } : {}) };
     if (args.plan !== undefined) patch.plan = writePlan(args.plan);
     if (args.title !== undefined) patch.title = args.title;
     if (args.notes !== undefined) patch.notes = args.notes;
@@ -324,16 +337,13 @@ const updateTool = defineTool<UpdateArgs>({
       patch.parentId = into ?? null;
     }
     if (args.after !== undefined) { for (const after of args.after) requireTask(ctx, after); patch.dependsOn = args.after; }
-    let followUp: string | undefined;
-    if (args.until !== undefined && (ending || args.status === 'open')) return failure('until needs a waiting task.');
-    if (args.waiting !== undefined || args.status === 'waiting' || args.until !== undefined) {
+    if (args.waiting !== undefined || args.status === 'waiting') {
       const line = args.waiting ?? current.waitingOn?.why;
       if (!line) return failure('A wait names what it waits on, in one line (waiting).');
-      const wait = readWait(ctx, line, args.until, current.waitingOn);
+      const wait = waitOf(ctx, line);
       if (typeof wait === 'string') return failure(wait);
       patch.status = 'waiting';
-      patch.waitingOn = wait.wait;
-      followUp = wait.followUp;
+      patch.waitingOn = wait;
     } else if (args.status === 'open') patch.status = 'open';
     if (Object.keys(patch).length) current = ctx.services.tasks.update(current.id, patch, ctx.agent.id);
     let given: string | undefined;
@@ -358,8 +368,10 @@ const updateTool = defineTool<UpdateArgs>({
       // 04.12.2026 (C2): a public skill I used and have not rated is asked about here, once – the answer exists now (library/used.ts)
       rate = rateLine(ctx.services, ctx.agent.id) || undefined;
     }
-    return json(answer(ctx, current, { ...(followUp ? { followUp } : {}), ...(askBack ? { askBack } : {}), ...(rate ? { rate } : {}), ...(given ? { given } : {}) }));
+    const round = args.status === 'done' && !isFinished(current.status) && current.at !== undefined
+      ? { repeats: `Done for this round; it comes again ${dueText(current.at, profileZone(ctx.services), ctx.services.clock.now())}. Dropping it or repeat "" ends it.` } : {};
+    return json(answer(ctx, current, { ...round, ...(later.watch ? watchMade(current.id, later.watch.on, ctx) : {}), ...(patch.status === 'waiting' ? nothingWakes(current) : {}), ...(askBack ? { askBack } : {}), ...(rate ? { rate } : {}), ...(given ? { given } : {}) }));
   },
 });
 
-export const taskTools: ToolDef[] = [addTool, updateTool, listTool, remindTool];
+export const taskTools: ToolDef[] = [addTool, updateTool, listTool];

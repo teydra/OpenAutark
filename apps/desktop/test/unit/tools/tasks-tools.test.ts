@@ -1,5 +1,5 @@
 // The quest commands (tools/builtin/tasks.ts, tasks-list.ts, tasks-util.ts – Quests round 20.11.2026, CONTRACT "AI" and
-// "Against forgetting and invented dates"): a time on agent work is refused in code, the person's to-do takes the one
+// "Against forgetting and invented dates"): a time on agent work wakes its owner then, the person's to-do takes the one
 // their words this turn name or their assistant sets (FIXREAL 1) – one to-do per quest, outside a quest one per turn
 // (FIXREAL2 1); a quest starts with quest "new" and holds no time
 // (FIXREAL 2); a line in a chat names no quest by default (FIXREAL 4); a to-do made in a turn a person's line started
@@ -18,13 +18,12 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
-import { AGENT_TIME, DAY_LENGTH, NO_TURN_TASK, PERSON_TIME, QUEST_TIME } from '../../../src/runtime/tools/builtin/tasks-util.ts';
+import { DAY_LENGTH, NO_TURN_TASK, PERSON_TIME, QUEST_TIME } from '../../../src/runtime/tools/builtin/tasks-util.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { onlyMeLine } from '../../../src/runtime/tasks/service.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { markUsed } from '../../../src/runtime/library/used.ts';
-import { followUpPass } from '../../../src/runtime/tasks/follow-up.ts';
 
 function setup() {
   const h = harness(); // Sat 17 Oct 2026 09:00 UTC
@@ -45,18 +44,20 @@ function setup() {
   return { ...h, chat, ctx, run };
 }
 
-test('agent work has no time – refused in code on add and update; the person\'s to-do takes the time their line names; "" clears an old one', async () => {
+test('a time on agent work is when its owner is woken; the person\'s to-do takes the time their line names; "" clears an old one', async () => {
   const h = setup();
-  const refused = await h.run('tasks.add', { title: 'Build the installer', for: 'Jonas', at: 'tomorrow 15:00' });
-  assert.deepEqual([refused.error, refused.text], [true, AGENT_TIME]);
-  const mine = await h.run('tasks.add', { title: 'Write the notes', at: '+2d' });
-  assert.equal(mine.text, AGENT_TIME);
+  const later = await h.run('tasks.add', { title: 'Build the installer', for: 'Jonas', doneWhen: 'An installer exists', at: 'tomorrow 15:00' });
+  assert.equal(later.error, false, later.text);
+  assert.equal(h.tasks.get(later.data.taskId)!.at, Date.parse('2026-10-18T15:00:00Z'));
+  const mine = await h.run('tasks.add', { title: 'Write the notes', at: '+2d', repeat: 'weekly' });
+  assert.deepEqual([h.tasks.get(mine.data.taskId)!.at, h.tasks.get(mine.data.taskId)!.ledger.repeat], [h.clock.now() + 2 * 86_400_000, 'weekly']);
   h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Ich muss Gerlinde am Dienstag um 11 Uhr anrufen.' });
   const call = await h.run('tasks.add', { title: 'Gerlinde anrufen', for: 'person', at: '2026-10-20T11:00', minutes: 20 });
   assert.equal(call.error, false, call.text);
   assert.equal(h.tasks.get(call.data.taskId)!.at, Date.parse('2026-10-20T11:00:00Z'));
   const work = h.tasks.create({ title: 'Old dated work', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID, at: h.clock.now() + 86_400_000 });
-  assert.equal((await h.run('tasks.update', { id: work.id, at: 'Friday 10:00' })).text, AGENT_TIME);
+  assert.equal((await h.run('tasks.update', { id: work.id, at: 'Friday 10:00' })).error, false);
+  assert.equal(h.tasks.get(work.id)!.at, Date.parse('2026-10-23T10:00:00Z'));
   await h.run('tasks.update', { id: work.id, at: '' });
   assert.equal(h.tasks.get(work.id)!.at, undefined, '"" clears it');
   assert.equal((await h.run('tasks.update', { id: work.id, for: 'person', at: 'Tuesday 11:00' })).error, false, 'given to the person, it takes the time their words name');
@@ -190,29 +191,22 @@ test('a wait line: a name first waits on them, a to-do\'s id on that to-do, else
   assert.equal(h.tasks.get(work.id)!.status, 'open');
 });
 
-test('a wait line naming a finished task: the name first still waits on them, a finished task is no wait, and the follow-up pass leaves it (feedback 4DC52B8C)', async () => {
+test('a wait line naming a finished task: the name first still waits on them, a finished task is no wait (feedback 4DC52B8C)', async () => {
   const h = setup();
   h.org.add(agent('ag_lea', 'Lea'));
   const work = h.tasks.create({ title: 'Release 0.3.39', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   const build = h.tasks.create({ title: 'Signed build', assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
   const open = h.tasks.create({ title: 'Store review', assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
   h.tasks.finish(build.id, { status: 'done', summary: 'Signed.' }, 'ag_jonas');
-  const pass = () => followUpPass(h.tasks as never, () => true, true);
 
   await h.run('tasks.update', { id: work.id, status: 'waiting', waiting: `Jonas: merge it (after ${build.id} and ${open.id})` });
   assert.deepEqual([h.tasks.get(work.id)!.waitingOn?.on, h.tasks.get(work.id)!.waitingOn?.who], ['who', 'ag_jonas'], 'the name first wins over ids in the line');
-  pass();
-  assert.equal(h.tasks.get(work.id)!.status, 'waiting', 'the follow-up repair does not reopen a wait on a person');
 
   await h.run('tasks.update', { id: work.id, waiting: `${build.id} is done; the notary signs` });
   assert.equal(h.tasks.get(work.id)!.waitingOn?.on, 'outside', 'a finished task is context, never a wait');
-  pass();
-  assert.equal(h.tasks.get(work.id)!.status, 'waiting');
 
   await h.run('tasks.update', { id: work.id, after: [], status: 'waiting', waiting: `Lea: release it (${build.id} done)` });
   assert.deepEqual([h.tasks.get(work.id)!.status, h.tasks.get(work.id)!.waitingOn?.who], ['waiting', 'ag_lea'], 'clearing after in the same call keeps the wait');
-  pass();
-  assert.equal(h.tasks.get(work.id)!.status, 'waiting', 'no reopening, so no repeated completion wake');
 
   await h.run('tasks.update', { id: work.id, waiting: `${open.id}: the store review` });
   assert.deepEqual(h.tasks.get(work.id)!.waitingOn?.ids, [open.id], 'an unfinished task still is a wait');
@@ -237,31 +231,27 @@ test('tasks.list: my quests; one quest whole with its to-dos and thread; the ope
   assert.match((await h.run('tasks.list', { done: true, who: 'all' })).text, /Sign on the phone · in task_\S+ – Signed/);
 });
 
-test('tasks.list: every view shows the quest\'s next note, whoever set it – who=all, search, the id view and my own list (27.11.2026: always "no next note")', async () => {
+test('tasks.list: every view shows the quest\'s next time, whoever set it – who=all, search, the id view and my own list', async () => {
   const h = setup();
   const quest = h.tasks.create({ kind: 'quest', title: 'Windows signing', doneWhen: 'Every installer is signed', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
-  const build = h.tasks.create({ title: 'Release build with signing', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: 'ag_ida' });
+  const build = h.tasks.create({ title: 'Release build with signing', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: 'ag_ida', at: Date.parse('2026-10-18T09:00:00Z') });
   const bare = h.tasks.create({ kind: 'quest', title: 'Blog relaunch', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
-  h.tasks.create({ title: 'Draft the post', parentId: bare.id, assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida' });
-  // Jonas's note on his to-do (the earlier one) and Ida's on the quest; a paused one and one about another task do not count.
-  h.scheduler.create({ ownerId: 'ag_jonas', kind: 'reminder', taskId: build.id, title: 'Build', spec: { at: Date.parse('2026-10-18T09:00:00Z') }, payload: { note: 'Look at the build' } });
-  h.scheduler.create({ ownerId: 'ag_ida', kind: 'reminder', taskId: quest.id, title: 'Look', spec: { at: Date.parse('2026-10-19T09:00:00Z') }, payload: { note: 'Look at Certum' } });
-  const paused = h.scheduler.create({ ownerId: 'ag_jonas', kind: 'reminder', taskId: bare.id, title: 'Old', spec: { at: Date.parse('2026-10-18T08:00:00Z') }, payload: { note: 'Old' } });
-  h.scheduler.update(paused.id, { active: false }, 'ag_jonas');
+  const paused = h.tasks.create({ title: 'Draft the post', parentId: bare.id, assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at: Date.parse('2026-10-18T08:00:00Z') });
+  h.tasks.pause(paused.id, HUMAN_ID);
 
-  const jonasNote = 'next note Sun 18 Oct 09:00 (Jonas\'s)';
+  const jonasNote = 'next time Sun 18 Oct 09:00 (Jonas\'s)';
   const all = (await h.run('tasks.list', { who: 'all' })).text;
   assert.ok(all.includes(`Windows signing · ${quest.id} · from the person · Jonas 1 · ${jonasNote}`), all);
-  assert.ok(all.includes(`Blog relaunch · ${bare.id} · from the person · me: 1 · no next note`), all);
+  assert.ok(all.includes(`Blog relaunch · ${bare.id} · from the person · me: 1`), all);
   const found = (await h.run('tasks.list', { search: 'Windows signing' })).text;
   assert.ok(found.includes(`Windows signing · ${quest.id} · from the person · Jonas 1 · ${jonasNote}`), found);
-  assert.ok((await h.run('tasks.list', {})).text.includes(`Windows signing · ${quest.id} · from the person · Jonas 1 · ${jonasNote}`), 'my own list too: a colleague\'s note counts');
+  assert.ok((await h.run('tasks.list', {})).text.includes(`Windows signing · ${quest.id} · from the person · Jonas 1 · ${jonasNote}`), 'my own list too: a colleague\'s time counts');
   const whole = (await h.run('tasks.list', { id: quest.id })).text;
-  assert.ok(whole.includes('\nNext note Sun 18 Oct 09:00 (Jonas\'s).\n'), whole);
-  assert.ok((await h.run('tasks.list', { id: build.id })).text.includes(`\nNext note Sun 18 Oct 09:00 (Jonas's) (on ${quest.id}).\n`), 'a to-do shows its quest\'s next note');
-  assert.ok((await h.run('tasks.list', { id: bare.id })).text.includes('\nNo next note.\n'), 'a paused note is no next note');
-  // Jonas reads Ida's quest: his own note stands without a name.
-  assert.ok((await h.run('tasks.list', { who: 'all' }, h.ctx(undefined, 'ag_jonas'))).text.includes(`Windows signing · ${quest.id} · Ida's · me: 1 · next note Sun 18 Oct 09:00 ·`));
+  assert.ok(whole.includes('\nNext time Sun 18 Oct 09:00 (Jonas\'s).\n'), whole);
+  assert.ok((await h.run('tasks.list', { id: build.id })).text.includes(`\nNext time Sun 18 Oct 09:00 (Jonas's) (on ${quest.id}).\n`), 'a to-do shows its quest\'s next time');
+  assert.ok(!(await h.run('tasks.list', { id: bare.id })).text.includes('Next time'), 'a paused task wakes nobody');
+  // Jonas reads Ida's quest: his own time stands without a name.
+  assert.ok((await h.run('tasks.list', { who: 'all' }, h.ctx(undefined, 'ag_jonas'))).text.includes(`Windows signing · ${quest.id} · Ida's · me: 1 · next time Sun 18 Oct 09:00 ·`));
 });
 
 test('R2.13: a close is quiet and carries its side work on request; its follow-ups are what I set up in this turn; priority on add and update', async () => {
@@ -272,14 +262,13 @@ test('R2.13: a close is quiet and carries its side work on request; its follow-u
   h.services.runs = { item: () => undefined, get: (id: string) => (id === 'run_1' ? { startedAt: started } : undefined) } as never;
   const next = await h.run('tasks.add', { title: 'Watch the login errors', priority: 'high' });
   assert.equal(h.tasks.get(next.data.taskId)!.priority, 1);
-  const note = h.scheduler.create({ ownerId: 'ag_ida', kind: 'reminder', taskId: next.data.taskId, title: 'Look at the error rate', spec: { at: started + 86_400_000 }, payload: { note: 'Look at the error rate' } });
   h.db.run('DELETE FROM wakes');
   const done = await h.run('tasks.update', { id: given.id, status: 'done', result: 'Login works again', quiet: true, alsoHandled: ['Renewed the session secret', ' '] });
   assert.equal(done.error, false, done.text);
   const result = h.tasks.get(given.id)!.result!;
   assert.equal(result.quiet, true);
   assert.deepEqual(result.alsoHandled, ['Renewed the session secret']);
-  assert.deepEqual(result.followUps, [{ taskId: next.data.taskId, label: 'Watch the login errors' }, { scheduleId: note.id, label: 'Look at the error rate' }], 'what this turn set up – not older work');
+  assert.deepEqual(result.followUps, [{ taskId: next.data.taskId, label: 'Watch the login errors' }], 'what this turn set up – not older work');
   assert.ok(!result.followUps!.some((item) => item.taskId === before.id));
   assert.equal(h.wakeRows().filter((row) => row.agent_id === 'ag_jonas').length, 0, 'quiet: the giver gets no notice');
 
@@ -316,7 +305,7 @@ test('"Only me" (owner 20.11.2026): I read it and add notes, a time, its quest �
   assert.equal((await h.run('tasks.update', { id: quest.id, status: 'done', result: 'All set' })).error, false, 'then the quest closes');
 });
 
-test('FIXREAL second round 1: without an id, tasks.update and tasks.remind take the task my turn is about – a chat line\'s turn names one, a note "none"', async () => {
+test('FIXREAL second round 1: without an id, tasks.update takes the task my turn is about – a chat line\'s turn names none', async () => {
   const h = setup();
   const quest = h.tasks.create({ kind: 'quest', title: 'Steuer', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   const run = { trigger: 'message' };
@@ -324,15 +313,8 @@ test('FIXREAL second round 1: without an id, tasks.update and tasks.remind take 
   await assert.rejects(() => h.run('tasks.update', { notes: 'Belege fehlen' }, h.ctx(quest.id)),
     (error: Error) => error.message.startsWith(NO_TURN_TASK) && error.message.includes(`${quest.id} "Steuer"`), 'asks for the id, naming my open work');
   assert.equal(h.tasks.get(quest.id)!.notes, '', 'the quest delivery tied the turn to stays as it was');
-  const unnamed = await h.run('tasks.remind', { text: 'Nachsehen', at: '+1h' }, h.ctx(quest.id));
-  assert.equal(unnamed.error, true);
-  assert.ok(unnamed.text.startsWith(NO_TURN_TASK), unnamed.text);
-  const free = await h.run('tasks.remind', { text: 'Kaffee holen', at: '+1h', about: 'none' }, h.ctx(quest.id));
-  assert.deepEqual([free.error, free.data.about], [false, undefined], '"none": a note about nothing');
-  assert.equal((await h.run('tasks.remind', { text: 'Freie Notiz', at: '+1h' })).error, false, 'a turn about no task: a note about nothing, as before');
   run.trigger = 'schedule';
-  assert.equal((await h.run('tasks.update', { notes: 'Belege fehlen' }, h.ctx(quest.id))).data.taskId, quest.id, 'a note on it: its task');
-  assert.equal((await h.run('tasks.remind', { text: 'Wieder nachsehen', at: '+1d' }, h.ctx(quest.id))).data.about, quest.id);
+  assert.equal((await h.run('tasks.update', { notes: 'Belege fehlen' }, h.ctx(quest.id))).data.taskId, quest.id, 'a wake on it: its task');
 });
 
 test('FIXREAL second round 2: a day without a clock takes no length – with it, or later on a to-do that stands as a day; a day replaces a clock time and its length', async () => {

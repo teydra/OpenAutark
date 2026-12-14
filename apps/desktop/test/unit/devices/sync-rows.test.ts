@@ -1,7 +1,7 @@
 // Rows between linked devices through the version-vector sync (devices/sync/engine.ts, apply.ts, kinds/rows.ts, tables.ts): two or three in-memory PCs (the chat harness each)
 // on a fake mesh that passes JSON like the real channel. A chat reaches the other PC through its repositories (index,
 // events, a seq of its own) and wakes the agent only on its home PC – through a CEO PC that knows that home; rows go
-// on to other CEO PCs and never back; the later change wins after a link-up; a chat's notes travel; schedules fire where
+// on to other CEO PCs and never back; the later change wins after a link-up; a chat's notes travel; task times ring where
 // their owner runs; an employee's PC gets its person's part in her ids (no secret handles either way; a removal and a
 // reassignment reach it) and sends back only her own lines and task changes, which the CEO's PC checks like a line
 // from her phone and delivers (anything else is left out quietly); the first link-up's history
@@ -12,7 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
-import { compared, placeSchedules, readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
+import { compared, readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { hashOf } from '../../../src/runtime/devices/sync/units.ts';
 import { getNotes, saveNotes } from '../../../src/runtime/notes/store.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
@@ -53,33 +53,6 @@ test('a wake for an agent at home on a PC this one does not know goes there thro
   await settle();
   assert.deepEqual(c.h.chats.messages(chat.id).map((message) => message.body), ['Hello from B'], 'the message reached C through A');
   assert.deepEqual([a, b, c].map((pc) => pc.h.wakes.pending('ag_mara')), [0, 0, 1], 'she wakes once, on C');
-});
-
-test('an agent\'s schedule fires where it runs and a home that moves takes it along; the person\'s posts on every PC', async () => {
-  const net = new Net();
-  const a = makePc(net, 'dev_a');
-  const b = makePc(net, 'dev_b');
-  link(a, b);
-  const tom = agent('ag_tom', 'Tom', { deviceId: 'dev_a' });
-  for (const pc of [a, b]) pc.h.org.add({ ...tom });
-  const routine = a.h.scheduler.create({ ownerId: 'ag_tom', kind: 'reminder', title: 'Standup', spec: { everyMs: 3_600_000 }, payload: {} });
-  const tea = a.h.scheduler.create({ ownerId: 'human', kind: 'message', conversationId: 'ch_tea', title: 'Tea', spec: { everyMs: 3_600_000 }, payload: { body: 'Tea' } });
-  await settle();
-  const due = (pc: Pc, id: string) => pc.h.db.get<{ next_at: number | null }>('SELECT next_at FROM schedules WHERE id = ?', [id])?.next_at ?? null;
-  assert.deepEqual([due(a, routine.id) !== null, due(b, routine.id) !== null], [true, false], 'Tom\'s routine fires on his home, A');
-  assert.deepEqual([due(a, tea.id) !== null, due(b, tea.id) !== null], [true, true], 'the person\'s post is armed on every PC of theirs');
-  assert.equal(due(b, tea.id), due(a, tea.id), 'at the same due time: its interval is stored anchored');
-  // F06 (16.11.2026): B keeps no due time in the row, yet shows the next run wherever it is read.
-  assert.equal(b.h.scheduler.get(routine.id)?.nextAt, b.h.clock.now() + 3_600_000, 'B shows when it runs next');
-  assert.deepEqual(b.h.scheduler.list({ ownerId: 'ag_tom' }).map((schedule) => schedule.nextAt), [b.h.clock.now() + 3_600_000]);
-  assert.equal(due(b, routine.id), null, 'shown, never written to the row');
-
-  for (const pc of [a, b]) { pc.h.org.add({ ...tom, deviceId: 'dev_b' }); pc.h.bus.emit('agent.upserted', pc.h.org.get('ag_tom')!); }
-  assert.deepEqual([due(a, routine.id) !== null, due(b, routine.id) !== null], [false, true], 'his home moved to B: B fires it');
-
-  b.repo.patch('dev_a', { status: 'revoked', revokedAt: b.h.clock.now() });
-  placeSchedules(b.h.services);
-  assert.notEqual(due(b, tea.id), null, 'A was removed: B still fires the person\'s posts');
 });
 
 test('a wake for an agent whose home PC is away waits here and goes at the link-up', async () => {

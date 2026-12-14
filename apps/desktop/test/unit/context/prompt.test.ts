@@ -148,23 +148,21 @@ test('S2: a small-tier and a strong-tier route give the same agent the same stab
   assert.equal(small.stableSections?.map((section) => section.text).join('\n\n'), small.stable, 'the sections joined are the system prompt');
 });
 
-test('live part: time with zone, my chats as stable lines, "## My quests" one line per quest – the person\'s time, none on agent work, my next note', () => {
+test('live part: time with zone, my chats as stable lines, "## My quests" one line per quest – the person\'s time, my next time', () => {
   const f = setup();
   const now = f.clock.now();
   const quest = f.tasks.create({ kind: 'quest', title: 'Launch video', doneWhen: 'A 60 s MP4 exists', assigneeKind: 'agent', assigneeId: f.vid.id, createdBy: 'human' });
-  const current = f.tasks.create({ title: 'Cut the launch video', parentId: quest.id, assigneeKind: 'agent', assigneeId: f.vid.id, createdBy: 'human', at: now + 2 * 3600_000 });
+  const current = f.tasks.create({ title: 'Cut the launch video', parentId: quest.id, assigneeKind: 'agent', assigneeId: f.vid.id, createdBy: 'human', at: now + 86_400_000 });
   f.tasks.create({ title: 'Record the voice-over', parentId: quest.id, assigneeKind: 'human', createdBy: f.vid.id, at: now + 3600_000 });
-  f.scheduler.create({ ownerId: f.vid.id, conversationId: f.chat.id, kind: 'reminder', taskId: quest.id, title: 'Check comments', spec: { at: now + 86_400_000 }, payload: { note: 'check' } });
   const { volatile } = f.context.prompt({ agent: f.vid, conversationId: f.chat.id, taskId: current.id, mode: VIDEO_MODE, route: route() });
   assert.ok(volatile.includes('Sat 17 Oct 2026, 11:00 (Europe/Berlin)'), volatile.slice(0, 200));
   assert.ok(volatile.includes('I run on GPT-6.1 Sol · effort high, in Codex.'));
   assert.ok(volatile.includes(`## My chats
 ${f.chat.id} · `), 'my chats as stable lines');
   assert.ok(volatile.includes(`## My quests
-- Launch video · ${quest.id} · from Alex · person: 1 open (next: Record the voice-over, Sat 17 Oct 12:00) · me: 1 · next note Sun 18 Oct 11:00`), volatile); // 04.12.2026 (A4): a quest given to me says from whom; the person's to-do in it is no "Given away"
+- Launch video · ${quest.id} · from Alex · person: 1 open (next: Record the voice-over, Sat 17 Oct 12:00) · me: 1 · next time Sun 18 Oct 11:00`), volatile); // 04.12.2026 (A4): a quest given to me says from whom; the person's to-do in it is no "Given away"
   assert.ok(!volatile.includes('Given away'), 'work inside my own quest is counted there, not as given away');
   assert.ok(volatile.includes('## Current to-do'));
-  assert.ok(!volatile.includes('13:00'), 'no time on my own work');
   assert.ok(!/today|(overdue)/.test(volatile), 'no clock-relative words');
   assert.ok(!/## My tasks|## Given by me|## My schedules/.test(volatile), 'one section for the work');
   assert.ok(!volatile.includes('Team and models'), 'no manager-only setup section');

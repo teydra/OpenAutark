@@ -32,7 +32,6 @@ button.profile-row:hover, .profile-manager-person:is(button):hover, .profile-mor
 .profile-state { margin: 0 0 8px; }
 .profile-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .profile-dot.status-working { background: var(--success); }
-.profile-dot.status-stuck { background: var(--danger); }
 .profile-end, .profile-model .chip-caret { color: var(--muted); margin-inline-start: auto; flex: none; }
 .profile-model .chip-label { white-space: normal; font-size: inherit; }
 .profile-action { border: 1px solid var(--line); padding-inline: 11px; color: var(--muted); border-radius: 10px; }

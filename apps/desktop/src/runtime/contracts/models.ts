@@ -11,7 +11,7 @@ import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, MessageMeta, SendMessageInput, StatusLine,
 } from '../../shared/model/chat.ts';
 import type {
-  CreateTaskInput, Schedule, Task, TaskFilter, TaskResult, TaskStatus, TaskView,
+  CreateTaskInput, Task, TaskFilter, TaskResult, TaskStatus, TaskView,
 } from '../../shared/model/tasks.ts';
 import type { Handoff, KnowledgeHit, KnowledgeItem, KnowledgeListFilter, KnowledgeQuery, ModeInfo, SkillInfo } from '../../shared/model/knowledge.ts';
 import type {

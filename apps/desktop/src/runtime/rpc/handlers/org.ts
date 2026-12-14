@@ -24,8 +24,7 @@
 // run over, the same agent's next one running, here or on another PC) stops what that chat's bar shows now – nothing
 // of it running any more tells the bar again (stopShown).
 // F13: hireInput, updateAgent and archiveAgent take who acts – the owner or a CEO person.
-// 04.12.2026: the person's Resume calls idle/turn-end.ts armIfOpen (a check-in for open work, due now); openWorkOf lists who stopped with
-// work open (idle/presence.ts) for the `open` list of agent.activity – agents.activity itself still answers the running runs
+// openWorkOf lists who stopped with work open (idle/presence.ts) for the `open` list of agent.activity – agents.activity itself still answers the running runs
 // only (its result type and every caller stay as they are).
 
 import { HOME_MAX_CHARS, MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
@@ -46,7 +45,6 @@ import { maySeeSpace, ownersOwnAgent, visibleAgents } from '../../people/access.
 import { personActivity } from '../../people/events.ts';
 import { viewAgent } from '../../people/perspective.ts';
 import { presenceOf } from '../../idle/presence.ts';
-import { armIfOpen } from '../../idle/turn-end.ts';
 import { giveOwnFaceTask } from '../../org/own-face.ts';
 import type { OpenWork } from '../../../shared/api/events.ts';
 
@@ -280,10 +278,8 @@ export function updateAgent(params: unknown, ctx: HandlerContext, by: string): A
   }
   checkPlacement(ctx, patch, agentId);
   checkPause(ctx, patch, agentId);
-  const wasPaused = Object.hasOwn(patch, 'status') && ctx.services.org.get(agentId)?.status === 'paused';
   // Values are validated by the org service (names, avatars, policies, cycles).
   const updated = ctx.services.org.update(agentId, patch as AgentPatch, { by });
-  if (wasPaused && updated.status !== 'paused') armIfOpen(ctx.services, agentId, ctx.services.clock.now()); // the person's Resume: work left open gets a check-in now (idle/turn-end.ts)
   return updated;
 }
 
@@ -318,8 +314,7 @@ function checkPause(ctx: HandlerContext, patch: Record<string, unknown>, agentId
 }
 
 /**
- * The agents stopped with work open – presence 'open' (idle/presence.ts: not running, and open tasks, a check-in waiting or
- * stuck) – for the `open` list of agent.activity (rpc/server.ts); and (08.12.2026) those whose due work waits for an account
+ * The agents stopped with work open – presence 'open' (idle/presence.ts: not running, with open tasks) – for the `open` list of agent.activity (rpc/server.ts); and (08.12.2026) those whose due work waits for an account
  * (agents/dispatch-gate.ts), also with no open task (a chat line nobody can answer). Derived each time, never stored; []
  * when it cannot be read.
  */
@@ -332,7 +327,7 @@ export function openWorkOf(services: HandlerContext['services']): OpenWork[] {
       if (presence.state !== 'open' && presence.state !== 'idle') continue;
       const held = services.dispatcher.heldWork?.(agent.id);
       if (presence.state === 'idle' && !held) continue;
-      out.push({ agentId: agent.id, open: presence.open, ...(presence.nextLookAt !== undefined ? { nextLookAt: presence.nextLookAt } : {}), ...(presence.stuck !== undefined ? { stuck: presence.stuck } : {}), ...(held ? { held } : {}) });
+      out.push({ agentId: agent.id, open: presence.open, ...(held ? { held } : {}) });
     }
     return out;
   } catch { return []; }

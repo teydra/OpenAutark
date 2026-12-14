@@ -8,7 +8,7 @@
 import { toJson, type Db } from '../db/database.ts';
 import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
-import { isPaused, type Task, type TaskFilter } from '../../shared/model/tasks.ts';
+import { type Task, type TaskFilter } from '../../shared/model/tasks.ts';
 import { toTask } from '../../shared/model/from-row.ts';
 import { readableTasksSql } from '../people/access.ts';
 
@@ -158,50 +158,22 @@ export class TaskRepo {
   }
 
   /**
-   * People's unfinished to-dos whose time is reached and that may not have rung yet – their ring (a day-only one's lies up
-   * to a day after its `at`) can still lie after ledger.ringedAt; the watcher checks each exactly (tasks/watch.ts ring).
+   * Unfinished tasks of people and agents whose time is reached and may not be handled yet (tasks/due.ts checks each
+   * exactly: ledger.ringedAt, and a day without a time is due at its work start, up to a day after its `at`).
    */
-  ringsDue(now: number): Task[] {
+  dueTimes(now: number): Task[] {
     return this.db.all<Row>(
-      `SELECT * FROM tasks WHERE assignee_kind = 'human' AND ${UNFINISHED_SQL} AND "at" <= ?
-         AND COALESCE(CASE WHEN json_valid(ledger) THEN json_extract(ledger, '$.ringedAt') END, 0) < "at" + ? ORDER BY "at" LIMIT 200`,
-      [now, 2 * 86_400_000],
+      `SELECT * FROM tasks WHERE assignee_kind IN ('human', 'agent') AND ${UNFINISHED_SQL} AND "at" <= ?
+         AND COALESCE(CASE WHEN json_valid(ledger) THEN json_extract(ledger, '$.ringedAt') END, 0) < "at" + 86400000 ORDER BY "at" DESC LIMIT 500`,
+      [now],
     ).map(toTask);
   }
 
-  /** The earliest time of a person's unfinished to-do after `now` (the watcher's ring timer). */
-  nextRingAfter(now: number): number | undefined {
-    const row = this.db.get<{ at: number | null }>(`SELECT MIN("at") AS at FROM tasks WHERE assignee_kind = 'human' AND ${UNFINISHED_SQL} AND "at" > ?`, [now]);
+  /** The earliest time of an unfinished task of a person or an agent after `now` (the clock's next moment). */
+  nextTimeAfter(now: number): number | undefined {
+    const row = this.db.get<{ at: number | null }>(`SELECT MIN("at") AS at FROM tasks WHERE assignee_kind IN ('human', 'agent') AND ${UNFINISHED_SQL} AND "at" > ?`, [now]);
     return row?.at === null || row?.at === undefined ? undefined : Number(row.at);
   }
-
-  /**
-   * The open quests of an agent – its own, and those it holds an open to-do in – for which it has no active reminder on
-   * the quest or one of its to-dos (the morning pass).
-   */
-  questsWithoutNote(agentId: string): Task[] {
-    return this.db.all<Row>(
-      `SELECT q.* FROM tasks q WHERE q.kind = 'quest' AND q.${UNFINISHED_SQL}
-         AND ((q.assignee_kind = 'agent' AND q.assignee_id = ?)
-           OR EXISTS (SELECT 1 FROM tasks d WHERE d.parent_id = q.id AND d.assignee_kind = 'agent' AND d.assignee_id = ? AND d.${UNFINISHED_SQL}))
-         AND NOT EXISTS (SELECT 1 FROM schedules s WHERE s.owner_id = ? AND s.kind = 'reminder' AND s.active = 1
-           AND (s.task_id = q.id OR s.task_id IN (SELECT d.id FROM tasks d WHERE d.parent_id = q.id)))
-       ORDER BY q.priority DESC, q.created_at LIMIT 50`,
-      [agentId, agentId, agentId],
-    ).map(toTask);
-  }
-
-  /** An agent's unfinished to-dos outside a quest, with neither a reminder nor a pause or dependency wait. */
-  todosWithoutNote(agentId: string): Task[] {
-    return this.db.all<Row>(
-      `SELECT t.* FROM tasks t WHERE t.kind = 'todo' AND t.parent_id IS NULL AND t.${UNFINISHED_SQL}
-         AND t.assignee_kind = 'agent' AND t.assignee_id = ?
-         AND NOT EXISTS (SELECT 1 FROM schedules s WHERE s.owner_id = ? AND s.kind = 'reminder' AND s.active = 1 AND s.task_id = t.id)
-       ORDER BY t.priority DESC, t.created_at`,
-      [agentId, agentId],
-    ).map(toTask).filter((todo) => !isPaused(todo) && todo.waitingOn?.on !== 'task');
-  }
-
   /** The unfinished tasks that come after `id` (tasks/depends.ts). */
   dependents(id: string): Task[] {
     return this.db.all<Row>(`SELECT * FROM tasks WHERE depends_on LIKE ? AND ${UNFINISHED_SQL}`, [`%"${id}"%`]).map(toTask);

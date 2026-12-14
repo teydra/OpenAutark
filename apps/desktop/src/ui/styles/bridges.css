@@ -1,5 +1,5 @@
 /* Chat bridges (Telegram …): connect form, bridge list and status rows in chat details
-   (chat/details/Bridges.tsx) – same quiet rows as the schedules above them.
+   (chat/details/Bridges.tsx) – quiet rows.
    Owns: `bridge-*` classes. Never: the chat details frame (details.css) or literal colors
    (tokens only). */
 

@@ -47,12 +47,6 @@ export const SECTIONS: readonly SectionInfo[] = [
     'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',
     'work start', 'work end', 'client id', 'client secret', 'own google app',
   ] },
-  // Owner 21.11.2026: every scheduled message and reminder in every chat – change, rewrite, delete, add (ScheduledPage.tsx).
-  { id: 'scheduled', title: 'Scheduled', icon: 'clock', file: SETTINGS_FILE, requires: ['schedules.list'], keywords: [
-    'scheduled', 'schedule', 'schedules', 'scheduled messages', 'send later', 'later', 'repeat', 'repeating', 'recurring', 'once', 'automatic',
-    'automatic messages', 'reminder', 'reminders', 'cron', 'every day', 'weekly', 'pause', 'resume', 'new message', 'timer',
-    'set up by agents', 'agent schedules', 'agent reminders',
-  ] },
   { id: 'secrets', title: 'Secrets', icon: 'key', file: { path: 'secrets', label: 'Open the secrets folder' }, requires: ['secrets.list'], keywords: [
     'secrets', 'password', 'passwords', 'api keys', 'tokens', 'cards', 'payment card', 'vault', 'catalog', 'logins', '2fa', 'import passwords', 'handle', '.env', 'env file', 'import keys',
   ] },

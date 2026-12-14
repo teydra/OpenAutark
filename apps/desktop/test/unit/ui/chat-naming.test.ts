@@ -78,7 +78,6 @@ test('a task\'s own thread is named by its task (a quest\'s to-do too), never "U
     assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena', { role: 'lead' }), member('ag_ravi')], { id: 'task_step0000001', task: true })), 'Write in this task…', 'the person never picks whom to talk to: the owner answers');
     assert.equal(chatTitle(chat([member('human'), member('ag_lena')], { id: 'task_step0000001' })), 'Lena', 'an id that only looks like a task\'s is named as a chat');
     assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena')])), 'Message Lena', 'a chat stays as it was');
-    assert.equal(composerPlaceholder(chat([member('human'), member('ag_lena')]), true), 'Scheduled message for Lena');
   } finally { replaceTasks([], false); }
 });
 

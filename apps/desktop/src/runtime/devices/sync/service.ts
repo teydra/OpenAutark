@@ -29,7 +29,6 @@ import { onPhonePage } from '../phones/page-state.ts';
 import { links } from './home.ts';
 import { RemotePaths } from './paths.ts';
 import { tabPositions } from './positions.ts';
-import { placeSchedules } from './tables.ts';
 import { EVERY_LINK, PROBE_MS, type LinkKind } from '../mesh.ts';
 import type { MethodOptions } from '../mesh-methods.ts';
 import { pingLink } from '../link-quality.ts'; // Fest 22.11.2026 G: a PC link's round trip and clock offset
@@ -183,8 +182,6 @@ export function startSync(input: SyncInput): Sync {
     (peer) => { const at = backNow.get(peer)?.at; if (at !== undefined) back.done(peer, at); });
   if (units) units.engine.onSteady = after; // what follows a device's link-up of the units
   const measure = (peer: string) => { void pingLink(s.devices, peer, { timeoutMs: PROBE_MS }).catch(() => undefined); }; // one mesh ping at link-up (link-quality.ts)
-  // Which PC fires a schedule follows the links (tables.ts placeSchedules).
-  const place = () => { try { placeSchedules(s); } catch (error) { s.log.warn('schedules not placed', { error: errorText(error) }); } };
   const offPhones = followPhones(s, units);
   const off = s.bus.on('device.upserted', (device) => {
     if (device.self || device.kind !== 'pc') return; // a phone: followPhones
@@ -194,14 +191,12 @@ export function startSync(input: SyncInput): Sync {
       online.delete(device.id);
       units?.engine.offline(device.id);
       live?.linkDown(device.id);
-      if (device.status === 'revoked') { place(); }
       return;
     }
     if (online.has(device.id)) return;
     online.add(device.id);
     const soon = back.soon(device.id); // Einfach-Runde 2, point 7: gone briefly and back is no new PC
     backNow.set(device.id, { soon, at: s.clock.now() });
-    place();
     live?.linkUp(device.id);
     if (units) units.engine.online(device.id, !soon); else after(device.id); // without the numbers island the units wait (startEngine)
     measure(device.id);

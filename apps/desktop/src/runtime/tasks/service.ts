@@ -16,7 +16,8 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
-import { giverOf, isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TodoRepeat } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TaskWatch } from '../../shared/model/tasks.ts';
+import { nextRepeat } from '../../shared/model/repeat.ts';
 import type { RuntimeServices, TaskService } from '../contracts.ts';
 import { ActivityTracker } from '../chat/activity.ts';
 import { chatTitleFor } from '../chat/titles.ts';
@@ -52,7 +53,8 @@ export type WaitInput = Omit<TaskWait, 'since'>;
  * kind, a wait (status 'waiting' + waitingOn) or its end (status 'open'), the plan and a fact.
  */
 export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'sort' | 'widget' | 'dependsOn' | 'status' | 'private' | 'kind'>>
-  & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; plan?: string[]; fact?: string; facts?: string[]; doneCount?: number };
+  & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; plan?: string[]; fact?: string; facts?: string[] }
+  & { repeat?: string | null; watch?: TaskWatch | null }; // runtime callers: how it repeats and what it watches (null ends it)
 
 /** What finish() takes. */
 export interface FinishInput {
@@ -187,7 +189,11 @@ export class TaskServiceImpl implements TaskService {
         moved = true;
       }
       if (patch.facts !== undefined) draft.ledger = { ...draft.ledger, facts: patch.facts.slice(-20) }; // a runtime caller's whole list
-      if (patch.doneCount !== undefined) draft.ledger = { ...draft.ledger, doneCount: patch.doneCount };
+      if (patch.repeat !== undefined) {
+        draft.ledger = { ...draft.ledger, repeat: patch.repeat ?? undefined };
+        if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, repeat: patch.repeat ?? undefined }; // the card shows the same word
+      }
+      if (patch.watch !== undefined) draft.ledger = { ...draft.ledger, watch: patch.watch ?? undefined };
       if (patch.status === 'waiting') {
         const wait = patch.waitingOn ?? current.waitingOn!;
         const same = current.status === 'waiting' && current.waitingOn?.on === wait.on && current.waitingOn.who === wait.who;
@@ -247,6 +253,7 @@ export class TaskServiceImpl implements TaskService {
     const human = isHumanActor(by);
     const kept = human || by === SYSTEM_ID ? undefined : before.private ? before : this.repo.children(id).find((todo) => todo.private && !isFinished(todo.status));
     if (kept) throw new WorkforceError('conflict', onlyMeLine(kept === before ? undefined : kept.title), { details: { taskId: kept.id } });
+    if (input.status === 'done' && before.ledger.repeat && before.at !== undefined && before.kind !== 'quest') return this.nextRound(before);
     const named = input.status === 'dropped' && by !== before.assigneeId && by !== HUMAN_ID && by !== SYSTEM_ID;
     const summary = named ? `Dropped by ${nameOf(this.s, by)}: ${input.summary.trim()}` : input.summary.trim();
     const now = this.s.clock.now();
@@ -264,6 +271,22 @@ export class TaskServiceImpl implements TaskService {
     const view = this.emit(task);
     this.life.finished(task, by);
     return view;
+  }
+
+  /**
+   * "Done" on a repeating task ends this round, not the task: a person's to-do moves to its next time (an agent's task
+   * moved when it woke its owner, tasks/due.ts). Dropping it, or repeat "", ends it.
+   */
+  private nextRound(before: Task): TaskView {
+    const now = this.s.clock.now();
+    return this.emit(this.mutate(before.id, (draft) => {
+      if (draft.assigneeKind === 'human') {
+        draft.at = nextRepeat(draft.ledger.repeat!, draft.ledger.repeatFrom ?? draft.at!, Math.max(now, draft.at!), dayZone(this.s));
+        delete draft.ledger.repeatFrom;
+        if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(draft.at).toISOString() };
+      }
+      draft.ledger = { ...draft.ledger, doneCount: (draft.ledger.doneCount ?? 0) + 1, movedAt: now };
+    }));
   }
 
   /** The person's Stop: a wait on 'paused' (who stopped it) until they or its owner move it on. */

@@ -27,7 +27,7 @@ const PENDING = new Set<string>();
 const CODEX = { ownTools: true, via: 'native' as const };
 const HUB = { ownTools: true, via: 'mcp' as const };
 const HTTP = { ownTools: false, via: 'native' as const };
-const ALWAYS = ['tasks.add', 'tasks.update', 'tasks.list', 'tasks.remind', 'chat.read', 'chat.direct', 'web.fetch', 'knowledge.find', 'knowledge.open'];
+const ALWAYS = ['tasks.add', 'tasks.update', 'tasks.list', 'chat.read', 'chat.direct', 'web.fetch', 'knowledge.find', 'knowledge.open'];
 /** Direct only for an engine without its own file and web tools (Claude Code and Codex bring theirs). */
 const OWN_ENGINE_HAS = ['files.read', 'files.search', 'web.search'];
 
@@ -91,7 +91,7 @@ test('offerFor: the engine decides the execution core (every engine reaches the 
     assert.equal(rankTools(reachable, 'save a screenshot image to a file', 1)[0]?.name, 'files.write', 'tools.find finds files.write for bytes');
     for (const query of ['run a command', 'terminal command', 'run a powershell script']) assert.equal(rankTools(reachable, query, 1)[0]?.name, 'shell.exec', query);
   }
-  assert.ok(codex.includes('tasks.remind') && !codex.includes('calendar.list') && names(registry.specsFor(tom, general, CODEX)).includes('calendar.list'), 'tasks.remind is direct, the calendar reachable');
+  assert.ok(codex.includes('tasks.add') && !codex.includes('calendar.list') && names(registry.specsFor(tom, general, CODEX)).includes('calendar.list'), 'the task tools are direct, the calendar reachable');
 
   const learned = names(registry.offerFor(tom, general, CODEX, ['calendar.list', 'computer.click', 'phone.say', 'no.such']));
   assert.ok(learned.includes('calendar.list') && learned.includes('computer.click'), 'a learned tool joins, in every mode');

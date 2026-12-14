@@ -133,7 +133,6 @@ export function changed(engine: SyncEngine, kindName: string, key: string, gone 
   if (!kind || !self) return;
   if (kind.async) { void lookLater(engine, kind, key, gone); return; }
   try {
-    if (!gone) kind.settle?.(key);
     record(engine, kind, key, gone ? undefined : kind.read(key) as State | undefined, gone, self);
   } catch (error) {
     engine.s.log.warn('sync change not recorded', { kind: kindName, key, error: errorText(error) });

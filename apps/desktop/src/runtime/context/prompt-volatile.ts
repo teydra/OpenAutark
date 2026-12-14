@@ -5,7 +5,7 @@
 // lately" (told-lately.ts, 06.12.2026: colleagues' lines to a person in the last 30 minutes, across chats), my split groups
 // still at work, my home project and its skills (agent-core/prompt.ts), "## Pinned" – always-skills and pinned notes
 // with the day they were saved under one cap (knowledge/always.ts) –, "## My quests" (Quests round 20.11.2026: one line per
-// open quest of mine, no cap, then my lone to-dos – context/quest-text.ts), "## My calendar" (my check-in and my schedules
+// open quest of mine, no cap, then my lone to-dos – context/quest-text.ts), "## My calendar" (my tasks' times
 // ahead, at most 6 lines – context/calendar.ts), the turn's own quest or to-do as it stands, and
 // "## Related open work" when a person's new line is about the work of others. A section says real news only: no counters,
 // no previews of my own lines, times absolute in the person's zone (context/time.ts). One agent, one context: every section
@@ -23,7 +23,7 @@
 // 04.12.2026: after my split groups, "## My team now" for a lead – the reports by state, names only (idle/presence.ts); none
 // for an agent without reports or in a split's turn.
 // Owns: those renderings and their caps. A failing source is skipped (logged), never fatal.
-// Never: state reconstructed from memory similarity - tasks and schedules come from their services; any list of what
+// Never: state reconstructed from memory similarity - tasks come from their service; any list of what
 // memory holds beyond my subconscious's picks for this turn.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -34,7 +34,7 @@ import { temperatureText } from '../../shared/model/runs.ts';
 import { dayName, fullDateTime, profileZone } from './time.ts';
 import { TEMPERATURE_FACT, takesTemperature } from '../engines/http/temperature.ts'; // B-083
 import { currentWorkSection, myQuestsSection, relatedSection } from './quest-text.ts'; // Quests round 20.11.2026
-import { calendarSection } from './calendar.ts'; // "## My calendar": my check-in and my schedules ahead
+import { calendarSection } from './calendar.ts'; // "## My calendar": my tasks' times ahead
 import { chatOverview } from './chat-overview.ts'; // 13.11.2026: "## My chats"
 import { toldLatelySection } from './told-lately.ts'; // 06.12.2026: "## Told the person lately"
 import { modelsFactsLine } from './setup-facts.ts';

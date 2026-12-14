@@ -7,6 +7,8 @@
 // Owns: that rendering and its caps; the walk up the parents (bounded, cycle-safe).
 // Never: claims verification the task row does not record, counts turns, or prints a time on agent work.
 
+import { repeatText } from '../../shared/model/repeat.ts';
+import { watchWords } from '../../shared/text/watch-words.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
@@ -74,7 +76,9 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   const names = namesFor(services, zone);
   const head = [task.id, stateWords(task, names, now, false)];
   if (task.priority > 0) head.push(task.priority === 2 ? 'urgent' : 'high priority');
-  if (task.at !== undefined && task.assigneeKind !== 'agent') head.push(`at ${todoWhen({ at: task.at, minutes: task.minutes }, zone, now)}${task.minutes ? ` for ${task.minutes} min` : ''}`);
+  if (task.at !== undefined) head.push(`at ${todoWhen({ at: task.at, minutes: task.minutes }, zone, now)}${task.minutes ? ` for ${task.minutes} min` : ''}`);
+  if (task.ledger.repeat) head.push(`repeats ${repeatText(task.ledger.repeat)}`);
+  if (task.ledger.watch) head.push(`wakes me ${watchWords(task.ledger.watch.on)}`);
   const from = originChat(task.origin);
   if (task.conversationId) head.push(`asked in ${task.conversationId}`); // an ask block's to-do: the chat of its message
   else if (from) head.push(`started from chat ${from}`);
@@ -86,8 +90,6 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   if (task.status === 'waiting' && task.waitingOn) {
     const state = stateWords(task, names, now);
     lines.push(`${state[0].toUpperCase()}${state.slice(1)}`);
-    const { until, followedUp } = task.waitingOn;
-    if (until !== undefined) lines.push(`Follow-up: ${dueText(until, zone, now)}${followedUp ? ' (sent)' : ''}`);
   }
   if (task.dependsOn?.length) lines.push(`After: ${task.dependsOn.join(', ')}`);
   if (task.notes.trim()) lines.push(`Notes:\n${task.notes.trim()}`);

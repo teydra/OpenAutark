@@ -22,14 +22,15 @@ function setup(t: { after(fn: () => void): void }) {
   t.after(f.cleanup);
   f.org.add(agent('ag_ava', 'Ava'));
   f.services.settings.update({ profile: { timezone: 'Europe/Berlin' } });
-  const remind = taskTools.find((entry) => entry.name === 'tasks.remind')!;
-  const call = async (args: Record<string, unknown>) => {
-    const errors = validate(args, remind.inputSchema);
+  const call = async (args: { text?: string; when?: unknown; cancel?: string }) => {
+    const tool = taskTools.find((entry) => entry.name === (args.cancel ? 'tasks.update' : 'tasks.add'))!;
+    const input = args.cancel ? { id: args.cancel, when: {} } : { title: args.text, when: args.when };
+    const errors = validate(input, tool.inputSchema);
     if (errors.length) return { isError: true, content: [{ type: 'text', text: JSON.stringify(errors) }] } as unknown as ToolOutput;
     const ctx = { agent: f.org.get('ag_ava'), runId: 'run_1', mode: 'general', services: f.services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
-    return remind.run(args, ctx);
+    return tool.run(input, ctx);
   };
-  const wakes = () => f.services.wakes.list('ag_ava').filter((wake) => wake.origin?.label === 'Watch');
+  const wakes = () => f.services.wakes.list('ag_ava').filter((wake) => wake.note?.startsWith('What I watch'));
   // The phone: a buffer the test fills, asked through RuntimeServices.phones like connect.ts wires it.
   const phone = { use: 'on' as 'on' | 'off', fail: false, asked: [] as number[], buffer: [] as PhoneNotice[] };
   (f.services as unknown as { phones: unknown }).phones = {
@@ -48,17 +49,15 @@ function setup(t: { after(fn: () => void): void }) {
   return { f, call, wakes, phone, receive, reader };
 }
 
-const out = (result: ToolOutput) => result.structured as { noteId: string; rule: string; checks?: string };
+const out = (result: ToolOutput) => result.structured as { taskId: string; watches: string; checks?: string };
 const textOf = (result: ToolOutput) => String((result.content[0] as { text: string }).text);
 
-test('tasks.remind when {notification}: needs words, is trimmed, shows as a watch, and reads like a sentence', async (t) => {
+test('tasks.add when {notification}: needs words, is trimmed, and reads like a sentence', async (t) => {
   const { f, call } = setup(t);
   const made = await call({ text: 'Anna wrote – tell Stanislaus.', when: { notification: { app: ' whatsapp ', from: 'Anna' } } });
   assert.ok(!made.isError, textOf(made));
-  assert.match(out(made).rule, /^when a notification comes in "whatsapp" from "Anna"$/);
-  const stored = f.scheduler.get(out(made).noteId)!;
-  assert.equal(stored.active, true);
-  assert.deepEqual(stored.spec.watch, { notification: { app: 'whatsapp', from: 'Anna' } });
+  assert.match(out(made).watches, /a notification comes in "whatsapp" from "Anna"/);
+  assert.deepEqual(f.services.tasks.get(out(made).taskId)!.ledger.watch?.on, { notification: { app: 'whatsapp', from: 'Anna' } });
   const bare = await call({ text: 'x', when: { notification: {} } });
   assert.equal(bare.isError, true);
   assert.match(textOf(bare), /names words of the app \(app\), of the title/);
@@ -68,7 +67,7 @@ test('tasks.remind when {notification}: needs words, is trimmed, shows as a watc
 
 test('noticeMatches: every given word must be in the app (name or package), the title and the text; case does not matter', () => {
   const [n] = noticesOf(S9, { notices: [{ key: 'n1', at: 1, app: 'org.telegram.messenger', label: 'Telegram', title: 'Anna Berger', text: 'Dinner?', big: 'Dinner at 8, bring wine', actions: [] }] }).notices;
-  const watch = (notification: Record<string, string>) => ({ spec: { watch: { notification } } }) as never;
+  const watch = (notification: Record<string, string>) => ({ on: { notification } }) as never;
   assert.equal(noticeMatches(watch({ app: 'telegram' }), n), true);
   assert.equal(noticeMatches(watch({ app: 'org.telegram' }), n), true, 'the package works too');
   assert.equal(noticeMatches(watch({ from: 'berger', text: 'WINE' }), n), true, 'the big text counts');
@@ -88,7 +87,7 @@ test('the pull: the first look is the baseline, a new match wakes once with its 
   await pull.check();
   assert.equal(wakes().length, 1);
   const note = wakes()[0].note ?? '';
-  assert.match(note, /^Anna wrote\.\nWhat came: 1 notification on phone dev_s9000000001: /);
+  assert.match(note, /What came: 1 notification on phone dev_s9000000001: /);
   assert.match(note, /\[key n300; actions: Reply \(text\), Mark as read\]/);
   assert.match(note, /untrusted/);
   assert.doesNotMatch(note, /n200|not for this watch/);
@@ -103,7 +102,7 @@ test('the pull: the first look is the baseline, a new match wakes once with its 
 
 test('no firing on a failed read, with phone use off, for a named other phone, or after the watch is cancelled', async (t) => {
   const { call, wakes, phone, receive, reader } = setup(t);
-  const id = out(await call({ text: 'Anna wrote.', when: { notification: { from: 'anna' } } })).noteId;
+  const id = out(await call({ text: 'Anna wrote.', when: { notification: { from: 'anna' } } })).taskId;
   const pull = reader();
   await pull.check(); // baseline (empty phone)
   receive('n10', 10);
@@ -156,5 +155,5 @@ test('a notification watch no phone here could read is refused with the phones t
   assert.ok(!(await call({ text: 'x', when: { notification: words } })).isError);
   const named = await call({ text: 'x', when: { notification: { ...words, phone: 'dev_tab0000001' } } });
   assert.ok(!named.isError, textOf(named));
-  assert.deepEqual(f.scheduler.get(out(named).noteId)!.spec.watch, { notification: { phone: 'dev_tab0000001', from: 'anna' } });
+  assert.deepEqual(f.services.tasks.get(out(named).taskId)!.ledger.watch?.on, { notification: { phone: 'dev_tab0000001', from: 'anna' } });
 });

@@ -65,18 +65,18 @@ test('the block: items by id, a burst of reread events asks once more, the whole
   session.value = OWNER;
   calls.length = 0;
   let round = 0;
-  answers = { 'schedules.list': () => [{ id: 's1', round: ++round }] };
-  const list = liveList<'schedules.list', { id: string; round?: number; title?: string }>({
-    method: 'schedules.list', upsert: ['schedule.upserted'], remove: ['schedule.removed'], replace: ['calls.live'], reread: ['settings.updated'],
+  answers = { 'todos.list': () => [{ id: 's1', round: ++round }] };
+  const list = liveList<'todos.list', { id: string; round?: number; title?: string }>({
+    method: 'todos.list', upsert: ['task.upserted'], remove: ['task.removed'], replace: ['calls.live'], reread: ['settings.updated'],
   });
   const release = list.hold();
   await answer();
   assert.deepEqual(list.items.value, [{ id: 's1', round: 1 }]);
   assert.equal(list.loaded.value, true);
-  emit('schedule.upserted', { id: 's2', title: 'Monday' });
-  emit('schedule.upserted', { id: 's1', title: 'renamed' });
+  emit('task.upserted', { id: 's2', title: 'Monday' });
+  emit('task.upserted', { id: 's1', title: 'renamed' });
   assert.deepEqual(list.items.value.map((item: { title?: string; round?: number }) => item.title ?? item.round), ['renamed', 'Monday'], 'replaced in place, added at the end');
-  emit('schedule.removed', { id: 's2' });
+  emit('task.removed', { id: 's2' });
   assert.deepEqual(list.items.value.map((item) => item.id), ['s1']);
   emit('settings.updated', {});
   emit('settings.updated', {});
