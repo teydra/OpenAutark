@@ -48,14 +48,13 @@ test('group: @mentions wake only the mentioned agents; an un-addressed message w
   assert.deepEqual(t.woken(), ['ag_tom']);
 });
 
-test('an agent message wakes only the agents it mentions, else the top agents – never the author', () => {
+test('CEO 14.12.2026: an agent message wakes only the agents it mentions – never the author, nobody when it names nobody', () => {
   const t = team();
   t.clear();
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_mara', body: 'Draft is done.' });
-  assert.deepEqual(t.woken(), ['ag_tom'], "Mara's un-addressed line: the top agent");
-  t.clear();
+  assert.deepEqual(t.woken(), [], "Mara's un-addressed line: read at the others' next turn");
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: 'Draft is done.' });
-  assert.deepEqual(t.woken(), ['ag_lin', 'ag_mara'], "the manager's own line: the agents right under it, not itself");
+  assert.deepEqual(t.woken(), [], "the manager's own un-addressed line too");
   t.clear();
   t.chats.send({ conversationId: t.chat.id, authorId: 'ag_tom', body: '@Mara over to you, @Tom notes myself' });
   assert.deepEqual(t.woken(), ['ag_mara']);

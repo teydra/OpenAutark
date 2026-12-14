@@ -32,8 +32,6 @@ import { routesFor } from '../media/generate-route.ts';
 import type { GenerationKind } from '../media/providers/types.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
 import { isDecisionModelName } from './catalog-merge.ts';
-import { localPossible } from '../vectors/local-model.ts';
-import { embeddingChoice, embeddingLockNote, localState } from './embeddings.ts';
 import { functionStatus } from './functions.ts';
 import { hearingLogin, hearingWays } from '../voice/hear-file.ts';
 import { listenerReady } from '../voice/listen-transcribe.ts';
@@ -51,7 +49,7 @@ const KIND_OF: Partial<Record<ModelUse, GenerationKind>> = { tts: 'speech', spee
 
 /** Work is routed for a plain agent: no agent's or chat's own choice, the same rules a turn goes through. */
 function plainAgent(now: number): Agent {
-  return { ...runtimeAgent(now, true), id: 'ag_uses', name: 'Any agent', modelPolicy: {} };
+  return { ...runtimeAgent(now), id: 'ag_uses', name: 'Any agent', modelPolicy: {} };
 }
 
 function shown(s: RuntimeServices, modelId: string): { modelId: string; name: string } {
@@ -63,8 +61,8 @@ async function routedUse(s: RuntimeServices, use: 'work' | 'decision', stored: s
   const connection = use === 'decision' ? quiet(() => decisionConnection(s), undefined) : undefined;
   if (connection) return { kind: 'model', accountId: connection.account.id, modelId: `${connection.account.id}:${connection.model}`, name: connection.model };
   const route = async (): Promise<RouteDecision> => use === 'work'
-    ? s.router.route({ agent: plainAgent(s.clock.now()), mode: GENERAL_MODE, text: '' })
-    : routeHelper({ router: s.router, clock: s.clock }, 'Which model decides', {});
+    ? s.router.route({ agent: plainAgent(s.clock.now()), mode: GENERAL_MODE })
+    : routeHelper({ router: s.router, clock: s.clock }, {});
   let decision: RouteDecision;
   try { decision = await route(); } catch { return { ...NONE, ...(stored === USE_AUTO ? {} : { gone: stored }) }; }
   const account = quiet(() => s.accounts.get(decision.accountId), undefined);
@@ -170,24 +168,6 @@ function madeUse(s: RuntimeServices, use: ModelUse, stored: string, thisPc: bool
   return { ...NONE, ...pc, ...(stored === USE_AUTO || stored === USE_LOCAL ? {} : { gone: stored }) };
 }
 
-function embeddingsUse(s: RuntimeServices, stored: string): Resolved {
-  const possible = quiet(() => localPossible(), false);
-  if (stored === USE_OFF) return { ...OFF, thisPc: possible };
-  const choice = quiet(() => embeddingChoice(s, possible), undefined);
-  if (choice?.kind === 'local') {
-    const auto = stored === USE_AUTO || stored === USE_LOCAL;
-    return { kind: 'this-pc', modelId: auto ? USE_AUTO : choice.model, thisPc: possible, ...localState(s.paths.data, choice.model, auto) };
-  }
-  if (stored === USE_AUTO) return { ...OFF, thisPc: possible }; // this PC cannot run a model: finding goes by words
-  if (choice?.kind === 'http') {
-    const account = quiet(() => s.accounts.get(choice.accountId), undefined);
-    const modelId = `${account ? modelOwner(account, quiet(() => s.settings.get().providers, undefined)) : choice.provider}:${choice.model}`;
-    return { kind: 'model', accountId: choice.accountId, modelId, name: choice.model, thisPc: possible };
-  }
-  const locked = quiet(() => embeddingLockNote(s, possible), undefined);
-  return { ...NONE, thisPc: possible, gone: stored, ...(locked ? { note: locked } : {}) };
-}
-
 const STATE_OF: Readonly<Record<UseNow['kind'], UseNow['state']>> = { model: 'ready', plan: 'ready', 'this-pc': 'ready', off: 'off', none: 'setup' };
 
 /** The row's state, note and action: a media use's from its ability, the rest from what it resolves to (an action left: one step). */
@@ -213,7 +193,6 @@ export async function modelUses(s: RuntimeServices): Promise<UseNow[]> {
     const now = use === 'work' || use === 'decision' ? await routedUse(s, use, value)
       : use === 'voice' ? voiceUse(s, value)
         : use === 'stt' ? sttUse(s, value, facts)
-          : use === 'embeddings' ? embeddingsUse(s, value)
             : madeUse(s, use, value, facts.engine);
     const id = ABILITY_OF[use];
     return finish(use, value, now, id ? abilities.get(id) : undefined);

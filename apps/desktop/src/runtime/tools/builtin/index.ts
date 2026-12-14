@@ -4,9 +4,8 @@
 
 import type { ToolDef } from '../types.ts';
 import { chatTools } from './chat.ts';
-import { taskTools } from './tasks.ts'; // Quests round 20.11.2026: tasks.add, tasks.update, tasks.list, tasks.remind
+import { taskTools } from './tasks.ts'; // Quests round 20.11.2026: tasks.add, tasks.update, tasks.list
 import { memoryTools } from './memory.ts';
-import { subconsciousTools } from './subconscious.ts';
 import { agentTools } from './agents.ts';
 import { agentOrgTools } from './agents-org.ts';
 import { agentLogTools } from './agents-log.ts';
@@ -32,8 +31,7 @@ import { browserShowTools } from '../../browser/show-tool.ts';
 import { accountTools } from './accounts.ts';
 import { metaTools } from './tools-meta.ts';
 import { splitTools } from './agents-split.ts';
-import { vectorTools } from './vector-search.ts';
-import { contextTools } from './context.ts';
+import { compactTools } from './compact.ts';
 import { spendTools } from './spend.ts';
 import { libraryTools } from './library.ts';
 import { appInstallTools } from './app-install.ts';
@@ -57,11 +55,9 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...spaceTools, ...appStatusTools, ...modelTools, ...uiTools, ...modeTools, ...decideTools,
     ...splitMergeTools, ...findTools, ...notesTools,
     ...calendarTools, ...peopleTools, ...browserShowTools, ...accountTools,
-    ...subconsciousTools, // the main AI's own call of the subconscious
     ...metaTools, // tools.find / tools.call – every tool beyond the core set, found and run through the registry
     ...splitTools,
-    ...vectorTools, // vector.embed / vector.search, found through tools.find
-    ...contextTools, // context.restore, found through tools.find
+    ...compactTools, // compact and context.restore – the agent makes its own context small
     ...spendTools, // spend.note, found through tools.find
     ...libraryTools, // B-078: library.* (public library), found through tools.find
     ...appInstallTools, // B-080: app.install – a build installed the way an update installs, found through tools.find

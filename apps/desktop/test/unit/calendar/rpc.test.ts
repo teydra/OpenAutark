@@ -20,14 +20,12 @@ import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 /** A phone of the owner (Einfach-Runde 2: every paired device is the same; `secure` is the transport). */
 const device = (secure = true): ClientScope => ({ kind: 'device', deviceId: 'dev_day', secure });
 const DAY_TODO = ['calendar.list', 'calendar.add', 'calendar.move', 'calendar.remove'];
-const OWNER_ONLY = ['calendar.person']; // 16.11.2026: the connected calendars are 'settings' + secure (rpc/phone-settings-reach.test.ts)
 const VALID: Record<string, unknown> = {
   'calendar.list': { from: 1_000, to: 2_000 }, 'calendar.add': { text: 'Steuern', startAt: 1_000, endAt: 2_000, kind: 'auto' },
   'calendar.move': { id: 'cev_1', startAt: 1_000, endAt: 2_000, rev: 0 }, 'calendar.remove': { id: 'cev_1' }, 'calendar.sources': undefined,
   'calendar.addIcs': { url: 'https://calendar.example.com/basic.ics' }, 'calendar.updateSource': { id: 'cal_1', visible: false },
   'calendar.removeSource': { id: 'cal_1' }, 'calendar.sync': {}, 'calendar.google': undefined, 'calendar.connectGoogle': {},
   'calendar.microsoft': undefined, 'calendar.connectMicrosoft': {}, 'calendar.addCaldav': { address: 'me@icloud.com', password: 'abcd-efgh-ijkl-mnop' },
-  'calendar.person': { id: 'per_anna00000000', from: 1_000, to: 2_000 },
 };
 
 
@@ -37,7 +35,7 @@ test('wired, an empty profile answers empty reads in the profile zone (no source
   t.after(() => { stopCalendar(f.services); f.cleanup(); });
   createCalendar(f.services);
   const phone = new TestClient(f.server, device());
-  assert.deepEqual(await phone.call('calendar.list', VALID['calendar.list']), { events: [], tasks: [], agentRuns: [], tz: 'UTC', staleSources: [] });
+  assert.deepEqual(await phone.call('calendar.list', VALID['calendar.list']), { events: [], tasks: [], tz: 'UTC', staleSources: [] });
   const owner = new TestClient(f.server, OWNER);
   assert.deepEqual(await owner.call('calendar.sources'), []);
   assert.deepEqual(await owner.call('calendar.sync', {}), []);
@@ -88,24 +86,6 @@ test('parameters are checked: windows, times, days, minutes, addresses, unknown 
   ] as const) {
     assert.equal((await owner.request(method, params)).error?.code, 'bad_request', `${method} ${JSON.stringify(params)}`);
   }
-});
-
-test('B-078 D20: calendar.addIcs takes a room by name or id; the calendar then belongs to that room, its name the label', async (t) => {
-  const f = rpcFixture({ table: createHandlerTable() });
-  t.after(() => f.cleanup());
-  const got: unknown[] = [];
-  (f.services as { calendarSources?: unknown }).calendarSources = { addIcs: async (input: unknown) => { got.push(input); return { id: 'cal_1' }; } };
-  const owner = new TestClient(f.server, OWNER);
-  await owner.call('calendar.addIcs', { url: 'https://example.com/a.ics', room: 'Meeting room 2' });
-  await owner.call('calendar.addIcs', { url: 'https://example.com/b.ics', label: 'Board', room: 'room:board' });
-  await owner.call('calendar.addIcs', { url: 'https://example.com/d.ics', room: 'room:board' });
-  await owner.call('calendar.addIcs', { url: 'https://example.com/c.ics' });
-  assert.deepEqual(got, [
-    { url: 'https://example.com/a.ics', label: 'Meeting room 2', room: 'room:meeting-room-2' },
-    { url: 'https://example.com/b.ics', label: 'Board', room: 'room:board' },
-    { url: 'https://example.com/d.ics', label: undefined, room: 'room:board' },
-    { url: 'https://example.com/c.ics', label: undefined },
-  ]);
 });
 
 test('Microsoft and CalDAV: the checked values reach the service; a secure settings device may, a To-do phone and an insecure one may not; no password in an answer or error', async (t) => {

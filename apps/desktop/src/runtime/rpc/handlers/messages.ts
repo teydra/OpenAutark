@@ -1,4 +1,4 @@
-// RPC handlers: messages (list/send/edit/delete/stop/retry/schedule), registered from chats.ts (split from it, Einfach-Runde
+// RPC handlers: messages (list/send/edit/delete/stop/retry), registered from chats.ts (split from it, Einfach-Runde
 // 2, point 22). Messages are sent as 'human' – B-050 K4 at a level: normal, important or silent, never both; K6 a `model` is
 // the addressed agent's hint, `pin: true` pins it – chat/sticky-model.ts is the one writer. B-085: messages.send from an
 // agent's own wf (owner scope with agentId) posts as that agent (sendAsAgent). 16.11.2026: the person's messages.send and
@@ -11,19 +11,17 @@
 // (people/rpc-chats.ts, bridges/external-rpc.ts).
 // 04.12.2026: an agent's wf send answers with `repair` – the notes for an ask block that became nothing (agents/repair-notes.ts).
 // Owns: param checks, scope rules and the human side of these flows. Never: business logic – it delegates to the chat
-// service, dispatcher, wake queue and scheduler.
+// service, dispatcher and wake queue.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
 import type { Attachment, Message, SendMessageInput } from '../../../shared/model/chat.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
-import type { ScheduleSpec } from '../../../shared/model/tasks.ts';
 import { HINT_ID } from '../../../shared/model/model-guide.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { POST_PRIORITIES, scheduledPost } from '../../schedules/post.ts';
-import { bad, id, input, notFound, optBool, optId, optIds, optMemberIds, optNum, optObj, optOneOf, optText, text, type Obj } from '../params.ts';
+import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf, pageRule, type Actor } from '../actor.ts';
 import { membership } from '../../people/access.ts';
@@ -262,28 +260,5 @@ export function registerMessages(table: HandlerTable): void {
       note: `${ctx.services.settings.get().profile.name.trim() || 'The person'} asked me to try again: my answer ${why}.`, coalesceKey: `retry:${messageId}`,
     });
     return { ok: true };
-  });
-  table.add('messages.schedule', { agent: 'open', params: {
-    type: 'object',
-    description: '`priority` \'important\' posts it as important (B-050 K4: \'silent\' posts it quietly).',
-    properties: {
-      conversationId: { type: ['string', 'null'], maxLength: 128 },
-      body: { type: ['string', 'null'] },
-      spec: { type: ['object', 'null'] },
-      mentions: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
-      priority: { type: 'string', enum: ['normal', 'important', 'silent', null] },
-      ultra: { type: ['boolean', 'null'] },
-    },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const conversationId = id(o, 'conversationId');
-    chatOrThrow(ctx.services, conversationId);
-    const body = text(o, 'body', { max: MAX_BODY, multiline: true });
-    const mentions = optIds(o, 'mentions', 50);
-    const spec = optObj(o, 'spec') ?? bad('spec', 'a schedule spec ({at} | {cron} | {everyMs} | {times})');
-    const post = scheduledPost(body, { mentions, priority: optOneOf(o, 'priority', POST_PRIORITIES), ultra: optBool(o, 'ultra') === true }); // B-050 K4: 'silent' too; B-057: Ultra suggested
-    // The scheduler validates the spec (times, cron syntax, limits).
-    return ctx.services.scheduler.create({ ownerId: HUMAN_ID, conversationId, spec: spec as ScheduleSpec, ...post });
   });
 }

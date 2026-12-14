@@ -1,6 +1,6 @@
 // Transient shell state shared across areas: which side panel is open per chat (its details; rebuild tasks P6: no thread
 // panel – a stored 'thread' drops out when it is read) and whether its area (the tabs above
-// its messages, chat/ChatArea.tsx) is open, overlays (palette, feedback), the live voice sessions and composer fills.
+// its messages, chat/ChatArea.tsx) is open, overlays (palette), the live voice sessions and composer fills.
 // Owns: UI-only signals and their small actions. Never: persisted data (that lives in the
 // runtime: settings.preferences, drafts) – except the per-chat panel and area choices in localStorage.
 
@@ -78,7 +78,6 @@ export function toggleChatArea(conversationId: string): void {
 export const paletteOpen = signal(false);
 /** The Keyboard shortcuts list (the palette opens it). */
 export const shortcutsOpen = signal(false);
-export const feedbackOpen = signal<{ view?: string; conversationId?: string } | null>(null);
 export const usageOpen = signal(false);
 
 /** One live voice conversation (SM11: up to three at once over one microphone, one listening). */

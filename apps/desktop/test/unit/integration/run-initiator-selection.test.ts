@@ -59,10 +59,13 @@ for (const [scenario, name] of [
       assert.deepEqual(w.wakes.list('ag_tom'), pending, 'same key, clock and visible wake fields');
     }
     let planningWrites = 0;
-    if (scenario === 'planning') services.subconscious.beforeTurn = async () => {
-      planningWrites = other.run('UPDATE wakes SET due_at = due_at WHERE claimed_at IS NOT NULL').changes;
-      return undefined;
-    };
+    if (scenario === 'planning') {
+      const start = services.runs.start.bind(services.runs);
+      services.runs.start = (run, candidate) => {
+        planningWrites = other.run('UPDATE wakes SET due_at = due_at WHERE claimed_at IS NOT NULL').changes;
+        return start(run, candidate);
+      };
+    }
     try {
       w.start();
       await w.settle();
@@ -82,7 +85,7 @@ for (const [scenario, name] of [
 
 test('real dispatcher requires one unmerged claim for an unread, qualifying exact message', async t => {
   for (const label of [
-    'singleton', 'same message in two claims', 'mixed group', 'different messages coalesced', 'unknown rider', 'already read', 'deleted',
+    'singleton', 'same message in two claims', 'mixed group', 'different messages coalesced', 'already read', 'deleted',
     'reused message ID', 'edited', 'wrong author', 'wrong chat', 'unavailable row', 'important source', 'failed transfer',
   ]) {
     await t.test(label, async () => {
@@ -123,10 +126,6 @@ test('real dispatcher requires one unmerged claim for an unread, qualifying exac
             ? source : ingressSnapshot(db, second)!);
         }
         if (label === 'different messages coalesced') w.wakes.wake(line, ingressSnapshot(db, second)!);
-        if (label === 'unknown rider') {
-          const rider = w.chats.create({ title: 'Release notes', agentIds: ['ag_tom', 'ag_lea'], humans: false, createdBy: 'ag_lea' });
-          w.chats.send({ conversationId: rider.id, body: '@Tom ready', authorId: 'ag_lea', authorKind: 'agent', mentions: ['ag_tom'] });
-        }
         if (label === 'failed transfer') {
           const claimed = w.wakes.claim('ag_tom');
           assert.equal(claimed.length, 1);
@@ -139,7 +138,7 @@ test('real dispatcher requires one unmerged claim for an unread, qualifying exac
 
         w.start();
         await w.settle();
-        assert.equal(w.turns.length, 1, 'one main turn, including any rider');
+        assert.equal(w.turns.length, 1, 'one main turn');
         const runId = w.turns[0]!.runId;
         assert.equal(w.db.get<{ initiator_person_id: string | null }>('SELECT initiator_person_id FROM runs WHERE id = ?', [runId])?.initiator_person_id,
           label === 'singleton' ? author : null);

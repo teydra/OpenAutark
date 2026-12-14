@@ -4,7 +4,7 @@
 // toasts, the phone web app's worker, the Android app, the iPhone app) only replaces the notice open under that tag and
 // closes it after closeAfterMs; none of them reads the title any more. To-dos that fall due while the notice is still
 // open (within DUE_SHOW_MS) join it: each title once, the newest five, oldest first.
-// Owns: the due notice's text, tag, route and how long it stays. Never: decides what fell due (tasks/watch.ts ring does)
+// Owns: the due notice's text, tag, route and how long it stays. Never: decides what fell due (tasks/due.ts does)
 // or sends it (tasks/give.ts tell does).
 
 import type { NotificationInput } from '../contracts.ts';

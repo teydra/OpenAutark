@@ -1,12 +1,11 @@
-// RPC handlers: feedback status/context, the app's look (theme.get – <data>/theme.css, runtime/root/theme.ts),
+// RPC handlers: the app's look (theme.get – <data>/theme.css, runtime/root/theme.ts),
 // onboarding and voice transcription.
 // Owns: param checks and scope rules. Requests from a client are always authored by the human; `theme.get` is
 // open to every authenticated device and to employees' devices (they all look the same). Dictation needs
-// 'chat'; so do `feedback.status` (whether this build can send at all) and `feedback.context` (the window's own send asks what only the runtime knows).
-// No report is created, kept, listed or sent here – each device writes its own row; the team inbox and setup are owner-only (handlers/feedback-inbox.ts).
+// 'chat'.
 // Onboarding stays owner-only. Local speech: voice.localModels and voice.speak need 'chat',
 // voice.pullLocal (a download) is the owner's and – B-084 (D6) – the owner's phone's on a secure transport ('settings' + secure).
-// Never: implements feedback/onboarding/voice behaviour (extras do), or uploads anything.
+// Never: implements onboarding/voice behaviour (extras do), or uploads anything.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -28,26 +27,6 @@ function fileId(o: Obj, key: string): string {
 
 export function register(table: HandlerTable): void {
   registerVoiceRetry(table); // B-082: voice.retranscribe (handlers/voice-retry.ts)
-  // ---------------------------------------------------------------- feedback
-  // B-055: `receiving` (this PC holds the team's key: Settings › Feedback shows the inbox) only ever for the owner.
-  table.add('feedback.status', { agent: 'open', params: {
-    type: 'object',
-    description: '\'chat\' devices too (they may create and send reports): whether sending is set up in this build.',
-    properties: {},
-  } }, (_params, ctx) => {
-    const status = ctx.extras.feedback.status?.();
-    return { sending: status?.sending === true, receiving: ctx.scope.kind === 'owner' && status?.receiving === true };
-  });
-  table.add('feedback.context', { agent: 'message', params: {
-    type: 'object',
-    description: 'What only the runtime adds to a report the window seals itself (see FeedbackContext); never saves or sends anything.',
-    properties: { text: { type: ['string', 'null'], maxLength: 20000 } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const body = text(o, 'text', { max: 20_000, multiline: true });
-    return ctx.extras.feedback.context?.(body) ?? { text: body };
-  });
   // ---------------------------------------------------------------- the app's look
   table.add('theme.get', { agent: 'open', person: 'member', params: { // an employee's device looks the same
     type: 'object', description: 'The CSS of <data>/theme.css (\'\' = none); open to every device – phones look the same.', properties: {},

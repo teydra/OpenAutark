@@ -9,8 +9,7 @@
 // Owns: CodeCalls – those raw items as native tool_start/tool_end events of a turn (exec and wait only: no item/* event
 // covers them; output = the printed text the model saw, its header kept, bounded like other native outputs), the
 // nested marking of a call (parent: the newest open script, else the turn's newest one – a yielded cell keeps running);
-// and the rebuild's reading of a script call (its complete source, the line naming its nested calls; its first line:
-// rebuild-text.ts scriptLine); B-058 G10: the turn/steer input that shows a nested call's images to the model
+// B-058 G10: the turn/steer input that shows a nested call's images to the model
 // (nestedImageSteer – a script's nested result reaches the model only as text it prints; the journal keeps "[image]"); that this
 // Codex cannot run scripts at all (its helper file is missing: hostMissing, every tool call would fail; live 01.11.2026);
 // R63: that its code-mode host is full ("too many active cells": hostFull – shared by every thread of the account's process,
@@ -21,11 +20,10 @@ import type { EngineEvent } from './types.ts';
 import type { ToolOutput } from '../tools/types.ts';
 import { isRecord, str } from './shared.ts';
 import { boundOutput } from './output.ts';
-import { isNestedCall } from '../../shared/model/context-ledger.ts';
+/** A call a code-mode script made inside one engine call (Codex `exec`): its id starts with "exec-". */
+const isNestedCall = (callId: string | undefined | null): boolean => typeof callId === 'string' && callId.startsWith('exec-');
 
 export const CODE_EXEC = 'exec';
-/** Ids a calls line names at most. */
-const LINE_IDS = 40;
 export const CODE_WAIT = 'wait';
 /** A script's source in its tool_start args (the journal keeps a shorter preview). */
 export const SOURCE_CAP = 16_000;
@@ -61,27 +59,6 @@ export function codeOutputText(output: unknown): string {
 /** A script call of Codex code mode (exec or wait; origin Codex or unknown). */
 export function isScriptCall(name: string, origin?: string): boolean {
   return (name === CODE_EXEC || name === CODE_WAIT) && (!origin || origin === 'codex');
-}
-
-/** A script call's complete source from its journaled args ({source} – a cut preview, no JSON any more, has none). */
-export function scriptSource(args: unknown): string | undefined {
-  let record = args;
-  if (typeof args === 'string') { try { record = JSON.parse(args); } catch { return undefined; } }
-  const source = isRecord(record) ? record.source : undefined;
-  return typeof source === 'string' && source.trim() ? source : undefined;
-}
-
-/**
- * The line naming the calls a script made inside it (never replayed one by one), from their names and ledger ids:
- * "files.read ×25, shell – context.restore t5, t6, … returns their outputs".
- */
-export function callsLine(calls: ReadonlyArray<{ name: string; itemId: string }>): string {
-  const counts = new Map<string, number>();
-  for (const call of calls) counts.set(call.name, (counts.get(call.name) ?? 0) + 1);
-  const names = [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(', ');
-  const ids = calls.map((call) => call.itemId);
-  const listed = ids.length > LINE_IDS ? `${ids.slice(0, LINE_IDS).join(', ')} and ${ids.length - LINE_IDS} more` : ids.join(', ');
-  return `${names} – context.restore ${listed} returns ${ids.length === 1 ? 'its output' : 'their outputs'}`;
 }
 
 /** A wait call's arguments (a JSON string on the wire). */

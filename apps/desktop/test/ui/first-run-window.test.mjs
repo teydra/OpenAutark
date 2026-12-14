@@ -1,8 +1,7 @@
 // Electron window check of the first run (B-085: choice → AI → About you) with the demo engine in an
 // isolated test profile:
 //   * a new profile opens on the Tasks page's place with the first-run layer (.first-run-view) at the choice card (step
-//     'tour', no step line; the feedback video also behind its "Watch how it works" link, tour-window.test.mjs covers the
-//     player) – "Set up my team" goes directly to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
+//     'tour', no step line) – "Set up my team" goes directly to the AI card ("Step 1 of 2"), whose Back returns to the choice; the
 //     sidebar and the frame's header row stay where they always are;
 //   * "Connect to an existing company" opens the Connect card ("Enter a code" of Settings › Devices – identity-sync P5:
 //     no role, no code of its own yet) without writing a step; the frame does not move; Back returns to the choice;
@@ -19,7 +18,7 @@
 //   * About you: its status line names the model the Manager answers with; name, company and the "Your PC" radio rows (Whole PC checked; typing moves nothing); Start saves the
 //     profile, creates nobody, completes the onboarding and opens the Manager's chat with the app's start line as the
 //     person's own line (F07, once) and the Manager's first message directly below it, no model run until the person
-//     answers – that first turn reads the start line and the answer; the spotlight tour then opens over that chat (Skip ends it);
+//     answers – that first turn reads the start line and the answer;
 //   * the Tasks page after the first run while no model can answer: the status line says so with Connect → Settings › Models,
 //     which shows the same four buttons; the line goes as soon as a model can answer;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
@@ -122,7 +121,6 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await layer.locator('.tour-player').count(), 0, 'no feedback video in the first run');
   const setUpButton = choice.locator('button.first-run-choice', { hasText: 'Set up my team' });
   assert.ok(await setUpButton.isVisible(), 'the first choice');
-  assert.ok(await choice.getByRole('button', { name: 'Watch how it works' }).isVisible(), 'the video link');
 
   // "Connect to an existing company": the Connect card in the cards' column; Back returns to the choice.
   const connectButton = choice.locator('button.first-run-choice', { hasText: 'Connect to an existing company' });
@@ -161,7 +159,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const toAi = async () => {
     await setUpButton.click();
     await page.locator('.first-run-card[data-card="first-run-ai"]').waitFor({ timeout: 15_000 });
-    assert.equal(await page.locator('dialog.tour-dialog[open]').count(), 0, 'Set up my team must not open the feedback video');
+    assert.equal(await page.locator('dialog.tour-dialog[open]').count(), 0, 'Set up my team opens no dialog');
     assert.equal((await settings()).onboarding.step, 'ai');
     assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 1 of 3');
   };
@@ -429,21 +427,16 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.deepEqual(done.onboarding, { completed: true, step: 'done' });
   assert.equal(done.security?.mode, 'secure', 'Start writes the Secure defaults');
   assert.equal(done.library?.publish, false, 'unticked: sharing in the public library is off');
-  // The spotlight tour opens over the Manager's chat once; Skip ends it (it is a modal dialog over the window).
-  const spotlight = page.locator('dialog.spotlight');
-  await spotlight.waitFor({ timeout: 15_000 });
-  await spotlight.getByRole('button', { name: 'Skip' }).click();
-  await spotlight.waitFor({ state: 'detached', timeout: 5_000 });
   assert.equal((await rpc.call('agents.list')).filter((agent) => !agent.archivedAt).length, agentsBefore, 'only the Manager: nobody was created');
   await page.locator('article.message.agent').first().waitFor({ timeout: 20_000 }); // the Manager's first message
   let messages = await rpc.call('messages.list', { conversationId: chatId, limit: 20 });
   const startLines = messages.filter((message) => message.authorKind === 'human');
   assert.equal(startLines.length, 1, "one line in the person's name: the start line");
   const [startLine] = startLines;
-  assert.match(startLine.body, /^(Sent by Autark|Von Autark gesendet|Envoyé par Autark|Enviado por Autark)\b/, 'the start line, in the PC language');
+  assert.match(startLine.body, /^Sent by Autark\b/, 'the start line, in English like all app text');
   const welcome = messages.filter((message) => message.authorId === manager.id);
   assert.equal(welcome.length, 1, "the Manager's first message, once");
-  assert.match(welcome[0].body, /^Hallo Test Person, [^\n]+\n\n- \*\*Oder gib mir einfach eine kleine erste Aufgabe\*\*/, 'the German greeting offers one small job before its optional questions');
+  assert.match(welcome[0].body, /^Hi Test Person, [^\n]*Give me a first job[^\n]*\n\nIf you like, tell me too:/, 'the greeting (English, whatever the team speaks) offers a first job before its optional questions');
   assert.equal(welcome[0].seq, startLine.seq + 1, "the Manager's first message directly below the start line");
   assert.deepEqual(messages.map((message) => message.id), [startLine.id, welcome[0].id], 'nothing else in the chat');
   assert.ok(messages.every((message) => !message.runId), 'both written by the app, no model run');

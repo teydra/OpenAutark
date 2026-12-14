@@ -11,7 +11,7 @@
 // title names what an agent's answer was written on (B-083: the model and effort the turn ended on, and its temperature).
 // 13.11.2026: only real messages are here – who works shows in the live bar above the composer (LiveBar.tsx); a row an
 // older version left (meta.live / meta.lines, a stopped or streaming state) renders as its body.
-// Right-click (long press) opens the message's menu (MessageActions.tsx: Reply, Copy selection, Edit,
+// Right-click (long press) opens the message's menu (MessageActions.tsx: Copy selection, Edit,
 // Delete); Edit swaps the body for the inline editor; a finger's long press selects text natively (FCMWSYY3). F30: the meta row
 // also holds Copy and Reply as two small icons (MessageTools) – after the time on the left, before the markers in the own
 // bubble, so the time keeps its edge. A reply shows its quote line above the body (ReplyQuote).
@@ -49,7 +49,6 @@ import { useContextMenu } from '../lib/context-menu.tsx';
 import type { MenuOpen } from '../lib/context-menu.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
-import { ScheduledLine } from './ScheduledLine.tsx';
 import { statusText } from './status-text.ts';
 import { burstView, isWaitLine, quoteOf } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
@@ -260,7 +259,6 @@ export function StatusGroup(props: { messages: Message[] }) {
   const last = list[list.length - 1];
   const byId = new Map(list.map((message) => [message.id, message]));
   const row = (message: Message) => {
-    if (message.meta.status?.type === 'schedule_created') return <ScheduledLine key={message.id} message={message} />; // B-044: "Scheduled · <when>" → Chat details › Scheduled
     return <StatusLineRow key={message.id} message={message} text={statusText(message)} />; // a cut-off call in the run line's words (status-text.ts)
   };
   const fold = (key: string, expanded: boolean, label: string) => (

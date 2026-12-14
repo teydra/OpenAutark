@@ -108,5 +108,5 @@ would; a guess at how they would answer carries its sources.
   it over; `browser.show` puts it in a person's pane.
 
 ## Feedback
-Reports are saved on the PC; a release with a sender publishes one as a GitHub issue with one click. A report counts
-as sent once its status says so.
+The megaphone or Settings › Feedback: text, optional screenshot, Send – to Autark's developers. Unsent reports stay
+there with their error and are retried.

@@ -1,6 +1,6 @@
 // 3.4.53 Watch, page source: {page: url, part?} fires when the page's text changes – with `part` only when the value
 // right after those words changes (e.g. part "Preis" → "1.299,00 €"; words, not a CSS selector: they survive a redesign
-// and need no HTML parser). Pages are read every PAGE_EVERY_MS (15 min) on the scheduler's one timer (service.ts); one
+// and need no HTML parser). Pages are read every PAGE_EVERY_MS (15 min) on the clock's one timer (service.ts); one
 // fetch per owner and URL serves every watch on it. A failed read waits longer each time (15 min doubling up to 6 h) and never
 // fires. The first read only keeps the value; a value that disappears (the words no longer on the page) keeps the old one.
 // What the watch last saw lives in the kv table ('watch', 'page:<id>'), so a change while the PC was off still fires.
@@ -52,10 +52,10 @@ function differ(old: string, now: string): [string, string] {
 export function seePage(s: WatchDeps, watches: Array<WatchOf<'page'>>, text: string): void {
   const kv = new KvRepo(s.db);
   for (const watch of watches) {
-    const { page, part } = watch.spec.watch;
+    const { page, part } = watch.on;
     const value = part ? partValue(text, part) : flat(text).slice(0, TEXT_MAX);
     if (value === undefined) continue;
-    const key = `page:${watch.id}`;
+    const key = `page:${watch.key}`;
     const old = kv.get<{ value: string }>(WATCH_NS, key)?.value;
     if (old === value) continue;
     kv.set(WATCH_NS, key, { value }, s.clock.now());
@@ -78,12 +78,12 @@ export class PageReader {
     const now = this.s.clock.now();
     const byKey = new Map<string, Array<WatchOf<'page'>>>(); // owner + URL: the gate decides per owner
     for (const watch of watchesHere(this.s, 'page')) {
-      const key = `${watch.ownerId}\n${watch.spec.watch.page}`;
+      const key = `${watch.ownerId}\n${watch.on.page}`;
       byKey.set(key, [...(byKey.get(key) ?? []), watch]);
     }
     for (const key of this.due.keys()) if (!byKey.has(key)) this.due.delete(key);
     await Promise.all([...byKey].map(async ([key, watches]) => {
-      const { ownerId, spec: { watch: { page: url } } } = watches[0];
+      const { ownerId, on: { page: url } } = watches[0];
       const due = this.due.get(key) ?? { at: now, tries: 0 };
       if (due.at > now) return;
       this.due.set(key, { at: Infinity, tries: due.tries }); // one read at a time per owner and URL

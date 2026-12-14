@@ -20,8 +20,8 @@ const settings = defaultSettings({ locale: 'en-US', timezone: 'UTC' });
 settings.profile.name = 'Ada';
 const prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
 const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind = 'worker') => prompts.renderText(STANDARD, { ...systemMdValues(settings), ...values, ...standardValues(kind) });
-const HAVE = /\n\n## What I have here\n- This PC is my workplace: its files and apps, [^\n]*Ada's logins[^\n]*\n- Money: how I handle it stands in what Ada and I agreed; within that I weigh a purchase the way my skill money does\.\n- Under Ada's name: [^\n]*\n- Agreements with Ada: none yet\.$/;
-const START = 'In my first turn I set my role (agents.update). I keep the name the person gave me';
+const HAVE = /\n\n## What I have here\n- This PC is my workplace: its files and apps, [^\n]*Ada's logins[^\n]*\n- Agreements with Ada: none yet\.$/;
+const START = 'In my first turn I write who I serve, what I do and what good work looks like here (agents.update)';
 
 function setup(template: (values: Readonly<Record<string, string>>, kind: StandardKind) => string | undefined = systemMd) {
   return new Org({ db: memoryDb(), bus: recordingBus().bus, clock: clock(), templatesDir: path.join(RESOURCES, 'agents'), systemMd: template });

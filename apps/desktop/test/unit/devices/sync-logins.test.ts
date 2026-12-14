@@ -8,6 +8,7 @@
 // a Mac has none; an employee's PC gets the company's shared plan and its refresh comes back, the person's own stays; a
 // login that comes before its account's row comes again (the engine's retry) once the row is there.
 
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
@@ -153,12 +154,12 @@ test('never over a login of another account; a refresh token another plan here h
   assert.equal(await read(cred(b, 'acc_c3')), claudeLogin('r3', 1_793_800_000_000));
   assert.deepEqual(b.checked, []);
   // An arriving copy of a token another plan here holds is not taken either (B's Claude Code 3 holds r3).
-  const unit = { k: 'logins', id: 'acc_c2', v: `1.${a.device.n}.999`, at: a.h.clock.now() + 9_000, s: { provider: 'claude', at: 1_793_950_000_000, files: [{ name: '.credentials.json', data: Buffer.from(claudeLogin('r3', 1_793_950_000_000)).toString('base64') }] } };
-  await b.handlers.get('sync.units')!({ units: [unit] }, a.id);
+  const unit = { k: 'logins', id: 'acc_c2', l: 1_000_000, by: a.id, at: a.h.clock.now() + 9_000, s: { provider: 'claude', at: 1_793_950_000_000, files: [{ name: '.credentials.json', data: Buffer.from(claudeLogin('r3', 1_793_950_000_000)).toString('base64') }] } };
+  await b.sync.receive([unit], a.id);
   assert.equal(await read(cred(b, 'acc_c2')), claudeLogin('r2', 1_793_800_000_000), 'plan 2 keeps its own login');
 });
 
-test('a plan signed out here takes no login until one is made here again; one kept "Only on this PC" never travels', async (t) => {
+test('a plan signed out here takes no login until one is made here again; one not shared with others still reaches the user\'s own PCs', async (t) => {
   const net = new Net();
   const a = withLogins(net, 'dev_a', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com', state: 'needs_login' }), plan('acc_mine', 'codex', { home: 'own', thisPcOnly: true })]);
   const b = withLogins(net, 'dev_b', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com' }), plan('acc_mine', 'codex', { home: 'own' })]);
@@ -175,7 +176,7 @@ test('a plan signed out here takes no login until one is made here again; one ke
   await settled();
   assert.equal(await read(mine), undefined, 'A stays signed out');
   assert.deepEqual(a.checked, []);
-  assert.equal(await read(path.join(b.own('acc_mine'), 'auth.json')), undefined, 'a login kept on its PC stays there');
+  assert.equal(await read(path.join(b.own('acc_mine'), 'auth.json')), codexLogin('m1', '2026-11-04T11:00:00Z', 'org-9'), 'U14: the person\'s own PC gets it, shared with others or not');
 
   await put(mine, codexLogin('r3', '2026-11-04T12:00:00Z')); // the person signed in on A again
   refreshed(a, a.accounts[0]);
@@ -222,11 +223,11 @@ test('a login that comes before its account\'s row is answered as failed and com
   a.restart();
   link(a, b);
   await settled();
-  assert.ok(b.sync.engine.holes.has('logins/acc_cx'), 'not applied: its source stays below it');
+  const waiting = () => new KvRepo(b.h.db).get<{ retry: string[][] }>('sync.pos', 'dev_a')?.retry ?? [];
+  assert.deepEqual(waiting(), [['logins', 'acc_cx']], 'not applied: asked for again');
   b.set(plan('acc_cx', 'codex', { home: b.own('acc_cx'), email: 'lena@example.com', state: 'needs_login' })); // the row arrives
   await until(async () => await read(path.join(b.own('acc_cx'), 'auth.json')) !== undefined);
   assert.equal(await read(path.join(b.own('acc_cx'), 'auth.json')), codexLogin('r1', '2026-11-04T10:00:00Z'), 'the engine sent it again');
   await settled();
-  assert.equal(b.sync.engine.holes.has('logins/acc_cx'), false);
-  assert.deepEqual(b.sync.engine.vectors.of(b.device.n), a.sync.engine.vectors.of(a.device.n), 'and B\'s vector covers A\'s again');
+  assert.deepEqual(waiting(), [], 'nothing left to ask for');
 });

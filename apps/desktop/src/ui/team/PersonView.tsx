@@ -1,37 +1,100 @@
-// The Team person route uses the same profile body as a chat; the existing admin menu stays here.
-// Owns: The Team person route and admin menu. Never: creates a chat.
+// A person's page: the shared profile and, for whoever may manage people, what they may do – each change saved where it
+// stands. Removing a device or a person asks once.
+// Owns: the person route and these settings. Never: adds or invites anyone, creates a chat.
 import { useEffect } from 'preact/hooks';
-import { EmptyState, Spinner } from '../lib/ui.tsx';
+import type { Person, PersonRole, PersonScopes } from '../../shared/model/people.ts';
+import { hasJoined, CEO_SCOPES } from '../../shared/model/people.ts';
+import { Button, EmptyState, Select, Spinner } from '../lib/ui.tsx';
 import { Header, backCell } from '../lib/header.tsx';
-import { useContextMenu } from '../lib/context-menu.tsx';
-import { agentName, isMobile, loaded } from '../lib/store.ts';
-import { peopleMap } from '../lib/people.ts';
+import { confirm } from '../lib/dialog.tsx';
+import { agentName, agents, isMobile, loaded, settings } from '../lib/store.ts';
+import { people, peopleMap, upsertPerson } from '../lib/people.ts';
 import { back } from '../lib/router.ts';
-import { can } from '../lib/session.ts';
-import { ensureSpaces } from './org-state.ts';
-import { personMenu } from './menus.ts';
-import { PersonDialogs } from './person-dialogs.tsx';
-import { TitleMenu } from './TitleMenu.tsx';
+import { can, isOwner } from '../lib/session.ts';
+import { rpc } from '../lib/rpc.ts';
+import { toastError } from '../lib/toasts.ts';
+import { withSelf } from '../lib/self-identity.ts';
+import { relative } from '../lib/format.ts';
 import { phoneFeedbackCells } from '../feedback/cell.tsx';
+import { managerOptions, ROLE_OPTIONS, roleHint } from './people-model.ts';
+import { removable, removePerson } from './menus.ts';
+import { ensureSpaces, spaces } from './org-state.ts';
 import { Profile } from './Profile.tsx';
 
 export function PersonView({ personId }: { personId: string }) {
   useEffect(() => { ensureSpaces(); }, []);
   const person = peopleMap.value.get(personId);
-  const menu = useContextMenu(() => person ? personMenu(person) : []);
-  const name = agentName(personId);
   const waiting = !person && (!loaded.value || (can('people.list') && !peopleMap.value.size));
-  const lead = isMobile.value ? backCell(back) : undefined;
+  const manage = person && can('people.save') && !person.fromEmployer && !person.owner;
   return (
     <div class="team-view person-view">
-      <Header zone="main" class="person-header" lead={lead} title={person ? <TitleMenu name={name} sections={() => personMenu(person)} /> : name} cells={phoneFeedbackCells()} />
+      <Header zone="main" class="person-header" lead={isMobile.value ? backCell(back) : undefined} title={agentName(personId)} cells={phoneFeedbackCells()} />
       <div class="agent-scroll">
-        <div class="agent-column" {...menu}>
+        <div class="agent-column">
           {!person && (waiting || can('people.list')) ? (waiting ? <Spinner /> : <EmptyState>This person is not in the organisation.</EmptyState>)
-            : <Profile key={personId} member={{ kind: 'person', id: personId }} />}
+            : <Profile key={personId} member={{ kind: 'person', id: personId }}>
+              {manage && <PersonSettings person={person} />}
+            </Profile>}
         </div>
       </div>
-      {isMobile.value && <PersonDialogs />}
     </div>
+  );
+}
+
+const act = async (work: () => Promise<unknown>, failed: string) => {
+  try { await work(); } catch (error) { toastError(error, failed); }
+};
+
+function PersonSettings({ person }: { person: Person }) {
+  const revoked = person.status === 'revoked';
+  const ceo = person.role === 'ceo';
+  const scopes = ceo ? CEO_SCOPES : person.scopes;
+  const save = (patch: { managerId?: string | null; role?: PersonRole; scopes?: PersonScopes }) =>
+    act(async () => upsertPerson(await rpc.call('people.save', { id: person.id, ...patch })), 'Could not save');
+  // "Works with your agents" is every space or none; "private" keeps them to the shared ones (owner 18.11.2026).
+  const withAgents = scopes.spaces === 'all' || scopes.spaces.length > 0;
+  const privateIds = spaces.value.filter((space) => space.kind === 'private').map((space) => space.id);
+  const sharedIds = spaces.value.filter((space) => space.kind !== 'private' && space.archivedAt === undefined).map((space) => space.id);
+  const withPrivate = scopes.spaces === 'all' || privateIds.some((id) => scopes.spaces.includes(id));
+  const checks: Array<{ label: string; checked: boolean; off?: boolean; set: (on: boolean) => PersonScopes }> = [
+    { label: 'Works with your agents', checked: withAgents, set: (on) => ({ ...scopes, spaces: on ? 'all' : [] }) },
+    { label: 'Also your private agents', checked: withAgents && withPrivate, off: !withAgents || !privateIds.length, set: (on) => ({ ...scopes, spaces: on ? 'all' : sharedIds }) },
+    { label: 'Starts chats and groups', checked: scopes.startChats, set: (on) => ({ ...scopes, startChats: on }) },
+    { label: 'Gives tasks to agents', checked: scopes.assignAgents, set: (on) => ({ ...scopes, assignAgents: on }) },
+  ];
+
+  const removeDevice = async (deviceId: string, name: string) => {
+    if (!(await confirm({ title: `Remove ${name}?`, body: 'This device loses access at once.', confirmLabel: 'Remove', danger: true }))) return;
+    await act(async () => upsertPerson(await rpc.call('people.removeDevice', { id: person.id, deviceId })), 'Could not remove the device');
+  };
+
+  return (
+    <>
+      <div class="profile-row profile-divider profile-field">
+        <span>Reports to</span>
+        <Select class="set-select" label="Reports to" value={person.managerId ?? ''} options={managerOptions(person.id, withSelf(people.value, settings.value?.profile), agents.value)}
+          onChange={(managerId) => { void save({ managerId: managerId || null }); }} />
+      </div>
+      {isOwner() && <div class="profile-row profile-field" title={roleHint(ceo ? 'ceo' : 'member')}>
+        <span>Role</span>
+        <Select class="set-select" label="Role" value={ceo ? 'ceo' : 'member'} options={ROLE_OPTIONS}
+          onChange={(role) => { void save(role === 'ceo' ? { role, managerId: null } : { role }); }} />
+      </div>}
+      {!revoked && <div class="profile-divider">
+        {checks.map((check) => <label key={check.label} class="check-row">
+          <input type="checkbox" checked={check.checked} disabled={ceo || check.off} onChange={(event) => { void save({ scopes: check.set(event.currentTarget.checked) }); }} />
+          <span>{check.label}</span>
+        </label>)}
+      </div>}
+      {!!person.devices?.length && <div class="profile-divider">
+        {person.devices.map((device) => <div key={device.id} class="profile-row profile-field">
+          <span>{device.name} <small>{device.lastSeenAt ? `Seen ${relative(device.lastSeenAt)}` : `Joined ${relative(device.createdAt)}`}</small></span>
+          <Button variant="ghost" onClick={() => { void removeDevice(device.id, device.name); }}>Remove</Button>
+        </div>)}
+      </div>}
+      {removable(person) && <div class="profile-divider">
+        <Button variant="ghost" onClick={() => { void removePerson(person); }}>{hasJoined(person) ? 'Remove access' : 'Remove'}</Button>
+      </div>}
+    </>
   );
 }

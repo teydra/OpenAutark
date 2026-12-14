@@ -1,6 +1,6 @@
 // B-044 "Keep agents running": the two small files beside the data that the OS launcher start of
 // the app reads before anything else runs (main/launcher.ts) – <data>/next-due.json, written by the
-// runtime's scheduler whenever it re-arms (runtime/schedules/next-due.ts), and <data>/run-state.json,
+// runtime's scheduler whenever it re-arms (runtime/wakes/next-due.ts), and <data>/run-state.json,
 // written by main at start and on every deliberate quit.
 // 02.12.2026 (task_gvdwtm49): also the install lock's name, which the install helper and the launcher start share.
 // Owns: the file names and shapes. Never: reads or writes them (runtime and main do).

@@ -1,6 +1,6 @@
-// A Claude Code conversation kept open for a call's voice (KI-Runde 17.11.2026, decision 7.1) and for an agent's subconscious
-// (its mind, 03.12.2026 – subconscious/mind.ts): one `claude -p` stream-json process that takes one user message per line and
-// answers each with one result, for as long as the call runs or the mind lives (a mind's answer form is its --json-schema).
+// A Claude Code conversation kept open for a call's voice (KI-Runde 17.11.2026, decision 7.1) and its gate:
+// one `claude -p` stream-json process that takes one user message per line and
+// answers each with one result, for as long as the call runs (the gate's answer form is its --json-schema).
 // The engine (engine.ts keepOpen at the call's start, or run with `keep`) starts it like a helper turn – our system prompt only, no tools, no MCP, no
 // transcript on disk (--no-session-persistence) – and its session ref is the id it was started with; a later line with that
 // ref is written into the same process, so the CLI and the cached prompt are already there. Lines on one process run one
@@ -22,7 +22,7 @@ export const STOP_MS = 3000;
 /** A kept process nobody spoke to for this long is closed (the call's end normally closes it first). */
 export const IDLE_MS = 10 * 60_000;
 /**
- * At most this many kept processes live at once (03.12.2026: the subconscious keeps one conversation per active agent; each
+ * At most this many kept processes live at once (each
  * Claude Code process holds its own memory, and turns already wait for memory headroom on a loaded PC). Starting one more closes
  * the one whose last line is oldest and that runs none – its owner's next line hears KEPT_GONE and starts anew.
  */

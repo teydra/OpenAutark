@@ -128,9 +128,9 @@ test('a website of A closed on B while apart stays closed when A\'s newer pane r
   change(b, { global: { tabs: read(b).global!.tabs.filter((tab) => tab.id !== 'remote:dev_a:web-a1') } }, 300);
   change(a, { global: { tabs: [...read(a).global!.tabs, { id: 'screen', panel: 'screen' }] } }, 900);
   net.together(a, b);
-  a.sync.engine.online(b.id); // A's newer copy arrives before B's link-up sent anything
+  a.sync.core.online(b.id); // A's newer copy arrives before B's link-up sent anything
   await settled();
-  b.sync.engine.online(a.id);
+  b.sync.core.online(a.id);
   await settled();
   assert.deepEqual(read(b).global!.tabs.map((tab) => tab.id), ['tasks', 'screen'], 'the closed tab does not come back on B');
   assert.deepEqual(read(a).global!.tabs.map((tab) => tab.id), ['tasks', 'screen'], 'and A closed it');

@@ -33,12 +33,11 @@ export const SECTIONS: readonly SectionInfo[] = [
     'companies', 'delete company', 'leave company', 'export company', 'import company', 'recycle bin', // 16.11.2026: CompaniesGroup.tsx
   ] },
   { id: 'team', title: 'Team', icon: 'users-three', file: SETTINGS_FILE, requires: [], keywords: ['team', 'people', 'agents'] },
-  // Listed everywhere (B-078: it holds the former Voice page); its providers and uses show where accounts.detect is allowed.
+  // Listed everywhere (B-078: it holds the former Voice page); its providers show where accounts.detect is allowed.
   { id: 'models', title: 'Models', icon: 'plugs', file: SETTINGS_FILE, requires: [], keywords: [
     'codex', 'claude', 'plan', 'account', 'provider', 'login', 'sign in', 'api key', 'openai', 'anthropic', 'openrouter', 'gemini', 'google plan', 'antigravity', 'google account', 'deepinfra', 'mistral',
     'ollama', 'lm studio', 'llama.cpp', 'local server', 'install', 'limits', 'usage', 'quota', 'cost', 'kimi', 'grok', 'xai', 'supergrok', 'copilot', 'reset', 'base url', 'endpoint', 'compatible',
-    'work', 'decisions', 'decision model', 'embeddings', 'vector', 'speech to text', 'text to speech', 'images', 'video', 'music', 'sound effects', 'this pc', 'download model',
-    'set up with ai', 'groq', 'elevenlabs', 'fal', 'best', 'balanced', 'cheaper', 'model choice', 'another account', 'key variable', 'environment variable', 'rename',
+    'this pc', 'groq', 'elevenlabs', 'fal', 'another account', 'key variable', 'environment variable', 'rename', 'plan credits', 'share with team', 'extra usage',
     // B-078: the Voice page joined Models
     'voice', 'call', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model', 'parakeet', 'canary', 'fastconformer',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary', 'speech models', 'remove model',
@@ -46,12 +45,6 @@ export const SECTIONS: readonly SectionInfo[] = [
   { id: 'calendar', title: 'Calendar', icon: 'calendar-blank', file: SETTINGS_FILE, requires: ['calendar.sources'], keywords: [
     'calendar', 'calendars', 'connect a calendar', 'google', 'google calendar', 'ics', 'ical', 'subscribe', 'sync', 'reconnect', 'tasks', 'working hours',
     'work start', 'work end', 'client id', 'client secret', 'own google app',
-  ] },
-  // Owner 21.11.2026: every scheduled message and reminder in every chat – change, rewrite, delete, add (ScheduledPage.tsx).
-  { id: 'scheduled', title: 'Scheduled', icon: 'clock', file: SETTINGS_FILE, requires: ['schedules.list'], keywords: [
-    'scheduled', 'schedule', 'schedules', 'scheduled messages', 'send later', 'later', 'repeat', 'repeating', 'recurring', 'once', 'automatic',
-    'automatic messages', 'reminder', 'reminders', 'cron', 'every day', 'weekly', 'pause', 'resume', 'new message', 'timer',
-    'set up by agents', 'agent schedules', 'agent reminders',
   ] },
   { id: 'secrets', title: 'Secrets', icon: 'key', file: { path: 'secrets', label: 'Open the secrets folder' }, requires: ['secrets.list'], keywords: [
     'secrets', 'password', 'passwords', 'api keys', 'tokens', 'cards', 'payment card', 'vault', 'catalog', 'logins', '2fa', 'import passwords', 'handle', '.env', 'env file', 'import keys',
@@ -63,11 +56,6 @@ export const SECTIONS: readonly SectionInfo[] = [
     'agreements', 'requests', 'approve', 'robot', 'captcha', 'not a robot', 'every agent', 'all agents', 'library',
     'who uses this pc', 'shared pc', 'team pc', 'history', 'changes', // 02.12.2026: pcUse row, Changes group (the usage count has no switch any more)
   ] },
-  // KI-Texte 02.12.2026: how the AI works – the team's "How I work", the language, the updates of these texts (AiPage.tsx).
-  { id: 'ai', title: 'AI', icon: 'sparkle', file: SETTINGS_FILE, requires: ['texts.company'], keywords: [
-    'ai', 'prompt', 'system prompt', 'how i work', 'how the ai works', 'instructions', 'language', 'agreement', 'parts', 'parts at once', 'split', 'splits', 'parallel', 'ultra',
-    'texts', 'standard', 'updates', 'github', 'check now', 'tasks from autark',
-  ] },
   { id: 'apps', title: 'Apps', icon: 'squares-four', file: { path: 'connectors/mcp.json', label: 'Open mcp.json' }, requires: ['apps.list'], keywords: [
     'apps', 'connected apps', 'connections', 'integrations', 'mcp', 'mcp servers', 'notion', 'linear', 'github', 'zapier', 'mail', 'mailbox', 'email', 'reconnect', 'sign in', 'tools', 'add by address', 'token', 'test',
   ] },
@@ -76,15 +64,15 @@ export const SECTIONS: readonly SectionInfo[] = [
   ] },
   { id: 'calls', title: 'Calls', icon: 'phone', file: SETTINGS_FILE, requires: [], keywords: [ // Calls rebuilt 07.12.2026 (DESIGN §2.8)
     'call', 'calls', 'ring', 'ringing', 'night', 'quiet', 'display only', 'stop words', 'stop', 'continue', 'voice for calls', 'engine', 'chatgpt plan', 'api key',
-    'free voice', 'audio port', 'connect other apps', 'port', 'token',
+    'free voice', 'live voice', 'audio port', 'connect other apps', 'port', 'token',
   ] },
   { id: 'devices', title: 'Devices', icon: 'monitor', file: SETTINGS_FILE, requires: [], keywords: [
-    'this pc', 'company id', 'my id', 'enter a code', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone', 'connection', 'accept connection requests', 'requests', 'accept',
-    'devices', 'pairing', 'code', 'qr', 'scan', 'tailscale', 'phone', 'pwa', 'web app', 'revoke', 'remove a device', 'communication only', 'new company id', 'relay', 'meeting server',
+    'this pc', 'company id', 'my id', 'join', 'join requests', 'connect', 'connect a pc', 'connect a phone',
+    'devices', 'pairing', 'code', 'qr', 'scan', 'phone', 'pwa', 'web app', 'remove a device', 'communication only', 'wake',
     'device name', 'add a colleague',
   ] },
-  { id: 'feedback', title: 'Feedback', icon: 'megaphone', file: SETTINGS_FILE, requires: ['feedback.status'], keywords: [
-    'feedback', 'report', 'reports', 'bug', 'idea', 'from agents', 'inbox', 'watch how it works', 'tour',
+  { id: 'feedback', title: 'Feedback', icon: 'megaphone', file: SETTINGS_FILE, requires: [], keywords: [
+    'feedback', 'report', 'bug', 'idea',
   ] },
   { id: 'about', title: 'About', icon: 'info', file: SETTINGS_FILE, requires: [], keywords: [
     'version', 'update', 'download', 'restart', 'auto-download', 'backup', 'back up to', 'restore', 'data folder', 'autark folder', 'settings.json', 'export', 'chats', 'chat export',

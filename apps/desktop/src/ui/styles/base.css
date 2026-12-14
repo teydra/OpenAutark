@@ -211,9 +211,6 @@ select.select:disabled { opacity: var(--disabled-opacity); }
   box-shadow: var(--shadow-popover); font-size: calc(13px * var(--ui-text, 1));
   --hover: var(--elevated-hover); --selected: var(--elevated-selected); /* rows keep their contrast on the lifted surface */
 }
-/* inside a dialog a popover or select list is shown in the top layer (lib/top-layer.ts): no user-agent
-   centring of [popover] – its left/top place it, any rule that sets an inset or margin still wins */
-:where(.popover[popover], .select-list[popover]) { inset: auto; margin: 0; }
 .menu-section + .menu-section { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
 .menu-title { padding: 6px 10px 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; text-align: left; color: var(--text); }
@@ -254,23 +251,7 @@ select.select:disabled { opacity: var(--disabled-opacity); }
   .select-option { min-height: 44px; }
 }
 
-/* dialog */
-dialog.dialog {
-  width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; overflow: hidden;
-  border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-popover);
-}
-/* every dialog opens at one top edge (tokens.css --dialog-top) and keeps as much room below it – a confirm and a form
-   alike (visual pass, round 3: confirms were centred, forms pinned at the top), so no dialog re-centres when its content
-   grows; the palette and a mini-app's full view place themselves (shell.css, blocks.css), the phone's sheets too (mobile.css) */
-dialog.dialog:not(.palette, .app-fullscreen) { margin-block: var(--dialog-top) auto; max-height: calc(100vh - 2 * var(--dialog-top)); }
-/* open: one column – the title row, the content (the one part that scrolls) and the footer (lib/dialog.tsx);
-   a closed dialog keeps the user agent's display: none */
-dialog.dialog[open] { display: flex; flex-direction: column; }
-/* A modal's backdrop dims the whole window, the header row included (B-044 visual pass: a bright row
-   over a dimmed body read as a rendering glitch); only the native caption buttons (Windows/Linux,
-   drawn by the system) stay as they are, as in every desktop app. It is no drag area, so a click on
-   it reaches the dialog's own backdrop handling instead of moving the window. */
-dialog.dialog::backdrop { background: var(--backdrop); -webkit-app-region: no-drag; app-region: no-drag; }
+/* dialog: a form's parts in the panel (lib/panel.tsx, panel.css) */
 .dialog-body {
   --dialog-pad-top: 20px; --dialog-pad-x: 22px; --dialog-pad-bottom: 22px;
   display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: var(--dialog-pad-top) var(--dialog-pad-x) var(--dialog-pad-bottom);
@@ -281,7 +262,7 @@ dialog.dialog::backdrop { background: var(--backdrop); -webkit-app-region: no-dr
 .dialog-footer:empty { display: none; } /* a dialog without DialogActions */
 .dialog-text { color: var(--secondary); line-height: 1.55; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
-/* lib/dialog.tsx DialogActions: the reserved slot for an error, a test result or a note – one line here; in a
+/* lib/panel.tsx PanelActions: the reserved slot for an error, a test result or a note – one line here; in a
    dialog's footer two lines beside the buttons (overlays.css) – so the buttons never move when a message comes or goes */
 .dialog-message { height: 18px; margin: 14px 0 0; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
 .dialog-message.error { color: var(--danger); }

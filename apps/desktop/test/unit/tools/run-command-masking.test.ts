@@ -1,6 +1,6 @@
 // 0.3.19, the masked engine shell (tools/builtin/command.ts runCommand – what shell.exec runs for Claude's and Codex's
 // agent threads now that their native shells are off): each pipe is masked whole – catalog values (secrets.redact) and
-// key shapes (maskKeyShapes) – before the streams are joined or capped; a timeout review sees counts, never output; an
+// key shapes (maskKeyShapes) – before the streams are joined or capped; a stopped command shows no output; an
 // overflow, abort, pipe error or failing redactor withholds the output; a spawn error carries no raw text. Ported from the
 // reviewed draft's fixture tests (fixture-tests/run-command.test.mjs), unchanged in substance.
 // Owns: these assertions only. Never: a real key – the values below are synthetic.
@@ -11,22 +11,20 @@ import { runCommand } from '../../../src/runtime/tools/builtin/command.ts';
 import { Redactor } from '../../../src/runtime/secrets/redact.ts';
 import type { ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
-import type { ToolTimeoutDecision } from '../../../src/runtime/tools/timeout.ts';
 
 const catalog = 'synthetic-catalog-fixture-9ACD7';
 const stripe = 'sk_live_' + 'd3adb33f'.repeat(6);
 
 type Child = EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
-type Review = (input: { output: string; newOutputChars?: number }) => ToolTimeoutDecision | Promise<ToolTimeoutDecision>;
 
-function fixture(action: (child: Child, control: AbortController) => void, review?: Review, redactFailure = false) {
+function fixture(action: (child: Child, control: AbortController) => void, redactFailure = false) {
   const controller = new AbortController();
   const redactor = new Redactor();
   redactor.set('fixture', catalog);
   const ctx = {
     signal: controller.signal, agent: { id: 'fixture-agent' }, status() {},
     services: {
-      runs: { item() {} }, subconscious: { toolTimeout: review },
+      runs: { item() {} },
       secrets: {
         list: () => [{ id: 'fixture' }], use: async () => catalog,
         redact: (text: string) => { if (redactFailure) throw new Error('redactor unavailable'); return redactor.redact(text); },
@@ -68,11 +66,8 @@ test('a catalog value crossing the visible cap is masked before the cap', async 
   assert.match(text(r), /\[output capped\] …\nx+ secret:\/\/fixture$/);
 });
 
-test('a timeout review sees counts, never incomplete output', async () => {
-  let seen: { output: string; newOutputChars?: number } | undefined;
-  const r = await fixture((c) => out(c, 'stdout', stripe.slice(0, -12)), (input) => { seen = input; return { action: 'abort', reason: 'Fixture stop.' }; });
-  assert.equal(seen?.output, '');
-  assert.ok((seen?.newOutputChars ?? 0) > 0);
+test('a command ended by its time limit shows none of its output', async () => {
+  const r = await fixture((c) => out(c, 'stdout', stripe.slice(0, -12)));
   assert.match(text(r), /exit timeout\n\[command output withheld\]/);
 });
 
@@ -82,7 +77,7 @@ test('cancellation and a failing redactor expose no partial output', async () =>
       out(c, 'stdout', 'safe text ' + stripe.slice(0, -12));
       if (kind === 'abort') control.abort();
       c.emit('close', 0);
-    }, undefined, kind === 'maskFailure');
+    }, kind === 'maskFailure');
     assert.match(text(r), /\[command output withheld\]/, kind);
     assert.ok(!text(r).includes('safe text'), kind);
   }

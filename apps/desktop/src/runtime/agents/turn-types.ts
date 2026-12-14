@@ -2,28 +2,23 @@
 // B-054: a turn carries its wakes' origin (TurnRequest.origin) and its thread (TurnPlan.thread, threadKey in
 // shared/model/origin.ts) – native sessions and turn state are keyed by the thread: 13.11.2026 the agent's one main
 // thread, a split's part its own.
-// 04.12.2026 (idle mark, DESIGN B1): the outcome says whether the final text held <idle/>, whether a call did something,
-// which person's line it left unanswered and whether it was a call turn – runtime/idle/turn-end.ts decides the check-in, which
-// follows a failed turn with nothing to restart it too and quotes its `error`.
 // Owns: request/plan/attempt/outcome types, plus `effectful` – whether a tool call did something (the ownership loop's
-// progress signal, tasks/next.ts; the check-in's count, runtime/idle).
+// progress signal, tasks/next.ts).
 // Never: other behaviour.
 
 import type { CacheTokens, Engine, EngineTurnResult } from '../engines/types.ts';
 import type { PromptParts, RouteRequest, RunInitiatorCandidate } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
-import type { Account, RouteDecision } from '../../shared/model/providers.ts';
+import type { Account, Effort, RouteDecision } from '../../shared/model/providers.ts';
 import type { AgentActivity, RunStatus, WakeReason } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
-import type { SubconsciousTrace } from '../../shared/model/subconscious.ts';
 import type { ActionCategory, ToolSpec } from '../tools/types.ts';
 import { CODE_EXEC, CODE_WAIT } from '../engines/code-mode.ts'; // B-080: the script wrapper is no work in itself
 import type { SessionBinding } from './sessions.ts';
 import type { Held } from './volatile-delta.ts';
-import type { SessionStart } from './session-key.ts'; // S2
 
 /** One tool call of a turn: our tools with their category, engine-native ones by name. */
 export interface ToolUse {
@@ -95,8 +90,6 @@ export interface TurnRequest {
   /** B-054 fix: the note of the outside event that origin came from (WakeGroup.originNote). */
   originNote?: string;
   notes: Array<{ text: string; at: number; reason?: WakeReason }>;
-  /** Runde „Halb“ 21.11.2026: other chats due at the turn's start, riding along – their notes; their unseen lines come with them (agents/turn-riders.ts). */
-  riders?: Array<{ conversationId: string; notes: Array<{ text: string; at: number; reason?: WakeReason }> }>;
   /** An earlier attempt in this same run failed; the next input can explain its retry. */
   interruption?: { at: number; reason: string; /** The restart line the retry reads (agents/restart-note.ts). */ note?: string };
   signal: AbortSignal;
@@ -119,7 +112,6 @@ export interface TurnRequest {
 export type TurnRoute = Required<Pick<AgentActivity, 'model' | 'modelName' | 'effort' | 'engine'>> & Pick<AgentActivity, 'temperature' | 'temperatureSent' | 'local'> & { accountId?: string };
 
 export interface TurnPlan {
-  staleCheck?: Promise<{ marked: number; unchecked: number; folders?: string } | void>;
   agent: Agent;
   mode: ModeInfo;
   task?: TaskView;
@@ -133,14 +125,10 @@ export interface TurnPlan {
   callId?: string;
   /** B-080: what this turn is asked – the routing category's text (the person's newest line, else the task); undefined: the mode's own category. */
   focus?: string;
-  /** What the subconscious shows this turn, as real tool calls in the main AI's history (subconscious/service.ts beforeTurn). */
-  trace?: SubconsciousTrace;
-  /** The model I am on with my last effort there; `explicit` when a request is in force on it (model.set, my task's or my subconscious's effort), `asked`/`category` as in RouteRequest. */
-  previous?: RouteRequest['previous'];
-  /** 17.11.2026: whether the turn's context starts anew anyway (agents/boundary.ts, asked once in planTurn) – RouteRequest.boundary; absent on a part's later plans that did not ask. */
-  boundary?: boolean;
-  /** The `at` of the model I asked for (next-route.ts) when this turn could apply it – at a boundary, or at once with now; turn.ts ends that one as its engine starts. */
-  nextModelAt?: number;
+  /** The model the thread's live session is on: the turn stays on it while nothing names another (routing/router.ts). */
+  on?: string;
+  /** The effort asked for this turn (my next step over my task's). */
+  effort?: Effort;
   /** B-078/B-080: the temperature (0..2) the agent's model.set request in force asked for (next step over task) – engines that take one send it. */
   temperature?: number;
   /** B-080: the `at` of the next-step model.set request this turn read (next-route.ts) – turn.ts deletes that one as its engine starts; one written since holds for the next turn. */
@@ -167,16 +155,14 @@ export interface RoutedTurn {
   hubTools?: string[];
   /** sha256 of the stable prompt + sorted offered tool names; saved with the session (SES2). */
   promptKey?: string;
-  /** S2: what the session that starts (or is accepted) this turn holds – recorded with its binding once it exists (turn-finish.ts). */
-  sessionStart?: SessionStart;
   input: Array<{ type: 'text'; text: string } | { type: 'image'; path: string; mime: string }>;
   lastSeq: number;
-  /** B-049 F6: the volatile sections – and (S2) the stable texts – the session holds once this turn finishes (turn-finish records them; volatile-delta.ts). */
+  /** The volatile sections the session holds once this turn finishes (turn-finish records them; volatile-delta.ts). */
   volatileSent?: Held;
+  /** The fold this turn's fresh session reads (agents/compact.ts); applied when the turn ends done. */
+  foldAt?: number;
   /** B-057 S6: the split parts whose results ("Split results") are in this turn's input (gathered when it ends 'done'). */
   splitParts?: string[];
-  /** The subconscious's calls for this turn (TurnPlan.trace), handed to the engine (EngineTurnInput.trace). */
-  trace?: SubconsciousTrace;
 }
 
 export interface AttemptResult {
@@ -204,7 +190,7 @@ export interface TurnOutcome {
   runId: string;
   status: RunStatus | 'skipped';
   messageId?: string;
-  /** Why it failed; a check-in after it quotes the first line (runtime/idle/check-in.ts). */
+  /** Why it failed. */
   error?: string;
   /**
    * Einfach-Runde 2 point 3: the turn failed in a way that heals itself (agents/outages.ts healsItself – an account, a limit,
@@ -214,12 +200,6 @@ export interface TurnOutcome {
   wait?: { note: string };
   /** The turn ended because its model declined it (agents/declined.ts): its wakes are never retried. */
   declined?: boolean;
-  /** 04.12.2026 (idle mark, DESIGN B1): the final text held the mark `<idle/>` (agents/chat-out.ts chatBlocks) – runtime/idle/turn-end.ts reads it. */
-  idle?: boolean;
-  /** 04.12.2026: a call of the turn did something (effectful) – a check-in turn that worked starts its count over. */
-  worked?: boolean;
   /** 04.12.2026: the chat of a person's line this turn left unanswered (turn-finish.ts `silent`) – an open loop. */
   unanswered?: string;
-  /** 04.12.2026: a call (voice) turn – no check-in follows it. */
-  call?: boolean;
 }

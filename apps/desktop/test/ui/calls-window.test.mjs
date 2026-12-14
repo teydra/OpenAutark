@@ -299,6 +299,12 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.equal(await layer.locator('.call-in').count(), 2);
   assert.match(await layer.locator('.call-listening').textContent(), /Listening: Cleo, Dan \+8/);
   assert.equal(await layer.locator('.call-knock').count(), 1);
+  // + Add on the phone: the panel lies over the full-screen call, its switch takes the tap
+  await layer.getByRole('button', { name: 'Add to the call' }).click();
+  await wholeSwitch.click();
+  await shot('phone-add-group');
+  await addSheet.getByRole('button', { name: 'Close' }).click();
+  await addSheet.waitFor({ state: 'detached', timeout: 5_000 });
   // light means light (REVIEW U-2): the call screen follows the theme
   const background = async (scheme) => { await page.emulateMedia({ colorScheme: scheme }); await page.waitForTimeout(350); return layer.evaluate((el) => getComputedStyle(el).backgroundColor); };
   const darkBackground = await background('dark');

@@ -127,12 +127,11 @@ test('an in-turn model switch moves the route, the books and the activity row; t
     return { text: 'Done.', stop: 'done' };
   };
   const turn = h.routed();
-  setNextRoute(h.services.db, h.tom.id, { modelId: 'claude:claude-sonnet-5', now: true, temperature: 0.7, at: 1 }); // my model.set now
+  setNextRoute(h.services.db, h.tom.id, { temperature: 0.7, at: 1 });
   await runAttempt(h.services, planOf(h, { temperature: 0.3 }), turn, h.request({ onRoute: (route) => routes.push(route) }), undefined);
   assert.equal(seen?.temperature, 0.3);
   // FIXES-3 C1: the engine ran a request on it – the request is used up (its temperature stays for my next turn), and the
   // route's reason names the model my first requests ran on
-  assert.equal(pendingRoute(h.services.db, h.tom.id, undefined, () => false)?.modelId, undefined);
   assert.equal(pendingRoute(h.services.db, h.tom.id, undefined, () => false)?.temperature, 0.7);
   assert.equal(turn.route.reason, `${h.route.reason} · first requests on Claude Opus 5.5`);
   assert.equal(turn.route.modelId, 'claude:claude-sonnet-5');

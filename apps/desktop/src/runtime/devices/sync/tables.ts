@@ -1,20 +1,17 @@
 // The tables linked PCs share, row by row (kinds/rows.ts moves them): stored files' metadata (their bytes: blobs.ts),
-// spaces, people, chats with their members, agents, tasks, schedules, accounts (metadata; a plan's login: kinds/logins.ts),
-// messages (a streaming answer too, with its live values), the chats' shared notes and the knowledge rows (old
-// versions of memory files; no embeddings) – in this order, so what a row points at arrives before
+// spaces, people, chats with their members, agents, tasks, the calendar, accounts (metadata; a plan's login: kinds/logins.ts),
+// messages (a streaming answer too, with its live values) and the chats' shared notes – in this order, so what a row points at arrives before
 // it. Per table: its key (`key`, default id), what never leaves this PC (`skip`: per-PC counters, cursors, live
 // state), what travels but is no change on its own (`soft`: updated_at), the row as it
 // leaves (`view`), how an incoming one is written – through the repositories that keep the full-text indexes
 // (messages, tasks) or as an upsert of its columns – and the service event that follows. Which rows an employee's
 // PC gets: the chats its person is or was in (so a removal arrives), their messages the person may read, the tasks
 // the person may read (people/access.ts – so a reassignment in their chats arrives; what comes back: employee.ts).
-// A schedule's due time is set only on the PCs that fire it
-// (placeSchedules). Not synced (per PC): devices, tokens, push subscriptions, runs, wakes, context items, engine
+// Not synced (per PC): devices, tokens, push subscriptions, runs, wakes, context items, engine
 // sessions, kv, vectors, drafts, splits, spend, bridges, the model catalog (each PC lists what its accounts run) – the
 // users and devices travel as units of their own (kinds/numbers.ts), push subscriptions too (kinds/push.ts); phones have
 // no tokens since identity-sync P8. The owner's read cursor travels with the chat's members as the last read message's id
-// (B-078; a person's stays per PC). Not yet: calendar rows (the calendar service keeps its task blocks in memory),
-// the media library. Secrets travel encrypted (kinds/secrets.ts), files and settings as their own units (kinds/files.ts, kinds/settings.ts).
+// (B-078; a person's stays per PC). Not yet: connected calendars and colleagues' appointments, the media library. Secrets travel encrypted (kinds/secrets.ts), files and settings as their own units (kinds/files.ts, kinds/settings.ts).
 // Owns: these rules. Never: decides who wins (apply.ts, the version order) or sends anything (the engine).
 
 import path from 'node:path';
@@ -28,14 +25,13 @@ import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { isDefaultRoom, syncedRoomRow } from '../../chat/default-room.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
+import { CalendarRepo } from '../../calendar/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
-import { ScheduleRepo } from '../../schedules/repo.ts';
-import { deleteRows, getRow, toItem } from '../../knowledge/rows.ts';
 import { onePerPc, sharedHome } from '../../accounts/cli-homes.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { scheduleFiresHere, selfId } from './home.ts';
+import { selfId } from './home.ts';
 import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
@@ -45,8 +41,8 @@ import { toTask } from '../../../shared/model/from-row.ts';
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
 
-/** How a batch is written: `first` – the first link-up's history (it counts as read). */
-export interface Apply { s: RuntimeServices; first: boolean }
+/** How a batch is written: `first` – the first link-up's history (it counts as read); `at`: when the incoming change was made. */
+export interface Apply { s: RuntimeServices; first: boolean; at?: number }
 
 export interface Table {
   name: string;
@@ -56,16 +52,12 @@ export interface Table {
   soft?: readonly string[];
   /** The row as it leaves this PC; undefined: this row stays here. */
   view?(row: Wire, self: string, s: RuntimeServices): Wire | undefined;
-  /** A row that came to stay here after it travelled (`view` now says undefined) is a removal for the other PCs: they drop it. */
-  retract?: true;
   /** Writes an incoming row; true when a reference it named is not here yet (it was left out); 'kept' when part of what is here stayed (it goes back). */
   write?(row: Wire, ctx: Apply, existed: boolean): boolean | void | 'kept';
   /** Removes a row the other PC removed (with its event). */
   drop(id: string, ctx: Apply): void;
   /** The service event after a write. */
   emit(id: string, ctx: Apply, existed: boolean): void;
-  /** Before a local row leaves: this PC's own fix-up (a schedule that fires elsewhere). */
-  settle?(id: string, s: RuntimeServices): void;
   /** Whether an employee's PC gets the row (absent: never). */
   employee?(row: Wire, personId: string, db: Db): boolean;
   /**
@@ -192,6 +184,9 @@ const conversations: Table = {
   employee: (row, personId) => Array.isArray(row.members) && (row.members as Wire[]).some((member) => member.member_id === personId),
 };
 
+/** A turn that started this long after a lease change was made had not heard of it (runtime clocks differ a little). */
+const LEASE_SLACK_MS = 60_000;
+
 // Schlank 26.11.2026: an agent's instructions are its SYSTEM.md, which travels as a file (files.ts) – the old
 // `instructions` column never leaves, and the one a PC on an older release still sends is no change and is not written.
 const agents: Table = {
@@ -199,7 +194,7 @@ const agents: Table = {
   // A home-less agent lives on this PC. Its status is the person's pause or none (store/agents.ts: an older value reads as
   // 'idle'); whether it works travels as its running runs (sync/live.ts), never in this row.
   view: (row, self) => ({ ...row, device_id: row.device_id ?? self, status: row.status === 'paused' ? 'paused' : 'idle' }),
-  write: ({ instructions: _old, ...row }, { s }) => {
+  write: ({ instructions: _old, ...row }, { s, at }) => {
     const status = row.status === 'paused' ? 'paused' : 'idle';
     const manager = row.manager_id && !exists(s.db, 'agents', row.manager_id);
     const space = row.space_id && !exists(s.db, 'spaces', row.space_id);
@@ -211,7 +206,13 @@ const agents: Table = {
     const local = s.db.get<Row>('SELECT * FROM agents WHERE id = ?', [sqlValue(row.id)]);
     const keep = local !== undefined && Number(local.updated_at) > Number(row.updated_at);
     const incoming: Row = { ...row, status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}), ...(here ? { device_id: null } : {}) };
-    upsert(s.db, 'agents', keep ? { ...local, device_id: incoming.device_id, homes: incoming.homes } : incoming);
+    // A PC that was cut off takes an agent over on its old copy (feedback 116E0DB2): when this PC ran a turn of the agent
+    // well after that change, it went on holding the agent – the lease stays here and goes back.
+    const held = local !== undefined && local.device_id === null && typeof incoming.device_id === 'string' && at !== undefined
+      && Boolean(s.db.get('SELECT 1 FROM runs WHERE agent_id = ? AND started_at > ? AND (device_id IS NULL OR device_id = ?)', [sqlValue(row.id), at + LEASE_SLACK_MS, selfId(s.db)]));
+    const lease = held ? local!.device_id : incoming.device_id;
+    upsert(s.db, 'agents', keep ? { ...local, device_id: lease, homes: incoming.homes } : { ...incoming, device_id: lease });
+    if (held) return 'kept';
     if (manager || space) return true;
     // 'kept' only when a kept column really differs from the incoming row (a differing time alone needs no round trip)
     return keep && Object.keys(incoming).some((key) => !['device_id', 'homes', 'updated_at'].includes(key) && local![key] !== incoming[key]) ? 'kept' : undefined;
@@ -249,44 +250,6 @@ const tasks: Table = {
   employee: (row, personId, db) => mayReadTask(db, personId, toTask(row)),
 };
 
-/**
- * Puts the due time of each active schedule (of `ownerId`, else all) where it fires (home.ts scheduleFiresHere): an
- * agent's armed on its one PC and none on every other, the person's posts armed on every PC – after a schedule arrives or
- * leaves, an agent's home moves or a PC is linked or removed.
- */
-export function placeSchedules(s: RuntimeServices, ownerId?: string): void {
-  const rows = s.db.all<{ id: string; owner_id: string; spec: string; next_at: number | null }>(
-    `SELECT id, owner_id, spec, next_at FROM schedules WHERE active = 1${ownerId ? ' AND owner_id = ?' : ''}`, ownerId ? [ownerId] : []);
-  let moved = false;
-  for (const row of rows) {
-    const here = scheduleFiresHere(s, String(row.owner_id));
-    if (here === (row.next_at !== null)) continue;
-    let next: number | null = null;
-    try { next = here ? s.scheduler.next(JSON.parse(String(row.spec)), s.clock.now()) ?? null : null; } catch { continue; } // a spec that no longer computes stays as it is
-    if (next === row.next_at) continue;
-    s.db.run('UPDATE schedules SET next_at = ? WHERE id = ?', [next, row.id]);
-    moved = true;
-  }
-  if (moved) s.scheduler.arm();
-}
-
-const schedules: Table = {
-  name: 'schedules', skip: ['next_at', 'last_at', 'runs', 'lease'],
-  // Each PC keeps its own due time (placeSchedules): an agent's schedule has one only where it fires, the person's posts on every PC.
-  write: (row, { s }, existed) => {
-    const spec = existed ? s.db.get<{ spec: string }>('SELECT spec FROM schedules WHERE id = ?', [sqlValue(row.id)])?.spec : undefined;
-    upsert(s.db, 'schedules', row);
-    if (!row.active || spec !== row.spec) s.db.run('UPDATE schedules SET next_at = NULL WHERE id = ?', [sqlValue(row.id)]);
-    placeSchedules(s, String(row.owner_id));
-  },
-  settle: (id, s) => {
-    const owner = s.db.get<{ owner_id: string }>('SELECT owner_id FROM schedules WHERE id = ?', [id])?.owner_id;
-    if (owner) placeSchedules(s, owner);
-  },
-  drop: (id, { s }) => s.scheduler.remove(id),
-  emit: (id, { s }) => { const schedule = s.scheduler.get?.(id) ?? new ScheduleRepo(s.db).get(id); if (schedule) s.bus.emit('schedule.upserted', schedule); s.scheduler.arm(); }, // F06: as read here (its next time where another PC fires it)
-};
-
 /** A CLI plan here that is the login `row` names: same provider and e-mail – any, for a login each PC has one of (AF-024: also Gemini CLI's default home). */
 const sameLogin = (db: Db, row: Wire): boolean => db.all<{ email: string | null; home: string | null }>(
   "SELECT email, home FROM accounts WHERE provider = ? AND auth = 'cli' AND id <> ?", [sqlValue(row.provider), sqlValue(row.id)],
@@ -294,12 +257,13 @@ const sameLogin = (db: Db, row: Wire): boolean => db.all<{ email: string | null;
   || (Boolean(row.email) && other.email === row.email));
 
 const accounts: Table = {
-  name: 'accounts', skip: ['state', 'limits', 'cooling_until', 'checked_at', 'device_id', 'this_pc_only', 'plan_voice', 'check_message'], soft: ['home'], retract: true,
+  name: 'accounts', skip: ['state', 'limits', 'cooling_until', 'checked_at', 'device_id', 'plan_voice', 'check_message'], soft: ['home'],
   // A plan's login travels (kinds/logins.ts), also one this PC found in a CLI's default home; its home on another PC is that
   // PC's own folder for it (or the default home of a CLI with one sign-in per PC), and a login the other PC has itself
   // stays one account there. What else a PC found (an environment key, a local model server) stays on it.
-  // 17.11.2026: a plan login the person kept on this PC (`this_pc_only`) never leaves it (and goes back from the other PCs when it was shared before)
-  view: ({ detected, ...row }, _self, s) => (detected && row.auth !== 'cli' ? undefined : s.db.get('SELECT 1 FROM accounts WHERE id = ? AND this_pc_only = 1', [String(row.id)]) ? undefined : row), // whether a PC found it is that PC's
+  // CEO order U14: a plan always goes to all of its user's own PCs; `this_pc_only` now means not shared with others and
+  // travels with the row – a member's PC is sent a removal instead (access.ts withdrawn).
+  view: ({ detected, ...row }) => (detected && row.auth !== 'cli' ? undefined : row), // whether a PC found it is that PC's
   write: (row, { s }, existed) => {
     const { home, ...rest } = row;
     if (existed) { upsert(s.db, 'accounts', rest); return; }
@@ -395,14 +359,24 @@ const notes: Table = {
   },
 };
 
-// Knowledge rows (old versions of memory files – those files travel in files.ts); how often a row
-// was used and its embedding are this PC's.
-const knowledge: Table = {
-  name: 'knowledge', skip: ['uses', 'last_used_at', 'embedding', 'embedding_profile'],
-  drop: (id, { s }) => { deleteRows(s.db, [id]); s.bus.emit('knowledge.removed', { ids: [id] }); },
-  emit: (id, { s }) => { const row = getRow(s.db, id); if (row) s.bus.emit('knowledge.upserted', toItem(row)); },
+// The calendar (14.12.2026): the company's appointments (owner 'company') are shared with every linked PC, the person's own
+// (owner 'human') with their own PCs only. A colleague's rows (per_…) and what a connected calendar brought stay where they are.
+const calendar: Table = {
+  name: 'calendar_events', soft: ['updated_at'],
+  view: (row) => (row.source_id === 'local' && (row.owner_id === 'company' || row.owner_id === 'human') ? row : undefined),
+  write: (row, { s }) => {
+    const lost = Boolean(row.task_id) && !exists(s.db, 'tasks', row.task_id);
+    upsert(s.db, 'calendar_events', lost ? { ...row, task_id: null } : row);
+    return lost;
+  },
+  drop: (id, { s }) => {
+    const row = s.db.get<{ owner_id: string }>('SELECT owner_id FROM calendar_events WHERE id = ?', [id]);
+    if (row && s.db.run('DELETE FROM calendar_events WHERE id = ?', [id]).changes) s.bus.emit('calendar.removed', { id, ownerId: String(row.owner_id) });
+  },
+  emit: (id, { s }) => { const event = new CalendarRepo(s.db).get(id); if (event) s.bus.emit('calendar.upserted', event); },
+  employee: (row) => row.owner_id === 'company',
 };
 
 /** In apply order. */
-export const TABLES: readonly Table[] = [files, spaces, people, conversations, agents, tasks, schedules, accounts, messages, notes, knowledge];
+export const TABLES: readonly Table[] = [files, spaces, people, conversations, agents, tasks, calendar, accounts, messages, notes];
 export const TABLE = new Map(TABLES.map((table) => [table.name, table]));

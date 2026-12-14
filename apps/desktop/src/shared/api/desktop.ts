@@ -17,10 +17,6 @@ export const TITLE_BAR_HEIGHT = 48;
  *  that holds the controls (styles/mobile.css). */
 export type TitleBarLayout = 'columns' | 'compact';
 
-/** The feedback shortcut's key going down or up (shared/api/workspace-browser-keys.ts FeedbackKey: auto-repeats never
- *  arrive) – the feedback cell's press from the keyboard: short opens the snapshot, held is talk (ui/feedback/press.ts). */
-export type FeedbackKeyStep = 'down' | 'up';
-
 /** window.postMessage payload the preload uses to hand the runtime port to the page. */
 export const PORT_MESSAGE = 'workforce-port';
 
@@ -50,8 +46,6 @@ export const IPC = {
   openExternal: 'shell:open-external',
   navigate: 'app:navigate', // main → renderer (notification click)
   titleBarLayout: 'window:title-bar-layout', // renderer → main (send): TitleBarLayout, on change
-  titleBarDim: 'window:title-bar-dim', // renderer → main (send): boolean, on change – a modal's backdrop dims the window (main/title-bar.ts dimmedColors)
-  feedbackKey: 'feedback:key', // main → renderer: FeedbackKeyStep – Ctrl+Shift+F (Cmd on macOS) pressed or released anywhere in the window
   online: 'app:online', // renderer → main (send): the window's navigator 'online' event; main pushes host power 'online' (B-044)
   // owner 19.11.2026: voice goes on while the window is hidden, and the floating bubble shows and ends the page's call
   voiceLive: 'voice:live', // renderer → main (send): boolean, on change – a call, conversation or dictation of the page is live
@@ -124,12 +118,6 @@ export interface WorkforceDesktopApi {
   titleBarHeight: number;
   /** Reports the UI's layout so the caption controls match its header row (send on change). */
   setTitleBarLayout?(layout: TitleBarLayout): void;
-  /** A modal dialog's backdrop dims the window (true) or none is open (false): the caption controls take the dimmed
-   *  colors, so they never stay bright over a dark window (send on change). */
-  setTitleBarDim?(dim: boolean): void;
-  /** The feedback shortcut (Ctrl+Shift+F, Cmd+Shift+F on macOS) went down or up – in the app's page or a side browser
-   *  page (main reads it in before-input-event; the page never gets it). */
-  onFeedbackKey?(listener: (step: FeedbackKeyStep) => void): () => void;
   /** Asks main for a fresh runtime port; resolves once the port was posted to the page. */
   connect(): Promise<void>;
   onRuntime(listener: (status: RuntimeStatus) => void): () => void;

@@ -25,7 +25,7 @@ import { leaveChat, leaveShown, type LeaveEnv } from './leave.ts';
 import { isTaskRoom } from './threads.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { openTask } from '../tasks/jump.ts';
-import { menuOfTask } from '../tasks/TodoWidget.tsx';
+import { menuOfTask } from '../tasks/task-menu.ts';
 
 type Patch = { title?: string; pinned?: boolean; settings?: Partial<ConversationSummary['settings']> };
 

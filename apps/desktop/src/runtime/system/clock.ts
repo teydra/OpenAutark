@@ -1,6 +1,6 @@
 // Time source for the runtime. Everything that needs "now" receives a Clock, so tests can
 // control time without fake timers.
-// Owns: the system clock (a manual one for tests: test/unit/fakes.ts). Never: timers or scheduling (see schedules/).
+// Owns: the system clock (a manual one for tests: test/unit/fakes.ts). Never: timers or scheduling (see wakes/clock.ts).
 
 import type { Clock } from '../contracts.ts';
 

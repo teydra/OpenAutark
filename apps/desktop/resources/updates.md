@@ -5,35 +5,49 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
-## 0.3.61
-Agent chat search: optional ranking puts matches with more of the query words first, within chats the caller may already read. It is off by default.
-Tool history: an external tool result and its completion state are saved together.
-Agent history: a completed reasoning block is recorded once even when the engine repeats it.
-History ranges: added an isolated prototype tested with invented data. It does not read or backfill live history.
-Back then: added tests with invented data for when the agent would use old context. No live recall was enabled.
-Search by meaning: Large runs on your PC. Auto chooses it when Autark detects at least 28,000 MB of RAM. It searches the same local notes without sending them to a new service. You can still choose Standard, Small or Off.
-The Codex version check can now tell whether a published release is newer than the installed version.
-Autark keeps the last good model list for a Codex account if a refresh returns incomplete or malformed data. To check for new Codex models even on a quick restart, set `preferences.relistCodexOnQuickRestart` to `true` in settings.json on this PC. This extra check is off by default. Normal refreshes continue as before.
-Android relay tests cover repeated reconnects by an equal peer and the return of a peer with a newer protocol.
-
-## 0.3.60
-Calls with several AIs: the turns now decide who speaks. An AI that was picked or asked to speak does so when the one before has been heard; AIs you name in one sentence answer one after another, each once; an AI that was not picked, named or waiting does not cut in; a waiting request is not dropped when you speak on – it is checked again; names still work when speech recognition spells them a little differently; and the box that shows who speaks next is no longer cut off in a small window. Nothing from an older version has to be repaired.
-
-## 0.3.59
-Phone use also controls ADB steps. Autark only takes ADB screenshots on phones it can identify as unmanaged.
-After Autark reconnects, removed appointments no longer reappear on your calendar.
-On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
-The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
-Google Calendar’s read-only scope address (calendar.events.readonly) now stays readable in page text. Sign-in secrets stay hidden. Nothing from an older version needs repair.
-The Codex worker now waits for account and model checks to finish before shutting down due to inactivity.
-
 ## 0.3.58
-Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
-A one-to-one chat now appears when you first open it or write in it, not when an agent is hired; chats you already have stay.
-A question from an agent stays in its message, with a chip for its task; the extra bar above the input line is gone.
-Chats no longer have the setting “People added later see”.
+**Update all your devices together.** 0.3.58 syncs in a new way: PCs and phones on an older version no longer sync with it, and they can no longer send feedback.
 
-Calls: a chat without a name of its own now keeps showing who is in it – the first sentence said in a call no longer becomes its name. The call screens also no longer say "Luna" (the line under an agent's face now gives just the reason), because another model, or none, may be the one deciding who comes in. A chat an earlier version renamed this way keeps that name until you rename it.
+**Fixed**
+- Feedback sends at once, also from the PC window. Write, add a screenshot if you like, press Send. If it does not go, you see why, and it is tried again.
+- Chats are no longer empty on phone or PC: messages are stored on the device and new ones are added.
+- Linked devices stay in step, also after long use or a long time offline.
+- AI stays sharp longer: a much shorter standing prompt, and the AI compacts its own context when it gets long.
+- No more check-in messages. An AI wakes when something happens: a message, a result, the time of a task, or something you asked it to watch.
+
+**Simpler app**
+- Team is in Settings. The AI tab and the Scheduled page are gone.
+- One fixed panel instead of dialogs and pop-ups. The tour is gone.
+- Adding a device shows the QR code right away.
+- Shorter settings, one row per account.
+- Tasks shows your own to-dos and one calendar, private and company.
+- Agent and person pages are short: picture, name, role, Message.
+- One model per agent. Your plans are used first, then credits. If the model cannot run, the agent waits instead of quietly taking a weaker one.
+- Memory is plain notes with one search over notes, skills, secrets and past chats.
+- The whole app is in English.
+
+**Removed**
+- "Remember why…" on a message: memory is plain notes now.
+- The Telegram owner-link button in group chats.
+
+**Also new since 0.3.51**
+- Calls with several AIs take turns. You can answer on your phone a call that came from another PC, and an AI's call rings with a card, also on a locked screen.
+- Secure mode: the "Allow once" card appears in the chat that is waiting.
+- Import the passwords saved in your browsers, also during first setup.
+- AI can read your Android phone's notifications and answer them (Phone use only).
+- Android: long dictations in the to-do bubble are kept, and the normal copy menu works around the bubble.
+- Dictation can use a Gemini key when no free or plan way is available and paid use is on.
+- Linux: the one-line install now installs the .deb on Ubuntu, Debian and Mint.
+
+**After updating**
+- Your schedules and reminders are now tasks. A note "What was scheduled before" lists them.
+- Some AIs start a fresh session once.
+
+**What an older version may have left (check and fix)**
+- Linked devices: every PC and phone needs 0.3.58. How to check: version in Settings › About on each. Fix: update it.
+- Schedules and reminders are tasks now. Check: the company note "What was scheduled before". Fix: give a task an `at` or `when` again if one is missing.
+- Agents start a fresh engine session; `<data>/engine-transcripts` is deleted. Nothing to repair.
+- Feedback held by an older window is sent by itself after the update.
 
 ## 0.3.57
 Dictation: a Gemini key (or another model that hears audio and is billed per use) now writes your dictation when no free or plan way can and paid use is allowed – before, it was left out and this PC's small model wrote it. A key may be named for speech to text only in settings.json (models with "uses": ["stt"]). When only the small local model could hear you, Autark says so once.

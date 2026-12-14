@@ -15,7 +15,6 @@ import { checkAlive, rpc } from '../lib/rpc.ts';
 import { cachedAt, conversations, loaded } from '../lib/store.ts';
 import { parseRoute, route } from '../lib/router.ts';
 import { keepDeviceCopy } from './device-copy.ts';
-import { unitHandlers } from './units.ts';
 import { localPage } from './local-page.ts';
 import { watchPersonMark } from './person-access.ts';
 import { startBack } from './back.ts';
@@ -216,14 +215,18 @@ export async function startPwa(): Promise<void> {
   watchInstallPrompt();
   void registerServiceWorker();
   keepDeviceCopy(); // 19.11.2026: the whole app opens without the PC, with its last data – 29.11.2026: and each chat with its newest lines, one module (device-copy.ts)
-  servePhoneUnits(); // identity-sync P8: a device of the company syncs this phone's window over its link (a phone app only)
+  keepPhoneStore(); // a phone app: its local store takes what the PC has new
   watchPersonMark(); // F-52: a person's token – a removed person sees their own screen (App.tsx NoAccess)
   startBack(); // B-078: one Back layer by layer (the Android app calls window.autarkBack, the iPhone app an edge swipe)
   watchReadNotices();
 }
 
-/** identity-sync P8: this phone's window of the sync (units.ts) answers the devices' sync calls on its link – the one store the page reads (local-page.ts, which prunes it at start). */
-function servePhoneUnits(): void {
+/** The phone's store (units.ts) pulls at each link-up, when a PC says it has something new and when the app comes to the front. */
+function keepPhoneStore(): void {
   const units = localPage()?.units;
-  if (units) for (const [method, handler] of Object.entries(unitHandlers(units))) rpc.serve(method, handler);
+  if (!units) return;
+  const pull = () => { void units.pull().catch((error: unknown) => console.warn('[units] not up to date yet', error)); };
+  rpc.serve('feed.changed', async () => { pull(); return { ok: true }; });
+  rpc.onOpen(pull);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live()) pull(); });
 }

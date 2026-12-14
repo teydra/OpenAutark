@@ -171,22 +171,22 @@ test('through the runner, on the only account: the timed-out call fails alone an
     return { h, runner, calls: () => calls };
   };
   const timedOut = await world({ text: '', stop: 'error', error: { code: 'timeout', message: 'Codex did not open the session in time.' } });
-  await assert.rejects(timedOut.runner({ purpose: 'subconscious', system: 'S', prompt: 'P', schema: { type: 'object' } }), /did not open the session in time/);
+  await assert.rejects(timedOut.runner({ purpose: 'decision', system: 'S', prompt: 'P', schema: { type: 'object' } }), /did not open the session in time/);
   assert.equal(timedOut.h.accounts.get('acc_codex')?.state, 'ok', 'the account does not cool');
-  const next = await timedOut.runner({ purpose: 'subconscious', system: 'S', prompt: 'P', schema: { type: 'object' }, effort: 'medium' });
+  const next = await timedOut.runner({ purpose: 'decision', system: 'S', prompt: 'P', schema: { type: 'object' }, effort: 'medium' });
   assert.deepEqual(next.structured, { ok: true });
   assert.equal(timedOut.calls(), 2);
 
   // B-080: two agents on one Codex account – A's turn/start whose app-server connection on this PC closed leaves B's next route on Codex.
   const local = await world({ text: '', stop: 'error', error: { code: 'unavailable', message: 'The Codex connection on this PC closed before the turn started.', details: { local: true } } });
-  await assert.rejects(local.runner({ purpose: 'subconscious', system: 'S', prompt: 'P', schema: { type: 'object' } }), /closed before the turn started/);
+  await assert.rejects(local.runner({ purpose: 'decision', system: 'S', prompt: 'P', schema: { type: 'object' } }), /closed before the turn started/);
   assert.equal(local.h.accounts.get('acc_codex')?.state, 'ok', 'our own engine process: the account does not cool');
-  assert.deepEqual((await local.runner({ purpose: 'subconscious', system: 'S', prompt: 'P', schema: { type: 'object' }, effort: 'medium' })).structured, { ok: true });
+  assert.deepEqual((await local.runner({ purpose: 'decision', system: 'S', prompt: 'P', schema: { type: 'object' }, effort: 'medium' })).structured, { ok: true });
   assert.equal(local.calls(), 2, 'the next call routes to Codex again');
 
   const overload = await world({ text: '', stop: 'error', error: { code: 'unavailable', message: 'OpenAI is overloaded right now.' } });
-  await assert.rejects(overload.runner({ purpose: 'subconscious', system: 'S', prompt: 'P', schema: { type: 'object' } }));
+  await assert.rejects(overload.runner({ purpose: 'decision', system: 'S', prompt: 'P', schema: { type: 'object' } }));
   assert.equal(overload.h.accounts.get('acc_codex')?.state, 'cooling', 'a real overload cools the account as before');
-  await assert.rejects(overload.runner({ purpose: 'subconscious', system: 'S', prompt: 'P', schema: { type: 'object' } }), /limited right now|paused for a few minutes after a provider error|paused until/); // B-083's unfit.ts names a cooling as a pause (F28: by account)
+  await assert.rejects(overload.runner({ purpose: 'decision', system: 'S', prompt: 'P', schema: { type: 'object' } }), /limited right now|paused for a few minutes after a provider error|paused until/); // B-083's unfit.ts names a cooling as a pause (F28: by account)
   assert.equal(overload.calls(), 1);
 });

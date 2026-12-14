@@ -7,10 +7,12 @@
 // Owns: that rendering and its caps; the walk up the parents (bounded, cycle-safe).
 // Never: claims verification the task row does not record, counts turns, or prints a time on agent work.
 
+import { repeatText } from '../../shared/model/repeat.ts';
+import { watchWords } from '../../shared/text/watch-words.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
-import { planProgress, readChecklist, type ChecklistItem } from '../../shared/model/task-plan.ts';
+import { planProgress, readPlan } from '../../shared/model/task-plan.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { dueText, todoWhen } from './time.ts';
 import { attachmentLines } from './render.ts';
@@ -63,12 +65,6 @@ export function checklistSummary(task: Task, nextLimit = 100): string | undefine
   if (total) return `☑ ${done}/${total}${next ? ` · Next: ${excerpt(next, nextLimit)}` : ''}`;
 }
 
-/** One checklist item as the agent reads it: "p2 ☐ Upload · Ben's, task_… (handed over)" – its id keeps it in tasks.update plan. */
-export function checklistLine(item: ChecklistItem, nameOf: (id: string) => string): string {
-  const handed = item.owner || item.taskId ? ` · ${item.owner ? `${nameOf(item.owner)}'s` : 'handed over'}${item.taskId ? `, ${item.taskId}` : ''}` : '';
-  return `${item.id} ${item.done ? '✓' : '☐'} ${excerpt(item.text, 300)}${handed}`;
-}
-
 export const checklistSuffix = (task: Task): string => {
   const summary = checklistSummary(task);
   return summary ? ` · ${summary}` : '';
@@ -80,7 +76,9 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   const names = namesFor(services, zone);
   const head = [task.id, stateWords(task, names, now, false)];
   if (task.priority > 0) head.push(task.priority === 2 ? 'urgent' : 'high priority');
-  if (task.at !== undefined && task.assigneeKind !== 'agent') head.push(`at ${todoWhen({ at: task.at, minutes: task.minutes }, zone, now)}${task.minutes ? ` for ${task.minutes} min` : ''}`);
+  if (task.at !== undefined) head.push(`at ${todoWhen({ at: task.at, minutes: task.minutes }, zone, now)}${task.minutes ? ` for ${task.minutes} min` : ''}`);
+  if (task.ledger.repeat) head.push(`repeats ${repeatText(task.ledger.repeat)}`);
+  if (task.ledger.watch) head.push(`wakes me ${watchWords(task.ledger.watch.on)}`);
   const from = originChat(task.origin);
   if (task.conversationId) head.push(`asked in ${task.conversationId}`); // an ask block's to-do: the chat of its message
   else if (from) head.push(`started from chat ${from}`);
@@ -92,15 +90,13 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   if (task.status === 'waiting' && task.waitingOn) {
     const state = stateWords(task, names, now);
     lines.push(`${state[0].toUpperCase()}${state.slice(1)}`);
-    const { until, followedUp } = task.waitingOn;
-    if (until !== undefined) lines.push(`Follow-up: ${dueText(until, zone, now)}${followedUp ? ' (sent)' : ''}`);
   }
   if (task.dependsOn?.length) lines.push(`After: ${task.dependsOn.join(', ')}`);
   if (task.notes.trim()) lines.push(`Notes:\n${task.notes.trim()}`);
   const files = fileLines(services, task, zone, now);
   if (files.length) lines.push(`Files:\n${files.join('\n')}`);
-  const items = readChecklist(task.ledger);
-  if (items.length) lines.push(`Checklist: ${checklistSummary(task, 300)}\n${items.slice(0, 20).map((item) => checklistLine(item, (id) => names.nameOf(id))).join('\n')}`);
+  const points = readPlan(task.ledger.plan);
+  if (points.length) lines.push(`Checklist: ${checklistSummary(task, 300)}\n${points.map((point) => `${point.done ? '✓' : '☐'} ${excerpt(point.text, 300)}`).join('\n')}`);
   const facts = (task.ledger.facts ?? []).slice(-MAX_FACTS);
   if (facts.length) lines.push(`Facts:\n${facts.map((fact) => `- ${excerpt(fact, 300)}`).join('\n')}`);
   if (task.result) {

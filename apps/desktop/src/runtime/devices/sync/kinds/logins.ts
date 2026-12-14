@@ -62,8 +62,8 @@ function loginOf(state: State): Login | undefined {
 
 export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
   const platform = deps.platform ?? process.platform;
-  /** The CLI plans whose login is a file this PC knows (17.11.2026: never one kept on this PC). */
-  const plans = () => s.accounts.list().filter((account) => account.auth === 'cli' && !account.thisPcOnly && loginFiles(account.provider, platform).length > 0);
+  /** The CLI plans whose login is a file this PC knows (who gets it: plan-peers.ts). */
+  const plans = () => s.accounts.list().filter((account) => account.auth === 'cli' && loginFiles(account.provider, platform).length > 0);
   /** The folder with the account's login files here (AF-024: a Gemini CLI home of its own keeps them in .gemini). */
   const homeOf = (account: Account) => loginDir(account, deps.env ?? process.env, deps.homeDir ?? os.homedir());
   /** This device's user is a CEO (the numbers list): only between CEO users' PCs may a login find another plan of the same login. */

@@ -5,7 +5,7 @@
 // Owns: these gates. Never: the controls themselves or what they do.
 
 import { can, session } from '../lib/session.ts';
-import { canSendFeedback } from '../feedback/direct.ts';
+import { canSendFeedback } from '../feedback/feedback.ts';
 
 /** The palette's own actions (CommandPalette entry ids). */
 export type PaletteActionId = 'a:new-task' | 'a:tasks' | 'a:sidebar' | 'a:feedback' | 'a:work-stop' | 'a:work-resume';

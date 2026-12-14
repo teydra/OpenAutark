@@ -20,7 +20,6 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import { askView } from '../../../src/shared/model/ask-view.ts';
-import { CARD_CHANGED, changedCard, waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
 import { agent } from '../chat/harness.ts';
@@ -89,7 +88,7 @@ test('the card of a tool ask says who asks, the whole question and its context; 
   assert.match(card, /<Markdown text=\{props\.text\} \/>/);
   assert.match(card, /'Show all'/);
   assert.match(card, /<AskBlock block=\{shownBlock\(view\.block, view\)\} target=\{target\} authorId=\{view\.fromId\}/);
-  assert.match(card, /\{props\.who \?\? `\$\{view\.from\} asks`\}/);
+  assert.match(card, /\{view\.from\} asks/);
   assert.match(card, /openTask\(about\.id\)/, 'about which task – a click opens it (its chat)');
   const code = (file: string) => read(file).split('\n').filter((line) => !line.trimStart().startsWith('//')).join('\n');
   for (const file of ['blocks/AskBlock.tsx', 'blocks/AskCard.tsx', 'tasks/TodoWidget.tsx']) assert.doesNotMatch(code(file), /\bbare\b/, `${file}: no bare variant`);
@@ -101,7 +100,7 @@ test('a click turns the card into its receipt and the person\'s line stands in t
   const view = askView(task, names);
   // What AskCard hands AskBlock and reads back: one target, so the receipt AskBlock notes is the one the card shows.
   const card = read('blocks/AskCard.tsx');
-  assert.match(card, /const target: AskTarget = \{ kind: 'task', taskId: view\.taskId \};\n\s+const own = useAnswered\(target\);/);
+  assert.match(card, /const target: AskTarget = \{ kind: 'task', taskId: view\.taskId \};\n\s+const receipt = useAnswered\(target\);/);
   assert.match(read('blocks/AskBlock.tsx'), /await submitAnswer\(target, answer\);\n\s+const summary = receiptFor\(block, answer\);[^]*noteAnswered\(target, summary\)/);
   const target = { kind: 'task' as const, taskId: view.taskId };
   assert.equal(answeredOf(target), undefined, 'open');
@@ -120,25 +119,6 @@ test('a click turns the card into its receipt and the person\'s line stands in t
   const held = new Map([['b', { item: 'B*', at: 1 }]]);
   assert.deepEqual(keepInPlace(['a', 'c'], held, (item) => item[0]).map((entry) => `${entry.key}:${entry.item}`), ['a:a', 'b:B*', 'c:c']);
   assert.deepEqual(keepInPlace(['a', 'B2', 'c'], new Map([['x', { item: 'B*', at: 0 }]]), (item) => item[0].toLowerCase()).map((entry) => entry.key), ['x', 'a', 'c'], 'the card a slot shows already is not shown twice');
-  // A waiting card whose question changed before the answer came: the window's call fails with the card that stands now.
-  const ask = await toolAsk();
-  const waiter = f.tasks.create({ title: 'Sign the build', createdBy: 'ag_tom', assigneeId: 'ag_tom' });
-  f.tasks.update(waiter.id, { status: 'waiting', waitingOn: { on: 'task', ids: [ask], why: 'Waits for the certificate' } }, 'ag_tom');
-  const [stale] = waitingCards(f.tasks.list({ status: ['open', 'waiting'], includeSteps: true }), f.clock.now()).filter((card) => card.askId === ask);
-  assert.ok(stale, 'a card for the ask the build waits on');
-  f.tasks.update(waiter.id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'Tom: Is the signing stick plugged in? I sign tonight.' } }, 'ag_tom');
-  const failed = await rpc.call('tasks.answerCard', { ids: stale.taskIds, choice: 'Sectigo OV' }).then(() => undefined, (error: unknown) => error);
-  assert.ok(failed instanceof RpcError);
-  assert.equal(failed.message, CARD_CHANGED);
-  assert.deepEqual(changedCard(failed)?.taskIds, [waiter.id], 'the card that stands now comes with the conflict');
-  assert.equal(changedCard(failed)?.question, 'Is the signing stick plugged in?');
-  const waiting = read('tasks/WaitingOnYou.tsx');
-  assert.match(waiting, /const current = changedCard\(error\);/);
-  assert.match(waiting, /current \? \{ item: current, at: props\.at, notice: CARD_CHANGED \} : \{ item: card, at: props\.at, notice: CARD_GONE \}/);
-  assert.match(waiting, /answered=\{held\?\.receipt\}/);
-  assert.match(waiting, /const id = card\.askId \?\? card\.waiting\[0\]; if \(id\) openTask\(id\);/, 'Open (no buttons) opens the ask – the chat at its line (tasks/jump.ts)');
-  // The tool never draws an ask that has a line (in the room or in a chat); one without – a security request – it draws.
-  assert.match(read('tasks/TodoWidget.tsx'), /if \(isAskTask\(task\) && task\.messageId\) return browser \?/);
 });
 
 test('an open task is the chat\'s own view: the whole composer – the "+" menu and the model cell, whose pick reaches the room\'s agent', async () => {
@@ -215,8 +195,7 @@ test('the task\'s facts lead its details panel and hold everything the old head 
   assert.match(read('chat/ChatDetails.tsx'), /<div class="chat-details">\n\s+\{chat\.task && <TaskFacts roomId=\{chat\.id\} \/>\}/, 'first, above the chat\'s own sections');
   assert.match(read('chat/ChatHeader.tsx'), /chat\.task \? 'Task details' : 'Chat details'/);
   const facts = read('tasks/TaskFacts.tsx');
-  for (const piece of ['<FactsActions', 'Give to…', 'menuOfTask(props.task)', '<TimeChip', 'Important', 'Only me', 'repeats {repeats}', '<TaskAge', 'task.doneWhen', 'quest-progress', '<AiWeek',
-    '<TaskPlan', '<RunAgain', '<TodoWidget', 'Parts', '<PartRow', 'No parts yet.', 'ai-note', 'Started by', '<EarlierLines']) {
+  for (const piece of ['<Actions', 'menuOfTask(props.task)', '<TimeField', 'Only me', '<TodoWidget', 'Parts', 'Started by']) {
     assert.ok(facts.includes(piece), `the facts: ${piece}`);
   }
   assert.match(facts, /const routed = at && at !== roomId \? at : undefined;/, 'the part the route names is folded open');

@@ -9,8 +9,7 @@
 // phone's own meeting-server link, answered 'woken' {id} or {id, error}; 'status' says wake:true so the page knows) go to
 // the activity (Listener). App → page: send(), with the latest
 // 'companies' and 'status' sent again to every new page, a crash report the person chose to send ('crash' {text},
-// CrashReport's Report) once, to the first page that has its port – then the report's file goes –, and 'feedback'
-// {down} (16.11.2026: volume up and down pressed together, MainActivity/VolumePair – the feedback cell's press). Owner
+// CrashReport's Report) once, to the first page that has its port – then the report's file goes. Owner
 // 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected} – any voice capture of
 // the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), a page
 // that goes away ends it, and 'voice.stop' asks the page to end its voice (the voice notice's End). Owner 19.11.2026
@@ -211,8 +210,8 @@ final class NativePort {
     private void sendPhoneAudio() {
         try {
             send(new JSONObject().put("t", "phoneAudio").put("on", PhoneAudio.on(activity)).put("available", PhoneAudio.available())
-                    .put("title", PhoneAudioText.title(false))
-                    .put("text", PhoneAudio.available() ? PhoneAudioText.sentence(false) : PhoneAudioText.unavailable(false)));
+                    .put("title", PhoneAudioText.title())
+                    .put("text", PhoneAudio.available() ? PhoneAudioText.sentence() : PhoneAudioText.unavailable()));
         } catch (JSONException ignored) { /* never for these values */ }
     }
 
@@ -225,7 +224,7 @@ final class NativePort {
         PhoneAudioAsk.Done answer = (projection, why) -> {
             if (round != mixRound || port == null) { PhoneAudio.release(activity, projection); return; } // the take went meanwhile
             MixedMic source = new MixedMic(activity, projection, (reason) -> main.post(() -> {
-                if (round == mixRound) send(message("mix.alone", "id", id, "problem", PhoneAudioText.line(reason, false)));
+                if (round == mixRound) send(message("mix.alone", "id", id, "problem", PhoneAudioText.line(reason)));
             }));
             boolean opened = source.start((block, count) -> sendPcm(id, block, count), () -> main.post(() -> {
                 if (round != mixRound) return;
@@ -236,7 +235,7 @@ final class NativePort {
             mix = source;
             try {
                 JSONObject started = new JSONObject().put("t", "mix.started").put("id", id).put("phone", source.phoneOn());
-                String line = PhoneAudioText.line(why, false);
+                String line = PhoneAudioText.line(why);
                 if (line != null) started.put("problem", line);
                 send(started);
             } catch (JSONException ignored) { /* never for these values */ }
@@ -364,11 +363,6 @@ final class NativePort {
     private void syncReady(int probe) {
         if (attached == null || (probe != 0 && (probe != syncProbe || !listener.inFront()))) return;
         attached.pageState(syncGeneration, listener.inFront(), true);
-    }
-
-    /** Volume up and down together went down (true) or were let go (false): the page presses its feedback cell. */
-    void feedback(boolean down) {
-        try { send(new JSONObject().put("t", "feedback").put("down", down)); } catch (JSONException ignored) { /* never for these values */ }
     }
 
     /** The voice notice's End: the page ends its call or recording (and answers 'voice.live' off); false without a page. */

@@ -2762,39 +2762,14 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   and video through the function models (`generate.ts`: OpenAI-compatible, Gemini, ElevenLabs, fal.ai, images on the
   ChatGPT plan via Codex, local speech). Seeing and hearing: `media.view`, `look` (keyframes from main's analyzer
   window), `listen` (local hearing report with sound tagging – CED Mini, `sounds.ts`), `transcribe`.
-* **Feedback** (`ui/feedback`, `runtime/feedback`): the frame's feedback cell (on the phone on every top row,
-  `ui/feedback/cell.tsx`; drawn above open dialogs at the same spot, §11). A press – a click, Ctrl/Cmd+Shift+F
-  (`shared/api/workspace-browser-keys.ts` `FeedbackKey`, read by main in the app page and in every side-browser page,
-  IPC `feedback:key`, `ui/feedback/press.ts`) or in the Android app volume up + down together – takes a fresh snapshot
-  and freezes the window in the **snapshot overlay** (16.11.2026, `FeedbackOverlay.tsx`: a modal dialog above every
-  other, the side browser's native view hidden under it, the shot at 1:1 with a transparent canvas on top – Pen, Box,
-  Undo – and a slim dock at the bottom, `FeedbackPanel.tsx`: Screenshot box, Recording and crash rows, the field with the
-  mic, Send or Save, the privacy line); holding talks. The report image is the shot flattened with its marks at Send.
-  The Android app gives the shot natively over its port (`requestNativeShot`); the iPhone web app and
-  browsers lay the dock over the live screen with "Add photo". Dictation in the form keeps its recording (`recording.ts`,
-  WebM Opus 12 kbit/s, MP4 on the iPhone; up to 4 takes, sealed with the report when they fit, else the warning
-  `AUDIO_DROPPED`); an Android crash report rides as `clientDiagnostics`; every report carries its origin line `client`
-  (`ui/feedback/client.ts`). **One way** (Einfach-Runde 29.11.2026; owner: "es gibt nicht den PC" – every device is
-  equal): each device writes its own report as one new row into the team's Firestore mailbox, sealed for the team's key
-  (`ui/feedback/direct.ts`, the letter built by `shared/feedback/payload.ts`; rules: anyone may create, nobody reads,
-  changes or deletes). A report waits in the page's outbox (`ui/feedback/outbox.ts`, IndexedDB by `clientId`) until
-  its row exists and goes by itself; a refused one goes back into the form. No relay through another device, no
-  runtime-kept report list. An agent's `feedback.report` writes the same letter itself (`runtime/feedback/report.ts`);
-  agents send anonymous feedback without private data when something in Autark fails (skill `system-doctor`).
-  `/feedback <text>` in a chat sends the same way. A confirmed send
-  closes the form and shows "Feedback sent · No. XXXXXXXX" in the status line. **The mailbox keeps its letters**
-  (16.11.2026, `inbox.ts`): every PC and company holding the team key gets every letter – fetched at start, when the
-  inbox opens, on Refresh and by `wf feedback receive`, never on a timer – and stores it with its screenshot and
-  recordings in `<data>/feedback-inbox/`; a letter leaves the mailbox only when the team removes the report, its mark's
-  keep time passes, or it is older than `LETTER_TTL_MS` (30 days, by Google's createTime; an old letter not here yet is
-  stored first). A removed report leaves an `<id>.gone` tombstone, and letters this key cannot open stay (up to 20, a
-  copy under `unreadable/`). The team reads them in Settings › Feedback › Inbox (`FeedbackInbox.tsx`, owner-only
-  `feedback.inbox*`; `feedback.inboxAudio {id, index}` plays a recording; the meta line names PC, company folder and
-  "dictated") or with `wf feedback list [--open] | show <no> | mark <no> done|irrelevant|open`; opened letters are
-  checked by `letter.ts` `itemOf`. The form shows the data summary and full `FeedbackPrivacy.tsx` notice before Send.
-  Canvas export keeps the flattened JPEG within 600,000 image bytes; an oversized complete envelope stays local rather
-  than dropping its screenshot. A send that is not confirmed leaves the report saved on the PC, and the form's action
-  cell then reads "Send again" (the same saved report with its screenshot goes out again).
+* **Feedback** (`shared/feedback.ts`): one function, `sendFeedback`, used by the page (desktop, phone, browser) and by an
+  agent's `feedback.report` (Trust AI mode): plain fields – text, time, optional screenshot, app version, device, company –
+  as one new document in the maker's Firestore (`resources/feedback/{receiver.json,firestore.rules}`: anyone may create,
+  nobody reads through the rules). Not end-to-end encrypted. The page is Settings › Feedback (`ui/settings/FeedbackPage.tsx`,
+  state in `ui/feedback/feedback.ts`); the megaphone opens it with a picture of the window. A report stays in the page's
+  storage until Firebase has it; while it waits its real error shows and it is tried every minute. **Receiving**
+  (`runtime/feedback/receive.ts`): the company whose vault holds the secret `feedback-service-account` reads the mailbox
+  every five minutes, turns each report into one team task (screenshot attached) and deletes the document.
 * **The always-on bubble and calls that keep going (19.11.2026, `.local/blase-call-20261119/`):**
   * Windows bubble (`main/float-bar*.ts`, `float-bar-place.ts`): right-click → Hide (`float-bar.json` `hidden`), back
     with Ctrl+Alt+N or the tray. One automatic screenshot per draft (only while the draft has none). "Call" starts the
@@ -3202,10 +3177,7 @@ area). On the phone, files open with the system app.
   (`lib/dialog.tsx` `setDialogSlot`/`DialogSlot`, its own top layer via `top-layer.ts`) – the feedback cell at its fixed
   spot, left out where the dialog's own box covers that spot; popovers stay open on a press at an element marked
   `data-keeps-popovers`, so the snapshot shows an open menu (§9 Feedback).
-* **First run** (`ui/onboarding`, `ui/tour`): the tour (code-made, `ui/tour/timeline.ts` one tour per variant –
-  `TOURS.desktop`, `TOURS.phone`: the shipped feedback flow – press to freeze, paint, talk or type, send; "Connect to my
-  other PC" beside Skip opens the connect card, §8; the Android app shows the phone variant once before pairing, bundled by
-  `scripts/tour-page.mjs` from `ui/tour/phone-page.tsx` into the app's `assets/tour.html`) → the AI card (the model
+* **First run** (`ui/onboarding`, `ui/tour`): a choice card (new company, or connect to my other PC) → the AI card (the model
   setup; one usable AI is needed to continue) → About you (name and company only). `onboarding.start` then writes two
   lines into the Manager's first chat in one transaction (`prompts/onboarding.md`, fallback `onboarding/brief.ts`
   `setupLines`): the start line as the person's own ("Sent by Autark when I clicked Start: I've just set up my company
@@ -3461,11 +3433,11 @@ All paths below `code/apps/desktop/src` unless stated.
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`chat.call`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
 | Shell, header, menus, settings | `ui/shell/*`, `ui/lib/{header,header-model,context-menu,dialog}.tsx`, `ui/lib/backdrop-dim.ts`, `ui/settings/*` (`SecurityPage.tsx`, `search-marks.ts`, `settings-words.ts`), `ui/styles/*`, `main/title-bar.ts` |
-| First run, feedback, repair | `ui/onboarding/*`, `ui/tour/*` (`phone-page.tsx` the phone tour, bundled by `scripts/tour-page.mjs`), `runtime/onboarding/*`, `ui/feedback/*` (`FeedbackOverlay.tsx` the snapshot overlay, `FeedbackPanel.tsx` its dock, `outbox.ts`, `press.ts`), `runtime/feedback/*`, `runtime/repair/*`, `ui/repair/*` |
+| First run, repair | `ui/onboarding/*`, `ui/tour/*` (the spotlight tour), `runtime/onboarding/*`, `runtime/repair/*`, `ui/repair/*` |
 | Rich answers | `shared/blocks/*`, `ui/blocks/*`, `ui/sandbox/wf.ts`, `ui/workspace/path-links.ts` (paths in messages) |
 | Updates, launcher, tray | `main/updates/*`, `main/updates-wiring.ts`, `main/launcher*.ts`, `main/tray.ts` |
 | wf terminal client | `runtime/wf-cli/*`, the agents' shim `runtime/engines/wf-shim.ts` |
-| Feedback mailbox and team inbox | `runtime/feedback/*` (`inbox.ts` the fetch and tombstones, `letter.ts` checks an opened letter), `runtime/wf-cli/feedback.ts` (`wf feedback list/show/mark`), `ui/feedback/FeedbackInbox.tsx`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
+| Feedback | `shared/feedback.ts`, `ui/feedback/*`, `ui/settings/FeedbackPage.tsx`, `runtime/feedback/*`, `runtime/tools/builtin/feedback.ts`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
 | Release environment | `code/scripts/desktop-release/` (tools and preflight only), `apps/desktop/scripts/package-desktop.mjs`, `scripts/nsis-build.mjs` |
 | Native release CI | `release-from-compiled.yml` packages Linux (AppImage and `.deb`; `linux-deb.yml` checks the `.deb` on pull requests that touch packaging) and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
 

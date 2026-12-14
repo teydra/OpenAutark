@@ -7,7 +7,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { askView } from '../../../src/shared/model/ask-view.ts';
-import { CARD_CHANGED, changedCard, waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import { todos } from '../../../src/runtime/agents/chat-out.ts';
 import { center, company } from '../task-center/fixture.ts';
 
@@ -62,27 +61,4 @@ test('an ask from before the round: no notes – its widget\'s why is the contex
   const confirm = h.tasks.create({ title: `${instructions.slice(0, 119)}…`, assigneeKind: 'human', createdBy: 'ag_tom', widget: { type: 'confirm', instructions } as never });
   assert.equal(askView(confirm, h.names).question, instructions);
   assert.equal(askView(confirm, h.names).context, '');
-});
-
-test('the waiting card says the whole question and its context; a stale card comes back with the current one', async () => {
-  const h = setup();
-  const id = String((await h.call('ag_tom', 'tasks.add', { title: 'Which certificate should I buy for signing?', for: 'person', notes: NOTES, ask: { type: 'choice', options: ['Sectigo OV', 'DigiCert EV'] } })).data?.taskId);
-  const waiter = h.tasks.create({ title: 'Sign the build', createdBy: 'ag_lea', assigneeId: 'ag_lea' });
-  h.tasks.update(waiter.id, { status: 'waiting', waitingOn: { on: 'task', ids: [id], why: 'Waits for the certificate' } }, 'ag_lea');
-  const all = () => h.tasks.list({ status: ['open', 'waiting'], includeSteps: true });
-  const [card] = waitingCards(all(), h.clock.now());
-  assert.equal(card.question, 'Which certificate should I buy for signing?');
-  assert.equal(card.context, NOTES);
-  // Meanwhile Lea's question changed: the old card's answer arrives with the card that stands now.
-  h.tasks.update(waiter.id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'Lea: Is the signing stick plugged in? I sign tonight.' } }, 'ag_lea');
-  let caught: unknown;
-  try { h.tasks.answerCard({ ids: card.taskIds, choice: 'Sectigo OV' }, HUMAN_ID); } catch (error) { caught = error; }
-  assert.equal((caught as Error)?.message, CARD_CHANGED);
-  const current = changedCard(caught);
-  assert.ok(current, 'the conflict carries the current card');
-  assert.deepEqual(current!.taskIds, [waiter.id]);
-  assert.equal(current!.question, 'Is the signing stick plugged in?');
-  assert.equal(current!.context, 'I sign tonight.');
-  assert.equal(h.tasks.get(id)?.status, 'open', 'nothing was answered');
-  assert.equal(changedCard(new Error('other')), undefined);
 });

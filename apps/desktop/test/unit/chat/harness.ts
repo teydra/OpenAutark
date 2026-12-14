@@ -10,11 +10,12 @@ import { ManualClock } from '../fakes.ts';
 import { ChatServiceImpl } from '../../../src/runtime/chat/service.ts';
 import { DeliveryServiceImpl } from '../../../src/runtime/chat/delivery.ts';
 import { TaskServiceImpl } from '../../../src/runtime/tasks/service.ts';
-import { TaskWatcher } from '../../../src/runtime/tasks/watch.ts';
+import { TaskOwnership } from '../../../src/runtime/tasks/ownership.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
-import { SchedulerImpl } from '../../../src/runtime/schedules/scheduler.ts';
+import { RuntimeClock } from '../../../src/runtime/wakes/clock.ts';
+import { TaskTimes } from '../../../src/runtime/tasks/due.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
-import type { DecisionService, Dispatcher, NotificationService, OrgService, RunJournal, RuntimeServices, Subconscious } from '../../../src/runtime/contracts.ts';
+import type { DecisionService, Dispatcher, NotificationService, OrgService, RunJournal, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { EventMap, EventName } from '../../../src/shared/api/events.ts';
 import type { AgentActivity, Run, RunItem, WakeReason } from '../../../src/shared/model/runs.ts';
@@ -96,7 +97,7 @@ export function fakeJournal() {
 }
 
 /** `db`: a database to run on (migrated here) instead of a new one in memory – a copy of a real company in a test that has one. */
-export function harness(options: { decisions?: DecisionService; subconscious?: Partial<Subconscious>; maxPerMinute?: number; runs?: RunJournal; db?: Db } = {}) {
+export function harness(options: { decisions?: DecisionService; maxPerMinute?: number; runs?: RunJournal; db?: Db } = {}) {
   const db = options.db ?? new Db(':memory:');
   migrate(db);
   const bus = new Bus(error => { throw error; });
@@ -119,7 +120,6 @@ export function harness(options: { decisions?: DecisionService; subconscious?: P
       activity: () => [...running],
     } as unknown as Dispatcher,
     decisions: options.decisions,
-    subconscious: options.subconscious as Subconscious | undefined,
     host: { onPower: (listener: (event: PowerEvent) => void) => { powerListeners.push(listener); return () => {}; } },
     log: { debug() {}, info() {}, warn() {}, error() {} },
     ...(options.runs ? { runs: options.runs } : {}),
@@ -133,9 +133,9 @@ export function harness(options: { decisions?: DecisionService; subconscious?: P
   services.delivery = delivery;
   const tasks = new TaskServiceImpl(services);
   services.tasks = tasks;
-  const ownership = new TaskWatcher(services, { set: () => 0, clear: () => {} }); // passes run when a test calls ownership.pass()
+  const ownership = new TaskOwnership(services); // passes run when a test calls ownership.pass()
   services.ownership = ownership;
-  const scheduler = new SchedulerImpl(services, { timers });
+  const scheduler = new RuntimeClock(services, { timers });
   services.scheduler = scheduler;
 
   const of = <E extends EventName>(event: E) => events.filter(e => e.event === event).map(e => e.data as EventMap[E]);
@@ -143,7 +143,9 @@ export function harness(options: { decisions?: DecisionService; subconscious?: P
     'SELECT agent_id, reason, conversation_id, task_id, note, due_at FROM wakes ORDER BY due_at, agent_id');
   /** 06.12.2026: the wakes due now – without a later one such as the lead's nudge for an unanswered line (chat/group-wake.ts NUDGE_MS). */
   const dueRows = () => wakeRows().filter((row) => row.due_at <= clock.now());
-  return { db, bus, clock, org, notified, urgent, running, events, of, timers, powerListeners, services, wakes, chats, delivery, tasks, ownership, scheduler, wakeRows, dueRows };
+  const times = new TaskTimes(services); // tasks' times: a test calls ring() at the clock it set
+  const ring = (): number => { const before = notified.length; times.run(clock.now()); return notified.length - before; };
+  return { db, bus, clock, org, notified, urgent, running, events, of, timers, powerListeners, services, wakes, chats, delivery, tasks, ownership, scheduler, times, ring, wakeRows, dueRows };
 }
 
 export const tick = () => new Promise<void>(resolve => setImmediate(resolve));

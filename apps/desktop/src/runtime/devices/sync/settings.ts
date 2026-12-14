@@ -22,10 +22,10 @@ import { isSettingsSection, isStoredVoiceName, unknownKeys } from '../../setting
 /** The keys each section carries as one unit – what PCs since 0.3.13 send in it (frozen 22.11.2026: never changed). */
 const BASE: Readonly<Record<string, readonly string[]>> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
-  preferences: ['theme', 'enterSends', 'openAtLogin', 'autoDownloadUpdates'],
+  preferences: ['theme', 'enterSends', 'openAtLogin'],
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
   voice: ['ttsVoice', 'vocabulary', 'realtime', 'talker', 'localStt', 'localTts'],
-  routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'embeddings', 'costMode', 'allowPaidFallback'],
+  routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'costMode', 'allowPaidFallback'],
   day: ['workStart', 'workEnd', 'bufferMin', 'planAt', 'aiHelps'],
   calendar: ['googleClientId', 'googleSecretId'],
   lifecycle: ['retention'],

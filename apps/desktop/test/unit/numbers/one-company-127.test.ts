@@ -30,7 +30,9 @@ test('migration 127: token-only browsers and person phones from before join the 
   numberMissing(db, T + 40); // the start before this release numbered what it found
   assert.deepEqual({ ...db.get<Record<string, unknown>>('SELECT n, user_n FROM devices WHERE id = ?', ['dev_annaphone']) }, { n: 2, user_n: 1 }, 'before: Anna\'s phone numbered as the owner\'s');
 
-  migrate(db);
+  migrate(db, { until: 127 });
+  assert.deepEqual(db.all('SELECT device FROM sync_seen ORDER BY device').map((r) => ({ ...r })), [{ device: 1 }], 'no vector of "another company" stays');
+  migrate(db); // the old vectors' table goes with 142
   const anna = db.get<{ n: number }>(`SELECT n FROM users WHERE ref = 'per_anna0001'`)!.n;
   const row = (id: string) => db.get<{ kind: string; n: number | null; user_n: number | null; allow: string }>('SELECT kind, n, user_n, allow FROM devices WHERE id = ?', [id]);
   assert.deepEqual({ ...row('dev_annaphone') }, { kind: 'phone', n: 2, user_n: anna, allow: '{"personId":"per_anna0001"}' }, 'Anna\'s phone is hers – her row says so');
@@ -38,7 +40,6 @@ test('migration 127: token-only browsers and person phones from before join the 
   assert.deepEqual({ ...row('dev_ownbrowser') }, { kind: 'browser', n: 4, user_n: 1, allow: '{}' }, 'an owner\'s browser token: the owner\'s device');
   assert.equal(row('dev_gone'), undefined, 'a revoked token makes nothing');
   assert.deepEqual(new PersonTokens(db, { now: () => T }).devices('per_anna0001').map((device) => device.id), ['dev_annaphone', 'dev_annabrowser'], 'a person\'s devices are their rows');
-  assert.deepEqual(db.all('SELECT device FROM sync_seen ORDER BY device').map((r) => ({ ...r })), [{ device: 1 }], 'no vector of "another company" stays');
   assert.ok(db.all<{ name: string }>('PRAGMA table_info(users)').some((column) => column.name === 'facts'));
   assert.equal(phoneScope({ db, numbers: () => undefined }, 'dev_annaphone')?.kind, 'person', 'without numbers the row names the person – never the owner\'s scope');
 });

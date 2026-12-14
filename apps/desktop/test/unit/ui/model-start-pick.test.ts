@@ -53,9 +53,8 @@ test('MUST 2: one rule for "this model has an account" – the router, the pins 
   assert.equal(servesModel(account('acc_other'), haiku), false, 'not one of the model\'s accounts');
   assert.equal(servesModel(account('acc_x', { provider: 'codex' }), haiku), false, 'another provider');
   const root = path.resolve(ui, '../runtime/routing');
-  assert.match(readFileSync(path.join(root, 'unfit.ts'), 'utf8'), /s\.accounts\.list\(\)\.some\(\(account\) => servesModel\(account, model\)\)/);
   assert.match(readFileSync(path.join(root, 'pins.ts'), 'utf8'), /\.filter\(\(account\) => servesModel\(account, model\)\)/);
-  assert.match(readFileSync(path.join(root, 'pool.ts'), 'utf8'), /\.filter\(\(account\) => servesModel\(account, model\)\n/);
+  assert.match(readFileSync(path.join(root, 'router.ts'), 'utf8'), /servesModel\(account, model\)/);
   assert.match(read('lib/model-name.ts'), /accountList\.some\(\(account\) => servesModel\(account, model\)\)/);
 });
 

@@ -84,7 +84,7 @@ async function image(request: GenerationRequest, target: GenerationTarget, ctx: 
 async function speech(request: GenerationRequest, target: GenerationTarget, ctx: GenerationContext): Promise<Generated> {
   const what = 'Speech generation';
   if (speechRetired(target.account.provider, target.model)) {
-    throw unusable(`OpenAI turned ${target.model} off on 06.01.2027. Choose another speech model (Settings › Models › Text to speech).`);
+    throw unusable(`OpenAI turned ${target.model} off on 06.01.2027. Ask the AI to choose another speech model.`);
   }
   const url = `${base(target, what)}/audio/speech`;
   const format = SPEECH_FORMATS[request.format ?? 'mp3'] ? request.format ?? 'mp3' : 'mp3';

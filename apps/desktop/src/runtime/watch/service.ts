@@ -1,16 +1,15 @@
-// 3.4.53 Watch: keeps the watches that need something running – pages read on the scheduler's one timer (a job of the
+// 3.4.53 Watch: keeps the watches that need something running – pages read on the clock's one timer (a job of the
 // runtime's own, every minute: each URL is read when its own time has come, page.ts) and an fs.watch per folder watch
 // (folder.ts, debounced), and – on that same minute, 3.1.216 – the notifications of every phone that has a notification watch
-// (notification.ts: the PC pulls, one call per phone). It follows the schedules: a watch made, changed, ended or removed (bus schedule.*) is picked up
+// (notification.ts: the PC pulls, one call per phone). It follows the tasks: a watch made, changed or ended (bus task.*) is picked up
 // or dropped at once, and a new page or folder watch takes its first look right away. Mail (mail.ts) and hook (hook.ts)
 // watches need nothing running: the mail report and the HTTP request bring their change.
-// A watch past its `until` ends at the next sync (each minute), also when nothing changed (Vera's review).
 // Owns: those watchers and their lifecycle. Never: fires a watch itself (fire.ts does) or keeps state outside the kv table.
 
 import { watch as fsWatch, type FSWatcher } from 'node:fs';
 import type { Timers } from '../../shared/flow/timers.ts';
 import { realTimers } from '../flow/timers.ts';
-import { watchesHere, watchesOver, type WatchDeps } from './fire.ts';
+import { watchesHere, type WatchDeps } from './fire.ts';
 import { DEBOUNCE_MS, seeFolder } from './folder.ts';
 import { PageReader, type PageFetch } from './page.ts';
 import { NoticeReader } from './notification.ts';
@@ -50,7 +49,7 @@ export class Watches {
 
   start(): void {
     const sync = () => { if (!this.stopped) this.sync(); };
-    this.off.push(this.s.bus.on('schedule.upserted', (schedule) => { if (schedule?.spec?.watch) sync(); }), this.s.bus.on('schedule.removed', sync));
+    this.off.push(this.s.bus.on('task.upserted', (task) => { if (task.ledger.watch || this.folders.has(task.id)) sync(); }), this.s.bus.on('task.removed', sync));
     this.off.push(this.s.scheduler.every(60_000, this.s.clock.now(), () => this.tick()));
     this.sync();
   }
@@ -67,10 +66,9 @@ export class Watches {
     await Promise.all([this.pages.check(), this.notices.check()]);
   }
 
-  /** Ends the watches past their `until`; holds a watcher for every folder watch that runs here, drops the rest; a new page watch is read soon. */
+  /** Holds a watcher for every folder watch that runs here, drops the rest; a new page watch is read soon. */
   sync(): void {
-    for (const id of watchesOver(this.s)) this.s.scheduler.update(id, { active: false }); // over: ended, not paused (no `by`)
-    const wanted = new Map(watchesHere(this.s, 'folder').map((watch) => [watch.id, watch.spec.watch.folder]));
+    const wanted = new Map(watchesHere(this.s, 'folder').map((watch) => [watch.id, watch.on.folder]));
     for (const [id, held] of this.folders) if (wanted.get(id) !== held.folder) this.drop(id);
     for (const [id, folder] of wanted) {
       const held = this.folders.get(id) ?? { folder };

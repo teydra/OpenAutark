@@ -3,12 +3,12 @@
 // where a handle becomes its value and the chat attachment lines. Every entry is for every agent.
 // F19 (owner 15.11.2026: the AI finds a password by a word search, the most used ones offered directly, tags as words): one
 // word index per runtime (knowledge/words.ts, as the memory and the catalog search: bm25 over the name with its id's words 10,
-// the purpose 4, tags, route, source, kind and field names 1 – umlauts folded, prefixes, light stems and the DE/EN vocabulary),
+// the purpose 4, tags, route, source, kind and field names 1 – umlauts folded, prefixes and light stems),
 // an entry's version the hash of that metadata. rankSecrets orders an id named in the query first, then the entries holding
 // the most of its words (B-080; a word of 2 letters or a number counts as a whole word, one letter only when nothing longer is
 // asked), then bm25 in tenths, then use – how often (migration 103), then how lately – and the name; without a query the
-// entries in use lead. secrets.list reads that ranking; a find (knowledge.find, the look before a turn – find/secrets.ts), whose
-// text is often a whole message, takes the hits it names – a word in the name, id or tags, or the id – by bm25 first
+// entries in use lead. secrets.list reads that ranking; a find (knowledge.find – knowledge/search.ts), whose
+// text can be long, takes the hits it names – a word in the name, id or tags, or the id – by bm25 first
 // (secretFinds), at most SECRET_FINDS.
 // Owns: these projections, the index and the ranking. Never: reads ciphertext, decrypts a value or puts one into the index,
 // or treats a description as a permission.
@@ -16,10 +16,8 @@ import { createHash } from 'node:crypto';
 import { SECRET_GROUP_TEMPLATES, type SecretGroup, type SecretInfo } from '../../shared/model/security.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { foldText, searchTokens } from '../knowledge/normalize.ts';
-import { expandQuery } from '../knowledge/query-rewrite.ts';
 import { stem } from '../../shared/text/normalize.ts';
 import { QUERY_WORDS, WordIndex, type WordDoc } from '../knowledge/words.ts';
-import { queryTokens } from '../subconscious/text.ts';
 
 /** Where a handle becomes its value – secrets.list's description and note, and an opened catalog entry. */
 export const SECRET_WHERE = 'A handle "secret://<id>" becomes the value in browser.act, computer.type, computer.act set_value, phone.type, shell.exec env, web.fetch headers and connector files; my engine\'s own shell passes it on as plain text.';
@@ -105,8 +103,8 @@ const WORD = /[^\p{L}\p{N}]+/u;
 const EDGES = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 
 /**
- * The words of a query (folded, stopwords out; single letters only when nothing longer is asked); a long text (a whole message
- * before a turn) by its QUERY_WORDS most salient words, as the word index reads it.
+ * The words of a query (folded, stopwords out; single letters only when nothing longer is asked), the first QUERY_WORDS of a
+ * long one, as the word index reads it.
  */
 export function queryTerms(query: string): Term[] {
   const terms: Term[] = [];
@@ -116,8 +114,8 @@ export function queryTerms(query: string): Term[] {
     if (/[\p{L}\p{N}][.@/:][\p{L}\p{N}]/u.test(phrase) && !phrase.startsWith('secret:')) terms.push({ phrase }); else words.push(part);
   }
   const all = searchTokens(words.join(' '));
-  for (const token of all.length > QUERY_WORDS ? queryTokens(words.join(' '), QUERY_WORDS) : all) {
-    terms.push(token.length >= 3 && !/^\d+$/.test(token) ? { starts: [...new Set([token, stem(token), ...expandQuery(token).added])] } : { whole: token });
+  for (const token of all.slice(0, QUERY_WORDS)) {
+    terms.push(token.length >= 3 && !/^\d+$/.test(token) ? { starts: [...new Set([token, stem(token)])] } : { whole: token });
   }
   if (terms.length) return terms;
   return [...new Set(foldText(query).split(WORD).filter((token) => token.length === 1 && !['a', 'i'].includes(token)))].map((whole) => ({ whole }));
@@ -204,13 +202,6 @@ export function secretFinds(services: Pick<RuntimeServices, 'secrets'>, text: st
     .sort((a, b) => Number(b.exact) - Number(a.exact) || Math.round(b.score * 10) - Math.round(a.score * 10) || b.held - a.held || byUse(a, b)
       || b.score - a.score || a.entry.label.localeCompare(b.entry.label))
     .slice(0, limit);
-}
-
-/** The best entries for a text as catalog lines (redacted), for the subconscious's knowledge.find. */
-export function findSecretLines(services: Pick<RuntimeServices, 'secrets'>, query: string, limit = SECRET_FINDS): string[] {
-  let hits: SecretHit[] = [];
-  try { hits = secretFinds(services, query, limit); } catch { return []; }
-  return hits.map((hit) => `- ${services.secrets.redact(catalogLine(hit.entry, hit.entry.handles))}`);
 }
 
 /** The chat attachment lines of the secrets a message names (current metadata; ids that are gone are left out). */

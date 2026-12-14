@@ -1,0 +1,157 @@
+// The change list of this device: the one thing linked devices sync from. Table `feed` holds one line per synced thing
+// (kind, id): `seq` – its place in this device's list (every change moves it to the end), `at` and `by` – when and on
+// which device that change was made (the newest wins), `gone` – it was removed. Table rows are noted by TEMP triggers on
+// this connection, so no write is missed, whoever makes it; everything that is no table row (secrets, settings, files …)
+// is noted with `touch` when its content hash changed. Another device asks for "the lines after my position" (pull.ts).
+// `l` is a logical time: a local change takes one more than the largest this device holds, so a device that comes back
+// with an old copy does not roll back what the others changed meanwhile, whatever its clock says (feedback 3B932279).
+// Owns: the table and its triggers. Never: sends, applies or decides access.
+
+import { createHash, randomUUID } from 'node:crypto';
+import type { Db } from '../../db/database.ts';
+import { KvRepo } from '../../store/kv.ts';
+import { TABLES } from './tables.ts';
+
+export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
+export interface Version { l: number; at: number; by: string; gone?: boolean; h?: string }
+
+interface Row { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: number; h: string }
+const entry = (row: Row): Entry => ({ kind: row.kind, id: row.id, seq: Number(row.seq), l: Number(row.l), at: Number(row.at), by: row.by, gone: Boolean(row.gone), h: row.h });
+
+/** A stable hash of a JSON value (object keys sorted) – what tells a real change from an event that changed nothing. */
+export function hashOf(value: unknown): string {
+  const stable = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(stable);
+    if (!item || typeof item !== 'object') return item;
+    return Object.fromEntries(Object.keys(item).sort().map((key) => [key, stable((item as Record<string, unknown>)[key])]));
+  };
+  return createHash('sha1').update(JSON.stringify(stable(value) ?? null)).digest('hex');
+}
+
+const NEXT = '(SELECT COALESCE(MAX(seq), 0) + 1 FROM feed)';
+const CLOCK = '(SELECT COALESCE(MAX(l), 0) + 1 FROM feed)';
+const SELF = "COALESCE((SELECT id FROM devices WHERE self = 1), '')";
+
+/** The statement of a trigger body: the line of (kind, key) moves to the end of the list with this change. */
+const note = (kind: string, key: string, gone: 0 | 1, where = 'true') =>
+  `INSERT INTO feed (kind, id, seq, l, at, by, gone) SELECT '${kind}', ${key}, ${NEXT}, ${CLOCK}, feed_now(), ${SELF}, ${gone} WHERE ${where}
+     ON CONFLICT (kind, id) DO UPDATE SET seq = excluded.seq, l = excluded.l, at = excluded.at, by = excluded.by, gone = excluded.gone;`;
+
+export class Feed {
+  private readonly db: Db;
+  private readonly now: () => number;
+
+  constructor(db: Db, now: () => number) {
+    this.db = db;
+    this.now = now;
+  }
+
+  get(kind: string, id: string): Entry | undefined {
+    const row = this.db.get<Row>('SELECT * FROM feed WHERE kind = ? AND id = ?', [kind, id]);
+    return row ? entry(row) : undefined;
+  }
+
+  /** The position of the newest change. */
+  latest(): number {
+    return Number(this.db.get<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM feed')?.seq ?? 0);
+  }
+
+  /** The kinds that have lines. */
+  names(): string[] {
+    return this.db.all<{ kind: string }>('SELECT DISTINCT kind FROM feed').map((row) => row.kind);
+  }
+
+  /** The logical time of the next local change. */
+  clock(): number {
+    return Number(this.db.get<{ l: number | null }>('SELECT MAX(l) AS l FROM feed')?.l ?? 0) + 1;
+  }
+
+  /** The lines after position `seq`, oldest first. */
+  after(seq: number, limit: number): Entry[] {
+    return this.db.all<Row>('SELECT * FROM feed WHERE seq > ? ORDER BY seq LIMIT ?', [seq, limit]).map(entry);
+  }
+
+  /** How many lines follow position `seq`. */
+  count(seq: number): number {
+    return Number(this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feed WHERE seq > ?', [seq])?.n ?? 0);
+  }
+
+  /** Writes the line of (kind, id) as given, at the end of the list. */
+  put(kind: string, id: string, version: Version): void {
+    this.db.run(
+      `INSERT INTO feed (kind, id, seq, l, at, by, gone, h) VALUES (?, ?, ${NEXT}, ?, ?, ?, ?, ?)
+       ON CONFLICT (kind, id) DO UPDATE SET seq = excluded.seq, l = excluded.l, at = excluded.at, by = excluded.by, gone = excluded.gone, h = excluded.h`,
+      [kind, id, version.l, version.at, version.by, version.gone ? 1 : 0, version.h ?? ''],
+    );
+  }
+
+  /** A local change of a thing that is no table row: noted when its hash or removal differs from its line. */
+  touch(kind: string, id: string, change: { gone: boolean; h: string; by: string }): boolean {
+    const old = this.get(kind, id);
+    if (old ? old.h === change.h && old.gone === change.gone : change.gone) return false;
+    this.put(kind, id, { ...change, l: this.clock(), at: this.now() });
+    return true;
+  }
+
+  /** Sends lines again (same version): the ids of `kinds` that are `id` or start with `id:`. */
+  bump(kinds: readonly string[], id: string): void {
+    this.db.run(
+      `UPDATE feed SET seq = n.s FROM (
+         SELECT kind, id, (SELECT MAX(seq) FROM feed) + ROW_NUMBER() OVER (ORDER BY seq) AS s FROM feed
+          WHERE kind IN (${kinds.map(() => '?').join(', ')}) AND (id = ? OR substr(id, 1, ?) = ?)
+       ) n WHERE feed.kind = n.kind AND feed.id = n.id`,
+      [...kinds, id, id.length + 1, `${id}:`],
+    );
+  }
+
+  /** The id of this list: a device that holds a position in another one starts from zero. */
+  epoch(): string {
+    const kv = new KvRepo(this.db);
+    let epoch = kv.get<string>('sync.feed', 'epoch');
+    if (!epoch) kv.set('sync.feed', 'epoch', (epoch = randomUUID()), this.now());
+    return epoch;
+  }
+
+  /** Ids that moved to new numbers (runtime/numbers): their lines keep their place under the new id. */
+  renamed(ids: ReadonlyArray<readonly [string, string]>): void {
+    for (const [from, to] of ids) this.db.run("UPDATE OR REPLACE feed SET id = ? WHERE id = ? AND kind NOT IN ('users', 'devices')", [to, from]);
+  }
+
+  /**
+   * Notes every change of the shared tables from now on (TEMP triggers: this connection only) and adds the rows that have
+   * no line yet, with the time the row says. Returns the off switch.
+   */
+  watch(): () => void {
+    this.db.raw.function('feed_now', () => this.now());
+    const names: string[] = [];
+    const trigger = (name: string, when: string, body: string) => {
+      this.db.exec(`DROP TRIGGER IF EXISTS temp.${name}; CREATE TEMP TRIGGER ${name} ${when} BEGIN ${body} END;`);
+      names.push(name);
+    };
+    const changed = (columns: readonly string[]) => columns.map((column) => `OLD."${column}" IS NOT NEW."${column}"`).join(' OR ');
+    for (const table of TABLES) {
+      const key = table.key ?? 'id';
+      const all = this.db.all<{ name: string }>(`PRAGMA table_info(${table.name})`).map((column) => column.name);
+      const skipped = new Set([key, ...(table.skip ?? []), ...(table.soft ?? [])]);
+      const columns = all.filter((column) => !skipped.has(column));
+      trigger(`feed_ins_${table.name}`, `AFTER INSERT ON main.${table.name}`, note(table.name, `NEW.${key}`, 0));
+      if (columns.length) trigger(`feed_upd_${table.name}`, `AFTER UPDATE OF ${columns.map((column) => `"${column}"`).join(', ')} ON main.${table.name} WHEN ${changed(columns)}`, note(table.name, `NEW.${key}`, 0));
+      trigger(`feed_del_${table.name}`, `AFTER DELETE ON main.${table.name}`, note(table.name, `OLD.${key}`, 1));
+      // Rows written before (the first start, a repair by hand): the time the row itself says, so the newer side wins.
+      const at = all.includes('updated_at') ? 'COALESCE(t.updated_at, 0)' : all.includes('created_at') ? 'COALESCE(t.created_at, 0)' : '0';
+      this.db.run(
+        `INSERT INTO feed (kind, id, seq, l, at, by, gone)
+         SELECT ?, t.${key}, (SELECT COALESCE(MAX(seq), 0) FROM feed) + ROW_NUMBER() OVER (ORDER BY ${all.includes('created_at') ? 't.created_at, ' : ''}t.${key}), ${at}, ${at}, '', 0
+           FROM ${table.name} t WHERE NOT EXISTS (SELECT 1 FROM feed f WHERE f.kind = ? AND f.id = t.${key})`,
+        [table.name, table.name],
+      );
+    }
+    // A chat travels with its members, the owner's read marks as their own line.
+    const chat = (row: string) => `EXISTS (SELECT 1 FROM conversations WHERE id = ${row}.conversation_id)`;
+    trigger('feed_ins_members', 'AFTER INSERT ON main.members', note('conversations', 'NEW.conversation_id', 0, chat('NEW')));
+    trigger('feed_upd_members', `AFTER UPDATE OF kind, role, joined_at, left_at ON main.members WHEN ${changed(['kind', 'role', 'joined_at', 'left_at'])}`, note('conversations', 'NEW.conversation_id', 0, chat('NEW')));
+    trigger('feed_del_members', 'AFTER DELETE ON main.members', note('conversations', 'OLD.conversation_id', 0, chat('OLD')));
+    trigger('feed_read_members', "AFTER UPDATE OF read_seq ON main.members WHEN OLD.read_seq IS NOT NEW.read_seq AND NEW.kind <> 'agent'", note('reads', 'NEW.conversation_id', 0, chat('NEW')));
+    return () => { for (const name of names) this.db.exec(`DROP TRIGGER IF EXISTS temp.${name}`); };
+  }
+}

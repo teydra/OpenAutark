@@ -1,23 +1,22 @@
-// Umzug 21.11.2026 (owner: an agent lives on one PC at a time and its record goes with it): what this PC does when an
+// Umzug 21.11.2026 (owner: an agent lives on one PC at a time): what this PC does when an
 // agent's PC changes – whoever changed it (agents.update device, the person in the app, a synced agents row, a takeover
 // here – devices/sync/takeover.ts, attached by startMoves).
 // - It left this PC: its work here stops at once like the person's Stop – the main-lane turn and its call in flight are
 //   cut (review M5), except the agent's own agents.update device call, whose turn ends right after it returns – with a
-//   continue-wake, and its parts stop (dispatcher.leave); then its record goes to my other PCs (devices/sync/ledger.ts
-//   flushLedger), and only then its wakes go to its new PC – sync/wakes.ts handOver holds them while the agent is `leaving`.
+//   continue-wake, and its parts stop (dispatcher.leave); then its wakes go to its new PC (which first takes what this one
+//   has new) – sync/wakes.ts handOver holds them while the agent is `leaving`.
 //   Its parts that had not ended stop with their reason first, and the hand-over answer carries its split groups, parts and
 //   result texts (splits/handover.ts; 11.12.2026), which the new PC writes when it arrives – a group id still works there.
 //   Part 2: an agent whose row names its homes keeps this PC as one of them (stayHome), and its
 //   browser sign-ins and home-project changes still waiting here go to its other homes (devices/sync/kinds/homes.ts homesNow).
-// - It came here: its native sessions here are stale (the next turn rebuilds them from the record), and it reads one line – the move line, or, when the PC it came from
+// - It came here: its native sessions here are stale (the next turn starts fresh from its chats, tasks and memory – the
+//   working context of a session stays on the PC it ran on), and it reads one line – the move line, or, when the PC it came from
 //   is out of reach (a takeover), the takeover line only (review L5). When the PC it came from is one of mine and online,
 //   this PC asks it once for the hand-over (peer method agents.handover, 'ceo' links – and, Konrad 26.11.2026, an employee's
-//   PC the company moved the agent to, which gets its record and the plans it shares that way): that PC answers when its leave
-//   is done – the turn ended, the parts stopped, the record flushed – and hands over the notes that still waited for the
-//   agent there (review L4), so the first turn here starts on the whole record. Meanwhile the agent is `arriving` (the
+//   PC the company moved the agent to): that PC answers when its leave is done – the turn ended, the parts stopped – and
+//   hands over the notes that still waited for the agent there (review L4). Meanwhile the agent is `arriving` (the
 //   dispatcher starts nothing for it, its wakes wait); no answer within HANDOVER_MS or a dropped link: it goes on with what
-//   is here (one info line; a late tail comes as record units and merges by id, kinds/record.ts). Then the originals its record names come
-//   (fetchOriginals) and the wakes that waited here run.
+//   is here (one info line). Then the wakes that waited here run.
 // - noteMove: the one line an agent reads at the start of its next turn here about where it runs – a repair note of its
 //   main thread, read by that turn whatever woke it; a newer line replaces the older one of its kind (arrival, back,
 //   branch – different kinds stand together); never a wake of its own.
@@ -25,7 +24,7 @@
 //   (devices.bye), so nobody waits out the takeover.
 // - moveRefused: the one reason a move is refused (the tool and the app): that PC of mine cannot be reached now.
 // Owns: these reactions, the hand-over request and answer, the quit's moves and the move line. Never: otherwise decides
-// where an agent runs (its row does), dials a PC that is not online or logs record text.
+// where an agent runs (its row does), dials a PC that is not online or logs what it did.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -36,7 +35,6 @@ import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { LinkKind } from '../devices/mesh.ts';
 import { homeElsewhere, isCeoPc, linkOf, liveHomes, nextHome, selfId } from '../devices/sync/home.ts';
-import { fetchOriginals, flushLedger } from '../devices/sync/ledger.ts';
 import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
 import { announceWakes, goneLine, Takeover, type TakeoverDeps } from '../devices/sync/takeover.ts';
@@ -94,11 +92,10 @@ export function movingMyself(s: RuntimeServices, agentId: string, runId: string)
 }
 
 /**
- * The kinds of move line: an arrival here (moved, or gone on after a takeover), the old PC being back, and the record sync's
- * line about another PC's work appended to the record (ledger.ts, a branch). A newer line replaces the older of its kind;
- * lines of different kinds stand together.
+ * The kinds of move line: an arrival here (moved, or gone on after a takeover) and the old PC being back. A newer line replaces
+ * the older of its kind; lines of different kinds stand together.
  */
-export type MoveLine = 'arrival' | 'back' | 'branch';
+export type MoveLine = 'arrival' | 'back';
 
 /** The move lines still waiting for `agentId` here, by kind (kv). */
 const linesOf = (kv: KvRepo, agentId: string): Partial<Record<MoveLine, string>> => {
@@ -106,11 +103,8 @@ const linesOf = (kv: KvRepo, agentId: string): Partial<Record<MoveLine, string>>
   return value && typeof value === 'object' ? value as Partial<Record<MoveLine, string>> : {};
 };
 
-/**
- * The line `agentId` reads at the start of its next turn here; replaces the line of the same `kind` still waiting there.
- * `kind` defaults to 'branch' – the one caller outside this module is the record sync (ledger.ts).
- */
-export function noteMove(s: RuntimeServices, agentId: string, text: string, kind: MoveLine = 'branch'): void {
+/** The line `agentId` reads at the start of its next turn here; replaces the line of the same `kind` still waiting there. */
+export function noteMove(s: RuntimeServices, agentId: string, text: string, kind: MoveLine): void {
   try {
     const kv = new KvRepo(s.db);
     const lines = linesOf(kv, agentId);
@@ -125,11 +119,11 @@ export function noteMove(s: RuntimeServices, agentId: string, text: string, kind
 
 const pcName = (s: RuntimeServices, id: string) => new DevicesRepo(s.db).get(id)?.name ?? id;
 
-/** Why `agentId` cannot move to `deviceId` now – one of my PCs that cannot be reached, so its record cannot go –, else undefined. */
+/** Why `agentId` cannot move to `deviceId` now – one of my PCs that cannot be reached –, else undefined. */
 export function moveRefused(s: RuntimeServices, agentId: string, deviceId: string | undefined): string | undefined {
   try {
     if (!deviceId || deviceId === selfId(s.db) || deviceId === homeElsewhere(s, agentId) || !isCeoPc(s.db, deviceId) || s.devices.online(deviceId)) return undefined;
-    return `${pcName(s, deviceId)} cannot be reached right now, so the record cannot go there – nothing changed.`;
+    return `${pcName(s, deviceId)} cannot be reached right now, so it cannot move there – nothing changed.`;
   } catch {
     return undefined;
   }
@@ -153,7 +147,7 @@ function stayHome(s: RuntimeServices, agentId: string): void {
   }
 }
 
-/** The agent now runs on `to`: what it runs here stops, its record goes, then its wakes. */
+/** The agent now runs on `to`: what it runs here stops, then its wakes go. */
 export function leaveHere(s: RuntimeServices, agentId: string, to: string): Promise<void> {
   const { leaving, leaves, own } = stateOf(s);
   leaving.add(agentId);
@@ -163,7 +157,6 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
       stopForMove(s, agentId); // its parts that have not ended stop with their reason; the ones that did keep their results for the hand-over
       const stopped = s.dispatcher.leave ? await within(s.dispatcher.leave(agentId, CUT_NOTE, ownRun), LEAVE_WAIT_MS, true) : false;
       stayHome(s, agentId);
-      await flushLedger(s, agentId);
       await homesNow(s, agentId);
       s.log.info('agent moved away', { agentId, to, stopped });
     } catch (error) {
@@ -214,18 +207,17 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
     dropSessions(s.db, agentId);
     const kind = linkOf(new DevicesRepo(s.db).get(from))?.kind;
     const ceo = kind === 'ceo';
-    // Konrad 24.11.2026: a company agent may move between the company's PC and an employee's PC. 26.11.2026 (point 2): from the
-    // company's PC its record comes along when that PC answers the hand-over (an older release does not); nothing goes back.
+    // Konrad 24.11.2026: a company agent may move between the company's PC and an employee's PC; its work there stays there.
     const reachable = (ceo || kind === 'employer') && s.devices.online(from);
     const since = `Since ${clockText(s.clock.now(), profileZone(s))} I run on ${pcName(s, selfId(s.db))}, moved from ${pcName(s, from)}`;
-    const line = (came: boolean) => (came ? `${since}; my record came with me.`
-      : kind && !ceo ? `${since}; my record did not come with me – what I did on ${pcName(s, from)} stays there.` : goneLine(s, from));
+    const line = (came: boolean) => (came ? `${since}; my chats, tasks and memory are here.`
+      : kind && !ceo ? `${since}; what I did on ${pcName(s, from)} stays there.` : goneLine(s, from));
     if (ceo || !reachable) noteMove(s, agentId, line(reachable), 'arrival');
     s.log.info('agent moved here', { agentId, from });
     if (reachable) {
       arriving.add(agentId);
       const answer = await within(s.devices.call(from, HANDOVER_METHOD, { agentId }, undefined, HANDOVER_MS), HANDOVER_MS, undefined);
-      if (answer === undefined) s.log.info('hand-over not answered, going on with the record here', { agentId, from });
+      if (answer === undefined) s.log.info('hand-over not answered, going on with what is here', { agentId, from });
       if (!ceo) noteMove(s, agentId, line((answer as { ok?: unknown } | undefined)?.ok === true), 'arrival');
       const notes = notesIn(answer);
       if (notes.length) saveRepairNotes(s, agentId, MAIN_THREAD, notes);
@@ -237,7 +229,6 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
     arriving.delete(agentId);
     announceWakes(s, agentId);
   }
-  await fetchOriginals(s, agentId).catch(() => undefined);
 }
 
 /** Resolves once `agentId`'s row here says it runs elsewhere (the watcher has started its leave then), or after `ms`. */

@@ -31,7 +31,7 @@ import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { EngineFile, EngineTurnInput } from '../engines/types.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import { tierRank } from '../routing/score.ts';
+import { tierRank } from '../routing/pool.ts';
 import { GENERATED_MAX_BYTES, imageMime } from './generate-http.ts';
 import type { Generated, GenerationRequest } from './providers/types.ts';
 import { accountPaidError, assertChargeAllowed, paidSince, withinPlan } from '../accounts/paid-lock.ts';

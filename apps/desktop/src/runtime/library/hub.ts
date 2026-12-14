@@ -19,7 +19,7 @@ import { gunzipSync } from 'node:zlib';
 import type { RuntimeServices } from '../contracts.ts';
 import { CATALOG_ASSET, CATALOG_META, GITHUB_RAW, hashForm, LIBRARY_CATALOG_URL, LIBRARY_INDEX_URL, type CatalogRow, type LibraryKind, type LibraryNote } from '../../shared/model/library.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
-import { documentsUrl } from '../feedback/drop.ts';
+import { documentsUrl } from '../../shared/feedback.ts';
 import { readReceiver } from '../feedback/receiver.ts';
 import { request } from '../feedback/transport.ts';
 import { libraryKey, shareText, signalText } from './key.ts';

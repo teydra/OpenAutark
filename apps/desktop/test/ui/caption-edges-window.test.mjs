@@ -197,13 +197,13 @@ test('caption edges share the existing header row', { timeout: 180_000 }, async 
           const search = page.locator('.mobile-top [data-cell=search] button');
           await expectStable(page, ['.mobile-top', '.mobile-top .frame-header-title'], () => search.click());
           await page.keyboard.press('Escape');
-          await page.locator('dialog.palette[open]').waitFor({ state: 'hidden' });
+          await page.locator('.panel-view.palette').waitFor({ state: 'hidden' });
           await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
-          await page.locator('dialog.palette[open]').waitFor();
+          await page.locator('.panel-view.palette').waitFor();
           await page.waitForTimeout(250); // sheet entry animation
-          assert.equal((await page.locator('dialog.palette').boundingBox()).y, 48, 'palette stays below the caption row');
+          assert.equal((await page.locator('.panel-view.palette').boundingBox()).y, 48, 'palette stays below the caption row');
           await page.keyboard.press('Escape');
-          await page.locator('dialog.palette[open]').waitFor({ state: 'hidden' });
+          await page.locator('.panel-view.palette').waitFor({ state: 'hidden' });
           await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
           await page.locator('.chat-header').waitFor();
         });

@@ -1,7 +1,7 @@
 // Command palette (Ctrl/Cmd+K; search icon on mobile): chats (main chats and Team activity rooms, never
 // the app-owned system chats), agents, Settings (F20: also the pages a query finds by their keywords or what they hold –
 // settings/settings-words.ts –, opened with the settings search set to it) and actions (new task in this chat, Tasks, feedback, "Keyboard
-// shortcuts" (not on a phone), the feedback tour's replay "Watch how it works", "Set up team again" for the owner while a Manager exists, "Stop all
+// shortcuts" (not on a phone), "Set up team again" for the owner while a Manager exists, "Stop all
 // agent work" / "Resume agent work"), and calls (Calls rebuilt 07.12.2026: "Call everyone", "Call <agent>"). Actions this connection may not call are left out (shell/gates.ts
 // paletteActions). Matching: a label that starts with or contains the query, then a hint; a loose subsequence only
 // for 3+ characters starting at a word ("tsb" → Toggle sidebar); the matched words are marked. The list keeps one
@@ -11,7 +11,7 @@
 
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { Icon, IconButton, Dialog } from '../lib/ui.tsx';
+import { Icon, Dialog } from '../lib/ui.tsx';
 import type { IconName } from '../lib/ui.tsx';
 import { Marked } from '../lib/mark.tsx';
 import { chatSection } from '../../shared/text/chat-sections.ts';
@@ -31,7 +31,6 @@ import { setupAgainAllowed, startSetupAgain } from '../onboarding/setup-again.ts
 import { paletteActions } from './gates.ts';
 import type { PaletteActionId } from './gates.ts';
 import { openFeedback } from './ProfileMenu.tsx';
-import { openTour } from '../tour/open.ts';
 import { toggleSidebar } from './WindowBar.tsx';
 import { resumeAllWork, stopAllWork, watchWorkStop, workStop } from './work-stop.ts';
 import { comboLabel } from '../lib/hotkeys.ts';
@@ -64,15 +63,12 @@ function buildEntries(): Entry[] {
   const setup: Entry[] = setupAgainAllowed() // the same confirmed flow as Team's Add › Start setup again
     ? [{ id: 'a:setup', group: 'Actions', label: 'Set up team again', icon: 'users-three', run: () => { void startSetupAgain(); } }]
     : [];
-  // B-055: the feedback tour's replay (ui/tour/TourDialog.tsx), also on Settings › Feedback
-  const tour: Entry = { id: 'a:tour', group: 'Actions', label: 'Watch how it works', icon: 'play', run: () => openTour() };
   const shortcuts: Entry[] = platform === 'desktop' || !isMobile.value // where there is a keyboard: not on a phone
     ? [{ id: 'a:shortcuts', group: 'Actions', label: 'Keyboard shortcuts', icon: 'command', run: () => { shortcutsOpen.value = true; } }] : [];
   const actions: Entry[] = [
     ...own.filter((entry) => allowed.has(entry.id)),
     ...setup,
     ...shortcuts,
-    tour,
   ];
   const chats: Entry[] = conversations.value
     .filter((chat) => !chat.archivedAt && chatSection(chat) !== 'system' && !isTaskRoom(chat)) // a task's room opens in its task
@@ -171,9 +167,9 @@ export function CommandPalette() {
 
   let lastGroup = '';
   return (
-    <Dialog open={open} onClose={close} class="palette" width={560}>
+    <Dialog open={open} onClose={close} title="Search" class="palette">
       <div class="palette-search">
-        {isMobile.value ? <IconButton icon="arrow-left" label="Close" iconSize={20} class="palette-back" onClick={close} /> : <Icon name="magnifying-glass" size={18} />}
+        <Icon name="magnifying-glass" size={18} />
         <input ref={inputRef} class="palette-input" placeholder="Search" value={query} aria-label="Search commands"
           role="combobox" aria-expanded="true" aria-controls="palette-list"
           onInput={(event) => setQuery((event.target as HTMLInputElement).value)} onKeyDown={onKeyDown} />

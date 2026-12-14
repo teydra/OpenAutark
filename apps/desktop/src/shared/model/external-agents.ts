@@ -47,29 +47,6 @@ export function externalMemberLabel(memberId: string): string | undefined {
   return label ? `${label} (external contact)` : 'External contact';
 }
 
-const LOCAL_HOST = /^(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\])$/i;
-const TAILNET_HOST = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/;
-
-/**
- * The `/ws` addresses an external agent can use, from the PC's reachable URLs (pwa.state): this
- * PC's own address always, the https address and tailnet addresses while `enabled` (always true
- * since B-078 D5, which removed the phone switch; an older PC can still report false), plain LAN
- * addresses never (the token travels in every Hello).
- */
-export function externalSocketUrls(state: { enabled: boolean; urls: readonly string[] }): string[] {
-  const out = new Set<string>();
-  for (const url of state.urls) {
-    const parsed = /^(https?):\/\/([^/?#\s]+)/i.exec(url);
-    if (!parsed) continue;
-    const https = parsed[1].toLowerCase() === 'https';
-    const host = parsed[2];
-    const hostname = host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.replace(/:\d+$/, '');
-    if (!LOCAL_HOST.test(hostname) && !(state.enabled && (https || TAILNET_HOST.test(hostname)))) continue;
-    out.add(`${https ? 'wss' : 'ws'}://${host}/ws`);
-  }
-  return [...out];
-}
-
 /** chats.connectExternal: the new member and its token – handed out this once, stored only as a hash. */
 export interface ExternalAgentToken {
   memberId: string;

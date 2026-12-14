@@ -110,7 +110,7 @@ test('a raw exec call becomes a native tool call; calls inside it are nested und
   assert.equal(tools.filter((event: any) => event.callId === 'call_inj' || event.callId === 'call_top').length, 0, 'no duplicates, no injected items');
 });
 
-// 0.3.19 (Noah's review 24.11.2026): the row mark lets a script's output back into a rebuild, so it hangs on the CLI version like
+// 0.3.19 (Noah's review 24.11.2026): the row mark lets a script's output be handed on, so it hangs on the CLI version like
 // the session mark – under a Codex not checked against the shell switches (here 0.173.0-alpha.4, npm's alpha on 24.11.2026)
 // Codex's own shell may still have run: the row stays legacy. A helper turn never carries it.
 test('a script call carries the row mark only on an agent thread under a verified Codex CLI', async () => {

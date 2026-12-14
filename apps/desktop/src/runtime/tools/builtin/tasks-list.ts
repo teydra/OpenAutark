@@ -46,7 +46,7 @@ function whole(ctx: ToolContext, id: string): string {
   const lines = [renderTask(s, task, zone, quest ? '## Quest' : '## To-do'), quest ? 'Now:' : task.parentId ? 'Its quest now:' : 'Now:', ...questSnapshot(s, task, ctx.agent.id, zone, true)];
   const holder = quest ? task : task.parentId ? s.tasks.get(task.parentId) ?? task : task; // the quest its snapshot shows
   const note = nextNoteWords(nextNoteOn(s, noteIdsOf(holder)), ctx.agent.id, names, now);
-  lines.push(`${note.charAt(0).toUpperCase()}${note.slice(1)}${holder.id === task.id ? '' : ` (on ${holder.id})`}.`);
+  if (note) lines.push(`${note.charAt(0).toUpperCase()}${note.slice(1)}${holder.id === task.id ? '' : ` (on ${holder.id})`}.`);
   const ended = quest ? task.steps.filter((todo) => isFinished(todo.status)) : [];
   if (ended.length) lines.push('Ended:', ...ended.map((todo) => `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}`));
   // One log per task (P4): a to-do of a quest reads its quest's room; its own thread from before stays readable.

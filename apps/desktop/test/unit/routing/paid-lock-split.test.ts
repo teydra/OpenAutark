@@ -42,7 +42,7 @@ async function world(allowPaidFallback: boolean, creditKey = false) {
   Object.assign(s, {
     router: m.router, accounts: m.accounts, catalog: m.catalog, engines: { get: engine },
     settings: { get: () => ({ ...m.settings.get(), profile: f.profile }), update: () => { throw new Error('read-only'); } },
-    subconscious: {}, spend: { record: () => {} },
+    spend: { record: () => {} },
     tools: { get: () => undefined, specsFor: () => [], call: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },
   });
   const agentId = f.vid.id;
@@ -71,7 +71,7 @@ test('the reported case: Claude Max at its limit, only a pay-per-use key left, a
   assert.equal(outcome.status, 'failed');
   assert.equal(h.ends.length, 1);
   assert.deepEqual([h.ends[0].status, h.ends[0].retryable, h.ends[0].wait], ['failed', true, true], 'it waits for a plan without using an attempt');
-  assert.match(h.ends[0].error ?? '', /paid_fallback_off/);
+  assert.match(h.ends[0].error ?? '', /^Waiting for Claude Opus 5\.5: acc_claude used up until /);
 });
 
 test('the plan is free again: the same part runs on it, once', async () => {

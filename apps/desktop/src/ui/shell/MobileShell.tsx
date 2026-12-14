@@ -59,6 +59,7 @@ import { UpdateButton } from './UpdateButton.tsx';
 import { StatusLine } from './StatusLine.tsx';
 import { missedBadge, watchCalls } from '../calls/calls-list-store.ts';
 import { CallPillRow } from '../calls/CallPill.tsx';
+import { PanelHost } from '../lib/panel.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { phoneView } from './views.ts';
 import type { RailKey } from './nav-order.ts';
@@ -165,6 +166,7 @@ export function MobileShell() {
         </nav>
       )}
       {phonePaneOpen.value && <PhonePane />}
+      <PanelHost />
     </div>
   );
 }

@@ -1,6 +1,5 @@
 // Cached input is counted, nothing else changes: Codex's `cachedInputTokens` and Claude's and the Anthropic API's cache reads and writes
-// reach the usage event, the turn's usage, the structured runner's answer (the helper-call log reads it there), its onUsage booking and the
-// subconscious's tally, while inputTokens stays the total of all input. Pricing (package C, 17.11.2026) counts the cached part at the
+// reach the usage event, the turn's usage, the structured runner's answer (the helper-call log reads it there), its onUsage booking, while inputTokens stays the total of all input. Pricing (package C, 17.11.2026) counts the cached part at the
 // prior's cached price, else at a tenth of the input price, and a cache write at the prior's write price, else the input price.
 // Owns: these assertions only. Never: real models or network.
 
@@ -12,7 +11,6 @@ import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { ClaudeStreamParser } from '../../../src/runtime/engines/claude/stream.ts';
 import { addCache, cachedInput } from '../../../src/runtime/engines/shared.ts';
 import { createEngineRunner } from '../../../src/runtime/decision/engine-runner.ts';
-import { runFlow } from '../../../src/runtime/subconscious/flow.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { attemptCost, listPrice, tokenPrice } from '../../../src/runtime/models/pricing.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
@@ -146,22 +144,9 @@ test('the structured runner hands the engine\'s cached figure to its answer and 
     catalog: { get: () => ({ id: 'p:m', model: 'm', efforts: ['low'] }) } as never,
     onUsage: (entry) => { booked.push(entry.usage); },
   });
-  const reply = await runner({ purpose: 'subconscious', system: 's', prompt: 'p', schema: { type: 'object' } });
+  const reply = await runner({ purpose: 'decision', system: 's', prompt: 'p', schema: { type: 'object' } });
   assert.deepEqual(reply.usage, { inputTokens: 5100, outputTokens: 40, cachedInputTokens: 3072 });
   assert.deepEqual(booked, [{ inputTokens: 5100, outputTokens: 40, cachedInputTokens: 3072 }]);
-});
-
-test('the flow tally: used stays input + output of every call, cached is the cached part of their input', async () => {
-  const f = fixture();
-  f.services.prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
-  const script = [{ tool: 'agent.tell', args: { text: 'Notiz.' } }, { tool: 'done', args: { answer: 'x' } }];
-  const decision: StructuredRunner = async () => {
-    const next = script.shift()!;
-    return { text: '', structured: { tool: next.tool, args: JSON.stringify(next.args) }, by: 'fake', usage: { inputTokens: 1000, outputTokens: 50, cachedInputTokens: 640 } };
-  };
-  const result = await runFlow(f.services, decision, { agent: f.vid, thread: 'th' });
-  assert.equal(result.end, 'done');
-  assert.deepEqual([result.used, result.cached], [2 * 1050, 2 * 640]);
 });
 
 test('pricing: the cached part counts at the prior’s cached price, else at a tenth; the shipped Claude priors carry read and write prices', () => {

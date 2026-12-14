@@ -2,21 +2,13 @@
 // tasks …) stays in a native session's history with every turn, so a resumed session gets only the sections that changed
 // since the last turn it finished (each keeps its own "## " header), plus one line naming the sections no longer current.
 // A new, renewed or rebuilt session – and a stateless engine – gets every section.
-// S2 (17.11.2026): the stable prompt the same way. A resumed session keeps the system text it started with
-// (agents/session-key.ts), so a stable section that changed since – my SYSTEM.md, my environment, the person's lines, the
-// mode – reaches it once, as its changed lines (was / now) under the section's own name, in front of the live sections
-// (stableDelta). What the session holds of each stable section is its start's text until it gets a change. A part whose
-// changed lines are longer than CHANGED_MAX comes whole instead, or names the file it is (my SYSTEM.md). The bound is per
-// part: what one turn gets of the stable prompt is never more than a fresh start would send – the whole of it, at most.
 // State: kv 'volatile-sent', key `<agentId>|<conversationId or ''>|<engine>`, value { ref, sections: { name: { hash,
-// title } }, stable: { name: text } } – what session `ref` held after its last finished ('done') turn; another ref counts
+// title } } } – what session `ref` held after its last finished ('done') turn; another ref counts
 // as nothing sent.
-// Forgotten (forgetSent) when the session's history stops holding it: a rebuild (a Codex revert keeps the ref but cuts
-// the turns that carried it) or a compaction inside the engine (EngineTurnResult.compacted) – then the stable changes
-// count from the session's start again.
+// Forgotten (forgetSent) when the engine compacted the session by itself (EngineTurnResult.compacted).
 // Whether a turn's live block carries a section (carries) lets a reminder's note bring its quest only when the live block
 // leaves the "## Current quest" out (agents/turn-prepare.ts – one copy).
-// Owns: the deltas, their "No longer current" and "was / now" lines and that state. Never: leaves out a changed section,
+// Owns: the deltas, their "No longer current" lines and that state. Never: leaves out a changed section,
 // or records a turn that did not finish (its sections count as unsent, so the next turn sends them again – more, never less).
 
 import { createHash } from 'node:crypto';
@@ -24,16 +16,15 @@ import type { Db } from '../db/database.ts';
 import type { EngineId } from '../../shared/model/providers.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { VolatileSection } from '../context/prompt-volatile.ts';
-import type { StableSection } from '../context/prompt-stable.ts';
 
-export type { VolatileSection, StableSection };
+export type { VolatileSection };
 export const VOLATILE_SENT_NS = 'volatile-sent';
 
 export interface SentSection { hash: string; title: string }
 export type SentSections = Record<string, SentSection>;
 export interface SentKey { agentId: string; conversationId: string; engine: EngineId }
-/** What a session holds: the volatile sections it was sent and the text of each stable section it has (S2; absent: its start's). */
-export interface Held { sections: SentSections; stable?: Record<string, string> }
+/** What a session holds: the volatile sections it was sent. */
+export interface Held { sections: SentSections }
 
 interface Stored extends Held { ref: string }
 
@@ -51,7 +42,7 @@ export function sentTo(db: Db, key: SentKey, ref: string): Held | undefined {
   try {
     const stored = new KvRepo(db).get<Stored>(VOLATILE_SENT_NS, keyOf(key));
     if (!stored || stored.ref !== ref || !stored.sections || typeof stored.sections !== 'object') return undefined;
-    return { sections: stored.sections, ...(stored.stable && typeof stored.stable === 'object' ? { stable: stored.stable } : {}) };
+    return { sections: stored.sections };
   } catch { return undefined; }
 }
 
@@ -61,8 +52,7 @@ export function recordSent(db: Db, key: SentKey, ref: string, held: Held, at: nu
 }
 
 /**
- * Forgets what the session of `key` was sent: its history no longer holds it all – rebuilt (a Codex revert keeps the
- * ref but cuts turns) or compacted by the engine itself. The next turn on it sends every section. Never throws.
+ * Forgets what the session of `key` was sent: the engine compacted it, so its history no longer holds it all. The next turn on it sends every section. Never throws.
  */
 export function forgetSent(db: Db, key: SentKey): void {
   try { new KvRepo(db).delete(VOLATILE_SENT_NS, keyOf(key)); } catch { /* bookkeeping only */ }
@@ -95,12 +85,6 @@ export function carries(all: readonly VolatileSection[] | undefined, shown: { te
   return Boolean(section && shown?.text.includes(section.text));
 }
 
-/** Said in front of the changed stable lines, in my voice. */
-export const STABLE_CHANGED = 'Parts of my standing text changed since this session began. Under each part\'s name stand its lines as they were (was) and as they read now (now), or, where more changed than reads as lines, the part itself; the new text holds.';
-
-/** The bound of one part's was/now lines (KI-Runde 17.11.2026): past it the part comes whole or names the file it is. */
-export const CHANGED_MAX = 6_000;
-
 /** The non-blank lines of `before` and `after` that differ, in order: each run of removed lines (was) before the lines that
  *  replace it (now). Lines are compared without their trailing whitespace, which reads the same. */
 export function changedLines(before: string, after: string): string[] {
@@ -129,50 +113,4 @@ export function changedLines(before: string, after: string): string[] {
   }
   flush();
   return out;
-}
-
-/** "# My SYSTEM.md" → "My SYSTEM.md"; the section name when its first line is empty. */
-const stableTitle = (name: string, text: string): string => (text.split('\n', 1)[0] ?? '').replace(/^#+\s*/, '').trim().slice(0, 80) || name;
-
-/** A stable section that is one file of mine: past the bound its name stands here instead of the text (context/prompt-stable.ts). */
-const SECTION_FILE: Readonly<Record<string, string>> = { 'system-md': 'my SYSTEM.md' };
-
-/** The "# How I work" of a SYSTEM.md part, up to its role ('' without one). */
-function howPart(text: string): string {
-  const at = text.indexOf('# How I work');
-  if (at < 0) return '';
-  const end = text.indexOf('\n## My role', at);
-  return text.slice(at, end < 0 ? undefined : end);
-}
-
-/**
- * What a part whose change is longer than the bound says instead of its lines. KI-Texte 02.12.2026: my SYSTEM.md's part is
- * named by its file only when its "# How I work" stayed – a changed team standard is no line of my file, so it comes whole.
- */
-function wholeInstead(name: string, before: string, after: string): string {
-  if (!after) return 'This part is not in my standing text any more.';
-  const file = SECTION_FILE[name];
-  return file && howPart(before) === howPart(after) ? `More of this part changed than reads as lines; it is ${file}, and the whole of it as it reads now stands there.`
-    : `More of this part changed than reads as lines, so it stands here as it reads now:\n${after}`;
-}
-
-/**
- * S2: what a resumed session gets of its changed stable sections, and the stable text it holds once the turn finishes.
- * `held` is what it has of each section (its start's text, then the changes it got); a section that is new or gone counts
- * against ''. Nothing changed: ''.
- */
-export function stableDelta(current: readonly StableSection[], held: Readonly<Record<string, string>>): { text: string; stable: Record<string, string> } {
-  const stable = Object.fromEntries(current.map((section) => [section.name, section.text]));
-  const names = [...current.map((section) => section.name), ...Object.keys(held).filter((name) => !Object.hasOwn(stable, name))];
-  const parts: string[] = [];
-  for (const name of names) {
-    const before = held[name] ?? '';
-    const after = stable[name] ?? '';
-    if (before === after) continue;
-    const lines = changedLines(before, after);
-    if (!lines.length) continue;
-    const text = lines.join('\n');
-    parts.push([`## ${stableTitle(name, after || before)}`, text.length > CHANGED_MAX ? wholeInstead(name, before, after) : text].join('\n'));
-  }
-  return { text: parts.length ? [STABLE_CHANGED, ...parts].join('\n\n') : '', stable };
 }

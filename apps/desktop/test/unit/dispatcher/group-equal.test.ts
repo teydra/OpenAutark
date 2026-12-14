@@ -1,7 +1,7 @@
-// Group waking with the real dispatcher, delivery, wake queue and scheduler (a fake executor stands in for the turns): in
-// an AI work group a line that @mentions nobody wakes the top agents (chat/group-wake.ts) after the sender's turn, never
-// the sender; a three-agent discussion without @mentions ends in the loop guard instead of running on (B-080: one where
-// every line @mentions the next keeps waking – an @mention always wakes).
+// Group waking with the real dispatcher, delivery, wake queue and scheduler (a fake executor stands in for the turns).
+// CEO 14.12.2026: in an AI work group an agent's line wakes only the agents it names with @ – never the sender; a line
+// that names nobody wakes nobody (the others read it at their next own turn), so no un-addressed discussion runs on
+// (B-080: one where every line @mentions the next keeps waking – an @mention always wakes).
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
@@ -26,27 +26,33 @@ function scene(flat = false) {
   return { ...h, room, turnsOf, say };
 }
 
-test('in a work group of three a line that @mentions nobody wakes the top agent or the agents under the manager – never the sender', async () => {
+test('in a work group of three an agent line wakes only whom it names with @ – never the sender, nobody when it names nobody', async () => {
   const h = scene();
   h.dispatcher.start();
   const direct = h.chats.create({ agentIds: ['ag_mgr'], createdBy: 'human' });
   h.chats.send({ conversationId: direct.id, body: 'Find a name for our note app with Mira and Tom.', authorId: 'human' });
   await flush();
   const manager = h.executor.last();
-  h.say(manager, 'Shortlist: Notelo, Jotnest. Which one fits a note app?');
+  h.say(manager, 'Shortlist: Notelo, Jotnest.');
+  h.say(manager, '@Mira @Tom which one fits a note app?');
   manager.finish();
   await flush();
-  assert.deepEqual([h.turnsOf('ag_mira').length, h.turnsOf('ag_tom').length, h.turnsOf('ag_mgr').length], [1, 1, 0], "the manager wrote the line: the agents right under it are woken, not the manager");
+  assert.deepEqual([h.turnsOf('ag_mira').length, h.turnsOf('ag_tom').length, h.turnsOf('ag_mgr').length], [1, 1, 0], 'the two named agents are woken, not the manager');
   const [mira] = h.turnsOf('ag_mira');
   h.say(mira, 'Notelo – short and clear.');
   mira.finish();
   await flush();
+  assert.equal(h.turnsOf('ag_mgr').length, 0, "Mira's un-addressed line wakes nobody – the manager reads it at its next turn");
+  const [tom] = h.turnsOf('ag_tom');
+  h.say(tom, '@Manager Notelo for me too.');
+  tom.finish();
+  await flush();
   const [back] = h.turnsOf('ag_mgr');
-  assert.ok(back, "Mira's un-addressed line reaches the manager, the chat's top agent");
+  assert.ok(back, "Tom's @mention reaches the manager");
   assert.equal(back.request.reason, 'message');
-  assert.equal(h.turnsOf('ag_mira').length, 1, 'never her own line back to her');
-  const { ended } = await discuss(h, (call, n) => `${call.request.agentId}: thought ${n}`);
-  assert.ok(ended, 'the back-and-forth ends (loop guard)');
+  assert.equal(h.turnsOf('ag_tom').length, 1, 'never his own line back to him');
+  back.finish();
+  await flush();
   await h.dispatcher.stop();
 });
 
@@ -64,23 +70,12 @@ async function discuss(h: ReturnType<typeof scene>, text: (call: FakeCall, n: nu
   }
 }
 
-test('a three-agent discussion of top agents ends in the loop guard, never waking the author of a line', async () => {
+test('top agents talking without @mentions start no discussion: a line naming nobody wakes nobody', async () => {
   const h = scene(true);
   h.dispatcher.start();
   h.say('ag_mgr', 'Ideas for the app name, anyone?');
   await flush();
-  assert.equal(h.turnsOf('ag_mira').length + h.turnsOf('ag_tom').length, 2, 'both other top agents are woken');
-  const { lines, ended } = await discuss(h, (call, n) => `${call.request.agentId}: idea ${n}`);
-  assert.ok(ended, `the discussion ended (${lines} lines)`);
-  assert.ok(lines >= 10, `it was a discussion (${lines} lines)`);
-  const all = h.chats.messages(h.room.id, { limit: 200 });
-  const pause = all.findIndex((message) => message.kind === 'status' && message.body === 'Agent replies paused: back-and-forth without work in between');
-  assert.ok(pause > 0, 'the loop guard stopped it');
-  const before = all.slice(0, pause).filter((message) => message.kind === 'text').map((message) => message.authorId);
-  assert.equal(before.filter((author, i) => i > 0 && author !== before[i - 1]).length, 12, 'at the twelfth change of speaker');
-  const after = all.slice(pause + 1).filter((message) => message.kind === 'text').map((message) => message.authorId);
-  // At most the other running turn (two run at a time here) and the one coalesced wake per agent woken before the pause.
-  assert.ok(after.length <= 4, `afterwards only the turns already under way (${after.join(', ')})`);
+  assert.equal(h.executor.calls.length, 0, 'nobody is woken');
   assert.deepEqual(openWakes(h.db), []);
   await h.dispatcher.stop();
 });

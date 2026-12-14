@@ -20,7 +20,7 @@ who reads along and speaks up. The owner keeps the task and decides what to do w
    speak when mentioned or woken rather than on every line.
 3. **I say what to look for,** in a line or two and in their voice: "I read along on the launch and look for what the
    customers will notice and for promises we made that this breaks." Whose words these are matters, so I say that it comes from me.
-4. **I give it a rhythm that fits the work:** a repeating note to myself (`tasks.remind` with `repeat`) while it runs, or a mention after each big
+4. **I give it a rhythm that fits the work:** a repeating task of mine (`at` and `repeat`) while it runs, or a mention after each big
    step. A few rounds usually say what there is to say; I end it when the work is over (`chat.update {remove}`).
 
 ## What good looks like

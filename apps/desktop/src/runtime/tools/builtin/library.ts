@@ -24,7 +24,7 @@ import { findKeyPattern } from '../../../shared/text/key-patterns.ts';
 import { indexUrl, sendShare, sendSignal } from '../../library/hub.ts';
 import { catalogEntry, catalogReady, notReadable, repoSizes, searchCatalog } from '../../library/catalog.ts';
 import { markRated, markUsed } from '../../library/used.ts';
-import { factsText, readEntry } from '../../find/library.ts';
+import { factsText, readEntry } from '../../library/entry.ts';
 import { publishEntry } from '../../library/publish.ts';
 import { derivedFromFile } from '../../skills/service.ts';
 import { helperOf } from '../../day/helper.ts';

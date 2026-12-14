@@ -1,9 +1,9 @@
 // Message actions: the message's right-click (long-press) menu – B-080: first, for each attachment, "Open <name>" and
-// (desktop) "Show <name> in folder"; then Reply, Copy selection, Edit, Remember why…, Delete,
-// each only where it applies – and the inline editor. Reply sets the composer's reply (draft.ts setReply) for a finished
-// text message; Edit and Delete are offered for the caller's own text messages only, where this connection
+// (desktop) "Show <name> in folder"; then Copy selection, Edit, Delete,
+// each only where it applies – and the inline editor. Replying is the meta row's button (and the swipe), not a menu entry
+// (F2, owner 09.12.2026). Edit and Delete are offered for the caller's own text messages only, where this connection
 // may call them. Edit opens the inline editor in place (Esc cancels, Ctrl+Enter or Save saves; the message
-// then shows "edited"); Remember why… (own text messages) opens its one-field dialog (RememberWhy.tsx); Delete asks
+// then shows "edited"); Delete asks
 // first, the runtime leaves a "Message deleted" tombstone.
 // F30 (owner 16.11.2026: "man soll unten drunter ein Copy-Symbol haben", "antworten können … auf dem PC unten drunter
 // Buttons"): the Copy button takes the whole message. The menu offers Copy selection only when text is selected
@@ -24,8 +24,6 @@ import { modKey } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
-import { offersRemember } from './remember.ts';
-import { rememberTarget } from './RememberWhy.tsx';
 import { platform } from '../lib/platform.ts';
 import { openAttachment, showAttachment } from './Attachments.tsx';
 import { canReply, copyable, fingerDevice, menuSelection, reply } from './message-tools.ts';
@@ -59,19 +57,17 @@ function fileItems(message: Message): MenuItem[] {
 }
 
 /**
- * The message's menu: files first, then Reply, Copy selection,
+ * The message's menu: files first, then Copy selection,
  * Edit, Remember why…, Delete – each only where it applies. Whole-message Copy lives in MessageTools.
  */
 export function messageMenu(message: Message, open: MenuOpen, actions: { edit: () => void }): MenuSection[] {
   const files = fileItems(message);
   const items: MenuItem[] = [];
-  if (canReply(message)) items.push({ label: 'Reply', onSelect: () => { reply(message); } });
   const selected = menuSelection(open); // read now: the menu's own clicks may move the selection
   if (selected && !fingerDevice() && message.body && message.state !== 'streaming') items.push({ label: 'Copy selection', onSelect: () => void copy(selected) });
   const secret = markedSecret(message, selected);
   if (secret) items.push({ label: 'Save as secret', onSelect: () => void saveAsSecret(message, secret) });
   if (canEdit(message)) items.push({ label: 'Edit', onSelect: actions.edit });
-  if (can('references.remember') && offersRemember(message, HUMAN_ID)) items.push({ label: 'Remember why…', onSelect: () => { rememberTarget.value = message; } });
   if (canDelete(message)) items.push({ label: 'Delete', danger: true, onSelect: () => void remove(message) });
   return files.length ? [{ items: files }, { items }] : [{ items }];
 }
@@ -85,11 +81,13 @@ export function MessageTools(props: { message: Message; menu?: (open: MenuOpen) 
   const { message } = props;
   if (message.kind !== 'text' || message.state === 'streaming') return null;
   const final = message.state === 'final';
+  // More only where the menu holds something for this message (an agent's plain text has nothing to offer)
+  const more = final && props.menu?.({ touch: false, at: null }).some((section) => section.items.length > 0);
   return (
     <>
       {copyable(message) && <IconButton icon="copy" label="Copy" size="small" iconSize={14} class="message-tool" onClick={() => void copy(message.body)} />}
       {final && canReply(message) && <IconButton icon="arrow-bend-up-left" label="Reply" size="small" iconSize={14} class="message-tool" onClick={() => { reply(message); }} />}
-      {final && props.menu && (
+      {more && (
         <IconButton icon="dots-three" label="More" size="small" iconSize={14} class="message-tool" aria-haspopup="menu" onClick={(event) => {
           const box = (event.currentTarget as HTMLElement).getBoundingClientRect(); // the phone's menu: the button's, not a long press's
           openContextMenu(box.left, box.bottom, props.menu!({ touch: false, at: (event.currentTarget as HTMLElement).closest<HTMLElement>('.message') }));

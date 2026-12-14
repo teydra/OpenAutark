@@ -5,7 +5,7 @@
 // Owns: that rewrite. Never: touches another column.
 
 import type { Db } from '../database.ts';
-import { hashOf } from '../../devices/sync/units.ts';
+import { hashOf } from '../../devices/sync/feed.ts';
 
 /** What the sync compares of a task row: every column but its soft ones (devices/sync/tables.ts). */
 function compared(db: Db, id: string): Record<string, unknown> {

@@ -88,12 +88,6 @@ for (const end of ['timeout', 'cancel', 'control EOF'] as const) {
         services: {
           secrets: { redact: (text: string) => text },
           runs: { item() {} },
-          subconscious: { toolTimeout: async () => {
-            const pids = readTree();
-            return pids?.every(alive)
-              ? { action: 'abort', reason: 'Tree is running' }
-              : { action: 'wait', seconds: 1, reason: 'Wait for the fixture to start' };
-          } },
         },
       } as unknown as ToolContext;
       let close: Promise<unknown[]> | undefined;
@@ -103,7 +97,7 @@ for (const end of ['timeout', 'cancel', 'control EOF'] as const) {
         close = new Promise((resolve) => child.once('close', (...args) => resolve(args)));
         return child;
       };
-      const result = await runCommand(shell, ctx, { command, cwd: dir, timeoutSeconds: 1 });
+      const result = await runCommand(shell, ctx, { command, cwd: dir, timeoutSeconds: 12 }); // time for the fixture to start its tree
       assert.match(JSON.stringify(result.content), /exit timeout/);
       await close;
     } else {

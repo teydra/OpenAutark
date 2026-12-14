@@ -25,9 +25,9 @@ test('the live case: Codex at 100 % of its week, the three Claude Code plans swi
   h.accounts.upsert(account('acc_claude2', 'claude', { label: 'Claude Code 2', enabled: false, state: 'disabled' }), false);
   h.accounts.upsert(account('acc_claude3', 'claude', { label: 'Claude Code 3', enabled: false, state: 'disabled' }), false);
   await h.catalog.refresh({ force: true });
-  await assert.rejects(h.router.route({ agent: agent('ag_konrad'), mode: mode('chat'), text: 'Ist es wirklich final?' }), (error: unknown) => {
+  await assert.rejects(h.router.route({ agent: agent('ag_konrad'), mode: mode('chat') }), (error: unknown) => {
     assert.ok(error instanceof WorkforceError && error.code === 'unavailable', String(error));
-    assert.equal(error.message, 'Codex used up until 18 Oct 09:00 · Claude Code, Claude Code 2, Claude Code 3 switched off');
+    assert.equal(error.message, 'Waiting for GPT-6.1 Sol: Codex used up until 18 Oct 09:00 · Claude Code, Claude Code 2, Claude Code 3 switched off');
     assert.equal(error.retryAfterMs, DAY, 'the retry still waits for the account back first');
     return true;
   });
@@ -89,9 +89,9 @@ test('at most three names per group plus "+N", at most four groups plus "+N more
 test('accounts that cannot be read: no names, the fixed sentence stays (the router keeps the time)', async () => {
   assert.equal(accountsReason({ accounts: { list: () => { throw new Error('db closed'); } }, settings: { get: () => ({}) } } as never, [], T0), undefined);
   const h = await standardSetup();
-  await assert.rejects(h.router.route({ agent: agent('ag_1'), mode: mode('chat'), text: 'hi', exclude: ['acc_codex', 'acc_claude'] }), (error: unknown) => {
+  await assert.rejects(h.router.route({ agent: agent('ag_1'), mode: mode('chat'), exclude: ['acc_codex', 'acc_claude'] }), (error: unknown) => {
     assert.ok(error instanceof WorkforceError);
-    assert.equal(error.message, LIMITED_MESSAGE, 'both just failed in this turn and are not limited: nothing to name');
+    assert.equal(error.message, `Waiting for Claude Opus 5.5: ${LIMITED_MESSAGE}`, 'both just failed in this turn and are not limited: nothing to name');
     return true;
   });
 });

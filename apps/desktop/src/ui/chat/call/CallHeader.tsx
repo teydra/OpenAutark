@@ -90,14 +90,13 @@ const START_CLASS = cellClass({ id: CALL_CELL, icon: 'phone', label: 'Call', cla
 
 /** Calls rebuilt (DESIGN §2.1): the cell while no call runs here – a tap opens the call sheet, whose main button starts the call. */
 function CallStart(props: { chat: ConversationSummary }) {
-  const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button ref={button} type="button" class={`icon-button ${START_CLASS}`} aria-label="Call" title="Call" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" class={`icon-button ${START_CLASS}`} aria-label="Call" title="Call" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="phone" size={18} />
       </button>
-      <CallSheet open={open} onClose={() => setOpen(false)} anchor={button.current} chat={props.chat} />
+      <CallSheet open={open} onClose={() => setOpen(false)} chat={props.chat} />
     </>
   );
 }

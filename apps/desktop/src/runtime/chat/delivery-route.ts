@@ -1,8 +1,11 @@
 // Routing of a committed text message for chat/delivery.ts (the rules are in its header): which agents it wakes, steers or
 // reaches in their running turn, the loop guards and the hand-over of a paused chat to its lead. The same for every author
 // (person, colleague, agent, external agent); the author is never woken by its own line:
-//  1. an @mention wakes exactly the mentioned agents (an agent's, in a quiet line too – into its running turn as well);
-//  2. an important line (a person's /important, an agent's push) reaches EVERY agent of the chat – the running turn at its
+//  0. CEO 14.12.2026: an AGENT's line (ours or an external one) wakes only the agents it names with @ – in a room of two the
+//     other member –, into their running turn too (a push: urgently); everyone else reads it at their next own turn.
+//     Rules 1–5 below are for people's lines.
+//  1. an @mention wakes exactly the mentioned agents;
+//  2. an important line (a person's /important) reaches EVERY agent of the chat – the running turn at its
 //     next step (dispatcher.urgent), else a wake;
 //  3. a normal line that @mentions nobody, in a chat with two or more agents, wakes the chat's top agents (chat/group-wake.ts:
 //     whose manager is not a member; none → the lead) with a note that it is for the one whose matter it is – no model
@@ -92,19 +95,18 @@ export class DeliveryRouter {
     if (waiters.length) this.wakeAll(message, waiters, { fold: true });
 
     if (agentLike) {
-      // 13.11.2026: a push line reaches every agent here at once (their running turn at its next step).
-      if (important) { this.wakeAll(message, agents, { urgent: true }); return; }
-      // K3: in a room of two the other member (an agent here) is addressed; an @mention reaches exactly that colleague – also
-      // from a quiet line, into its running turn too (B-080: live 07.11. a colleague's "stop" reached a turn an hour later).
+      // CEO 14.12.2026 (one simple rule): an agent's line wakes only the agents it names with @ – in a room of two the
+      // other member – into a running turn too; a push makes that urgent. Everyone else reads it at their next own turn.
       const pair = !message.silent && members.length === 2 && members.some(m => m.memberId === message.authorId);
-      if (pair || mentioned.length || message.silent) { this.wakeAll(message, pair ? agents : mentioned, { fold: true }); return; }
-    } else {
-      if (message.authorKind === 'external') {
-        const verdict = this.externalGuard.agentMessage(message.conversationId, message.authorId, message.createdAt);
-        if (verdict !== 'ok') { this.pauseLine(message, verdict); return; }
-      }
-      if (message.authorKind === 'human') { this.guard.reset(message.conversationId); this.externalGuard.reset(message.conversationId); }
+      const named = pair ? agents : mentioned;
+      if (named.length) this.wakeAll(message, named, important ? { urgent: true } : { fold: true });
+      return;
     }
+    if (message.authorKind === 'external') {
+      const verdict = this.externalGuard.agentMessage(message.conversationId, message.authorId, message.createdAt);
+      if (verdict !== 'ok') { this.pauseLine(message, verdict); return; }
+    }
+    if (message.authorKind === 'human') { this.guard.reset(message.conversationId); this.externalGuard.reset(message.conversationId); }
     if (!mentioned.length && external.length) return; // C8: only external agents are addressed – they hear external.mention
     // K3: addressed only to people (the owner, a colleague, a bridged contact) – no agent is woken or steered.
     if (!mentioned.length && message.mentions.some(id => id !== message.authorId && isPersonMention(id))) return;
@@ -114,12 +116,10 @@ export class DeliveryRouter {
     if (important) { this.wakeAll(message, agents, { urgent: true }); return; }
     if (mentioned.length) { this.wakeAll(message, mentioned, { evidence }); return; } // rule 1
     if (message.silent) return; // rule 5: a quiet line wakes only who it @mentions (pickup: chat/quiet-pickup.ts)
-    if (isExternalAgent(message.authorId)) return; // an external agent talks mention-only: its words are never consent
-    if (agentLike && message.meta.via === 'voice') return; // an agent's spoken line in a call was heard by the call (calls/talker.ts)
-    this.wakeUnaddressed(message, members, agents, !agentLike && isTaskRoom(this.s, message.conversationId), evidence);
+    this.wakeUnaddressed(message, members, agents, isTaskRoom(this.s, message.conversationId), evidence);
   }
 
-  /** Rules 3 and 4: a normal line that @mentions nobody. */
+  /** Rules 3 and 4: a person's (or bridged contact's) normal line that @mentions nobody. */
   private wakeUnaddressed(message: Message, members: Member[], agents: string[], thread: boolean, evidence?: WakeInitiatorEvidence): void {
     const conversationId = message.conversationId;
     if (thread) { this.wakeAll(message, [this.taskOwner(conversationId, agents) ?? this.fallback(conversationId, agents)]); return; } // a person's line in a task's thread: its owner answers

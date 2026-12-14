@@ -1,40 +1,27 @@
-// Who may have and who may change which unit (identity-sync §3.2/§3.5, P6) – decided by users, never by the device or the
-// link: `mayHave(kind, unit, to)` – a CEO user everything; a member their chats (from their join, or the whole history when
+// Who may have and who may change which row (identity-sync §3.2/§3.5, P6) – decided by users, never by the device or the
+// link: `mayHave(kind, row, to)` – a CEO user everything; a member their chats (from their join, or the whole history when
 // the chat shares it), their messages and tasks, every agent, the plans shared with the whole company (plan-peers.ts),
 // and the names of users and devices (the numbers lists); a person's own devices the same as each other; the company's
 // secrets, settings, data files and push subscriptions with their keys only CEO users' PCs (never a phone, never a
 // member's device); the side pane a person's own PCs; plan readings and logins the PCs that share the plan; an agent's
-// home project and browser sign-ins only its homes (P6b, 02.12.2026: `beside`, one rule both ways). A phone or browser keeps a window (recent lines, open tasks, people, devices – shared/window.ts, the
-// one rule the phone's own store keeps too) – older lines come by RPC (P8).
-// `claimable`: a device that holds only part of what the receiver may have claims only its own sources ("with these you
-// have everything I have" would hand the receiver an incomplete vector otherwise): a phone its own device's, a member's
-// device its user's. `whole`: two CEO users' PCs, where a digest may stand for a state (digest.ts). `taken`: what arrives
-// from a member's device is checked here like a line from their phone – their
-// own lines, chats they started with company agents, their tasks (employee.ts takenFrom) – and a user or device entry
-// only when it is new or the sender renames itself (§3.2 Authority: roles, managers and removals only from a CEO user).
+// home project and browser sign-ins only its homes (`beside`, one rule both ways). `taken`: what arrives from a member's
+// device is checked here like a line from their phone – their own lines, chats they started with company agents, their
+// tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender renames itself (roles,
+// managers and removals only from a CEO user).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
-// to a member's device and back (employee.ts asPerson). P6 meant it to go "once the rows carry user numbers"; decided
-// 02.12.2026 (one company): it stays, because they never will – P4 keeps every id for ever, and in a row 'human' is the
-// person of the device that holds it: the runtime reads it so in 141 files (wakes, to-dos, My day, notifications), the UI
-// in 60, agents' memory files say it (4 on company-4). Dropping the swap means renumbering 'human' and the person's id in
-// every member device's rows and files (company-4 alone: 66 lines, 12 chats, 30 memberships, its tasks) – the second id
-// P4 refused – or teaching each of those places who "me" is. It is no table: one pure pair (viewId/realId) at the two
-// places a person meets another person's data – this hook and a person's session on another user's device (rpc/actor.ts).
-// The users and devices lists are the one place in company terms on every device (numbers/entries.ts reads them so).
-// Owns: these rules. Never: versions, sending, or writing a unit (the engine and the kinds).
+// to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
+// the device that holds it. The users and devices lists are the one place in company terms on every device.
+// Owns: these rules. Never: versions, sending, or writing a row (pull.ts and the kinds).
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
-import { asPerson, fromEmployer, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
+import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
-import { deviceOfSource, userOfSource } from './vector.ts';
-import { sourceOf } from '../../../shared/stamp.ts';
-import { inWindow } from '../../../shared/window.ts';
 import type { Peer, State, Wire } from './kinds/kind.ts';
 
 /** This device as the sync sees it. */
@@ -50,29 +37,14 @@ const HOMES: ReadonlySet<string> = new Set(['home', 'browser']);
 
 const ceo = (user: UserEntry) => user.role === 'ceo';
 const same = (a: Side, b: Side) => a.user.n === b.user.n;
-/** A phone or a browser: it keeps a window and forwards only its own entries. */
+/** A phone or a browser. */
 export const windowed = (device: DeviceEntry): boolean => device.kind !== 'pc';
 /** A unit as employee.ts reads it (a row as it travels). */
 interface RowUnit { t: string; id: string; row?: State; gone?: true }
 const unit = (wire: Pick<Wire, 'k' | 'id' | 's'>): RowUnit => (wire.s ? { t: wire.k, id: wire.id, row: wire.s } : { t: wire.k, id: wire.id, gone: true });
 
 /**
- * A whole link: two CEO users' PCs of one company – each holds every unit as it is (no window, no person's terms, no
- * origin marks). Only there may a digest stand for a unit's state (digest.ts).
- */
-export function whole(a: Side, b: Side): boolean {
-  return !windowed(a.device) && !windowed(b.device) && ceo(a.user) && ceo(b.user);
-}
-
-/** Which sources a claim from `from` to `to` may cover (see the header). */
-export function claimable(from: Side, to: Side): (source: string) => boolean {
-  if (windowed(from.device)) return (source) => deviceOfSource(source) === from.device.n;
-  if (ceo(from.user) || same(from, to)) return () => true;
-  return (source) => userOfSource(source) === from.user.n;
-}
-
-/**
- * The kinds that are no table rows (identity-sync P6b): whether they go between `a` (this device) and `b` – the same rule
+ * The kinds that are no table rows: whether they go between `a` (this device) and `b` – the same rule
  * both ways; undefined for a table's rows. The company's secrets, settings, data files and push subscriptions with their
  * keys: between CEO users' PCs only; the side pane: a person's own PCs; plan readings and logins: the PCs that share the
  * plan (plan-peers.ts planShared).
@@ -86,24 +58,14 @@ function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Pe
   return undefined;
 }
 
-/**
- * P6c, an agent's record entry (kinds/record.ts) between this device (`self`) and `other`, `out` toward it: between CEO users'
- * PCs and a person's own PCs every one; to a member's device only the record of an agent the company moved there (its row
- * names that device), and nothing back from it (what the agent learns there stays there); never a phone.
- */
-function recordGoes(s: RuntimeServices, wire: Pick<Wire, 'id'>, self: Side, other: Peer, out: boolean): boolean {
-  if (windowed(self.device) || windowed(other.device)) return false;
-  if (same(self, other) || (ceo(self.user) && ceo(other.user))) return true;
-  const agentId = wire.id.split('/')[0];
-  if (out) return ceo(self.user) && s.org.get(agentId)?.deviceId === other.id;
-  return ceo(other.user) && fromEmployer(s.db, agentId);
+/** A plan its user does not share with others (`this_pc_only`): for a member's device it is a removal, so a copy shared before goes. */
+export function withdrawn(wire: Wire, self: Self, to: Peer): Wire {
+  return wire.k === 'accounts' && wire.s?.this_pc_only && !same(self, to) && !ceo(to.user) ? { ...wire, s: null } : wire;
 }
 
 /** Whether `to`'s user may have this unit as this device holds it. */
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
-  if (windowed(to.device) && !inWindow(wire.k, wire.s, s.clock.now())) return false;
   if (wire.k === 'users' || wire.k === 'devices') return true;
-  if (wire.k === 'record') return recordGoes(s, wire, self, to, true);
   const other = beside(s, wire, self, to);
   if (other !== undefined) return other;
   const table = TABLE.get(wire.k);
@@ -148,9 +110,7 @@ export interface Taken { wire: Wire; moves: StatusMove[]; scoped: boolean; perso
 /** Checks and shapes one arriving unit (see the header); `moves`: a person's task status changes to run here. */
 export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer): Taken | undefined {
   const moves: StatusMove[] = [];
-  if (windowed(from.device) && deviceOfSource(sourceOf(wire.v) ?? '') !== from.device.n) return undefined; // a phone forwards only its own entries
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, from) ? { wire, moves, scoped: false } : undefined;
-  if (wire.k === 'record') return recordGoes(s, wire, self, from, false) ? { wire, moves, scoped: false } : undefined;
   const other = beside(s, wire, self, from);
   if (other !== undefined) return other ? { wire, moves, scoped: false } : undefined;
   const table = TABLE.get(wire.k);

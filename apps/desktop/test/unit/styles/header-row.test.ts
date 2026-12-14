@@ -189,7 +189,7 @@ test("where the row has room, the global pane's tab strip is the title row above
     assert.match(rule(header, selector), /minmax\(0, 1fr\) auto max\(var\(--caption-space, 0px\), var\(--pane-size, 0px\)\);/, `${selector}: a long title ends in an ellipsis before the strip`);
   }
   assert.doesNotMatch(browser, /browser-tabs-button|browser-tabs-count/, 'no count cell: All tabs is in the menu');
-  assert.doesNotMatch(css('workspace.css') + css('tour.css'), /rotate\(180deg\)/, 'the pane cell\'s icon stands upright');
+  assert.doesNotMatch(css('workspace.css'), /rotate\(180deg\)/, 'the pane cell\'s icon stands upright');
 });
 
 test('a narrow tab keeps its × cell and its icon at one x in every state', () => {

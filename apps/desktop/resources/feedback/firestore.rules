@@ -4,12 +4,10 @@ rules_version = '2';
 // replaces the whole rule set, so both live in this one file. Paste into Firebase console › Firestore › Rules and
 // publish, or deploy through the Firebase Rules API. Written by the app: apps/desktop/resources/feedback/firestore.rules.
 //
-// feedback/{id}  (B-055, v2 of 16.11.2026; Einfach-Runde 29.11.2026): every device – phone, browser, desktop window – and an
-//   agent through its tool writes its own ONE new row here, directly; nobody reads, lists, changes or deletes a row
-//   through these rules. The team's reading tool (outside the app's pages: wf feedback, with its service account, which does
-//   not go through rules) fetches and deletes rows, and only the team's private key opens them. Ids only of the characters
-//   our senders use (drop.ts DOCUMENT_ID); a row is `v` = 1 and `sealed` (bytes < 1,000,000) and may carry `exp` at most
-//   31 days ahead. Rows of older apps (v and sealed only) are still accepted.
+// feedback/{id}: every device and an agent's tool creates its own ONE new row – plain fields: `text`, `at` (ms) and, when
+//   there are any, `image` (a screenshot as a data URL), `appVersion`, `device`, `company` (src/shared/feedback.ts).
+//   Nobody reads, lists, changes or deletes a row through these rules. The developers' company fetches and deletes rows
+//   with its service account, which does not go through rules (src/runtime/feedback/receive.ts).
 //
 // dl/{day}_{platform}  (25.11.2026): one counter per day and download platform – the site adds 1 when a visitor clicks a
 //   download button. No id, no cookie, no address; a document holds nothing but `n`.
@@ -28,7 +26,7 @@ rules_version = '2';
 //   Each row is signed by its Autark's own Ed25519 key (`pub` 44, `sig` 88 base64 characters); the daily Action
 //   (.github/workflows/library.yml, services/library/intake.mjs) checks the signature, so these rules check only the shape:
 //   the fields named here, `ts` (the signed time, ms) at most 10 minutes ahead of and 1 day behind the server, `at` the
-//   server's own time (a request-time transform), ids as random as the feedback drop's.
+//   server's own time (a request-time transform), ids as random as a feedback report's.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -52,17 +50,20 @@ service cloud.firestore {
     }
 
     match /feedback/{id} {
+      function short(field) {
+        return request.resource.data.get(field, '') is string && request.resource.data.get(field, '').size() <= 200;
+      }
       allow create: if request.auth == null
         && id.matches('^[A-Za-z0-9_-]{1,64}$')
-        && request.resource.data.keys().hasOnly(['v', 'sealed', 'exp'])
-        && request.resource.data.keys().hasAll(['v', 'sealed'])
-        && request.resource.data.v == 1
-        && request.resource.data.sealed is bytes
-        && request.resource.data.sealed.size() < 1000000
-        && (!('exp' in request.resource.data)
-          || (request.resource.data.exp is timestamp
-            && request.resource.data.exp > request.time
-            && request.resource.data.exp <= request.time + duration.value(31, 'd')));
+        && request.resource.data.keys().hasOnly(['text', 'image', 'appVersion', 'device', 'company', 'at'])
+        && request.resource.data.keys().hasAll(['text', 'at'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 20000
+        && request.resource.data.at is int
+        && request.resource.data.get('image', '') is string
+        && request.resource.data.get('image', '').size() <= 950000
+        && short('appVersion') && short('device') && short('company');
       allow read, update, delete: if false;
     }
 

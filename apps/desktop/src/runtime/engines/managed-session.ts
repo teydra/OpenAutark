@@ -1,13 +1,12 @@
 // Which native Claude/Codex sessions may resume as they are (0.3.19, the masked engine shell). A session's native transcript
 // holds what its tools returned; only a session Autark itself wrote under its managed shell – no native Bash/PowerShell, no
 // Codex shell – is resumed natively. Two layers:
-// - process memory: refs this engine instance opened or wrote (a turn, a fork, a revert, a rebuild) are trusted while it runs;
+// - process memory: refs this engine instance opened or wrote (a turn, a fork) are trusted while it runs;
 // - the persistent mark (managed-path.ts, table managed_paths): each own write marks the ref 'pending' at its start and
 //   seals it at its end with the transcript measured; after a restart a ref is trusted again only when that mark still
 //   matches exactly. Anything else is cold – the caller starts the session anew from the filtered Autark history.
 // Without a store (tests, no database) only process memory counts, as before 0.3.19's mark.
-// Owns: the per-engine trust (ManagedSessions), process memory of opened refs, the legacy note. Never: decides how a cold
-// session is rebuilt, or trusts a ref because of its name or its binding alone.
+// Owns: the per-engine trust (ManagedSessions), process memory of opened refs, the legacy note. Never: trusts a ref because of its name or its binding alone.
 
 import type { Account } from '../../shared/model/providers.ts';
 import { measure, type ManagedPathStore } from './managed-path.ts';
@@ -36,7 +35,7 @@ export function rememberManaged(engine: Engine, account: string, ref: string): v
 export function forgetManaged(engine: Engine, account: string, ref: string): void {
   opened.get(engine)?.get(account)?.delete(ref);
 }
-export const LEGACY_SESSION = 'This native session is not from the current managed-shell runtime. It must be rebuilt from the filtered Autark history.';
+export const LEGACY_SESSION = 'This native session is not from the current managed-shell runtime. A new session starts from the Autark history.';
 
 /** Whether a bound `ref` may resume natively on `engine` (Engine.managedResume): an engine without it – always; no account or a failed check – never. */
 export async function resumable(engine: { managedResume?(account: Account, ref: string): Promise<boolean> }, account: Account | undefined, ref: string): Promise<boolean> {

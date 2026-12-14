@@ -3,7 +3,7 @@
 // registered (rpc/table.ts add); security/rpc-guard.ts reads the declaration. The kinds:
 // - 'open': reads and the team's own work (chats, tasks, to-dos, knowledge …);
 // - a switch: a method that changes something passes the switch a tool call of its kind passes (settings, agents, skills,
-//   modes … → setup, secrets/accounts/apps → accounts, bridges/feedback → message, browser → web, …);
+//   modes … → setup, secrets/accounts/apps → accounts, bridges → message, browser → web, …);
 // - 'person': the person's own step in every mode – the security setup, its answers and the links that mint a device or
 //   person token; 'person-secure': the person's own step in Secure mode – what hands out power (the secrets' values, a
 //   linked PC, a restore of old data) –, an agent's `wf` in Trust AI mode as any other call;

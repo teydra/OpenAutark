@@ -6,14 +6,13 @@
 // device" / "as a device of the company", "waits on Tower"). Texts say "a device", never one device as the main one.
 // Also the hint of each device row (B-084 a phone's dot, Sicher-Runde 19.11.2026 a PC that said goodbye, G 22.11.2026 its
 // round trip, identity-sync P4 whose it is – its user by the legend's name), the Notifications row of a phone or browser,
-// "Forget this phone", the phone connection rows (F29) and the Connection group's lines (meeting server, own server, wake helper).
+// "Forget this phone".
 // Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
 
 import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
 import { validRemoteId, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
 import { PHONE_IN_USE_MS } from '../../shared/model/device-stale.ts';
-import { relayLimitEnds, type PhoneLink, type RelayState } from '../../shared/model/relay.ts';
-import { fileSize, time } from '../lib/format.ts';
+import type { RelayState } from '../../shared/model/relay.ts';
 import type { PushStatus } from '../pwa/install.ts';
 
 /** How long after its last request a paired phone still counts as in use (its dot is green). */
@@ -49,10 +48,10 @@ export function readCode(value: string): { digits?: string; problem?: string } {
 /** The "Enter a code" row's hint while nothing runs. */
 export const ENTER_CODE_HINT = 'A Company ID, or a person’s My ID to join as one of their devices';
 
-/** The Company ID and My ID rows (each with Copy and its QR on demand). */
-export const COMPANY_ID_HINT = 'A new device enters it to join the company';
-export const MY_ID_HINT = 'Your other devices enter it, or scan its QR, to join as yours';
-export const NEW_COMPANY_ID_HINT = 'Only after someone left on bad terms: the whole company gets a new ID, the old one stops working';
+/** The Company ID and My ID rows (each with its QR on show and Copy). */
+export const COMPANY_ID_HINT = 'Adds someone to the company – scan it, or enter the number on their device';
+export const MY_ID_HINT = 'Adds your own phone or PC – scan it, or enter the number there';
+export const PRIVACY_URL = 'https://openautark.com/privacy/#meeting-server';
 
 /** An ID row's hint with how other devices find this one: through the meeting server, or only on this network. */
 export function idHint(relay: RelayState | undefined, findable: boolean | undefined, base: string): string {
@@ -123,20 +122,6 @@ export function replaceText(older: NonNullable<RemoteIncoming['replaces']>, time
   const last = Math.max(0, ...older.map((row) => row.lastSeenAt ?? 0));
   const when = last ? ` (last used ${time(last)})` : '';
   return older.length === 1 ? `Replace the old ${older[0]!.name}${when}` : `Replace the ${older.length} old ${older[0]!.name}${when}`;
-}
-
-/** The confirmation of "Remove devices not seen for 30 days": what goes (the first few by name) and what it means. */
-export function unseenText(gone: ReadonlyArray<{ name: string; lastSeenAt?: number; pairedAt?: number }>, time: (at: number) => string): { title: string; body: string } {
-  const line = (device: { name: string; lastSeenAt?: number; pairedAt?: number }) => {
-    const at = device.lastSeenAt ?? device.pairedAt;
-    return at ? `${device.name} (last used ${time(at)})` : device.name;
-  };
-  const shown = gone.slice(0, 6).map(line).join(', ');
-  const more = gone.length > 6 ? ` and ${gone.length - 6} more` : '';
-  return {
-    title: gone.length === 1 ? 'Remove 1 device not seen for 30 days?' : `Remove ${gone.length} devices not seen for 30 days?`,
-    body: `${shown}${more}. They leave the company on every device; joining again needs a code on each.`,
-  };
 }
 
 /** A paired phone's dot: 'online' while it was used in the last minutes. */
@@ -219,66 +204,3 @@ export function linkHint(device: Pick<Device, 'kind' | 'status' | 'link'>, now =
   const time = link.rttMs < 1000 ? `${link.rttMs} ms` : `${(link.rttMs / 1000).toFixed(1)} s`;
   return link.slow ? `Slow connection · ${time}` : time;
 }
-
-// ------------------------------------------------------------------ the Connection group
-
-/** F29: "Direct · 12.4 MB direct, 310 KB via the meeting server today" – a phone's way here now and its bytes. */
-export function phoneLinkHint(link: PhoneLink, now: number, clock: (at: number) => string): string {
-  const way = link.via === 'direct' ? 'Direct' : link.via === 'relay' ? 'Via the meeting server' : 'Not connected';
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
-  const period = link.since <= midnight ? 'today' : `since ${clock(link.since)}`;
-  return `${way} · ${fileSize(link.direct)} direct, ${fileSize(link.relay)} via the meeting server ${period}`;
-}
-
-/** The iPhone web app's connection row (02.12.2026: no WebRTC on phones – a browser page can open no socket of its own to a device). */
-export const IPHONE_LINK = 'Via the meeting server – encrypted end to end, the server only passes sealed data on';
-
-/**
- * 18.11.2026: the one line on how devices connect, over the Connection rows. 28.11.2026 (Mac test of 0.3.22: it said
- * "directly device to device" while the link ran through the meeting server): it names the way the links run now, from
- * what RelayState already knows – a phone's `via` ('direct', or 'relay': the server) and the PCs whose
- * link is a tunnel there (`relayed`). Both ways: partly; neither known (not connected, no state yet): either.
- */
-export function connectionLine(relay: Pick<RelayState, 'relayed' | 'phones'> | undefined): string {
-  const phones = relay?.phones ?? [];
-  const direct = phones.some((phone) => phone.via === 'direct');
-  const server = (relay?.relayed.length ?? 0) > 0 || phones.some((phone) => phone.via === 'relay');
-  if (direct && server) return 'End-to-end encrypted, directly device to device where the network allows – right now partly through the meeting server, which only passes sealed data on';
-  if (server) return 'End-to-end encrypted. Right now your devices connect through the meeting server, which only passes sealed data on and cannot read it.';
-  if (direct) return 'End-to-end encrypted, directly device to device. The meeting server only helps your devices find each other.';
-  return 'End-to-end encrypted, directly device to device or through the meeting server when no direct way works. The meeting server cannot read it.';
-}
-export const PRIVACY_URL = 'https://openautark.com/privacy/#meeting-server';
-
-/** The meeting server's fallback today: its daily limit is used up, or its operator paused it (RelayState.held). */
-export function heldLine(held: RelayState['held'], now = Date.now(), clock: (at: number) => string = time): string {
-  // held is today's (UTC) only (relay-client.ts state): it ends at the next 00:00 UTC, or sooner after a server restart
-  if (held === 'quota') return ` · fallback at today’s limit, direct only until ${clock(relayLimitEnds(now))} at the latest`;
-  if (held === 'off') return ' · fallback paused, direct only';
-  return '';
-}
-
-/** "Your own meeting server": the line that starts the server shipped with this app (PowerShell on Windows, else sh). */
-export function ownServerCommand(meet: { program: string; file: string }): string {
-  if (/^[A-Za-z]:\\|\\/.test(meet.program)) return `$env:ELECTRON_RUN_AS_NODE=1; $env:RELAY_PORT=8787; & "${meet.program}" "${meet.file}"`;
-  const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;
-  return `ELECTRON_RUN_AS_NODE=1 RELAY_PORT=8787 ${quote(meet.program)} ${quote(meet.file)}`;
-}
-
-/** The same server as a container, built straight from the public source. */
-export const OWN_SERVER_DOCKER = 'docker build -t autark-meet https://github.com/teydra/OpenAutark.git#main:services/remote-relay && docker run -d --restart unless-stopped -p 127.0.0.1:8787:8787 autark-meet';
-
-/** The meeting server's state in a few words (pure). */
-export function relayLine(relay: RelayState | undefined, address: string): string {
-  // 'off' with an address: the runtime keeps it unused (as the ID rows say) – never "Connecting…" forever
-  if (!address || relay?.status === 'off') return 'Off · devices in other networks find each other there by their codes';
-  if (relay?.status === 'connected') return `Connected · ${relay.peersOnline} linked ${relay.peersOnline === 1 ? 'PC' : 'PCs'} online there${heldLine(relay.held)}`;
-  if (relay?.status === 'error') return `Not connected${relay.error ? `: ${relay.error}` : ''}`;
-  return 'Connecting…';
-}
-
-/** 0.3.19: Settings › Devices › Connection › "Wake while closed" (devices.wakeHelper). */
-export const WAKE_HELPER_HINT = 'While Autark is closed, a small helper waits so Wake from another device and scheduled work start it again';
-
-/** Settings › Devices › Connection › "Accept join requests" (devices.findable). */
-export const FINDABLE_HINT = 'Devices that enter a code may ask here; a person accepts each one';

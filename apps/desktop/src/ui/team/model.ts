@@ -1,53 +1,19 @@
-// Pure helpers for the team views: the org tree (managers → reports), grouping its roots by space and the space a
-// report names, "most used" ranking from real chat activity, agent status lines, the Team page headline, search,
-// and pairing of run items (tool call ↔ result).
+// Pure helpers for the team views: the org tree (managers → reports), agent status lines and pairing of run items
+// (tool call ↔ result).
 // Owns: these rules (unit-tested in test/unit/ui/team-model.test.ts).
 // Never: imports the store, rpc or the DOM – callers pass data in.
 
-import type { Agent, AgentStatus, Space } from '../../shared/model/org.ts';
-import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity, RunItem } from '../../shared/model/runs.ts';
 import { doingText } from '../chat/live-text.ts';
 
-const DAY_MS = 86_400_000;
-
 export interface OrgEntry { agent: Agent; reports: OrgEntry[] }
-
-/** What an agent's ring and status say: working while a run of it runs (lib/working.ts), else the person's pause or idle. */
-export type ShownStatus = AgentStatus | 'working';
-
-export const AGENT_STATUS_LABELS: Record<ShownStatus, string> = { idle: 'Idle', working: 'Working', paused: 'Paused' };
-
-/**
- * "Most used" (G21 / desktop §18): the human's chats with an agent, weighted by recency with a
- * 30-day decay. Counts only chats the human is in; opening a chat does not count, nor does a chat nobody
- * wrote in (B-050 K1, Nachtrag Runde 4: every agent has its empty default 1:1 from the hire on).
- */
-export function interactionScores(chats: Array<Pick<ConversationSummary, 'members' | 'lastMessageAt' | 'createdAt'>>, now: number, decayDays = 30): Map<string, number> {
-  const scores = new Map<string, number>();
-  for (const chat of chats) {
-    if (chat.lastMessageAt === undefined) continue;
-    const active = chat.members.filter((member) => !member.leftAt);
-    if (!active.some((member) => member.kind === 'human')) continue;
-    const age = Math.max(0, now - (chat.lastMessageAt ?? chat.createdAt));
-    const weight = Math.exp(-age / (decayDays * DAY_MS));
-    for (const member of active) {
-      if (member.kind === 'agent') scores.set(member.memberId, (scores.get(member.memberId) ?? 0) + weight);
-    }
-  }
-  return scores;
-}
-
-function byScoreThenName(scores: Map<string, number>) {
-  return (a: OrgEntry, b: OrgEntry) => (scores.get(b.agent.id) ?? 0) - (scores.get(a.agent.id) ?? 0) || a.agent.name.localeCompare(b.agent.name);
-}
 
 /**
  * Builds the responsibility tree from `managerId`. Agents whose manager is missing or archived
- * report to the human (roots). Cycles are broken (an agent appears once). Siblings are ranked
- * by interaction score, then name.
+ * report to the human (roots). Cycles are broken (an agent appears once). Siblings stand by name.
  */
-export function buildOrg(agents: Agent[], scores: Map<string, number> = new Map()): OrgEntry[] {
+export function buildOrg(agents: readonly Agent[]): OrgEntry[] {
   const active = agents.filter((agent) => !agent.archivedAt);
   const byId = new Map(active.map((agent) => [agent.id, agent]));
   const children = new Map<string, Agent[]>();
@@ -59,7 +25,7 @@ export function buildOrg(agents: Agent[], scores: Map<string, number> = new Map(
     if (list) list.push(agent); else children.set(manager.id, [agent]);
   }
   const seen = new Set<string>();
-  const sort = byScoreThenName(scores);
+  const sort = (a: OrgEntry, b: OrgEntry) => a.agent.name.localeCompare(b.agent.name);
   const build = (agent: Agent): OrgEntry => {
     seen.add(agent.id);
     const reports = (children.get(agent.id) ?? []).filter((child) => !seen.has(child.id)).map(build).sort(sort);
@@ -71,76 +37,12 @@ export function buildOrg(agents: Agent[], scores: Map<string, number> = new Map(
   return tree.sort(sort);
 }
 
-/** Number of agents below an entry (all levels). */
-export function countReports(entry: OrgEntry): number {
-  return entry.reports.reduce((sum, report) => sum + 1 + countReports(report), 0);
-}
-
-/** Entwurf 2c (Mika 24.11.2026): the row under a closed manager in the sidebar tree – "6 in Konrad's team" (every agent below it). */
-export function teamMoreLabel(entry: OrgEntry): string {
-  return `${countReports(entry)} in ${entry.agent.name}'s team`;
-}
-
-export interface SpaceGroup { space?: Space; entries: OrgEntry[] }
-
-/** An agent's space while it is active; an archived or unknown space counts as none. */
-export function activeSpace(agent: Pick<Agent, 'spaceId'>, spaces: readonly Space[]): Space | undefined {
-  return agent.spaceId ? spaces.find((space) => space.id === agent.spaceId && !space.archivedAt) : undefined;
-}
-
-/**
- * Groups the top of the org by space (P05 areas): roots without an active space first (the seed
- * Manager spans all areas), then one group per active space in sort order. Only roots are grouped
- * – a report always stays under its manager, whatever its space (the row names its space instead,
- * see reportSpace). Archiving a space removes its heading, never its agents.
- */
-export function groupBySpace(entries: OrgEntry[], spaces: Space[]): SpaceGroup[] {
-  const known = spaces.filter((space) => !space.archivedAt).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
-  const groups: SpaceGroup[] = [{ entries: [] }, ...known.map((space) => ({ space, entries: [] as OrgEntry[] }))];
-  for (const entry of entries) {
-    const space = activeSpace(entry.agent, known);
-    (groups.find((group) => group.space === space) ?? groups[0]).entries.push(entry);
-  }
-  return groups.filter((group) => group.entries.length > 0);
-}
-
-/**
- * The space a row names after its status: the agent's own active space when it differs from the one
- * it sits in (`above`: the group's space, or the nearest manager's with one; '' = none). `context` is
- * what its own reports sit in.
- */
-export function reportSpace(agent: Pick<Agent, 'spaceId'>, above: string, spaces: readonly Space[]): { name: string; context: string } {
-  const own = activeSpace(agent, spaces);
-  if (!own) return { name: '', context: above };
-  return { name: own.id === above ? '' : own.name, context: own.id };
-}
-
-/** The Team page's one headline: "12 agents · 3 working · 1 paused" (zero counts beyond the first are left out); `working`: a run of it runs. */
-export function teamHeadline(agents: ReadonlyArray<Pick<Agent, 'id' | 'status' | 'archivedAt'>>, working: (agentId: string) => boolean): string {
-  const active = agents.filter((agent) => !agent.archivedAt);
-  const busy = active.filter((agent) => working(agent.id)).length;
-  const paused = active.filter((agent) => !working(agent.id) && agent.status === 'paused').length;
-  return [`${active.length} ${active.length === 1 ? 'agent' : 'agents'}`, busy ? `${busy} working` : '', paused ? `${paused} paused` : '']
-    .filter(Boolean).join(' · ');
-}
-
-export function matchesAgent(agent: Pick<Agent, 'name' | 'role' | 'team'>, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return agent.name.toLowerCase().includes(q) || agent.role.toLowerCase().includes(q) || (agent.team ?? '').toLowerCase().includes(q);
-}
-
-/** The shown status: "working" exactly while a run of the agent runs (`working`), else what the person set. */
-export function effectiveStatus(agent: Pick<Agent, 'status'>, working: boolean): ShownStatus {
-  return working ? 'working' : agent.status;
-}
-
 /** The one-line status under an agent's name: what its own run does now (live-text.ts doingText), "Working" while only
  *  parts of it run, "Paused", else its role. */
 export function agentStatusLine(agent: Pick<Agent, 'status' | 'role'>, own: AgentActivity | undefined, working: boolean): string {
   if (own) return doingText(own);
-  if (working) return AGENT_STATUS_LABELS.working;
-  if (agent.status === 'paused') return AGENT_STATUS_LABELS.paused;
+  if (working) return 'Working';
+  if (agent.status === 'paused') return 'Paused';
   return agent.role;
 }
 

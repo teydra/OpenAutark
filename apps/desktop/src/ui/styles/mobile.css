@@ -113,7 +113,6 @@
 .mobile-shell > .mobile-main .settings-body { padding-top: var(--stack-body-top); }
 .mobile-main > .settings-nav { padding: 0 0 calc(16px + env(safe-area-inset-bottom)); } /* the reserved notice line above is its top air */
 .mobile-main .settings-nav-item { min-height: 48px; }
-.mobile-shell .tour-top { height: 40px; } /* the tour's title row holds its 40 px phone buttons (Connect, Skip) inside it */
 /* a flat row first: its own air above the label is the inset */
 .mobile-main > .chat-list, .mobile-main > .sidebar-section { padding-top: 0; }
 .mobile-main .chat-row { min-height: calc(var(--row-h) + 6px); padding-inline: 16px; }
@@ -171,49 +170,14 @@ body:has(.mobile-shell) .popover::before { content: ''; display: block; width: 3
 body:has(.mobile-shell) .popover :is(.menu-item, .suggestion-row, .effort) { min-height: 48px; }
 body:has(.mobile-shell) .model-list { max-height: 45dvh; }
 
-/* dialogs slide up from the bottom; the palette takes the whole screen */
-body:has(.mobile-shell) dialog.dialog {
-  width: 100% !important; max-width: 100%; max-height: 92dvh; margin: auto 0 0;
-  border-bottom: 0; border-radius: 16px 16px 0 0; animation: wf-sheet-in .2s ease-out;
-}
-body:has(.mobile-shell) dialog.dialog .dialog-body { --dialog-pad-bottom: calc(22px + env(safe-area-inset-bottom)); }
-/* a form sheet whose content differs (dialog.anchored: the add forms, Advanced, the word list, a secret) has one
-   height – as tall as the tallest add form, capped by max-height – so every such sheet's top edge is at one y
-   and a longer note or another form never moves it; the content fills it, the buttons stay at its foot */
-body:has(.mobile-shell) dialog.dialog.anchored { height: min(92dvh, 560px); }
-/* C3: a form sheet whose content keeps one height while it is open (.fit – Settings' add forms: one form per opening,
-   all of its fields always there, its message in reserved lines) is as tall as that form – one height per form kind,
-   never per state – instead of the tallest form's 560 px (a local server left ~200 px blank above its buttons) */
-body:has(.mobile-shell) dialog.dialog.anchored.fit { height: fit-content; } /* not auto: a modal's fixed insets would stretch it */
-/* C3: a narrow sheet's footer – the message of a form that can show one (lib/dialog.tsx DialogActions) gets two
-   reserved lines of its own over the sheet's width above the buttons, there before a result arrives, so a test result
-   reads whole beside no buttons and nothing moves when it comes (a 138 px cell beside three buttons cut it) */
-@media (max-width: 519px) {
-  body:has(.mobile-shell) dialog .dialog-footer { flex-wrap: wrap; row-gap: 8px; }
-  body:has(.mobile-shell) dialog .dialog-footer > .dialog-message:not(.unused) { flex: 1 0 100%; height: 36px; max-height: 36px; text-wrap: pretty; }
-}
-body:has(.mobile-shell) dialog.dialog.palette { height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
-body:has(.mobile-shell) .palette .dialog-body { display: flex; flex-direction: column; height: 100%; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
-/* the search row keeps its 52 px (a long list never squeezes it) and starts with Back (CommandPalette.tsx) */
-body:has(.mobile-shell) .palette-search { flex: none; padding-left: 6px; }
-body:has(.mobile-shell) .palette-list { flex: 1 1 auto; height: auto; max-height: none; }
-body:has(.mobile-shell) .palette-row { min-height: 48px; }
-/* Desktop window: the full-screen palette stays below the top row that holds the caption controls,
-   without a shadow onto that bar (the native controls
-   beside it are never tinted); a bottom sheet never reaches under those controls */
-:root[data-platform=desktop] body:has(.mobile-shell) dialog.dialog.palette {
-  height: calc(100dvh - var(--header-h)); max-height: calc(100dvh - var(--header-h)); margin-top: var(--header-h); box-shadow: none;
-}
-:root[data-platform=desktop] body:has(.mobile-shell) dialog.dialog:not(.palette) { max-height: min(92dvh, calc(100dvh - var(--header-h) - 8px)); }
-
 /* ---------------------------------------------------------------- 44 px touch targets */
 .mobile-shell .icon-button:not(.small) { width: 40px; height: 40px; }
 .mobile-shell :is(.chip:not(.small), .button) { min-height: 40px; }
 .mobile-shell :is(.w-option, .segmented button, .b-segmented button) { min-height: 44px; }
 .mobile-shell .w-checklist li > button { min-height: 44px; }
 /* small controls keep their look; an invisible ring grows the hit area to 44 × 44 */
-:where(.mobile-shell, body:has(.mobile-shell) .popover, body:has(.mobile-shell) dialog) :where(.icon-button, .chip, .send-button, .ask-why-toggle, .status-action) { position: relative; }
-:is(.mobile-shell, body:has(.mobile-shell) .popover, body:has(.mobile-shell) dialog) :is(.icon-button, .chip, .send-button, .ask-why-toggle, .status-action)::after {
+:where(.mobile-shell, body:has(.mobile-shell) .popover) :where(.icon-button, .chip, .send-button, .ask-why-toggle, .status-action) { position: relative; }
+:is(.mobile-shell, body:has(.mobile-shell) .popover) :is(.icon-button, .chip, .send-button, .ask-why-toggle, .status-action)::after {
   content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2));
 }
 /* the reply chip's cancel X sits at the chip's edge: a real 44 px square (as with a coarse

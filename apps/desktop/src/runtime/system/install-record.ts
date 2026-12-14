@@ -1,5 +1,5 @@
 // After a crash, an update, a quit or a power loss: the work a cut-off run belonged to gets one wake note
-// (agents/restart-note.ts restartNote: check what the run already did, then continue – tasks/watch.ts recover), and one start
+// (agents/restart-note.ts restartNote: check what the run already did, then continue – tasks/ownership.ts recover), and one start
 // notice says what happened ("Updated to X · N tasks continued" or "Restarted after an interruption · …", kv 'system',
 // read by system.info).
 // B-080: an install – an agent's app.install or system.install, or the updater's own (system.prepareRestart {to}) – is

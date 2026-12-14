@@ -22,11 +22,9 @@ test('lifecycle retention is read back after a restart; the review rules are no 
   store(dir).update({ lifecycle: { retention: { traceDays: 30 } } });
   const reloaded = store(dir).get();
   assert.equal(retentionOf(reloaded).traceDays, 30);
-  assert.equal(retentionOf(reloaded).historyDays, 0);
-  // A later patch of one part keeps the other.
-  store(dir).update({ lifecycle: { retention: { historyDays: 90 } } });
-  const again = store(dir).get();
-  assert.deepEqual(retentionOf(again), { traceDays: 30, historyDays: 90 });
+  // A later patch replaces the part it names.
+  store(dir).update({ lifecycle: { retention: { traceDays: 90 } } });
+  assert.deepEqual(retentionOf(store(dir).get()), { traceDays: 90 });
   assert.throws(() => store(dir).update({ lifecycle: { reviews: [] } } as never), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
 });
 

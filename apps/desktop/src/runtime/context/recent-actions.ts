@@ -18,7 +18,6 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
-import { copiedRun } from '../devices/sync/ledger-wire.ts';
 
 export const RECAP_LIMITS = { lines: 15, chars: 3000, runs: 30, action: 180 } as const;
 export const RECAP_TITLE = 'What it already did:';
@@ -82,7 +81,7 @@ function oneLine(text: string, max: number): string {
  * Outcome of one tool call: an effect status our external tools settled decides; everything
  * else – engine-native calls and our internal tools (effect 'none', e.g. shell.exec,
  * files.write) – by its result item: none (cut off by a crash or a stop) is unknown, ok:false failed.
- * `results`: the run's tool_result items by call id. Also the guard's and the nudge's tool summary (subconscious/turn-tools.ts).
+ * `results`: the run's tool_result items by call id.
  */
 export function outcomeOf(call: RunItem, results: ReadonlyMap<string, RunItem>): ActionOutcome {
   if (call.data.own !== true) {
@@ -122,7 +121,6 @@ export function unfinishedRuns(s: Pick<RuntimeServices, 'runs'> & Partial<Pick<R
   const open: Run[] = [];
   for (const run of runs) { // newest first: stop at the last done one
     if (run.status === 'done' && run.id !== currentRunId) break;
-    if (s.db && copiedRun(s.db, run.deviceId)) continue; // Umzug 21.11.2026: a copy of another PC's run is never my cut-off turn
     open.push(run);
   }
   return open;

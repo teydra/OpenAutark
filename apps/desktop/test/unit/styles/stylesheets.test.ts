@@ -115,9 +115,7 @@ test('compact desktop windows keep caption controls beside the draggable top row
   assert.ok(narrow, 'narrow desktop windows use compact cells');
   assert.match(narrow[1], /grid-auto-columns:\s*32px/, 'fixed smaller cells leave room beside the caption controls');
   assert.doesNotMatch(css, /:has\(> :is\(\.voice-pill|\.mobile-update/,'no docked pills or update strip deciding which element is the top row');
-  const palette = css.match(/:root\[data-platform=desktop\] body:has\(\.mobile-shell\) dialog\.dialog\.palette\s*\{([^}]*)\}/);
-  assert.ok(palette, 'the palette stays below the native controls on every desktop OS');
-  assert.match(palette[1], /margin-top:\s*var\(--header-h\)/);
+  assert.match(stripComments(read('panel.css')), /:root\[data-platform=desktop\] \.mobile-shell > \.panel-host\s*\{[^}]*top:\s*var\(--header-h\)/, 'the panel stays below the native controls on every desktop OS');
   // the status line takes its own place in the flow between the top row and the body (28.11.2026): no overlay, its text wraps
   assert.match(css, /\.mobile-shell > \.status-host(?:,[^{]*)?\{[^}]*position:\s*static/);
   assert.match(css, /\.mobile-shell > \.status-host \.status-text(?:,[^{]*)?\{[^}]*white-space:\s*normal/);

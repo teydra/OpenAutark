@@ -142,20 +142,18 @@ public final class PhoneMixTest {
     }
 
     private static void words() {
-        for (boolean german : new boolean[] { false, true }) {
-            String sentence = PhoneAudioText.sentence(german);
-            check(sentence.contains(german ? "Lautsprecher an" : "speaker on"), "the calls' hint names the speaker (" + german + ")");
-            check(sentence.contains(german ? "nur mit ihrer Zustimmung" : "only with their consent"), "and the other side's consent (" + german + ")");
-            check(sentence.contains(german ? "bei jedem Start" : "each time a take starts"), "Android asks at each take, not at the switch (" + german + ")");
-            for (String why : new String[] { PhoneAudioText.REFUSED, PhoneAudioText.FAILED, PhoneAudioText.STOPPED, PhoneAudioText.UNAVAILABLE }) {
-                String line = PhoneAudioText.line(why, german);
-                check(line != null && !line.isEmpty(), "a line for " + why);
-                if (!PhoneAudioText.UNAVAILABLE.equals(why)) check(line.contains(german ? "Mikrofon" : "microphone"), "the take goes on with the microphone: " + why);
-            }
-            check(PhoneAudioText.line(null, german) == null && PhoneAudioText.line("other", german) == null, "no line without a reason");
-            check(PhoneAudioText.unavailable(german).contains("Android " + PhoneAudioText.MIN_ANDROID), "where it is unavailable it names the Android version");
+        String sentence = PhoneAudioText.sentence();
+        check(sentence.contains("speaker on"), "the calls' hint names the speaker");
+        check(sentence.contains("only with their consent"), "and the other side's consent");
+        check(sentence.contains("each time a take starts"), "Android asks at each take, not at the switch");
+        for (String why : new String[] { PhoneAudioText.REFUSED, PhoneAudioText.FAILED, PhoneAudioText.STOPPED, PhoneAudioText.UNAVAILABLE }) {
+            String line = PhoneAudioText.line(why);
+            check(line != null && !line.isEmpty(), "a line for " + why);
+            if (!PhoneAudioText.UNAVAILABLE.equals(why)) check(line.contains("microphone"), "the take goes on with the microphone: " + why);
         }
-        check("Include phone audio".equals(PhoneAudioText.title(false)), "the switch's name as agreed");
+        check(PhoneAudioText.line(null) == null && PhoneAudioText.line("other") == null, "no line without a reason");
+        check(PhoneAudioText.unavailable().contains("Android " + PhoneAudioText.MIN_ANDROID), "where it is unavailable it names the Android version");
+        check("Include phone audio".equals(PhoneAudioText.title()), "the switch's name as agreed");
         check(PhoneAudioText.MIN_SDK == 29 && "10".equals(PhoneAudioText.MIN_ANDROID), "Android 10 (API 29) until the S9 spike says otherwise");
     }
 

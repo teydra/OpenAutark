@@ -113,7 +113,7 @@ test('a row from a PC of mine on an older release still carries the instructions
   await settle();
   const mine = readRow(a.h.services, TABLE.get('agents')!, 'ag_mira', 'dev_a')!;
   net.calls.length = 0;
-  await a.sync.receive({ units: [{ k: 'agents', id: 'ag_mira', v: `1.${old.device.n}.900`, at: a.h.clock.now() + 1_000, s: { ...mine, team: 'Docs', instructions: 'Private setup of the company.' } }] }, 'dev_old');
+  await a.sync.receive([{ k: 'agents', id: 'ag_mira', l: 1_000_000, by: old.id, at: a.h.clock.now() + 1_000, s: { ...mine, team: 'Docs', instructions: 'Private setup of the company.' } }], 'dev_old');
   await settle();
   const sent = net.calls.filter((call) => call.to === 'dev_e').flatMap((call) => unitsIn(call, 'agents')).filter((row) => row?.id === 'ag_mira');
   assert.equal(sent.length, 1, 'the change itself goes on');

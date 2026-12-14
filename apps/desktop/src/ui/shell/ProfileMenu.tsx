@@ -30,7 +30,7 @@ import { comboLabel } from '../lib/hotkeys.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
-import { openFeedback } from '../feedback/popover-state.ts';
+import { openFeedback } from '../feedback/feedback.ts';
 import { DeleteDialog, exportCompany, importCompany, leaveCompany } from '../settings/CompaniesGroup.tsx';
 import { companyLine, companyMenu } from '../settings/company-actions.ts';
 import { companyList } from '../settings/settings-lists.ts';
@@ -40,7 +40,7 @@ import { addCompany, phoneCompanies, phoneStatus, statusLine, switchCompany } fr
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
 import { QuotaRail } from './QuotaRail.tsx';
 
-/** The command palette's Feedback: the header cell's menu (after its screenshot). */
+/** The command palette's Feedback: a screenshot, then the feedback page. */
 export { openFeedback };
 
 const ITEMS: MenuItem[] = [

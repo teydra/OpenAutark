@@ -21,7 +21,7 @@ const WINDOWS = { skip: process.platform !== 'win32' ? 'Windows PowerShell' : un
 function ctx(): ToolContext {
   return {
     agent: { id: 'ag_a', name: 'Ada' }, runId: 'r1', mode: 'coding', signal: new AbortController().signal, status() {},
-    services: { secrets: { redact: (text: string) => text }, subconscious: {}, runs: { item: () => undefined } },
+    services: { secrets: { redact: (text: string) => text }, runs: { item: () => undefined } },
   } as unknown as ToolContext;
 }
 

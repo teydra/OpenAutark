@@ -35,18 +35,14 @@ async function world(credits: boolean) {
   return { ...h, route: () => h.router.route({ agent: pinned, mode: mode('chat'), conversationId: 'ch_1' }) };
 }
 
-test("a start model on a pay-per-use key waits behind the plan – and the reason says that", async () => {
+test("my model on a pay-per-use key waits while paid use is off – no other model takes its place", async () => {
   const h = await world(false);
-  const route = await h.route();
-  assert.equal(route.by, 'fallback');
-  assert.equal(route.modelId, 'codex:gpt-6.1-sol');
-  assert.match(route.reason, /^pinned model unavailable \(Qwen 3\.8 Max: only a pay-per-use key runs it\)/, route.reason);
+  await assert.rejects(h.route(), /Waiting for Qwen 3\.8 Max: no plan can run it now/);
 });
 
-test('a key with credits still waits without paid consent, and runs the pin after consent', async () => {
+test('a key with credits still waits without paid consent, and runs my model after consent', async () => {
   const h = await world(true);
-  const blocked = await h.route();
-  assert.deepEqual([blocked.modelId, blocked.by], ['codex:gpt-6.1-sol', 'fallback']);
+  await assert.rejects(h.route(), /Waiting for Qwen 3\.8 Max/);
   h.settings.update({ routing: { allowPaidFallback: true } });
   const allowed = await h.route();
   assert.deepEqual([allowed.modelId, allowed.by, allowed.accountId], [QWEN, 'pin', 'acc_qwen'], allowed.reason);

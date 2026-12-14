@@ -47,7 +47,7 @@ export interface ChoiceInput {
 const keyed = (account: Account) => account.auth === 'api_key' || account.auth === 'env';
 
 /** 11.12.2026 (0.3.51 check): paid voices go on with the Voice row of Settings › Models (models-uses.ts) – there is no Settings › Voice. */
-export const REALTIME_OFF_WHY = 'paid voices are off – pick one at Voice in Settings › Models';
+export const REALTIME_OFF_WHY = 'paid voices are off – ask the AI to allow paid use';
 
 /**
  * Why ChatGPT Live cannot run while no plan login carries it, as it really is (0.3.51 check: the switch was on, the
@@ -57,7 +57,7 @@ export const REALTIME_OFF_WHY = 'paid voices are off – pick one at Voice in Se
 export function planOffWhy(accounts: readonly Account[]): string {
   const logins = accounts.filter((account) => account.provider === 'codex');
   if (!logins.length) return 'needs a ChatGPT plan login in Settings › Models';
-  if (!logins.some((account) => account.planVoice)) return `turn on "${PLAN_VOICE_LABEL}" at your ChatGPT plan in Settings › Models`;
+  if (!logins.some((account) => account.planVoice)) return `turn on "${PLAN_VOICE_LABEL}" in Settings › Calls`;
   return logins.map(planVoiceOffLine).find((line) => line) ?? 'needs a ChatGPT plan login in Settings › Models';
 }
 

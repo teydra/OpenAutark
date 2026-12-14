@@ -2,14 +2,14 @@
 // (one line on its folder, then my whole standing text: the file without its comments – my role, what I have here – and
 // after it the shipped standard's "# How I work" of my kind – read here, every time, org/standard.ts – unless the file
 // has its own, which then stands there instead); (3) "## My environment" (environment.ts);
-// (4) "## Skills" (skills.md and my main skills); (5) "## More tools": a shortlist of tools my mode offers beyond the engine's
-// direct ones, one line each (tools-meta.ts moreToolsSection); (6) "## Rich answers" (shared/blocks/prompt.ts); (7) the
+// (4) "## Skills" (skills.md and my main skills); (5) "## More tools": one line on the kinds of tools tools.find reaches
+// beyond the direct ones (tools-meta.ts moreToolsSection); (6) "## Rich answers" (shared/blocks/prompt.ts); (7) the
 // mode; (8) "## What <the person> and I agreed": the security mode and its texts (owner 19.11.2026,
 // security/agreements.ts – the texts are files, security/topics.ts); (9) last, "## From <the person>": the agent's
 // HUMAN.md (agent-core/human.ts – owner 15.11.2026: the person's lines, "unten angehängt"); the person and the agent
 // change it, no update does. The mode is always the agent's own (agents/turn-prepare.ts).
 // Nothing here moves by itself: it changes only with the agent's or the person's own act (SYSTEM.md, settings, org,
-// mode, skills index empty ↔ not, a learned tool at a fresh session) or with this PC or app version. What follows the
+// mode, skills index empty ↔ not) or with this PC or app version. What follows the
 // tools that can work here (`offered`, the More-tools list – tools/registry.ts) moves also when a phone is paired or
 // unpaired, adb is installed on this PC, or an embedding model becomes able to serve or stops – never with a cable.
 // The text knows no model tier: the rich-answer line is 'lite' only for a model that runs on the person's own machine
@@ -132,9 +132,8 @@ export function skillsSection(services: RuntimeServices, templates: PromptTempla
 export function moreToolsFor(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; direct?: readonly string[] }): string {
   const usable = safe(() => services.tools.specsFor(input.agent, input.mode), []);
   const caps = safe<Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>>(() => services.engines.get(input.route.engine).caps, { dynamicTools: false, mcp: true, ownTools: true }); // unknown: a CLI engine over the hub
-  const lean = runsHere(services.accounts, input.route.accountId); // 3.4.77a: a model on this PC (lean.ts)
-  const direct = input.direct ? new Set(input.direct) : safe(() => new Set(engineTools(services, input, caps, lean).names), new Set<string>());
-  return moreToolsSection(usable, direct, input.route.engine, lean); // the engine's own names for our tools
+  const direct = input.direct ? new Set(input.direct) : safe(() => new Set(engineTools(services, input, caps).names), new Set<string>());
+  return moreToolsSection(usable, direct, input.route.engine); // the engine's own names for our tools
 }
 
 /** "## From <name>": the agent's HUMAN.md, the person's lines to this agent, last ('' when it has none). */
@@ -167,23 +166,22 @@ export function securitySection(services: RuntimeServices, name: string, agentId
  * file's own part – then how I work (owner 06.12.2026: who one is and what one does there first, then how): the file's
  * own "# How I work" when it begins with one, else the team's standard (org/standard.ts: its parts for my kind and this
  * PC's mode; the app's own text or the company's copy), read now, so a new standard reaches me with my next turn.
- * `lean` (3.4.77a): a model on this PC reads the standard without its {{^lean}} parts (context/lean.ts).
  */
-export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>, lean = false): string {
+export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>): string {
   const own = ownHowIWork(coreInstructions(services, agent));
   const mode = safe(() => securityOf(services.settings.get()).mode, 'trust' as const);
-  const how = own.how || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode, lean), '');
+  const how = own.how || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode), '');
   return [own.rest, how, companyHow(templates, values)].filter(Boolean).join('\n\n');
 }
 
 /**
- * Owner 07.12.2026: the company's own lines on how agents work (Settings › AI, the company's copy of the text company-how
+ * Owner 07.12.2026: the company's own lines on how agents work (the company's copy of the text company-how
  * at <data>/prompts/company-how.md) – under "# How I work", the standard's or the agent's own, for every agent; they add
  * to it, so the standard keeps coming with updates. Its standard is empty: '' when the company wrote none.
  */
 export function companyHow(templates: Pick<PromptTemplates, 'renderText'>, values: Readonly<Record<string, string>>): string {
   const text = safe(() => templates.renderText('company-how', values), '');
-  return text ? [`## How we work here (${values.user_name || 'the person'}, Settings › AI)`, text].join('\n') : '';
+  return text ? [`## How we work here (${values.user_name || 'the person'})`, text].join('\n') : '';
 }
 
 /** One section of the stable prompt under its fixed name (identity, system-md, environment, skills, more-tools, rich-answers, mode, security, human). */
@@ -194,7 +192,7 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
   const { agent, mode, route } = input;
   const offered = offeredTools(services, agent, mode); // one offer for the skills line and the environment (the turn's own rule)
   const values = identityValues(services, agent);
-  const file = systemMdText(services, templates, agent, values, runsHere(services.accounts, route.accountId));
+  const file = systemMdText(services, templates, agent, values);
   const sections: StableSection[] = [
     { name: 'identity', text: templates.render('identity', values) },
     { name: 'system-md', text: systemMdSection(services, agent, file ? safe(() => services.secrets.redact(file), file) : '') },

@@ -15,7 +15,7 @@ import type { AttemptResult, RoutedTurn, TurnRequest } from '../../../src/runtim
 export type Script = (input: EngineTurnInput) => Promise<EngineTurnResult>;
 
 export function setup(caps: Partial<EngineCaps> = {}) {
-  const h = harness({ subconscious: {} });
+  const h = harness({});
   const tom = h.org.add(agent('ag_tom', 'Tom'));
   const chat = h.chats.create({ agentIds: [tom.id], createdBy: 'human' });
   // These turn-phase tests exercise an included plan, not the cost lock.

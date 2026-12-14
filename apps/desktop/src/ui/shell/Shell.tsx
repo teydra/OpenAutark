@@ -12,7 +12,8 @@
 // and feedback cells, WindowBar.tsx). The status line (StatusLine.tsx) lies over the top of the main zone.
 // In full view (workspace/full-view.ts) the pane lies over the main zone's body. A chat's own tabs are its area
 // in the chat column (chat/ChatArea.tsx), not here.
-// Plus the global overlays (palette, feedback, confirm, Mark a region). The phone layout
+// Everything that used to pop up shows in one fixed area (lib/panel.tsx PanelHost); the palette, confirm and Mark
+// a region are mounted here. The phone layout
 // (MobileShell) is the same frame as a stack; the global tabs are a pushed sheet there instead of the pane. 19.11.2026 (D1):
 // the frame shows from the first paint, also before data and with the PC away – views show their empty states, the
 // status line says why (connection-line.ts).
@@ -30,7 +31,7 @@ import { restoreTextSizes, setSize, TEXT, textPx, zoomKey } from '../lib/text-si
 import { hotkey } from '../lib/hotkeys.ts';
 import { toggleSettings } from '../lib/router.ts';
 import { ConfirmHost } from '../lib/dialog.tsx';
-import { RememberWhyHost } from '../chat/RememberWhy.tsx';
+import { PanelHost, panelOpen } from '../lib/panel.tsx';
 import { paletteOpen } from '../lib/shell-state.ts';
 import { FeedbackCell, toggleSidebar, WorkspaceCell } from './WindowBar.tsx';
 import { Rail } from './Rail.tsx';
@@ -45,10 +46,9 @@ import { watchWorkspaceAttention } from '../workspace/attention.ts'; // B-044: t
 import { fullView } from '../workspace/full-view.ts';
 import { ROW_ROOM } from '../workspace/strip-slots.ts';
 import { RegionDialog } from '../workspace/RegionDialog.tsx'; // once for both surfaces (its ask is one signal)
-import { FeedbackMenu } from '../feedback/FeedbackMenu.tsx'; // B-055 Q4: the menu under the feedback cell, "Paint over"
+import { startFeedback } from '../feedback/feedback.ts';
 import { ColumnResize } from './ColumnResize.tsx';
 import { desktopBubble } from './DesktopBubbleHandle.tsx';
-import { TourDialog } from '../tour/TourDialog.tsx'; // B-055: the feedback tour (replay)
 import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: the phone's in-call screen (its pill: MobileShell.tsx)
 import { IncomingCall } from '../calls/IncomingCall.tsx';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
@@ -88,15 +88,12 @@ function useCaptionLayout(compact: boolean): void {
 }
 
 function Overlays() {
-  // Feedback 16.11.2026 (F15) played the feedback video here on a phone's first start; owner 26.11.2026: the feedback bubble is explained in the PC's introduction, not on the phone – no automatic start (28.11.2026).
+  useEffect(() => startFeedback(), []); // sends what an earlier run left; the Android crash report
   return (
     <>
       <CommandPalette />
       <ShortcutsDialog />
-      <FeedbackMenu />
       <ConfirmHost />
-      <RememberWhyHost />
-      <TourDialog phone={isMobile.value} desktopBubble={desktopBubble.value.available} />
       <RegionDialog />
       {!iosStoreTextOnly() && <><CallLayer /><IncomingCall /></>}
     </>
@@ -129,7 +126,7 @@ function DesktopShell() {
       <div class="shell">
         <Rail />
         <div
-          class={`app-frame${sidebarShown ? '' : ' sidebar-closed'}${showPane ? ' with-pane' : ''}${showPane && fullView.value === GLOBAL_SPACE ? ' pane-full' : ''}${stripInRow.value ? ' strip-in-row' : ''}`}
+          class={`app-frame${sidebarShown ? '' : ' sidebar-closed'}${showPane || panelOpen.value ? ' with-pane' : ''}${showPane && fullView.value === GLOBAL_SPACE ? ' pane-full' : ''}${stripInRow.value ? ' strip-in-row' : ''}`}
           style={{ '--sidebar-width': `${width}px`, '--pane-width': `${paneWidth}px` }}
         >
           {sidebarShown && <Sidebar view={side} width={width} onLiveWidth={(value) => { live.value = value; }} />}
@@ -145,6 +142,7 @@ function DesktopShell() {
               <WorkspacePane space={GLOBAL_SPACE} />
             </aside>
           )}
+          <PanelHost />
           <WorkspaceCell />
           <FeedbackCell />
           <div class="pane-row-room" ref={rowRoom} aria-hidden="true" />

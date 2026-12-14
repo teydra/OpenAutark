@@ -27,33 +27,17 @@
 .account-credits { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; width: 100%; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; cursor: pointer; }
 /* 17.11.2026 (Konrad task_bgykyzcx): the row's On/Off switch right of the slot, always in view (the right-click menu keeps Disable / Enable) */
 .account-power { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px; min-width: 52px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; cursor: pointer; }
-/* a plan's "When the plan is empty: use extra usage" switch and its cost line under the bars; where the plan has none the switch is off and the line says why */
+/* a plan's switches under its bars (paid extra usage, Share with team) */
 .account-extra { display: grid; gap: 2px; margin-top: 8px; max-width: 460px; }
-.account-extra-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); cursor: pointer; }
-.account-extra[data-possible=false] .account-extra-switch { cursor: default; }
+.account-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); cursor: pointer; }
+.account-share { display: flex; width: fit-content; margin-top: 8px; }
 .account-extra-hint { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); overflow-wrap: anywhere; text-wrap: wrap; }
-.account-api-credits { display: grid; gap: 4px; margin-top: 8px; max-width: 460px; }
-.account-api-credits-title { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); }
-.account-api-credits-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.account-api-credits-form .input { flex: 1 1 180px; min-width: 0; }
-/* a plan login's "On all PCs of this company" switch (Account.thisPcOnly) and its line – the same look as the extra-usage switch;
-   the same for a credits key's "No payment method" (Account.prepaidOnly, 09.12.2026 task 3.4.47) */
-.account-share, .account-voice, .account-prepaid { display: grid; gap: 2px; margin-top: 8px; max-width: 460px; }
-.account-share-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); cursor: pointer; }
-.account-share-hint { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); overflow-wrap: anywhere; text-wrap: wrap; }
-/* why the Live switch cannot run (the account is off or signed out): readable, not muted like the hints around it */
-.account-voice-off { color: var(--secondary); }
 /* before a plan's first limit reading: no empty bars (they would read as used up), one quiet line */
 .account-limit-pending { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); }
-/* the visible "Sign out" and "Remove from this company": quiet text buttons under the row's lines, in view without a right-click */
-.account-foot { display: flex; flex-wrap: wrap; justify-content: flex-start; margin-top: 6px; }
-.set-row .account-foot > .button.small { height: 28px; min-height: 0; padding-block: 0; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
-.set-row .account-foot > .button.small:first-child { margin-left: -13px; }
-.set-row .account-foot > .button.small:hover:not(:disabled) { color: var(--danger); }
 @media (pointer: coarse) {
   .set-row.account-row > .set-row-control { height: auto; }
-  .account-power, .account-credits, .account-extra-switch, .account-share-switch,
-  .set-row .account-foot > .button.small, .set-row.found-row .found-actions > .button, .set-row.connection-row .found-actions > .button,
+  .account-power, .account-credits, .account-switch, .set-row.account-row .button.account-more,
+  .set-row.found-row .found-actions > .button, .set-row.connection-row .found-actions > .button,
   .set-row.cli-row .found-actions > .button { min-height: 44px; }
 }
 /* a plan login on offer (ModelSetup FoundRow): the two choices side by side in the control column */
@@ -97,35 +81,8 @@
 .sign-in-hint { margin: 0 0 4px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-align: center; text-wrap: balance; }
 .sign-in-sheet .sign-in-open { width: 100%; margin-bottom: 10px; }
 
-/* ---------------------------------------------------------------- the use rows: [label + hint] [provider] [model] [action], one width each */
-.use-row .set-row-text { flex-basis: 170px; }
-.use-row > .set-row-control { flex: none; flex-wrap: nowrap; }
-/* the two selects + the 112px slot leave the text column ≥ 250px in the 680px group: a hint of up to ~75 characters fits its 2 reserved
-   lines whole (at 150 + 170 the column was ~212px and five hints needed 3 lines: clipped, 3.1.234) */
-.use-row .set-row-control > .set-select { flex: none; width: 130px; }
-.use-row .set-row-control > .set-select + .set-select, .use-row .set-row-control > .set-select + .use-name { flex: none; width: 150px; }
-@container (max-width: 620px) {
-  .use-row > .set-row-control { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; margin-left: 0; }
-  .use-row .set-row-control > .set-select, .use-row .set-row-control > .set-select + .set-select, .use-row .set-row-control > .set-select + .use-name { flex: 1 1 140px; width: auto; }
-}
-/* the state is a dot whose colour alone changes */
-.use-dot { margin-right: 2px; }
-.use-dot.pending { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
-.use-dot.ready { background: var(--success); }
-.use-dot.setup { background: var(--warn); }
-.use-dot.off { background: var(--muted); }
 
 /* ---------------------------------------------------------------- devices: the rename field takes the name's line */
 .device-row .set-row-label > .set-input { height: 28px; }
 /* identity-sync P4: the device's number before its name – the one the legend, the AI and its tools say */
 .device-n { display: inline-block; min-width: 1.6em; padding: 0 5px; border-radius: 6px; background: var(--hover); color: var(--secondary); font-size: 0.85em; font-variant-numeric: tabular-nums; text-align: center; }
-/* Sicher-Runde 19.11.2026: a PC row's one action slot – Update or Wake in the same box, empty when neither is offered (E1) */
-.device-slot { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; width: 92px; height: 32px; }
-.set-row .device-slot > .button.button { width: 100%; min-height: 0; height: 30px; padding-block: 0; white-space: nowrap; }
-/* "Update all (n)" in the group head: its box is there whether the button shows or not */
-.device-all { display: inline-flex; flex: none; justify-content: flex-end; min-width: 128px; }
-/* the strip of the other devices under "This PC": about five rows (a device row with its reserved hint is ~66 px), then it
-   scrolls; its foot fades out (--mask-fade-foot) until the last row is in view (.at-end, set on scroll: paint only) */
-.device-strip { max-height: calc(5 * 66px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; -webkit-mask-image: var(--mask-fade-foot); mask-image: var(--mask-fade-foot); }
-.device-strip.at-end { -webkit-mask-image: none; mask-image: none; }
-.device-strip:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }

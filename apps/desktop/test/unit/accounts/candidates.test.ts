@@ -214,7 +214,7 @@ test('the router asks per model: a used-up weekly-opus moves opus work to anothe
   h.accounts.upsert({ ...h.accounts.get('acc_codex')!, limits: limits(win('5h', 100, now + HOUR)) }, false);
   await assert.rejects(h.router.route(video), (error: unknown) => {
     assert.ok(error instanceof WorkforceError);
-    assert.match(error.message, /^acc_codex used up until \S+ · acc_claude used up until /);
+    assert.match(error.message, /^Waiting for Claude Opus 5\.5: acc_codex used up until \S+ · acc_claude used up until /);
     assert.equal(error.retryAfterMs, HOUR);
     return true;
   });

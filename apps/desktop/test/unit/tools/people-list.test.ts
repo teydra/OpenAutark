@@ -42,7 +42,7 @@ test('people.list: the owner and colleagues who are not revoked – name, title,
   assert.equal(peopleTools[0].category, 'read');
   const rows = JSON.parse((out.content[0] as { text: string }).text) as Array<Record<string, unknown>>;
   assert.deepEqual(rows, [
-    { id: HUMAN_ID, name: 'Sam', title: 'CEO', pc: 'this PC', calendar: 'here' },
+    { id: HUMAN_ID, name: 'Sam', title: 'CEO', pc: 'this PC' },
     { id: 'per_anna000000', name: 'Anna Berg', title: 'Designer', manager: 'Sam (human)' },
     { id: 'per_ben0000000', name: 'Ben Ott', manager: 'Ava (ag_ava)', joined: false },
   ]);

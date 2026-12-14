@@ -25,7 +25,7 @@ import { ctxFor, setup, tool } from './helpers.ts';
 function rig() {
   const h = setup();
   h.org.add(agent('ag_lea', 'Lea'));
-  const journal = new Journal({ db: h.db, bus: h.bus, clock: h.clock, keepOutput: async () => undefined });
+  const journal = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
   h.services.runs = journal;
   journal.start({ id: 'run_1', agentId: 'ag_tom', conversationId: h.chat.id, trigger: 'task' });
   const ran: string[] = [];
@@ -33,7 +33,7 @@ function rig() {
   const tools = [
     tool('shell.exec', 'write_system'), tool('computer.act', 'device'), tool('browser.act', 'device'), tool('browser.open', 'read'),
     tool('accounts.sign_in', 'account'), tool('secrets.export', 'secret'), tool('files.write', 'write_local'), tool('media.image', 'write_local'),
-    tool('files.read', 'read'), tool('subconscious', 'think'), tool('tasks.update', 'think'), tool('chat.read', 'read'), tool('browser.tabs', 'read'),
+    tool('files.read', 'read'), tool('tools.find', 'think'), tool('tasks.update', 'think'), tool('chat.read', 'read'), tool('browser.tabs', 'read'),
   ];
   for (const one of tools) registry.register({ ...one, run: async () => { ran.push(one.name); return { content: [{ type: 'text', text: 'ok' }] }; } });
   let n = 0;
@@ -63,10 +63,10 @@ test('a colleague drops the task: outside steps are refused with who and why, wr
   const refused = r.journal.items('run_1').filter((item) => item.kind === 'tool_call' && item.data.refused === true).map((item) => item.name);
   assert.deepEqual(refused, ['shell.exec', 'computer.act', 'browser.act', 'browser.open', 'accounts.sign_in', 'secrets.export', 'files.write', 'media.image']);
 
-  for (const [name, args] of [['files.read', {}], ['subconscious', {}], ['tasks.update', {}], ['chat.read', {}], ['browser.tabs', {}], ['computer.act', { action: 'window_close' }]] as const) {
+  for (const [name, args] of [['files.read', {}], ['tools.find', {}], ['tasks.update', {}], ['chat.read', {}], ['browser.tabs', {}], ['computer.act', { action: 'window_close' }]] as const) {
     assert.equal((await r.call(name, args, ctx)).isError, undefined, `${name} still runs`);
   }
-  assert.deepEqual(r.ran, ['files.read', 'subconscious', 'tasks.update', 'chat.read', 'browser.tabs', 'computer.act']);
+  assert.deepEqual(r.ran, ['files.read', 'tools.find', 'tasks.update', 'chat.read', 'browser.tabs', 'computer.act']);
 
   // A chat label does not give a part new authority; the refusal names the safe next step.
   const other = r.task('Independent open work');

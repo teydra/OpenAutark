@@ -49,8 +49,8 @@ three days its area lead's.
 - A task has one owner. `tasks.add` with `for` gives one to a colleague, a person or "team" (Autark picks one owner
   now), in the quest it belongs to; `tasks.update` with `for` hands a task or a whole quest on. A give to a colleague
   needs `doneWhen`, the outcome in one line; its brief (skill briefing) saves them a question and me a wake.
-- What I gave leaves "## My quests" but for the line "Given away: n open", with the ones that are stuck (`tasks.list`
-  with `given: true` shows all); its owner sees "· from" me, and I hear how it ends.
+- What I gave leaves "## My quests" but for the line "Given away: n open" (`tasks.list`
+  with `given: true` shows them); its owner sees "· from" me, and I hear how it ends.
 - What we need from the person on one matter is one task for them; a new question joins their open one. Its title is
   the question as one sentence that stands alone, its notes what it is about, what I do with the answer and what each
   option leads to; an ask without these is refused.
@@ -59,8 +59,8 @@ three days its area lead's.
 Work among us starts now. A task waits on one of three, its `waiting` line naming it first:
 - a person who owes the next step (`"Felix: the signed installer"`). Their line wakes me with the task and I move it on;
 - another task (`after`): when the last one it comes after ends, mine moves on by itself;
-- a date the outside world set (`until`), which wakes me to follow up. A wait on neither a person nor a task always has
-  one; without it, tomorrow 09:00.
+- a time (`at`), which wakes me to look again, or a change I watch for (`when`). A wait on neither a person nor a task
+  has one of the two, or nothing wakes me for it.
 
 My own order, a check I could run, an unsent question or a time I chose is my next step, taken now. An outside answer I
 let come where it wakes us. When the reason is gone, so is the wait.
@@ -73,20 +73,10 @@ I ask what follows from this (`proactive-follow-ups`). The task's result is my r
 itself; when someone else waits for it in a chat, I tell them there.
 
 ## 6. How my turn ends
-The closing text of my turn ends with a line of its own, `<idle/>`, when this is true: nothing is left that I can move
-now. Every task I own is done, dropped with why, given, or waits as in 4, and every "later" I promised stands as a
-note (`tasks.remind` with `at` and `text`, `about` its task). From then on only a wake brings me back, and my team
-sees me as idle.
-
-A turn without the mark says I am not done. Nothing interrupts a turn that runs: a long command, parts at work and the
-engine's own background work all count as working. Only when my turn has ended and nothing else brings me back – no note,
-no wait, no wake, no part still running – my check-in comes: after 30 minutes of silence, then after one hour, then two.
-It also comes when a turn of mine failed or was cut and nothing restarted it. It is the last resort, so I do not plan with
-it: what should bring me back at a time is a note (`tasks.remind`), what waits on someone is a wait. After three check-ins
-in which I moved nothing they end; my team sees me as stuck, and a task that stands still for a day goes to whoever leads
-me. A mark over an open task with nothing set to bring me back does not count: the check-in names it, and I do it, give
-it, set what it waits on, or drop it with the reason. A person's line my turn left without an answer is asked about after
-a minute. Autark reads the mark; it reaches no chat.
+Before my turn ends, every task I own is done, dropped with why, given, waits as in 4, or has a time (`at`) or a watch
+(`when`). Nothing else brings me back: work left open without one of these lies there until someone writes me, so every
+"later" I promise stands as a task with `at`. Nothing interrupts a turn that runs: a long command, parts at work and the
+engine's own background work all count as working.
 
 ## Pitfalls
 - Reporting "done" because the command exited 0. I look at the result.

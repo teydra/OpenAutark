@@ -119,21 +119,11 @@ test('models.ask: files are refused before anything is routed or sent – no fil
   assert.equal((ask.inputSchema as { properties: Record<string, unknown> }).properties.files, undefined, 'the schema offers no files');
 });
 
-test('models.ask: a model the router will not run is answered with the router\'s reason, and nothing is sent', async () => {
-  const { h, runs, ctx, run } = await harness();
-  const small = { ...ctx, agent: { ...ctx.agent, modelPolicy: { ceilingTier: 'small' as const } } };
-  h.agents.set(small.agent.id, small.agent);
-  const out = await run({ model: 'grok', question: 'Hello?' }, small);
-  assert.equal(out.isError, true);
-  assert.match(textOf(out), /^Asked for Grok 4\.2 – outside the model policy\. Nothing was sent\.$/);
-  assert.equal(runs.length, 0);
-});
-
 test('models.ask: with paid use off a pay-per-use key is refused before dispatch; with it on the turn is booked and named', async () => {
   const off = await harness({ paid: false });
   const refused = await off.run({ model: 'grok', question: 'Hello?' });
   assert.equal(refused.isError, true);
-  assert.match(textOf(refused), /^Asked for Grok 4\.2 – .*paid use is off/);
+  assert.match(textOf(refused), /^Grok 4\.2 cannot run now: Paid use is off/);
   assert.equal(off.runs.length, 0);
   assert.deepEqual(off.spent, []);
   const plan = await off.run({ model: 'GPT-6 Luna', question: 'Hello?' }); // a plan still answers
@@ -150,8 +140,7 @@ test('models.ask: with paid use off a pay-per-use key is refused before dispatch
 
 test('models.ask: no fallback – a route to another model or provider sends nothing; a failed turn is not tried elsewhere', async () => {
   const { h, runs, run } = await harness();
-  const luna = await h.services.router.route({ agent: agent('ag_other'), mode: { id: 'general' } as never, boundary: true,
-    previous: { modelId: 'codex:gpt-6-luna', effort: 'low', explicit: true, asked: 'model' } });
+  const luna = await h.services.router.route({ agent: agent('ag_other'), mode: { id: 'general' } as never, model: 'codex:gpt-6-luna' });
   assert.equal(luna.modelId, 'codex:gpt-6-luna');
   Object.assign(h.services.router, { route: async () => ({ ...luna, reason: 'asked for Grok 4.2 – it cannot run now · fell back' }) });
   const other = await run({ model: 'grok', question: 'Hello?' });

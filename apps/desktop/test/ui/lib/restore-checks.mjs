@@ -58,7 +58,7 @@ export async function checkSettingsRestore(app, page, profile, folder) {
   const checkRuntime = await watchRuntime(page, app);
   await input.fill(folder);
   await restore.click();
-  await page.locator('dialog[open] .dialog-actions button', { hasText: 'Restore' }).click();
+  await page.locator('.panel-view .dialog-actions button', { hasText: 'Restore' }).click();
   await page.locator('.status-note.tone-error', { hasText: refusal }).waitFor({ timeout: 20_000 });
   assert.equal(await input.inputValue(), folder);
   assert.equal(await restore.isEnabled(), true);

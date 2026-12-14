@@ -1,16 +1,16 @@
 // The memory tree: <data>/memory, one Markdown file per entry (frontmatter + text), folders by who it is for – company/
 // (with websites/<host>/, apps/<name>/, modes/<key>/), branches/<space>/, agents/<agent>/, references/<person>/,
 // chats/<chat>/ and any free topic subfolder. A file in a pinned/ subfolder is always in its readers' prompt; _folder.md
-// describes a folder; an optional `description:` line describes a file. Names starting with "_" or "." are no entries. A file without frontmatter is a valid entry too
+// is no note; an optional `description:` line is a note's one summary line. Names starting with "_" or "." are no entries. A file without frontmatter is a valid entry too
 // (title = its first heading or its name): the files are the truth and anything may edit them.
-// Owns: paths, the file format, reading, writing, listing and folder descriptions. Never: decides who reads what
-// (acl.ts), talks to vectors or the database (service.ts).
+// Owns: paths, the file format, reading, writing and listing. Never: decides who reads what
+// (acl.ts) or talks to the database.
 
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
-import { DESCRIPTION_SHOWN, type MemoryFile, type MemoryFolder, type MemoryKind } from '../../shared/model/memory.ts';
+import { type MemoryFile, type MemoryKind } from '../../shared/model/memory.ts';
 import type { KnowledgeItem, KnowledgeScope, KnowledgeSource } from '../../shared/model/knowledge.ts';
 import { readText, readTextAsync, writeAtomic, type OwnWrites } from '../root/text-doc.ts';
 import { parseFrontMatter, stringList } from '../skills/frontmatter.ts';
@@ -18,12 +18,10 @@ import { treeFiles } from './memory-blobs.ts';
 import { foldText } from './normalize.ts';
 
 export const MEMORY_ENTRY = 'memory';
-export const FOLDER_FILE = '_folder.md';
 export const PINNED_DIR = 'pinned';
 /** Files listed or searched without a model at most (the newest ones). */
 const WALK_MAX = 20_000;
 const STATS_AT_ONCE = 64;
-const BROWSE_MAX = 100;
 const FILE_MAX_BYTES = 4 * 1024 * 1024;
 const SLUG_MAX = 60;
 /** A file changed this much later than its `updated` line was edited directly: the file's time counts. */
@@ -132,19 +130,7 @@ export function itemOfEntry(entry: MemoryEntry): KnowledgeItem {
     ...(entry.description ? { description: entry.description } : {}), body: entry.text, tags: entry.tags ?? [], source,
     confidence: entry.confidence ?? DEFAULT_CONFIDENCE, pinned: isPinned(entry.path),
     ...(entry.validFrom !== undefined ? { validFrom: entry.validFrom } : {}), ...(entry.validTo !== undefined ? { validTo: entry.validTo } : {}),
-    recordedAt: entry.updated, createdBy: entry.by ?? 'human', uses: 0,
-  };
-}
-
-/** The `source` line of a knowledge source. */
-export const sourceLine = (source: KnowledgeSource): string => `${source.kind}${source.ref ? `:${source.ref}` : ''}`;
-
-/** The entry a knowledge item is written as. */
-export function entryOfItem(item: Pick<KnowledgeItem, 'kind' | 'title' | 'body' | 'tags' | 'source' | 'confidence' | 'validFrom' | 'validTo' | 'createdBy'>, updated: number): Omit<MemoryEntry, 'path'> {
-  return {
-    title: item.title, kind: item.kind, ...(item.tags.length ? { tags: item.tags } : {}), updated, source: sourceLine(item.source), text: item.body,
-    ...(item.validFrom !== undefined ? { validFrom: item.validFrom } : {}), ...(item.validTo !== undefined ? { validTo: item.validTo } : {}),
-    by: item.createdBy, confidence: item.confidence, ...(item.source.trusted ? {} : { untrusted: true }),
+    recordedAt: entry.updated, createdBy: entry.by ?? 'human',
   };
 }
 
@@ -342,54 +328,8 @@ export class MemoryTree {
     return newestFirst(out, max);
   }
 
-  /** One folder: its description, subfolders and the newest files (titles, with a file's description when it has one). */
-  browse(folder: string): MemoryFolder {
-    const entries = this.entries(folder);
-    const join = (name: string) => (folder ? `${folder}/${name}` : name);
-    const isEntry = (entry: { name: string; isFile(): boolean }) => entry.isFile() && /^[^._].*\.md$/i.test(entry.name);
-    const folders = entries.filter((entry) => entry.isDirectory() && !/^[._]/.test(entry.name)).map((entry) => {
-      const rel = join(entry.name);
-      const description = this.description(rel);
-      return { path: rel, ...(description ? { description } : {}) };
-    }).sort((a, b) => (a.path < b.path ? -1 : 1));
-    const files = entries.filter(isEntry).flatMap((entry) => {
-      try { return [{ rel: join(entry.name), mtime: statSync(this.abs(join(entry.name))).mtimeMs }]; } catch { return []; }
-    }).sort((a, b) => b.mtime - a.mtime);
-    const description = this.description(folder);
-    return {
-      path: folder,
-      ...(description ? { description } : {}),
-      folders,
-      files: files.slice(0, BROWSE_MAX).flatMap(({ rel }) => {
-        const entry = this.read(rel);
-        return entry ? [{
-          path: rel, title: entry.title, ...(entry.description ? { description: entry.description.slice(0, DESCRIPTION_SHOWN) } : {}),
-          ...(entry.kind ? { kind: entry.kind } : {}), updated: entry.updated,
-        }] : [];
-      }),
-      ...(files.length > BROWSE_MAX ? { more: true } : {}),
-    };
-  }
-
-  /** Writes a folder's description unless it has one. */
-  describe(folder: string, description: string): void {
-    const rel = folder ? `${folder}/${FOLDER_FILE}` : FOLDER_FILE;
-    if (this.exists(rel)) return;
-    const file = this.abs(rel);
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, `${description.trim()}\n`, { encoding: 'utf8', flag: 'wx' });
-    this.writes?.wrote(file, `${description.trim()}\n`);
-  }
-
   exists(rel: string): boolean {
     return statSync(this.abs(rel), { throwIfNoEntry: false }) !== undefined;
-  }
-
-  private description(folder: string): string | undefined {
-    const read = readText(this.abs(folder ? `${folder}/${FOLDER_FILE}` : FOLDER_FILE), { maxBytes: 64 * 1024 });
-    if (read.kind !== 'ok') return undefined;
-    const { data, body } = parseFrontMatter(read.text);
-    return (text(data.description) ?? (body || undefined))?.slice(0, 400);
   }
 
   private entries(rel: string) {

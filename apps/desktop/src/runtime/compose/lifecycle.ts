@@ -2,8 +2,7 @@
 // them without a whole runtime: the staged restore before the database opens – with the
 // workspace, so a backup's skills come back too (MM8) – and the stop order at shutdown, where
 // each step runs on its own (a failing step is logged and the rest still runs). The stop closes
-// the open sign-in processes and windows (AccountServiceImpl.dispose, PR4) before the database. The subconscious's
-// routing calls in flight end right after the dispatcher (no new turns), capped, before the engines they run on stop.
+// the open sign-in processes and windows (AccountServiceImpl.dispose, PR4) before the database.
 // 16.11.2026: the updater's restart pause closes before the dispatcher stops, so its timer never starts agent work again.
 // Owns: the restore call at start and the stop order. Never: business logic, timers, polling or
 // starting anything.
@@ -36,24 +35,13 @@ export async function restoreAtStart(paths: Pick<Paths, 'data' | 'workspace'>, l
   }
 }
 
-/** How long the stop waits for the subconscious's calls in flight (the host kills the runtime after 8 s). */
-export const SUBCONSCIOUS_STOP_MS = 4000;
-
-/** Waits for the subconscious's routing calls in flight; a slow helper call is not waited for beyond the cap. */
-async function settleSubconscious(services: Core['services']): Promise<void> {
-  const settle = (services.subconscious as { settle?: () => Promise<void> } | undefined)?.settle;
-  if (!settle) return;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([settle.call(services.subconscious), new Promise<void>((resolve) => { timer = setTimeout(resolve, SUBCONSCIOUS_STOP_MS); })]).finally(() => clearTimeout(timer));
-}
-
 export interface StopStep {
   name: string;
   run(): unknown;
 }
 
 /**
- * Stop order: the restart pause, the dispatcher (no new turns), the subconscious's calls in flight, then realtime calls and the calendar, sign-ins, timers,
+ * Stop order: the restart pause, the dispatcher (no new turns), then realtime calls and the calendar, sign-ins, timers,
  * watchers and bridges, the client-facing servers with the device connections (meeting server, LAN
  * answers) before the peer listener, the mesh, engines and child processes, the file owners of the data
  * folder before its watcher, and the database last.
@@ -63,7 +51,6 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
   return [
     { name: 'restart pause', run: () => network.restartPause?.close() }, // 16.11.2026: its timer ends; nothing starts the dispatcher again
     { name: 'dispatcher', run: () => core.dispatcher.stop() },
-    { name: 'subconscious', run: () => settleSubconscious(s) }, // v1 14.11.2026: its routing calls end before the engines stop
     { name: 'calls', run: () => stopCalls(s) }, // realtime sessions close
     { name: 'calendar', run: () => stopCalendar(s) }, // B-041: the keep-awake hold and calendar sync stop before the engines
     { name: 'account monitor', run: () => core.accountMonitor.stop() },
@@ -87,7 +74,6 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'data folder maps', run: () => s.rootMaps?.stop() }, // B-044: README.md / agents/README.md follow the team no longer
     { name: 'system status', run: () => s.status?.stop() }, // Einfach-Runde 29.11.2026: STATUS.md follows the bus no longer
     { name: 'memory', run: () => core.knowledge?.stopMemory?.() }, // <data>/memory leaves the data folder watcher
-    { name: 'vectors', run: () => s.vectors?.stop?.() }, // no more background embedding; the local model's worker ends
     { name: 'secret files', run: () => s.secretFiles?.stop() }, // B-044: <data>/secrets leaves the data folder watcher
     { name: 'settings file', run: () => s.settings?.close?.() }, // B-044: settings.json leaves the data folder watcher
     { name: 'agent core', run: () => s.agentCore?.stop() }, // wave 3: the agent folders (SYSTEM.md, Main Skills) leave the data folder watcher

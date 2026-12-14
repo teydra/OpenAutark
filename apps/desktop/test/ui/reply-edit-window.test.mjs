@@ -1,16 +1,15 @@
 // Electron window check of reply, edit and delete (C6) with the demo engine in an isolated profile:
-//   * Reply (the agent's answer's right-click menu) puts "Replying to <Manager>" above the composer
+//   * Reply (the button in the agent's answer's meta row) puts "Replying to <Manager>" above the composer
 //     field; Esc cancels it, Reply again and Enter sends – the sent message shows the quote line
 //     above its body, and a click on the quote highlights the quoted answer;
-//   * the agent's answer's menu offers Reply only; the person's message also Edit, Remember why…, Delete; whole-message Copy is the meta row's button (004ae9e4);
+//   * the agent's answer has no menu and no More button (Copy and Reply are its meta row's buttons); the person's message's menu is Edit, Delete;
 //   * Edit swaps the body for the inline editor: Esc cancels (body unchanged), Ctrl+Enter saves –
 //     the new body and "edited" show; the runtime's notice for agents is not shown;
 //   * Delete asks first; Cancel keeps it, Delete leaves "Message deleted" at its place and the
 //     reply's quote then reads "Deleted message";
 //   * phone width (420×860, the mobile shell): the message's "More" button opens the message menu (a finger's long press
-//     selects text natively since 17.11.2026 – lib/context-menu.tsx touchByButton) (Reply,
-//     Edit, Remember why… – F-52, the person's own message – and Delete); the reply chip, the
-//     quote line and the inline editor fit the width; no horizontal page scroll;
+//     selects text natively since 17.11.2026 – lib/context-menu.tsx touchByButton) (Edit and Delete);
+//     the reply chip, the quote line and the inline editor fit the width; no horizontal page scroll;
 //   * screenshots light, dark and phone; no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -28,7 +27,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-test('Reply, edit and delete: quote chip, inline editor, tombstone, long-press menu at phone width', { timeout: 300_000 }, async (t) => {
+test('Reply, edit and delete: quote chip, inline editor, tombstone, the message menu at phone width', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-reply-edit-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -80,22 +79,23 @@ test('Reply, edit and delete: quote chip, inline editor, tombstone, long-press m
   const answer = await answerAfter(first.seq);
   await item(answer.id).locator('.message-content').waitFor({ timeout: 15_000 });
 
-  // The agent's answer: Reply only; Copy is its meta row's button.
+  // The agent's answer: nothing to edit or delete, so no menu and no More; Copy and Reply are its meta row's buttons.
+  const replyButton = (id) => item(id).getByRole('button', { name: 'Reply', exact: true });
   await item(answer.id).locator('.message-content').click({ button: 'right' });
-  await menu.waitFor({ timeout: 5_000 });
-  assert.deepEqual(await menuItems(), ['Reply'], "no Edit or Delete on the agent's answer");
+  await page.waitForTimeout(400);
+  assert.equal(await menu.count(), 0, "no menu on the agent's answer");
+  assert.equal(await item(answer.id).getByRole('button', { name: 'More', exact: true }).count(), 0, 'no More button either');
   assert.equal(await item(answer.id).getByRole('button', { name: 'Copy', exact: true }).count(), 1, 'the Copy button in the meta row');
-  await page.keyboard.press('Escape');
-  await menu.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
+  assert.equal(await replyButton(answer.id).count(), 1, 'the Reply button in the meta row');
 
   // Reply → chip; Esc cancels; Reply again → Enter sends with the quote.
-  await act(answer.id, 'Reply');
+  await replyButton(answer.id).click();
   const chip = page.locator('.composer .reply-quote.in-composer');
   await chip.waitFor({ timeout: 5_000 });
   assert.match((await chip.textContent()) ?? '', new RegExp(`Replying to ${manager.name}`));
   await page.locator('.composer-input').press('Escape');
   await chip.waitFor({ state: 'detached', timeout: 5_000 });
-  await act(answer.id, 'Reply');
+  await replyButton(answer.id).click();
   await chip.waitFor({ timeout: 5_000 });
   await shot('reply-01-chip-light');
   await page.locator('.composer-input').fill('Make it shorter');
@@ -148,6 +148,13 @@ test('Reply, edit and delete: quote chip, inline editor, tombstone, long-press m
   await shot('reply-04-deleted-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
+  // The person's own message: the right-click menu is Edit and Delete.
+  await item(first.id).locator('.message-content').click({ button: 'right' });
+  await menu.waitFor({ timeout: 5_000 });
+  assert.deepEqual(await menuItems(), ['Edit', 'Delete']);
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached', timeout: 5_000 });
+
   // Phone width: the message's More button opens the menu; chip, quote and editor fit.
   await size(420, 860);
   await page.waitForTimeout(800);
@@ -156,9 +163,11 @@ test('Reply, edit and delete: quote chip, inline editor, tombstone, long-press m
   assert.ok(await item(reply.id).locator('.message-content').boundingBox(), 'the reply is on screen');
   await more(reply.id).click();
   await menu.waitFor({ timeout: 3_000 });
-  assert.deepEqual(await menuItems(), ['Reply', 'Edit', 'Remember why…', 'Delete']);
+  assert.deepEqual(await menuItems(), ['Edit', 'Delete']);
   await shot('reply-05-menu-phone');
-  await menu.getByRole('menuitem', { name: 'Reply' }).click();
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached', timeout: 5_000 });
+  await replyButton(reply.id).click();
   await chip.waitFor({ timeout: 5_000 });
   const fits = (selector) => page.evaluate((query) => [...document.querySelectorAll(query)].every((element) => {
     const rect = element.getBoundingClientRect();

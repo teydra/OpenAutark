@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { progressLabel, progressPercent } from '../../../src/ui/tasks/model.ts';
-import { askTargetOf, showAsOptions, widgetIcon } from '../../../src/ui/tasks/todo-model.ts';
+import { askTargetOf, widgetIcon } from '../../../src/ui/tasks/todo-model.ts';
 import { ownerOf } from '../../../src/ui/tasks/work-model.ts';
 
 const NOW = Date.UTC(2026, 9, 18, 12, 0, 0);
@@ -35,11 +35,9 @@ test('a task owner: an agent, or the team while it has none', () => {
   assert.deepEqual(ownerOf({ assigneeKind: 'agent' }), { kind: 'team' });
 });
 
-test('a to-do answer goes to the task; "Show as" is for human to-dos only', () => {
+test('a to-do answer goes to the task', () => {
   const human = task({ assigneeKind: 'human', createdBy: 'ag_1', widget: { type: 'approve', action: 'Pay' } });
   assert.deepEqual(askTargetOf(human), { kind: 'task', taskId: human.id });
-  assert.ok(showAsOptions(human).length > 0);
-  assert.equal(showAsOptions(task({ assigneeKind: 'agent' })).length, 0);
 });
 
 test('widget icons follow the widget type and record mode', () => {

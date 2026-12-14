@@ -19,7 +19,7 @@
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
 import { DevicesRepo } from '../repo.ts';
 import { isSeat } from './home.ts';
-import type { SyncEngine } from './engine.ts';
+import type { DeviceSync } from './pull.ts';
 
 /** The founding CEO's record id – user 1 of a company made on a device (numbers/store.ts OWNER_REF). */
 const FOUNDER = 'human';
@@ -28,23 +28,23 @@ export interface Lists { users: UserEntry[]; devices: DeviceEntry[] }
 /** The answer that places a PC from before: the company's lists and its numbers in them. */
 export interface Join extends Lists { me: { user: number; device: number } }
 
-export const listsOf = (engine: Pick<SyncEngine, 'numbers'>): Lists => ({ users: engine.numbers.users(), devices: engine.numbers.devices({ withRemoved: true }) });
+export const listsOf = (core: Pick<DeviceSync, 'numbers'>): Lists => ({ users: core.numbers.users(), devices: core.numbers.devices({ withRemoved: true }) });
 
 /** This device's own user is the founder of its lists (a PC from before, or the company's own CEO). */
-function founder(engine: SyncEngine): boolean {
-  const me = engine.numbers.self();
-  return me !== undefined && engine.numbers.user(me.user)?.ref === FOUNDER;
+function founder(core: DeviceSync): boolean {
+  const me = core.numbers.self();
+  return me !== undefined && core.numbers.user(me.user)?.ref === FOUNDER;
 }
 
 /** This device holds lists of its own although it joined another company as an employee before P5 (an employer's PC is stored here). */
-export function ownLists(engine: SyncEngine): boolean {
-  return founder(engine) && isSeat(engine.s.db, 'ever');
+export function ownLists(core: DeviceSync): boolean {
+  return founder(core) && isSeat(core.s.db, 'ever');
 }
 
 /** `id` is an employer's PC this device from before has no number for: the switch comes before any sync with it. */
-export function needsSwitch(engine: SyncEngine, id: string): boolean {
-  const record = new DevicesRepo(engine.s.db).get(id);
-  return Boolean(record?.publicKey && record.kind === 'pc' && record.joinedAs === 'employee' && !record.revokedAt && !engine.numbers.deviceByKey(record.publicKey)) && ownLists(engine);
+export function needsSwitch(core: DeviceSync, id: string): boolean {
+  const record = new DevicesRepo(core.s.db).get(id);
+  return Boolean(record?.publicKey && record.kind === 'pc' && record.joinedAs === 'employee' && !record.revokedAt && !core.numbers.deviceByKey(record.publicKey)) && ownLists(core);
 }
 
 export const isJoin = (value: unknown): value is Join => {
@@ -56,32 +56,32 @@ export const isJoin = (value: unknown): value is Join => {
  * The answering side: the lists of the device `id` show it as a PC from before (see the header) – its numbers in my lists,
  * or undefined (no join: the lists are merged as usual).
  */
-export function joinFor(engine: SyncEngine, theirs: Lists, id: string): Join | undefined {
-  const key = new DevicesRepo(engine.s.db).get(id)?.publicKey;
-  const mine = key ? engine.numbers.deviceByKey(key) : undefined;
+export function joinFor(core: DeviceSync, theirs: Lists, id: string): Join | undefined {
+  const key = new DevicesRepo(core.s.db).get(id)?.publicKey;
+  const mine = key ? core.numbers.deviceByKey(key) : undefined;
   const own = key ? theirs.devices.find((device) => device.key === key) : undefined;
   if (!mine || !own || mine.removedAt !== undefined) return undefined;
   const theirsSays = theirs.users.find((user) => user.n === own.user)?.ref;
-  const iSay = engine.numbers.user(mine.user);
-  if (theirsSays !== FOUNDER || !iSay || iSay.ref === FOUNDER || ownLists(engine)) return undefined;
-  const me = engine.numbers.self();
-  const myUser = me ? engine.numbers.user(me.user) : undefined;
+  const iSay = core.numbers.user(mine.user);
+  if (theirsSays !== FOUNDER || !iSay || iSay.ref === FOUNDER || ownLists(core)) return undefined;
+  const me = core.numbers.self();
+  const myUser = me ? core.numbers.user(me.user) : undefined;
   if (!me || !(myUser?.role === 'ceo' || me.user === mine.user)) return undefined; // §3.2: a CEO user's device, or one of that user's own
-  return { ...listsOf(engine), me: { user: mine.user, device: mine.n } };
+  return { ...listsOf(core), me: { user: mine.user, device: mine.n } };
 }
 
 /** The asking side: whether this device takes the join the device `id` answered (see the header). */
-export function mayJoin(engine: SyncEngine, id: string, answer: Join): boolean {
-  const repo = new DevicesRepo(engine.s.db);
+export function mayJoin(core: DeviceSync, id: string, answer: Join): boolean {
+  const repo = new DevicesRepo(core.s.db);
   const record = repo.get(id);
   const key = record?.publicKey;
-  const before = engine.numbers.self();
-  if (!key || !before || !founder(engine)) return false;
+  const before = core.numbers.self();
+  if (!key || !before || !founder(core)) return false;
   const placer = answer.devices.find((device) => device.key === key);
   const placerUser = placer ? answer.users.find((user) => user.n === placer.user) : undefined;
   const mineThere = answer.devices.find((device) => device.n === answer.me.device);
   const selfKey = repo.self()?.publicKey;
   if (!placer || !placerUser || !mineThere || mineThere.user !== answer.me.user || (selfKey && mineThere.key && mineThere.key !== selfKey)) return false;
   // Who places me is told by what I hold, never by its answer: my employer's PC, or one of my own devices that switched first.
-  return record.joinedAs === 'employee' || engine.numbers.deviceByKey(key)?.user === before.user;
+  return record.joinedAs === 'employee' || core.numbers.deviceByKey(key)?.user === before.user;
 }

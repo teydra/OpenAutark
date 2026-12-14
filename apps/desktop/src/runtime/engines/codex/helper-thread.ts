@@ -17,7 +17,7 @@
 
 import type { RpcClient } from './rpc.ts';
 import { WORKSPACE_FEATURES } from './isolation.ts';
-import { RUN_CEILING } from '../../agents/compaction-policy.ts';
+import { RUN_TOKENS as RUN_CEILING } from '../../agents/compact.ts';
 
 /** How long opening a thread may take (a cold app-server needed ~65 s live). */
 export const THREAD_OPEN_MS = 120_000;
@@ -120,7 +120,7 @@ export function helperConfig(): Record<string, unknown> {
 /**
  * Config keys of a lean agent thread (merged under isolation.ts's overrides), Codex's own live web search on, and (Runde "Halb"
  * 21.11.2026) its own compaction near the run ceiling instead of the window's edge (`model_auto_compact_token_limit`, a key of
- * codex-cli 0.167's config; agents/compaction-policy.ts RUN_CEILING).
+ * codex-cli 0.167's config; agents/compact.ts RUN_TOKENS).
  */
 export function agentLeanConfig(): Record<string, unknown> {
   return { ...leanConfig(AGENT_FEATURES_OFF, AGENT_WEB_SEARCH), model_auto_compact_token_limit: RUN_CEILING };

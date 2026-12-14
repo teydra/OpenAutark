@@ -1,7 +1,5 @@
-// 17.11.2026 (Konrad task_bgykyzcx #109): a plan login the person kept "Only on this PC" (Account.thisPcOnly) never leaves it – not its account
-// row (devices/sync/tables.ts accounts `view`), not its login files (devices/sync/logins.ts); once it is shared ("On all PCs of this company") it
-// travels like any account, and when it is kept here again the other PCs drop it (the row sync's `retract`). An account that was shared before
-// stays shared: the column is 0 for everything that exists (migration 105).
+// CEO order U14 (12.12.2026): a plan goes to all of its user's own PCs; `Account.thisPcOnly` now means "not shared with others" – an employee's PC
+// gets it only while it is shared, and drops the row and the login file it copied when that is switched off again.
 // Owns: these assertions only. Never: a real login or a second PC (the sync test harness, sync-net.ts).
 
 import { test } from 'node:test';
@@ -21,14 +19,16 @@ import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 const base = { label: 'Codex', state: 'ok', priority: 0, enabled: true, createdAt: 1 } as const;
 const login = (patch: Partial<Account> = {}): Account => ({ ...base, id: 'acc_codex', provider: 'codex', auth: 'cli', detected: true, email: 'lena@example.com', ...patch });
 
-/** Two linked PCs whose account service knows `get` and `remove` (what the row sync calls). */
+/** A, an employee's PC (B) and A's user's second PC (C); their account services know `get` and `remove` (what the row sync calls). */
 function pcs() {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const b = makePc(net, 'dev_b');
-  link(a, b);
+  const c = makePc(net, 'dev_c');
+  link(a, b, 'per_lena000001');
+  link(a, c);
   const removed: string[] = [];
-  for (const pc of [a, b]) {
+  for (const pc of [a, b, c]) {
     const repo = new AccountRepo(pc.h.db);
     (pc.h.services as { paths: RuntimeServices['paths'] }).paths = { accounts: path.join('data', pc.id, 'accounts') } as RuntimeServices['paths'];
     pc.h.services.accounts = {
@@ -39,26 +39,25 @@ function pcs() {
   }
   const save = (pc: Pc, account: Account) => { new AccountRepo(pc.h.db).save(account); pc.h.bus.emit('account.upserted', account); };
   const at = (pc: Pc) => new AccountRepo(pc.h.db).get('acc_codex');
-  return { a, b, save, at, removed };
+  return { a, b, c, save, at, removed };
 }
 
-test('a login kept on this PC does not travel; shared it does; kept here again the other PC drops it', async () => {
-  const { a, b, save, at, removed } = pcs();
+test('a plan not shared with others stays with its user\'s own PCs; shared it reaches the employee; switched off again her PC drops it', async () => {
+  const { a, b, c, save, at, removed } = pcs();
   save(a, login({ thisPcOnly: true }));
   await settle();
-  assert.equal(at(b), undefined, 'kept on A: B never gets the row');
-  assert.equal(at(a)?.thisPcOnly, true);
+  assert.equal(at(b), undefined, 'not shared: the employee never gets the row');
+  assert.equal(at(c)?.thisPcOnly, true, 'the person\'s own second PC has it, with the choice');
 
-  save(a, login()); // "On all PCs of this company"
+  save(a, login()); // "Share with team"
   await settle();
-  assert.equal(at(b)?.provider, 'codex', 'shared: it travels like any account');
-  assert.equal(at(b)?.thisPcOnly, undefined, 'B has no say in A\'s choice: the column does not travel');
+  assert.equal(at(b)?.provider, 'codex');
 
-  save(a, login({ thisPcOnly: true })); // kept here again
+  save(a, login({ thisPcOnly: true }));
   await settle();
-  assert.equal(at(a)?.thisPcOnly, true);
-  assert.deepEqual(removed, ['acc_codex'], 'B drops it');
+  assert.deepEqual(removed, ['acc_codex'], 'the employee\'s PC drops it');
   assert.equal(at(b), undefined);
+  assert.equal(at(c)?.thisPcOnly, true, 'the own PC keeps it');
 
   save(a, login()); // and shared once more: it comes back
   await settle();
@@ -74,7 +73,7 @@ test('an account that exists and was never kept here stays shared; an environmen
   assert.equal(new AccountRepo(b.h.db).get('acc_env'), undefined);
 });
 
-test('kept on A after it was shared: B drops the row and the login file it copied (no token stays), nothing else in the folder', async (t) => {
+test('switched off after it was shared: B drops the row and the login file it copied (no token stays), nothing else in the folder', async (t) => {
   const { a, b, save, at, removed } = pcs();
   const accounts = mkdtempSync(path.join(os.tmpdir(), 'wf-login-'));
   t.after(() => rmSync(accounts, { recursive: true, force: true }));

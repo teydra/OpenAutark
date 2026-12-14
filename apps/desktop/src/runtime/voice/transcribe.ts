@@ -70,8 +70,8 @@ export { audioExtension, LANGUAGES_FIELD, languageCode, MAX_AUDIO_BYTES, PIECE_M
 export type { FetchFn, Heard, HeardPart } from './transcribe-endpoint.ts';
 export type { HearOptions, Hearing } from './hear-file.ts';
 
-const NOT_SET_UP = 'Speech to text is not set up yet: nothing here can turn speech into text – no ChatGPT or Google Antigravity login, no model that listens, no transcription service and no downloaded speech model. Download a speech model (Settings › Models › Speech to text) or connect an OpenAI or OpenAI-compatible account with a transcription model.';
-const LOCAL_MISSING = 'You chose this device\'s own speech model for speech to text, and none is downloaded yet. Download one (Settings › Models › Speech to text) or choose another way.';
+const NOT_SET_UP = 'Speech to text is not set up yet: nothing here can turn speech into text – no ChatGPT or Google Antigravity login, no model that listens, no transcription service and no downloaded speech model. Ask the AI to download a speech model, or connect an OpenAI or OpenAI-compatible account with a transcription model (Settings › Models).';
+const LOCAL_MISSING = 'You chose this device\'s own speech model for speech to text, and none is downloaded yet. Ask the AI to download one or to choose another way.';
 /** Why a way is left out when nothing for it is connected here: no reason to tell the person. */
 const NOTHING_THERE: ReadonlySet<string> = new Set(['no_plan_login', 'no plan transcription', 'no plan login that hears', 'no speech-to-text model chosen', 'no connected model hears audio']);
 /** A way before the local model that was there but failed or was left out (not: one nothing is connected for). */

@@ -22,7 +22,7 @@ import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { classify, clip, isRecord, RPC_ERROR, rpcError, rpcResult, type JsonRpcId, type RpcResponse } from './jsonrpc.ts';
 import { errorResult, toCallResult, toMcpTool } from './convert.ts';
 import { McpToolNames } from './names.ts';
-import { engineOffer } from '../tools/learned.ts';
+import { engineOffer } from '../tools/core-sets.ts';
 
 export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28'] as const;
 export const DEFAULT_PROTOCOL_VERSION = '2025-06-18';

@@ -17,7 +17,7 @@
 .settings-nav-item:hover { background: var(--hover); color: var(--text); }
 .settings-nav-item.selected { background: var(--selected); color: var(--text); }
 .settings-nav-item.selected .icon { opacity: 1; }
-.settings-nav-of, .settings-nav-empty { padding: 10px 20px; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }
+.settings-nav-empty { padding: 10px 20px; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }
 .set-search-hit { background: var(--selected); } /* the fallback where CSS Custom Highlights are missing */
 /* F20: the settings search's words in blue on the open page (settings/search-marks.ts) – colour only, nothing moves */
 ::highlight(settings-search) { background-color: color-mix(in srgb, var(--update) 22%, transparent); }
@@ -207,7 +207,6 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .set-input.narrow { width: 80px; }
 .set-suffix { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 /* The dialog has one fixed height; the form stays on top and the list fills the rest as the one part that scrolls. */
-dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dialog-top))); }
 .voice-words-dialog .dialog-content { display: flex; flex-direction: column; padding-right: var(--dialog-pad-x); overflow: hidden; scrollbar-gutter: auto; scroll-timeline: none; }
 .voice-words-hint { flex: none; margin: 0 0 14px; font-size: calc(13px * var(--ui-text, 1)); }
 .voice-word-add { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 12px; }
@@ -294,16 +293,10 @@ dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dia
 .apps-mail-servers .input { width: 100%; min-width: 0; }
 .secret-band-body.apps-rows { height: 116px; } /* the own-server form's Name | Value rows: one height, a new row scrolls inside */
 .apps-paste { height: 240px; resize: none; } /* the pasted mcpServers block: one height, the check line below never moves */
-.feedback-review-text { max-height: 50vh; overflow-y: auto; white-space: pre-wrap; user-select: text; }
 
-/* Settings › Devices › Connection › Your own meeting server (own-server.tsx, 18.11.2026) */
-.own-server p { margin: 0 0 10px; line-height: 1.5; }
-.own-server h4 { margin: 14px 0 6px; font-size: calc(13px * var(--ui-text, 1)); }
-.own-server code { font-family: var(--mono); font-size: calc(12px * var(--ui-text, 1)); }
 /* a terminal line with its copy button (controls.tsx Command): here and in Settings › General */
 .copy-command { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--hover); }
 .copy-command code { flex: 1; min-width: 0; font-family: var(--mono); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; user-select: all; }
-.own-server-file { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; }
 
 /* Settings › Secrets: an input recording's log (SecretForm InputRecordingLog). */
 .secret-input-log { display: grid; gap: 6px; }

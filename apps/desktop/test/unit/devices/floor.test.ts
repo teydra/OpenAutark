@@ -12,7 +12,7 @@ import { generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/de
 import { LINK_FLOOR, belowFloor, outdatedText } from '../../../src/runtime/devices/floor.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
 import { deviceHint } from '../../../src/ui/settings/connect-text.ts';
-import { rowAction, updateOffered } from '../../../src/ui/settings/device-version.ts';
+import { canWake } from '../../../src/ui/settings/device-wake.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { idOf, linkedPair, settle, type Node } from './mesh-nodes.ts';
@@ -72,7 +72,7 @@ test('a PC below the floor keeps an update-only link: not online, its version na
     error.code === 'unavailable' && /Laptop \(Autark 0\.3\.24\) links only with an Autark of its release or newer: update Autark on this PC/.test(error.message),
   'what the PC from before hears (its sync, its tools, its agents)');
   await assert.rejects(tower.mesh.call(idOf(laptop), 'nobody.has.this', {}), /update Autark on this PC/, 'an unknown method too');
-  assert.deepEqual(await laptop.mesh.call(idOf(tower), 'system.update', {}), { ok: true, status: 'downloading' }, 'Settings › Devices › Update still reaches it');
+  assert.deepEqual(await laptop.mesh.call(idOf(tower), 'system.update', {}), { ok: true, status: 'downloading' }, 'an update can still be asked for from here');
   assert.equal((await laptop.mesh.call(idOf(tower), 'ping', {}) as { ok?: boolean }).ok, true);
 });
 
@@ -96,16 +96,13 @@ test('two PCs of this release: a full link, nothing outdated', async () => {
   assert.deepEqual(await tower.mesh.call(idOf(laptop), 'echo', { y: 1 }), { y: 1 });
 });
 
-test('the words: STATUS.md needs you, Settings › Devices names the version and offers Update, devices.list says why', () => {
+test('the words: STATUS.md needs you, Settings › Devices names the version, devices.list says why', () => {
   const [line] = statusLines({ devices: [{ n: 2, name: 'Tower', kind: 'pc', state: 'outdated', version: '0.3.21' }], problems: [] });
   assert.equal(line.word, 'needs you');
   assert.match(line.reason, /^2 Tower: outdated – runs Autark 0\.3\.21, below the version floor, and links only for its update; update it/);
   assert.match(statusLines({ devices: [{ n: 2, name: 'Tower', kind: 'pc', state: 'outdated', version: '' }], problems: [] })[0].reason, /runs an older Autark/);
   const tower = { id: 'dev_tower', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: { version: '0.3.21' }, status: 'offline', self: false, outdated: { version: '0.3.21' } } as Device;
   assert.equal(deviceHint(tower, () => undefined, () => '12:00'), 'PC · Older Autark 0.3.21 – update it to link');
-  const list = [tower, { ...tower, id: 'dev_self', name: 'Laptop', self: true, status: 'online', caps: { version: '0.3.24' }, outdated: undefined } as Device];
-  assert.equal(updateOffered(tower, list), true, 'its Update goes over the update-only link');
-  assert.equal(rowAction({ ...tower, caps: { ...tower.caps, wakeKey: 'k' } }, list), 'update', 'Update, not Wake: it is running');
-  assert.equal(updateOffered({ ...tower, personId: 'pe_1' }, list), false, 'an employee\'s PC updates itself');
+  assert.equal(canWake({ ...tower, caps: { ...tower.caps, wakeKey: 'k' } }), false, 'no Wake: it is running');
   assert.match(outdatedText('Tower', undefined), /^Tower runs an older Autark, older than this PC links with – it links only for its update\. Update Autark on Tower/);
 });

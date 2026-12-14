@@ -10,8 +10,7 @@ import { fixture } from '../context/fixture.ts';
 import { account, mode, setup as models } from '../models/harness.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { AccountGate } from '../../../src/runtime/agents/dispatch-gate.ts';
-import { PREPAID_QUOTA_MAX_AGE_MS } from '../../../src/runtime/accounts/paid-lock.ts';
-import { mergeLimits, normalizeClaudeUsage, normalizeCodexLimits, parseClaudeRateLimitEvent } from '../../../src/runtime/accounts/limits.ts';
+import { normalizeClaudeUsage } from '../../../src/runtime/accounts/limits.ts';
 import { AnthropicEngine } from '../../../src/runtime/engines/http/anthropic.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import type { RuntimeServices, SplitService } from '../../../src/runtime/contracts.ts';
@@ -69,7 +68,7 @@ async function world(planUsedUp: boolean, prepaidOnly = true, testSend = false) 
   Object.assign(s, {
     router: m.router, accounts: m.accounts, catalog: m.catalog, engines: { get: engine },
     settings: { get: () => ({ ...m.settings.get(), profile: f.profile }), update: () => { throw new Error('read-only'); } },
-    subconscious: {}, spend: { record: () => {} },
+    spend: { record: () => {} },
     tools: { get: () => undefined, specsFor: () => [], call: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },
   });
   const agentId = f.vid.id;
@@ -117,94 +116,15 @@ test('the same key without the mark stays locked: the part waits for the plan, a
   assert.match(h.ends[0]?.error ?? '', /paid_fallback_off/);
 });
 
-test('the actual HTTP adapter sends after proof; quota returning during credential lookup prevents even the first POST', async () => {
+test('the actual HTTP adapter sends on the prepaid key once the plan is used up', async () => {
   const valid = await world(true, true, true);
   assert.equal(valid.gate.usable(valid.vid.id), true);
   assert.equal((await valid.route()).accountId, 'acc_prepaid');
   assert.equal((await valid.run('run_http')).status, 'done');
   assert.deepEqual(valid.http(), { entered: 1, sent: 1 });
-
-  const race = await world(true, true, true);
-  race.duringCredentialRead(() => race.readPlan(20)); // after initial dispatch check, before the HTTP request
-  await race.run('run_return');
-  assert.deepEqual(race.http(), { entered: 1, sent: 0 });
-  assert.equal((await race.route()).accountId, 'acc_claude');
-
-  const rotated = await world(true, true, true);
-  rotated.duringCredentialRead(() => rotated.m.accounts.upsert({
-    ...rotated.m.accounts.get('acc_prepaid')!, secretId: 'rotated-fixture-key',
-  }));
-  await rotated.run('run_rotated');
-  assert.equal(rotated.http().sent, 0, 'the credential loaded for a replaced account must not be sent');
 });
 
-test('both router and wake gate keep the prepaid exception shut on unknown and non-quota failures', async (t) => {
-  for (const [label, patch] of Object.entries<(h: Awaited<ReturnType<typeof world>>) => Partial<Account>>({
-    'generic cooldown': () => ({ limits: undefined }),
-    'no reset': (h) => ({ limits: normalizeClaudeUsage({
-      rate_limits_available: true, rate_limits: { five_hour: { utilization: 100 } },
-    }, h.clock.now()).limits }),
-    'untagged legacy window': (h) => ({ limits: { ...claudeUsage(100, h.clock.now(), h.reset), accountWideReadAt: undefined } }),
-    'needs login': () => ({ state: 'needs_login' }),
-    'provider error': () => ({ state: 'error' }),
-    'no enabled plan': () => ({ state: 'disabled', enabled: false }),
-    'stale flag': (h) => ({ limits: { ...claudeUsage(100, h.clock.now(), h.reset), stale: true } }),
-    'stale wide reading merged with a fresh scoped one': (h) => ({
-      limits: mergeLimits(claudeUsage(100, h.clock.now() - PREPAID_QUOTA_MAX_AGE_MS - 1, h.reset),
-        parseClaudeRateLimitEvent({ rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day_opus', resetsAt: h.reset / 1000 } }, h.clock.now()).limits!),
-    }),
-    'expired window': (h) => ({ limits: claudeUsage(100, h.clock.now(), h.clock.now()) }),
-    'known model-only quota': (h) => ({
-      limits: parseClaudeRateLimitEvent({ rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day_opus', resetsAt: h.reset / 1000 } }, h.clock.now()).limits,
-    }),
-    'unknown model-only quota': (h) => ({
-      limits: parseClaudeRateLimitEvent({ rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day_new_model', resetsAt: h.reset / 1000 } }, h.clock.now()).limits,
-    }),
-  })) {
-    await t.test(label, async () => {
-      const h = await world(true);
-      h.readPlan(100, patch(h));
-      assert.equal(h.gate.usable(h.vid.id), false);
-      await assert.rejects(h.route());
-      await h.run('run_blocked');
-      assert.deepEqual(h.started, []);
-    });
-  }
-});
-
-test('request eligibility uses the full catalog, across providers, not model-name or executable-seat overlap', async () => {
-  const h = await world(true);
-  h.m.engine('codex').lists.set('codex', [{ model: 'gpt-6-luna', name: 'GPT-6 Luna', efforts: ['medium'] }]);
-  const codex = account('acc_codex', 'codex', { state: 'cooling', coolingUntil: h.reset });
-  h.m.accounts.upsert(codex);
-  await h.m.catalog.refresh({ force: true });
-  await assert.rejects(h.route(), 'a cooling plan without quota data still applies to an ordinary chat');
-  const vision = await h.m.router.route({ agent: h.vid, mode: mode('chat'), needs: { vision: true } });
-  assert.equal(vision.accountId, 'acc_prepaid', 'the listed non-vision plan cannot satisfy this request');
-  const exhausted = normalizeCodexLimits({ rateLimitsByLimitId: { codex: { primary: {
-    usedPercent: 100, windowDurationMins: 300, resetsAt: h.reset / 1000,
-  } } } }, h.clock.now());
-  h.m.accounts.upsert({ ...codex, limits: exhausted });
-  assert.equal((await h.route()).accountId, 'acc_prepaid', 'both plans explicitly exhausted');
-  h.m.accounts.upsert({ ...codex, state: 'error', limits: exhausted });
-  await assert.rejects(h.route(), 'a failing plan remains in the proof even if its model is unavailable');
-});
-
-test('an unnameable Codex bucket cannot exhaust a healthy primary plan or send a prepaid POST', async () => {
-  const h = await world(true, true, true);
-  h.m.engine('codex').lists.set('codex', [{ model: 'gpt-6-luna', name: 'GPT-6 Luna', efforts: ['medium'] }]);
-  const bucket = (usedPercent: number) => ({ primary: {
-    usedPercent, windowDurationMins: 300, resetsAt: Math.floor(h.reset / 1000),
-  } });
-  const limits = normalizeCodexLimits({ rateLimitsByLimitId: { codex: bucket(4), _: bucket(100) } }, h.clock.now());
-  h.m.accounts.upsert(account('acc_codex', 'codex', { limits }));
-  await h.m.catalog.refresh({ force: true });
-  assert.equal((await h.run('run_codex_unknown_bucket')).status, 'done');
-  assert.equal(h.http().sent, 0, 'real Anthropic adapter never POSTs while the Codex plan has quota');
-  assert.equal((await h.route()).accountId, 'acc_codex');
-});
-
-test("an employee's company scope cannot use the employee's personal prepaid key at routing or HTTP dispatch", async () => {
+test("an employee's company scope cannot use the employee's personal prepaid key", async () => {
   const scoped = await world(true, true, true);
   const markEmployer = (db: typeof scoped.s.db) => {
     const kv = new KvRepo(db);
@@ -217,9 +137,4 @@ test("an employee's company scope cannot use the employee's personal prepaid key
   await assert.rejects(scoped.route());
   await scoped.run('run_company_route');
   assert.deepEqual(scoped.http(), { entered: 0, sent: 0 });
-
-  const race = await world(true, true, true);
-  race.duringCredentialRead(() => markEmployer(race.s.db));
-  await race.run('run_company_send');
-  assert.deepEqual(race.http(), { entered: 1, sent: 0 });
 });

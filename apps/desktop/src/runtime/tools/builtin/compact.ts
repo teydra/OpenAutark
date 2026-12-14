@@ -1,0 +1,65 @@
+// The agent's hold on its own context (CEO 14.12.2026): compact – without arguments it says how and lists the items, with
+// them it folds (agents/compact.ts; it applies at the next turn) – and context.restore, which reads an original again.
+// Owns: the two definitions. Never: another agent's or thread's context.
+
+import type { ToolDef } from '../types.ts';
+import { text } from '../types.ts';
+import { threadKey } from '../../../shared/model/origin.ts';
+import { applyFold, HANDOVER_CHARS, HOW_TO_COMPACT, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
+import { contextItems, itemText, originalItem } from '../../context/items.ts';
+import { defineTool, internal } from './util.ts';
+
+const LISTED = 200;
+const ID = { type: 'string', minLength: 1, maxLength: 80 };
+const IDS = { type: 'array', maxItems: 200, items: { type: 'string', minLength: 1, maxLength: 170 } };
+
+const compact = defineTool<FoldChange>({
+  name: 'compact',
+  description: 'Makes my context small to save tokens. Call it without arguments to get how, with my items and their ids.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      handover: { type: 'string', maxLength: HANDOVER_CHARS, description: 'Replaces everything before now.' },
+      hideBefore: { ...ID, description: 'Everything older than this item goes …' },
+      keep: { ...IDS, description: '… except these.' },
+      hide: { ...IDS, description: 'Ids or ranges "id..id" to take out.' },
+      rewrite: {
+        type: 'array', maxItems: 50, description: 'My short text in an item\'s place.',
+        items: { type: 'object', properties: { id: ID, text: { type: 'string', minLength: 1, maxLength: REWRITE_CHARS } }, required: ['id', 'text'], additionalProperties: false },
+      },
+    },
+    additionalProperties: false,
+  },
+  category: 'think',
+  needs: {},
+  describe: (args) => internal(Object.keys(args).length ? 'Compact my context' : 'How to compact'),
+  async run(args, ctx) {
+    const thread = threadKey(ctx);
+    const items = contextItems(ctx.services, ctx.agent.id, thread);
+    if (!Object.keys(args).length) {
+      const fold = readFold(ctx.services.db, ctx.agent.id, thread);
+      const rows = items.filter((item) => !fold?.hidden.includes(item.id) && (fold?.before === undefined || item.at >= fold.before || fold.keep.includes(item.id)))
+        .slice(-LISTED).map((item) => {
+          const full = fold?.rewritten[item.id] ?? itemText(ctx.services, ctx.agent.id, item);
+          return `${item.id} · ~${Math.ceil(full.length / 4)} tokens · ${full.replace(/\s+/g, ' ').slice(0, 90)}`;
+        });
+      return text(`${HOW_TO_COMPACT}\n\nMy context items, oldest first:\n${rows.join('\n') || '(none yet)'}`);
+    }
+    const { unknown } = applyFold(ctx.services.db, ctx.agent.id, thread, args, items, ctx.services.clock.now());
+    return text(`Done. My next turn starts fresh with these changes; I finish this one as usual.${unknown.length ? ` No item of mine: ${unknown.join(', ')}.` : ''}`);
+  },
+});
+
+const restore = defineTool<{ id: string }>({
+  name: 'context.restore',
+  description: 'Reads the exact original of a compacted or shortened item by its id.',
+  inputSchema: { type: 'object', properties: { id: ID }, required: ['id'], additionalProperties: false },
+  category: 'read',
+  needs: {},
+  describe: (args) => internal(`Restore ${args.id}`),
+  async run(args, ctx) {
+    return text(originalItem(ctx.services, ctx.agent.id, args.id) ?? `No item of mine has the id ${args.id}; chat.search finds older lines.`);
+  },
+});
+
+export const compactTools: ToolDef[] = [compact, restore];

@@ -19,22 +19,22 @@ test('a plain-LAN device may not change the PC preferences; the secure phone and
   const lan = new TestClient(f.server, { ...phoneScope, deviceId: 'dev_lan_prefs', secure: false });
   const phone = new TestClient(f.server, phoneScope);
   const before = f.services.settings.get().preferences;
-  for (const key of ['openAtLogin', 'autoDownloadUpdates', 'memoryAwareTurns', 'relistCodexOnQuickRestart'] as const) {
+  for (const key of ['openAtLogin', 'memoryAwareTurns', 'relistCodexOnQuickRestart'] as const) {
     const refused = await lan.request('settings.update', { preferences: { theme: 'dark', [key]: !before[key] } });
     assert.equal(refused.error?.code, 'forbidden', key);
     assert.equal((refused.error?.details as { key?: string } | undefined)?.key, key);
   }
   assert.deepEqual(f.services.settings.get().preferences, before, 'nothing of a refused patch is stored');
-  const pc = await phone.call<Settings>('settings.update', { preferences: { openAtLogin: !before.openAtLogin, autoDownloadUpdates: !before.autoDownloadUpdates } });
-  assert.deepEqual([pc.preferences.openAtLogin, pc.preferences.autoDownloadUpdates], [!before.openAtLogin, !before.autoDownloadUpdates], 'my secure phone changes the PC preferences');
+  const pc = await phone.call<Settings>('settings.update', { preferences: { openAtLogin: !before.openAtLogin } });
+  assert.equal(pc.preferences.openAtLogin, !before.openAtLogin, 'my secure phone changes the PC preferences');
   assert.equal((await phone.call<Settings>('settings.update', { preferences: { memoryAwareTurns: false } })).preferences.memoryAwareTurns, false);
   const changed = await phone.call<Settings>('settings.update', { preferences: { theme: 'dark', enterSends: false }, notifications: { sound: false } });
   assert.equal(changed.preferences.theme, 'dark');
   assert.equal(changed.preferences.enterSends, false);
   assert.equal(changed.notifications.sound, false);
   const owner = new TestClient(f.server, OWNER);
-  const mine = await owner.call<Settings>('settings.update', { preferences: { openAtLogin: true, autoDownloadUpdates: true } });
-  assert.deepEqual([mine.preferences.openAtLogin, mine.preferences.autoDownloadUpdates], [true, true]);
+  const mine = await owner.call<Settings>('settings.update', { preferences: { openAtLogin: true } });
+  assert.equal(mine.preferences.openAtLogin, true);
 });
 
 test('B-084: a secure device (my phone app) may write routing, voice, devices – every section; a LAN device may not', async (t) => {
@@ -127,8 +127,4 @@ test('General shows the PC behaviour rows on my secure phone, marked as changing
   assert.ok(source.includes('{(bridge || remote) && ('));
   assert.ok(source.includes('On your PC: '), 'the phone rows say they change the PC');
   assert.ok(source.includes("systemInfo.value?.platform === 'win32'"), 'the label follows the PC, not the phone');
-  // W2UI (20.11.2026): the update download toggle sits in About beside the version, on every device.
-  const about = readFileSync(new URL('../../../src/ui/settings/AboutPage.tsx', import.meta.url), 'utf8');
-  assert.ok(about.includes('updatePreferences({ autoDownloadUpdates })'), 'the update download toggle is reachable from the phone');
-  assert.ok(about.includes("'On your PC: restarts only when you are idle'"), 'on the phone it says it changes the PC');
 });

@@ -37,7 +37,6 @@ export interface Preferences {
   workspaceWidth: number;
   enterSends: boolean;
   openAtLogin: boolean;
-  autoDownloadUpdates: boolean;
   /** Ask Codex for models again on this PC even when the last full refresh is recent. */
   relistCodexOnQuickRestart?: boolean;
   /** 0.3.20: this device does not go to standby while the app runs on mains power, or at night while work is queued (runtime/day/keep-awake.ts, the one rule); the screen may still turn off. */
@@ -101,9 +100,9 @@ export interface RoutingSettings {
   video: string;
   music: string;
   sound: string;
-  embeddings: string;
   costMode: 'economy' | 'balanced' | 'best';
   allowPaidFallback: boolean; // false: a hard lock on paid use (runtime/accounts/paid-lock.ts); true: paid accounts compete with plans
+  standIn?: boolean; // true: while an agent's model cannot run, the same maker's model of equal or higher tier takes the turn
 }
 
 /**

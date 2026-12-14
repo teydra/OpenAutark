@@ -15,7 +15,7 @@
 //   gave it hears how it ended ("I had asked: …"; the person by a notification, a colleague by a push – nobody when it
 //   ends quietly), the owner of its quest hears the to-do ended (the last one: the quest is ready to close,
 //   tasks/transitions.ts), what waits on it goes on (tasks/depends.ts), the checklist item it is gets ticked
-//   (tasks/checklist.ts), an ask to the person dropped without their word asks back (tasks/cards.ts), the one verification step runs;
+//   (tasks/checklist.ts), an ask to the person dropped without their word asks back (tasks/cards.ts);
 // - removed: wakes, schedules and mini-app takes go (its room goes with it – TaskService.remove).
 // An answered or declined ask ends quietly: the person's own line in the chat says it (answer-receipt.ts).
 // Rebuild tasks P2 (30.11.2026): every wake and notice is on the task – an agent's turn runs in the task's room, a notice
@@ -24,7 +24,7 @@
 // 04.12.2026 (A4 chains): the end is told to every giver of a task passed on (ledger.givers), nearest first, once each – no
 // longer only to the last; (A3) a new part that is an agent's ask has no "Part:" line – its asker's line stands there.
 // Owns: wakes, notifications and status lines that follow a task change.
-// Never: shows unchecked work as verified, wakes the one who made the change, or wakes archived agents.
+// Never: wakes the one who made the change, or wakes archived agents.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -33,7 +33,6 @@ import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { stopRuns } from './owners.ts';
 import { releaseAppFiles } from './app-files.ts';
-import { TaskVerification } from './verification.ts';
 import { waitsEnded } from './depends.ts';
 import { tell, tellGiven } from './give.ts';
 import { giverOf, nameOf } from './names.ts';
@@ -43,10 +42,8 @@ import { isDayOnly } from '../../shared/model/day-settings.ts';
 import { dayZone } from '../day/clock.ts';
 import { dayName, dueText } from '../context/time.ts';
 import { roomOf, threadOf } from './thread.ts';
-import { itemEnded } from './checklist.ts';
-import { askDropped } from './cards.ts';
+import { askDropped } from './ask-back.ts';
 
-export { uncheckedNote } from './verification.ts';
 
 /** The notice, after the name, when the one a wait named ended it (exported: tests of what memory may draw from it read the same words). */
 export const waitEndedWords = (title: string): string =>
@@ -54,8 +51,7 @@ export const waitEndedWords = (title: string): string =>
 
 export class TaskLifecycle {
   private readonly t: TaskServiceImpl;
-  private readonly verification: TaskVerification;
-  constructor(tasks: TaskServiceImpl) { this.t = tasks; this.verification = new TaskVerification(tasks); }
+  constructor(tasks: TaskServiceImpl) { this.t = tasks; }
 
   created(task: Task): void {
     // One log per task (P4): a new part stands in its task's room as one quiet line ("Part: Sign the build · Ida"); an ask
@@ -135,10 +131,8 @@ export class TaskLifecycle {
     if (answered && task.parentId) endWaitOn(this.t, this.t.repo.get(task.parentId), task, by); // the asked person's answer ends the wait on them
     this.tellGiver(task, by, told ? this.parentOwner(task) : undefined);
     waitsEnded(this.t, task, task.status === 'dropped' ? 'dropped' : 'done', answered ? task.createdBy : undefined);
-    itemEnded(this.t, task); // a handed-over checklist item is ticked with its task (checklist.ts)
-    askDropped(this.t, task, by); // an ask to the person dropped without their word asks back (cards.ts)
+    askDropped(this.t, task, by); // an ask to the person dropped without their word asks back (ask-back.ts)
     if (task.parentId) { const parent = this.t.repo.get(task.parentId); if (parent) this.t.emit(parent); }
-    if (task.status === 'done') this.verification.start(task, by);
   }
 
   /**
@@ -181,9 +175,7 @@ export class TaskLifecycle {
   removed(task: Task, by: string, parts: Task[] = []): void {
     const s = this.t.s;
     for (const gone of [task, ...parts]) {
-      this.verification.forget(gone.id);
       s.wakes.cancelTask(gone.id);
-      for (const schedule of s.scheduler?.list({ taskId: gone.id }) ?? []) s.scheduler!.remove(schedule.id);
       releaseAppFiles(s, gone.widget, []); // a removed mini-app to-do's takes go to the clean-up
     }
     stopRuns(this.t, task, by);

@@ -10,15 +10,14 @@
 // again; one sync per source runs at a time, later callers share it. Status: 'syncing' while
 // it runs (memory only), 'ok', 'error' with a user-safe sentence, 'reconnect' when a sign-in expired. The AI's writes
 // (calendar.meeting: an entry, a change, a cancellation, an answer, others' free/busy) are routed by sources/writes.ts.
-// Built by compose/calendar.ts with the late-bound services record. B-078: an ICS calendar can belong to a room
-// (owner room:<slug>; its rows are that room's – calendar.list with who reads its busy times).
+// Built by compose/calendar.ts with the late-bound services record.
 // Owns: the sources and their sync. Never: a secret value outside the vault, an address or token in a log, a
 // periodic timer, or a provider's protocol.
 
 import { HUMAN_ID, SYSTEM_ID, newId } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type {
-  CaldavInput, CalendarAccountState, CalendarEvent, CalendarSource, CalendarSourceKind, FreeBusy, MeetingInput, MeetingKind, MeetingReply, WriterStatus,
+  CaldavInput, CalendarAccountState, CalendarEvent, CalendarSource, CalendarSourceKind, MeetingInput, MeetingKind, MeetingReply, WriterStatus,
 } from '../../../shared/model/calendar.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -59,9 +58,6 @@ const FRESH_MS = 30_000;
 /** How old a source may be when an agent reads it, and how long that read waits for a slow provider. */
 const READ_FRESH_MS = 2 * 60_000;
 const READ_WAIT_MS = 8_000;
-
-/** A room's calendar owner (members.ts roomId). */
-const isRoom = (ownerId: string): boolean => /^room:[a-z0-9-]{1,60}$/.test(ownerId);
 
 export class CalendarSourcesImpl implements CalendarSources {
   readonly s: SourcesDeps;
@@ -130,13 +126,7 @@ export class CalendarSourcesImpl implements CalendarSources {
     return this.repo.list(ownerId).map((record) => this.view(record));
   }
 
-  /** What Settings › Calendar shows the owner: their calendars, then the rooms' (owner room:…), each with Remove. */
-  listWithRooms(ownerId: string): CalendarSource[] {
-    return [...this.list(ownerId), ...this.repo.list().filter((record) => isRoom(record.ownerId)).map((record) => this.view(record))];
-  }
-
-  /** `room` (B-078, a room:… id from members.ts roomId): the calendar belongs to that room, not to `by`. */
-  async addIcs(input: { url: string; label?: string; room?: string }, by: string): Promise<CalendarSource> {
+  async addIcs(input: { url: string; label?: string }, by: string): Promise<CalendarSource> {
     const address = icsAddress(input.url);
     if (!address) throw new WorkforceError('bad_request', 'This is not a calendar link (https://… or webcal://…).');
     const window = this.window();
@@ -145,7 +135,7 @@ export class CalendarSourcesImpl implements CalendarSources {
     const now = this.s.clock.now();
     // the app's own secret (createdBy SYSTEM_ID): Settings › Secrets does not list it, the calendar's Remove deletes it
     const secret = await this.s.secrets.save({ label: `Calendar link: ${label}`, kind: 'token', value: address.url, source: address.host, createdBy: SYSTEM_ID });
-    const ownerId = input.room && isRoom(input.room) ? input.room : this.ownerOf(by);
+    const ownerId = this.ownerOf(by);
     const record: SourceRecord = { id: newId('cal', now), ownerId, kind: 'ics', label, visible: true, writable: false, secretId: secret.id, status: 'ok', lastSyncAt: now, createdAt: now };
     this.repo.insert(record);
     this.rows.replace(record, read.occurrences);
@@ -191,7 +181,7 @@ export class CalendarSourcesImpl implements CalendarSources {
   async sync(id?: string, reason = 'button'): Promise<CalendarSource[]> {
     const targets = id ? [this.require(id)] : this.repo.list();
     await Promise.all(targets.map((record) => this.syncOne(record.id, reason)));
-    return this.listWithRooms(HUMAN_ID);
+    return this.list(HUMAN_ID);
   }
 
   /**
@@ -251,7 +241,6 @@ export class CalendarSourcesImpl implements CalendarSources {
   putMeeting(ownerId: string, input: MeetingInput, options?: { rowId?: string; sourceId?: string }): Promise<CalendarEvent> { return this.writes.put(ownerId, input, options); }
   removeMeeting(rowId: string, reason?: string): Promise<void> { return this.writes.remove(rowId, reason); }
   replyMeeting(rowId: string, answer: MeetingReply, comment?: string): Promise<CalendarEvent | undefined> { return this.writes.reply(rowId, answer, comment); }
-  freeBusy(ownerId: string, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]> { return this.writes.freeBusy(ownerId, addresses, from, to); }
 
   // ------------------------------------------------------------- internals
 

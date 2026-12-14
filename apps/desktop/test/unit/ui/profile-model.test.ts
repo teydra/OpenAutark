@@ -1,60 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Member } from '../../../src/shared/model/chat.ts';
-import { aboutPreview, existingProfileChat, profilePartner, profileSections } from '../../../src/ui/team/profile-model.ts';
+import { existingProfileChat, mayEditCompany, preview, profilePartner } from '../../../src/ui/team/profile-model.ts';
 
 const note = '# My role\n\nI am Felix. I design for Autark. I report to Konrad. This is the fourth sentence.';
 
-test('agent and manager profiles show only the facts they have', () => {
-  const agent = { status: 'Free', instructions: note, configured: 'opus', manager: 'konrad', reports: [] };
-  const ordinary = profileSections({ agent, conversationId: 'here', existingChatId: 'elsewhere' });
-  assert.equal(ordinary.state, 'Free');
-  assert.deepEqual(ordinary.action, { kind: 'search', id: 'here' });
-  assert.equal(ordinary.manager, 'konrad');
-  assert.deepEqual(ordinary.reports, []);
-  assert.equal(ordinary.call, false);
-  assert.ok(ordinary.about && ordinary.model);
-  const manager = profileSections({ showAgentChat: true, agent: { ...agent, manager: undefined, instructions: '', reports: ['felix'] } });
-  assert.equal(manager.manager, undefined);
-  assert.equal(manager.about, undefined);
-  assert.deepEqual(manager.reports, ['felix']);
-  assert.deepEqual(manager.action, { kind: 'openAgent' });
-  assert.deepEqual(profileSections({ agent, showAgentChat: true, existingChatId: 'old' }).action, { kind: 'openAgent' });
-  assert.equal(profileSections({ agent, showAgentChat: false }).action, undefined, 'an archived agent need not start a chat');
+test('a system prompt folded shows its first three sentences, headings left out', () => {
+  assert.equal(preview(note), 'I am Felix. I design for Autark. I report to Konrad.');
+  assert.equal(preview('Done already. All runs!'), 'Done already. All runs!');
+  assert.equal(preview('   '), '');
+  assert.equal(preview('# Only a heading'), '# Only a heading');
 });
 
-test('person profile has no agent-only facts; its chat actions depend on where it opened', () => {
-  const person = profileSections({ existingChatId: 'direct', canCall: true });
-  assert.deepEqual(person.action, { kind: 'open', id: 'direct' });
-  assert.equal(person.call, true);
-  assert.equal(person.state, undefined);
-  assert.equal(person.about, undefined);
-  assert.equal(person.model, undefined);
-  assert.equal(person.manager, undefined);
-  assert.deepEqual(person.reports, []);
-  assert.equal(profileSections({ conversationId: 'direct', canCall: true }).call, false);
-  assert.equal(profileSections({}).action, undefined);
-});
-
-test('the model is from the live feed while working, otherwise the configured model', () => {
-  const agent = { status: 'Free', configured: 'opus', pc: 'laptop', reports: [] };
-  assert.deepEqual(profileSections({ agent }).model, {
-    active: 'opus', liveName: undefined, choosing: false, pending: undefined, pc: 'laptop',
-  });
-  const running = profileSections({ agent: { ...agent, live: { model: 'sol', modelName: 'Sol' } } }).model;
-  assert.equal(running?.active, 'sol');
-  assert.equal(running?.liveName, 'Sol');
-  assert.equal(running?.pending, 'opus');
-  assert.equal(profileSections({ agent: { ...agent, live: { model: 'opus' } } }).model?.pending, undefined);
-  const choosing = profileSections({ agent: { ...agent, live: {} } }).model;
-  assert.equal(choosing?.choosing, true);
-  assert.equal(choosing?.active, undefined, 'a pin is not evidence that the pending route runs');
-});
-
-test('About starts at the prose and previews at most three sentences', () => {
-  assert.deepEqual(aboutPreview(note), { preview: 'I am Felix. I design for Autark. I report to Konrad.', expandable: true });
-  assert.deepEqual(aboutPreview('Schon fertig. Alles läuft!', 'de'), { preview: 'Schon fertig. Alles läuft!', expandable: false });
-  assert.equal(aboutPreview('   '), undefined);
+test('who may edit is decided by the connection: the owner, or a secure device that may change the company', () => {
+  const session = (patch: Partial<SessionInfo>) => ({ kind: 'device', secure: true, allowedMethods: ['settings.update'], ...patch }) as SessionInfo;
+  assert.equal(mayEditCompany(session({ kind: 'owner', allowedMethods: [] })), true);
+  assert.equal(mayEditCompany(session({})), true);
+  assert.equal(mayEditCompany(session({ secure: false })), false);
+  assert.equal(mayEditCompany(session({ allowedMethods: [] })), false);
+  assert.equal(mayEditCompany(null), false);
 });
 
 const member = (memberId: string, kind: Member['kind'] = 'agent'): Member => ({ conversationId: 'direct', memberId, kind, joinedAt: 0, readSeq: 0, role: 'member' });

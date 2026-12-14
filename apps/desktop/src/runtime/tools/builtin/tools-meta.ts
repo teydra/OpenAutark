@@ -1,28 +1,20 @@
-// tools.find / tools.call: the two meta tools beside every core set (tools/core-sets.ts), and the prompt's list of the
-// tools they reach (moreToolsSection: one line per tool – name and the description's first sentence).
-// tools.find answers which tools fit a job, best first, out of every tool that can work here (the registry's specsFor –
-// every mode reaches every tool; a tool that cannot work here, phone.* without a linked phone or adb on this PC, answers
-// why: cannotWork).
-// Its first answer carries what a call needs: the best hit's whole description and argument schema, and the schema of
-// every other hit that is small (else its compact arguments). A full tool name answers that tool's description and schema. Ranking: the name's parts, a short keyword index per tool family, the description's words.
-// The prompt's list opens with one line on how a name from it is called on the calling engine (howToCall: the engine's
-// own name for a tool, and the call tool as that engine names it – live 17.11.2026: Sonnet parts called web__fetch and failed).
-// tools.call runs one of those tools: the registry unwraps it (registry.ts callThrough) and runs the target under its
-// own name and this call's id, so validation, journal and result are a direct call's; a target that succeeded joins
-// the agent's direct offer when its session next starts anew (tools/learned.ts).
-// tools.call's `company` runs the target in another company on this PC (placement.ts placeCompany); companies.list
-// (builtin/companies.ts), which names those companies, is registered with these two.
-// A mail query while no mailbox is connected adds one line on where mail tools come from.
-// Owns: their wording and argument shapes, the keyword index, the compact argument line, the one-line purpose (a
-// tool's first sentence), the prompt's tool list, the name normalisation (wire names, the hub's mcp__workforce__
-// prefix), what a tools.call may run (callRefusal, cannotWork) and calledTool for counting.
-// Never: runs a tool itself, offers a tool that cannot work here, or nests tools.call.
+// tools.find / tools.call: the two meta tools beside every core set (tools/core-sets.ts), and the prompt's one line on the
+// kinds of tools they reach (moreToolsSection).
+// tools.find answers which tools fit a job, best first, out of every tool that can work here (the registry's specsFor; a
+// tool that cannot work here answers why: cannotWork). Its first answer carries what a call needs: the best hit's whole
+// description and schema, the schema of every other small hit (else its compact arguments); a full tool name answers that
+// tool. Ranking: the name's parts, a short keyword index per tool family, the description's words.
+// tools.call runs one of those tools: the registry unwraps it (registry.ts callThrough) and runs the target under its own
+// name and this call's id, so validation, journal and result are a direct call's. Its `company` runs the target in another
+// company on this PC (placement.ts placeCompany; companies.list is registered with these two).
+// Owns: their wording and argument shapes, the keyword index, the compact argument line, the prompt's line, the name
+// normalisation (wire names, the hub's mcp__workforce__ prefix), what a tools.call may run (callRefusal, cannotWork) and
+// calledTool for counting. Never: runs a tool itself, offers a tool that cannot work here, or nests tools.call.
 
 import type { ModeInfo } from '../../../shared/model/knowledge.ts';
 import type { ToolContext, ToolDef, ToolSpec } from '../types.ts';
 import { failure, text } from '../types.ts';
 import { CALL_TOOL, FIND_TOOL, META_TOOLS, coreNames, nativeWebSearchName } from '../core-sets.ts';
-import { learnedTools } from '../learned.ts';
 import { COMPANY_ARG, isRecord } from '../placement.ts';
 import { companyTools } from './companies.ts';
 import { APP_TOOL_PREFIX } from '../../apps/tools-schema.ts';
@@ -33,8 +25,6 @@ const DEFAULT_LIMIT = 6;
 const MAX_LIMIT = 12;
 /** A hit after the first shows its whole schema up to this size (else its compact arguments). */
 const SMALL_SCHEMA = 400;
-/** A line in the prompt's tool list names what the tool does in at most this many characters. */
-const BRIEF_CHARS = 100;
 const HUB_PREFIX = 'mcp__workforce__';
 /** The engine that names our tools under HUB_PREFIX (engines/claude/engine.ts id). */
 const CLAUDE_ENGINE = 'claude';
@@ -46,8 +36,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'agents.split': 'split parallel fork worker subtask fan-out pipeline verify ultra', // B-057
   'chat.': 'chat message conversation post channel notes members invite direct dm edit delete archive reply',
   'people.': 'people person colleague employee human staff directory coworker',
-  'tasks.': 'task quest to-do todo work give delegate handoff hand over assign ask person question wait done finish drop status owner thread prepare errand',
-  'tasks.remind': 'schedule later remind reminder note recurring routine repeat daily weekly timer follow-up look again wait sleep wake calendar',
+  'tasks.': 'task quest to-do todo work give delegate handoff hand over assign ask person question wait done finish drop status owner thread prepare errand schedule later remind reminder recurring routine repeat daily weekly timer wake calendar watch hook',
   'knowledge.': 'memory recall note fact preference source document skill procedure instructions how-to reference style example wrote person voice tone library open load',
   'memory.': 'memory remember note fact preference pin pinned forget',
   'skills.': 'skill procedure instructions how-to save write',
@@ -143,14 +132,13 @@ function modeOf(ctx: ToolContext): ModeInfo | undefined {
 }
 
 /** The calling engine (the run's live activity) – its direct offer; undefined when unknown. */
-function engineOf(ctx: ToolContext): { ownTools: boolean; via: 'mcp' | 'native'; lean?: boolean } | undefined {
+function engineOf(ctx: ToolContext): { ownTools: boolean; via: 'mcp' | 'native' } | undefined {
   try {
     const entry = ctx.services.dispatcher?.activity?.().find((item) => item.runId === ctx.runId);
     const id = entry?.engine;
     if (!id) return undefined;
     const caps = ctx.services.engines.get(id).caps;
-    const lean = entry.local === true; // 3.4.77a: the same answer the turn's offer came from (localRuntime of its account)
-    return { ownTools: caps.ownTools, via: caps.dynamicTools ? 'native' : 'mcp', ...(lean ? { lean } : {}) };
+    return { ownTools: caps.ownTools, via: caps.dynamicTools ? 'native' : 'mcp' };
   } catch {
     return undefined;
   }
@@ -213,12 +201,8 @@ export function rankTools(specs: readonly ToolSpec[], query: string, limit: numb
   return scored.filter((item) => item.score > 0).sort((a, b) => b.score - a.score || (a.spec.name < b.spec.name ? -1 : 1)).slice(0, limit).map((item) => item.spec);
 }
 
-/** The names this agent is offered directly here (its core set and learned tools). */
-function directNames(ctx: ToolContext, mode: ModeInfo): Set<string> {
-  const names = coreNames(mode, engineOf(ctx));
-  try { for (const name of learnedTools(ctx.services.db, ctx.agent.id)) names.add(name); } catch { /* core set only */ }
-  return names;
-}
+/** The names this agent is offered directly here (its core set). */
+const directNames = (ctx: ToolContext, mode: ModeInfo): Set<string> => coreNames(mode, engineOf(ctx));
 
 /** B-080 (live 06.–08.11.: mail queries found chat and device tools while no mailbox was connected): a mail query names where my mail tools come from. */
 const MAIL = /\b(e-?mails?|mail|mailbox|smtp|imap|inbox|bounces?|postfach)\b/i;
@@ -242,69 +226,36 @@ function families(specs: readonly ToolSpec[]): string {
   return [...counts].map(([family, count]) => (count > 1 ? `${family}.* (${count})` : [...specs].find((spec) => spec.name.split('.')[0] === family)!.name)).join(', ');
 }
 
-/** The prompt list's line text: the description's first sentence without its asides in parentheses, cut at a word. */
-export function brief(description: string): string {
-  const sentence = firstSentence(description).replace(/\s*\([^()]*\)/g, '').replace(/[.!?]$/, '');
-  if (sentence.length <= BRIEF_CHARS) return sentence;
-  const cut = sentence.slice(0, BRIEF_CHARS);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), BRIEF_CHARS / 2)).replace(/[\s,;:–-]+$/, '')}…`;
-}
-
-export const MORE_TOOLS_HEADER = '## More tools (tools.find shows a tool\'s full arguments)';
+export const MORE_TOOLS_HEADER = '## More tools';
 
 /**
- * The list's first line: how a name from it is called on this engine (live 17.11.2026: 24 calls used the dotted name
- * itself – `web__fetch`, `tools__find` – because no engine is given our dotted names). Every engine gets our names with
- * each dot as two underscores; Claude Code sees them under `mcp__workforce__` as well (engines/claude/transcript.ts
- * hubWireName). `engine`: the calling engine's id.
+ * How a tool name is called on this engine (live 17.11.2026: 24 calls used the dotted name itself – `web__fetch`,
+ * `tools__find`). Every engine gets our names with each dot as two underscores; Claude Code sees them under
+ * `mcp__workforce__` as well (engines/claude/transcript.ts hubWireName). `engine`: the calling engine's id.
  */
 export function howToCall(engine?: string): string {
   const hub = engine === CLAUDE_ENGINE;
   const own = hub
     ? `${HUB_PREFIX} plus the name with each dot as two underscores (web.fetch is ${HUB_PREFIX}web__fetch)`
     : 'the name with each dot as two underscores (web.fetch is web__fetch)';
-  return `A name below is written with dots here; my engine's own name for a tool is ${own}. Any name below I run through ${hub ? HUB_PREFIX : ''}tools__call {"name": "<the name as written here>", "args": {…}}.`;
+  return `A tool's name is written with dots here; my engine's own name for it is ${own}.`;
 }
 
 /** A connected app's tool (app.<id>.<tool>): it comes and goes with the app, so the volatile apps line names it. */
 const appTool = (name: string): boolean => name.startsWith(APP_TOOL_PREFIX) && name.split('.').length > 2;
 
-// No calls in the 26.11.2026 audit. Leave registered, findable and learnable; chat.call stays visible for live calls.
-const ON_DEMAND = new Set([
-  'vector.search', 'vector.embed',
-  'library.publish', 'library.rate', // library.find/open are listed: the Skills text sends agents there (10.12.2026)
-  'patterns.find', 'patterns.load', 'decide', 'telegram.connect',
-  'media.segments', 'media.describe', 'spaces.list', 'spaces.save', 'browser.save_secret',
-]);
-const MORE_TOOLS_HINT = 'I can find other tools (e.g. media annotations and team patterns) with tools.find.';
-
 /**
- * The prompt's shortlist from `usable` beyond the `direct` offer: one line per tool family, with a hint if more
- * tools are discoverable on demand. No duplicate search when the engine already brings one. Sorted for caching.
- * `lean` (3.4.77a, a model on this PC – context/lean.ts): the names of each family without a purpose each (the list of a
- * fresh Manager shrinks from 9,400 to about 2,300 characters); tools.find gives what a tool does and its arguments.
+ * CEO 14.12.2026 ("a few tools that really work, not 100 functions"): the prompt names no tool beyond the direct ones, only
+ * the families tools.find reaches – one line; tools.find gives a tool's purpose and arguments when the work needs it.
  */
-export function moreToolsSection(usable: readonly ToolSpec[], direct: ReadonlySet<string>, engine?: string, lean = false): string {
+export function moreToolsSection(usable: readonly ToolSpec[], direct: ReadonlySet<string>, engine?: string): string {
   if (!direct.has(CALL_TOOL)) return '';
-  const candidates = usable.filter((spec) => !direct.has(spec.name) && !META_TOOLS.includes(spec.name) && !appTool(spec.name));
-  const hasOnDemand = candidates.some((spec) => ON_DEMAND.has(spec.name));
   const nativeSearch = nativeWebSearchName(engine);
-  const more = candidates.filter((spec) => !ON_DEMAND.has(spec.name) && !(nativeSearch && spec.name === 'web.search'))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  if (!more.length && !hasOnDemand) return '';
-  const byFamily = new Map<string, string[]>();
-  for (const spec of more) {
-    const family = spec.name.split('.')[0];
-    byFamily.set(family, [...(byFamily.get(family) ?? []), lean ? spec.name : `${spec.name} – ${brief(spec.description)}`]);
-  }
-  return [
-    MORE_TOOLS_HEADER,
-    ...(more.length ? [howToCall(engine)] : []),
-    ...(hasOnDemand ? [MORE_TOOLS_HINT] : []),
-    ...[...byFamily.values()].map((tools) => tools.join(lean ? ', ' : ' · ')),
-  ].join('\n');
+  const more = usable.filter((spec) => !direct.has(spec.name) && !META_TOOLS.includes(spec.name) && !appTool(spec.name) && !(nativeSearch && spec.name === 'web.search'));
+  if (!more.length) return '';
+  const kinds = [...new Set(more.map((spec) => spec.name.split('.')[0]))].sort();
+  return [MORE_TOOLS_HEADER, `Beyond the tools I hold, tools.find finds one for a job by its words and tools.call runs it. Kinds here: ${kinds.join(', ')}.`, howToCall(engine)].join('\n');
 }
-
 const find = defineTool<{ query: string; limit?: number }>({
   name: FIND_TOOL,
   description: "Gives a tool's full arguments by its name, or finds tools for a job.",
@@ -346,7 +297,7 @@ const find = defineTool<{ query: string; limit?: number }>({
 
 const call = defineTool<{ name: string; args?: Record<string, unknown>; company?: string }>({
   name: CALL_TOOL,
-  description: 'Runs a tool from More tools or tools.find, just as a direct call.',
+  description: 'Runs a tool tools.find found, just as a direct call.',
   inputSchema: {
     type: 'object',
     properties: {

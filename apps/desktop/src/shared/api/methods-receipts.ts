@@ -1,7 +1,11 @@
-// RPC contract part: the delivery receipts of chat lines (identity-sync P6; handler runtime/rpc/handlers/receipts.ts,
-// the reading runtime/devices/sync/receipts.ts) – a line is on a device when that device's version vector holds the
-// stamp of its newest change. Merged into Methods by module augmentation.
-// Owns: this method shape. Never: behaviour.
+// RPC contract part: the delivery receipts of chat lines and the pull of changes (handlers runtime/rpc/handlers/receipts.ts)
+// – a line is on a device when that device has asked for what comes after it. Merged into Methods by module augmentation.
+// Owns: these method shapes. Never: behaviour.
+
+/** One thing as it travels: its kind and id, its version (logical time, clock, writing device) and state (null: gone). */
+export interface FeedRow { k: string; id: string; l: number; at: number; by: string; s: Record<string, unknown> | null; o?: string }
+/** An answer to feed.pull: the rows, the position to ask after next, whether more follows, and the list's id. */
+export interface FeedPage { rows: FeedRow[]; next: number; more: boolean; epoch: string }
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -11,14 +15,14 @@ declare module '../api/methods.ts' {
      * not know as synced is left out.
      */
     'sync.receipts': { params: { conversationId: string; ids: string[] }; result: Record<string, { on: string[]; members: string[] }> };
+    /** The changes after `after` of the list `epoch` (another list: from the start); `retry`: rows to send again. */
+    'feed.pull': { params: { after?: number; epoch?: string; retry?: Array<[string, string]> }; result: FeedPage };
   }
 }
 
 declare module './events.ts' {
   interface EventMap {
-    /** identity-sync P6: a device's version vector grew on this device – the chat's ticks read their receipts again. Topic: system. */
+    /** A device has taken more of this device's changes – the chat's ticks read their receipts again. Topic: system. */
     'sync.seen': Record<string, never>;
   }
 }
-
-export {};

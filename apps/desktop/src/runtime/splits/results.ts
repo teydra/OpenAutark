@@ -27,10 +27,10 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { ANSWER_ITEM } from '../agents/publishing.ts';
 import { runsBySplit } from './views.ts';
 import { WAIT_TEXT } from './holds.ts';
-import { legacyNativeShell } from '../engines/rebuild-text.ts';
+import { legacyNativeShell } from '../engines/call-rules.ts';
 
 /** B-080: the reason of a ready part that waits for one of its agent's running parts to end (Split.error while queued). */
-export const QUEUED_TEXT = "All the parts its agent runs at once (Settings › AI) are running; it starts as soon as one ends.";
+export const QUEUED_TEXT = "All the parts its agent runs at once (setting ai.partsAtOnce) are running; it starts as soon as one ends.";
 export const DEFAULT_RETURNS = 'a concise result my origin can merge';
 export const RESULTS_TITLE = '# Split results';
 export const RESULTS_LEAD = 'Parts of me have ended and come back: their last words, and what they did on the way, step by step as their record kept it. '

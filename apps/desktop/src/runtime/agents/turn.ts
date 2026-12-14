@@ -1,5 +1,5 @@
 // The turn executor: one agent turn from wake to integrated result.
-//   plan (agent, mode, task, the subconscious's trace, previous model) → route (without images when no model can
+//   plan (agent, mode, task, previous model) → route (without images when no model can
 //   read them) → session/prompt/input (S2: a changed prompt key keeps the session on its start record; it starts anew
 //   only at a switch, no session, a fold, past the fit or a cold cache – rebuild.ts) →
 //   run journal + streaming message → engine attempt → session renewal once when the native
@@ -27,15 +27,9 @@
 // chat's live bar from the dispatcher's activity (chat/live.ts); a turn that fails before its engine posts its failed
 // bubble (a task's outage only its quiet line, T06).
 // B-048 E4.5: bindTurn reports what the turn runs on after every (re)build (the activity's model fields). My next turn's step
-// (an effort, a temperature – mine or my subconscious's) is used up only once the turn is built and bound – just before its
+// (an effort, a temperature) is used up only once the turn is built and bound – just before its
 // engine runs (a turn that fails before its engine leaves it for the next one) – and only the one planning read
-// (plan.nextStepAt): one written while the turn was routed or prepared holds for the next turn. 17.11.2026: the model I asked
-// for is used up the same way by the turn that could apply it (plan.nextModelAt: at a boundary, or at once with now); off a
-// boundary it stays stored and waits.
-// B-054: the run row carries the plan's origin (what started it); session and repair-note bookkeeping use plan.thread.
-// Owner 16.11.2026 ("Wenn eine Mail reinkommt, dann sollt ihr richtig arbeiten können"): a run a mail started is a turn
-// like every other, with every tool; the mail stays data through its wake note and the app tools' untrusted marks.
-// B-057: a split's turn (request.split, on its own dispatcher lane) runs the same phases on its thread `split:<id>`
+// (plan.nextStepAt): one written while the turn was routed or prepared holds for the next turn.
 // (agents/split-turn.ts); its run row names the split, and a split run that fails before its engine tells the split service;
 // its session renewal starts fresh with the brief (no second seed from the parent).
 // B-083: the route a turn runs on carries its temperature (turnRoute: the agent's own request over the person's suggestion),
@@ -59,13 +53,13 @@ import { ChatOutbox, chatBlocks } from './chat-out.ts';
 import { noteSeen } from './pre-send.ts';
 import { SessionStore } from './sessions.ts';
 import { accountFailure, failureWhy, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
-import { capText, failoverText, switchText } from './switch-line.ts';
+import { failoverText, switchText } from './switch-line.ts';
 import { declinedLine, guarded, likeModel, refusalText } from './declined.ts';
 import { defaultNeeds } from '../security/needs.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { clockText, profileZone } from '../context/time.ts';
-import { postRunLine, routeLine, withMissed, type SwitchFrom } from './route-line.ts';
-import { takeNextModel, takeNextRoute } from './next-route.ts';
+import { postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
+import { takeNextRoute } from './next-route.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
 import { addCache, declinedError, isDeclined } from '../engines/shared.ts';
 import { hadTo, type AttemptResult, type RoutedTurn, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
@@ -208,7 +202,6 @@ export class TurnExecutor {
     bindTurn(request, turn);
     this.announceSwitch(services, plan, request.runId, turn);
     if (!plan.split && plan.nextStepAt !== undefined) takeNextRoute(services.db, plan.agent.id, plan.nextStepAt); // B-080: the step this turn read is used up now
-    if (!plan.split && plan.nextModelAt !== undefined) takeNextModel(services.db, plan.agent.id, plan.nextModelAt); // the model I asked for had its boundary (or ran at once)
 
     // 13.11.2026: what the run writes into chats – its <chat> blocks, posted as they arrive (agents/chat-out.ts)
     // 06.12.2026 (pre-send look): what of a chat this turn has seen (turn-types.ts hadTo); none of it: undefined, the read cursor counts.
@@ -250,7 +243,6 @@ export class TurnExecutor {
     // B-083: every account that failed in this turn stays out of the next route; it ends when routing has no other account
     // (the route throws or names a failed one) or when tools with unknown effects ran (canFailover).
     const failedAccounts: string[] = [];
-    let missed: { name: string; why: string } | undefined; // 3.4.60: the first model that failed before another took the turn
     while (canFailover(attempt, request.signal, attempt.toolCalls > 0 && effectsKnown(services, request.runId, attempt.toolCalls))) {
       const afterTools = attempt.toolCalls;
       const failed = turn;
@@ -283,7 +275,6 @@ export class TurnExecutor {
         const retry = { ...request, interruption: { at: services.clock.now(), reason, note } };
         turn = await buildTurn(services, plan, retry, alternative, repairNotes);
         bindTurn(request, turn);
-        if (alternative.modelId !== failed.route.modelId) missed ??= { name: failed.modelName, why: capText(services.secrets.redact(reason), 300) };
         // Once in the log, also for a start model the person had set on that plan (pin): the turn goes on the stand-in, nothing is replaced unseen.
         if (switchedOff) services.log.info('plan switched off – the turn goes on another account', { agentId: plan.agent.id, runId: request.runId, from: failed.route.modelId, fromAccount: failed.account.id, to: alternative.modelId, toAccount: alternative.accountId, pinned: plan.agent.modelPolicy?.pin === failed.route.modelId });
         const kind = declined ? 'declined' : limited ? 'limit' : 'unavailable';
@@ -307,7 +298,6 @@ export class TurnExecutor {
       }
       attempt = { ...attempt, streamed: '', result: { ...attempt.result, text: '', error: { ...attempt.result.error!, message: declinedLine(declinedBy, kept) } } };
     }
-    attempt = withMissed(services, plan.agent.id, turn.route, attempt, missed);
     // Still unusable (tools ran, stopped, or the retry ended the same way): the next turn starts fresh.
     if (sessionEnded(attempt)) attempt = this.forgetSession(services, plan, turn, request, attempt);
     if (attempt.result.stop === 'done') out.segment(attempt.result.text || attempt.streamed, true); // the final text's blocks, its last open one closed
@@ -345,13 +335,14 @@ export class TurnExecutor {
     });
   }
 
-  /** The route after a decline: another model, from another maker when one can run. Throws when none can. */
+  /** The route after a decline: another model, from another maker when one can run – the best one, not the agent's own. Throws when none can. */
   private async otherModel(services: RuntimeServices, plan: TurnPlan, declined: string, failed: readonly string[]): Promise<RouteDecision> {
     let models: ReturnType<RuntimeServices['catalog']['list']> = [];
     try { models = services.catalog.list(); } catch { /* a catalog that cannot list: the declined id alone stays out */ }
     const like = likeModel(models, declined);
     const out = [...failed, ...like.same];
-    try { return await services.router.route(routeRequest(plan, [...out, ...like.maker])); } catch { return services.router.route(routeRequest(plan, out)); }
+    const other = (exclude: string[]) => services.router.route({ ...routeRequest(plan, exclude), best: true });
+    try { return await other([...out, ...like.maker]); } catch { return other(out); }
   }
 
   /**
@@ -398,7 +389,7 @@ export class TurnExecutor {
    * (identity stays the agent) that says why: "Mara → X · high – my start model" (RT5, switch-line.ts; the agent reads it too).
    */
   private announceSwitch(services: RuntimeServices, plan: TurnPlan, runId: string, turn: RoutedTurn): void {
-    const of = { agent: plan.agent.name, sent: this.runsOn(turn).sent, ownTemperature: plan.temperature !== undefined, pinAt: plan.agent.modelPolicy?.pinBy?.at };
+    const of = { agent: plan.agent.name, sent: this.runsOn(turn).sent, ownTemperature: plan.temperature !== undefined };
     const line = routeLine(turn.route, turn.modelName, switchedFrom(services, plan), of);
     if (line) this.statusLine(services, plan, runId, 'model_switched', line.text, line.details);
   }
@@ -419,11 +410,10 @@ export class TurnExecutor {
    * limits are no stall of the task. Einfach-Runde 2 point 3 (owner 30.11.2026: it never really aborts): such an account
    * outage is no failure – the run is cut ('interrupted'), nothing goes to the chat, and its wake goes back
    * (TurnOutcome.wait, dispatch-runs.ts) to run the moment an account can (agents/dispatch-gate.ts). A setup error or any
-   * other failure keeps its bubble. The subconscious's trace was shown to nobody: it waits for the next turn on the thread.
+   * other failure keeps its bubble.
    */
   private failBeforeEngine(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, error: WorkforceErrorData): TurnOutcome {
     const message = error.message;
-    if (plan.trace) services.subconscious.putBack?.(plan.agent.id, plan.thread, plan.trace);
     const wait = waitAfter(services, plan, error);
     const paused = wait !== undefined && accountOutage(error);
     services.runs.finish(request.runId, { status: paused ? 'interrupted' : 'failed', endedAt: services.clock.now(), error: message });

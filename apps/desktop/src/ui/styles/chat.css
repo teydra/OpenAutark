@@ -356,9 +356,6 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 @media (hover: none) { .message-edit-hint { display: none; } }
 @media (pointer: coarse) { .message-edit-actions .button { min-height: 44px; } .reply-quote .icon-button.small { width: 44px; height: 44px; } }
 .author-tag { flex: none; padding: 0 6px; border-radius: var(--r-xs); background: var(--hover); color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); }
-/* "Remember why…" (chat/RememberWhy.tsx): the quoted message, one text field */
-.remember-why .remember-quote { margin: 0 0 14px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--secondary); overflow-wrap: anywhere; }
-.remember-why .remember-why-text { width: 100%; resize: vertical; }
 /* A key still in a message's text (chat/message-keys.ts): masked, one quiet line – Show/Hide in a fixed cell, Save as secret */
 .message-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); }
 .message-keys .text-button { padding: 0 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }

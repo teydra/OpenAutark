@@ -1,21 +1,17 @@
 // B-083 plan credits: an API key whose organisation holds a plan's monthly API credits (Account.credits) is charged
 // like a plan by the one charge rule (shared/model/charge.ts accountCharge – booking, routing and the UI), routing
-// uses it like a plan whose headroom is unknown (score.ts costFactor, pool.ts: no spill-over; candidates.ts lists it before
-// paying keys), the providers' "credit
+// uses it before paying keys (candidates.ts), the providers' "credit
 // used up" answers cool the account for a day (engines/http/common.ts), and the flag is stored and set through
 // accounts.update's service path (repo column, migration 095).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { accountCharge, creditsPossible } from '../../../src/shared/model/charge.ts';
-import { costFactor, isPaid, scoreModel, UNKNOWN_HEADROOM } from '../../../src/runtime/routing/score.ts';
-import { buildPool } from '../../../src/runtime/routing/pool.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
 import { CREDIT_COOLDOWN_MS, CREDIT_EXHAUSTED_COOLDOWN_MS, HttpEngineError, creditError, postJson, statusError, turnError } from '../../../src/runtime/engines/http/common.ts';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
-import type { Account, EngineId, ModelInfo, ProviderId } from '../../../src/shared/model/providers.ts';
+import type { Account, ProviderId } from '../../../src/shared/model/providers.ts';
 import { harness, row } from './harness.ts';
 
 const NOW = Date.UTC(2026, 10, 8, 18, 0, 0);
@@ -25,13 +21,6 @@ function account(id: string, provider: ProviderId, patch: Partial<Account> = {})
   return {
     id, provider, label: id, auth: provider === 'codex' || provider === 'claude' ? 'cli' : provider === 'ollama' ? 'local' : 'api_key',
     state: 'ok', priority: 0, enabled: true, detected: false, createdAt: NOW, ...patch,
-  };
-}
-
-function model(provider: ProviderId, id: string, engine: EngineId, accounts: string[], patch: Partial<ModelInfo> = {}): ModelInfo {
-  return {
-    id: `${provider}:${id}`, provider, model: id, name: id, engine, efforts: ['medium'], caps: {}, tier: 'frontier',
-    relCost: 0.6, strengths: { coding: 0.5 }, available: true, accounts, ...patch,
   };
 }
 
@@ -64,47 +53,6 @@ test('charge: only pay-per-use accounts of providers whose plans include API cre
   assert.equal(creditsPossible(account('a', 'codex', { plan: 'api' })), false, 'Codex with a key spends no plan credits');
   assert.equal(creditsPossible(account('a', 'openrouter')), false);
   assert.equal(creditsPossible(account('a', 'ollama')), false);
-});
-
-test('score: a key with plan credits is no spill-over and costs like a plan whose headroom is unknown', () => {
-  const key = account('acc_key', 'anthropic');
-  const credits = { ...key, credits: true };
-  assert.deepEqual([isPaid(key), costFactor(key, NOW)], [true, 1]);
-  assert.deepEqual([isPaid(credits), costFactor(credits, NOW, 'claude-opus-5-5')], [false, UNKNOWN_HEADROOM]);
-  const login = account('acc_console', 'claude', { plan: 'api', credits: true });
-  assert.equal(costFactor(login, NOW), UNKNOWN_HEADROOM, 'a Console login with credits too, whatever its windows say');
-  const unknownPlan = account('acc_plan', 'claude', { plan: 'max' });
-  assert.equal(costFactor(credits, NOW), costFactor(unknownPlan, NOW), 'the same as a plan without limit data');
-  const opus = model('anthropic', 'claude-opus-5-5', 'anthropic', ['acc_key']);
-  const score = (on: Account) => scoreModel({ model: opus, account: on, category: 'coding', costMode: 'balanced', preferred: false, now: NOW });
-  assert.ok(score(credits) > score(key), 'the credits are cheaper at the margin than paying per token');
-});
-
-test('pool: mixed credits and plain keys are locked while paid use is off', () => {
-  const credits = account('acc_credits', 'anthropic', { credits: true });
-  const plain = account('acc_plain', 'anthropic', { priority: -1 });
-  const plan = account('acc_codex', 'codex', { plan: 'pro', limits: { readAt: NOW, windows: [{ name: '5h', windowMinutes: 300, usedPercent: 10, resetsAt: NOW + DAY }] } });
-  const models = [model('anthropic', 'claude-opus-5-5', 'anthropic', []), model('codex', 'gpt-6.1-sol', 'codex', [])];
-  const services = (accounts: Account[], allowPaidFallback = false) => ({
-    settings: { get: () => ({ routing: { allowPaidFallback } }) },
-    clock: { now: () => NOW },
-    accounts: { candidates: (engine: EngineId, name?: string) => selectCandidates(accounts, engine, NOW, name) },
-    engines: { get: () => ({ caps: { structured: true } }) },
-  }) as unknown as RuntimeServices;
-  const pool = (accounts: Account[], allowPaidFallback = false) => buildPool({
-    s: services(accounts, allowPaidFallback), models, category: 'coding', policy: { avoid: [] },
-  }).entries.map((entry) => `${entry.model.id}@${entry.accounts.map((item) => item.id).join('+')}`);
-
-  assert.deepEqual(pool([plan, plain]), ['codex:gpt-6.1-sol@acc_codex'], 'without credits the key waits behind the plan');
-  assert.deepEqual(pool([plan, plain, credits]), ['codex:gpt-6.1-sol@acc_codex'],
-    'credits can spill into paid use, so both keys stay out');
-  assert.deepEqual(pool([plain, credits]), [], 'credits alone cannot guarantee a hard stop');
-  assert.deepEqual(pool([plain, credits], true), ['anthropic:claude-opus-5-5@acc_credits+acc_plain'],
-    'paying keys allowed in Settings: the credits still come first although the plain key has the better priority');
-  const cooling = { ...credits, state: 'cooling' as const, coolingUntil: NOW + DAY };
-  assert.deepEqual(pool([plan, plain, cooling]), ['codex:gpt-6.1-sol@acc_codex'], 'used up: the plan carries on, the key still waits');
-  assert.deepEqual(pool([plain, cooling]), [], 'nothing else left: the paying key stays out while paid use is off');
-  assert.deepEqual(pool([plain, cooling], true), ['anthropic:claude-opus-5-5@acc_plain'], 'paid use on: the paying key takes over');
 });
 
 test('candidates: accounts that pay per use come behind plans, plan credits and free ones, whatever their priority', () => {

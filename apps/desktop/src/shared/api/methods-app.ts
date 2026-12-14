@@ -8,7 +8,7 @@ import type { SpanMark } from '../voice/marks.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
-    // ----------------------------------------------------------------- the app's look (feedback has no report methods since Einfach-Runde 29.11.2026: each device writes its own row)
+    // ----------------------------------------------------------------- the app's look
     /** The CSS of <data>/theme.css ('' = none); open to every device – phones look the same. */
     'theme.get': { params: void; result: ThemeCss };
 

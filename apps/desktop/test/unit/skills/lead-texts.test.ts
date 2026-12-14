@@ -41,8 +41,8 @@ test('one report, one voice, a quiet way: the task\'s result reports, the closin
   assert.doesNotMatch(team, /Who to report to|a short thanks is enough|One thanks with the result is enough/);
   assert.match(team, /Its result is the report/);
   assert.doesNotMatch(team, /The lead of a piece of work speaks to them for it/, 'stands once, in both standards (25.11.2026)');
-  assert.match(text('prompts/standard-agent.md'), /The one who leads it speaks to \{\{user_name\}\} for it; my result reaches them through that lead unless they asked me themselves/);
-  assert.match(text('prompts/standard-manager.md'), /As its lead I speak to \{\{user_name\}\} for it; a colleague's result reaches them through me/);
+  assert.match(text('prompts/standard-agent.md'), /Whoever leads a piece speaks to \{\{user_name\}\} for it, unless they asked me themselves/);
+  assert.match(text('prompts/standard-manager.md'), /One voice per piece: I speak to \{\{user_name\}\} for my team/);
   const chats = skill('chats');
   assert.doesNotMatch(chats, /Everything I write is my thinking|not saved up for the end|`quiet` is for the record/);
   assert.match(chats, /my closing words go where the newest "→ My closing words go to …"\s+line in my input says, else they reach nobody/);
@@ -79,9 +79,7 @@ test('a SYSTEM.md keeps the person\'s words verbatim, my lessons marked as mine;
 // 25.11.2026 (Konrad's brief): the depth follows the amount of work – a head per area, topic leads under it where much comes in, a lead is no relay.
 test('the organisation is as deep as its work: a head per area, topic leads where much comes in; the shape is explained and another proposed', () => {
   const lead = text('prompts/standard-manager.md');
-  assert.match(lead, /The organisation is as deep as its work: a head per area with steady work/);
-  assert.match(lead, /topic leads under a head once its area takes in more than it can brief and check itself/);
-  assert.match(lead, /I explain this shape to whoever builds the team with me – \{\{user_name\}\}, an employee – and propose another before I build it/);
+  assert.match(lead, /Few colleagues with clear jobs/); // the depth itself lives in org-setup-onboarding since the short standard (14.12.2026)
   assert.match(skill('org-setup-onboarding'), /depth follows the\s+amount of work/);
   assert.match(skill('org-setup-onboarding'), /A lead under me\*\* when results wait on my look for hours/);
   assert.match(skill('org-setup-onboarding'), /One level less\*\* when a lead has one doer or passes work on unchanged: a relay/);

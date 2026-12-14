@@ -168,7 +168,7 @@ test('files the map did not know: send_file and secrets.import read, secrets.exp
   assert.deepEqual(caps(needsOf(realTool('browser.act'), { files: [file] }, action(), ctx())), [['web', null], ['read', file]], 'an upload reads the file');
   assert.deepEqual(caps(needsOf(realTool('media.view'), { path: file }, action(), ctx())), [['read', file]]);
   assert.deepEqual(caps(needsOf({ category: 'write_local' }, { path: file }, action(), ctx())), [['write', file]]);
-  assert.deepEqual(needsOf(realTool('memory.read'), { path: 'people/anna.md' }, action(), ctx()), [], 'memory paths are the store\'s, not files');
+  assert.deepEqual(needsOf(realTool('memory.forget'), { path: 'people/anna.md' }, action(), ctx()), [], 'memory paths are the store\'s, not files');
   assert.deepEqual(caps(needsOf(realTool('browser.open'), { url: 'https://example.test/a' }, action(), ctx())), [['web', null]]);
 });
 

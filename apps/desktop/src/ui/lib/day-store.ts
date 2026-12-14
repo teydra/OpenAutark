@@ -1,14 +1,13 @@
-// The calendar's data in the client (B-041 §6; Quests round 20.11.2026: the Tasks page's calendar): the window the
-// page shows (calendar.list for a range – connected calendars' events, the person's to-dos with a time and the ones
-// done in it, the agents' to-dos on the AI lane, the agents' notes as runs, the zone the runtime does day math in) and
-// the day clock. After store.loadAll, Electron loads each mounted selection. Other clients load their shared window
-// (today and the six days after it by default). wireDay keeps them fresh with calendar.upserted/removed, collected
-// and applied once per frame (a sync sends a burst). When the window comes to the front (focus, or the page turns
-// visible) the connected calendars are synced (calendar.sync; the runtime skips a source synced in the last 30 s)
-// and the window is loaded again. Every call is gated with can(): a connection that may not call a method gets an
-// empty value, never a refused call. The day clock is one timeout to the next block start or end or the next local
-// midnight in the day's zone, re-armed when the window changes – never an interval.
-// Owns: these signals, their loader (and listEvents, a range read beside the window), the event apply, the clock and
+// The calendar's data in the client: the window the Tasks page shows (calendar.list for a range – the person's own and
+// the company's entries, connected calendars' events, to-dos with a time, the zone the runtime does day math in) and the
+// day clock. After store.loadAll, Electron loads each mounted selection. Other clients load their shared window (today
+// and the six days after it by default). wireDay keeps them fresh with calendar.upserted/removed, collected and applied
+// once per frame (a sync sends a burst). When the window comes to the front (focus, or the page turns visible) the
+// connected calendars are synced (calendar.sync; the runtime skips a source synced in the last 30 s) and the window is
+// loaded again. Every call is gated with can(): a connection that may not call a method gets an empty value, never a
+// refused call. The day clock is one timeout to the next block start or end or the next local midnight in the day's
+// zone, re-armed when the window changes – never an interval.
+// Owns: these signals, their loader, the event apply, the clock and
 // the sync on coming to the front.
 // Never: renders, decides what the page shows (ui/tasks/calendar-model.ts), writes (the page's calls do), imports
 // the store (store.ts imports this) or polls.
@@ -82,7 +81,7 @@ function readList(value: unknown, tz: string): CalendarList | null {
   if (!list || typeof list !== 'object' || !Array.isArray(list.events)) return null;
   return {
     events: list.events.filter(inDayScope),
-    tasks: Array.isArray(list.tasks) ? list.tasks : [], agentRuns: Array.isArray(list.agentRuns) ? list.agentRuns : [],
+    tasks: Array.isArray(list.tasks) ? list.tasks : [],
     tz: knownZone(list.tz) ?? tz, staleSources: Array.isArray(list.staleSources) ? list.staleSources : [],
   };
 }
@@ -207,15 +206,6 @@ export async function loadDay(range?: DayRange, options: LoadDayOptions = {}): P
     if (finish) finish(answer);
     else if (request === calendarRequest) calendarWindow.value = answer;
   } catch { finish?.(undefined); } // keep what is shown on a failed refresh
-}
-
-/**
- * calendar.list for a range beside the window – the small month's dots on the Tasks page: its events, or none. Never
- * touches the window the page shows; never rejects.
- */
-export async function listEvents(range: DayRange, call: LoadCall = rpc.call): Promise<CalendarEvent[]> {
-  if (desktopPort || !can('calendar.list')) return []; // Electron mounts the month's range like any other view
-  try { return readList(await call('calendar.list', { from: range.from, to: range.to }), zone.peek())?.events ?? []; } catch { return []; }
 }
 
 // ------------------------------------------------------------------ events and the clock

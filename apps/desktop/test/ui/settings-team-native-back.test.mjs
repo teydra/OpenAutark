@@ -39,14 +39,13 @@ test('Android Back from Team details returns to the Settings directory', { timeo
     }, [hash, expected], { timeout: 5000 });
   }
 
-  for (const link of ['#/team', '#/settings/agents']) {
+  for (const link of ['#/team', '#/settings/agents', '#/team/person/new']) {
     await open('#/tasks', { view: 'tasks' });
     await open(link, destination);
   }
   for (const [link, current] of [
     ['#/team/ag_fixture', { view: 'team', agentId: 'ag_fixture' }],
     ['#/team/person/per_fixture', { view: 'team', personId: 'per_fixture' }],
-    ['#/team/person/new', { view: 'team', addPerson: true }],
   ]) {
     await open(link, current);
     assert.deepEqual(await page.evaluate(() => ({

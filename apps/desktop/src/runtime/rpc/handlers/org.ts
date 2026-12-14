@@ -18,14 +18,13 @@
 // Feedback F10/F21 (16.11.2026): agents.activity lists the runs of the person's other PCs too (deviceId set), and
 // runs.cancel of a run this PC does not have goes to the PC that runs it (devices/sync/live.ts cancelOn).
 // Feedback 20.11.2026 (2F66178A, "Could not stop Martin · Run not found." while the bar showed him working): a turn is
-// live (dispatcher.activity, the bar) from its start, but its run row is written only after the subconscious' look
-// before the turn (agents/turn-prepare.ts, up to ROUTE_WAIT_MS) – a Stop in that window found no row. Now a Stop asks
+// live (dispatcher.activity, the bar) from its start, but its run row is written only once the turn
+// is prepared (agents/turn-prepare.ts) – a Stop in that window found no row. Now a Stop asks
 // the dispatcher first; and the bar's Stop names the agent and the chat (agentId, chatId), so a bar a moment behind (that
 // run over, the same agent's next one running, here or on another PC) stops what that chat's bar shows now – nothing
 // of it running any more tells the bar again (stopShown).
 // F13: hireInput, updateAgent and archiveAgent take who acts – the owner or a CEO person.
-// 04.12.2026: the person's Resume calls idle/turn-end.ts armIfOpen (a check-in for open work, due now); openWorkOf lists who stopped with
-// work open (idle/presence.ts) for the `open` list of agent.activity – agents.activity itself still answers the running runs
+// openWorkOf lists who stopped with work open (idle/presence.ts) for the `open` list of agent.activity – agents.activity itself still answers the running runs
 // only (its result type and every caller stay as they are).
 
 import { HOME_MAX_CHARS, MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
@@ -34,6 +33,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import { staleBase } from '../../root/text-doc.ts';
 import { readAgentLog } from '../../runs/log.ts';
+import { rawContext } from '../../context/raw.ts';
 import { allActivity, chatLiveOf } from '../../chat/live.ts';
 import { liveSyncOf } from '../../devices/sync/live.ts';
 import { moveRefused } from '../../agents/move.ts'; // Umzug 21.11.2026
@@ -46,7 +46,6 @@ import { maySeeSpace, ownersOwnAgent, visibleAgents } from '../../people/access.
 import { personActivity } from '../../people/events.ts';
 import { viewAgent } from '../../people/perspective.ts';
 import { presenceOf } from '../../idle/presence.ts';
-import { armIfOpen } from '../../idle/turn-end.ts';
 import { giveOwnFaceTask } from '../../org/own-face.ts';
 import type { OpenWork } from '../../../shared/api/events.ts';
 
@@ -109,6 +108,9 @@ export function register(table: HandlerTable): void {
     const agent = ctx.services.org.require(id(input(params)));
     return { text: person && ownersOwnAgent(ctx.services.org, person.id, agent) ? '' : ctx.services.org.instructions(agent.id) }; // F13: never the owner's own agents' SYSTEM.md
   });
+  // Everything the model reads, the owner's chats with it included: the owner only.
+  table.add('agents.context', { agent: 'person', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) =>
+    ({ parts: await rawContext(ctx.services, ctx.services.org.require(id(input(params))).id) }));
   table.add('agents.org', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.org.tree());
   table.add('agents.templates', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => { stillHere(ctx); return ctx.services.org.templates(); });
   // F13: a CEO's hire names an agent as manager (org/hire.ts); a person manager (in her view) is set right after it, the owner is the top.
@@ -280,10 +282,8 @@ export function updateAgent(params: unknown, ctx: HandlerContext, by: string): A
   }
   checkPlacement(ctx, patch, agentId);
   checkPause(ctx, patch, agentId);
-  const wasPaused = Object.hasOwn(patch, 'status') && ctx.services.org.get(agentId)?.status === 'paused';
   // Values are validated by the org service (names, avatars, policies, cycles).
   const updated = ctx.services.org.update(agentId, patch as AgentPatch, { by });
-  if (wasPaused && updated.status !== 'paused') armIfOpen(ctx.services, agentId, ctx.services.clock.now()); // the person's Resume: work left open gets a check-in now (idle/turn-end.ts)
   return updated;
 }
 
@@ -318,8 +318,7 @@ function checkPause(ctx: HandlerContext, patch: Record<string, unknown>, agentId
 }
 
 /**
- * The agents stopped with work open – presence 'open' (idle/presence.ts: not running, and open tasks, a check-in waiting or
- * stuck) – for the `open` list of agent.activity (rpc/server.ts); and (08.12.2026) those whose due work waits for an account
+ * The agents stopped with work open – presence 'open' (idle/presence.ts: not running, with open tasks) – for the `open` list of agent.activity (rpc/server.ts); and (08.12.2026) those whose due work waits for an account
  * (agents/dispatch-gate.ts), also with no open task (a chat line nobody can answer). Derived each time, never stored; []
  * when it cannot be read.
  */
@@ -332,7 +331,7 @@ export function openWorkOf(services: HandlerContext['services']): OpenWork[] {
       if (presence.state !== 'open' && presence.state !== 'idle') continue;
       const held = services.dispatcher.heldWork?.(agent.id);
       if (presence.state === 'idle' && !held) continue;
-      out.push({ agentId: agent.id, open: presence.open, ...(presence.nextLookAt !== undefined ? { nextLookAt: presence.nextLookAt } : {}), ...(presence.stuck !== undefined ? { stuck: presence.stuck } : {}), ...(held ? { held } : {}) });
+      out.push({ agentId: agent.id, open: presence.open, ...(held ? { held } : {}) });
     }
     return out;
   } catch { return []; }

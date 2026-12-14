@@ -27,8 +27,8 @@ public final class IncomingCallsTest {
         declines();
 
         String notice = source("CallNotice");
-        check(!notice.contains("UiLang.german") && !source("CallCard").contains("UiLang.german") &&
-                !source("CallScreen").contains("UiLang.german") && !source("CallPermission").contains("UiLang.german"),
+        check(!notice.contains("UiLang") && !source("CallCard").contains("UiLang") &&
+                !source("CallScreen").contains("UiLang") && !source("CallPermission").contains("UiLang"),
                 "the Android incoming-call surfaces are English, independent of profile language");
         check(notice.contains(".setOngoing(true)") && !notice.contains(".setAutoCancel(true)"), "shade notice stays when opened");
         check(notice.contains("Notification.CallStyle.forIncomingCall(caller.build(), decline, accept)"), "system call style supplies both actions");

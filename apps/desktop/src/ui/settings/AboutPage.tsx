@@ -1,14 +1,9 @@
-// Settings › About: the version with the real update state and its one action (shell/update-control.ts) and the automatic
-// download where the app installs by itself, the data folder and settings.json (Open: the pane's file tab, a right click the
-// system's own app – most things are set there, best by asking the AI), Back up (system.backup into the data folder, or a chosen one) and Restore (a backup folder → confirm →
-// system.restore; Restart now applies it; afterwards its hint says what that start did), and the chat export (the same two
-// places). 16.11.2026: the owner's phone has the same rows (the runtime lets its secure session do them) – a backup and an
-// export go into the PC's data folder, "Back up to…"/"Choose…" (the PC's folder picker) stay in the desktop window, and Open
-// / Show in folder open the PC's folder in the phone's pane sheet (open-file.ts); the phone has no updater of its own, so a
-// waiting update's line says what the PC does with it, and its "Download updates automatically" row (20.11.2026: here on
-// every device, beside the version – it was in General on the phone) changes the PC's. F25 (16.11.2026): every company on this PC updates
-// itself (B-072's "updates install from the first company" is gone), and when this start's install did not land, that
-// line is the hint beside the button (shell/update-control.ts).
+// Settings › About: the version with the real update state and its one action (shell/update-control.ts) – updates download
+// by themselves –, the data folder and settings.json (Open: the pane's file tab, a right click the system's own app –
+// most things are set there, best by asking the AI), Back up and Restore (a backup folder → confirm → system.restore;
+// Restart now applies it; afterwards its hint says what that start did), and the chat export. The owner's phone has the
+// same rows; it has no updater of its own, so a waiting update's line says what the PC does with it. When this start's
+// install did not land, that line is the hint beside the button.
 // Owns: these rows. Never: claims a restore happened before the start that applied it.
 
 import { useEffect, useState } from 'preact/hooks';
@@ -18,11 +13,11 @@ import { confirm } from '../lib/dialog.tsx';
 import { fileSize, time } from '../lib/format.ts';
 import { bridge } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { can, canEditOwnerSettings } from '../lib/session.ts';
-import { conversations, preferences, systemInfo, updatePreferences, updateState } from '../lib/store.ts';
+import { can } from '../lib/session.ts';
+import { conversations, systemInfo, updateState } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { aboutUpdateAction, autoDownloadApplies, installingText } from '../shell/update-control.ts';
-import { act, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
+import { act, Group, Row, useAsync, useBusy } from './controls.tsx';
 import { lastRestoreText } from './feedback-text.ts';
 import { openInData, openInTab, openPathHere } from './open-file.ts';
 
@@ -42,11 +37,11 @@ function updateText(state: UpdateState | null): string {
 
 const open = (path: string) => void openPathHere(path);
 
-/** On the phone (no updater here): what the PC does with a waiting update – it installs by itself when idle with automatic download on. */
-function pcUpdateLine(state: UpdateState | null, autoDownload: boolean): string | undefined {
+/** On the phone (no updater here): what the PC does with a waiting update. */
+function pcUpdateLine(state: UpdateState | null): string | undefined {
   if (!state || !['available', 'downloading', 'downloaded', 'error'].includes(state.status) || !autoDownloadApplies(state)) return undefined;
   if (state.needsPassword) return 'Install it on your PC: it asks for the password there';
-  return autoDownload ? 'Your PC installs it by itself when idle' : 'Turn on Download updates automatically in General and your PC installs it when idle';
+  return 'Your PC installs it by itself when idle';
 }
 
 function FolderRows() {
@@ -154,9 +149,7 @@ export function AboutPage() {
   const update = updateState.value;
   const updates = bridge?.updates;
   const action = updates ? aboutUpdateAction(update, systemInfo.value?.notice) : null; // F25: every company updates itself; a not-landed install says why
-  const off = update?.status === 'development';
-  const blocked = updates ? off : systemInfo.value?.packaged !== true; // the PC downloads by itself only as the installed app
-  const hint = [updateText(update), action?.hint, !updates && pcUpdateLine(update, preferences.value.autoDownloadUpdates)].filter(Boolean).join(' · ');
+  const hint = [updateText(update), action?.hint, !updates && pcUpdateLine(update)].filter(Boolean).join(' · ');
   return (
     <Group title="About" id="settings-about">
       <Row label={`Version ${systemInfo.value?.version ?? update?.version ?? '–'}`} hint={hint} reserve={updates ? true : 2}>{/* the phone: two lines, the PC's update line fits */}
@@ -164,11 +157,6 @@ export function AboutPage() {
           <Button variant={action.primary ? 'primary' : 'secondary'} class="small" busy={update?.status === 'checking'} onClick={() => void act(async () => (action.check ? updates.check() : updates.apply()), 'Update failed')}>{action.label}</Button>
         )}
       </Row>
-      {(updates ? autoDownloadApplies(update) : canEditOwnerSettings()) && (
-        <Row label="Download updates automatically" hint={update?.needsPassword ? 'Installing waits for your click and password' : updates ? 'Restarts only when you are idle' : 'On your PC: restarts only when you are idle'} disabled={blocked}>
-          <Toggle label="Download updates automatically" checked={preferences.value.autoDownloadUpdates} disabled={blocked} onChange={(autoDownloadUpdates) => void act(() => updatePreferences({ autoDownloadUpdates }), 'Could not save')} />
-        </Row>
-      )}
       {can('system.root') && <FolderRows />}
       {can('system.backup') && <BackupRows />}
       {can('chats.export') && <ChatExportRow />}

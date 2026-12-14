@@ -16,7 +16,6 @@ import { can } from '../lib/session.ts';
 import { accounts, isMobile } from '../lib/store.ts';
 import { TeamNav } from '../team/TeamNav.tsx';
 import { AboutPage } from './AboutPage.tsx';
-import { AiPage } from './AiPage.tsx';
 import { AccountRow } from './AccountRow.tsx';
 import { useAccountsRunning } from './accounts-running.ts';
 import { AppsPage } from './AppsPage.tsx';
@@ -28,10 +27,8 @@ import { CallsSection } from './CallsSection.tsx';
 import { FeedbackPage } from './FeedbackPage.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
 import { ModelSetup } from './ModelSetup.tsx';
-import { ModelUses } from './ModelUses.tsx';
 import { openInData, openInTab } from './open-file.ts';
 import { groupAccounts, providerGroup, type ProviderGroup } from './providers.ts';
-import { ScheduledPage } from './ScheduledPage.tsx';
 import { SecretsPage } from './SecretsPage.tsx';
 import { SecurityPage } from './SecurityPage.tsx';
 import { clearSearchMarks, markSearch } from './search-marks.ts';
@@ -44,10 +41,9 @@ import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
 const KIND_ORDER: readonly ProviderGroup[] = ['api', 'local'];
 
 /**
- * The providers (the plans on this PC, then the connected API keys and local servers), the uses, the voice (B-078: the
- * former Voice page – the reading voice and the learned words; the call voice is the uses' "Voice conversation" row) and,
- * last, the speech models on this PC (so a removed one moves nothing below it). A session without accounts.detect (a phone,
- * another device) sees only the voice and the speech models, as on the former Voice page.
+ * The providers (the plans on this PC, then the connected API keys and local servers), the voice and, last, the speech
+ * models on this PC (so a removed one moves nothing below it). Which model each use takes is chosen by the app; the AI
+ * changes it in settings.json. A session without accounts.detect (a phone) sees only the voice and the speech models.
  */
 function ModelsPage() {
   const providers = can('accounts.detect');
@@ -56,12 +52,11 @@ function ModelsPage() {
   const running = useAccountsRunning();
   return (
     <>
-      {providers && <Group title="Providers" id="settings-models" hint="On and Off are for this company only. Every company on this PC has its own switch for each account.">
+      {providers && <Group title="Providers" id="settings-models">
         <ModelSetup everyPlan>
           {others.flatMap(({ accounts: list }) => list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />))}
         </ModelSetup>
       </Group>}
-      {providers && <ModelUses />}
       <Group title="Voice" id="settings-voice">
         <ReadingVoiceRow />
         <LearnedWordsRow />
@@ -87,10 +82,8 @@ const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   team: TeamSettingsPage,
   models: ModelsPage,
   calendar: CalendarPage,
-  scheduled: ScheduledPage,
   secrets: SecretsPage,
   security: SecurityPage,
-  ai: AiPage,
   apps: AppsPage,
   skills: SkillsPage,
   calls: CallsSection,

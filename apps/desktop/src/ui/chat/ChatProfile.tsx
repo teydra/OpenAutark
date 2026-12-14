@@ -4,7 +4,6 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { Member } from '../../shared/model/chat.ts';
 import { Profile } from '../team/Profile.tsx';
 import { useAgent } from '../team/AgentView.tsx';
-import { profileWords } from '../team/profile-words.ts';
 import { isMobile } from '../lib/store.ts';
 import { EmptyState, IconButton, Spinner } from '../lib/ui.tsx';
 import { backLayerOpen } from '../lib/back-layers.ts';
@@ -13,11 +12,10 @@ type Props = { partner: Member; conversationId: string; onClose: () => void };
 
 function AgentChatProfile(props: Props) {
   const { agent, missing } = useAgent(props.partner.memberId);
-  const words = profileWords();
   if (!agent) {
     return <>
       <div class={`profile-top${isMobile.value ? ' phone' : ''}`}>
-        <IconButton icon={isMobile.value ? 'arrow-left' : 'x'} label={isMobile.value ? words.back : words.close} onClick={props.onClose} />
+        <IconButton icon={isMobile.value ? 'arrow-left' : 'x'} label={isMobile.value ? 'Back' : 'Close'} onClick={props.onClose} />
       </div>
       {missing ? <EmptyState>This agent no longer exists.</EmptyState> : <Spinner />}
     </>;
@@ -45,7 +43,7 @@ export function ChatProfile(props: Props) {
     };
   }, [phone]);
   return (
-    <aside ref={frame} class={`chat-profile${phone ? ' phone' : ''}`} aria-label={profileWords().profile}>
+    <aside ref={frame} class={`chat-profile${phone ? ' phone' : ''}`} aria-label="Profile">
       {props.partner.kind === 'agent' ? <AgentChatProfile {...props} /> :
         <Profile member={{ kind: 'person', id: props.partner.memberId }} conversationId={props.conversationId} onClose={props.onClose} />}
     </aside>

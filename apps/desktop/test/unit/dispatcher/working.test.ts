@@ -34,7 +34,7 @@ async function running(dispatcher?: (h: ReturnType<typeof setup>) => DispatcherI
   return { h, d, chat, heardTom, runId: d.activity()[0]!.runId };
 }
 
-test('the run counts from its start: announced before the executor runs (routing, the subconscious)', async () => {
+test('the run counts from its start: announced before the executor runs (routing)', async () => {
   const h = setup();
   h.org.add(agent('ag_tom', 'Tom'));
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
@@ -43,7 +43,7 @@ test('the run counts from its start: announced before the executor runs (routing
   h.dispatcher.start();
   h.chats.send({ conversationId: chat.id, body: 'go', authorId: 'human' });
   await flush();
-  assert.deepEqual(callsWhenHeard, [0], 'working before the executor (which routes and asks the subconscious) began');
+  assert.deepEqual(callsWhenHeard, [0], 'working before the executor (which routes) began');
   assert.equal(h.executor.calls.length, 1);
   assert.deepEqual(allActivity(h.bus, h.dispatcher.activity()).map((run) => [run.agentId, run.chats]), [['ag_tom', [chat.id]]], 'its chat with it');
 });

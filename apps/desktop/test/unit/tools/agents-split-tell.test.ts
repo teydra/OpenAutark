@@ -167,7 +167,7 @@ test('review 08.11.: effort alone switches a working part on the model its turn 
 
   assert.deepEqual((await r.tell({ to: 2, effort: 'high' })).data?.told, [{ idx: 2, changed: 'from its next start (its running turn stays on what it runs)', note: 'it reads it at its next step' }], 'still routing: no model to switch on');
   assert.equal(r.told.at(-1)?.text, 'My origin set me to high from my next start.');
-  assert.deepEqual((await r.tell({ to: 1, model: 'cheap' })).data?.told[0].changed, 'from its next start (its running turn stays on what it runs)', 'a word is routed at its start');
+  assert.deepEqual((await r.tell({ to: 1, model: 'nothing-of-the-kind' })).data?.told[0].changed, undefined, 'an unknown name changes nothing');
   assert.deepEqual((await r.tell({ to: 1, temperature: 0.3 })).data?.told[0].changed, 'from its next start (its running turn stays on what it runs)');
   assert.equal(r.switched.length, 1, 'no other switch');
 });

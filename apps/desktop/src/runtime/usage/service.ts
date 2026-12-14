@@ -24,7 +24,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
-import { documentsUrl } from '../feedback/drop.ts';
+import { documentsUrl } from '../../shared/feedback.ts';
 import { readReceiver } from '../feedback/receiver.ts';
 import { request } from '../feedback/transport.ts';
 import { commitBody, daysUsed, firstOfDay, hourKey, platformOf, readState, stateLine, type Counted } from './signal.ts';

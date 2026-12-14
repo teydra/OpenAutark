@@ -5,7 +5,7 @@
 import { homeOrigin } from '../../shared/home-address.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { AppStatus } from '../../shared/model/apps.ts';
-import type { Timers } from '../schedules/scheduler.ts';
+import type { Timers } from '../flow/timers.ts';
 import type { AppsDeps } from './deps.ts';
 import { ReconnectNeeded, type AppKv, type Connector, type McpToolDef, type OAuthStart } from './types.ts';
 

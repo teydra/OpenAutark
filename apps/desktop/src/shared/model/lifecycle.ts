@@ -6,11 +6,9 @@
 export interface RetentionSettings {
   /** Tool traces of finished runs (run items and their work episodes) older than this many days are deleted; open effects stay. */
   traceDays: number;
-  /** Corrected or expired knowledge versions older than this many days are deleted (the current version stays). */
-  historyDays: number;
 }
 
-export const DEFAULT_RETENTION: Readonly<RetentionSettings> = { traceDays: 0, historyDays: 0 };
+export const DEFAULT_RETENTION: Readonly<RetentionSettings> = { traceDays: 0 };
 export const MAX_RETENTION_DAYS = 3650;
 
 /** Settings › lifecycle (absent in settings stored before it – read with the defaults). */
@@ -21,7 +19,6 @@ export interface LifecycleSettings {
 export interface RetentionResult {
   traces: number;
   episodes: number;
-  versions: number;
   at: number;
 }
 

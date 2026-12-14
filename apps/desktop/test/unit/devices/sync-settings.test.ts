@@ -38,10 +38,10 @@ const profileOf = (pc: SettingsPc) => pc.store.current.profile as unknown as Rec
 const edit = (pc: SettingsPc, patch: Record<string, unknown>, later = 1) => { pc.h.clock.advance(later); pc.h.services.settings.update(patch as never); };
 const settled = async () => { for (let i = 0; i < 4; i++) await settle(); };
 /** A unit as `from` would send it (its stamp `c`, its time `later` ms after now). */
-const unit = (from: Pc, name: string, value: unknown, c: number, later: number) => ({ k: 'settings', id: name, v: `${from.device.user}.${from.device.n}.${c}`, at: from.h.clock.now() + later, s: { value } });
-const send = (to: Pc, from: Pc, units: unknown[]) => to.handlers.get('sync.units')!({ units }, from.id);
+const unit = (from: Pc, name: string, value: unknown, c: number, later: number) => ({ k: 'settings', id: name, l: c, by: from.id, at: from.h.clock.now() + later, s: { value } });
+const send = (to: Pc, from: Pc, rows: unknown[]) => to.sync.receive(rows, from.id);
 /** What `pc` holds of a unit (what goes on from it). */
-const heldOf = async (pc: Pc, name: string) => (await pc.sync.engine.kinds.get('settings')!.read(name))?.value;
+const heldOf = async (pc: Pc, name: string) => (await pc.sync.core.kinds.get('settings')!.read(name))?.value;
 
 test('a PC that joins as CEO adopts the company name, the owner and the picture – its own devices change stays', async () => {
   const net = new Net();
@@ -180,9 +180,9 @@ test('22.11.2026: a kept unit this PC knows now (a later version) moves into set
   a.restart();
   assert.equal((store.current.profile as unknown as { notes?: string }).notes, 'du', 'in settings.json now');
   assert.deepEqual(new KvRepo(a.h.db).list('sync.settings', ''), [], 'no longer kept');
-  const before = a.sync.engine.units.get('settings', 'profile.notes');
+  const before = a.sync.core.feed.get('settings', 'profile.notes');
   a.h.services.settings.update({ voice: { realtime: 'auto' } } as never);
-  assert.deepEqual(a.sync.engine.units.get('settings', 'profile.notes'), before, 'the same version: no change of its own');
+  assert.deepEqual(a.sync.core.feed.get('settings', 'profile.notes'), before, 'the same version: no change of its own');
 });
 
 /** The pointer speed of a device (main 266c38ee: an optional section added after BASE, it travels as the unit pointer.pace). */
@@ -218,10 +218,10 @@ test('a joining PC keeps a pointer speed only it had', async () => {
  */
 const SECTION_FORM: Record<string, string[]> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
-  preferences: ['theme', 'enterSends', 'openAtLogin', 'autoDownloadUpdates'], // the window layout never travels
+  preferences: ['theme', 'enterSends', 'openAtLogin'], // the window layout never travels
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
   voice: ['ttsVoice', 'vocabulary', 'realtime', 'talker', 'localStt', 'localTts'],
-  routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'embeddings', 'costMode', 'allowPaidFallback'],
+  routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'costMode', 'allowPaidFallback'],
   day: ['workStart', 'workEnd', 'bufferMin', 'planAt', 'aiHelps'],
   calendar: ['googleClientId', 'googleSecretId'],
   lifecycle: ['retention'],

@@ -17,7 +17,6 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { skillIndexLines } from '../skills/discover.ts';
 import type { ProjectFile } from '../skills/project-files.ts';
 import { externalMarker } from '../../shared/text/external.ts';
-import { describedText } from '../knowledge/describe.ts';
 import { isCoreFolderName } from './layout.ts';
 import { withoutOldStandard } from '../org/standard.ts';
 
@@ -82,17 +81,16 @@ export function systemMdSection(services: RuntimeServices, agent: Agent, text: s
 
 /**
  * B-078 D12: the home project's instruction files (AGENTS.md, CLAUDE.md, .cursor/rules … – skills/project-files.ts) under the
- * project marker: a short one whole, a long one (or one beyond PROJECT_CHARS) by its description – the generated one when
- * knowledge/describe.ts has it – with where to read it. Fixed order, so the same files give the same text.
+ * project marker: a short one whole, a long one (or one beyond PROJECT_CHARS) by its description – with where to read it. Fixed order, so the same files give the same text.
  */
-function instructionLines(services: RuntimeServices, files: readonly ProjectFile[], folder: string, reads: boolean): string[] {
+function instructionLines(files: readonly ProjectFile[], folder: string, reads: boolean): string[] {
   if (!files.length) return [];
   const lines = [`Instructions in this project. ${externalMarker({ kind: 'project', folder: path.basename(folder) || folder })}`];
   let used = 0;
   for (const file of files) {
     const whole = file.text.length <= WHOLE_CHARS && used + file.text.length <= PROJECT_CHARS;
     if (whole) { used += file.text.length; lines.push(`### ${file.route}`, file.text); continue; }
-    const description = oneLine(describedText(services, file.sha256) ?? file.description);
+    const description = oneLine(file.description);
     lines.push(`- ${file.route} – ${excerpt(description, HOME_DESCRIPTION_CHARS)} (${reads ? 'files.read' : 'I read it'} ${path.join(folder, file.route)} before work it covers)`);
   }
   return lines;
@@ -112,7 +110,7 @@ export function homeSection(services: RuntimeServices, agent: Agent, modeKey?: s
   const offered = mode ? offeredNames(services, agent, mode) : new Set<string>();
   const reads = !home.inWorkspace && !own && offered.has('files.read') ? ' files.read and files.list read it by absolute path (read-only).' : '';
   const lines = ['## Home project', `${oneLine(home.path)} – my turns start here unless the task has a worktree of its own; I can still work anywhere.${reads}`];
-  lines.push(...instructionLines(services, homes.instructionsIn?.(home.path) ?? [], home.path, !own && offered.has('files.read')));
+  lines.push(...instructionLines(homes.instructionsIn?.(home.path) ?? [], home.path, !own && offered.has('files.read')));
   const found = homes.skillsIn(home.path);
   if (found.skills.length) {
     const load = offered.has('knowledge.open') ? ' (or knowledge.open home:<its name>)' : '';

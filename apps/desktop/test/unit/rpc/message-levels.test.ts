@@ -8,8 +8,6 @@ import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { peopleRig } from '../people/rig.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
-import type { Schedule } from '../../../src/shared/model/tasks.ts';
-import { rewordPost, scheduledPost } from '../../../src/runtime/schedules/post.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from './s1-helpers.ts';
 
 function setup() {
@@ -34,25 +32,6 @@ test('messages.send silent: stored quiet, wakes no agent, never both silent and 
   const loud = await f.owner.call<Message>('messages.send', { conversationId: chat.id, body: 'Now please', silent: false, priority: 'important' });
   assert.deepEqual([loud.silent, loud.priority], [false, 'important']);
   assert.ok(f.wakeRows().some((row) => row.agent_id === 'ag_ava'), 'a normal or important line wakes as before');
-});
-
-test('messages.schedule: a silent post stores payload.silent; a task post is never silent', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
-  const at = f.clock.now() + 3_600_000;
-  const schedule = await f.owner.call<Schedule>('messages.schedule', { conversationId: chat.id, body: 'Recap', spec: { at }, priority: 'silent' });
-  assert.deepEqual(schedule.payload, { body: 'Recap', silent: true });
-  const task = await f.owner.request('messages.schedule', { conversationId: chat.id, body: 'Recap', spec: { at }, priority: 'silent', asTask: true });
-  assert.equal(task.error?.code, 'bad_request');
-});
-
-test('scheduledPost and rewordPost: the level moves between normal, important and silent', () => {
-  assert.deepEqual(scheduledPost('Hi', { priority: 'silent' }).payload, { body: 'Hi', silent: true });
-  assert.deepEqual(scheduledPost('Hi', { priority: 'important' }).payload, { body: 'Hi', priority: 'important' });
-  const stored = { id: 'sch_1', ownerId: 'human', kind: 'message', title: 'Hi', spec: { at: 1 }, payload: { body: 'Hi', silent: true }, runs: 0, active: true, createdAt: 0 } as Schedule;
-  assert.deepEqual(rewordPost(stored, { body: 'Hello' }).payload, { body: 'Hello', priority: undefined, silent: true, mentions: undefined }, 'rewording keeps quiet');
-  assert.deepEqual(rewordPost(stored, { priority: 'important' }).payload, { body: 'Hi', priority: 'important', silent: undefined, mentions: undefined });
 });
 
 test('a person sends quietly too; silent and important together are refused', async (t) => {

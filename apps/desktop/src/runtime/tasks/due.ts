@@ -1,0 +1,128 @@
+// A task's own time (`at`) is the one way to do something later. When it comes:
+//  - a person's to-do pushes them once (all that fall due together in one notice, notify/due.ts; a timer in its own words; a
+//    day without a time at the start of that working day). It rings on one PC (companyHere), and after a start or a sleep it
+//    waits SETTLE_MS so that a stamp another PC set arrives first;
+//  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
+//    at once; a task that only waited for its time ('outside') opens.
+// Either way the row is stamped first (ledger.ringedAt, "handled up to"): never twice, never lost.
+// Owns: those two. Never: calls a model or wakes a paused task.
+
+import { excerpt } from '../../shared/text/chat-names.ts';
+import { nextRepeat, repeatText } from '../../shared/model/repeat.ts';
+import { ringAt } from '../../shared/model/day-settings.ts';
+import { isPaused, ownerOf, type Task } from '../../shared/model/tasks.ts';
+import type { RuntimeServices } from '../contracts.ts';
+import { companyHere, homeElsewhere } from '../devices/sync/home.ts';
+import { dayZone, daySettings } from '../day/clock.ts';
+import { DueNotices, type DueItem } from '../notify/due.ts';
+import type { ClockSource, RuntimeClock } from '../wakes/clock.ts';
+import { dueText } from '../context/time.ts';
+import { tell } from './give.ts';
+import type { TaskServiceImpl } from './service.ts';
+
+/** How long a ring that came due while this PC was away waits for the sync. */
+export const SETTLE_MS = 60_000;
+/** A time that is reached but could not be handled is tried again after this. */
+const RETRY_MS = 60_000;
+
+export type DueDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
+  & Partial<Pick<RuntimeServices, 'log' | 'notifications' | 'people' | 'devices' | 'paths'>>;
+
+export class TaskTimes implements ClockSource {
+  private readonly s: DueDeps;
+  private readonly notices = new DueNotices();
+  private backAt: number | undefined;
+
+  constructor(deps: DueDeps) { this.s = deps; }
+
+  /** Joins the clock: a task written with a time arms it, one already due is handled at once. */
+  join(clock: RuntimeClock): void {
+    this.backAt = this.s.clock.now(); // what came due while the app was closed waits for the sync
+    clock.add(this);
+    this.s.bus.on('task.upserted', (task) => {
+      if (task.at === undefined) return;
+      if (task.at > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
+    });
+  }
+
+  private get t(): TaskServiceImpl { return this.s.tasks as unknown as TaskServiceImpl; }
+
+  resumed(now: number): void { this.backAt = now; }
+
+  next(now: number): number | undefined {
+    const moments: number[] = [];
+    const later = this.t.repo.nextTimeAfter(now);
+    if (later !== undefined) moments.push(later);
+    for (const { task, at } of this.unhandled(now)) {
+      const wait = this.settling(task, at, now);
+      moments.push(at > now ? at : wait ?? now + RETRY_MS);
+    }
+    return moments.length ? Math.min(...moments) : undefined;
+  }
+
+  run(now: number): void {
+    const rings: DueItem[] = [];
+    for (const { task, at } of this.unhandled(now)) {
+      if (at > now || this.settling(task, at, now) !== undefined) continue;
+      try {
+        if (task.assigneeKind === 'agent') this.wake(task, now);
+        else this.ring(task, at, rings);
+      } catch (error) {
+        this.s.log?.warn('task time not handled – tried again', { taskId: task.id, error: String(error) });
+      }
+    }
+    for (const { who, notice } of this.notices.notices(rings, now)) tell(this.s, who, notice); // one due notice per person
+  }
+
+  /** Tasks handled here whose time is reached (or is today's work start) and not yet handled. */
+  private unhandled(now: number): Array<{ task: Task; at: number }> {
+    const zone = dayZone(this.s);
+    const { workStart } = daySettings(this.s);
+    const out: Array<{ task: Task; at: number }> = [];
+    for (const task of this.t.repo.dueTimes(now)) {
+      const at = task.assigneeKind === 'human' ? ringAt(task, zone, workStart) : task.at;
+      if (at === undefined || (task.ledger.ringedAt ?? 0) >= at || isPaused(task) || !this.here(task)) continue;
+      out.push({ task, at });
+    }
+    return out;
+  }
+
+  private here(task: Task): boolean {
+    if (task.assigneeKind !== 'agent') return companyHere(this.s);
+    const agent = task.assigneeId ? this.s.org.get(task.assigneeId) : undefined;
+    return agent !== undefined && agent.archivedAt === undefined && !homeElsewhere(this.s, agent.id);
+  }
+
+  /** When a person's ring that came due while this PC was away may go; undefined: now. */
+  private settling(task: Task, at: number, now: number): number | undefined {
+    if (task.assigneeKind !== 'human' || this.backAt === undefined) return undefined;
+    const end = this.backAt + SETTLE_MS;
+    return at < this.backAt && now < end ? end : undefined;
+  }
+
+  private ring(task: Task, at: number, rings: DueItem[]): void {
+    this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, at) }; }));
+    const item = { who: ownerOf(task)!, title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id };
+    if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id });
+    else rings.push(item);
+  }
+
+  private wake(task: Task, now: number): void {
+    const zone = dayZone(this.s);
+    const repeat = task.ledger.repeat;
+    const next = repeat ? nextRepeat(repeat, task.at!, now, zone) : undefined;
+    const opens = task.status === 'waiting' && task.waitingOn?.on === 'outside';
+    const again = repeat && next !== undefined
+      ? ` It repeats ${repeatText(repeat)} (next: ${dueText(next, zone, now)}): I do this round and leave it open; tasks.update {repeat: ""} or dropping it ends it.` : '';
+    const saved = this.s.db.tx(() => {
+      const row = this.t.mutate(task.id, (draft) => {
+        draft.ledger = { ...draft.ledger, ringedAt: now, movedAt: now };
+        if (next !== undefined) draft.at = next;
+        if (opens) { draft.status = 'open'; delete draft.waitingOn; }
+      });
+      tell(this.s, ownerOf(task)!, { reason: 'schedule', taskId: task.id, key: `at:${task.id}`, note: `It is time for "${excerpt(task.title, 80)}" (${task.id}).${again}` });
+      return row;
+    });
+    this.t.emit(saved);
+  }
+}

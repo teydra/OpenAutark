@@ -7,7 +7,7 @@
 // - `--disable-slash-commands`, `--settings {"disableAllHooks":true}`: no skills, commands or hooks; nothing is widened.
 // - LEAN_ENV: no CLAUDE.md of any level, no auto memory, no git workflow text. AGENT_ENV (an agent turn only): the prompt
 //   cache is asked for one hour, whatever login the account has. AGENT_ARGS (an agent turn only): `--autocompact`, once the
-//   CLI's own `--help` lists it (CeilingFlag) – an older CLI runs the turn without it.
+//   CLI's own `--help` lists it (CliFlags) – an older CLI runs the turn without it.
 // - The hub entry loads its tools upfront (`alwaysLoad`) and a hub call runs up to HUB_CALL_MS.
 // What Claude Code still adds on its own (run1 recording 12.11.2026, 2.1.322, 191 requests): a billing header and its
 // identity line ("You are a Claude agent, built on Anthropic's Claude Agent SDK.") as two system blocks before ours; a
@@ -21,7 +21,10 @@
 // Owns: the start arguments, environment and hub config. Never: widens what a turn may do or drops the hub.
 
 import { HUB_SERVER } from './stream.ts';
-import { CLAUDE_AUTOCOMPACT } from '../../agents/compaction-policy.ts';
+import { RUN_TOKENS } from '../../agents/compact.ts';
+
+/** Claude Code compacts this far below the window it is told. */
+const CLAUDE_AUTOCOMPACT = RUN_TOKENS + 33_000;
 
 /** Claude Code's built-in tools an agent turn keeps: the execution core and its own web search. Everything else comes from our hub. */
 export const CORE_TOOLS: readonly string[] = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebSearch'];
@@ -46,23 +49,34 @@ export const AGENT_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_PROMPT_
 
 /**
  * An agent turn's own flags (Runde "Halb" 21.11.2026): its session compacts near the run ceiling inside a run, not at about 967k
- * of a 1M window (agents/compaction-policy.ts CLAUDE_AUTOCOMPACT). A helper turn is short and keeps the default.
+ * of a 1M window (agents/compact.ts RUN_TOKENS). A helper turn is short and keeps the default.
  */
 export const AGENT_ARGS: readonly string[] = ['--autocompact', String(CLAUDE_AUTOCOMPACT)];
 
+/** 2.1.303 is the first version known to take `--thinking-display` (read from its CLI). */
+export function takesThinkingDisplay(version: string | undefined): boolean {
+  const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '')?.slice(1).map(Number);
+  if (!parts) return false;
+  const [major, minor, patch] = parts;
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 303)));
+}
+
 /**
- * Whether the installed Claude Code takes AGENT_ARGS: its `--help` is read once per CLI version, after a turn named that version
- * (system/init) and never in a turn's way (a read that fails is tried again after the next turn). Until it answered, and for a
- * CLI that does not list the flag, an agent turn runs without it, as before.
+ * The flags that depend on the installed Claude Code, by the version its last turn named (system/init). Whether it takes
+ * AGENT_ARGS: its `--help` is read once per version, never in a turn's way (a read that fails is tried again after the next
+ * turn). Until it answered, and for a CLI that does not list the flag, an agent turn runs without it.
  */
-export class CeilingFlag {
+export class CliFlags {
   private version: string | undefined;
   private readonly takes = new Map<string, boolean>();
   private readonly looking = new Set<string>();
 
-  /** The flags an agent turn starts with now. */
+  /** The flags an agent turn starts with now; summarized thinking so reasoning can be shown. */
   args(): readonly string[] {
-    return this.version && this.takes.get(this.version) ? AGENT_ARGS : [];
+    return [
+      ...(takesThinkingDisplay(this.version) ? ['--thinking-display', 'summarized'] : []),
+      ...(this.version && this.takes.get(this.version) ? AGENT_ARGS : []),
+    ];
   }
 
   /** A turn named its CLI `version`; `help` reads that CLI's `--help` text. */

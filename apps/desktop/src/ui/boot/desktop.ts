@@ -8,14 +8,14 @@
 // Owns: those bridge listeners and reports. Never: talks to main for anything that is runtime state (that
 // is RPC), never adds bridge members beyond WorkforceDesktopApi.
 
-import { computed, effect, signal } from '@preact/signals';
+import { computed, effect } from '@preact/signals';
 import type { BubbleCall, NavigateRequest } from '../../shared/api/desktop.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
 import { dictationLive } from '../lib/dictation.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { callRequest, navigate, route } from '../lib/router.ts';
-import { feedbackOpen, focusMessage, paletteOpen, voiceSession, voiceSessions } from '../lib/shell-state.ts';
+import { focusMessage, voiceSession, voiceSessions } from '../lib/shell-state.ts';
 import { shownConversationId, conversationMap, tasks, todos, updateState } from '../lib/store.ts';
 import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draft.ts';
 import { attachingIn } from '../chat/composer/record-take.ts';
@@ -26,18 +26,8 @@ import { onNative, sendNative } from '../pwa/native-port.ts';
 import { watchUsageCount } from '../pwa/usage-sync.ts';
 import { recordingLive, stopRecordings } from '../blocks/ui/recorder.ts';
 import { changeNotifier, isPhoneUpdateReady, isRestartReady } from './readiness.ts';
+import { panelOpen } from '../lib/panel.tsx';
 import { follow, reportToApp, voiceSignals } from './voice-live.ts';
-
-/** True while any modal <dialog> is open (kept by an attribute observer, no polling). */
-const dialogOpen = signal(false);
-
-function watchDialogs(): void {
-  const check = () => { dialogOpen.value = document.querySelector('dialog[open]') !== null; };
-  new MutationObserver(check).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
-  // A dialog that unmounts while open removes no attribute: re-check after view changes.
-  effect(() => { void route.value; queueMicrotask(check); });
-  check();
-}
 
 /**
  * Opens what a notification click points at: a chat; a task (its notice tag – Quests 20.11.2026: the task's page holds
@@ -78,14 +68,13 @@ export async function saveDraftsNow(): Promise<void> {
 }
 
 function watchRestartReadiness(setReady: (ready: boolean) => void): void {
-  watchDialogs();
   const notify = changeNotifier(setReady);
   effect(() => {
     const id = shownConversationId.value;
     const draft = id ? draftFor(id).value : undefined;
     notify(isRestartReady({
       view: route.value.view,
-      overlayOpen: dialogOpen.value || paletteOpen.value || !!feedbackOpen.value,
+      overlayOpen: panelOpen.value,
       composerDirty: !!draft && (draft.text.trim().length > 0 || draft.attachments.length > 0),
       listening: dictating.value !== null || voiceSession.value !== null || realtimeChat.value !== null,
     }));
@@ -132,7 +121,7 @@ export function startDesktopBridge(): void {
       const ready = isPhoneUpdateReady({
         hidden: document.visibilityState === 'hidden',
         view: route.peek().view,
-        overlayOpen: !!document.querySelector('dialog[open]') || paletteOpen.peek() || !!feedbackOpen.peek(),
+        overlayOpen: panelOpen.peek(),
         composerDirty: hasRestartDraft(),
         listening: voice.live.peek() || !!dictationStarting.peek(),
         // a line on its way is no unfinished work: the chat outbox keeps it on the device across the update (pending-sends.ts)

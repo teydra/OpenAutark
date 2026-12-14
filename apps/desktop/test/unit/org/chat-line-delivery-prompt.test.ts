@@ -16,12 +16,10 @@ const read = (relative: string) => readFile(path.join(root, relative), 'utf8');
 for (const kind of ['agent', 'manager'] as const) {
   test(`the standard for one who ${kind === 'manager' ? 'leads' : 'does not lead'}: a line to someone exists only as a <chat> block in the answer text`, async () => {
     const text = standardFile(kind);
-    assert.match(text, /A line to someone exists only as a `<chat>` block in the text I answer with/);
-    assert.match(text, /what I only think, even as a finished draft, reaches nobody, and the one waiting for it keeps waiting/);
-    assert.match(text, /when I catch myself composing "I tell Lena: …", that is the moment to write the block/);
-    // The old wording that let "thinking" read as the place to word a message is gone.
+    // CEO 14.12.2026 (the short standard): one sentence says it; the chats skill carries the look back.
+    assert.match(text, /A line reaches someone only as a `<chat to="ID">text<\/chat>` block \(ID as shown\)/);
+    assert.match(text, /Everything else I write is my run log\./);
     assert.doesNotMatch(text, /What I write is my thinking and stays in my run log/);
-    assert.match(text, /a chat or a task's thread \(the task's id\) gets only `<chat to="ID">text<\/chat>` \(ID exactly as shown\) –/); // 04.12.2026: new tasks take stamps – the id, not one form of it
   });
 }
 

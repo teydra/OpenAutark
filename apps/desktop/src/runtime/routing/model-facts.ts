@@ -21,22 +21,14 @@ import { EFFORT_ORDER, effortRank } from '../models/efforts.ts';
 import { CATEGORIES } from '../models/priors.ts';
 import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { takesTemperature } from '../engines/http/temperature.ts'; // B-083
-import { categoryLabel } from './categories.ts';
-import { NEVER, strengthOf } from './score.ts';
 import { familyOf } from '../models/family.ts';
 import type { PoolEntry } from './pool.ts';
 
-/** Categories shown in a model's strong/weak overview (the specialist ones are not work agents do). */
+/** The kinds of agent work a prior rates (the specialist ones are not work agents do). */
 const WORK_CATEGORIES: readonly string[] = CATEGORIES.filter((category) => category !== 'decision' && category !== 'embeddings');
-const OVERVIEW = 3;
-const STRONG = 0.3;
-const WEAK = -0.3;
-
-/** "+0.90" / "-0.70" (two decimals, sign always shown). */
-export function signed(value: number): string {
-  const fixed = Math.abs(value).toFixed(2);
-  return `${value < 0 && fixed !== '0.00' ? '-' : '+'}${fixed}`;
-}
+/** A strength at or below this means "never". */
+const NEVER = -0.95;
+const strengthOf = (model: ModelInfo, category: string): number => model.strengths[category] ?? 0;
 
 /** "low–max" for a run of consecutive efforts, else "none, high"; undefined when none are known. */
 export function effortRange(efforts: readonly Effort[]): string | undefined {
@@ -144,15 +136,4 @@ export function factsLine(entries: readonly PoolEntry[], recent: readonly { mode
   });
   const more = ranked.length > items.length ? ` (+${ranked.length - items.length} more in models.list)` : '';
   return `Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence score, higher is better · how a turn is paid): ${items.join('; ')}${more}. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.`;
-}
-
-/** "strong: coding +0.70, research +0.60 · weak: cheap chat -0.60" (top 3 each, `skip` left out). */
-export function strengthOverview(model: ModelInfo, skip?: string): string | undefined {
-  const known = WORK_CATEGORIES.filter((category) => category !== skip && typeof model.strengths[category] === 'number')
-    .map((category) => ({ category, value: strengthOf(model, category) }));
-  const strong = known.filter((entry) => entry.value >= STRONG).sort((a, b) => b.value - a.value || a.category.localeCompare(b.category)).slice(0, OVERVIEW);
-  const weak = known.filter((entry) => entry.value <= WEAK).sort((a, b) => a.value - b.value || a.category.localeCompare(b.category)).slice(0, OVERVIEW);
-  const list = (entries: typeof known) => entries.map((entry) => `${categoryLabel(entry.category)} ${signed(entry.value)}`).join(', ');
-  const parts = [strong.length ? `strong: ${list(strong)}` : '', weak.length ? `weak: ${list(weak)}` : ''].filter(Boolean);
-  return parts.length ? parts.join(' · ') : undefined;
 }

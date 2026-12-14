@@ -6,7 +6,8 @@ import { derivedFromFile, SkillLibrary } from '../../../src/runtime/skills/servi
 import { skillInstallTool } from '../../../src/runtime/tools/builtin/skill-install.ts';
 import { skillTools } from '../../../src/runtime/tools/builtin/skills.ts';
 import { findTools } from '../../../src/runtime/tools/builtin/find.ts';
-import { vectorSystem } from '../../../src/runtime/vectors/create.ts';
+import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
+import { tempDir } from '../store/helpers.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import { zip } from '../files/office-fixture.ts';
 import { agent } from '../chat/harness.ts';
@@ -22,9 +23,10 @@ test('install and update: URL imports become my discoverable skills', async t =>
   t.after(w.done);
   const skills = new SkillLibrary({ paths: w.raw.paths, clock: w.clock, home: '' });
   const a = agent('ag_test', 'Test Agent');
-  const vectors = vectorSystem({ db: w.db, embedder: () => undefined });
-  t.after(() => vectors.stop?.());
-  const services = { ...w.raw, skills, vectors, modes: { get: () => GENERAL_MODE }, log: { debug() {}, info() {}, warn() {} } };
+  const memory = tempDir('wf-skill-install-');
+  t.after(memory.cleanup);
+  const services = { ...w.raw, skills, modes: { get: () => GENERAL_MODE }, log: { debug() {}, info() {}, warn() {} } } as Record<string, unknown>;
+  services.knowledge = new KnowledgeStore({ db: w.db, clock: w.clock, root: memory.dir, services: () => services as never });
   const ctx = { services, agent: a, mode: 'general' } as never;
   const registered = skillTools.find(tool => tool.name === 'skills.install');
   assert.ok(registered);
@@ -52,7 +54,7 @@ test('install and update: URL imports become my discoverable skills', async t =>
   assert.equal(readFileSync(path.join(owned.info.path, 'notes/how.md'), 'utf8'), 'Extra notes');
   assert.equal(existsSync(path.join(owned.info.path, 'script.py')), false);
   const find = findTools.find(tool => tool.name === 'knowledge.find')!;
-  const found = await find.run({ query: 'sample skill', kinds: ['main-skill'] } as never, ctx);
+  const found = await find.run({ query: 'sample skill' } as never, ctx);
   assert.match(JSON.stringify(found), /skill:sample-skill/);
 
   data = zip([{ name: 'SKILL.md', data: markdown('Updated workflow.', 'changed-upstream-name') }]);

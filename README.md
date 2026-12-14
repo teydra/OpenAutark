@@ -217,7 +217,7 @@ pages.
 
 | Service | What for | When | How to turn it off |
 |---|---|---|---|
-| GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: every minute while the window is open, every 15 minutes in the tray. Android: every 30 minutes | The check has no switch. Downloads start only on your click unless `autoDownloadUpdates` is on |
+| GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: every minute while the window is open, every 15 minutes in the tray. Android: every 30 minutes | The check has no switch. Desktop downloads a new version by itself |
 | Meeting server (`telecoding-relay.onrender.com`, ours) | Your PCs and phones find each other by Remote ID; a phone that cannot reach the PC directly is tunnelled through it. It sees addresses and end-to-end encrypted bytes | While the app runs | `devices.relay: ""`, or your own server ([services/remote-relay](services/remote-relay/README.md)) |
 | Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour; once a day also on how many of the last 7 days it was used (a number 1–7). See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | No switch (always on) |
 | STUN (`stun.cloudflare.com`) | Two of your PCs learn their public address for a direct WebRTC connection (phones have no WebRTC way since 02.12.2026) | When a PC links to another one that no address reaches | `devices.stun: []` or `devices.rtc: false` |
@@ -232,7 +232,7 @@ pages.
 
 | Service | What for | When |
 |---|---|---|
-| Feedback mailbox (Google Firestore, project of ours) | A report you send from the feedback form. It is sealed on your PC for our team's key (X25519, AES-GCM), so Google cannot read it. A report an agent writes waits for your OK | When you press Send |
+| Feedback mailbox (Google Firestore, project of ours) | A report you send from the feedback page: your text, a screenshot if attached, app version and device. Over HTTPS, not end-to-end encrypted: we can read it. In Trust AI mode an agent may report a problem too, as your feedback setting allows | When you press Send |
 | `claude.ai`, `chatgpt.com`, `aka.ms` | Official installers of Claude Code, Codex and PowerShell | When you let Autark install one |
 | Websites | The browser beside the chat and the agents' web tools open the pages you or they ask for; a typed search goes to Google | When used |
 

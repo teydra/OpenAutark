@@ -14,7 +14,7 @@
 // Owns: the screen's markup and its clock. Never: starts or ends audio (the chat header's start and end), changes state
 // itself (call-live-store.ts actions).
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
@@ -56,7 +56,6 @@ export function useNow(): number {
 export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel'; onHangUp(): void; onMinimize?: () => void }) {
   const { state } = props;
   const now = useNow();
-  const addAnchor = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const chat = conversationMap.value.get(state.conversationId);
   const title = chat ? chatTitle(chat) : 'Call';
@@ -83,7 +82,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
         {props.onMinimize && <button type="button" class="icon-button small" aria-label="Shrink the call" title="Shrink the call" onClick={props.onMinimize}><Icon name="caret-down" size={18} /></button>}
         <span class="in-call-title tabular">{titleLine(title, state.startedAt, now, connecting)}</span>
         <VoiceSwitch conversationId={state.conversationId} voice={state.voice} ranMs={now - state.startedAt} conversation={conversation} />
-        <button ref={addAnchor} type="button" class="icon-button small" aria-label="Add to the call" title="Add to the call" onClick={() => setAdding(!adding)}>
+        <button type="button" class="icon-button small" aria-label="Add to the call" title="Add to the call" onClick={() => setAdding(!adding)}>
           <Icon name="plus" size={18} />
         </button>
       </header>
@@ -120,7 +119,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
           <Icon name="phone-disconnect" size={20} /><span>End</span>
         </button>
       </div>
-      <AddSheet state={state} open={adding} onClose={() => setAdding(false)} anchor={addAnchor.current} />
+      <AddSheet state={state} open={adding} onClose={() => setAdding(false)} />
     </section>
   );
 }

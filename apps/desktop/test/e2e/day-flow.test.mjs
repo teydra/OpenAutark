@@ -8,7 +8,7 @@
 //   * A click into a free slot with text in the line (addLine slotAt, the default length) and an event from a connected calendar's
 //     kind (calendar.add 'event') stand side by side; moving the to-do's row (calendar.move) moves its `at`.
 //   * Ticking off a timed to-do keeps it on the calendar at the time it was done (the logbook).
-//   * "Later" (todos.snooze) moves the to-do's time; "Undo last change" (tasks.undo) takes it back.
+//   * "Later" (todos.snooze) moves the to-do's time.
 //   * "Send to team" (tasks.give to "team") takes a to-do off the person's list; Autark picks its one owner at once.
 // Owns: this flow check. Never: touches the person's data (temp profile).
 // Run: npm run build && node --test test/e2e/day-flow.test.mjs
@@ -113,13 +113,11 @@ test('Tasks page flow: the line, a time, a quest, a slot, check-off, Later and U
     assert.deepEqual([row.state, row.startAt], ['done', done.completedAt]);
   });
 
-  await t.test('"Later" moves the time; "Undo last change" takes it back', async () => {
+  await t.test('"Later" moves the time', async () => {
     const before = await client.call('tasks.get', { id: slot.id });
     const until = before.at + 24 * 60 * MIN;
     const later = await client.call('todos.snooze', { id: slot.id, until });
     assert.equal(later.at, until);
-    const back = await client.call('tasks.undo', { id: slot.id });
-    assert.equal(back.at, before.at);
   });
 
   await t.test('Send to team: the to-do leaves the person\'s list and gets one owner of the team', async () => {

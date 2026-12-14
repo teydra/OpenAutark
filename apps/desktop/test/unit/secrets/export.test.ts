@@ -21,7 +21,7 @@ import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { defaultExportFile, EXPORT_COLUMNS, exportSecrets } from '../../../src/runtime/secrets/export.ts';
 import { GENERIC_EXPORT, parseCsv, parseExport, OWN_EXPORT } from '../../../src/runtime/secrets/import-parse.ts';
 import { FEEDBACK_SECRET_IDS, heldByApp } from '../../../src/runtime/secrets/units.ts';
-import { RECEIVER_KEY_ID, SERVICE_ACCOUNT_ID } from '../../../src/runtime/feedback/inbox.ts';
+import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
 import { importSecrets, reviewBrief, startReview } from '../../../src/runtime/secrets/import.ts';
 import { storedForm } from '../../../src/runtime/secrets/groups.ts';
 import { secretTools } from '../../../src/runtime/tools/builtin/secrets.ts';
@@ -183,12 +183,12 @@ test('"all" leaves the app\'s own working credentials (an account\'s key, an app
   const accountKey = await t.vault.save({ label: 'Anthropic key', kind: 'api_key', value: 'sk-account-key-1' });
   const appToken = await t.vault.save({ label: 'Notion sign-in', kind: 'token', value: 'app-token-1' });
   const clientSecret = await t.vault.save({ label: 'Google client secret', kind: 'token', value: 'google-client-1' });
-  const feedback = await t.vault.save({ id: RECEIVER_KEY_ID, label: 'Feedback team key', kind: 'token', value: 'feedback-key-1' });
+  const feedback = await t.vault.save({ id: SERVICE_ACCOUNT_IDS[0], label: 'Feedback service account', kind: 'token', value: 'feedback-key-1' });
   t.db.run('INSERT INTO accounts (id, provider, label, auth, secret_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', ['acc_1', 'anthropic', 'Anthropic', 'api_key', accountKey.id, 0]);
   t.db.run('INSERT INTO kv (ns, key, value, updated_at) VALUES (?, ?, ?, ?)', ['apps', 'oauth:grant:notion', JSON.stringify({ secretId: appToken.id, label: 'Notion sign-in' }), 0]);
   const services = { ...t.services, settings: { get: () => ({ calendar: { googleSecretId: clientSecret.id } }) } } as unknown as RuntimeServices;
   const held = [accountKey.id, appToken.id, clientSecret.id, feedback.id];
-  assert.deepEqual([...FEEDBACK_SECRET_IDS], [RECEIVER_KEY_ID, SERVICE_ACCOUNT_ID]);
+  assert.deepEqual([...FEEDBACK_SECRET_IDS], [...SERVICE_ACCOUNT_IDS]);
   assert.ok(held.every((id) => heldByApp(services).has(id)));
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-export-'));
   try {
