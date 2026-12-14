@@ -144,7 +144,6 @@
   "spaces.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "spaces.save": {"gate":["team fp=5eb296fe1bf1d764e0091d7901b5cfd2:team"],"gateEmpty":["team fp=a659981fbecbdb249e28961e378a792e:team"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "spend.note": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
-  "subconscious": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tasks.add": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tasks.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "tasks.remind": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},

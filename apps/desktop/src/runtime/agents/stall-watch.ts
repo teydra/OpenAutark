@@ -13,7 +13,7 @@
 // B-059: overrun() – the turn grew past its ceiling (agents/repeat-watch.ts) – cuts the attempt through the same signal
 // after its current step (at once when no call runs, else when the last running call ends), with code 'internal'
 // and details.overlong: no account failure, so no failover and no cooling. cutError is the error of either cut.
-// 04.12.2026 (DESIGN-2 §3): STALL_TOOL_MS is the one command cap (tools/timeout.ts MAX_COMMAND_SECONDS, an hour) and five
+// 04.12.2026 (DESIGN-2 §3): STALL_TOOL_MS is the one command cap (tools/builtin/command.ts MAX_COMMAND_SECONDS, an hour) and five
 // minutes – at 45 minutes a command the cap still allowed was cut as a stall.
 // 09.12.2026 (task 3.4.32): this is the ONE rule for how long an engine may be silent – no request has a timer of its own under
 // it (engines/http/stream-fetch.ts: the global fetch's 5-minute timers cut a slow local model while it read its prompt). A model
@@ -34,7 +34,7 @@
 
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
-import { MAX_COMMAND_SECONDS } from '../tools/timeout.ts';
+import { MAX_COMMAND_SECONDS } from '../tools/builtin/command.ts';
 
 export const STALL_IDLE_MS = 10 * 60_000;
 /** Silence allowed while a call runs: the longest a command may run, and five minutes for its end to arrive. */

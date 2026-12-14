@@ -1,7 +1,7 @@
 // StructuredRunner over the real engines: routes a clean-context, tool-less turn to the
 // cheapest suitable model (category 'cheap-chat', economy) and returns its (structured) answer.
 // Up to 'strong' first; when nothing in that band is usable (e.g. only frontier models are
-// connected, or all their accounts are limited) the economy pick of any tier. Used by the subconscious, the LLM
+// connected, or all their accounts are limited) the economy pick of any tier. Used by the LLM
 // decision fallback, the verifier and widget fills. Its listening turn (MM10) is listener.ts.
 // The model is the Decisions use (settings.json routing.decision; "auto" = the helper default below) – the router's
 // Settings use pin (routing/pins.ts), falling back to the cheap pick with a reason when it is not usable.
@@ -30,8 +30,7 @@
 // text reaches the caller as the model writes it (calls/talker.ts). A stopped line keeps the session; a session that is
 // gone, and an engine that keeps none, get the call so far as text. A lane that runs out goes once to another account.
 // What each line used (model, kept, time to the first text, tokens) is one 'call voice line' in the log.
-// 03.12.2026 (measured 23.11.–03.12.: the subconscious's one-shot calls before a turn read 99.5 % of their input fresh on Luna,
-// 6,100 tokens a call, 13 s median): the subconscious keeps such a conversation per agent too (subconscious/mind.ts) – with an
+// 03.12.2026: the call's gate keeps such a conversation too (calls/live/gate-wiring.ts) – with an
 // answer form for every line (`schema`), its own replay size (`history`) and log name (`label`); a line hands back its parsed
 // answer and what it used, and a line without a kept session brings the conversation so far as items that only grow at
 // their end, so an API's prompt cache carries them.
@@ -96,7 +95,7 @@ export interface EngineRunnerDeps {
   timeoutMs?: number;
   /** The "Sign in to …" to-do when a helper call finds a plan signed out (accounts/failure.ts); missing = the state alone shows it. */
   notifications?: Pick<NotificationService, 'notify'>;
-  /** What an attempt used, for who books it (the subconscious's runs: the spend journal). */
+  /** What an attempt used, for who books it. */
   onUsage?: (entry: { account: Account; route: RouteDecision; usage: NonNullable<EngineTurnResult['usage']> }) => void;
   /** B-089: the line that says which way answered after a failover. */
   log?: Pick<Logger, 'info'>;
@@ -260,7 +259,7 @@ export interface KeptChat {
 
 /**
  * Opens such a conversation: its purpose for the route, its stable part as the system prompt and the effort it runs at.
- * 03.12.2026 (the subconscious's conversation per agent, subconscious/mind.ts): `schema` – the answer form of every line;
+ * 03.12.2026 (the call's gate, calls/live/gate-wiring.ts): `schema` – the answer form of every line;
  * `history` – how much of it a line without a kept session brings along (default EARLIER_LINES / EARLIER_CHARS, the call's
  * voice); `label` – the log line's name ('call voice').
  */

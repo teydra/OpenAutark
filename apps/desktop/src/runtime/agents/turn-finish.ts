@@ -35,7 +35,7 @@
 // I am no member of) are keyed by the turn's thread. An interrupted run keeps why it was cut (its abort reason) as its error.
 // B-057 S9: a split's turn (plan.split) has no cursor, outage lines or ownership, no compaction pass; kept: its session under
 // `split:<id>`, the journal with its 'Answer', the cost on its parent agent; then the split service hears how it ended
-// (split-turn.ts). Unterbewusstsein v1 (14.11.2026): nothing of the subconscious runs after a turn.
+// (split-turn.ts).
 // B-083: the run names what the turn really ended on – its route after an in-turn switch – and its temperature; B-089: its
 // cached input, model calls and where the effort came from.
 // 04.12.2026 (idle mark, DESIGN B1): the outcome carries `idle` (the final text held the mark <idle/> – chatBlocks reads it,
@@ -45,7 +45,7 @@
 // Owns: those end-of-turn posts, repair notes, run status and outcome mapping.
 // Never: advances the cursor for failed/stopped turns (their input is delivered again), counts account limits,
 // sign-in/connection problems or user interrupts as model failures, lets a block that cannot become a to-do fail the turn
-// (logged), books a plan's notional cost as spend, or blocks the turn on the subconscious or a compaction.
+// (logged), books a plan's notional cost as spend, or blocks the turn on a compaction.
 
 import { isDeclined } from '../engines/shared.ts';
 import type { RuntimeServices } from '../contracts.ts';

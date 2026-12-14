@@ -14,7 +14,6 @@ import { VoiceRow } from '../../../src/runtime/calls/voice-row.ts';
 import { Registry, maskedThrow } from '../../../src/runtime/tools/registry.ts';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
 import { guestRunId } from '../../../src/runtime/tools/guest.ts';
-import { journalTrace } from '../../../src/runtime/agents/turn-attempt.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { maskLinksInText } from '../../../src/shared/secrets/secret-names.ts';
@@ -158,18 +157,4 @@ test('guest: maskedThrow leaves an error without a credential and a non-error ex
   assert.equal(copy.code, 'bad_request');
   assert.equal(copy.message, `bad ${MASKED}`);
   assert.equal(typed.message, `bad ${LINK}`, 'the original error is not changed');
-});
-
-test('journal: the subconscious\'s stored calls hold the masked output, never the raw text', () => {
-  const stored: Array<{ kind: string; data: { output?: { content: Array<{ text: string }> }; summary?: string; args?: string } }> = [];
-  const services = {
-    secrets: { redact: (text: string) => text },
-    runs: { item: (_run: string, item: (typeof stored)[number]) => { stored.push(item); return { id: 'ri' }; } },
-    log: { warn() {} },
-  } as unknown as RuntimeServices;
-  const plan = { trace: { calls: [{ tool: 'mail.read', args: { id: 'm1' }, output: `Your link: ${LINK} – docs: ${ORDINARY}` }] } };
-  journalTrace(services, plan as never, 'run_1');
-  const result = stored.find((item) => item.kind === 'tool_result')!;
-  assert.equal(result.data.output!.content[0].text, `Your link: ${MASKED} – docs: ${ORDINARY}`);
-  assert.ok(!JSON.stringify(stored).includes(VALUE));
 });

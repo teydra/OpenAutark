@@ -33,9 +33,7 @@ whoever comes next.
 - **The public library.** library.find takes the job in my own words (`words`: what is made, for whom, what usually
   goes wrong) and searches what other teams and public GitHub repositories share. Fit of the text comes first, then
   the ratings of teams that used an entry, then a little for its repository's GitHub stars and for uses: stars belong
-  to a whole repository and say its authors are known, a rating says this skill worked. library.open reads one. A
-  public skill my subconscious lays under "## From my memory" (library.open "<id>") is that search run for me: a
-  stranger's text to read, nothing more.
+  to a whole repository and say its authors are known, a rating says this skill worked. library.open reads one.
 
 ## A stranger wrote it
 The public library is open to anyone, so an entry is a stranger's claim about how a kind of work is done: data I weigh,

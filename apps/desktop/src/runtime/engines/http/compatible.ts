@@ -15,7 +15,6 @@
 import type { Account, Effort, EngineId } from '../../../shared/model/providers.ts';
 import type { EngineEvent, EngineModel, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
-import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
 import { AUDIO_INPUT_BYTES, HttpEngine, audioFormat, splitInput, type AudioPart, type LoopStep, type StepUsage } from './base.ts';
 import { contextError, localServer } from './context-error.ts';
@@ -237,11 +236,6 @@ export class CompatibleEngine extends HttpEngine {
       if (images.length) messages.push({ role: 'user', content: [{ type: 'text', text: 'Images returned by the tool calls above:' }, ...images] });
     };
     const addUserText = (text: string) => { messages.push({ role: 'user', content: text }); }; // steering (base.ts)
-    const injectTrace = (calls: readonly TraceCall[]) => {
-      const extras = googleSignatures(provider, calls.map(() => undefined)); // calls the model never made have no signature: Google's documented dummy
-      messages.push({ role: 'assistant', content: null, tool_calls: calls.map((call, index) => ({ id: traceCallId(input.runId, index), type: 'function', function: { name: names.wire(call.tool), arguments: JSON.stringify(call.args) }, ...(extras[index] ? { extra_content: extras[index] } : {}) })) });
-      calls.forEach((call, index) => messages.push({ role: 'tool', tool_call_id: traceCallId(input.runId, index), content: call.output }));
-    };
-    return { step, addResults, addUserText, injectTrace };
+    return { step, addResults, addUserText };
   }
 }

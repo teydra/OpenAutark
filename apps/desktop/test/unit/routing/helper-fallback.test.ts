@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { T0, account, agent, mode, standardSetup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { HELPER_FAST_MS, helperAway, noteHelperTime } from '../../../src/runtime/routing/helper-default.ts';
-import { SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
 import type { RouteRequest, RuntimeServices } from '../../../src/runtime/contracts.ts';
 
 const system = agent('system', { modelPolicy: { costMode: 'economy', ceilingTier: 'strong' } });

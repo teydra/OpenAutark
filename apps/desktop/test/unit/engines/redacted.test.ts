@@ -1,6 +1,6 @@
 // The one choke point at the engine-call boundary (engines/redacted.ts): every engine the registry hands out sends its
-// model only what passed the vault's redactor – the system prompt, the turn's input, the trace, each tool output, a steer,
-// a told call and a rebuilt history; a value under 8 characters stays in running text; images, ids and accounts stay.
+// model only what passed the vault's redactor – the system prompt, the turn's input, each tool output, a steer
+// and a rebuilt history; a value under 8 characters stays in running text; images, ids and accounts stay.
 // Owns: these assertions only. Never: a real engine or model.
 
 import { test } from 'node:test';
@@ -8,14 +8,13 @@ import assert from 'node:assert/strict';
 import { EngineRegistry } from '../../../src/runtime/engines/registry.ts';
 import { Redactor } from '../../../src/runtime/secrets/redact.ts';
 import type { Engine, EngineRebuildInput, EngineTurnInput } from '../../../src/runtime/engines/types.ts';
-import type { TraceCall } from '../../../src/shared/model/subconscious.ts';
 
 const VALUE = 'hunter2-Very-Secret';
 const SHORT = 'pw12345';
 
 /** An engine that keeps what it was given and calls one tool. */
 function recorder() {
-  const seen: { run?: EngineTurnInput; tool?: unknown; steer?: string; tell?: TraceCall; rebuild?: EngineRebuildInput } = {};
+  const seen: { run?: EngineTurnInput; tool?: unknown; steer?: string; rebuild?: EngineRebuildInput } = {};
   const engine = {
     id: 'fake', caps: { sessions: true, dynamicTools: true, mcp: false, images: true, rebase: false, structured: false, ownTools: false },
     listModels: async () => [], checkAccount: async () => ({ state: 'ok' }),
@@ -25,7 +24,6 @@ function recorder() {
       return { text: 'done', stop: 'done' };
     },
     steer: async (_runId: string, text: string) => { seen.steer = text; return true; },
-    tell: async (_runId: string, call: TraceCall) => { seen.tell = call; return true; },
     rebuild: async (input: EngineRebuildInput) => { seen.rebuild = input; return { ref: 'r', generation: 1, items: input.items.length }; },
     dispose: async () => undefined,
     own: 'kept',
@@ -42,7 +40,7 @@ function registry() {
   return { engines, seen };
 }
 
-test('a model call gets only redacted text: prompt, input, trace and every tool output', async () => {
+test('a model call gets only redacted text: prompt, input and every tool output', async () => {
   const { engines, seen } = registry();
   const engine = engines.get('fake');
   assert.equal(engines.get('fake'), engine, 'one wrapped engine per id');
@@ -50,7 +48,6 @@ test('a model call gets only redacted text: prompt, input, trace and every tool 
     runId: 'run_1', agentId: 'ag_1', account: { id: 'acc_1' } as never, model: 'm', effort: 'medium', cwd: 'C:/w', tools: [],
     system: { stable: `rules ${VALUE}`, volatile: `now ${VALUE}` },
     input: [{ type: 'text', text: `the key is ${VALUE}, my pw ${SHORT}` }, { type: 'image', path: `C:/img/${VALUE}.png`, mime: 'image/png' }, { type: 'file', path: 'C:/f.txt', name: 'f.txt', mime: 'text/plain', text: VALUE }],
-    trace: { calls: [{ tool: 'memory.read', args: { q: VALUE }, output: `found ${VALUE}` }] },
     callTool: async () => ({ content: [{ type: 'text', text: `file says ${VALUE}` }, { type: 'image', mime: 'image/png', dataBase64: 'AAAA' }], structured: { value: VALUE } }),
     onEvent: () => undefined, signal: new AbortController().signal,
   });
@@ -60,19 +57,16 @@ test('a model call gets only redacted text: prompt, input, trace and every tool 
   assert.deepEqual(run.input[0], { type: 'text', text: `the key is secret://sec_1, my pw ${SHORT}` }, 'a value under 8 characters stays in running text');
   assert.equal((run.input[1] as { path: string }).path, `C:/img/${VALUE}.png`, 'an image item is not text');
   assert.equal((run.input[2] as { text: string }).text, 'secret://sec_1');
-  assert.deepEqual(run.trace!.calls[0], { tool: 'memory.read', args: { q: 'secret://sec_1' }, output: 'found secret://sec_1' });
   assert.deepEqual(seen.tool, { content: [{ type: 'text', text: 'file says secret://sec_1' }, { type: 'image', mime: 'image/png', dataBase64: 'AAAA' }], structured: { value: 'secret://sec_1' } });
   assert.equal(run.account.id, 'acc_1');
   assert.equal(run.cwd, 'C:/w');
 });
 
-test('a steer, a told call and a rebuilt history pass the same redactor; everything else is the engine itself', async () => {
+test('a steer and a rebuilt history pass the same redactor; everything else is the engine itself', async () => {
   const { engines, seen } = registry();
   const engine = engines.get('fake');
   await engine.steer!('run_1', `use ${VALUE}`);
   assert.equal(seen.steer, 'use secret://sec_1');
-  await engine.tell!('run_1', { tool: 'knowledge.find', args: {}, output: VALUE });
-  assert.equal(seen.tell!.output, 'secret://sec_1');
   await engine.rebuild!({
     runId: 'run_1', agentId: 'ag_1', account: {} as never, model: 'm', cwd: 'C:/w', tools: [], toolNames: [], generation: 2,
     system: { stable: VALUE, volatile: '' },

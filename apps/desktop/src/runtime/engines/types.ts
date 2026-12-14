@@ -5,7 +5,6 @@
 import type { Account, AccountLimits, Effort, EngineId } from '../../shared/model/providers.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
 import type { ToolOutput, ToolSpec } from '../tools/types.ts';
-import type { SubconsciousTrace, TraceCall } from '../../shared/model/subconscious.ts';
 
 export interface EngineCaps {
   sessions: boolean; // keeps a native session we can resume (only new input per turn)
@@ -18,7 +17,6 @@ export interface EngineCaps {
   fork?: boolean; // B-057: can fork a native session of the same account into a new one (Engine.fork – Codex thread/fork, Claude --fork-session)
   rebuild?: boolean; // can start a native session from the context ledger (Engine.rebuild)
   revert?: boolean; // rebuild can keep the session, cut its history before a recorded turn and add the tail (EngineRebuildInput.revert)
-  trace?: boolean; // shows EngineTurnInput.trace as real tool calls itself (else the executor puts a tool-call-shaped block into the input)
 }
 
 // ---- B-057: native fork of a session (a split starts as its parent with the context it had) ----
@@ -190,8 +188,6 @@ export interface EngineTurnInput {
    * and every line is its own turn.
    */
   keep?: true;
-  /** What the subconscious shows this turn: real tool calls with outputs in the main AI's history, as if it had made them (each engine's injectTrace). */
-  trace?: SubconsciousTrace;
 }
 
 export interface EngineTurnResult {
@@ -210,8 +206,6 @@ export interface EngineTurnResult {
   /** B-049 F6: the engine compacted the native session's history during this turn (Codex contextCompaction, Claude Code
    *  compact_boundary) – the volatile sections sent earlier may be gone from it, so the next turn sends them all again. */
   compacted?: boolean;
-  /** This engine or version could not take input.trace as real tool calls: it went as a tool-call-shaped block in the input (engines/trace-text.ts). */
-  traceAsText?: string;
 }
 
 /** One engine-produced file: inline bytes (base64 or a data: URL) or a saved file inside the workspace. */
@@ -246,7 +240,7 @@ export interface AccountCheck {
 
 /**
  * What a kept conversation opens with (Engine.keepOpen): the account, model and effort, its stable part and its folder; and the
- * answer form every line of it has (03.12.2026, the subconscious's kept conversation per agent) – Claude Code takes it once, at
+ * answer form every line of it has (03.12.2026, the call gate's) – Claude Code takes it once, at
  * its process's start; an engine that takes it per turn reads it from each line's own outputSchema.
  */
 export type KeepOpenInput = Pick<EngineTurnInput, 'account' | 'model' | 'effort' | 'system' | 'cwd' | 'outputSchema'>;
@@ -275,8 +269,6 @@ export interface Engine {
    * started yet, the engine refused).
    */
   setModel?(runId: string, model: string, effort: Effort): Promise<boolean>;
-  /** A call of the subconscious into a running turn's history, as a real tool call and its output (the turn's own input.trace is for its start). */
-  tell?(runId: string, call: TraceCall): Promise<boolean>;
   /** LEAN: an engine with a start-up cost (a server process per account) says whether this account's is up now; absent = no start-up cost. */
   warm?(account: Account): boolean;
   /** LEAN: starts this account's server ahead of a likely helper call (no model call); it idles out as usual. */

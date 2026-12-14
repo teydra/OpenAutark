@@ -59,7 +59,7 @@ const PRIORS = Priors.parse({
 const MODES = Object.fromEntries(['coding', 'cheap-chat', 'research', 'chat'].map((key) => [key, mode(key)]));
 
 async function rt2Setup() {
-  const h = harness({ subconscious: {} });
+  const h = harness({});
   h.org.add(agent(AGENT, 'Ada', { mode: 'coding' }));
   // model.set writes my start model through org.update (tools/builtin/models.ts settleModel)
   Object.assign(h.org, { update: (id: string, patch: Partial<ReturnType<typeof agent>>) => h.org.add({ ...h.org.require(id), ...patch }) });

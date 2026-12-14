@@ -5,7 +5,7 @@
 // context in front of its input (never in the instructions); a thread the server refuses to resume, or a loaded one whose turn
 // now runs in another folder, is reported as ended (details.rebase / details.folder) so the executor renews the session.
 // fork() copies a parent thread into a split's new thread (fork.ts); rebuild()/revert put the ledger's history into a thread
-// (rebuild.ts); the subconscious's calls go in as real call/output pairs before the turn (injectTrace). An agent turn's open
+// (rebuild.ts). An agent turn's open
 // has no timer – it waits until the turn's signal; a connection that closes meanwhile is our own process (details.local).
 // The emergency stop ends every loaded thread's background commands; a thread nobody resumes leaves with its own (terminals.ts).
 // warm()/prewarm() keep a helper call from paying the server start; realtime() lends the server to a dictation.
@@ -19,10 +19,8 @@ import { codexRollout } from './rollout.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, AccountLimits, Effort, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResult, EngineModel, EngineRebuildInput, EngineRebuildResult, EngineTurnInput, EngineTurnResult, KeepOpenInput, RealtimeLink, RebuildProbe } from '../types.ts';
-import { injectTrace, probeCodexRebuild, responseItems, revertThread, startRebuiltThread } from './rebuild.ts';
+import { probeCodexRebuild, responseItems, revertThread, startRebuiltThread } from './rebuild.ts';
 import { rebuiltTurnFailed } from '../rebuild-text.ts';
-import { traceInput } from '../trace-text.ts';
-import { hasTrace, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { forkParams, forkThread } from './fork.ts'; // B-057
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
@@ -72,7 +70,7 @@ export interface CodexEngineDeps {
 
 export class CodexEngine implements Engine {
   readonly id: EngineId = 'codex';
-  readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, rebuild: true, revert: true, trace: true };
+  readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: true, images: true, rebase: true, structured: true, ownTools: true, fork: true, rebuild: true, revert: true };
   private readonly deps: CodexEngineDeps;
   private readonly now: () => number;
   private readonly servers = new Map<string, CodexServer>();
@@ -160,8 +158,6 @@ export class CodexEngine implements Engine {
   /** B-080 (model.set now): the running turn goes on with another model and effort (turn.ts setTurnModel: true only when Codex applied it). */
   setModel(runId: string, model: string, effort: Effort): Promise<boolean> { return setTurnModel(this.running.get(runId), model, effort, this.efforts.get(model)); }
 
-  async tell(runId: string, call: TraceCall): Promise<boolean> { const control = this.running.get(runId); return control?.turnId ? (await injectTrace(control.rpc, control.threadId, [call], `${runId}_${Date.now()}`, control.signal)) === undefined : false; }
-
   async run(input: EngineTurnInput): Promise<EngineTurnResult> {
     if (input.session && !(input.keep && !input.mcp && !input.tools.length) && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: { code: 'conflict', message: LEGACY_SESSION, details: { rebase: true } } };
     let server: CodexServer;
@@ -235,12 +231,11 @@ export class CodexEngine implements Engine {
     set.add(watcher);
     this.watchers.set(input.account.id, set);
     try {
-      const refused = hasTrace(input.trace) ? await injectTrace(open, threadId, input.trace.calls, input.runId) : undefined; // B-080: until the turn's signal, the server held
       // The thread's instructions are the stable prompt only: the live context (time, task …) is the first block of every turn's input.
       const rebuilt = ref ? this.fresh.delete(threadId) : false;
       const access = turnAccess(input, this.deps.cwd);
       let result: EngineTurnResult = await runCodexTurn({
-        server, rpc, threadId, input: refused ? { ...input, input: [traceInput(input.trace!.calls), ...input.input] } : input,
+        server, rpc, threadId, input,
         effort, names, control, now: this.now, context: input.system.volatile,
         access, secure: codexSecure(this.deps.security, { agentId: input.agentId, runId: input.runId }, access, input.signal), // Sicher-Runde 19.11.2026: Secure mode
         summary: helper ? 'none' : 'auto', // D5: an agent turn shows its reasoning summaries; a helper turn pays for none
@@ -249,7 +244,6 @@ export class CodexEngine implements Engine {
       if (result.error?.details?.codeHost) await pickAgain(this.deps.finder, this.servers.values());
       if (!helper || input.keep) result.session = { ref: threadId, generation, ...(control.turnId ? { turn: control.turnId } : {}) }; // B-049 F7: the turn id per run
       else delete result.session;
-      if (refused) result.traceAsText = refused;
       if (rebuilt && !control.turnId && result.stop === 'interrupted') this.fresh.add(threadId); // stopped before its first turn: still un-run
       else if (rebuilt) result = rebuiltTurnFailed(result);
       if (result.stop === 'limit' && result.error && result.error.retryAfterMs === undefined) {

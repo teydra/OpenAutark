@@ -1,7 +1,7 @@
 // Claude Code transcript writer for the native rebuild (B-048 E2, tier 1): the context ledger's view as a
 // fresh session JSONL that `claude -p --resume <path>` loads (2.1.303 reads a `.jsonl` argument as a
 // transcript file and adopts the session id of its last record), or – `parentUuid` – records that continue a session's
-// transcript (the subconscious's tool pairs, rebuilder.ts injectTrace).
+// transcript.
 // Owns: the record shape (uuid/parentUuid chain, sessionId, cwd, version, userType, isSidechain, timestamps),
 // the content mapping – user and assistant text; our hub tools as tool_use/tool_result with their
 // `mcp__workforce__*` names 1:1; engine-native calls through neutral-calls.ts (B-049: Claude Code's own core tools
