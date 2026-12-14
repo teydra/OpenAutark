@@ -17,10 +17,10 @@ const RESTORE_SOURCE = 'text(await tools.tools__call({name:"context.restore",arg
 
 type Setup = ReturnType<typeof ledgerSetup>;
 
-/** A script call as agents/turn-attempt.ts journals an engine-native call (tool_call own, then its tool_result). */
+/** A named native pair without the managed marks. Capture can condense it, but replay must withhold it. */
 function script(h: Setup, runId: string, callId: string, source: string, output: string): void {
   h.journal.item(runId, { kind: 'tool_call', name: 'exec', data: { callId, own: true, args: JSON.stringify({ source }), summary: 'Ran a command' }, effectStatus: 'none' });
-  h.journal.item(runId, { kind: 'tool_result', data: { callId, ok: true, summary: 'Script completed', output }, effectStatus: 'none' });
+  h.journal.item(runId, { kind: 'tool_result', name: 'exec', data: { callId, ok: true, summary: 'Script completed', output }, effectStatus: 'none' });
 }
 
 /** Turns 1–4: the file read first (t1), then three short turns; t1 condensed by the subconscious and that applied to the session. */

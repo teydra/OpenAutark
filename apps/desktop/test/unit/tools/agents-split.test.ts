@@ -54,7 +54,7 @@ function rig(options: { refuse?: string; noService?: boolean; groups?: SplitGrou
   const services = {
     modes: { get: () => MODE },
     runs: { item: () => ({ id: 'ri_1' }), updateItem: () => undefined },
-    db: { get: () => undefined },
+    db: { get: () => undefined, all: () => [] },
     tasks: { get: () => undefined },
     paths: { workspace: WORKSPACE },
     secrets: { redact: (value: string) => value },
