@@ -33,12 +33,14 @@ test('fresh authenticated member sends reach only the immediate wake with runtim
   assert.equal(msg.authorId, 'human', 'the caller sees their own view, not the canonical member id');
   assert.equal(chats.message(msg.id)?.authorId, anna.person.id);
   assert.equal(calls.length, 1);
-  const { contentHash, ...identity } = calls[0][1]!;
+  const { contentHash, dbVersion, ...identity } = calls[0][1]!;
+  assert.ok(dbVersion);
   assert.match(contentHash, /^[a-f0-9]{64}$/);
   assert.deepEqual(identity, { memberId: anna.person.id, messageId: msg.id, messageSeq: chats.message(msg.id)?.seq });
   for (const value of [msg, chats.message(msg.id), of('message.created').find(m => m.id === msg.id), calls[0][0]]) {
     assert.ok(value);
     assert.ok(!JSON.stringify(value).includes(contentHash));
+    assert.ok(!JSON.stringify(value).includes(dbVersion));
     assert.ok(!JSON.stringify(value).includes('"memberId"'), 'no evidence field in persisted or public shapes');
   }
   assert.equal((await anna.client.call<Message>('messages.send', input)).id, msg.id);
@@ -54,7 +56,8 @@ test('group immediate wakes carry evidence, but an unanswered group nudge does n
   for (const [wake, evidence] of calls) {
     if (wake.reason !== 'message') assert.equal(evidence, undefined);
     else {
-      const { contentHash, ...identity } = evidence!;
+      const { contentHash, dbVersion, ...identity } = evidence!;
+      assert.ok(dbVersion);
       assert.match(contentHash, /^[a-f0-9]{64}$/);
       assert.deepEqual(identity, { memberId: anna.person.id, messageId: msg.id, messageSeq: chats.message(msg.id)?.seq });
     }

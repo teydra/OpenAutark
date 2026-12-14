@@ -1,5 +1,5 @@
 // Owns: the authenticated message snapshot and integrity check for local attribution. No access decision or getter.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Message } from '../../shared/model/chat.ts';
 import type { ClaimedWakeInitiator, RunInitiatorCandidate, WakeInitiatorEvidence } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
@@ -18,9 +18,24 @@ function contentHash(row: Content): string {
   return createHash('sha256').update(row.fields).update(row.body).digest('hex');
 }
 
+// data_version is comparable only on one connection. Db.tx takes the writer lock
+// (BEGIN IMMEDIATE) before each sample, so no peer can commit until that step ends.
+// Even an unrelated external commit rules out credit. Local writes still need the wake and message checks.
+const connectionIds = new WeakMap<Db, string>();
+export function connectionVersion(db: Db): string {
+  const version = db.get('PRAGMA main.data_version')?.data_version;
+  if (!db.raw.isTransaction || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) {
+    throw new Error('Wake continuity unavailable');
+  }
+  let id = connectionIds.get(db);
+  if (!id) { id = randomUUID(); connectionIds.set(db, id); }
+  return `${id}:${version}`;
+}
+
 // Claiming changes only id, claimed_at and attempts. Check those separately so the
 // revision taken at enqueue survives exactly that transition. Keep notes out of evidence.
 export function wakeRevision(db: Db, id: string, source: WakeInitiatorEvidence | RunInitiatorCandidate, claimedAt?: number): string | undefined {
+  if (source.dbVersion !== connectionVersion(db)) return undefined;
   const row = db.get<{ fields: string; agent_id: string; conversation_id: string }>(`SELECT agent_id, conversation_id,
       json_array(rowid, agent_id, conversation_id, note, due_at, created_at) AS fields
     FROM main.wakes WHERE id = ? AND rowid < 0 AND claimed_at IS ? AND attempts = ?
@@ -41,7 +56,8 @@ export function ingressSnapshot(db: Db, message: Message): WakeInitiatorEvidence
     return db.tx(() => {
       if (db.run('INSERT INTO initiator_insertions (message_id) VALUES (?)', [message.id]).changes !== 1) return undefined;
       const row = db.get<Content>(MESSAGE, [message.id, message.conversationId, message.seq, message.authorId]);
-      return row && { memberId: message.authorId, messageId: message.id, messageSeq: message.seq, contentHash: contentHash(row) };
+      return row && { memberId: message.authorId, messageId: message.id, messageSeq: message.seq, contentHash: contentHash(row),
+        dbVersion: connectionVersion(db) };
     });
   } catch { return undefined; }
 }

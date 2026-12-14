@@ -6,25 +6,31 @@ import { join } from 'node:path';
 import { constants } from 'node:sqlite';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
+import { connectionVersion } from '../../../src/runtime/store/run-initiator.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
 
 const clock = { now: () => 100 };
-const a = { memberId: 'member-a', messageId: 'message-a', messageSeq: 1, contentHash: 'a'.repeat(64) };
-const b = { memberId: 'member-b', messageId: 'message-b', messageSeq: 2, contentHash: 'b'.repeat(64) };
-const sameAuthor = { ...a, messageId: 'another-message', messageSeq: 3 };
-const verify = (item: typeof a) => item.messageId === a.messageId;
+const verify = (item: { messageId: string }) => item.messageId === 'message-a';
 const line = { agentId: 'agent', conversationId: 'chat', reason: 'message' as const };
 const claimed = (queue: WakeQueueImpl) => queue.claim(line.agentId).map(wake => wake.id);
+
+function sources(db: Db) {
+  const dbVersion = db.tx(() => connectionVersion(db));
+  const a = { memberId: 'member-a', messageId: 'message-a', messageSeq: 1, contentHash: 'a'.repeat(64), dbVersion };
+  const b = { memberId: 'member-b', messageId: 'message-b', messageSeq: 2, contentHash: 'b'.repeat(64), dbVersion };
+  return { a, b };
+}
 
 function setup(t: TestContext) {
   const db = new Db(':memory:');
   t.after(() => db.close());
   migrate(db);
-  return { db, queue: new WakeQueueImpl({ db, clock }) };
+  return { db, queue: new WakeQueueImpl({ db, clock }), ...sources(db) };
 }
 
 test('only an unmerged singleton succeeds once, even an identical merge stays unknown', t => {
-  const { queue } = setup(t);
+  const { queue, a, b } = setup(t);
+  const sameAuthor = { ...a, messageId: 'another-message', messageSeq: 3 };
   for (const [evidence, expected] of [
     [[a], a], [[a, a], undefined], [[a, { ...a, contentHash: b.contentHash }], undefined],
     [[a, b, a], undefined], [[a, sameAuthor, a], undefined], [[a, { ...a, messageSeq: 4 }], undefined], [[null, a], undefined], [[a, null, a], undefined],
@@ -47,7 +53,7 @@ test('only an unmerged singleton succeeds once, even an identical merge stays un
 });
 
 test('only explicit local deferral preserves evidence; transfers, attempts and recovery do not', t => {
-  const { queue } = setup(t);
+  const { queue, a } = setup(t);
   queue.wake(line, a);
   queue.release(claimed(queue), undefined, true, undefined, { localDeferral: true });
   let ids = claimed(queue);
@@ -76,7 +82,7 @@ test('only explicit local deferral preserves evidence; transfers, attempts and r
 });
 
 test('failed verification still consumes the exact source once', t => {
-  const { queue } = setup(t);
+  const { queue, a } = setup(t);
   queue.wake(line, a);
   const ids = claimed(queue);
   assert.equal(queue.takeRunInitiator(ids, source => {
@@ -87,7 +93,7 @@ test('failed verification still consumes the exact source once', t => {
 });
 
 test('an unavailable evidence read during local deferral leaves the wake due and unspent', t => {
-  const { db, queue } = setup(t);
+  const { db, queue, a } = setup(t);
   queue.wake(line, a);
   const ids = claimed(queue);
   db.exec('DROP TABLE temp.wake_initiator');
@@ -99,8 +105,38 @@ test('an unavailable evidence read during local deferral leaves the wake due and
   assert.deepEqual(queue.list(line.agentId), []);
 });
 
-test('a failed revision read cannot block enqueue, coalescing or settlement', t => {
+test('a denied data_version read at claim loses credit even if the next read would succeed', t => {
+  const { db, queue, a } = setup(t);
+  queue.wake(line, a);
+  let denied = false;
+  db.raw.setAuthorizer((action, pragma) => {
+    if (!denied && action === constants.SQLITE_PRAGMA && pragma === 'data_version') {
+      denied = true;
+      return constants.SQLITE_DENY;
+    }
+    return constants.SQLITE_OK;
+  });
+  const ids = claimed(queue);
+  assert.ok(denied);
+  assert.equal(ids.length, 1);
+  assert.equal(queue.takeRunInitiator(ids, verify), undefined);
+  queue.done(ids);
+  assert.deepEqual(queue.list(line.agentId), []);
+});
+
+test('equal data_version numbers on different connections cannot transfer credit', t => {
   const { db, queue } = setup(t);
+  const other = setup(t);
+  assert.deepEqual(db.get('PRAGMA main.data_version'), other.db.get('PRAGMA main.data_version'));
+  queue.wake(line, other.a);
+  const ids = claimed(queue);
+  assert.equal(ids.length, 1);
+  assert.equal(queue.takeRunInitiator(ids, verify), undefined);
+  queue.done(ids);
+});
+
+test('a failed revision read cannot block enqueue, coalescing or settlement', t => {
+  const { db, queue, a } = setup(t);
   let denied = false;
   db.raw.setAuthorizer((action, table, column) => {
     if (action === constants.SQLITE_READ && table === 'wakes' && column === 'ROWID') {
@@ -120,7 +156,7 @@ test('a failed revision read cannot block enqueue, coalescing or settlement', t 
 });
 
 test('a failed evidence delete cannot strand a claim or restore its evidence on release', t => {
-  const { db, queue } = setup(t);
+  const { db, queue, a } = setup(t);
   queue.wake(line, a);
   const ids = claimed(queue);
   assert.equal(ids.length, 1);
@@ -146,7 +182,7 @@ test('a failed evidence delete cannot strand a claim or restore its evidence on 
 });
 
 test('queue mutation and evidence roll back together; cancel does not transfer evidence', t => {
-  const { db, queue } = setup(t);
+  const { db, queue, a, b } = setup(t);
   queue.wake(line, a);
   assert.throws(() => db.tx(() => {
     queue.wake(line, b);
@@ -171,12 +207,28 @@ test('a second connection cannot pass stale evidence through reuse, a merge or l
   t.after(() => { other.close(); db.close(); rmSync(dir, { recursive: true, force: true }); });
   const queue = new WakeQueueImpl({ db, clock });
   const peer = new WakeQueueImpl({ db: other, clock });
-  for (const change of ['merge', 'reuse', 'requeue', 'defer', 'unrelated']) {
-    queue.wake(line, a);
+  const beforePublish = sources(db).a;
+  peer.wake({ ...line, agentId: 'other' });
+  queue.wake(line, beforePublish);
+  assert.equal(db.get('SELECT 1 FROM temp.wake_initiator'), undefined, 'an external commit between send and enqueue');
+  const first = claimed(queue);
+  assert.equal(first.length, 1);
+  assert.equal(queue.takeRunInitiator(first, verify), undefined);
+  queue.done(first);
+  for (const change of ['merge', 'reuse', 'requeue', 'defer', 'unrelated', 'legacy', 'during deferral']) {
+    queue.wake(line, sources(db).a);
+    assert.ok(db.get('SELECT 1 FROM temp.wake_initiator'), change);
     const pending = queue.list(line.agentId);
     if (change === 'reuse') {
       peer.cancel(line.agentId);
-      peer.wake(line, b);
+      peer.wake(line, sources(other).b);
+    } else if (change === 'legacy') {
+      // The older writer's indexed update alone, without a separate message commit.
+      assert.equal(other.run('UPDATE wakes SET due_at = due_at WHERE id = ?', [pending[0].id]).changes, 1);
+    } else if (change === 'during deferral') {
+      const ids = claimed(queue);
+      peer.wake({ ...line, agentId: 'other' });
+      queue.release(ids, undefined, true, undefined, { localDeferral: true });
     } else if (change === 'requeue') peer.release(claimed(peer), undefined, true);
     else if (change === 'unrelated') peer.wake({ ...line, agentId: 'other' });
     else peer.wake(line);
@@ -184,7 +236,8 @@ test('a second connection cannot pass stale evidence through reuse, a merge or l
     if (change === 'defer') queue.release(claimed(queue), undefined, true, undefined, { localDeferral: true });
     const ids = claimed(queue);
     assert.equal(ids.length, 1);
-    assert.equal(queue.takeRunInitiator(ids, verify)?.messageId, change === 'unrelated' ? a.messageId : undefined, change);
+    assert.equal(db.get('SELECT 1 FROM temp.wake_initiator'), undefined, `discarded at claim: ${change}`);
+    assert.equal(queue.takeRunInitiator(ids, verify), undefined, change);
     queue.done(ids);
     assert.deepEqual(peer.list(line.agentId), []);
   }
@@ -198,6 +251,7 @@ test('opening the same database loses evidence but keeps the original durable wa
   try {
     migrate(first);
     const queue = new WakeQueueImpl({ db: first, clock });
+    const { a } = sources(first);
     queue.wake(line, a);
     assert.equal(first.get("SELECT name FROM main.sqlite_schema WHERE name = 'wake_initiator'"), undefined);
     assert.equal(JSON.stringify(queue.list(line.agentId)).includes(a.memberId), false);

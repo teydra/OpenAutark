@@ -9,8 +9,13 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ingressSnapshot } from '../../../src/runtime/store/run-initiator.ts';
 import { PeopleService } from '../../../src/runtime/people/service.ts';
 
-for (const merge of [false, true]) {
-  test(merge ? 'shared wake loses attribution when a second connection merges input' : 'shared wake credits an unchanged singleton', async t => {
+for (const [scenario, name] of [
+  ['singleton', 'credits an unchanged singleton'],
+  ['current', 'loses attribution when a second connection merges input'],
+  ['legacy', 'loses attribution when an older writer merges in place'],
+  ['planning', 'loses attribution on an external commit after selection and before run insertion'],
+] as const) {
+  test(`shared wake ${name}`, async t => {
     const tmp = tempDir();
     const file = join(tmp.dir, 'shared.sqlite');
     const db = new Db(file);
@@ -28,25 +33,46 @@ for (const merge of [false, true]) {
     services.people = people;
     people.ensureOwner();
     const authorId = people.save({ name: 'Member A' }).id;
-    const chat = w.chats.create({ agentIds: ['ag_tom'], people: [authorId], createdBy: 'human' });
+    const secondId = people.save({ name: 'Member B' }).id;
+    const chat = w.chats.create({ agentIds: ['ag_tom'], people: [authorId, secondId], createdBy: 'human' });
     const line = { conversationId: chat.id, authorId, authorKind: 'human' as const };
     const first = w.chats.send({ ...line, body: 'Original input' }, { memberId: authorId });
     assert.equal(db.get('SELECT message_id FROM temp.wake_initiator')?.message_id, first.id);
     const pending = peer.wakes.list('ag_tom');
     assert.equal(pending.length, 1);
+    const merge = scenario === 'current' || scenario === 'legacy';
     if (merge) {
-      peer.chats.send({ ...line, body: 'Additional input' }, { memberId: authorId });
+      const additional = { ...line, authorId: secondId, body: 'Additional input' };
+      if (scenario === 'legacy') {
+        // Protected base 2f2d5f83 wrote the message, then merged the wake with this in-place UPDATE.
+        const [wake] = pending;
+        const stored = () => other.get('SELECT rowid, * FROM wakes WHERE id = ?', [wake.id]);
+        const before = stored();
+        peer.chats.send({ ...additional, deliver: false });
+        assert.equal(other.run(
+          `UPDATE wakes SET reason = ?, note = ?, due_at = ?, conversation_id = ?, task_id = ?, created_at = ?, attempts = ?,
+             source = ?, source_label = ?, mail_origin = ? WHERE id = ?`,
+          [wake.reason, wake.note ?? null, wake.dueAt, chat.id, null, wake.createdAt, wake.attempts, null, null, null, wake.id],
+        ).changes, 1);
+        assert.deepEqual(stored(), before, 'even the rowid and all stored fields are unchanged');
+      } else peer.chats.send(additional, { memberId: secondId });
       assert.deepEqual(w.wakes.list('ag_tom'), pending, 'same key, clock and visible wake fields');
     }
+    let planningWrites = 0;
+    if (scenario === 'planning') services.subconscious.beforeTurn = async () => {
+      planningWrites = other.run('UPDATE wakes SET due_at = due_at WHERE claimed_at IS NOT NULL').changes;
+      return undefined;
+    };
     try {
       w.start();
       await w.settle();
+      if (scenario === 'planning') assert.equal(planningWrites, 1);
       assert.equal(w.turns.length, 1);
       assert.match(w.turns[0].input, /Original input/);
       if (merge) assert.match(w.turns[0].input, /Additional input/);
       assert.ok(w.wakes.list('ag_tom').every(wake => !wake.claimedAt && wake.reason !== 'message'));
       const row = db.get('SELECT initiator_person_id FROM runs WHERE id = ?', [w.turns[0].runId]);
-      assert.equal(row?.initiator_person_id, merge ? null : authorId);
+      assert.equal(row?.initiator_person_id, scenario === 'singleton' ? authorId : null);
     } finally {
       w.crash();
       await w.dispatcher.stop();

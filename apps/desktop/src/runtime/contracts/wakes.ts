@@ -5,8 +5,10 @@ import type { WakeReason } from '../../shared/model/runs.ts';
 /** Private ingress evidence: the stable member ID checked by the authenticated send handler. */
 export type RunInitiatorEvidence = Readonly<{ memberId: string }>;
 
-/** Snapshot taken inside the authenticated send transaction, before publishing. No run exists yet. */
-export type WakeInitiatorEvidence = RunInitiatorEvidence & Readonly<{ messageId: string; messageSeq: number; contentHash: string }>;
+/** Snapshot taken inside the authenticated send transaction. The connection version stays local and transient. */
+export type WakeInitiatorEvidence = RunInitiatorEvidence & Readonly<{
+  messageId: string; messageSeq: number; contentHash: string; dbVersion: string;
+}>;
 
 /** Private binding to the single claimed input, retained through asynchronous turn planning. */
 export type ClaimedWakeInitiator = WakeInitiatorEvidence & Readonly<{ wakeId: string; claimedAt: number; wakeRevision: string }>;

@@ -13,6 +13,7 @@ import path from 'node:path';
 import { agent, FakeTimers } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
+import { connectionVersion } from '../../../src/runtime/store/run-initiator.ts';
 import { homeElsewhere, TAKEOVER_MS } from '../../../src/runtime/devices/sync/home.ts';
 import { UPDATE_GRACE_MS } from '../../../src/shared/model/launch.ts';
 import { placeSchedules } from '../../../src/runtime/devices/sync/tables.ts';
@@ -88,7 +89,8 @@ test('local takeover clears queued attribution before publishing the lease, with
   try {
     away(net, 'dev_h');
     c.h.wakes.wake({ agentId: MARA, reason: 'message', conversationId: 'test-chat' },
-      { memberId: 'per_1a2b3c4d', messageId: 'test-message', messageSeq: 1, contentHash: 'a'.repeat(64) });
+      { memberId: 'per_1a2b3c4d', messageId: 'test-message', messageSeq: 1, contentHash: 'a'.repeat(64),
+        dbVersion: c.h.db.tx(() => connectionVersion(c.h.db)) });
     await settle();
     const evidenceCount = () => c.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM temp.wake_initiator')?.n;
     assert.equal(evidenceCount(), 1, 'this wake has local evidence that never crossed a device');

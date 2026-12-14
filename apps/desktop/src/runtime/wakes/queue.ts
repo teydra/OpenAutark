@@ -31,7 +31,7 @@ function mailJson(origin: Origin | undefined): string | null {
 const MAX_NOTE = 4000;
 const CLAIMED = '.'; // claimed id = `<coalesce id>.<unique>`
 const evidenceUnavailable = new WeakSet<Db>();
-const EVIDENCE = `id AS wakeId, claimed_at AS claimedAt, revision AS wakeRevision,
+const EVIDENCE = `id AS wakeId, claimed_at AS claimedAt, revision AS wakeRevision, db_version AS dbVersion,
   member_id AS memberId, message_id AS messageId, message_seq AS messageSeq, content_hash AS contentHash`;
 
 function toWake(row: Row): Wake {
@@ -97,7 +97,7 @@ export class WakeQueueImpl implements WakeQueue {
     // there is nothing to restore after a process restart or to export with a wake.
     this.withEvidence(() => this.db.exec(`
       CREATE TEMP TABLE IF NOT EXISTS wake_initiator (
-        id TEXT PRIMARY KEY, revision TEXT NOT NULL, claimed_at INTEGER,
+        id TEXT PRIMARY KEY, revision TEXT NOT NULL, db_version TEXT NOT NULL, claimed_at INTEGER,
         member_id TEXT NOT NULL, message_id TEXT NOT NULL, message_seq INTEGER NOT NULL, content_hash TEXT NOT NULL
       );
     `));
@@ -204,7 +204,14 @@ export class WakeQueueImpl implements WakeQueue {
           [id, now, wake.id],
         ).changes;
         if (changes) {
-          this.withEvidence(() => this.db.run('UPDATE temp.wake_initiator SET id = ?, claimed_at = ? WHERE id = ?', [id, now, wake.id]));
+          // An already-open older writer can merge in place without changing even the rowid.
+          // Check the original connection version and the actual claim before releasing the writer lock.
+          this.withEvidence(() => {
+            const source = this.db.get<ClaimedWakeInitiator>(
+              `UPDATE temp.wake_initiator SET id = ?, claimed_at = ? WHERE id = ? AND claimed_at IS NULL RETURNING ${EVIDENCE}`,
+              [id, now, wake.id]);
+            if (source && !matchesClaimedWake(this.db, source)) this.forgetInitiator(id);
+          });
           claimed.push({ ...wake, id, claimedAt: now, attempts: wake.attempts + 1 });
         }
       }
@@ -328,8 +335,8 @@ export class WakeQueueImpl implements WakeQueue {
       if (!this.db.run('UPDATE OR IGNORE wakes SET rowid = -(random() & 9007199254740991) WHERE id = ?', [id]).changes) return;
       const revision = wakeRevision(this.db, id, source);
       if (revision) this.db.run(
-        'INSERT INTO temp.wake_initiator (id, revision, member_id, message_id, message_seq, content_hash) VALUES (?, ?, ?, ?, ?, ?)',
-        [id, revision, source.memberId, source.messageId, source.messageSeq, source.contentHash],
+        'INSERT INTO temp.wake_initiator (id, revision, db_version, member_id, message_id, message_seq, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [id, revision, source.dbVersion, source.memberId, source.messageId, source.messageSeq, source.contentHash],
       );
     });
   }
