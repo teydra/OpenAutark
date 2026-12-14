@@ -4,9 +4,8 @@
 // (and forks) with its native shells off. A command runs through Autark's shell.exec instead, whose output reaches the
 // model only masked: a catalog value as its secret:// handle, a key by its shape as ‹secret:…›. So the model's request
 // (the tool result Codex is sent), the run journal and the chat line (the model's answer quoting the output) carry markers
-// only. A journal row from before – a native shell call with the raw output – is never replayed into a rebuilt session.
-// Red on main before 0.3.19 (6fa75ef): Bash in --tools, no shell switches in thread/start or thread/fork, the old row
-// replayed. Owns: these assertions only. Never: a real key – the values below are synthetic; never a real binary or shell.
+// only. A journal row from before – a native shell call with the raw output – counts as legacy and is shown to no model.
+// Red on main before 0.3.19 (6fa75ef): Bash in --tools, no shell switches in thread/start or thread/fork. Owns: these assertions only. Never: a real key – the values below are synthetic; never a real binary or shell.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -16,10 +15,8 @@ import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { fileTools, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { responseItems } from '../../../src/runtime/engines/codex/rebuild.ts';
-import { transcriptMessages } from '../../../src/runtime/engines/claude/transcript.ts';
+import { legacyNativeShell } from '../../../src/runtime/engines/call-rules.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { RebuildItem } from '../../../src/runtime/engines/types.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { claudeAccount, claudeSetup, kindOf } from './claude-fixture.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
@@ -146,20 +143,10 @@ test('18.11: shell.exec returns a catalog value and a live key only as markers �
   await e.dispose();
 });
 
-test('18.11: a journal row of a native shell call from before is never replayed into a rebuilt Claude or Codex session', () => {
-  const leaked = `DATABASE_PASSWORD=${CATALOG}\nSTRIPE_SECRET_KEY=${STRIPE}\n`;
-  const items: RebuildItem[] = [
-    { itemId: 'm1', kind: 'm', role: 'user', text: '[18.11. 10:00] Alex: check the payment setup' },
-    { itemId: 't2', kind: 't', role: 'tool', text: '', call: { own: true, name: 'Bash', args: { command: 'cat .env' }, callId: 'toolu_1', output: leaked }, origin: { engine: 'claude' } },
-    { itemId: 't3', kind: 't', role: 'tool', text: '', call: { own: true, name: 'shell', args: { command: ['cat', '.env'] }, callId: 'call_2', output: leaked }, origin: { engine: 'codex' } },
-    { itemId: 'a4', kind: 'a', role: 'assistant', text: 'The payment setup is complete.' },
-  ];
-  const offered = new Set(['shell.exec']);
-  const claude = JSON.stringify(transcriptMessages(items, { offered, accountId: 'acc_claude', model: 'claude-opus-5-5', platform: 'win32' }));
-  const codex = JSON.stringify(responseItems(items, { offered, accountId: 'acc_test', model: 'gpt-test', platform: 'win32' }));
-  for (const [name, text] of [['Claude', claude], ['Codex', codex]]) {
-    assert.ok(!raw(text), `${name}: no raw value`);
-    assert.ok(!text.includes('cat .env'), `${name}: not even the command`);
-    assert.match(text, /payment setup is complete/, `${name}: the rest of the history stays`);
-  }
+test('18.11: a journal row of a native shell call from before counts as legacy', () => {
+  assert.equal(legacyNativeShell({ name: 'Bash' }, 'claude'), true);
+  assert.equal(legacyNativeShell({ name: 'shell' }, 'codex'), true);
+  assert.equal(legacyNativeShell({ name: 'exec' }, 'codex'), true, 'a script row without the row mark');
+  assert.equal(legacyNativeShell({ name: 'exec', managed: true }, 'codex'), false);
+  assert.equal(legacyNativeShell({ name: 'shell.exec' }, 'codex'), false);
 });

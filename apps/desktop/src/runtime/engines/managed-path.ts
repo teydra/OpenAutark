@@ -1,16 +1,15 @@
 // The persistent mark of a native Claude/Codex session (0.3.19, the masked engine shell; table managed_paths, migration 114):
-// where Autark left the session's native transcript when its own write of it ended – a turn, a fork's first turn, a revert,
-// a rebuild. A row is 'pending' from the start of such a write until its end and 'ready' once the transcript was measured
+// where Autark left the session's native transcript when its own write of it ended – a turn or a fork's first turn. A row is 'pending' from the start of such a write until its end and 'ready' once the transcript was measured
 // after the write: its exact size in bytes and the SHA-256 of its last TAIL_BYTES (read twice apart until the size holds
 // still – the engine may still be flushing; never the file's mtime). With it go the masker version Autark ran the session's
 // shell under, the engine's CLI version, this PC's device id and the catalog epoch (stored only, not evaluated yet).
 // After a restart a session resumes natively only when its row is 'ready', from this PC, written under a verified masker
 // and CLI version (verifiedCli), and the transcript is exactly as measured; anything else – a missing row, 'pending', a
-// transcript that grew or changed, an unknown version – is cold: the session starts anew from the filtered Autark history.
+// transcript that grew or changed, an unknown version – is cold: a new session starts.
 // A wrong answer here may only ever mean cold. The mark is no promise that a transcript holds no secret – only that Autark
 // was the last to write it, under its managed shell.
 // Owns: the rows, the measuring, the verified version lists. Never: reads a transcript's content beyond its tail's hash,
-// decides how a session is rebuilt, or travels to another PC (devices/sync never carries the table).
+// decides how a new session starts, or travels to another PC (devices/sync never carries the table).
 
 import { createHash } from 'node:crypto';
 import { promises as fsp } from 'node:fs';

@@ -5,15 +5,7 @@
 // Owns: those two forms. Never: runs a call, or changes what a call said.
 
 import { traceCallId, type TraceCall } from '../../shared/model/subconscious.ts';
-import type { RebuildItem, TurnInputItem } from './types.ts';
-
-/** The calls as rebuild items: each a real call of ours with its output. */
-export function traceItems(calls: readonly TraceCall[], runId: string): RebuildItem[] {
-  return calls.map((call, index) => ({
-    itemId: `trace${index}`, kind: 't', role: 'tool', text: call.output,
-    call: { name: call.tool, args: call.args, callId: traceCallId(runId, index), output: call.output },
-  }));
-}
+import type { TurnInputItem } from './types.ts';
 
 /** The fallback: one input item shaped like the calls and their outputs. */
 export function traceInput(calls: readonly TraceCall[]): TurnInputItem {

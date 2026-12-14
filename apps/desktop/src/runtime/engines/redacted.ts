@@ -2,7 +2,7 @@
 // it is about to send through the vault's redactor first – every stored secret value becomes its handle `secret://<id>`.
 // That is the whole input of a model call: the system prompt and the turn's live context, the turn's input (the full
 // history for an engine without sessions), the subconscious's trace, each tool output that goes back (callTool), a steer,
-// a told call, a kept conversation's start and a rebuilt session's history. One pass of the vault's known values over each
+// a told call and a kept conversation's start. One pass of the vault's known values over each
 // text (secrets/redact.ts: a value under 8 characters only right after a secret label); nothing else is changed, and an
 // engine's own tools' outputs never pass Autark (their CLI reads them itself).
 // Every mode alike. A redactor that fails leaves the text as it is (the other redaction points still ran before).
@@ -10,14 +10,14 @@
 
 import type { ToolOutput } from '../tools/types.ts';
 import type { TraceCall } from '../../shared/model/subconscious.ts';
-import type { Engine, EngineTurnInput, RebuildItem, TurnInputItem } from './types.ts';
+import type { Engine, EngineTurnInput, TurnInputItem } from './types.ts';
 
 /** What the wrapper reads at each call: the vault's redactor, or undefined (nothing known – the text goes as it is). */
 export type RedactLookup = () => ((text: string) => string) | undefined;
 
 const MAX_DEPTH = 12;
 
-type Args<K extends 'steer' | 'tell' | 'keepOpen' | 'rebuild'> = Parameters<NonNullable<Engine[K]>>;
+type Args<K extends 'steer' | 'tell' | 'keepOpen'> = Parameters<NonNullable<Engine[K]>>;
 
 /** `engine` with every text it would send to its model passed through `lookup`'s redactor first. */
 export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
@@ -39,11 +39,6 @@ export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
     ...(out.structured === undefined ? {} : { structured: deep(out.structured) }),
   });
   const system = (prompt: { stable: string; volatile: string }) => ({ stable: clean(prompt.stable), volatile: clean(prompt.volatile) });
-  const rebuilt = (one: RebuildItem): RebuildItem => ({
-    ...one, text: clean(one.text), ...(one.stamp !== undefined ? { stamp: clean(one.stamp) } : {}), ...(one.calls !== undefined ? { calls: clean(one.calls) } : {}),
-    ...(one.call ? { call: { ...one.call, args: deep(one.call.args), output: clean(one.call.output) } } : {}),
-  });
-
   const run = (input: EngineTurnInput) => engine.run({
     ...input,
     system: system(input.system),
@@ -58,7 +53,6 @@ export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
     ...(engine.steer ? { steer: (...[runId, text, ...rest]: Args<'steer'>) => engine.steer!(runId, clean(text), ...rest) } : {}),
     ...(engine.tell ? { tell: (...[runId, told, ...rest]: Args<'tell'>) => engine.tell!(runId, call(told), ...rest) } : {}),
     ...(engine.keepOpen ? { keepOpen: (...[input, ...rest]: Args<'keepOpen'>) => engine.keepOpen!({ ...input, system: system(input.system) }, ...rest) } : {}),
-    ...(engine.rebuild ? { rebuild: (...[input, ...rest]: Args<'rebuild'>) => engine.rebuild!({ ...input, system: system(input.system), items: input.items.map(rebuilt) }, ...rest) } : {}),
   };
   return new Proxy(engine, {
     get(target, key) {

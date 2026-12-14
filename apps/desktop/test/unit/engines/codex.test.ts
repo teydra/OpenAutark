@@ -301,7 +301,7 @@ test('codex: listModels filters hidden and normalizes efforts; checkAccount read
   assert.equal(fake.calls.length, 2);
   assert.ok(fake.calls.every((call) => call.child.stdin.writableEnded), 'each reading\'s process ended right after it');
   // with a running server (work started it) both read on it
-  await e.rebuildVersion(account());
+  await e.prewarm(account());
   await e.listModels(account());
   await e.checkAccount(account());
   assert.equal(fake.calls.length, 3, 'one more process, for the work');
@@ -388,7 +388,7 @@ test('B-080: Codex\'s "no rollout found" for thread/delete means the thread is g
   assert.equal(threadGone(new RpcError(-32601, 'method not found')), false);
   const fake = appServer();
   const e = engine(fake.spawn);
-  await e.rebuildVersion(account()); // the server is up (work started it; a reading's process would end right after)
+  await e.prewarm(account()); // the server is up (work started it; a reading's process would end right after)
   const child = fake.calls[0].child;
   const answer = child.onLine!;
   child.onLine = (msg, self) => {

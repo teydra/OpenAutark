@@ -16,8 +16,6 @@ export interface EngineCaps {
   structured: boolean; // supports output schemas for decisions
   ownTools: boolean; // brings its own shell/file/web tools (codex, claude, acp)
   fork?: boolean; // B-057: can fork a native session of the same account into a new one (Engine.fork – Codex thread/fork, Claude --fork-session)
-  rebuild?: boolean; // can start a native session from the context ledger (Engine.rebuild)
-  revert?: boolean; // rebuild can keep the session, cut its history before a recorded turn and add the tail (EngineRebuildInput.revert)
   trace?: boolean; // shows EngineTurnInput.trace as real tool calls itself (else the executor puts a tool-call-shaped block into the input)
 }
 
@@ -29,69 +27,6 @@ export interface EngineForkInput { runId: string; agentId: string; account: Acco
   lastTurn?: string }
 /** The new session's ref (and generation, when the engine numbers them). */
 export interface EngineForkResult { ref: string; generation?: number }
-
-// ---- Native rebuild of a session from the context ledger ----
-
-/**
- * One item of the ledger's view a rebuild replays (agents/rebuild-items.ts maps the view onto it). `text` is the original or
- * condensed text; `stamp` a condensed item's restore stamp (appended verbatim). `call`: a tool call with its output – `own`: an
- * engine-native one, else one of ours. `nested`: a call made inside a code-mode script (never replayed); `calls`: on a script
- * call (Codex `exec`), one short line naming the calls it made inside.
- */
-export interface RebuildItem {
-  itemId: string;
-  kind: string; // m | t | s | r | a | f | c (a hand-over: replayed as my own text)
-  role: 'user' | 'assistant' | 'tool';
-  text: string;
-  stamp?: string;
-  /** managed (0.3.19): the call ran through Autark's masked shell path (a Codex script call on a thread without native shell) – set per journal row where it was written, never derived from a session's mark. */
-  call?: { name: string; args: unknown; callId: string; output: string; own?: boolean; ok?: boolean; managed?: true };
-  origin?: { engine?: string; model?: string; accountId?: string };
-  reasoning?: { signature?: string; encrypted?: string };
-  nested?: boolean;
-  calls?: string;
-}
-
-export interface EngineRebuildInput {
-  runId: string;
-  agentId: string;
-  account: Account;
-  model: string; // provider model id of the coming turn
-  cwd: string;
-  items: RebuildItem[];
-  /** The turn's native dynamic tools (the new session starts with exactly these). */
-  tools: ToolSpec[];
-  /** Every tool name the turn offers (native and through the hub). */
-  toolNames: string[];
-  /** The turn's prompt: the new session starts with `stable` as its system prompt; `volatile` goes in its first turn's input. */
-  system: { stable: string; volatile: string };
-  /** The new session's generation (the superseded one's + 1). */
-  generation: number;
-  /** This CLI version's probe (agents/rebuild.ts keeps it per version). */
-  probe?: RebuildProbe;
-  /**
-   * caps.revert: keep session `ref`, cut its history before `beforeTurn` (that turn and every later one go) and add `items` –
-   * only the tail from that turn on – so the provider's prompt cache keeps the prefix. Throws when the engine refuses; the
-   * executor then starts a new session as without it.
-   */
-  revert?: { ref: string; beforeTurn: string };
-}
-
-export interface EngineRebuildResult { ref: string; generation: number; items: number }
-
-/** A rebuild tier's probe for one CLI version: cheap, model-free (Codex: start, inject, list, delete; Claude: resume a written transcript). */
-export interface RebuildProbe {
-  version: string;
-  ok: boolean;
-  reason?: string;
-  /** Codex: 'count' – thread/items/list lists injected items before a turn (the rebuild checks them); 'accepted' – it does not. */
-  verify?: 'count' | 'accepted';
-  /** Claude: 'path' – `--resume <transcript.jsonl>`; 'project' – the app's own home with a fixed CLAUDE_CODE_PROJECT_DIR_NAME. */
-  tier?: 'path' | 'project';
-  /** Codex: thread/inject_items takes code mode's custom_tool_call items – an `exec` call replays natively (else a note). */
-  custom?: boolean;
-  at: number;
-}
 
 export type TurnInputItem =
   | { type: 'text'; text: string }
@@ -164,7 +99,7 @@ export interface EngineTurnInput {
   /** Resume target (engines with sessions); `contextTokens`: the engine's own count of it after its last request (Codex tells a repeat of that request's usage by it). */
   session?: { ref: string; generation: number; contextTokens?: number };
   /** `stable`: the system prompt, the same text for every session of an agent while its key holds. `volatile`: the live context
-   *  for this turn (all of it on a new or rebuilt session, what changed on a resumed one) – every engine sends it as the first
+   *  for this turn (all of it on a new session, what changed on a resumed one) – every engine sends it as the first
    *  block of this turn's input (shared.ts contextText), never in a system prompt or instructions. */
   system: { stable: string; volatile: string };
   input: TurnInputItem[]; // only what is new for this turn (or the full projection for stateless engines)
@@ -291,7 +226,6 @@ export interface Engine {
   /**
    * Wave 2 (privacy, optional): deletes one native session the app started, through the provider's
    * official API (Codex: app-server `thread/delete`); 'missing' when the provider has it no more.
-   * B-048 E2: Claude Code deletes the transcript the app wrote and the CLI's own transcript of that session id.
    */
   deleteSession?(account: Account, ref: string): Promise<'deleted' | 'missing'>;
   /**
@@ -300,12 +234,6 @@ export interface Engine {
    * caller starts the session anew from the filtered history. Absent: every ref may resume (engines without a native shell).
    */
   managedResume?(account: Account, ref: string): Promise<boolean>;
-  /** caps.rebuild: starts a new native session holding `items` as its history; throws when it cannot (the executor falls back). */
-  rebuild?(input: EngineRebuildInput): Promise<EngineRebuildResult>;
-  /** The CLI version the rebuild probe is kept for (undefined: unknown – the probe runs every process). */
-  rebuildVersion?(account: Account): Promise<string | undefined>;
-  /** The cheap, model-free probe of the rebuild for this CLI version. */
-  probeRebuild?(account: Account, cwd: string): Promise<RebuildProbe>;
   /** B-057 (caps.fork): a new native session holding the parent session's history; throws when it cannot (the split falls back). */
   fork?(input: EngineForkInput): Promise<EngineForkResult>;
   /** B-057 (splits/release.ts): a released split session leaves a shared process's memory (Codex app-server: thread/unsubscribe); its stored history stays for the session sweep. Never starts a process. */
