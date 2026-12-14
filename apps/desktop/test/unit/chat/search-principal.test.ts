@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { ChatService, RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { Bus } from '../../../src/runtime/bus.ts';
 import { ConversationRepo } from '../../../src/runtime/chat/conversation-repo.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
+import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { searchChats } from '../../../src/runtime/tools/builtin/chat-search.ts';
 import { guestContext } from '../../../src/runtime/tools/guest.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
+import { localAgentTurn, text, type ToolContext } from '../../../src/runtime/tools/types.ts';
 
 const agent = { id: 'ag_ada', name: 'Ada' } as Agent;
 const runId = 'run_search';
@@ -22,7 +24,6 @@ function runtime(rankedSearch: boolean) {
     org: { get: (id: string) => id === agent.id ? agent : undefined },
     settings: { get: () => ({ chat: { rankedSearch }, profile: { timezone: 'UTC' } }) },
     clock: { now: () => 1 },
-    runs: { item: () => ({ id: 'ri_search' }) },
     log: { warn() {} },
   } as unknown as RuntimeServices;
   const registry = new Registry({ services: () => services });
@@ -31,16 +32,32 @@ function runtime(rankedSearch: boolean) {
 }
 
 for (const rankedSearch of [false, true]) {
-  test(`chat.search (ranked=${rankedSearch}) allows a local member across chats and in one chat`, async t => {
+  test(`chat.search (ranked=${rankedSearch}) rejects an agent archived after the turn started`, async t => {
+    const { services, registry } = runtime(rankedSearch);
+    const turn = { ...base, ...localAgentTurn(services, agent, runId) };
+    t.mock.method(services.org, 'get', () => ({ ...agent, archivedAt: 0 }));
+    const args = { query: 'orchid' };
+    await assert.rejects(searchChats.run(args, { ...turn, services }), { code: 'forbidden' });
+    const run = t.mock.method(registry.get(searchChats.name)!, 'run');
+    const output = await registry.call(searchChats.name, args, turn, '');
+    assert.equal(output.isError, true);
+    assert.match(JSON.stringify(output), /verified agent/);
+    assert.equal(run.mock.callCount(), 0);
+  });
+
+  test(`chat.search (ranked=${rankedSearch}) searches across chats and in one chat without replay after membership ends`, async t => {
     const { services, registry } = runtime(rankedSearch);
     const db = new Db(':memory:');
     services.db = db;
     t.after(() => db.close());
     migrate(db);
+    services.runs = new Journal({ db, bus: new Bus(), clock: services.clock });
+    services.runs.start({ id: runId, agentId: agent.id, trigger: 'manual' });
     const conversations = new ConversationRepo(db);
     const messages = new MessageRepo(db);
     conversations.insert({ id: chatId, title: 'Garden', titleNamed: true, createdBy: 'human', pinned: false, settings: {}, lastSeq: 1, createdAt: 1, updatedAt: 1 });
-    conversations.upsertMember({ conversationId: chatId, memberId: agent.id, kind: 'agent', role: 'member', readSeq: 0, joinedAt: 1 });
+    const member = { conversationId: chatId, memberId: agent.id, kind: 'agent', role: 'member', readSeq: 0, joinedAt: 1 } as const;
+    conversations.upsertMember(member);
     messages.insert({
       id: 'msg_iris', conversationId: chatId, seq: 1, authorId: 'human', authorKind: 'human', kind: 'text',
       body: 'orchid garden', attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: 1,
@@ -56,10 +73,37 @@ for (const rankedSearch of [false, true]) {
     } as ChatService;
     const turn = { ...base, ...localAgentTurn(services, agent, runId) };
     const query = rankedSearch ? 'orchid river' : 'orch gard';
-    for (const args of [{ query }, { query, chatId }]) {
+    const searches = [{ query }, { query, chatId }];
+    for (const args of searches) {
       const output = await registry.call(searchChats.name, args, turn, args.chatId ?? 'all');
       assert.match(JSON.stringify(output), /orchid garden/);
     }
+
+    assert.ok(conversations.leave(chatId, agent.id, 2));
+    // Keep only the result for the single-chat call, as if its call row failed to journal.
+    assert.equal(db.run('DELETE FROM run_items WHERE idem_key = ?', [`${runId}:${chatId}`]).changes, 1);
+    const reads = t.mock.method(db, 'get');
+    const search = t.mock.method(services.chats, 'search');
+    for (const args of searches) {
+      const replay = await registry.call(searchChats.name, args, turn, args.chatId ?? 'all');
+      assert.equal(replay.isError, true);
+      assert.match(JSON.stringify(replay), /withheld/);
+      assert.doesNotMatch(JSON.stringify(replay), /orchid garden/);
+    }
+    assert.equal(search.mock.callCount(), 0);
+    const journalReads = reads.mock.calls.map(call => call.arguments[0]).filter(sql => /\brun_items\b/i.test(sql));
+    assert.ok(journalReads.length > 0);
+    for (const sql of journalReads) assert.match(sql, /^SELECT 1 AS hit FROM run_items/i);
+
+    const left = await registry.call(searchChats.name, { query }, turn, 'left');
+    assert.ok(!left.isError);
+    assert.deepEqual(left.content, text('No matches.').content);
+    conversations.upsertMember({ ...member, joinedAt: 3 });
+    const retry = await registry.call(searchChats.name, { query }, turn, 'all');
+    assert.match(JSON.stringify(retry), /withheld/, 'even a current member needs a fresh call id');
+    const fresh = await registry.call(searchChats.name, { query, chatId }, turn, 'fresh');
+    assert.match(JSON.stringify(fresh), /orchid garden/);
+    assert.equal(search.mock.callCount(), 2);
   });
 
   test(`chat.search (ranked=${rankedSearch}) denies guests, foreign turns and unverified callers before readers`, async () => {

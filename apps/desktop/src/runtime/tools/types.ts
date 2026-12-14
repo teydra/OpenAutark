@@ -107,13 +107,15 @@ export function localAgentTurn(services: RuntimeServices, agent: Agent, runId: s
   return { agent, runId, [LOCAL_TURN]: { org: services.org, agent, agentId: agent.id, runId } };
 }
 
-/** Recheck the turn binding and that its agent still belongs to this company. */
+/** Recheck the turn binding and that its agent is still active in this company. */
 export function localAgentId(ctx: ToolContext): string | undefined {
   const turn = ctx[LOCAL_TURN];
   if (!turn || ctx.fromPc !== undefined || !turn.org || turn.org !== ctx.services.org) return undefined;
   if (!turn.runId || turn.runId !== ctx.runId || turn.agent !== ctx.agent || turn.agentId !== ctx.agent?.id) return undefined;
   const id = turn.agentId;
-  return typeof id === 'string' && id.trim() && turn.org.get(id)?.id === id ? id : undefined;
+  if (typeof id !== 'string' || !id.trim()) return undefined;
+  const agent = turn.org.get(id);
+  return agent?.id === id && agent.archivedAt === undefined ? id : undefined;
 }
 
 /** B-054: longest ToolContext.wakeNote. */

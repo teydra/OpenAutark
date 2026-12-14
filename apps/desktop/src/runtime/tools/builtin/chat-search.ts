@@ -11,6 +11,8 @@ export const searchChats = defineTool<{ query: string; chatId?: string; limit?: 
   inputSchema: { type: 'object', properties: { query: { type: 'string', minLength: 1 }, chatId: { type: 'string', description: 'One chat; default all of mine.' }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['query'], additionalProperties: false },
   category: 'read',
   localAgentOnly: true,
+  // Membership may have changed, and cached excerpts cannot be revalidated.
+  suppressResultReplay: () => true,
   needs: {},
   describe: (args) => internal(`Search chats for "${clip(args.query, 60)}"`),
   async run(args, ctx) {

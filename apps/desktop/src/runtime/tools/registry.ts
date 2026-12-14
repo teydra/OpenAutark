@@ -235,8 +235,14 @@ export class Registry implements ToolRegistry {
       const output = await running;
       return tool.suppressResultReplay?.() ? failure(WITHHELD_RESULT) : output;
     }
-    const cached = cachedResult(services, `${idemKey}:result`);
-    if (cached) return tool.suppressResultReplay?.() ? failure(WITHHELD_RESULT) : cached;
+    const resultKey = `${idemKey}:result`;
+    if (tool.suppressResultReplay?.()) {
+      // Check only existence, even if the journal lost the corresponding call row.
+      if (journaled(services, resultKey)) return failure(WITHHELD_RESULT);
+    } else {
+      const cached = cachedResult(services, resultKey);
+      if (cached) return cached;
+    }
     if (journaled(services, idemKey)) return failure(CUT_OFF);
 
     let action: ActionDescription = { summary: name, external: false };
