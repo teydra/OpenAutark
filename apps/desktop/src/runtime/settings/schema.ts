@@ -34,7 +34,6 @@ export const NAV_ORDER_MAX = 20;
 /** preferences.declinedLogins: the most keys kept, and the longest key. */
 export const DECLINED_LOGINS_MAX = 100;
 export const DECLINED_LOGIN_CHARS = 200;
-
 /** B-078: profile.notes, the AI's note on how the person wants to be spoken to. */
 export const NOTES_MAX = 600;
 
@@ -102,8 +101,9 @@ const fromPc = (name: keyof PcDefaults) => (pc: PcDefaults) => pc[name];
 /** One model use of the Models section (shared/model/models-uses.ts): "auto" (the app takes what is connected; Settings › Models and, for decision and embeddings the tool app.status, else wf call models.uses, name that model) or a model id; work also a plan, media also "off", tts, speech, embeddings and voice also "local", image also "codex"; speech "auto" = Text to speech's choice. */
 const useKey = (use: ModelUse): KeyDef => {
   const names = use === 'decision' || use === 'embeddings' ? 'Settings › Models and the tool app.status name that model' : 'Settings › Models and wf call models.uses name that model';
-  const auto = use === 'speech' ? '"auto" (speaks with what Text to speech takes)' : `"auto" (the app takes what is connected; ${names})`;
-  const local = use === 'voice' ? ', or "local" (calls on this PC\'s speech)' : use === 'embeddings' ? ', or "standard" / "small" (this PC\'s own model; "auto" takes Standard from about 8 GB of RAM, else Small)' : use === 'tts' || use === 'speech' ? ', or "local" (this PC)' : '';
+  const auto = use === 'embeddings' ? `"auto" (this PC's own model by RAM, Large from 28,000 MB, Standard from 7,000 MB, otherwise Small. ${names})`
+    : use === 'speech' ? '"auto" (speaks with what Text to speech takes)' : `"auto" (the app takes what is connected; ${names})`;
+  const local = use === 'voice' ? ', or "local" (calls on this PC\'s speech)' : use === 'embeddings' ? ', or "large" / "standard" / "small"' : use === 'tts' || use === 'speech' ? ', or "local" (this PC)' : '';
   return text(use, `${USE_LABELS[use]} – ${USE_ABOUT[use].charAt(0).toLowerCase()}${USE_ABOUT[use].slice(1)}`,
     use === 'work'
       ? `"auto" (the app takes what your plans, API keys and local servers offer; ${names}), a model "<connection>:<model>" (a connection of the section providers, also with a name its server does not list; wf call models.list lists the rest), or a plan such as "codex" (its best model for each turn)`
@@ -134,6 +134,7 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('enterSends', 'Enter sends a message, Shift+Enter starts a new line (false: Ctrl+Enter sends)', true),
     flag('openAtLogin', 'Whether the app starts with the PC', false),
     flag('autoDownloadUpdates', 'New versions download by themselves', false),
+    flag('relistCodexOnQuickRestart', 'Ask Codex for models on this PC even when Autark restarts within ten minutes of the last full refresh', false),
     flag('memoryAwareTurns', 'Hold additional turns when this PC is low on available memory or Autark itself is falling behind; never stop a running turn.', true),
     flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true),
     // Feedback 20031F6D (owner 21.11.2026): the person's own order of the rail (ui/shell/nav-order.ts); keys a version
@@ -295,8 +296,7 @@ const capital = (words: string): string => words.charAt(0).toUpperCase() + words
 
 /** The allowed values of `def` in words. */
 function allowedText(def: KeyDef): string | undefined {
-  if (def.type === 'number') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
-  if (def.type === 'integer') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
+  if (def.type === 'number' || def.type === 'integer') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
   if (def.options && def.type === 'array') return `Any of: ${def.options.join(', ')}`;
   if (def.options) return `Options: ${def.options.map(shown).join(' | ')}`;
   return def.allowed ? capital(def.allowed) : undefined;

@@ -5,11 +5,15 @@
 // runtime: settings.preferences, drafts) – except the per-chat panel and area choices in localStorage.
 
 import { computed, signal } from '@preact/signals';
+import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
 import { profilePartner } from '../team/profile-model.ts';
 import { conversationMap, shownConversationId } from './store.ts';
 
 export type ChatPanel = 'details' | 'profile';
+
+/** Which chats show Group info in their details panel. */
+export const showsGroupInfo = (chat: Pick<ConversationSummary, 'task' | 'settings'>): boolean => !chat.task && !chat.settings.direct;
 
 /** A per-chat choice kept on this device (`valid` drops what an older version stored). */
 function perChat<T>(key: string, valid: (value: unknown) => value is T) {

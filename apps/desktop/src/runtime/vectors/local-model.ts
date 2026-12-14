@@ -1,18 +1,19 @@
 // The embedding models this PC runs itself, no account needed (catalog and measurements: local-catalog.ts): fetched by the local
 // speech download (resumes, checks the SHA-256, checks the disk) and run in a worker thread that ends after IDLE_MS, which
 // gives its memory back.
-// Measured 11.12.2026 for both models: local-catalog.ts (Standard: ~1 GB while loaded, ~41 ms per 200 characters at 4 threads).
 // The WebAssembly build is on purpose: the native onnxruntime-node crashed this process on load (segfault) and needs
 // binaries Windows may block.
 // Owns: the model's files, the runtime's location, the worker's life. Never: stores vectors or decides what is embedded.
 
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { WorkforceError } from '../../shared/errors.ts';
+import { memoryFit } from '../../shared/model/local-speech-models.ts';
 import { installModel, type DownloadFetch } from '../voice/local/download.ts';
-import { LOW_DISK_BYTES, modelDir } from '../voice/local/store.ts';
+import { isInstalled, LOW_DISK_BYTES, modelDir } from '../voice/local/store.ts';
 import type { Embedder } from './embedders.ts';
 import { embeddingReady, type LocalEmbeddingSpec } from './local-catalog.ts';
 import { WORKER_SOURCE } from './local-worker.ts';
@@ -81,7 +82,7 @@ export class LocalEmbedder implements Embedder {
 
   /**
    * Fetches the files when they are not here yet (joins a running download); rejects when the download fails or `signal` ends it
-   * (a stopped download or a full disk is no failure of the model). The signal of the call that starts the download counts.
+   * (a stopped download or a resource limit is no failure of the model). The signal of the call that starts the download counts.
    */
   install(signal?: AbortSignal): Promise<void> {
     if (this.ready()) return Promise.resolve();
@@ -89,10 +90,15 @@ export class LocalEmbedder implements Embedder {
       const download = new AbortController();
       if (signal?.aborted) download.abort(); else signal?.addEventListener('abort', () => download.abort(), { once: true });
       const options = { dataDir: this.deps.dataDir, keepFree: LOW_DISK_BYTES, signal: download.signal, ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}), ...(this.deps.freeDisk ? { freeDisk: this.deps.freeDisk } : {}) };
-      await installModel(this.spec.tokenizerFile, options);
-      await installModel(this.spec.model, options);
+      this.checkMemory();
+      const { model, tokenizerFile } = this.spec;
+      // Leave space for the weight file and its install alongside the tokenizer, before starting either download.
+      const reserve = this.spec.key === 'large' && !isInstalled(options.dataDir, model) ? model.download.bytes + model.sizeMb * 1_000_000 : 0;
+      await installModel(tokenizerFile, { ...options, keepFree: LOW_DISK_BYTES + reserve });
+      this.checkMemory();
+      await installModel(model, options);
     })().catch((error: unknown) => {
-      const skipped = error instanceof WorkforceError && (error.code === 'cancelled' || error.details?.disk === true);
+      const skipped = error instanceof WorkforceError && (error.code === 'cancelled' || error.details?.disk === true || error.details?.memory === true);
       if (!skipped) this.failures++;
       throw error;
     }).finally(() => { this.installing = undefined; });
@@ -125,15 +131,25 @@ export class LocalEmbedder implements Embedder {
     });
   }
 
+  /** Manual Large may run below the Auto threshold, provided it fits and there is room to load it now. */
+  private checkMemory(): void {
+    if (this.spec.key !== 'large') return;
+    const { ramMb } = this.spec;
+    if (memoryFit(ramMb, Math.round(os.totalmem() / 1_048_576)) === 'too-big' || os.freemem() < ramMb * 1_048_576) {
+      throw new WorkforceError('unavailable', `Large needs about ${ramMb} MB of available memory.`, { details: { memory: true } });
+    }
+  }
+
   private running(): Worker {
     if (this.worker) return this.worker;
+    this.checkMemory();
     const files = this.files;
     if (!files) throw new Error('The local embedding runtime is not installed.');
     const { spec } = this;
     const worker = new Worker(WORKER_SOURCE, {
       eval: true,
       workerData: {
-        ...files, threads: THREADS, tokenizer: spec.tokenizer, pooled: spec.pooled,
+        ...files, threads: THREADS, tokenizer: spec.tokenizer, pooling: spec.pooling,
         modelFile: path.join(modelDir(this.deps.dataDir, spec.model), spec.model.files[0]),
         tokenizerFile: path.join(modelDir(this.deps.dataDir, spec.tokenizerFile), spec.tokenizerFile.files[0]),
       },

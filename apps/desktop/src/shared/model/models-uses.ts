@@ -33,7 +33,7 @@ export const USE_AUTO = 'auto';
 /** A media use (or embeddings) turned off. */
 export const USE_OFF = 'off';
 /** This PC's own models of the search by meaning, as stored values ("auto" takes one by the PC's RAM); runtime/vectors/local-catalog.ts holds them. */
-export const EMBEDDING_PICKS = ['standard', 'small'] as const;
+export const EMBEDDING_PICKS = ['large', 'standard', 'small'] as const;
 /** This PC's own model, as a stored value (tts: the local voice; embeddings: an older settings file's word for "auto"). */
 export const USE_LOCAL = 'local';
 /** A plan login that makes a use's media itself; `source` names it in a result's note ("Made with <source> instead."). */

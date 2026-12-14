@@ -1,19 +1,24 @@
 // The calendar window, pure updates (B-041 §6, split out of lib/day-store.ts): the window after an upserted
 // or removed row, and after a burst of them in one pass (a sync or a calendar switched on or off sends hundreds of
 // rows – one window update and one sort, not one per row), and the buffer that collects the rows of one frame. The
-// window holds the caller's rows and the agents' (the Tasks page's AI lane), never a colleague's.
+// window holds the caller's rows and the agents' to-dos (the Tasks page's AI lane).
 // Owns: these updates and the buffer. Never: the signals themselves (day-store.ts passes read and write in).
 
 import type { CalendarEvent, CalendarList } from '../../shared/model/calendar.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isPersonId } from '../../shared/model/people.ts';
+import { isStamp } from '../../shared/stamp.ts';
 
 export interface DayRange { from: number; to: number }
 export interface CalendarWindow extends DayRange { list: CalendarList }
 
-/** In the window: the caller's row or an agent's (not a colleague's) that overlaps the range. */
+/** Appointments belong to the owner. Only to-dos also appear on the agents' lane. */
+export function inDayScope(event: CalendarEvent): boolean {
+  const owner = event?.ownerId;
+  return owner === HUMAN_ID || (event?.kind === 'todo' && typeof owner === 'string' && (owner.startsWith('ag_') || isStamp(owner)));
+}
+
 const belongs = (event: CalendarEvent, range: DayRange): boolean =>
-  (event.ownerId === HUMAN_ID || !isPersonId(event.ownerId)) && event.endAt > range.from && event.startAt < range.to;
+  inDayScope(event) && event.endAt > range.from && event.startAt < range.to;
 
 /** The window after an upserted event: in it when it belongs there, else out of it. */
 export function withEvent(window: CalendarWindow, event: CalendarEvent): CalendarWindow {

@@ -36,31 +36,75 @@ export async function codexHearsAudioNow(rpc: Pick<RpcClient, 'request'>, model:
   return HEARING.has(model);
 }
 
+const MODEL_LIMIT = 200;
+const MODEL_PAGE_LIMIT = 20; // Empty pages with fresh cursors never reach the row limit.
+
+type ModelRow = {
+  model: string;
+  displayName?: string;
+  hidden?: boolean;
+  inputModalities?: string[];
+  defaultReasoningEffort?: string;
+  supportedReasoningEfforts?: { reasoningEffort: string; description?: string }[];
+};
+
+function nonBlank(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+// Older servers may omit metadata. Effort names are open-ended in the protocol.
+function isModelRow(row: unknown): row is ModelRow {
+  if (!isRecord(row) || !nonBlank(row.model) || row.model.length > 200) return false;
+  if ('hidden' in row && typeof row.hidden !== 'boolean') return false;
+  if ('displayName' in row && typeof row.displayName !== 'string') return false;
+  if ('defaultReasoningEffort' in row && !nonBlank(row.defaultReasoningEffort)) return false;
+  if ('inputModalities' in row && (!Array.isArray(row.inputModalities) ||
+    !row.inputModalities.every((m) => m === 'text' || m === 'image' || m === 'audio'))) return false;
+  return !('supportedReasoningEfforts' in row) || (Array.isArray(row.supportedReasoningEfforts) &&
+    row.supportedReasoningEfforts.every((e) => isRecord(e) && nonBlank(e.reasoningEffort) &&
+      (!('description' in e) || typeof e.description === 'string')));
+}
+
 /** The visible models (at most 200 read); `efforts` gets each model's supported reasoning efforts as Codex names them. */
 export async function listCodexModels(rpc: Pick<RpcClient, 'request'>, efforts: Map<string, string[]>): Promise<EngineModel[]> {
-  const out: EngineModel[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await rpc.request<{ data?: unknown[]; nextCursor?: string | null }>('model/list', { limit: 100, includeHidden: false, cursor: cursor ?? null });
-    for (const raw of Array.isArray(page?.data) ? page.data : []) {
-      if (!isRecord(raw) || typeof raw.model !== 'string' || raw.model.length > 200) continue;
-      const supported = Array.isArray(raw.supportedReasoningEfforts) ? raw.supportedReasoningEfforts.map((e) => (isRecord(e) ? str(e.reasoningEffort) : undefined)).filter((e): e is string => Boolean(e)) : [];
-      efforts.set(raw.model, supported);
-      const normalized = [...new Set(supported.map(normalizeEffort).filter((e) => e !== undefined))];
-      const modalities = Array.isArray(raw.inputModalities) ? raw.inputModalities : undefined;
-      const audioIn = modalities ? modalities.includes('audio') : undefined;
-      if (audioIn) HEARING.add(raw.model); else if (modalities) HEARING.delete(raw.model);
-      LISTED.add(raw.model);
-      out.push({
-        model: raw.model, name: String(raw.displayName ?? raw.model).slice(0, 200), efforts: normalized,
-        defaultEffort: normalizeEffort(raw.defaultReasoningEffort),
-        vision: modalities ? modalities.includes('image') : true,
-        ...(audioIn !== undefined ? { audioIn } : {}),
-        hidden: raw.hidden === true,
-      });
+  // Validate the entire listing before updating remembered capabilities. A failed page keeps the account's previous catalog.
+  const rows: ModelRow[] = [];
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  for (let pageNumber = 1; ; pageNumber++) {
+    const page: unknown = await rpc.request('model/list', { limit: 100, includeHidden: false, cursor });
+    if (!isRecord(page) || !Array.isArray(page.data)) throw new Error('Invalid Codex model/list page');
+    if (rows.length + page.data.length > MODEL_LIMIT) throw new Error('Codex model/list exceeds row limit');
+    for (const raw of page.data) {
+      if (!isModelRow(raw)) throw new Error('Invalid Codex model/list entry');
+      rows.push(raw);
     }
-    cursor = str(page?.nextCursor) ?? undefined;
-  } while (cursor && out.length < 200);
+    const next = page.nextCursor;
+    if (next === null || !('nextCursor' in page)) break;
+    if (!nonBlank(next) || cursors.has(next)) throw new Error('Invalid Codex model/list cursor');
+    if (rows.length === MODEL_LIMIT) throw new Error('Incomplete Codex model/list at row limit');
+    if (pageNumber === MODEL_PAGE_LIMIT) throw new Error('Incomplete Codex model/list at page limit');
+    cursors.add(next);
+    cursor = next;
+  }
+
+  const out: EngineModel[] = [];
+  for (const raw of rows) {
+    const supported = raw.supportedReasoningEfforts?.map((e) => e.reasoningEffort) ?? [];
+    efforts.set(raw.model, supported);
+    const normalized = [...new Set(supported.map(normalizeEffort).filter((e) => e !== undefined))];
+    const modalities = raw.inputModalities;
+    const audioIn = modalities ? modalities.includes('audio') : undefined;
+    if (audioIn) HEARING.add(raw.model); else if (modalities) HEARING.delete(raw.model);
+    LISTED.add(raw.model);
+    out.push({
+      model: raw.model, name: (raw.displayName ?? raw.model).slice(0, 200), efforts: normalized,
+      defaultEffort: normalizeEffort(raw.defaultReasoningEffort),
+      vision: modalities ? modalities.includes('image') : true,
+      ...(audioIn !== undefined ? { audioIn } : {}),
+      hidden: raw.hidden === true,
+    });
+  }
   return out.filter((m) => !m.hidden);
 }
 
