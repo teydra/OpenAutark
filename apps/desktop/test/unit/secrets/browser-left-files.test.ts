@@ -276,6 +276,47 @@ test('an over-limit guided export ends the wait and is never offered for cleanup
   } finally { t.done(); }
 });
 
+test('rescans offer only the other leftover for deletion after a guided or chosen CSV exceeds the login limit', async () => {
+  for (const guided of [true, false]) {
+    const t = bases();
+    try {
+      const downloads = t.dir('Downloads');
+      const original = path.join(downloads, 'original.csv');
+      const other = path.join(downloads, 'other.csv');
+      const csv = FIREFOX('u', 'p-row') + 'https://example.test,u,p-row,,,{g},1,1,1\n'.repeat(10_000);
+      const write = () => {
+        writeFileSync(other, CHROME('other', 'p-other'));
+        writeFileSync(original, csv);
+      };
+      const r = rig(t.base, { downloads, documents: t.dir('Documents'), desktop: t.dir('Desktop') }, write);
+      if (guided) {
+        const answer = await r.call('secrets.browserExport', { id: 'firefox' });
+        assert.deepEqual([answer.outcome, answer.refused?.map((one) => one.path), answer.left], ['unreadable', [original], [other]]);
+      } else {
+        markExportStarted(r.temp, Date.now() - 1000);
+        write();
+        assert.equal((await r.call('secrets.browserLeft')).left?.length, 2);
+        await assert.rejects(r.call('secrets.browserTake', { path: original }), /10,001 saved logins/);
+      }
+      const before = statSync(original);
+      for (let scan = 0; scan < 2; scan++) {
+        assert.ok(exportStartedAt(r.temp) !== undefined);
+        assert.deepEqual(await r.call('secrets.browserLeft'), { left: [other] });
+        assert.equal(readFileSync(original, 'utf8'), csv);
+      }
+      assert.deepEqual(await r.call('secrets.browserDeleteLeft'), { deleted: [other], left: [] });
+      assert.equal(existsSync(other), false);
+      assert.equal(exportStartedAt(r.temp), undefined);
+      assert.deepEqual(await r.call('secrets.browserLeft'), { left: [] });
+      assert.deepEqual(await r.call('secrets.browserDeleteLeft'), { deleted: [], left: [] });
+      const after = statSync(original);
+      assert.deepEqual([after.dev, after.ino, after.mtimeMs], [before.dev, before.ino, before.mtimeMs]);
+      assert.equal(readFileSync(original, 'utf8'), csv);
+      assert.equal(r.secrets.list().length, 0);
+    } finally { t.done(); }
+  }
+});
+
 test('a password export too large to read is called a password file, with its path, and stays until the person deletes it – also when it is left behind', async () => {
   const t = bases();
   try {

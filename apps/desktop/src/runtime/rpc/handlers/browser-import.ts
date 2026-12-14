@@ -56,7 +56,20 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
   /** The guided export that waits now (one at a time; a new one ends the older). */
   let waiting: AbortController | undefined;
   /** The export files the last export named as left behind: the only ones "Delete it" may delete. */
-  let named: { folders: string[]; since: number; until: number; files: LeftExport[] } | undefined;
+  type Cleanup = { folders: string[]; since: number; until: number; files: LeftExport[]; originals: LeftExport[] };
+  let named: Cleanup | undefined;
+  const sameFile = (a: LeftExport, b: LeftExport) => a.path === b.path && a.dev === b.dev && a.ino === b.ino;
+  /** Keep count refusals across scans of this export window, without hiding a replacement at the same path. */
+  const scanCleanup = (folders: string[], since: number, until: number, previous?: Cleanup, refused?: Set<string>): Cleanup => {
+    const originals = previous?.since === since ? [...previous.originals] : [];
+    const files: LeftExport[] = [];
+    for (const one of leftExports(folders, since, until)) {
+      if (originals.some((original) => sameFile(original, one))) continue;
+      if (refused?.has(one.path)) originals.push(one);
+      else files.push(one);
+    }
+    return { folders, since, until, files, originals };
+  };
   /** The browser covers Autark's window while the person exports: after the import it comes to the front, so the result is seen. */
   const front = (ctx: HandlerContext): void => { void ctx.services.host.showWindow?.().catch(() => undefined); };
   const cloudOf = (env: BrowserRpcEnv, file: string) => cloudFolder(file, { platform: env.platform, home: env.home, env: env.env, exists: existsSync });
@@ -104,6 +117,7 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     waiting?.abort();
     const mine = new AbortController();
     waiting = mine;
+    const previous = named;
     named = undefined;
     const hangup = () => mine.abort();
     ctx.signal.addEventListener('abort', hangup, { once: true });
@@ -127,8 +141,10 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
       // file that could not be deleted (it may no longer pass the header check after the wipe): the panel names them
       const from = exportStartedAt(ctx.services.paths.temp) ?? since; // the flow's first click: a file saved for an older wait is named too
       const until = exportOfferedUntil(ctx.services.paths.temp);
-      const files = [...(kept ? [kept] : []), ...leftExports(folders, from, until).filter((one) => one.path !== kept?.path && !originals.has(one.path))];
-      if (files.length && waiting === mine) named = { folders, since: from, until, files };
+      const cleanup = scanCleanup(folders, from, until, previous, originals);
+      if (kept) cleanup.files = [kept, ...cleanup.files.filter((one) => one.path !== kept?.path)];
+      const { files } = cleanup;
+      if (files.length && waiting === mine) named = cleanup;
       else if (waiting === mine) clearExportMarker(ctx.services.paths.temp); // nothing is left: no crash can leave anything now
       const left = files.map((one) => one.path);
       const cloud = cloudAmong(env, left);
@@ -163,9 +179,10 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     const env = envOf(ctx);
     const folders = await exportFolders(ctx, env);
     const until = exportOfferedUntil(ctx.services.paths.temp);
-    const files = leftExports(folders, since, until);
+    const cleanup = scanCleanup(folders, since, until, named);
+    const { files } = cleanup;
     if (!files.length) { clearExportMarker(ctx.services.paths.temp); return { left: [] }; }
-    named = { folders, since, until, files };
+    named = cleanup;
     const left = files.map((one) => one.path);
     const cloud = cloudAmong(env, left);
     return { left, ...(cloud ? { cloud } : {}) };
@@ -181,7 +198,7 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     if (chosen !== undefined && (!path.isAbsolute(chosen) || chosen.includes('\0'))) bad('path', 'the full path of a file on this PC');
     // the named files only while each is still the file that was named (device and inode, header)
     const still = named ? leftExports(named.folders, named.since, named.until) : [];
-    const wanted = chosen !== undefined ? [chosen] : (named?.files ?? []).filter((one) => still.some((now) => now.path === one.path && now.dev === one.dev && now.ino === one.ino)).map((one) => one.path);
+    const wanted = chosen !== undefined ? [chosen] : (named?.files ?? []).filter((one) => still.some((now) => sameFile(one, now))).map((one) => one.path);
     const results: SecretImportSummary[] = [];
     const files: ExportedFile[] = [];
     const { refused, unread, originals } = refusals(env);
@@ -199,9 +216,10 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
       }
     }
     if (files.length) front(ctx);
-    const left = named ? leftExports(named.folders, named.since, named.until).filter((one) => !originals.has(one.path)) : [];
-    if (named) {
-      if (left.length) named = { ...named, files: left };
+    const cleanup = named && scanCleanup(named.folders, named.since, named.until, named, originals);
+    const left = cleanup?.files ?? [];
+    if (cleanup) {
+      if (left.length) named = cleanup;
       else { named = undefined; clearExportMarker(ctx.services.paths.temp); }
     }
     if (!files.length && refused.length && (chosen || !originals.size)) throw new WorkforceError('bad_request', refused.map((one) => one.line).join(' '));
