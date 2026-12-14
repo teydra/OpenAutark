@@ -13,10 +13,8 @@
 // free height and scrolls past it, a soft edge at the top or bottom says more is there. 1BDDA1B3 ("100% geht aus dem Kreis
 // raus"): a full weekly share reads "100" in the ring – the ring's inside holds three digits, not four characters.
 // A stale reading dims the badge.
-// Details on hover/focus/click: every limit window with bar, share left and "resets in 42 min", the next plan and
+// Details on a press: every limit window with bar, share left and "resets in 42 min", the next plan and
 // – B-044 – a Codex plan's banked resets with the next one's expiry (labels and shares from the shared helper, lib/limits.ts).
-// In the phone layout, where they are a sheet over the profile menu, only a tap on the badge opens and closes them
-// (FCMX3SKZ: one tap on the profile button showed two sheets) – no hover or focus, which come without a tap there.
 // Opening the details asks the runtime for fresh readings (lib/usage-refresh.ts: usage.list refresh – with
 // the Codex reset details; the runtime's account monitor shares its 15 s Codex / 60 s Claude cadence;
 // usage.updated updates the badges).
@@ -27,7 +25,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { PROVIDER_NAMES, type UsageSummary } from '../../shared/model/providers.ts';
 import { Popover } from '../lib/ui.tsx';
-import { isMobile, usage } from '../lib/store.ts';
+import { usage } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { countdown, fiveHourOf, leftOf, nextCredit, quotaLabel, resetCount, resetsAvailableText, shortWait, windowLabel } from '../lib/limits.ts';
@@ -116,8 +114,6 @@ function Ring(props: { left?: number }) {
 function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const { entry } = props;
   const now = Date.now();
   const weekly = weeklyOf(entry, now);
@@ -132,12 +128,7 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
     quotaLabel(entry.limits, now),
     entry.limits?.stale ? 'stale reading' : '',
   ].filter(Boolean).join(', ');
-  const show = () => { clearTimeout(closeTimer.current); if (!open) refreshUsage(); setOpen(true); };
-  const hide = () => { if (!pinned) closeTimer.current = setTimeout(() => setOpen(false), 150); };
-  const close = () => { setOpen(false); setPinned(false); };
-  const sheet = isMobile.value;
-  const hover = sheet ? {} : { onMouseEnter: show, onMouseLeave: hide };
-  const focus = sheet ? {} : { onFocus: show, onBlur: hide };
+  const close = () => setOpen(false);
   return (
     <>
       <button
@@ -146,9 +137,7 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
         class={`usage-badge provider-${providerClass(entry.provider)}${entry.active ? ' active' : ''}${entry.limits?.stale ? ' stale' : ''}`}
         aria-expanded={open}
         aria-label={label}
-        {...hover}
-        {...focus}
-        onClick={() => { if (sheet && open) { close(); return; } refreshUsage(); setPinned(!pinned); setOpen(true); }}
+        onClick={() => { if (!open) refreshUsage(); setOpen(!open); }}
       >
         <span class="usage-dial">
           <Ring left={five ? five.left : weekly} />
@@ -158,7 +147,7 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
         <span class="usage-name">{name}</span>
       </button>
       <Popover anchor={ref.current} open={open} onClose={close} placement="right-end" width={280} class="usage-popover" label={name}>
-        <div {...hover}><Details entry={entry} next={props.next} /></div>
+        <Details entry={entry} next={props.next} />
       </Popover>
     </>
   );

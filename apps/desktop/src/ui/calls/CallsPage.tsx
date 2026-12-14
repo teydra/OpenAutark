@@ -38,9 +38,9 @@ import { callsSeenAt, loadCalls, markCallsSeen, recentCalls, recentNote } from '
 import { useNow } from './InCall.tsx';
 import { acceptRing } from './IncomingCall.tsx';
 
-/** The header's search (its field takes the title's place) and the New call sheet's anchor (open while set). */
+/** The header's search (its field takes the title's place) and whether the New call sheet is open. */
 const search = signal({ open: false, query: '' });
-const newCall = signal<HTMLElement | null>(null);
+const newCall = signal(false);
 
 /** The Calls header: "Calls", the search and New call (the side zone's row on a computer, the top row on a phone). */
 export function callsListHeader(): HeaderProps {
@@ -52,7 +52,7 @@ export function callsListHeader(): HeaderProps {
       onQuery: (query) => { search.value = { ...search.peek(), query }; },
       onOpenChange: (open) => { search.value = { ...search.peek(), open, ...(open ? {} : { query: '' }) }; },
     },
-    cells: [{ id: 'new-call', icon: 'phone-plus', label: 'New call', class: 'calls-new', onClick: (event) => { newCall.value = event.currentTarget as HTMLElement; } }],
+    cells: [{ id: 'new-call', icon: 'phone-plus', label: 'New call', class: 'calls-new', onClick: () => { newCall.value = true; } }],
   };
 }
 
@@ -225,7 +225,7 @@ export function CallsPage() {
             <span class="calls-empty-disc"><Icon name="phone" size={30} /></span>
             <strong>No calls yet</strong>
             <p class="muted">Tap the phone in any chat to call. Every call shows up here.</p>
-            <button type="button" class="calls-new-button" onClick={(event) => { newCall.value = event.currentTarget; }}><Icon name="phone" size={16} /> New call</button>
+            <button type="button" class="calls-new-button" onClick={() => { newCall.value = true; }}><Icon name="phone" size={16} /> New call</button>
           </div>
         ))}
         {sections.map((section) => (
@@ -241,7 +241,7 @@ export function CallsPage() {
           </section>
         )}
       </div>
-      <CallSheet open={newCall.value !== null} onClose={() => { newCall.value = null; }} anchor={newCall.value} wholeSystem />
+      <CallSheet open={newCall.value} onClose={() => { newCall.value = false; }} wholeSystem />
     </div>
   );
 }

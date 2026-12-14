@@ -25,7 +25,7 @@
 .detail-age .late { color: var(--warn); }
 button.task-chip.time:hover { border-color: var(--line); }
 button.task-chip.time[aria-expanded=true] { border-color: var(--focus); }
-.popover.time-pop { padding: 10px; }
+.time-pop { padding: 10px; }
 .time-field { display: flex; flex-direction: column; gap: 8px; }
 .time-field-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 24px; }
 body:has(.mobile-shell) .time-field .input { font-size: calc(16px * var(--ui-text, 1)); } /* 16 px: no iOS zoom on focus */

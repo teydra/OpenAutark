@@ -51,8 +51,6 @@ export interface IpcDeps {
   openExternal(url: string): Promise<void>;
   /** The UI's layout for the native caption controls (main/title-bar.ts). */
   titleBarLayout?(layout: TitleBarLayout): void;
-  /** A modal's backdrop dims the page: the caption controls dim too (main/title-bar.ts dimmedColors). */
-  titleBarDim?(dim: boolean): void;
   /** B-044: the app window's network came back (navigator 'online'); main pushes host power 'online' to the runtime. */
   online?(): void;
   /** Owner 19.11.2026: a call, conversation or dictation of the page is live – the hidden window keeps full speed (window.ts). */
@@ -179,7 +177,6 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
 
   // window chrome: anything but 'compact' is the column layout
   on(IPC.titleBarLayout, (_event, layout) => deps.titleBarLayout?.(layout === 'compact' ? 'compact' : 'columns'));
-  on(IPC.titleBarDim, (_event, dim) => deps.titleBarDim?.(dim === true));
 
   // owner 19.11.2026: voice live (the window's background throttling) and the page's call for the floating bubble
   on(IPC.voiceLive, (_event, on) => deps.voiceLive?.(on === true));

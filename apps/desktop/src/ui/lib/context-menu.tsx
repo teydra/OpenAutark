@@ -2,7 +2,6 @@
 // unserem System"). Any row spreads `useContextMenu(() => sections)` on its root: a right click (mouse)
 // or a long press (touch) opens the shared Menu at the pointer. <ContextMenuHost/> is mounted once in
 // App.tsx. Builders run when the menu opens, so they always see current state.
-// A row inside a modal keeps the menu's anchor and popover inside that dialog's top layer.
 // B-084: a long press that opens the menu gives a light haptic tick (the Android app's, else navigator.vibrate).
 // F30 (16.11.2026): the builder learns how the menu was opened ({ touch, at: the row }) – a message's Copy takes the
 // mouse selection inside it (a finger selects natively, FCMWSYY3); a touch open clears the one-word selection the browser made
@@ -21,7 +20,7 @@ import { Menu } from './popover.tsx';
 import type { MenuSection } from './popover.tsx';
 import { sendNative } from '../pwa/native-port.ts';
 
-interface OpenMenu { x: number; y: number; sections: MenuSection[]; host?: HTMLElement | null; opener?: HTMLElement | null }
+interface OpenMenu { x: number; y: number; sections: MenuSection[]; opener?: HTMLElement | null }
 
 const current = signal<OpenMenu | null>(null);
 
@@ -32,9 +31,9 @@ const NATIVE = 'input, textarea, [contenteditable="true"], [contenteditable="pla
 
 /** Opens the shared menu at a point (also usable from a ⋯ button: pass its rect's bottom-left). `opener`: the button
  *  that opened it – Escape then returns the keyboard focus there (a right click has none and leaves focus as it is). */
-export function openContextMenu(x: number, y: number, sections: MenuSection[], host?: HTMLElement | null, opener?: HTMLElement | null): void {
+export function openContextMenu(x: number, y: number, sections: MenuSection[], opener?: HTMLElement | null): void {
   const filled = sections.filter((section) => section.items.length > 0);
-  if (filled.length) current.value = { x, y, sections: filled, host, opener };
+  if (filled.length) current.value = { x, y, sections: filled, opener };
 }
 
 export function closeContextMenu(): void {
@@ -71,10 +70,9 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
   const cancel = () => { if (press.current) clearTimeout(press.current.timer); press.current = null; };
   useEffect(() => cancel, []);
   const native = (event: Event) => Boolean((event.target as Element | null)?.closest?.(NATIVE));
-  const host = (event: Event) => (event.target as Element | null)?.closest?.<HTMLElement>('dialog[open]');
-  const open = (x: number, y: number, at: HTMLElement | null, container: HTMLElement | null | undefined) => {
+  const open = (x: number, y: number, at: HTMLElement | null) => {
     if (touch.current) dropTouchSelection();
-    openContextMenu(x, y, build({ touch: touch.current, at }), container);
+    openContextMenu(x, y, build({ touch: touch.current, at }));
   };
   return {
     onContextMenu: (event: MouseEvent) => {
@@ -87,7 +85,7 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
       event.stopPropagation();
       cancel();
       if (fired.current) { if (touch.current) dropTouchSelection(); return; } // the long press already opened it
-      open(event.clientX, event.clientY, event.currentTarget as HTMLElement | null, host(event));
+      open(event.clientX, event.clientY, event.currentTarget as HTMLElement | null);
     },
     // Only a text row reads the menu key; every other row keeps its own onKeyDown (a spread would replace it).
     ...(options.touchByButton ? { onKeyDown: (event: KeyboardEvent) => {
@@ -101,12 +99,11 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
       touch.current = event.pointerType === 'touch' || event.pointerType === ''; // adb's input events (the test phone) carry no pointer type: a finger all the same (S9, 27.11.2026)
       if (!touch.current || native(event) || options.touchByButton) return;
       const { clientX: x, clientY: y } = event;
-      const container = host(event);
       const at = event.currentTarget as HTMLElement | null;
       press.current = { x, y, timer: setTimeout(() => {
         fired.current = true;
         press.current = null;
-        open(x, y, at, container);
+        open(x, y, at);
         if (current.peek()) buzz();
       }, LONG_PRESS_MS) };
     },
@@ -137,7 +134,7 @@ export function ContextMenuHost() {
         class="context-menu-anchor"
         aria-hidden="true"
         style={{ position: 'fixed', left: `${open?.x ?? -9999}px`, top: `${open?.y ?? -9999}px`, width: '0px', height: '0px', pointerEvents: 'none' }}
-      />, open?.host?.isConnected ? open.host : document.body)}
+      />, document.body)}
       <Menu
         key={open ? `${open.x},${open.y}` : 'closed'}
         anchor={anchor}

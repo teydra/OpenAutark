@@ -94,7 +94,7 @@
 .browser-suggestion-note { overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------------------------------------------------------- history */
-.popover.browser-history { display: flex; flex-direction: column; max-height: min(70vh, 560px); padding: 0; overflow: hidden; }
+.browser-history { display: flex; flex-direction: column; min-height: 0; }
 .browser-history-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .browser-history-search { flex: 1 1 auto; min-width: 0; height: 30px; border: 0; background: transparent; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); outline: none; }
 .browser-history-list { flex: 1 1 auto; min-height: 120px; padding: 4px; overflow-y: auto; scrollbar-gutter: stable; }

@@ -124,7 +124,7 @@ function DeviceRow(props: { device: Device; people: Person[]; devices: Device[];
   // task_ke7pzza3: on a PC the same menu – the same builder, so the same rights and the same Remove confirmation – is also behind a visible "…" button (it was the right click only)
   const more = !isMobile.value && sections()[0]!.items.length > 0
     ? <button type="button" class="button ghost small device-more" aria-label={`More for ${device.name}`} aria-haspopup="menu" title="Rename or remove"
-      onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget.closest<HTMLElement>('dialog[open]'), event.currentTarget); }}>…</button>
+      onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget); }}>…</button>
     : undefined;
   return (
     <Row class="device-row" label={label} hint={hint.filter(Boolean).join(' · ')} reserve

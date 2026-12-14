@@ -2,7 +2,8 @@
 // data): for every route what the desktop frame's side and main zones show and what the phone stack shows.
 // Shell.tsx, Sidebar.tsx and MobileShell.tsx draw the zones from it; nothing else switches on the route.
 //   (a meeting, #/meeting/<id>, takes the whole width: Shell.tsx draws no side zone for it)
-//   side  – the sidebar's content and its header as data (the navs: Chats, Team, the Tasks page's quests, Settings;
+//   side  – the sidebar's content and its header as data (the navs: Chats – also beside an agent's or person's page –,
+//           the Tasks page's quests, Settings;
 //           the Calls page's list beside the chat it opened – 3.1.91)
 //   main  – the main zone's content; `header` when the route hands its header row over as data (the empty
 //           #/chats). Without it the view draws its own top row with lib/header.tsx.
@@ -36,8 +37,6 @@ import { roomOf } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { QuestNav, questNavHeader } from '../tasks/QuestNav.tsx';
 import { searchState } from '../tasks/task-search.ts';
-import { TeamView } from '../team/TeamView.tsx';
-import { TeamNav, teamNavHeader } from '../team/TeamNav.tsx';
 import { AgentView } from '../team/AgentView.tsx';
 import { PersonView } from '../team/PersonView.tsx';
 import { PersonNew } from '../team/PersonNew.tsx'; // F13: #/team/person/new
@@ -92,7 +91,6 @@ function chatBody(id: string): { key: string; body: ComponentChildren } {
 
 function sideView(current: Route): DesktopViews['side'] {
   switch (current.view) {
-    case 'team': return { key: 'team', body: h(TeamNav, null), header: teamNavHeader };
     case 'settings': return { key: 'settings', body: h(SettingsNav, null), header: settingsNavHeader };
     case 'tasks': return { key: 'tasks', body: h(QuestNav, null), header: questNavHeader };
     case 'calls': return { key: 'calls', body: h(CallsPage, null), header: callsListHeader };
@@ -100,14 +98,15 @@ function sideView(current: Route): DesktopViews['side'] {
   }
 }
 
-/** The team route's page: Add person (F13), a person, a split of an agent (B-057), an agent's Work page (F11), an agent or the overview. */
+/** An agent's or person's page (a member's name leads there): Add person (F13), a person, a split of an agent (B-057), an
+ *  agent's Work page (F11) or the agent. The Team list is Settings › Team (lib/router.ts teamDirectory). */
 function teamBody(current: Extract<Route, { view: 'team' }>): { key: string; body: ComponentChildren } {
   if (current.addPerson) return { key: 'person-new', body: h(PersonNew, null) };
   if (current.personId) return { key: `person:${current.personId}`, body: h(PersonView, { key: current.personId, personId: current.personId }) };
   if (current.agentId && current.splitId) return { key: `split:${current.splitId}`, body: h(SplitView, { key: current.splitId, agentId: current.agentId, splitId: current.splitId }) };
   if (current.agentId && current.work) return { key: `work:${current.agentId}`, body: h(AgentWork, { key: current.agentId, agentId: current.agentId }) };
   if (current.agentId) return { key: `agent:${current.agentId}`, body: h(AgentView, { key: current.agentId, agentId: current.agentId, focusTexts: current.prompt }) };
-  return { key: 'team', body: h(TeamView, null) };
+  return { key: 'settings', body: h(Settings, null) };
 }
 
 const EMPTY_CHATS: HeaderSource = () => ({ title: '' });
@@ -199,10 +198,6 @@ export function phoneView(current: Route): PhoneView {
     case 'settings': return current.section
       ? { key: 'settings', body: h(Settings, null), pushed, title: settingsSectionTitle(current.section), back: 'settings', header: settingsNavHeader, ownHeader: false } // F20: the settings search, not the palette
       : { key: 'settings-list', body: h(SettingsNav, null), pushed, title: tabTitle(current), back: 'tasks', header: settingsNavHeader, ownHeader: false };
-    case 'team': {
-      if (!pushed) return { key: 'team', body: h('div', { class: 'team-view' }, h('div', { class: 'team-scroll' }, h(TeamNav, null))), pushed, title: tabTitle(current), back: null, ownHeader: false };
-      const page = teamBody(current);
-      return { ...page, pushed, title: pushed ? '' : tabTitle(current), back: null, ownHeader: ownsTopRow(current) };
-    }
+    case 'team': return { ...teamBody(current), pushed, title: pushed ? '' : tabTitle({ view: 'settings' }), back: null, ownHeader: ownsTopRow(current) };
   }
 }

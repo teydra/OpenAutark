@@ -12,7 +12,8 @@
 // and feedback cells, WindowBar.tsx). The status line (StatusLine.tsx) lies over the top of the main zone.
 // In full view (workspace/full-view.ts) the pane lies over the main zone's body. A chat's own tabs are its area
 // in the chat column (chat/ChatArea.tsx), not here.
-// Plus the global overlays (palette, confirm, Mark a region). The phone layout
+// Everything that used to pop up shows in one fixed area (lib/panel.tsx PanelHost); the palette, confirm and Mark
+// a region are mounted here. The phone layout
 // (MobileShell) is the same frame as a stack; the global tabs are a pushed sheet there instead of the pane. 19.11.2026 (D1):
 // the frame shows from the first paint, also before data and with the PC away – views show their empty states, the
 // status line says why (connection-line.ts).
@@ -30,6 +31,7 @@ import { restoreTextSizes, setSize, TEXT, textPx, zoomKey } from '../lib/text-si
 import { hotkey } from '../lib/hotkeys.ts';
 import { toggleSettings } from '../lib/router.ts';
 import { ConfirmHost } from '../lib/dialog.tsx';
+import { PanelHost, panelOpen } from '../lib/panel.tsx';
 import { RememberWhyHost } from '../chat/RememberWhy.tsx';
 import { paletteOpen } from '../lib/shell-state.ts';
 import { FeedbackCell, toggleSidebar, WorkspaceCell } from './WindowBar.tsx';
@@ -126,7 +128,7 @@ function DesktopShell() {
       <div class="shell">
         <Rail />
         <div
-          class={`app-frame${sidebarShown ? '' : ' sidebar-closed'}${showPane ? ' with-pane' : ''}${showPane && fullView.value === GLOBAL_SPACE ? ' pane-full' : ''}${stripInRow.value ? ' strip-in-row' : ''}`}
+          class={`app-frame${sidebarShown ? '' : ' sidebar-closed'}${showPane || panelOpen.value ? ' with-pane' : ''}${showPane && fullView.value === GLOBAL_SPACE ? ' pane-full' : ''}${stripInRow.value ? ' strip-in-row' : ''}`}
           style={{ '--sidebar-width': `${width}px`, '--pane-width': `${paneWidth}px` }}
         >
           {sidebarShown && <Sidebar view={side} width={width} onLiveWidth={(value) => { live.value = value; }} />}
@@ -142,6 +144,7 @@ function DesktopShell() {
               <WorkspacePane space={GLOBAL_SPACE} />
             </aside>
           )}
+          <PanelHost />
           <WorkspaceCell />
           <FeedbackCell />
           <div class="pane-row-room" ref={rowRoom} aria-hidden="true" />

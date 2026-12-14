@@ -46,7 +46,6 @@ export const IPC = {
   openExternal: 'shell:open-external',
   navigate: 'app:navigate', // main → renderer (notification click)
   titleBarLayout: 'window:title-bar-layout', // renderer → main (send): TitleBarLayout, on change
-  titleBarDim: 'window:title-bar-dim', // renderer → main (send): boolean, on change – a modal's backdrop dims the window (main/title-bar.ts dimmedColors)
   online: 'app:online', // renderer → main (send): the window's navigator 'online' event; main pushes host power 'online' (B-044)
   // owner 19.11.2026: voice goes on while the window is hidden, and the floating bubble shows and ends the page's call
   voiceLive: 'voice:live', // renderer → main (send): boolean, on change – a call, conversation or dictation of the page is live
@@ -119,9 +118,6 @@ export interface WorkforceDesktopApi {
   titleBarHeight: number;
   /** Reports the UI's layout so the caption controls match its header row (send on change). */
   setTitleBarLayout?(layout: TitleBarLayout): void;
-  /** A modal dialog's backdrop dims the window (true) or none is open (false): the caption controls take the dimmed
-   *  colors, so they never stay bright over a dark window (send on change). */
-  setTitleBarDim?(dim: boolean): void;
   /** Asks main for a fresh runtime port; resolves once the port was posted to the page. */
   connect(): Promise<void>;
   onRuntime(listener: (status: RuntimeStatus) => void): () => void;

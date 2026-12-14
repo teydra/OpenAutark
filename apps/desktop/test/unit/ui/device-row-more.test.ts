@@ -55,8 +55,8 @@ test('Wake and Update stay where they were: the same slot, the same gates', () =
 });
 
 test('keyboard: Escape returns the focus to the \u201c\u2026\u201d button that opened the menu (opt-in; the right click has no opener)', () => {
-  assert.match(row, /openContextMenu\(box\.left, box\.bottom, sections\(\), event\.currentTarget\.closest<HTMLElement>\('dialog\[open\]'\), event\.currentTarget\)/);
-  assert.match(menu, /export function openContextMenu\(x: number, y: number, sections: MenuSection\[\], host\?: HTMLElement \| null, opener\?: HTMLElement \| null\)/);
+  assert.match(row, /openContextMenu\(box\.left, box\.bottom, sections\(\), event\.currentTarget\)/);
+  assert.match(menu, /export function openContextMenu\(x: number, y: number, sections: MenuSection\[\], opener\?: HTMLElement \| null\)/);
   assert.match(menu, /returnFocusTo=\{open\?\.opener \?\? null\}/); // no opener: skip focus restoration
   assert.doesNotMatch(menu, /\.focus\s*=/);
   assert.match(popover, /props\.returnFocusTo === undefined \? props\.anchor : props\.returnFocusTo/); // preserve the default for other popovers

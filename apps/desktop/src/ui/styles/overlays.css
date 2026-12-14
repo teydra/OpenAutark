@@ -1,13 +1,11 @@
 /* Overlays: refinements of the dialog/popover/menu/toast primitives from base.css (quiet
-   entrance, spacing of form content, the fixed title and footer of a long form, the top-anchored
-   form dialog), the confirm host and its one text field (askText; the feedback menu and
-   "Paint over": feedback.css).
+   entrance, spacing of form content, the fixed title and footer of a long form), the confirm host and
+   its one text field (askText).
    Owns: these looks. Never: the primitives' base geometry (base.css), phone sheets
    (mobile.css), colors outside tokens.css. */
 
 /* ---------------------------------------------------------------- dialogs */
-dialog.dialog[open] { animation: wf-dialog-in .16s ease-out; }
-dialog.dialog[open]::backdrop { animation: wf-fade-in .16s ease-out; }
+.panel-view { animation: wf-dialog-in .16s ease-out; }
 @keyframes wf-dialog-in { from { opacity: 0; transform: translateY(6px) scale(.985); } }
 @keyframes wf-fade-in { from { opacity: 0; } }
 .dialog-header h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(17px * var(--ui-text, 1)); }
@@ -56,12 +54,8 @@ dialog.dialog[open]::backdrop { animation: wf-fade-in .16s ease-out; }
   white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
 .dialog-footer > .dialog-actions { flex: 0 1 auto; min-width: 0; margin: 0 0 0 auto; }
-/* dialogs that lay out their own parts (the palette's search and list, a mini-app's frame): no content box */
-:is(.palette, .app-fullscreen) .dialog-content { display: contents; }
-/* a form whose content grows (a longer note, another field, a word list) opens at a fixed top and grows
-   downwards instead of re-centring – its title and fields never move (the phone's bottom sheet: mobile.css) */
-dialog.dialog.anchored { margin-block: var(--dialog-top) auto; max-height: calc(100vh - 2 * var(--dialog-top)); } /* the same room below as above (base.css) */
-
+/* a mini-app's frame lays out its own parts: no content box */
+.app-fullscreen .dialog-content { display: contents; }
 /* ---------------------------------------------------------------- popovers and menus */
 .popover { animation: wf-fade-in .1s ease-out; overscroll-behavior: contain; }
 .popover.menu { padding: 6px; }
@@ -97,7 +91,7 @@ dialog.dialog.anchored { margin-block: var(--dialog-top) auto; max-height: calc(
 /* 02.12.2026 (task_52zcqqxn, Mika): a confirm for a step that cannot be undone (dialog.tsx `careful`): its title wraps
    instead of being cut, its second line (the account) stands apart, and at a narrow width (270 px phones) its two buttons
    stack, each the full width and at least 44 px tall. */
-dialog.dialog:has(.dialog-actions.careful) .dialog-header h2 { white-space: normal; overflow-wrap: anywhere; }
+.panel-view:has(.dialog-actions.careful) .dialog-header h2 { white-space: normal; overflow-wrap: anywhere; }
 .dialog-content .dialog-text + .dialog-text { margin-top: 8px; }
 @media (max-width: 339px) {
   .dialog-actions.careful { flex-direction: column; align-items: stretch; }

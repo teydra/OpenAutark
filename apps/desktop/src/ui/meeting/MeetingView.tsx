@@ -59,7 +59,6 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const callId = state?.callId ?? call?.callId;
   const joined = inMeeting(conversationId);
   const now = useNow();
-  const addAnchor = useRef<HTMLElement | null>(null);
   const [adding, setAdding] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -97,7 +96,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   };
 
   const cells: HeaderCell[] = [
-    ...(joined && state ? [{ id: 'add', icon: 'plus' as const, label: 'Add to the meeting', onClick: (event: MouseEvent) => { addAnchor.current = event.currentTarget as HTMLElement; setAdding(!adding); } }] : []),
+    ...(joined && state ? [{ id: 'add', icon: 'plus' as const, label: 'Add to the meeting', onClick: () => setAdding(!adding) }] : []),
     ...(phone ? phoneFeedbackCells() : []),
   ];
   const lead: HeaderCell = phone && joined
@@ -193,7 +192,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           </aside>
         )}
       </div>
-      {state && <AddSheet state={state} open={adding} onClose={() => setAdding(false)} anchor={addAnchor.current} />}
+      {state && <AddSheet state={state} open={adding} onClose={() => setAdding(false)} />}
     </div>
   );
 }

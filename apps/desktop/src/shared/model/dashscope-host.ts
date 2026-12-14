@@ -7,7 +7,7 @@
 const DASHSCOPE_HOSTS: readonly string[] = ['dashscope.aliyuncs.com', 'dashscope-intl.aliyuncs.com'];
 
 /** True when the base address's host is a DashScope host (or a subdomain of one); an empty or unreadable address is not.
- *  The host is read by pattern, as externalSocketUrls does – the shared build has no URL type. */
+ *  The host is read by pattern – the shared build has no URL type. */
 export function isDashScopeBaseUrl(baseUrl: string | undefined | null): boolean {
   const parsed = baseUrl ? /^https?:\/\/(?:[^/?#@\s]*@)?([^/?#:\s]+)(?::\d+)?(?=[/?#]|$)/i.exec(baseUrl.trim()) : null;
   if (!parsed) return false;

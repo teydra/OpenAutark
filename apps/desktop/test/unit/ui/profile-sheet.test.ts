@@ -101,7 +101,11 @@ class Node {
     const at = this.handlers.findIndex((h) => h.type === type && h.run === run && h.capture === (capture === true));
     if (at >= 0) this.handlers.splice(at, 1);
   }
-  closest() { return null; }
+  closest(selector: string): Node | null {
+    const names = selector.split(',').map((part) => part.trim().slice(1));
+    const has = (this.attributes.class ?? '').split(' ').some((name) => names.includes(name));
+    return has ? this : this.parentNode?.closest(selector) ?? null;
+  }
   querySelector() { return null; }
   querySelectorAll() { return []; }
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
@@ -285,20 +289,18 @@ test('PC with a mouse: a click beside the open menu closes it and still reaches 
   assert.deepEqual(row.got, ['mousedown', 'click'], 'as before on the PC');
 });
 
-test('PC with a mouse: hovering a rail badge still shows its details and leaving hides them; a click pins them', async () => {
-  const { page, sheets, badge, fire, mount } = open(false);
+test('PC with a mouse: a rail badge\u2019s details open on a click only, in the fixed area; a second click closes them', async () => {
+  const { page, body, badge, fire, mount } = open(false);
   mount(page.QuotaRail);
+  const shown = () => body.byClass('panel-view').map((panel) => panel.attributes['aria-label']);
   fire(badge('home'), 'mouseenter');
+  fire(badge('home'), 'focusin');
   await settle(5);
-  assert.deepEqual(sheets(), ['home']);
-  fire(badge('home'), 'mouseleave');
-  await settle(200);
-  page.act(() => {});
-  assert.deepEqual(sheets(), []);
-  fire(badge('home'), 'mouseenter');
+  assert.deepEqual(shown(), []);
   fire(badge('home'), 'click');
-  fire(badge('home'), 'mouseleave');
-  await settle(200);
-  page.act(() => {});
-  assert.deepEqual(sheets(), ['home'], 'pinned');
+  await settle(5);
+  assert.deepEqual(shown(), ['home']);
+  fire(badge('home'), 'click');
+  await settle(5);
+  assert.deepEqual(shown(), []);
 });

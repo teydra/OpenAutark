@@ -26,6 +26,7 @@
 @import "./calendar-settings.css"; /* Settings › Calendar */
 @import "./security.css"; /* Settings › Security (owner 19.11.2026: Trust AI and Secure mode) */
 @import "./overlays.css";
+@import "./panel.css"; /* the one fixed area dialogs, confirms and pickers show in */
 @import "./feedback.css";
 @import "./mobile.css";
 @import "./phone-swipe.css"; /* B-078: swipe between a chat and its area on the phone */
@@ -47,7 +48,6 @@
 @import "./workspace-tabs.css"; /* the pane's app tabs (Notes, Media, Video, Screen) and find in page */
 @import "./file-tab.css"; /* the pane's file tab, the memory tree of Settings › Skills & memory */
 @import "./notes.css"; /* Chat details › Notes row */
-@import "./bridges.css";
 @import "./splits.css"; /* B-057: split rows, the sidebar's split rows, a split's page */
 @import "./remote.css";
 @import "./repair.css"; /* 23.10.: repair screen after a broken upgrade or a crash loop */

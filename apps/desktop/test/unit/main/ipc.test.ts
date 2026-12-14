@@ -267,17 +267,6 @@ test('title bar layout: trusted pages switch the caption height; any other value
   assert.deepEqual(layouts, ['compact', 'columns', 'columns']);
 });
 
-test('title bar dim (feedback 16.11.2026, F13): trusted pages dim the caption controls; anything but true undims', () => {
-  const dims: boolean[] = [];
-  const { ipc, e } = setup({ titleBarDim: dim => { dims.push(dim); } });
-  ipc.send(e.app, IPC.titleBarDim, true);
-  ipc.send(e.app, IPC.titleBarDim, false);
-  ipc.send(e.app, IPC.titleBarDim, 'yes');
-  ipc.send(e.subFrame, IPC.titleBarDim, true);
-  ipc.send(e.otherWindow, IPC.titleBarDim, true);
-  assert.deepEqual(dims, [true, false, false]);
-});
-
 test('online (B-044): the app window\'s network event reaches the runtime; other senders are dropped without a refusal line', () => {
   let online = 0;
   const lines: string[] = [];
