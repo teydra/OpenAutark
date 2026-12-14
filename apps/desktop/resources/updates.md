@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.61
+The Codex version check can now tell whether a published release is newer than the installed version.
+
 ## 0.3.60
 Calls with several AIs: the turns now decide who speaks. An AI that was picked or asked to speak does so when the one before has been heard; AIs you name in one sentence answer one after another, each once; an AI that was not picked, named or waiting does not cut in; a waiting request is not dropped when you speak on – it is checked again; names still work when speech recognition spells them a little differently; and the box that shows who speaks next is no longer cut off in a small window. Nothing from an older version has to be repaired.
 
