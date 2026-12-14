@@ -9,6 +9,7 @@ here before it ships (the release check looks for it).
 On Android, unanswered calls now ring for at most 45 seconds even if the phone’s clock is behind the PC’s.
 The Chrome features test uses software rendering on GitHub-hosted Linux runners to keep the media library screenshot reliable.
 Google Calendar’s read-only scope address (calendar.events.readonly) now stays readable in page text. Sign-in secrets stay hidden. Nothing from an older version needs repair.
+The Codex worker now waits for account and model checks to finish before shutting down due to inactivity.
 
 ## 0.3.58
 Tap the picture or name in a one-to-one chat to open the same simple profile you see in Team, on PC or phone.
