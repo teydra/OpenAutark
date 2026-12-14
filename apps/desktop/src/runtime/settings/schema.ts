@@ -34,7 +34,6 @@ export const NAV_ORDER_MAX = 20;
 /** preferences.declinedLogins: the most keys kept, and the longest key. */
 export const DECLINED_LOGINS_MAX = 100;
 export const DECLINED_LOGIN_CHARS = 200;
-
 /** B-078: profile.notes, the AI's note on how the person wants to be spoken to. */
 export const NOTES_MAX = 600;
 
@@ -135,6 +134,7 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('enterSends', 'Enter sends a message, Shift+Enter starts a new line (false: Ctrl+Enter sends)', true),
     flag('openAtLogin', 'Whether the app starts with the PC', false),
     flag('autoDownloadUpdates', 'New versions download by themselves', false),
+    flag('relistCodexOnQuickRestart', 'Ask Codex for models on this PC even when Autark restarts within ten minutes of the last full refresh', false),
     flag('memoryAwareTurns', 'Hold additional turns when this PC is low on available memory or Autark itself is falling behind; never stop a running turn.', true),
     flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true),
     // Feedback 20031F6D (owner 21.11.2026): the person's own order of the rail (ui/shell/nav-order.ts); keys a version
