@@ -35,7 +35,7 @@ test('the company\'s own lines stand under How I work in the SYSTEM.md section, 
     assert.equal(block.level, 'company');
     assert.equal(readFileSync(path.join(t.data, 'prompts', 'company-how.md'), 'utf8'), `${LINES}\n`, 'one file, the store for every company text');
     const stable = t.stable();
-    const at = stable.indexOf(`## How we work here (Alex, Settings › AI)\n${SHOWN}`);
+    const at = stable.indexOf(`## How we work here (Alex)\n${SHOWN}`);
     assert.ok(at > stable.indexOf('# My SYSTEM.md'), 'inside my standing text');
     assert.ok(at > stable.indexOf('## Parts of me'), 'after the standard');
     assert.ok(at < stable.indexOf('## My environment'), 'before the environment');

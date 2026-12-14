@@ -174,7 +174,7 @@ test('a ChatGPT account turned off or signed out is still the voice the call sho
     const expected = expectedLive(candidates, 'auto');
     return expected && candidates.find((candidate) => candidate.offer.id === expected)!.offer.why;
   };
-  assert.equal(choose([plan({ enabled: false })]), 'Live voice can\'t run while this ChatGPT account is switched off – switch the account on.');
+  assert.equal(choose([plan({ enabled: false })]), 'Live voice can\'t run while this ChatGPT account is switched off – switch it on under Models.');
   assert.equal(choose([plan({ state: 'needs_login' })]), 'Live voice can\'t run while this ChatGPT account is signed out – sign in again.');
   assert.equal(choose([plan({ planVoice: undefined })]), undefined);
   assert.equal(choose([]), undefined);

@@ -67,12 +67,6 @@ test('on the phone a chip opens in the chat area for what the media layer shows;
   assert.equal(viewKind('application/octet-stream', 'clip.mov'), 'video', 'by its name too');
 });
 
-test('Settings › Devices › Connection reaches my phone: no platform gate, the can() gates stay', () => {
-  const group = read('src/ui/settings/DevicesGroup.tsx');
-  assert.match(group, /\{can\('settings\.update'\) && can\('remote\.relay'\) && <ConnectionGroup /);
-  assert.doesNotMatch(group, /platform === 'desktop' && can\('settings\.update'\)/);
-});
-
 test('17.11.2026: an agent Markdown or text attachment reads in the phone Media tab; the desktop keeps its own app', () => {
   // opensInPane (Attachments.tsx, JSX – read as source): the desktop's rule is unchanged, the phone adds textKind
   const phone = (mime: string, name: string) => viewKind(mime, name) !== 'file' || textKind(mime, name) !== null;

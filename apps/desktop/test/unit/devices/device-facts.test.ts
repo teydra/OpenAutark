@@ -65,7 +65,7 @@ test('STATUS.md: one line per device by number – linked, waiting, outdated, re
   assert.deepEqual(deviceLines(facts).map((entry) => `${entry.word} – ${entry.part}: ${entry.reason}`), [
     'ok – Devices: 2 Notebook: linked since 11-30 08:00 UTC',
     'waits – Devices: 3 Attic: waiting since 11-29 09:00 UTC – work for it waits until it is back',
-    'needs you – Devices: 4 Old: outdated since 11-30 08:55 UTC – runs Autark 0.3.21, below the version floor, and links only for its update; update it (Settings › Devices › Update, or on that PC)',
+    'needs you – Devices: 4 Old: outdated since 11-30 08:55 UTC – runs Autark 0.3.21, below the version floor, and links only for its update; update it on that PC (Settings › About)',
     'waits – Devices: 5 Pixel (phone): waiting since 11-30 07:00 UTC – it links again when it is on',
     'ok – Devices: 9 Old phone (phone): removed since 11-29 09:00 UTC',
   ]);

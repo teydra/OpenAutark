@@ -1,5 +1,4 @@
-// W (19.11.2026, owner: "vom Handy bitte eben auch alles, also die PCs updaten … Und natürlich auch erwachen lassen. Auch
-// wenn die App komplett zu ist"): how Settings › Devices on a phone wakes a PC, and what it shows while no PC answers.
+// Waking a PC from Settings › Devices, and what a phone shows while no PC answers.
 // - Wake: through the PC this page is connected to (devices.wake – that PC sends it, runtime/devices/wake.ts); when no PC
 //   answers, or that PC has no meeting server, through the phone's own meeting-server link: the Android app or the native iPhone
 //   app ({t:'wake'} over its port, answered {t:'woken'} – relay/Wake.java, apps/ios Core/Wake.swift; an app that can says so with
@@ -7,10 +6,9 @@
 //   the iPhone web app (window.autarkHosted.wake, ui/hosted/wake.ts). Either signs with the phone's own key; the PC's wake
 //   helper takes it because the PC pinned my phones (wake.ts wakeFileFor).
 // - The kept list: the last live device list (with each PC's wake key) in this device's IndexedDB (DEVICES_KEY), shown
-//   while the PC does not answer – as "unreachable": no PC is this page's own or online then, so each own PC with a wake
-//   key offers Wake (device-version.ts rowAction).
-// Owns: the way a wake takes from here, the kept list and its unreachable view. Never: holds a private key or a token
-// (the list carries public keys only), or wakes anything but the PC asked for.
+//   while the PC does not answer – as "unreachable": no PC is this page's own or online then, so each can be woken.
+// Owns: the list's order, which PC can be woken and the way a wake takes, the kept list and its unreachable view.
+// Never: holds a private key or a token (the list carries public keys only), or wakes anything but the PC asked for.
 
 import { signal } from '@preact/signals';
 import type { Device } from '../../shared/model/devices.ts';
@@ -20,6 +18,18 @@ import { hostedShell } from '../pwa/hosted.ts';
 import { idbGet, idbSet } from '../pwa/idb.ts';
 import { inNativeApp } from '../pwa/native.ts';
 import { hasNativePort, onNative, sendNative } from '../pwa/native-port.ts';
+
+/** The list as shown: without removed or pairing rows; this device first, then PCs, then by name. */
+export function shownDevices<T extends Pick<Device, 'self' | 'kind' | 'name' | 'status'>>(list: readonly T[]): T[] {
+  return list.filter((device) => device.status !== 'revoked' && device.status !== 'pairing')
+    .sort((a, b) => Number(b.self) - Number(a.self) || Number(b.kind === 'pc') - Number(a.kind === 'pc') || a.name.localeCompare(b.name));
+}
+
+/** My own PC (no employee's, none I joined as an employee) that is offline and sent its wake helper's key. */
+export function canWake(device: Pick<Device, 'kind' | 'self' | 'status' | 'personId' | 'joinedAs' | 'outdated' | 'caps'>): boolean {
+  return device.kind === 'pc' && !device.self && device.status === 'offline' && !device.personId
+    && device.joinedAs !== 'employee' && !device.outdated && Boolean(device.caps.wakeKey);
+}
 
 /** The phone's own way to the meeting server: 'android' – the phone app's own port (the Android or the native iPhone app); 'hosted' – the iPhone web app. */
 export type OwnWay = 'android' | 'hosted';
@@ -120,7 +130,7 @@ export const keepDevices = (list: readonly Device[], now: number = Date.now()): 
 /** The kept list, if there is one. */
 export const keptDevices = (): Promise<Device[] | undefined> => idbGet<unknown>(DEVICES_KEY).then(readDevicesCopy, () => undefined);
 
-/** The list while no PC answers this page: no PC is its own or online from here (each own PC with a wake key offers Wake). */
+/** The list while no PC answers this page: no PC is its own or online from here. */
 export function unreachableView(list: readonly Device[]): Device[] {
   return list.map((device) => (device.kind !== 'pc' ? device
     : { ...device, self: false, status: device.status === 'online' || device.status === 'connecting' ? 'offline' : device.status }));

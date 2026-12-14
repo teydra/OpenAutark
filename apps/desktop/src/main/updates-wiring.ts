@@ -327,7 +327,6 @@ export class DesktopUpdates {
 
   /** The preference changed elsewhere (settings page) or the UI readiness changed. */
   reevaluate(): void { void this.service.evaluateRestart().catch(() => {}); }
-  autoDownloadChanged(): void { this.service.autoDownloadChanged(); }
 
   private async facts(): Promise<{ rendererReady: boolean; idleSeconds: number; runtimeReady: boolean }> {
     const base = {

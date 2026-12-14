@@ -1,9 +1,0 @@
-/* Settings › AI. Owns: ai-* text editor styles. Never: colours outside tokens.css. */
-
-/* a text with its buttons */
-.ai-text { display: flex; flex-direction: column; gap: 8px; padding: 6px 0 10px; min-width: 0; }
-.ai-text-area { resize: vertical; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
-.ai-text-area[readonly] { background: var(--hover); color: var(--secondary); }
-.ai-text-area[readonly]:focus { border-color: var(--field); }
-.ai-text-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ai-list { margin: 0; padding-left: 18px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.6; }

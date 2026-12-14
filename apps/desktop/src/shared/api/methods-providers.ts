@@ -32,13 +32,11 @@ declare module '../api/methods.ts' {
     'accounts.detect': { params: { force?: boolean } | void; result: DetectionReport };
     'accounts.add': { params: { provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string; envVar?: string; detected?: boolean }; result: Account & { signInUrl?: string } & AwaySignIn }; // apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI's sign-in printed (when it did within a few seconds)
     'accounts.update': { params: { id: string; label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean; apiKey?: string }; result: Account }; // apiKey (24.4.82): a new key (typed, or secret://<id>) for a key connection – same account, checked at once // B-083 credits: the key holds a plan's monthly API credits (used like a plan)
-    'accounts.creditApproval': { params: { id: string; action: 'prepare' | 'confirm' | 'revoke'; confirmation?: string }; result: { confirmation?: string } };
     /** 17.11.2026: "Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; only the person (a window, the phone, a `wf` by hand), never an agent. */
-    'accounts.useFound': { params: { key: string; thisPcOnly?: boolean }; result: Account }; // `thisPcOnly` (default false since 0.3.20 – Konrad #830): false: the account goes to all PCs of the company; true: it stays on this PC
+    'accounts.useFound': { params: { key: string }; result: Account };
     /** "Not here" – the offered login is dismissed in this company (it stays on the PC; "Add again" brings it back). Only the person. */
     'accounts.declineFound': { params: { key: string }; result: { ok: true } };
     /** 23.11.2026: "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits (one open per plan). Only the person. */
-    'accounts.setupCredits': { params: { id: string }; result: { taskId: string; assignee: string } };
     'accounts.login': { params: { id: string }; result: { started: boolean; url?: string } & AwaySignIn };
     /** B-091: the code the Claude sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now. */
     'accounts.loginCode': { params: { id: string; code: string }; result: { ok: boolean } };
@@ -62,7 +60,7 @@ declare module '../api/methods.ts' {
     'models.list': { params: { refresh?: boolean } | void; result: ModelInfo[] };
     /** 3.4.60: the catalog ids the router could run now, and those only a pay-per-use key could run while paid use is off (runtime routing/pool.ts runnableNow). */
     'models.runnable': { params: void; result: { runs: string[]; paid: string[] } };
-    /** Owner: what each model use resolves to right now (MODEL_USES order); Settings › Models shows it. */
+    /** Owner: what each model use resolves to right now (MODEL_USES order). */
     'models.uses': { params: void; result: UseNow[] };
     /** One use set to one of its choices (or another model id), as Settings' selects set it; answers models.uses again. */
     'models.setUse': { params: { use: string; value: string }; result: UseNow[] };

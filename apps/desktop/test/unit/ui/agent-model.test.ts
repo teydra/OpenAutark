@@ -1,6 +1,5 @@
-// 26.11.2026 (owner): the agent page's model choice (src/ui/team/agent-model.ts, Profile.tsx) and Settings › Models'
-// "Advanced" disclosure (ModelUses.tsx, uses-view.ts modelsStatus). The .tsx cannot be imported by node --test, so its
-// wiring is read from the source; the rules live in the .ts files and are asserted directly.
+// 26.11.2026 (owner): the agent page's model choice (src/ui/team/agent-model.ts, Profile.tsx). The .tsx cannot be
+// imported by node --test, so its wiring is read from the source; the rules live in the .ts file and are asserted directly.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -46,19 +45,3 @@ test('the agent page offers the stored model policy only, never the one-shot Now
   assert.match(read('team/Profile.tsx'), /switchRequest\(agent\.id, agent\.modelPolicy, model, 'next'\)/);
 });
 
-test('Settings › Models: up front only whether models work; the ten uses and Model choice are behind "Advanced"', () => {
-  assert.deepEqual(modelsStatus(undefined), { state: 'pending', text: '' });
-  assert.deepEqual(modelsStatus([{ use: 'work', state: 'ready' }, { use: 'voice', state: 'off' }]), { state: 'ready', text: 'Models work' });
-  assert.deepEqual(modelsStatus([{ use: 'work', state: 'ready' }, { use: 'stt', state: 'setup' }]), { state: 'ready', text: 'Models work · 1 more use needs one step' });
-  assert.deepEqual(modelsStatus([{ use: 'work', state: 'ready' }, { use: 'stt', state: 'setup' }, { use: 'tts', state: 'setup' }]).text, 'Models work · 2 more uses need one step');
-  assert.deepEqual(modelsStatus([{ use: 'work', state: 'setup' }]), { state: 'setup', text: 'Models need one step' });
-  assert.deepEqual(modelsStatus([{ use: 'voice', state: 'ready' }]), { state: 'setup', text: 'Models need one step' }, 'no ready work use');
-  const uses = read('settings/ModelUses.tsx');
-  assert.match(uses, /<span>Advanced<\/span>/);
-  assert.match(uses, /aria-expanded=\{shown\}/);
-  assert.match(uses, /\{shown && \(\s*<div id="settings-uses-advanced" class="uses-advanced">\s*\{MODEL_USES\.map\(/, 'the rows exist only while it is open');
-  assert.match(uses, /const shown = advanced \|\| settingsSearch\.value\.trim\(\) !== '';/, 'a settings search opens it');
-  // a signal of the module, not state of the component: the phone and desktop layouts each mount the page anew
-  assert.match(uses, /^const advancedOpen = signal\(false\);/m, 'closed to begin with, kept for the session');
-  assert.match(uses, /const advanced = advancedOpen\.value;/);
-});

@@ -243,15 +243,9 @@ test('B-058 live: dictation through the fake microphone, a voice message, abilit
     const status = await rpc.call('abilities.status');
     results.abilities = status.map((a) => ({ id: a.id, state: a.state, source: a.source, action: a.action?.label, note: a.note }));
     t.diagnostic(`abilities: ${status.map((a) => `${a.id}=${a.state}${a.source ? ` (${a.source})` : ''}${a.action ? ` [${a.action.label}]` : ''}`).join('; ')}`);
-    await page.evaluate(() => { location.hash = '#/settings/models'; });
-    const group = page.locator('#settings-uses');
-    await group.waitFor({ timeout: 20_000 });
-    await group.locator('.use-row .use-dot:not(.pending)').last().waitFor({ timeout: 20_000 });
-    await shot('b058-05-uses', group);
     const speech = status.find((a) => a.id === 'hear-speech');
     assert.equal(speech?.state, 'ready');
     assert.match(speech?.source ?? '', /^FastConformer German on this PC/);
-    assert.match((await group.locator('.use-row', { hasText: 'Speech to text' }).locator('.set-row-control').textContent()) ?? '', /FastConformer German/);
   });
 
   await t.test('4 media.listen without a listening model: the local hearing report', async () => {

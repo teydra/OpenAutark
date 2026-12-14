@@ -1,7 +1,7 @@
 // The words of the local speech models, pure: a row of Settings › Models › "Speech models on this PC" – its hint
 // (progress, a failed download, an engine that cannot run here, a model too big for this PC; then job, languages and
-// size) and its one action ("42 %" → Use / "In use"; Download where it may be fetched) – and the runtime's own download as one status
-// line ("Downloading the speech model · FastConformer German 42 %" with Open; a failed one can be dismissed).
+// size) and its state ("42 %", "In use") – and the runtime's own download as one status line ("Downloading the speech
+// model · FastConformer German 42 %" with Open; a failed one can be dismissed).
 // Owns: these texts and the row's state rule. Never: reads signals, calls the runtime or renders.
 
 import type { LocalSpeechModel, LocalSpeechOffer, LocalSpeechPull } from '../../shared/model/local-speech-models.ts';
@@ -50,17 +50,13 @@ export interface SpeechRowInput {
   chosen: boolean;
   /** The last 'voice.pull' event of this model. */
   pull?: LocalSpeechPull;
-  /** This window may download (owner) and change voice settings. */
-  canPull: boolean;
-  canChoose: boolean;
 }
-
-export type SpeechPrimary = 'download' | 'progress' | 'use' | 'in-use';
 
 export interface SpeechRowView {
   hint: string;
   recommended: boolean;
-  primary: { kind: SpeechPrimary; label: string; disabled: boolean };
+  /** "42 %" while it downloads, "In use", else ''. */
+  state: string;
 }
 
 /** One local speech model's row (see the header). */
@@ -74,11 +70,8 @@ export function speechRowView(input: SpeechRowInput): SpeechRowView {
       : engine && !engine.ready ? 'Cannot run on this PC'
         : !installed && offer?.fit === 'too-big' ? 'Too big for this PC' : undefined;
   const hint = [status, JOB[model.purpose], languagesText(model.languages), size].filter(Boolean).join(' · ');
-  const primary: SpeechRowView['primary'] = busy ? { kind: 'progress', label: `${pullPercent(pull!)} %`, disabled: true }
-    : installed && input.chosen ? { kind: 'in-use', label: 'In use', disabled: true }
-      : installed ? { kind: 'use', label: 'Use', disabled: !input.canChoose }
-        : { kind: 'download', label: 'Download', disabled: !input.canPull || !offer || engine?.ready !== true || offer.fit === 'too-big' };
-  return { hint, recommended: offer?.recommended === true, primary };
+  const state = busy ? `${pullPercent(pull!)} %` : installed && input.chosen ? 'In use' : '';
+  return { hint, recommended: offer?.recommended === true, state };
 }
 
 /**
@@ -102,20 +95,19 @@ const FETCHING: Readonly<Record<string, string>> = { stt: 'Downloading the speec
  */
 export function speechPullNotice(pulls: readonly LocalSpeechPull[], priority: number, actions: { open: () => void; dismiss: (id: string) => void }): Notice | null {
   const own = pulls.filter((pull) => pull.auto === true);
-  const open = [{ label: 'Open', title: 'Open Settings › Models', run: actions.open }];
   const now = own.find(running);
   if (now) {
     const model = localSpeechModel(now.id);
     const label = model?.label ?? now.id;
     const what = FETCHING[model?.purpose ?? 'stt'] ?? FETCHING.stt;
     const progress = now.state === 'unpacking' ? 'unpacking…' : `${pullPercent(now)} %`;
-    return { id: SPEECH_NOTICE_ID, tone: 'info', text: `${what} · ${label} ${progress}`, detail: model?.note, actions: open, priority };
+    return { id: SPEECH_NOTICE_ID, tone: 'info', text: `${what} · ${label} ${progress}`, detail: model?.note, actions: [{ label: 'Open', title: 'Open Settings › Models', run: actions.open }], priority };
   }
   const failed = own.find((pull) => pull.state === 'failed');
   if (!failed) return null;
   const label = localSpeechModel(failed.id)?.label ?? failed.id;
   return {
     id: SPEECH_NOTICE_ID, tone: 'warn', text: failed.error || `${label} could not be downloaded.`,
-    detail: `${label} can be downloaded again in Settings › Models.`, actions: open, priority, onDismiss: () => actions.dismiss(failed.id),
+    detail: `${label} is tried again at the next start.`, priority, onDismiss: () => actions.dismiss(failed.id),
   };
 }

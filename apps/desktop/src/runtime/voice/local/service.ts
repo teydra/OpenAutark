@@ -35,7 +35,7 @@ import { LocalSpeechEngine } from './engine.ts';
 import { decodeRecording, localFormat, localTranscript, type LocalTranscript } from './hear.ts';
 import { isInstalled } from './store.ts';
 
-const WHERE = 'Settings › Models';
+const WHERE = 'ask the AI to download one';
 export const MAX_SPEAK_CHARS = 2_000;
 /** Lines waiting for the local voice at once (every device reads through one model). */
 export const MAX_SPEAKING = 4;

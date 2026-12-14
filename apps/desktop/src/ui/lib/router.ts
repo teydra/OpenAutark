@@ -34,7 +34,7 @@ export type Route =
 export type RouteView = Route['view'];
 
 /** The Settings pages (settings/sections.ts holds their titles and keywords), in nav order. */
-export const SETTINGS_PAGES = ['general', 'team', 'models', 'calendar', 'scheduled', 'secrets', 'security', 'ai', 'apps', 'skills', 'calls', 'devices', 'feedback', 'about'] as const;
+export const SETTINGS_PAGES = ['general', 'team', 'models', 'calendar', 'scheduled', 'secrets', 'security', 'apps', 'skills', 'calls', 'devices', 'feedback', 'about'] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const DEFAULT_SETTINGS_PAGE: SettingsPage = 'general';
 

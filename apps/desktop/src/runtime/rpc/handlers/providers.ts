@@ -21,13 +21,14 @@
 // none; a `pinBy` the caller sends (the stored policy sent back with one field edited) is ignored. accounts.update takes `credits` (an
 // API key holding a plan's monthly credits; the account service refuses it where no plan credits exist) and `extraUsage`.
 // 17.11.2026 (Konrad task_bgykyzcx): what makes a plan login usable or lets a plan spend – accounts.useFound, accounts.declineFound,
-// accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` (which PCs get the login) – is the person's click:
+// accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` (whether the team gets the plan too) – is the person's click:
 // the desktop window or the phone (secure, 'settings'); an agent's `wf`, a script with the launch token and a `wf` by hand are refused.
 // Never: business logic, and never echoes or logs API keys –
 // `accounts.add` hands the key straight to the account service, which stores it encrypted (an
 // environment key arrives as its variable's name only).
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import { securityOf } from '../../../shared/model/system.ts';
 import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
@@ -41,8 +42,6 @@ import { personName } from '../../agents/publishing.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
-import { registerCreditApproval } from './credit-approval.ts';
-import { setupCredits } from '../../accounts/credits-setup.ts';
 import { modelUses } from '../../models/uses.ts';
 import { setUse } from '../../models/set-use.ts';
 import { runnableNow } from '../../routing/pool.ts';
@@ -150,8 +149,12 @@ async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
   return result;
 }
 
+/** The person's own click – and, in Trust AI mode, an agent of this company (order 14.12.2026: the AI edits every setting there). */
 function personOnly(ctx: HandlerContext, what: string): void {
-  if (!byThePerson(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click – an agent or a script cannot do it for them.`);
+  if (byThePerson(ctx.scope)) return;
+  const settings = ctx.services.settings?.get();
+  if (ctx.scope.kind === 'owner' && ctx.scope.agentId && settings && securityOf(settings).mode === 'trust') return;
+  throw new WorkforceError('forbidden', `${what} is the person's own click – in Secure mode an agent or a script cannot do it for them.`);
 }
 
 /** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
@@ -160,7 +163,6 @@ function mayRefresh(params: unknown): boolean {
 }
 
 export function register(table: HandlerTable): void {
-  registerCreditApproval(table);
   // ---------------------------------------------------------------- accounts
   table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
   table.add('accounts.running', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.dispatcher.accountsInUse?.() ?? {});
@@ -233,28 +235,16 @@ export function register(table: HandlerTable): void {
     if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
     return ctx.services.accounts.update(id(o), patch);
   });
-  // 23.11.2026 (task_pkzytj9m): "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits
-  table.add('accounts.setupCredits', { agent: 'accounts', secure: true, params: {
-    type: 'object',
-    description: '"Let the AI set it up" – the personal manager\'s to-do for a Claude plan\'s monthly API credits (one open per plan). Only the person.',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    personOnly(ctx, 'Handing the API credits of a plan to the manager');
-    const { task, assignee } = setupCredits(ctx.services, id(o));
-    return { taskId: task.id, assignee };
-  });
   // 17.11.2026: a plan login on offer (accounts.detect → found) is used here only after the person's "Use"; "Not here" keeps it out
   table.add('accounts.useFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: '"Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; only the person (a window, the phone, a `wf` by hand), never an agent.',
-    properties: { key: { type: ['string', 'null'], maxLength: 300 }, thisPcOnly: { type: ['boolean', 'null'] } },
+    properties: { key: { type: ['string', 'null'], maxLength: 300 } },
     additionalProperties: false,
   } }, (params, ctx) => {
     personOnly(ctx, 'Using a found sign-in');
     const o = input(params);
-    return ctx.services.accounts.useFound?.(text(o, 'key', { max: 300 }), { thisPcOnly: optBool(o, 'thisPcOnly') ?? false }) ?? notFound('Found sign-ins');
+    return ctx.services.accounts.useFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins');
   });
   table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -355,7 +345,7 @@ export function register(table: HandlerTable): void {
   table.add('models.runnable', { agent: 'open', params: { type: 'object', properties: {}, additionalProperties: false } }, (_params, ctx) => runnableNow(ctx.services));
   table.add('models.uses', { agent: 'open', secure: true, params: {
     type: 'object',
-    description: 'Owner: what each model use resolves to right now (MODEL_USES order); Settings › Models shows it.',
+    description: 'Owner: what each model use resolves to right now (MODEL_USES order).',
     properties: {},
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -392,7 +382,7 @@ export function register(table: HandlerTable): void {
     const global = !scope.agentId && !scope.conversationId;
     const securePhone = ctx.scope.kind === 'device' && ctx.scope.secure === true;
     if (global && (policy.costMode || policy.pin) && ctx.scope.kind !== 'owner' && !securePhone) {
-      throw new WorkforceError('forbidden', 'The model choice for all agents can only be changed on the PC (Settings › Models).', { details: { key: policy.costMode ? 'costMode' : 'pin' } });
+      throw new WorkforceError('forbidden', 'The model choice for all agents can only be changed on the PC.', { details: { key: policy.costMode ? 'costMode' : 'pin' } });
     }
     const stored = scope.agentId && !scope.conversationId ? withOrigin(ctx, scope.agentId, policy) : policy;
     if (now) ctx.extras.policies.set(scope, stored, { now: true });

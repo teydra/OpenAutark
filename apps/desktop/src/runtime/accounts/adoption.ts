@@ -163,11 +163,8 @@ export class Adoption {
    * "Use": the offered login becomes an account here – a default-home one switched on and checked (a Codex login on a copy in a
    * home of its own), another company's one on its home, switched on and checked – one login, one home, every company.
    * A declined offer works too (the person changed their mind). Idempotent: a second click returns the account.
-   * `thisPcOnly` (the person's choice; since 0.3.20 – Konrad #830, 24.11.2026: they are the person's own PCs – the default is
-   * "On all my PCs", so false): true: the account and its login stay on this PC; false: they go to all PCs of the company.
-   * Only a newly taken account gets this default; the ones that exist keep the choice they have.
    */
-  async useFound(key: string, thisPcOnly = false): Promise<Account> {
+  async useFound(key: string): Promise<Account> {
     const offer = (await this.detect(false)).found?.find((entry) => entry.key === key);
     if (!offer) {
       const existing = this.deps.repo.list().find((a) => a.provider === key.split(':')[0] && (key.endsWith(':default') ? foundHere(a) : a.home !== undefined && path.basename(a.home) === key.slice(key.indexOf(':') + 1)));
@@ -176,10 +173,10 @@ export class Adoption {
     }
     this.deps.dismissed.delete(key);
     if (offer.email) this.deps.dismissed.deleteLogin(offer.provider, offer.email, this.whoOf(offer));
-    if (offer.where === 'this-pc') return this.takeDefault(offer.provider, thisPcOnly);
+    if (offer.where === 'this-pc') return this.takeDefault(offer.provider);
     const login = this.deps.shared().find((entry) => homeLoginKey(entry.provider, entry.home) === key);
     if (!login) throw new WorkforceError('not_found', 'That sign-in is not on this PC any more.');
-    return this.takeShared(login, thisPcOnly);
+    return this.takeShared(login);
   }
 
   /** "Not here": the offered login is dismissed in this company, on all its PCs (it stays on the PC; "Add again" or a later "Use" brings it back). */
@@ -191,22 +188,22 @@ export class Adoption {
   }
 
   /** The default-home login as an account (the Codex one on a copy in a home of its own); the one that exists when there is one. */
-  private takeDefault(provider: ProviderId, thisPcOnly = false): Account {
+  private takeDefault(provider: ProviderId): Account {
     const own = this.deps.repo.list().find((a) => a.provider === provider && foundHere(a));
     if (own) return own;
-    const adopted = this.deps.save(this.deps.found(this.deps.blank(provider, { auth: 'cli', state: 'ok', detected: true, ...(thisPcOnly ? { thisPcOnly: true } : {}) })));
+    const adopted = this.deps.save(this.deps.found(this.deps.blank(provider, { auth: 'cli', state: 'ok', detected: true })));
     if (isPlanProvider(provider)) this.deps.checkOnce(adopted.id);
     return adopted;
   }
 
   /** Another company's plan login on this PC as an account here (its id the home's folder name), switched on, then checked. */
-  private takeShared(login: SharedLogin, thisPcOnly = false): Account {
+  private takeShared(login: SharedLogin): Account {
     const rows = this.deps.repo.list();
     const existing = rows.find((a) => a.id === login.id || (a.home && homeKey(a.home) === homeKey(login.home)));
     if (existing) return existing;
     const same = rows.filter((a) => a.provider === login.provider).length;
     const label = PROVIDER_NAMES[login.provider]!;
-    const adopted = this.deps.save({ ...this.deps.blank(login.provider, { auth: 'cli', state: 'unknown', home: login.home, label: same ? `${label} ${same + 1}` : label, ...(login.email ? { email: login.email } : {}), ...(thisPcOnly ? { thisPcOnly: true } : {}) }), id: login.id });
+    const adopted = this.deps.save({ ...this.deps.blank(login.provider, { auth: 'cli', state: 'unknown', home: login.home, label: same ? `${label} ${same + 1}` : label, ...(login.email ? { email: login.email } : {}) }), id: login.id });
     this.deps.checkOnce(adopted.id);
     return adopted;
   }

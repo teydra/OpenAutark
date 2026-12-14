@@ -2,9 +2,7 @@
 //   * settings.json shows the comment above `providers` (every known service, the protocols) with no connection yet;
 //   * an entry written into the file on disk becomes an account within a second; its row appears in Settings › Models;
 //   * the add form: one "Other" with a Protocol select that only "Other" can change; Add writes an entry with a handle, never the key;
-//   * a use row lists the file's connection although nothing it lists serves the use; with no listed model the model cell turns into
-//     a text field in the same box, Enter writes "<id>:<name>"; "Other…" does the same, Esc goes back; nothing around it moves;
-//   * a decision connection shows up in Decisions and nowhere else; removing a connection removes its entry;
+//   * a decision connection is used for decisions; removing a connection removes its entry;
 //   * screenshots light, dark and 640×480; no horizontal scroll; no renderer errors. No network call leaves this PC.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -17,8 +15,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
-import { expectStable } from './lib/stable.mjs';
-import { MODEL_USES } from '../../src/shared/model/models-uses.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -74,15 +70,7 @@ test('settings: providers as a file, free model names, protocols', { timeout: 30
   assert.deepEqual([mine.provider, mine.label, mine.baseUrl], ['compatible', 'My server', 'https://llm.example.test/v1']);
 
   await page.evaluate(() => { location.hash = '#/settings/models'; });
-  const rows = page.locator('#settings-uses .use-row');
-  // the use rows wait behind "Advanced" (0.3.21, d1e229d8: which model a use takes is chosen automatically)
-  const advanced = page.locator('#settings-uses button', { hasText: 'Advanced' });
-  await advanced.waitFor({ timeout: 20_000 });
-  await advanced.click();
-  await rows.first().waitFor({ timeout: 20_000 });
-  await page.waitForFunction(() => document.querySelectorAll('#settings-uses .use-dot').length > 0 && document.querySelectorAll('#settings-uses .use-dot.pending').length === 0, undefined, { timeout: 60_000 });
-  await page.getByText('My server', { exact: true }).first().waitFor({ timeout: 15_000 });
-  const row = (use) => rows.nth(MODEL_USES.indexOf(use));
+  await page.locator('#settings-models').getByText('My server', { exact: true }).first().waitFor({ timeout: 15_000 });
 
   // The add form: one Other, a Protocol select; a named service shows its protocol read-only.
   await page.getByRole('button', { name: 'API key', exact: true }).click();
@@ -109,66 +97,18 @@ test('settings: providers as a file, free model names, protocols', { timeout: 30
   assert.equal((await rpc.call('accounts.list')).find((account) => account.id === 'claude-example-test').provider, 'anthropic');
   await form.waitFor({ state: 'detached' });
 
-  // Images: nothing lists one, the connection takes a name in the same box, nothing moves.
-  const images = row('image');
-  await images.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(400);
-  const box = async (locator) => { const b = await locator.boundingBox(); return [Math.round(b.x), Math.round(b.width), Math.round(b.height)]; };
-  const modelCell = images.getByRole('combobox', { name: 'Images: model', exact: true });
-  const cellBefore = await box(modelCell);
-  const name = images.getByRole('textbox', { name: 'Images: model name', exact: true });
-  await expectStable(page, ['#settings-uses'], async () => {
-    await choose(images, 'Images: provider', 'My server');
-    await name.waitFor();
-  });
-  const fieldBox = await box(name);
-  assert.deepEqual([fieldBox[0], fieldBox[1]], [cellBefore[0], cellBefore[1]], 'the same box');
-  assert.ok(Math.abs(fieldBox[2] - cellBefore[2]) <= 1, `the same height (${fieldBox[2]} / ${cellBefore[2]})`);
-  assert.ok(await name.evaluate((input) => document.activeElement === input), 'the field has the focus');
-  await shot('providers-use-name-field');
-  await name.fill('art-custom');
-  await name.press('Enter');
-  await until('routing.image', async () => (await rpc.call('settings.get')).routing.image === 'mine:art-custom');
-  await until('the row shows the name', async () => /art-custom/.test((await images.locator('.set-row-control').textContent()) ?? ''));
-  const uses = await until('models.uses names it', async () => { const now = (await rpc.call('models.uses')).find((entry) => entry.use === 'image'); return now.modelId === 'mine:art-custom' ? now : undefined; });
-  assert.equal(uses.accountId, 'mine');
-  assert.equal(uses.gone, undefined);
-
-  // "Other…" on a listed connection; Esc goes back without writing. Since the word index (14.11.2026) "auto" is no embedding model: with nothing
-  // picked the row says Off and `models.uses` agrees – the connection's model is listed, never used unasked.
-  const embeddings = row('embeddings');
-  await embeddings.scrollIntoViewIfNeeded();
-  await until('the row says Off', async () => /Off/.test((await embeddings.locator('.set-row-control').textContent()) ?? ''));
-  assert.equal((await rpc.call('models.uses')).find((entry) => entry.use === 'embeddings').kind, 'off');
-  await choose(embeddings, 'Embeddings: provider', 'My server'); // the person picks the connection: its listed model is now the one that runs
-  await until('the row shows the model', async () => /x-vec-2/.test((await embeddings.locator('.set-row-control').textContent()) ?? ''));
-  await choose(embeddings, 'Embeddings: model', 'Other…');
-  const other = embeddings.getByRole('textbox', { name: 'Embeddings: model name', exact: true });
-  await other.fill('never-written');
-  await other.press('Escape');
-  await embeddings.getByRole('combobox', { name: 'Embeddings: model', exact: true }).waitFor();
-  assert.doesNotMatch(String((await rpc.call('settings.get')).routing.embeddings), /never-written/, 'Esc wrote nothing');
-
-  // A decision connection: Decisions lists it, Work does not. Its address is this PC's closed port.
+  // A decision connection decides. Its address is this PC's closed port.
   await rpc.call('settings.update', { providers: { typesafe: { name: 'Decision server', protocol: 'decision', url: 'http://127.0.0.1:9/v1', models: ['jev-latest'] } } });
   await until('its account', async () => (await rpc.call('accounts.list')).find((account) => account.id === 'typesafe'));
-  await row('decision').getByRole('combobox', { name: 'Decisions: provider', exact: true }).click();
-  assert.ok((await page.getByRole('option').allTextContents()).some((text) => text.includes('Decision server')));
-  await page.keyboard.press('Escape');
-  await row('work').getByRole('combobox', { name: 'Work: provider', exact: true }).click();
-  assert.ok(!(await page.getByRole('option').allTextContents()).some((text) => text.includes('Decision server')));
-  await page.keyboard.press('Escape');
   await until('models.uses: the connection decides', async () => (await rpc.call('models.uses')).find((entry) => entry.use === 'decision').modelId === 'typesafe:jev-latest');
 
-  await shot('providers-uses-light');
+  await shot('providers-light');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await shot('providers-uses-dark');
+  await shot('providers-dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await size(640, 480);
   await page.waitForTimeout(500);
-  assert.equal(await advanced.getAttribute('aria-expanded'), 'true', 'Advanced stays open in the phone layout');
-  await row('video').scrollIntoViewIfNeeded();
-  await shot('providers-uses-640x480');
+  await shot('providers-640x480');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 1, `no horizontal page scroll (${overflow}px)`);
   await size(1280, 900);

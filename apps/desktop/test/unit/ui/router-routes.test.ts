@@ -14,6 +14,10 @@ test('any other address opens the Tasks page; an older agent Work or prompt link
   for (const link of ['#/team/ag_1/work', '#/team/ag_1/prompt']) assert.deepEqual(parseRoute(link), { view: 'team', agentId: 'ag_1' }, link);
 });
 
+test('Settings › AI is gone', () => {
+  assert.ok(!(SETTINGS_PAGES as readonly string[]).includes('ai'), 'the AI page is gone: its texts are files the AI edits');
+});
+
 test('#/tasks/<id>: the open to-do or quest; an older ?task= opens it too; an old Work filter is no task', () => {
   assert.deepEqual(parseRoute(`#/tasks/${TASK}`), { view: 'tasks', task: TASK });
   assert.deepEqual(parseRoute(`#/tasks?task=${TASK}`), { view: 'tasks', task: TASK });

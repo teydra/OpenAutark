@@ -1,9 +1,8 @@
 // identity-sync P5 in the UI (§3.4, one pairing flow, two codes; replaces the Eine-ID source checks of 22.11.2026):
-// Settings › Devices shows the Company ID and My ID (Copy, each code's QR on demand) and one field "Enter a code"; the
-// first run's "Connect to an existing company" card is the same island, not a copy; a device asking here is accepted with
+// Settings › Devices shows the Company ID and My ID, each with its QR on show and Copy, and no code field; the field
+// "Enter a code" is the first run's "Connect to an existing company" card; a device asking here is accepted with
 // a small form (its name and, for a Company ID join, a new person through the Team page's person fields); Remove is
-// offered only on a CEO's device, Communication only per device, a new Company ID only on a CEO's device after a
-// confirm. Gone everywhere: the nearby list, connecting by address, the phone QR of one device, the browser pairing a
+// offered only on a CEO's device, Communication only per device. Gone everywhere: the nearby list, connecting by address, the phone QR of one device, the browser pairing a
 // device served (pwa.link / pwa.exchange, people.invite / people.join, phone.pairLink) and Team's invite card.
 // Owns: these assertions on the sources (a .tsx file cannot run under node --test). Never: renders or calls a runtime.
 
@@ -20,7 +19,7 @@ const code = (file: string) => read(file).replace(/^\s*\/\/.*$/gm, '').replace(/
 
 const PAIRING_FILES = [
   'App.tsx', 'lib/session.ts', 'pwa/install.ts', 'pwa/person-access.ts',
-  'settings/DevicesGroup.tsx', 'settings/connect-rows.tsx', 'settings/connect-incoming.tsx', 'settings/connect-text.ts', 'settings/devices-connection.tsx',
+  'settings/DevicesGroup.tsx', 'settings/connect-rows.tsx', 'settings/connect-incoming.tsx', 'settings/connect-text.ts',
   'onboarding/ConnectCard.tsx', 'onboarding/ChoiceCard.tsx', 'onboarding/FirstRun.tsx',
   'team/TeamNav.tsx', 'team/PersonView.tsx', 'team/menus.ts', 'team/person-fields.tsx',
 ];
@@ -37,8 +36,8 @@ test('the old ways are gone: no nearby list, no address, no phone QR of one devi
   assert.match(code('team/TeamNav.tsx'), /rpc\.call\('people\.save', \{ name, title: '', managerId: 'human' \}\)/);
 });
 
-test('one island: "Enter a code" and the running request are the same rows on the Devices page and in the first run', () => {
-  assert.match(code('settings/DevicesGroup.tsx'), /\{can\('remote\.connect'\) && <JoinCode outgoing=\{props\.remote\?\.outgoing\} \/>\}/);
+test('"Enter a code" is only where no company exists yet: the first run\'s Connect card, not the Devices page', () => {
+  assert.doesNotMatch(code('settings/DevicesGroup.tsx'), /JoinCode|remote\.connect/);
   const card = code('onboarding/ConnectCard.tsx');
   assert.match(card, /\{can\('remote\.connect'\) && <JoinCode outgoing=\{remote\.data\?\.outgoing\} \/>\}/);
   assert.match(card, /title="Connect to an existing company"/);
@@ -57,15 +56,13 @@ test('one island: "Enter a code" and the running request are the same rows on th
   assert.match(rows, /useLive\(can\('remote\.state'\), \(\) => rpc\.call\('remote\.state'\), \(set\) => rpc\.on\('remote\.updated', set\)\)/, 'live');
 });
 
-test('the codes: Company ID and My ID with Copy and each code\'s QR on demand; a new Company ID only on a CEO\'s device', () => {
+test('the codes: Company ID and My ID, each with its QR on show and Copy; no button makes a new Company ID', () => {
   const rows = code('settings/connect-rows.tsx');
   assert.match(rows, /<IdRow label="Company ID" id=\{self\.companyId\}/);
   assert.match(rows, /<IdRow label="My ID" id=\{self\.myId\}/);
-  assert.match(rows, /useAsync\(\(\) => \(shown && can\('remote\.qr'\) \? rpc\.call\('remote\.qr'\) : Promise\.resolve\(undefined\)\)/, 'the QR is asked for only when shown');
-  assert.match(rows, /\{self\?\.ceo && self\.companyId && can\('remote\.newCompanyId'\) && \(/);
-  assert.match(rows, /const yes = await confirm\(\{\n\s*title: 'Make a new Company ID\?',/);
-  assert.match(rows, /rpc\.call\('remote\.newCompanyId'\)/);
-  assert.match(code('settings/DevicesGroup.tsx'), /\{can\('remote\.state'\) && <IdRows self=\{props\.remote\?\.self\} relay=\{props\.relay\} \/>\}/);
+  assert.match(rows, /useAsync\(\(\) => \(can\('remote\.qr'\) \? rpc\.call\('remote\.qr'\) : Promise\.resolve\(undefined\)\)/, 'the QR is asked for with the page');
+  assert.doesNotMatch(rows, /remote\.newCompanyId|onQr|confirm\(\{/);
+  assert.match(code('settings/DevicesGroup.tsx'), /<IdRows self=\{props\.remote\?\.self\} relay=\{props\.relay\} \/>/);
   assert.match(code('styles/remote.css'), /\.remote-qr\b[^{]*\{[^}]*(width|height)/, 'the QR box reserves its size before the image loads');
 });
 
@@ -93,6 +90,8 @@ test('the device list: Remove only on a CEO\'s device, Communication only per de
   const group = code('settings/DevicesGroup.tsx');
   assert.match(group, /const ceo = remote\.data\?\.self\.ceo === true;/);
   assert.match(group, /const removable = !device\.self && props\.ceo && can\('devices\.revoke'\);/);
+  assert.match(group, /if \(await confirm\([^\n]*\) await act\(\(\) => rpc\.call\('devices\.revoke'/, 'Remove asks once before it revokes');
+  assert.match(group, /menu=\{sections\}/, 'the right click and the "…" button share one menu');
   assert.match(group, /act\(\(\) => rpc\.call\('devices\.commOnly', \{ id: device\.id, on \}\), /);
   assert.match(group, /label: commOnly \? COMM_ONLY_OFF : COMM_ONLY/);
 });

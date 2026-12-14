@@ -46,7 +46,7 @@ test('a login found on this PC is no account: nothing uses it, nothing is checke
   const account = await h.service.useFound('codex:default');
   await h.settle();
   assert.deepEqual([account.provider, account.auth, account.enabled, account.detected], ['codex', 'cli', true, true]);
-  assert.equal(account.thisPcOnly, undefined, 'the default of "Use" (0.3.20): all PCs of the company – the account and its login go to the person\'s other PCs');
+  assert.equal(account.thisPcOnly, true, 'a new plan is not shared with the team until the person switches that on (U14)');
   assert.deepEqual(h.checks, [account.id], 'one check, after the person\'s word');
   assert.deepEqual(h.service.lastDetection()?.found, [], 'no longer on offer');
   assert.equal((await h.service.useFound('codex:default')).id, account.id, 'a second click returns the same account');
@@ -132,13 +132,14 @@ const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secur
 const PHONE_PLAIN: ClientScope = { kind: 'device', deviceId: 'dev_lan000000001' };
 const MCP: ClientScope = { kind: 'agent', agentId: 'agt_felix000001', runId: 'run_1' };
 
-function handlers() {
+function handlers(mode?: 'trust' | 'secure') {
   const table = new HandlerTable();
   registerProviders(table);
   const log: string[] = [];
   const services = {
+    ...(mode ? { settings: { get: () => ({ security: { mode } }) } } : {}),
     accounts: {
-      useFound: async (key: string, options?: { thisPcOnly?: boolean }) => { log.push(`use ${key} ${JSON.stringify(options ?? {})}`); return { id: 'acc_x' }; },
+      useFound: async (key: string) => { log.push(`use ${key}`); return { id: 'acc_x' }; },
       declineFound: async (key: string) => { log.push(`decline ${key}`); },
       add: async (input: { provider: string }) => { log.push(`add ${input.provider}`); return { id: 'acc_x' }; },
       update: (id: string, patch: object) => { log.push(`update ${id} ${JSON.stringify(patch)}`); return { id }; },
@@ -159,11 +160,10 @@ test('use, decline, add again and allowing extra usage are the person\'s click: 
   assert.deepEqual(await call('accounts.useFound', { key: 'codex:default' }, WINDOW), { id: 'acc_x' });
   assert.deepEqual(await call('accounts.declineFound', { key: 'codex:default' }, PHONE), { ok: true });
   assert.deepEqual(await call('accounts.update', { id: 'acc_x', extraUsage: true }, WINDOW), { id: 'acc_x' });
-  assert.deepEqual(log, ['use codex:default {"thisPcOnly":false}', 'decline codex:default', 'update acc_x {"extraUsage":true}'], 'the default goes in: all my PCs (0.3.20)');
+  assert.deepEqual(log, ['use codex:default', 'decline codex:default', 'update acc_x {"extraUsage":true}']);
   log.length = 0;
-  assert.deepEqual(await call('accounts.useFound', { key: 'codex:default', thisPcOnly: true }, WINDOW), { id: 'acc_x' });
-  assert.deepEqual(await call('accounts.update', { id: 'acc_x', thisPcOnly: true }, PHONE), { id: 'acc_x' });
-  assert.deepEqual(log, ['use codex:default {"thisPcOnly":true}', 'update acc_x {"thisPcOnly":true}'], 'only on this PC stays the person\'s explicit choice');
+  assert.deepEqual(await call('accounts.update', { id: 'acc_x', thisPcOnly: false }, PHONE), { id: 'acc_x' });
+  assert.deepEqual(log, ['update acc_x {"thisPcOnly":false}'], 'sharing with the team is the person\'s choice');
   log.length = 0;
 
   for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN]) {
@@ -171,9 +171,8 @@ test('use, decline, add again and allowing extra usage are the person\'s click: 
       ['accounts.useFound', { key: 'codex:default' }],
       ['accounts.declineFound', { key: 'codex:default' }],
       ['accounts.update', { id: 'acc_x', extraUsage: true }],
-      ['accounts.update', { id: 'acc_x', thisPcOnly: true }], // which PCs get a login: the person's choice either way
+      ['accounts.update', { id: 'acc_x', thisPcOnly: true }], // whether the team gets a plan: the person's choice either way
       ['accounts.update', { id: 'acc_x', thisPcOnly: false }],
-      ['accounts.useFound', { key: 'codex:default', thisPcOnly: false }],
       ['accounts.add', { provider: 'codex', detected: true }],
     ] as const) await forbidden(call(method, params, scope));
   }
@@ -187,27 +186,18 @@ test('use, decline, add again and allowing extra usage are the person\'s click: 
   await assert.rejects(call('accounts.useFound', { key: 'k', extra: true }, WINDOW), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
 });
 
-// ------------------------------------------------------------------ where a used login goes (#109)
+// ------------------------------------------------------------------ who else gets a used login (U14)
 
-test('"Use" chooses: all PCs of the company (default since 0.3.20) or only this PC; the row changes it later; only a plan login has the choice', async () => {
+test('a used plan is not shared with the team until the person switches that on; only a plan login has the switch', async () => {
   const h = harness();
   await h.service.detect();
-  const kept = await h.service.useFound('codex:default', { thisPcOnly: true });
-  assert.equal(kept.thisPcOnly, true, 'the person chose only this PC');
-  assert.equal(h.repo.get(kept.id)?.thisPcOnly, true, 'stored in its own column');
-  assert.equal(h.service.update(kept.id, { thisPcOnly: false }).thisPcOnly, undefined, 'on all PCs of the company');
-  assert.equal(h.service.update(kept.id, { label: 'Codex privat' }).thisPcOnly, undefined, 'another change keeps it');
-  assert.equal(h.service.update(kept.id, { thisPcOnly: true }).thisPcOnly, true, 'and back to this PC');
-  assert.equal(harness({ db: h.db }).service.get(kept.id)?.thisPcOnly, true, 'also after a restart');
-
-  const shared = harness();
-  await shared.service.detect();
-  const all = await shared.service.useFound('codex:default'); // no choice named: 0.3.20 – the person's own PCs
-  assert.equal(all.thisPcOnly, undefined, 'without a choice: all PCs of the company');
-  assert.equal(shared.repo.get(all.id)?.thisPcOnly, undefined, 'stored as shared');
-  const named = harness();
-  await named.service.detect();
-  assert.equal((await named.service.useFound('codex:default', { thisPcOnly: false })).thisPcOnly, undefined, 'the person chose all PCs of the company');
+  const used = await h.service.useFound('codex:default');
+  assert.equal(used.thisPcOnly, true, 'not shared');
+  assert.equal(h.repo.get(used.id)?.thisPcOnly, true, 'stored in its own column');
+  assert.equal(h.service.update(used.id, { thisPcOnly: false }).thisPcOnly, undefined, 'shared with the team');
+  assert.equal(h.service.update(used.id, { label: 'Codex private' }).thisPcOnly, undefined, 'another change keeps it');
+  assert.equal(h.service.update(used.id, { thisPcOnly: true }).thisPcOnly, true, 'and off again');
+  assert.equal(harness({ db: h.db }).service.get(used.id)?.thisPcOnly, true, 'also after a restart');
 
   const k = harness();
   k.repo.save(row('acc_key', { provider: 'anthropic', auth: 'api_key' }));
@@ -292,4 +282,11 @@ test('extra usage: off by default, set and cleared through the service, stored i
     assert.equal(h.service.get(id)?.extraUsage, undefined, 'nothing stored');
   }
   assert.equal(h.service.update('acc_key', { extraUsage: false }).extraUsage, undefined, 'switching it off is always fine');
+});
+
+test('Trust AI mode: an agent of this company does the account steps itself; Secure mode keeps them the person\'s (order 14.12.2026)', async () => {
+  const trust = handlers('trust');
+  assert.deepEqual(await trust.call('accounts.update', { id: 'acc_x', extraUsage: true }, AGENT_WF), { id: 'acc_x' });
+  await forbidden(trust.call('accounts.update', { id: 'acc_x', extraUsage: true }, OWNER)); // a script is no agent
+  await forbidden(handlers('secure').call('accounts.update', { id: 'acc_x', extraUsage: true }, AGENT_WF));
 });

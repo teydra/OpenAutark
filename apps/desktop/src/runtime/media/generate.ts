@@ -55,12 +55,12 @@ export const FUNCTION_OF: Record<GenerationKind, ModelFunction> = { image: 'imag
 export const USE_OF: Record<GenerationKind, ModelUse> = { image: 'image', speech: 'speech', music: 'music', sound: 'sound', video: 'video' };
 
 const MODELS = 'Settings › Models';
-export const ABILITY: Record<GenerationKind, { what: string; noun: string; where: string; keys: string }> = {
-  image: { what: 'Image generation', noun: 'images', where: `${MODELS} › Images`, keys: 'sign in to Codex with a ChatGPT plan, or add an OpenAI or Gemini API key' },
-  speech: { what: 'Speech generation', noun: 'speech', where: `${MODELS} › Speech`, keys: 'download the local voice, or add a Gemini API key or an ElevenLabs key' },
-  music: { what: 'Music generation', noun: 'music', where: `${MODELS} › Music`, keys: 'add a Gemini API key, an ElevenLabs key or a fal.ai key' },
-  sound: { what: 'Sound effect generation', noun: 'sound effects', where: `${MODELS} › Sound effects`, keys: 'add an ElevenLabs key or a fal.ai key' },
-  video: { what: 'Video generation', noun: 'video', where: `${MODELS} › Video`, keys: 'add a Gemini API key or a fal.ai key' },
+export const ABILITY: Record<GenerationKind, { what: string; noun: string; keys: string }> = {
+  image: { what: 'Image generation', noun: 'images', keys: 'sign in to Codex with a ChatGPT plan, or add an OpenAI or Gemini API key' },
+  speech: { what: 'Speech generation', noun: 'speech', keys: 'download the local voice, or add a Gemini API key or an ElevenLabs key' },
+  music: { what: 'Music generation', noun: 'music', keys: 'add a Gemini API key, an ElevenLabs key or a fal.ai key' },
+  sound: { what: 'Sound effect generation', noun: 'sound effects', keys: 'add an ElevenLabs key or a fal.ai key' },
+  video: { what: 'Video generation', noun: 'video', keys: 'add a Gemini API key or a fal.ai key' },
 };
 
 /** The clear "not set up" message: the one key (or sign-in) that turns the ability on. */
@@ -91,31 +91,31 @@ const kindOf = (fn: ModelFunction | GenerationKind): GenerationKind => (fn === '
  */
 export function resolveTarget(s: GenerateServices, fn: ModelFunction | GenerationKind, use?: ModelUse): { target?: MediaTarget; error?: WorkforceError; off?: boolean } {
   const kind = kindOf(fn);
-  const { what, noun, where, keys } = ABILITY[kind];
+  const { what, noun, keys } = ABILITY[kind];
   const lower = what.toLowerCase();
   const status = functionStatus(s, FUNCTION_OF[kind], use ?? USE_OF[kind]);
-  if (status.off) return { off: true, error: new WorkforceError('unavailable', `${what} is turned off (${where}).`) };
+  if (status.off) return { off: true, error: new WorkforceError('unavailable', `${what} is turned off (ask the AI to turn it on).`) };
   if (!status.choice) {
     if (status.locked) {
       const chosen = status.settingLocked ? 'the model chosen in Settings runs only on an account billed per use' : `every ${lower} model here runs only on an account billed per use`;
-      return { error: paidOffError(`${chosen}, so no ${noun} can be made (${where})`, { purpose: lower, fallback: true }) };
+      return { error: paidOffError(`${chosen}, so no ${noun} can be made (${MODELS})`, { purpose: lower, fallback: true }) };
     }
     return {
       error: status.settingUnavailable
-        ? unusable(`The chosen ${lower} model is not available. Connect its account again or choose another one (${where}).`)
+        ? unusable(`The chosen ${lower} model is not available. Connect its account again or choose another one (${MODELS}).`)
         : notSetUp(kind),
     };
   }
   const account = s.accounts.get(status.choice.accountId);
-  if (!account || !account.enabled) return { error: unusable(`The ${lower} account is not available. Turn it on or connect another one (${where}).`) };
+  if (!account || !account.enabled) return { error: unusable(`The ${lower} account is not available. Turn it on or connect another one (${MODELS}).`) };
   const adapter = (s.mediaAdapter ?? adapterFor)(account.provider);
-  if (!adapter) return { error: new WorkforceError('bad_request', `This account offers no ${lower} endpoint: ${keys} (${where}).`) };
+  if (!adapter) return { error: new WorkforceError('bad_request', `This account offers no ${lower} endpoint: ${keys} (${MODELS}).`) };
   if (!adapter.kinds(status.choice.model).includes(kind)) {
-    return { error: unusable(`${status.choice.modelId} makes no ${noun} through this provider: ${keys} (${where}).`) };
+    return { error: unusable(`${status.choice.modelId} makes no ${noun} through this provider: ${keys} (${MODELS}).`) };
   }
   // Review fix: a retired OpenAI voice is no route at all (the provider would refuse it).
   if (kind === 'speech' && speechRetired(account.provider, status.choice.model)) {
-    return { error: unusable(`OpenAI turned ${status.choice.modelId} off on 06.01.2027. Choose another speech model (${where}).`) };
+    return { error: unusable(`OpenAI turned ${status.choice.modelId} off on 06.01.2027. Choose another speech model (${MODELS}).`) };
   }
   const chosen = status.choice.source === 'settings' ? { chosen: true as const } : {};
   return { target: { kind, account, model: status.choice.model, modelId: status.choice.modelId, paid: accountCharge(account) === 'paid', adapter, ...chosen } };

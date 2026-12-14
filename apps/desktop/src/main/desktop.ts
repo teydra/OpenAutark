@@ -294,7 +294,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     platform,
     arch: process.arch,
     version: app.getVersion(),
-    autoDownload: () => settings.preferences().autoDownloadUpdates,
+    autoDownload: () => true, // updates always download by themselves
     renderer,
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     runtime: {
@@ -327,7 +327,6 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (next.profile?.company !== previous?.profile?.company || next.profile?.name !== previous?.profile?.name) { retitle(); void companyMenus?.refresh(); }
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
     if (changed.includes('openAtLogin')) void applyLauncher(prefs.openAtLogin, launcher); // B-044: "Keep agents running"
-    if (changed.includes('autoDownloadUpdates')) desktopUpdates.autoDownloadChanged();
     const wakeHelper = next.devices?.wakeHelper !== false; // 0.3.19: "Wake while closed" – the broker's waker registration (waker.ts)
     if (!previous || wakeHelper !== (previous.devices?.wakeHelper !== false)) void applyWaker(wakeHelper, waker);
   });
