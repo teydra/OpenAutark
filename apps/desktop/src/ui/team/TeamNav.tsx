@@ -110,8 +110,8 @@ function InvitedGroup(props: { activeId?: string }) {
   );
 }
 
-export function TeamNav() {
-  const query = search.value.query;
+export function TeamNav(props: { query?: string; showAdd?: boolean } = {}) {
+  const query = props.query ?? search.value.query;
   const [stored, setStored] = useState<string[]>(readExpanded);
   useEffect(() => { ensureSpaces(); }, []);
   useEffect(() => () => { search.value = { open: false, query: '' }; }, []); // shown again: no search
@@ -138,7 +138,7 @@ export function TeamNav() {
 
   return (
     <div class="team-nav">
-      {isMobile.value && ( // the phone has no side header: its Add sits at the top of the list
+      {(isMobile.value || props.showAdd) && ( // Settings has no Team side header on desktop
         <button type="button" class="text-button team-add" aria-haspopup="menu" onClick={(event) => { const box = (event.currentTarget as HTMLElement).getBoundingClientRect(); openContextMenu(box.left, box.bottom, addMenu()); }}>Add</button>
       )}
       <div class="team-rows">

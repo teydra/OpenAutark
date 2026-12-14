@@ -86,6 +86,7 @@ public final class OutboxTest {
         File root = Files.createTempDirectory("outbox-test").toFile();
         try {
             callFailure(new File(root, "failure"));
+            holdRecovery(new File(root, "hold"));
             lift(new File(root, "lift"));
             lostAnswer(new File(root, "lost"));
             refusals(new File(root, "refused"));
@@ -99,6 +100,31 @@ public final class OutboxTest {
             deleteAll(root);
         }
         System.out.println("OutboxTest: " + assertions + " assertions passed");
+    }
+
+    private static void holdRecovery(File root) throws Exception {
+        Outbox outbox = new Outbox(root);
+        TodoPost post = new TodoPost();
+        post.add(new byte[]{8});
+        post.attach(new TodoPost.Item(TodoPost.Item.AUDIO, "voice", "voice.wav", "audio/wav", 7, 42));
+        String old = post.clientId();
+        check(TodoHold.blocked(post.bare(), false, outbox, HERE) != null && post.shots().size() == 1
+                && post.files().size() == 1 && old.equals(post.clientId()), "hold never takes over a draft's files");
+        post.clear();
+        outbox.put(HERE, "earlier", List.of(), 1);
+        check(TodoHold.blocked(true, false, outbox, HERE) != null, "an older queued task can still come back");
+        Link link = new Link();
+        link.refuseCode = "forbidden";
+        Outbox.Round late = outbox.round(link, HERE);
+        check(outbox.isEmpty() && late.refused.size() == 1 && TodoHold.blocked(true, true, outbox, HERE) != null,
+                "after disk removal, before the refusal callback: no new hold");
+        check(TodoHold.blocked(late.refused.get(0).text.isEmpty(), false, outbox, HERE) != null,
+                "after the callback, restored words guard the draft");
+        outbox.putLog(HERE, 2, "call.failed", Json.map());
+        outbox.put("other", "unrelated", List.of(), 3);
+        TodoHold hold = new TodoHold();
+        check(TodoHold.blocked(true, false, outbox, HERE) == null && hold.begin(() -> {}),
+                "settled draft allows a new hold; a diagnostic or another company cannot restore into it");
     }
 
     private static byte[] wav(int ms) { return SpokenAudio.wav(new short[SpokenAudio.samples(ms)], 0, SpokenAudio.samples(ms)); }
@@ -226,8 +252,8 @@ public final class OutboxTest {
 
     /** TodoButton: Send and the hold put an entry, one loop sends it with the waiting rule, no ping, a late answer reconnects. */
     private static void wiring(String button, String link) throws Exception {
-        check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
-                && button.contains("Outbox.Entry entry = put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked);"), "Send and the hold put an entry");
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked);")
+                && button.contains("entry = put(company, text, new TodoPost(), page, audio, choice, wasLocked);"), "Send and the hold put an entry");
         check(button.contains("Outbox.Round round = outbox.round(wire(link), link.origin());") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "one loop with the waiting rule");
         check(button.contains("sendOutbox(); // the link stands (again)") && link.contains("tellLinked(); // the link stands (again)"), "a link that stands again starts a round");
         check(button.contains("if (refused.late) link.reconnect();") && !button.contains("alive(") && !link.contains("boolean alive(") && !link.contains("todos.speechLanguage"), "no ping; a socket that answered nothing is dropped");

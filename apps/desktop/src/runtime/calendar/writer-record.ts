@@ -114,6 +114,7 @@ export function summarize(units: readonly WriterUnit[], required: readonly strin
 }
 
 type Listener = (key: string) => void;
+type WriterServices = Pick<RuntimeServices, 'db' | 'clock'> & Partial<Pick<RuntimeServices, 'log'>>;
 const listeners = new WeakMap<object, Set<Listener>>();
 
 /** A local change of a unit (the sync kind stamps and sends it); returns the off switch. */
@@ -126,8 +127,8 @@ export function onUnitChange(db: object, listener: Listener): () => void {
 
 export class WriterRecord {
   private readonly kv: KvRepo;
-  private readonly s: Pick<RuntimeServices, 'db' | 'clock'>;
-  constructor(s: Pick<RuntimeServices, 'db' | 'clock'>) { this.s = s; this.kv = new KvRepo(s.db); }
+  private readonly s: WriterServices;
+  constructor(s: WriterServices) { this.s = s; this.kv = new KvRepo(s.db); }
 
   get(key: string): WriterUnit | undefined { return this.kv.get<WriterUnit>(NS, key); }
   has(key: string): boolean { return this.kv.has(NS, key); }
@@ -153,7 +154,7 @@ export class WriterRecord {
   }
 
   /** This PC's own unit, changed by `change` (rev up by one) and announced for the sync. */
-  private mine(owner: string, identity: string, device: string, change: (unit: WriterUnit) => WriterUnit): WriterUnit {
+  private mine(owner: string, identity: string, device: string, change: (unit: WriterUnit) => WriterUnit, afterCommit?: Array<() => void>): WriterUnit {
     const key = unitKey(owner, identity, device);
     const before = this.get(key) ?? { owner, identity, device, rev: 0 };
     const next = { ...change({ ...before }), rev: before.rev + 1 };
@@ -161,7 +162,13 @@ export class WriterRecord {
     const cleared = (next.cleared ?? []).filter((nonce) => held.has(nonce)); // a cleared nonce no unit holds cannot come back
     if (cleared.length) next.cleared = cleared; else delete next.cleared;
     this.kv.set(NS, key, next, this.s.clock.now());
-    for (const listener of listeners.get(this.s.db) ?? []) listener(key);
+    for (const listener of listeners.get(this.s.db) ?? []) {
+      if (!afterCommit) listener(key);
+      else afterCommit.push(() => {
+        // Deletion has committed. A failed sync listener must not prevent vault cleanup or other notifications.
+        try { listener(key); } catch { this.s.log?.warn('calendar writer withdrawal listener failed'); }
+      });
+    }
     return next;
   }
 
@@ -191,8 +198,8 @@ export class WriterRecord {
   }
 
   /** This PC dropped its Google connection: its proposal and ack go, a tombstone stays. */
-  withdraw(owner: string, identity: string, device: string): WriterUnit {
-    return this.mine(owner, identity, device, ({ proposal: _proposal, ack: _ack, ...unit }) => ({ ...unit, removed: { at: this.s.clock.now() } }));
+  withdraw(owner: string, identity: string, device: string, afterCommit: Array<() => void>): WriterUnit {
+    return this.mine(owner, identity, device, ({ proposal: _proposal, ack: _ack, ...unit }) => ({ ...unit, removed: { at: this.s.clock.now() } }), afterCommit);
   }
 
   /** This PC connected the account again: its tombstone ends (it acks the proposal it sees next). */

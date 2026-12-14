@@ -234,6 +234,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.equal(await inFaces.count(), 2, 'two agents in');
   assert.deepEqual((await panel.locator('.call-in-name').allTextContents()).map((name) => name.trim()), ['Ava · lead', 'Ben']);
   assert.equal((await inFaces.first().locator('.call-in-doing').textContent()).trim(), 'running tests · 2m', 'what each agent does, without a tap');
+  assert.equal(await inFaces.nth(1).locator('.call-in-why').textContent(), "it's about Instagram", '3.4.61: why it came in, without a model name');
   assert.match(await panel.locator('.call-listening').textContent(), /Listening: Cleo, Dan \+8/);
   assert.equal(await panel.locator('.call-knock').count(), 1, 'one agent knocks');
   assert.match(await panel.locator('.call-knock').textContent(), /Noel/);
@@ -355,7 +356,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
     if (state === 'quiet') {
       assert.equal((await panel.locator('.call-engine-badge').textContent()).trim(), 'ChatGPT Live · quiet');
       assert.match(await panel.locator('.in-call-notice').textContent(), /listens quietly/);
-      assert.match(await panel.locator('.call-gate-line').textContent(), /Luna is listening/);
+      assert.match(await panel.locator('.call-gate-line').textContent(), /Checking who's needed/);
     }
     await shot(`pc-incall-${state}`);
     await size(...PHONE);

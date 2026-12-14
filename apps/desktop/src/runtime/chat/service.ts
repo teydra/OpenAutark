@@ -244,7 +244,7 @@ export class ChatServiceImpl implements ChatService {
       if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq);
       else this.convs.advanceReadIfCaughtUp(conversation.id, input.authorId, message.seq);
       if (chose) this.convs.update(conversation);
-      if (!conversation.titleNamed && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
+      if (!conversation.titleNamed && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && !message.meta.call && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
         const title = deriveTitle(message.body);
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
       }
@@ -312,7 +312,9 @@ export class ChatServiceImpl implements ChatService {
   }
 
   search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[] } = {}): Array<{ message: Message; snippet: string }> {
-    return this.msgs.search(text, options).map(message => ({ message, snippet: snippet(message.body, text) }));
+    // Agent tool and RPC searches supply a member. People and owner searches keep their existing query.
+    const ranked = 'memberId' in options && this.s.settings?.get().chat?.rankedSearch === true;
+    return this.msgs.search(text, options, ranked).map(message => ({ message, snippet: snippet(message.body, text) }));
   }
 
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined {

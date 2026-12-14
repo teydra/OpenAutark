@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { foldText, ftsQuery, matchesQuery, stem } from '../../../src/shared/text/normalize.ts';
+import { foldText, ftsQuery, ftsWordTerms, matchesQuery, stem } from '../../../src/shared/text/normalize.ts';
 
 test('stem: inflections off, -ieren/-ierung/-ation to their root, at least four letters, ids whole', () => {
   assert.equal(stem('rechnungen'), 'rechnung');
@@ -49,4 +49,14 @@ test('matchesQuery reads the query the same way', () => {
   assert.ok(matchesQuery('Installer signieren', 'Signierung'));
   assert.ok(!matchesQuery('Rechnung für Larsen', 'Rechnungen Oslo'));
   assert.ok(matchesQuery('anything', '  '));
+});
+
+test('ranked terms group spellings, deduplicate stems and keep FTS operators literal', () => {
+  assert.deepEqual(ftsWordTerms('where is the green comet and moon'), ['"gree"*', '"comet"*', '"moon"*']);
+  assert.deepEqual(ftsWordTerms('the und in'), []);
+  assert.deepEqual(ftsWordTerms('NEAR: green* green'), ['"near"*', '"gree"*']);
+  assert.deepEqual(ftsWordTerms('Mueller Rechnung Rechnungen'), ['("muell"* OR "mull"*)', '"rechnung"*']);
+  assert.deepEqual(ftsWordTerms('AI'), ['"ai"']);
+  assert.deepEqual(ftsWordTerms('AI', 0), []);
+  assert.equal(ftsWordTerms(Array.from({ length: 20 }, (_, i) => `word${i}`).join(' ')).length, 12);
 });

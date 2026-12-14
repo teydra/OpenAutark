@@ -42,14 +42,10 @@ public final class BubbleWaitTest {
                 "waiting renews the time, brings a gone or done bubble back, and leaves an open question as it is");
         check(!waits.contains("setAside") && !waits.contains("render()"), "a wait's read neither undoes the lock-screen step-aside nor redraws a field the person types in");
 
-        // (2) The person's line is the field's whole text at Send: BubbleTyping mirrors every change of the text (composing text too) at
-        // once, without a debounce, and the send path cuts nothing below TEXT_MAX – a line that arrived cut was cut by adb `input text`.
-        String typing = source(dir + "BubbleTyping.java");
-        check(typing.contains("@Override public void afterTextChanged(Editable now) { mirror(); }") && typing.contains("field.typed(now.getText().toString(), now.getSelectionStart(), now.getSelectionEnd());"), "every change of the field's text reaches the bubble as it stands");
-        check(!typing.contains("postDelayed(() -> mirror") && method(bubble, "private void send()").contains("String words = draft.trim();"), "Send reads the mirrored text, no debounce between");
-
-        // (3) The dot's own field says it writes a task, not to the AI that uses the phone.
-        check(button.contains("field.setHint(german ? \"Schreib eine Aufgabe\" : \"Write a task\");") && !button.contains("Ask or write something"), "the dot's field says it is for tasks");
+        // Read composing text directly, including an immediate Enter.
+        check(method(bubble, "private void send()").contains("String words = editor.getText().toString().trim();"), "Send reads the whole editor");
+        check(bubble.contains("EditorInfo.IME_ACTION_SEND") && !bubble.contains("getOffsetForPosition"), "native reply field with Enter to send");
+        check(button.contains("field.setHint(\"Write a task\");"), "the dot's field is for tasks");
 
         System.out.println("BubbleWaitTest: " + assertions + " assertions passed");
     }

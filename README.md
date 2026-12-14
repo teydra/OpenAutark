@@ -272,7 +272,8 @@ is everything that is sent:
 - **What stays on the device:** one line: the last hour that was counted, so it does not count twice, and the earlier
   days of the last 7 on which a count got through, to work out that number. Older days are dropped. Failed counts are
   dropped, not retried, and never slow Autark down; a day on which none got through is not in the number.
-- **What the number cannot say:** each device counts for itself, so one person with two PCs and a phone is three. Where
+- **What the number cannot say:** each device counts for itself, so one person with two PCs and a phone is three. An
+  Android emulator never counts – it is a test device. Where
   only few devices of a platform count in an hour, the counters are small – they still carry no identity.
 - **One switch, "Count my use anonymously":** on by default, in Settings › General on a PC and in the Android app. It is
   one value for all your devices (`usage.count` in `settings.json`, which your PCs share, and the phone follows it): off on

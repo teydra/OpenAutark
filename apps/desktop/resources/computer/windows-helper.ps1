@@ -1234,9 +1234,11 @@ namespace WorkforceHelper
         }
 
         /// B-080: a window draws itself (PrintWindow with PW_RENDERFULLCONTENT) into a bitmap of its rectangle - its own
-        /// content also behind another window or off the screen. Where it cannot, the screen copy of its rectangle.
-        static SD.Bitmap CaptureWindow(IntPtr hwnd, SD.Rectangle rect)
+        /// content also behind another window or off the screen. Where it cannot, the screen copy of its rectangle -
+        /// fromScreen says so, since a window in front of it would show in that copy.
+        static SD.Bitmap CaptureWindow(IntPtr hwnd, SD.Rectangle rect, out bool fromScreen)
         {
+            fromScreen = false;
             Native.RECT outer;
             if (Native.GetWindowRect(hwnd, out outer) && outer.Right > outer.Left && outer.Bottom > outer.Top)
             {
@@ -1265,14 +1267,23 @@ namespace WorkforceHelper
             visible.Intersect(Native.VirtualScreen());
             if (visible.Width <= 0 || visible.Height <= 0)
                 throw new HelperException("unavailable", "The window does not draw itself and lies outside the screen; focus_window brings it onto the screen.");
+            fromScreen = true;
             return Capture(rect);
         }
 
         /// The picture of Bounds(a): a window drawn by itself, else the screen.
         public static SD.Bitmap Grab(Dictionary<string, object> a, SD.Rectangle rect)
         {
+            bool fromScreen;
+            return Grab(a, rect, out fromScreen);
+        }
+
+        /// fromScreen: a window was asked for, but its picture is a copy of the screen at its place.
+        public static SD.Bitmap Grab(Dictionary<string, object> a, SD.Rectangle rect, out bool fromScreen)
+        {
+            fromScreen = false;
             IntPtr window = ShotWindow(a);
-            return window != IntPtr.Zero ? CaptureWindow(window, rect) : Capture(rect);
+            return window != IntPtr.Zero ? CaptureWindow(window, rect, out fromScreen) : Capture(rect);
         }
 
         public static byte[] GrabPng(Dictionary<string, object> a, SD.Rectangle rect)
@@ -1381,7 +1392,8 @@ namespace WorkforceHelper
             int width;
             int height;
             int masked;
-            using (SD.Bitmap full = Grab(a, rect))
+            bool fromScreen;
+            using (SD.Bitmap full = Grab(a, rect, out fromScreen))
             {
                 masked = MaskSecrets(full, rect, a);
                 double scale = Math.Min(1.0, (double)maxEdge / Math.Max(rect.Width, rect.Height));
@@ -1416,6 +1428,7 @@ namespace WorkforceHelper
             d["srcHeight"] = rect.Height;
             IntPtr window = ShotWindow(a);
             if (window != IntPtr.Zero && Covered(window, rect)) d["covered"] = true;
+            if (fromScreen) d["fromScreen"] = true;
             if (masked > 0) d["masked"] = masked;
             return d;
         }

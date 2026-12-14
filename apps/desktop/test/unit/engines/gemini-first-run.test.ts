@@ -49,7 +49,7 @@ test('a 404 that is not about a model, and any other refusal, stay "the model di
   assert.match(String(bad.details?.providerSaid), /missing a thought_signature/);
   assert.doesNotMatch(JSON.stringify(bad), new RegExp(KEY), 'the key never reaches an error');
   assert.ok(String(bad.details?.providerSaid).length <= 200);
-  assert.equal((await refuse(429, '{"error":{"message":"quota"}}')).details?.providerSaid, undefined, 'a limit keeps its own handling');
+  assert.equal((await refuse(429, '{"error":{"message":"quota"}}')).details?.providerSaid, 'quota', 'a limit carries what the provider said too (#620: its card must not hide a 429 behind a fixed line)');
 });
 
 test('the engine ends a turn on the gone model with modelGone, over the real request path', async (t) => {

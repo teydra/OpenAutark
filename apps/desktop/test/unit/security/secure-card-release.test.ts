@@ -42,15 +42,14 @@ const step = (extra: Partial<Req> = {}): Req => ({ agentId: 'ag_tom', capability
 const textOf = async (sec: Security, req: Req) => { const result = await sec.gate(req); assert.equal(result.ok, false); return (result as { text: string }).text; };
 const notesOf = (h: ReturnType<typeof setup>): string[] => h.tasks.todos(50).map((todo) => todo.notes);
 
-test('a hold Secure mode causes: the to-do says Secure mode is the reason and where to change it, with a link to Settings › Security', async () => {
+test('a hold Secure mode causes: the to-do says Secure mode is the reason, in one line – where to switch stands behind the card\'s "More"', async () => {
   const h = setup('secure', { commands: 'ask' });
   await textOf(h.sec, step());
   const [notes] = notesOf(h);
-  assert.match(notes, /Secure mode is on for your computer, so Autark asks you first\./);
-  assert.match(notes, /In Trust AI mode the team does this alone/);
-  assert.ok(notes.includes('[Settings › Security](#/settings/security)'), notes);
+  // 11.12.2026 (task 24.1.16): the card shows Allow once, No, More; "Switch to Trust AI" is behind More, so no Settings line
+  assert.equal(notes, 'Secure mode is on for your computer, so Autark asks you first.');
   const push = h.notified.find((n) => n.kind === 'todo');
-  assert.ok(push?.body?.includes('Settings › Security') && !push.body.includes(']('), 'the push shows the link as its words: ' + push?.body);
+  assert.ok(push?.body?.includes('Secure mode is on for your computer') && !push.body.includes('Settings › Security'), 'the push says the reason only: ' + push?.body);
 });
 
 test('a switch the person set to Ask in Trust AI mode too (and Trust AI mode itself) keeps the old line on its to-do', async () => {

@@ -103,7 +103,7 @@ export function viewItem(deps: ViewDeps, row: LedgerRow): LedgerViewItem | undef
     ...(Number(row.nested) ? { nested: true } : {}), // B-049 F9: a call inside a code-mode script (agents/rebuild-items.ts never replays it)
   };
   const tool = row.kind === 'tool' || row.kind === 'skill' || row.kind === 'file';
-  const held = tool && withheldTool(deps, row);
+  const held = withheldTool(deps, row);
   if (held) return held.name
     ? { ...base, role: 'tool', text: held.text, call: { name: held.name, args: {}, callId: '', output: held.text } }
     : { ...base, role: 'user', text: held.text };

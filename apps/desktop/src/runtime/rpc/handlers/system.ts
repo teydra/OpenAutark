@@ -40,7 +40,7 @@ import { offerMoment } from '../../offers/offers.ts';
 /** The settings sections a phone/browser changes over plain LAN http (over a secure transport: every section). */
 const PLAIN_SECTIONS: ReadonlySet<string> = new Set(['preferences', 'notifications']);
 /** Preferences that change the PC itself (login item, updates, keeping it awake): over a secure transport only. */
-const PC_PREFERENCES: ReadonlySet<string> = new Set(['openAtLogin', 'autoDownloadUpdates', 'keepPcAwake', 'memoryAwareTurns']);
+const PC_PREFERENCES: ReadonlySet<string> = new Set(['openAtLogin', 'autoDownloadUpdates', 'keepPcAwake', 'memoryAwareTurns', 'relistCodexOnQuickRestart']);
 const MAX_TOPICS = 256;
 const MAX_DRAFT = 100_000;
 /** The answer to every caller of system.prepareRestart but main's own link – read by the agent whose script called it. */

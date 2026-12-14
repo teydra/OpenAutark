@@ -14,6 +14,7 @@
 // Owns: the mark, the order of these steps and the sweep. Never: imports electron (desktop.ts passes the bin, the
 // start registration and the notice), deletes a file itself, or moves a company that still runs.
 
+import { companyOwnership } from '../host/company-ownership.ts';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { HostOps } from '../shared/api/host-bridge.ts';
@@ -139,6 +140,7 @@ async function sweepOne(id: string | null, deps: SweepDeps): Promise<boolean> {
     await sleep(poll);
   }
   await sleep(deps.graceMs ?? 3_000); // its app closes after its runtime
+  using ownership = companyOwnership(dir, 'exclusive');
   await deps.unregister(id, dir).catch((error: unknown) => deps.log(`company ${folderOf({ id })}: start at sign-in not removed: ${(error as Error)?.message ?? 'error'}`));
   let holder: string | undefined;
   for (;;) {

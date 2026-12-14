@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.FutureTask;
 
 final class TodoPost {
     static final int MAX = 6;
@@ -36,6 +37,21 @@ final class TodoPost {
         volatile String fileId;
         Shot(byte[] jpeg) { this.jpeg = jpeg; }
     }
+
+    /** One Send, including its final dictation. A failed capture is never a request to omit it. */
+    static final class Page {
+        final FutureTask<Shot> capture;
+        private Page(FutureTask<Shot> capture) { this.capture = capture; }
+        static Page required(FutureTask<Shot> capture) { return new Page(java.util.Objects.requireNonNull(capture)); }
+        boolean omitted() { return capture == null; }
+        void cancel() { if (!omitted()) capture.cancel(true); }
+    }
+
+    /** Offer the action for this draft. Only an explicit tap creates an omitted Page, never the offer itself. */
+    private boolean missingPage;
+    boolean missingPage() { return missingPage; }
+    void missingPage(boolean missing) { missingPage = missing; }
+    Page withoutScreenshot() { return missingPage ? new Page(null) : null; }
 
     /** One file of the plus menu: what it is, where the phone keeps it, its name for the agent, its type and size; its file id once uploaded. */
     static final class Item {
@@ -115,7 +131,7 @@ final class TodoPost {
     }
 
     /** The draft went out (into the outbox, or with a call): no shots, no files, a new client id. */
-    synchronized void clear() { shots.clear(); files.clear(); clientId = null; }
+    synchronized void clear() { shots.clear(); files.clear(); clientId = null; missingPage = false; }
 
     /** The upload's file name: screen-1.jpg, screen-2.jpg … in the order they go up. */
     synchronized String name(Shot shot) { return "screen-" + (shots.indexOf(shot) + 1) + ".jpg"; }

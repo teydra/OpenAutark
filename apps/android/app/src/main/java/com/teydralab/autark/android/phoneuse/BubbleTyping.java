@@ -1,217 +1,305 @@
-// Owns: typing into the to-do bubble's field – and the use bubble's line (UseBubble: there Enter sends) – without the
-// navigation bar going (owner 20.11.2026, FCMWNRMX: "die
-// Navigationstasten Home und Zurück verschwinden", back once the bubble closed). Cause: Android layers the keyboard
-// directly above the window it types into (DisplayContent.assignRelativeLayerForIme: the IME container goes one layer above
-// its target's surface), and the bubble is an accessibility overlay, which sits above the navigation bar – so the
-// keyboard covered Home and Back. The words therefore go into this activity: an app window like any other (the keyboard
-// stays under the navigation bar), one pixel big and invisible, in a task of its own that leaves no trace in Recents.
-// Its field holds the bubble's text and is the one owner of the caret: every change of the text or the caret goes to the
-// bubble's field (Field.typed), which the person sees and which only mirrors it; a tap into the bubble's field moves this
-// caret (caret(); owner 08.12.2026, FCMXDOZB: the caret stayed at the end, so a delete in the middle happened there). A
-// touch outside it ends typing – unless it lands on the bubble's panel (Field.inside), whose buttons then work as usual –
-// and the touch goes on to whatever is there; the AI's own gestures meanwhile (aiGesture) leave it open. Back, Home or
-// the app leaving the screen end it too; it shows over the lock screen like the bubble. Text the bubble puts in its field
-// (dictated words) comes in through set(), with the caret where it belongs. A start Android blocked ends after START_MS. ended() comes once. Phone use
-// never sees this window: UseService skips it and reads the app under it, and its field is not for accessibility.
-// Never: shows anything itself, keeps the text, or stays after typing ended.
+// The floating app window owns the visible editor and Android's selection UI.
+// Only a launch number crosses the activity boundary. The service owns the draft.
 package com.teydralab.autark.android.phoneuse;
 
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.PixelFormat;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
-import android.text.Editable;
-import android.text.InputFilter;
-import android.text.InputType;
-import android.text.TextWatcher;
-import android.view.Gravity;
-import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.ScrollView;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 
 public final class BubbleTyping extends Activity {
-    /** The bubble's side (main thread). */
-    interface Field {
-        /** The text and its selection now (each change of either; start == end: the caret). */
-        void typed(String text, int start, int end);
-        /** Whether a point (screen px) lies on the bubble's panel. */
-        boolean inside(float x, float y);
-        /** Typing is over (once). */
+    interface Panel {
+        TodoButton policy();
+        void attach(BubbleTyping activity);
         void ended();
-        /** The use bubble's line: the keyboard's Enter is Send, not a new line. */
-        default boolean enterSends() { return false; }
-        /** Enter was pressed (only with enterSends). */
-        default void enter() { }
+        default void resized() { }
+        default void keyboard(boolean visible, int bottom) { }
     }
 
-    /** The window's width and height in pixels (UseService knows it by this). */
-    static final int SIZE = 1;
-    /** A start Android did not let through ends after this long. */
-    private static final long START_MS = 1_500;
-    private static Field waiting;
-    /** Until when (uptime ms) touches belong to the AI's own gesture. */
     private static volatile long aiUntil;
-    private static String text = "";
-    private static int caret;
+    private static long launch;
+    private static Panel waiting;
     private static BubbleTyping open;
-    private Field field;
-    private EditText input;
+    private EditText focusOnOpen;
+    private Panel owner;
+    private int width, height;
+    private int availableHeight = Integer.MAX_VALUE;
+    private ScrollView content;
 
-    /** Typing starts with `now` and the caret at `at` (main thread); a typing still open ends first. */
-    static void begin(Context context, String now, int at, Field to) {
-        end();
-        waiting = to;
-        text = now == null ? "" : now;
-        caret = Math.max(0, Math.min(at, text.length()));
-        Intent intent = new Intent(context, BubbleTyping.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
-        try { context.startActivity(intent); }
-        catch (RuntimeException failed) { Field gone = waiting; waiting = null; if (gone != null) gone.ended(); return; }
-        new Handler(Looper.getMainLooper()).postDelayed(() -> { if (open == null && waiting == to) end(); }, START_MS);
+    // Process-wide, including service rebind. Persist only the boot number before the
+    // first editor can draw: a process restart must not certify a fading keyboard.
+    private static volatile BubbleCapture.Session session;
+    private static int boot;
+    private static boolean marked;
+
+    static BubbleCapture.Session session() { return session; }
+
+    private static Path marker(Context context) {
+        return context.getNoBackupFilesDir().toPath().resolve("bubble-editor.boot");
     }
 
-    /** The bubble's field got text of its own (dictated words, main thread): the typing goes on from it, the caret at `at`
-     *  (before 08.12.2026 always the end). */
-    static void set(String now, int at) {
-        String next = now == null ? "" : now;
-        BubbleTyping typing = open;
-        if (typing != null && typing.input != null) { typing.input.setText(next); typing.input.setSelection(BubbleCaret.at(at, next.length())); }
-        else if (waiting != null) { text = next; caret = BubbleCaret.at(at, next.length()); }
+    static void connect(Context context) {
+        if (session != null) return;
+        boot = -1;
+        Integer last = null;
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                boot = android.provider.Settings.Global.getInt(context.getContentResolver(),
+                        android.provider.Settings.Global.BOOT_COUNT, -1);
+                byte[] bytes = Files.readAllBytes(marker(context));
+                last = bytes.length == 4 ? ByteBuffer.wrap(bytes).getInt() : -1;
+            } catch (NoSuchFileException firstUse) {
+                // No editor since installation.
+            } catch (IOException | RuntimeException unknown) { last = -1; }
+        }
+        session = BubbleCapture.Session.connected(boot, last);
     }
 
-    /** The person tapped into the bubble's field at `at` while typing runs (main thread): the caret goes there. */
-    static void caret(int at) {
-        BubbleTyping typing = open;
-        if (typing != null && typing.input != null) typing.input.setSelection(BubbleCaret.at(at, typing.input.length()));
-        else if (waiting != null) caret = BubbleCaret.at(at, text.length());
+    private boolean protectEditor() {
+        if (Build.VERSION.SDK_INT >= 30 && !marked) {
+            try { Files.write(marker(this), ByteBuffer.allocate(4).putInt(boot).array()); }
+            catch (IOException | RuntimeException failed) { return false; }
+        }
+        marked = true;
+        session = session.attached();
+        return true;
     }
 
-    /** The selection {start, end} while typing runs (main thread), else null: dictated words go there. */
-    static int[] selection() {
-        BubbleTyping typing = open;
-        if (typing != null && typing.input != null) return new int[] { typing.input.getSelectionStart(), typing.input.getSelectionEnd() };
-        return waiting != null ? new int[] { caret, caret } : null;
-    }
-
-    /** The AI's own gesture runs for `ms` from now (a step's thread): its touches leave typing open. */
     static void aiGesture(long ms) { aiUntil = SystemClock.uptimeMillis() + ms; }
-
-    /** A touch now belongs to the AI's own gesture (main thread): Send, Call and end-call refuse it (TodoButton.aiTap). */
     static boolean aiTouch() { return SystemClock.uptimeMillis() <= aiUntil; }
 
-    /** Typing ends now (main thread), if it runs. */
-    static void end() {
-        BubbleTyping now = open;
-        if (now != null) now.finish();
-        else if (waiting != null) { Field gone = waiting; waiting = null; gone.ended(); } // ended before the activity came up
+    static void begin(Context context, Panel panel) {
+        if (open != null) open.finish();
+        if (waiting != null) end(waiting);
+        session = session.launch();
+        waiting = panel;
+        long id = ++launch;
+        Intent intent = new Intent(context, BubbleTyping.class).putExtra("launch", id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        try { context.startActivity(intent); }
+        catch (RuntimeException failed) { end(panel); return; }
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            if (launch == id && waiting == panel) end(panel);
+        }, 1500);
+    }
+
+    static void lockChanged(boolean screenOff) {
+        if (waiting != null && access(waiting, screenOff) == BubbleLock.Access.CLOSE) end(waiting);
+        if (open != null) open.applyLock(screenOff);
+    }
+
+    private static BubbleLock.Access access(Panel panel, boolean screenOff) {
+        TodoButton policy = panel.policy();
+        return policy == null ? BubbleLock.Access.CLOSE : policy.access(screenOff);
+    }
+
+    private boolean applyLock(boolean screenOff) {
+        if (owner == null) return false;
+        BubbleLock.Access access = access(owner, screenOff);
+        if (access == BubbleLock.Access.CLOSE) { finish(); return false; }
+        boolean over = access == BubbleLock.Access.OVER_LOCK;
+        if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(over);
+        else if (over) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
+        return true;
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        applyLock(false);
+    }
+
+    static void end(Panel panel) {
+        if (waiting == panel) {
+            waiting = null;
+            session = session.ended();
+            panel.ended();
+        } else if (open != null && open.owner == panel) open.finish();
     }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        field = waiting;
+        if (waiting == null || getIntent().getLongExtra("launch", -1) != launch) { finish(); return; }
+        if (!protectEditor()) {
+            end(waiting);
+            android.widget.Toast.makeText(this, "Cannot open a private editor.", android.widget.Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        owner = waiting;
         waiting = null;
-        if (field == null) { finish(); return; } // recreated by Android without a bubble asking: nothing to type into
         open = this;
         overridePendingTransition(0, 0);
         Window window = getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        window.setFormat(PixelFormat.TRANSLUCENT);
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true); // the bubble shows over the lock screen, so does its typing
-        else window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
-        WindowManager.LayoutParams at = window.getAttributes();
-        at.width = SIZE;
-        at.height = SIZE;
-        at.gravity = Gravity.TOP | Gravity.START;
-        window.setAttributes(at);
-        input = new EditText(this) {
-            // A caret moved without a text change (the keyboard's cursor keys or space-bar swipe, caret()) shows too.
-            @Override protected void onSelectionChanged(int start, int end) { super.onSelectionChanged(start, end); mirror(); }
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+        content = new ScrollView(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                // In landscape a tall panel must scroll all the way to Send above a docked IME.
+                if (MeasureSpec.getSize(heightSpec) > availableHeight) {
+                    heightSpec = MeasureSpec.makeMeasureSpec(availableHeight, MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
         };
-        input.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // the person's draft is not the AI's screen
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        if (field.enterSends()) {
-            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-            input.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-            input.setOnEditorActionListener((view, action, event) -> {
-                if (field != null && (event == null || event.getAction() == KeyEvent.ACTION_DOWN)) field.enter();
-                return true;
-            });
-        }
-        input.setFilters(new InputFilter[] { new InputFilter.LengthFilter(BubbleChat.TEXT_MAX) }); // the line's cap, not a silent cut
-        input.setAlpha(0f);
-        input.setText(text);
-        input.setSelection(caret);
-        input.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
-            @Override public void afterTextChanged(Editable now) { mirror(); }
+        content.setVerticalScrollBarEnabled(false);
+        content.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        content.setSaveFromParentEnabled(false);
+        content.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (owner != null && Build.VERSION.SDK_INT >= 30) {
+                int oldWidth = width, oldHeight = height;
+                measureRoom();
+                // A small split-screen resize can deliver insets without a configuration change.
+                if (width != oldWidth || height != oldHeight) owner.resized();
+            }
+            return view.onApplyWindowInsets(insets);
         });
-        // The window lies under the status bar, so Android insets its content by the bar: the field came out 1×0, a view
-        // without size loses its focus (Android 9+), and the keyboard never came (S9, Android 10, 27.11.2026: ic=null at
-        // the window's focus). The window shows nothing, so its content takes no system insets and the field keeps 1×1.
-        window.getDecorView().setOnApplyWindowInsetsListener((decor, insets) -> decor.onApplyWindowInsets(insets.replaceSystemWindowInsets(0, 0, 0, 0)));
-        setContentView(input);
-        input.requestFocus();
+        // UseService can identify this application window even during attach, resize and teardown.
+        window.getDecorView().setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View view, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(view, info);
+                info.setClassName(BubbleTyping.class.getName());
+            }
+        });
+        setContentView(content);
+        measureRoom();
+        if (applyLock(false)) owner.attach(this);
     }
 
-    /** The text and the caret as they are now go to the bubble's field (null while the field is still being made). */
-    private void mirror() {
-        EditText now = input;
-        if (now == null || field == null) return;
-        field.typed(now.getText().toString(), now.getSelectionStart(), now.getSelectionEnd());
-    }
+    /** The reply line opens for immediate typing. The task panel waits for a tap. */
+    void focusOnOpen(EditText editor) { focusOnOpen = editor; }
 
-    /** The keyboard is asked for once the window has the focus: asked before, Android drops it (the field is not served yet). */
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        EditText shown = input;
-        if (!focused || shown == null) return;
-        if (!shown.isFocused()) shown.requestFocus();
-        shown.post(() -> {
-            InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            if (keyboard != null && input == shown) keyboard.showSoftInput(shown, 0);
+        if (!focused || focusOnOpen == null) return;
+        EditText editor = focusOnOpen;
+        focusOnOpen = null;
+        editor.requestFocus();
+        editor.post(() -> {
+            if (open == this && editor.hasWindowFocus()) getSystemService(InputMethodManager.class).showSoftInput(editor, 0);
         });
+    }
+
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (owner != null) {
+            measureRoom();
+            owner.resized();
+        }
+    }
+
+    int[] room() { return new int[] { width, height }; }
+
+    private void measureRoom() {
+        if (Build.VERSION.SDK_INT < 30) {
+            width = getResources().getDisplayMetrics().widthPixels;
+            height = getResources().getDisplayMetrics().heightPixels;
+            return;
+        }
+        // Window metrics cover the task. Insets delivered to the small panel alone can miss the IME.
+        android.view.WindowMetrics metrics = getWindowManager().getCurrentWindowMetrics();
+        WindowInsets insets = metrics.getWindowInsets();
+        android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        width = Math.max(1, metrics.getBounds().width() - bars.left - bars.right);
+        height = Math.max(1, metrics.getBounds().height() - bars.top - bars.bottom);
+        boolean visible = insets.isVisible(WindowInsets.Type.ime());
+        int bottom = visible ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
+        int available = TodoPlace.keyboardRoom(height, bars.bottom, bottom);
+        if (availableHeight != available) {
+            availableHeight = available;
+            content.requestLayout();
+        }
+        if (content.isAttachedToWindow() && owner != null) owner.keyboard(visible, height - available);
+    }
+
+    void show(View panel) {
+        content.addView(panel, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+    }
+
+    EditText editor() {
+        EditText input = new EditText(this);
+        input.setSaveEnabled(false);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        input.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        return input;
+    }
+
+    void place(WindowManager.LayoutParams source, int width) {
+        Window window = getWindow();
+        WindowManager.LayoutParams at = window.getAttributes();
+        at.gravity = source.gravity;
+        at.width = width;
+        at.height = WindowManager.LayoutParams.WRAP_CONTENT;
+        at.x = source.x;
+        at.y = source.y;
+        int flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        at.flags = (at.flags & ~flags) | (source.flags & flags);
+        window.setAttributes(at);
+    }
+
+    void hideKeyboard() {
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(content.getWindowToken(), 0);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        boolean ai = event.getEventTime() <= aiUntil;
-        if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && !ai && (field == null || !field.inside(event.getRawX(), event.getRawY()))) finish();
+        if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getEventTime() > aiUntil) {
+            finish();
+            return true;
+        }
         return super.onTouchEvent(event);
     }
 
-    /** Home, Recents or another app in front: typing is over. */
     @Override protected void onStop() {
         super.onStop();
-        if (!isFinishing()) finish();
+        // Also enforce Off if the broadcast is late or unavailable.
+        if (isFinishing() || owner == null) return;
+        if (getSystemService(PowerManager.class).isInteractive()
+                || access(owner, true) == BubbleLock.Access.CLOSE) finish();
+    }
+
+    // Detach synchronously so a rapid reopen cannot inherit the old window or its callbacks.
+    private void release() {
+        if (open != this) return;
+        session = session.ended();
+        open = null;
+        focusOnOpen = null;
+        Panel gone = owner;
+        owner = null;
+        content.removeAllViews();
+        gone.ended();
     }
 
     @Override public void finish() {
+        release();
         super.finish();
         overridePendingTransition(0, 0);
     }
 
     @Override protected void onDestroy() {
+        release();
         super.onDestroy();
-        if (open == this) open = null;
-        input = null;
-        Field gone = field;
-        field = null;
-        if (gone != null) gone.ended();
     }
 }

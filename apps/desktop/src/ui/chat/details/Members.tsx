@@ -7,7 +7,7 @@
 // session.can; not in system or archived chats) asks for a name and shows the agent's token once,
 // with Copy, until Done – together with the `/ws` address(es) it can use (the PC: pwa.state through
 // shared externalSocketUrls, read again after every reconnect – lib/use-load.ts; a phone: the address it reached the PC on).
-// F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries, history rule).
+// F-52: people of the organisation are members too (PeopleMembers.tsx: rows, picker entries).
 // B-078 D7: a 1:1 stays two – it has no "Add"; "Start a group with them" opens New chat with its members chosen.
 // Owns: member rows, the picker and the connect form. Never: deletes agents (only membership),
 // hides historical authors (their messages stay in the chat) or keeps a token after Done.
@@ -19,19 +19,18 @@ import { externalAgentName, externalSocketUrls, isExternalAgent, type ExternalAg
 import { agentMembers } from '../../lib/avatar.tsx';
 import { platform } from '../../lib/platform.ts';
 import { inHostedApp } from '../../pwa/native.ts';
-import { go } from '../../lib/router.ts';
 import { errorText, rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { agents, knownAgentMap } from '../../lib/store.ts';
 import { workingIn } from '../../lib/working.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { newChatOpen } from '../../lib/shell-state.ts';
+import { newChatOpen, openMemberProfile } from '../../lib/shell-state.ts';
 import { canStartChat } from '../../shell/gates.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { AgentAvatar, Button, confirm, Icon, Popover } from '../../lib/ui.tsx';
 import { useLoad } from '../../lib/use-load.ts';
 import type { MenuItem } from '../../lib/ui.tsx';
-import { HistoryRow, PersonMemberRow, peopleCandidates, personMembers } from './PeopleMembers.tsx';
+import { PersonMemberRow, peopleCandidates, personMembers } from './PeopleMembers.tsx';
 
 async function changeMembers(chatId: string, change: { add?: string[]; remove?: string[]; lead?: string }, failTitle: string): Promise<void> {
   try { await rpc.call('chats.members', { id: chatId, ...change }); } catch (error) { toastError(error, failTitle); }
@@ -41,10 +40,11 @@ function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: 
   const { chat, member } = props;
   const agent = knownAgentMap.value.get(member.memberId);
   const name = agent?.name ?? 'Former member';
+  const openPage = () => openMemberProfile(chat, member);
   const lead = member.role === 'lead';
   const working = workingIn(chat.id).includes(member.memberId);
   const items: MenuItem[] = [
-    { label: 'Open agent', onSelect: () => go.agent(member.memberId) },
+    { label: 'Open agent', onSelect: openPage },
     ...(!lead && props.canEdit ? [{ label: 'Make lead', description: 'Answers messages without @mention', onSelect: () => void changeMembers(chat.id, { lead: member.memberId }, 'Could not change the lead') }] : []),
     ...(props.canEdit && props.canRemove ? [{
       label: 'Remove from chat', danger: true,
@@ -58,9 +58,9 @@ function MemberRow(props: { chat: ConversationSummary; member: Member; canEdit: 
   const menu = useContextMenu(() => [{ items }]);
   return (
     <li class="details-member" {...menu}>
-      <AgentAvatar agentId={member.memberId} size={32} working={working} onClick={() => go.agent(member.memberId)} />
+      <AgentAvatar agentId={member.memberId} size={32} working={working} onClick={openPage} />
       <div class="details-member-text">
-        <button type="button" class="details-member-name" onClick={() => go.agent(member.memberId)}>
+        <button type="button" class="details-member-name" onClick={openPage}>
           <span>{name}</span>
           {lead && <span class="details-lead" title="Answers messages without @mention">Lead</span>}
         </button>
@@ -223,19 +223,21 @@ function StartGroup(props: { chat: ConversationSummary }) {
   );
 }
 
-export function Members(props: { chat: ConversationSummary }) {
-  const { chat } = props;
-  const [connecting, setConnecting] = useState(false);
-  useEffect(() => setConnecting(false), [chat.id]); // another chat: the form (and a shown token) goes away
+export function visibleMemberRows(chat: ConversationSummary) {
   const members = chat.members.filter((member) => member.kind === 'agent' && !member.leftAt);
   const external = chat.members.filter((member) => member.kind === 'external' && isExternalAgent(member.memberId) && !member.leftAt);
-  const humans = personMembers(chat); // F-52: people of the organisation (PeopleMembers.tsx)
+  return { members, external, humans: personMembers(chat) };
+}
+
+export function Members(props: { chat: ConversationSummary; rows: ReturnType<typeof visibleMemberRows>; heading: string }) {
+  const { chat, rows: { members, external, humans } } = props;
+  const [connecting, setConnecting] = useState(false);
+  useEffect(() => setConnecting(false), [chat.id]); // another chat: the form (and a shown token) goes away
   const canEdit = can('chats.members');
   const connectVisible = can('chats.connectExternal') && !chat.settings.system && chat.archivedAt === undefined; // the runtime refuses the others
-  const count = members.length + external.length + humans.length;
   return (
     <section class="details-section" aria-label="Members">
-      <h3 class="details-heading">{count === 1 ? '1 member' : `${count} members`}</h3>
+      <h3 class="details-heading">{props.heading}</h3>
       {canEdit && !chat.settings.direct && <AddMember chat={chat} />}
       {chat.settings.direct && canStartChat() && <StartGroup chat={chat} />}
       {connectVisible && !connecting && (
@@ -250,7 +252,6 @@ export function Members(props: { chat: ConversationSummary }) {
         {external.map((member) => <ExternalRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
         {humans.map((member) => <PersonMemberRow key={member.memberId} chat={chat} member={member} canEdit={canEdit} />)}
       </ul>
-      {(humans.length > 0 || canEdit) && <HistoryRow chat={chat} />}
     </section>
   );
 }

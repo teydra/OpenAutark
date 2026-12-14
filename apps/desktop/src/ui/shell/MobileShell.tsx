@@ -1,6 +1,6 @@
 // Phone layout (PWA, narrow windows): the same frame as a stack – one top row, the status line
 // over the body's top, the body, the bottom tabs – all from shell/views.ts phoneView. Tabs in the rail's
-// order (the person's, rail-order.ts navOrder; by default Tasks – with the For-you badge – · Chats · Calls · Team); a chat, an agent or a person
+// order (the person's, rail-order.ts navOrder; by default Tasks – with the For-you badge – · Chats · Calls); a chat, an agent or a person
 // is pushed on top (Back, no tab bar) – and a to-do's or quest's detail on the Tasks page, which takes the
 // list's place (its Close leads back), and Settings (the list and a section,
 // Back in the frame's row) have no tab bar either: every screen with Back looks the same (C3 D-3). The top
@@ -51,7 +51,7 @@ import { canReply, reply } from '../chat/message-tools.ts';
 import { buzz } from '../lib/context-menu.tsx';
 import { watchPullRefresh } from '../pwa/pull-refresh.ts';
 import { refresh, rpc } from '../lib/rpc.ts';
-import { isChatAreaOpen, setChatArea } from '../lib/shell-state.ts';
+import { chatPanel, isChatAreaOpen, setChatArea } from '../lib/shell-state.ts';
 import { phonePane } from '../workspace/phone-tabs.ts';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
@@ -71,7 +71,6 @@ const TABS: Readonly<Record<RailKey, Tab>> = {
   tasks: { key: 'tasks', icon: 'list-checks', route: { view: 'tasks' }, match: (r) => r.view === 'tasks' },
   chats: { key: 'chats', icon: 'chat-circle', route: { view: 'chats' }, match: (r) => r.view === 'chats' || r.view === 'chat' },
   calls: { key: 'calls', icon: 'phone', route: { view: 'calls' }, match: (r) => r.view === 'calls' || r.view === 'meeting' }, // Calls rebuilt 07.12.2026 (DESIGN §2.2)
-  team: { key: 'team', icon: 'users-three', route: { view: 'team' }, match: (r) => r.view === 'team' },
 };
 
 const UPDATE: HeaderCell = { id: 'update', slot: <UpdateButton compact /> };
@@ -131,7 +130,7 @@ export function MobileShell() {
   const view = phoneView(current);
   useEffect(() => () => { phonePaneOpen.value = false; }, [current]); // any navigation (a line's Open too) shows its screen
   const main = useRef<HTMLElement>(null);
-  useEffect(() => (main.current ? watchChatSwipe(main.current, () => { const r = route.peek(); return r.view === 'chat' ? r.id : undefined; }, swiped, replyPullCheck) : undefined), []);
+  useEffect(() => (main.current ? watchChatSwipe(main.current, () => { const r = route.peek(); return r.view === 'chat' && chatPanel.peek() !== 'profile' ? r.id : undefined; }, swiped, replyPullCheck) : undefined), []);
   useEffect(() => (main.current && platform !== 'desktop' ? watchPullRefresh(main.current, refresh, rpc.onOpen) : undefined), []); // phones only (pwa/pull-refresh.ts)
   // every screen with Back is pushed and has no tab bar: a task's detail (a detail page like the others) and the
   // frame's rows with Back – the settings list (Back to Tasks) and a settings section (Back to all settings)

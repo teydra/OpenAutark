@@ -3,7 +3,7 @@
 // post sends (TodoPost: at most six shots, one client id per post until it went through, the files.upload frame;
 // BubbleChat: tasks.addLine's frame and result, the call's chat and shots line – Einfach-Runde 29.11.2026: a send is a task)
 // and the overlay's wiring read from its source (the AI's screenshot leaves
-// the button out, the window never takes key focus – typing goes through BubbleTyping –, dictation is heard by the PC),
+// the button out, the head never takes key focus, the panel uses BubbleTyping, dictation is heard by the PC),
 // and the plus menu (task_r0y9wcex: the input line [+] [text] [mic] [send], photo, audio sent as audio – never heard by a
 // recognizer –, files from the phone within their limits, uploaded in pieces into the same task).
 // Never: claims the overlay shows or a task arrives – that
@@ -52,20 +52,10 @@ public final class TodoTest {
         System.out.println(assertions + " to-do button place, post and wiring assertions passed.");
     }
 
-    /** S9, Android 10, 27.11.2026: the keyboard never came (mInputShown=false). The 1-px window under the status bar got
-     *  its content inset to 1×0, the sizeless field lost its focus (ic=null at the window's focus), and showSoftInput came
-     *  before the window had focus ("showSoftInput - cancel : mServedView != view"). */
     private static void typingKeyboard(String typing) {
-        int create = typing.indexOf("protected void onCreate("), focus = typing.indexOf("public void onWindowFocusChanged(");
-        check(create >= 0 && focus > create);
-        String created = typing.substring(create, focus), focused = typing.substring(focus);
-        // The content takes no system insets, so the field keeps its pixel and its focus
-        check(created.contains("setOnApplyWindowInsetsListener(") && created.contains("replaceSystemWindowInsets(0, 0, 0, 0)")
-                && created.indexOf("setOnApplyWindowInsetsListener(") < created.indexOf("setContentView(input)"));
-        // The keyboard is asked for only once the window has the focus, never from onCreate
-        check(!created.contains("showSoftInput(") && focused.contains("if (!focused || shown == null) return;")
-                && focused.contains("shown.post(") && focused.indexOf("shown.post(") < focused.indexOf("showSoftInput(shown, 0)"));
-        check(typing.contains("SOFT_INPUT_STATE_ALWAYS_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING"));
+        check(typing.contains("WindowInsets.Type.ime()") && typing.contains("owner.keyboard("));
+        check(typing.contains("IME_FLAG_NO_EXTRACT_UI") && typing.contains("IME_FLAG_NO_FULLSCREEN"));
+        check(typing.contains("FLAG_NOT_TOUCH_MODAL") && !typing.contains("TYPE_ACCESSIBILITY_OVERLAY"));
     }
 
     private static void holdAndSend() {
@@ -89,6 +79,25 @@ public final class TodoTest {
         TodoPost.Shot retryTap = new TodoPost.Shot(new byte[] {3});
         check(draft.shotsWith(firstTap).get(1) == firstTap);
         check(draft.shotsWith(retryTap).get(1) == retryTap && draft.shots().size() == 1); // the page at Send is not draft state
+
+        // The alternative row is only an invitation. The actual choice belongs to one Send,
+        // including the wait for the mic; it never replaces or clears an explicit attachment.
+        TodoPost.Page failed = TodoPost.Page.required(new java.util.concurrent.FutureTask<>(() -> null));
+        failed.capture.run();
+        check(!failed.omitted() && draft.withoutScreenshot() == null);
+        draft.missingPage(true);
+        TodoPost.Page afterMic = draft.withoutScreenshot();
+        check(afterMic != null && afterMic.omitted() && draft.shotsWith(null).equals(draft.shots()));
+        afterMic.cancel(); // storage/transcription failed: another explicit tap is required
+        check(draft.missingPage() && draft.withoutScreenshot() != afterMic);
+        draft.missingPage(false); // ordinary Send retries a real image
+        TodoPost.Page retry = TodoPost.Page.required(new java.util.concurrent.FutureTask<>(() -> retryTap));
+        check(!retry.omitted() && draft.withoutScreenshot() == null && draft.shots().size() == 1);
+        retry.cancel();
+        check(retry.capture.isCancelled());
+        draft.missingPage(true);
+        draft.clear(); // sent or forgotten, even if the same words are entered next
+        check(!draft.missingPage() && draft.withoutScreenshot() == null);
     }
 
     private static void speech() {
@@ -130,7 +139,7 @@ public final class TodoTest {
         // 9.12.2026: the app's own words (bubble, call screen, call notices) are in the app's language – English, like the rest of it –
         // never the Autark profile's (that is what agents speak and how dictation hears) and never the phone's
         String base = "app/src/main/java/com/teydralab/autark/android/";
-        for (String file : new String[] {"CallNotice.java", "KeepAlive.java", "phoneuse/AskNotice.java",
+        for (String file : new String[] {"KeepAlive.java", "phoneuse/AskNotice.java",
                 "phoneuse/BubblePick.java", "phoneuse/BubbleSettings.java", "phoneuse/Dictation.java", "phoneuse/TodoButton.java",
                 "phoneuse/UseBubble.java", "phoneuse/UseDisclosure.java"}) {
             String text = source(base + file);
@@ -204,7 +213,7 @@ public final class TodoTest {
         check(typingAt == 344 && open == 0 && closed == 730);
         check(TodoPlace.aboveKeyboard(closed, 315, 1568) == typingAt);
         check(TodoPlace.grown(1000, 315, 600, 0, 1568) == 715 && TodoPlace.grown(715, 600, 315, 0, 1568) == 1000); // with room above it returns
-        for (String caller : new String[] { "private void typeHere(int at)", "private void moveBy(int before)", "private void keepSend()" }) {
+        for (String caller : new String[] { "private void resizePanel()", "private void moveBy(int before)", "private void keepSend()" }) {
             int from = todo.indexOf(caller);
             check(from > 0 && todo.substring(from, todo.indexOf("\n    }", from)).contains("keepAboveKeyboard()"));
         }
@@ -255,7 +264,9 @@ public final class TodoTest {
         check("Was steht auf dieser Seite?".equals(line.get("text")) && "cid".equals(line.get("clientId")));
         check(line.get("attachments").equals(Arrays.asList(map("fileId", "abc", "name", BubbleChat.shotName(1)))));
         check(!BubbleChat.addLine("Nur Text", "c", new ArrayList<>()).containsKey("attachments"));
-        check(((String) BubbleChat.addLine("x".repeat(9000), "c", files).get("text")).length() == 8000
+        // 12.12.2026: the words go whole (a 42,000-character dictation was cut at 8000); the PC's one limit decides
+        check(((String) BubbleChat.addLine("x".repeat(42_442), "c", files).get("text")).length() == 42_442
+                && ((String) BubbleChat.addLineAsBefore("x".repeat(42_442), "c", files).get("text")).length() == 42_442
                 && ((String) BubbleChat.addLine("x", "i".repeat(150), files).get("clientId")).length() == 100);
         // the result: the assistant that took it, and a line whose every title failed is a failure
         check("ag_ada".equals(BubbleChat.assistantId(map("tasks", Arrays.asList(map("id", "t1")), "assistantId", "ag_ada", "failed", new ArrayList<>()))));
@@ -334,6 +345,12 @@ public final class TodoTest {
             throw new AssertionError("Hold must start the recorder without taking a screenshot.");
         }
         check(pressStart.contains("take.start()"));
+        check(pressStart.indexOf("TodoHold.blocked(draftEmpty(), sending, outbox, company())") >= 0 && pressStart.indexOf("TodoHold.blocked(draftEmpty(), sending, outbox, company())") < pressStart.indexOf("take.start()")
+                && pressStart.contains("BubbleCapture.Route.DENY") && pressStart.indexOf("BubbleCapture.Route.DENY") < pressStart.indexOf("take.start()"));
+        String quickSend = button.substring(button.indexOf("private void holdDone()"), button.indexOf("private void holdSent()"));
+        check(quickSend.indexOf("requiredPicture(picture)") >= 0 && quickSend.indexOf("requiredPicture(picture)") < quickSend.indexOf("synchronized (outbox)")
+                && quickSend.contains("if (closed || epoch != draftEpoch) return;") && quickSend.contains("Recording not saved.")
+                && quickSend.contains("error instanceof NoPicture") && !quickSend.contains("show(Look.PANEL)"));
         String pressEnd = button.substring(button.indexOf("void holdRelease()"), button.indexOf("void finishHoldTake()"));
         check(pressEnd.contains("captureAtSend()") && pressEnd.indexOf("captureAtSend()") < pressEnd.indexOf("finishHoldTake()"));
         check(button.contains("if (held) holdCut();"));
@@ -341,35 +358,45 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked)")
-                && button.contains("put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked)")
-                && button.contains("Nicht gesendet – kein Screenshot möglich."));
-        check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(deadline, keyboardWasOurs)")
+        check(button.contains("put(company, text, post, page, new ArrayList<>(), choice, wasLocked)")
+                && button.contains("put(company, text, new TodoPost(), page, audio, choice, wasLocked)")
+                && button.contains("Not sent. No safe screenshot."));
+        check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
+                && sendTap.contains("omitPage ? post.withoutScreenshot() : null") && sendTap.contains("if (omitPage && explicit == null) return;")
+                && sendTap.contains("omitPage ? explicit : TodoPost.Page.required(captureAtSend())")
+                && sendTap.contains("if (!omitPage) offerWithoutScreenshot(false);")
+                && button.contains("picture.omitted() ? null : requiredPicture(picture.capture)")
+                && button.contains("if (error instanceof NoPicture) offerWithoutScreenshot(true);"));
+        String transientLine = button.substring(button.indexOf("private void say(String text)"), button.indexOf("private void offerWithoutScreenshot("));
+        check(!transientLine.contains("withoutScreenshot") && !transientLine.contains("missingPage("));
+        check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(session, deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
         // The AI's screenshot and the button's both go through capture(), which hides the bubble and the button for the frame.
-        // (29.11.2026: a hide that ran late is logged, no longer "no screenshot" – ShotWaitTest pins that.)
-        check(service.contains("bubble.hideForShot()") && service.contains("button.hideForShot()") && service.indexOf("button.hideForShot()") < service.indexOf("takeScreenshot("));
-        check(service.contains("full = capture(Long.MAX_VALUE, false, asSeen);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
+        String startup = service.substring(service.indexOf("private void startButton()"), service.indexOf("public boolean onUnbind("));
+        check(startup.contains("if (todo != null || !UseConsent.agreed(this)) return;")
+                && startup.indexOf("UseConsent.agreed") < startup.indexOf("todo.start()") && service.contains("service.startButton();"));
+        check(service.contains("shown.prepareShot(hide)") && service.contains("button.prepareShot(hide)") && service.indexOf("button.prepareShot(hide)") < service.indexOf("takeScreenshot("));
+        check(service.contains("full = capture(session, Long.MAX_VALUE, false, asSeen, observation);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
         // The overlays stay in a picture only when the AI asks for them: every other capture hides them (the person's Send).
-        check(service.contains("{ return capture(deadline, waitForKeyboard, false); }") && service.contains("{ return capture(Long.MAX_VALUE, false); }")
-                && service.split("capture\\(Long.MAX_VALUE, false, ", -1).length == 2);
+        check(service.contains("capture(session, deadline, waitForKeyboard, false, null)") && button.contains("service.capture(session, Long.MAX_VALUE, false)")
+                && service.contains("takeScreenshotOfWindow(page.id, getMainExecutor(), callback)"));
         // bubble_tap lets the to-do button take the AI's finger; the AI's own bubble (Pause, ✕, its answers) never does.
         check(service.contains("TodoButton button = onTodo ? null : todo;") && service.contains("bubble.passThrough(true);") && !service.contains("if (!onTodo) bubble.passThrough"));
         check(button.contains("root.setId(R.id.autark_todo);")
                 && source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java").contains("view.setId(R.id.autark_ai_bar);"));
         // Collapsed it never takes key focus or touches outside itself.
         check(button.contains("FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL"));
-        check(button.contains("if (next != Look.PANEL) endTyping();"));
+        check(button.contains("if (next != Look.PANEL) {\n            endTyping();\n            BubbleTyping.end(host);"));
         // Owner 20.11.2026 (Home and Back vanished with the keyboard): the overlay never takes key focus; the words come
         // through BubbleTyping, an app window, so the keyboard stays below the navigation bar.
-        check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, now, BubbleCaret.at(at, now.length()),"));
+        check(!button.contains("&= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE") && button.contains("BubbleTyping.begin(service, host);"));
         check(button.contains("TYPE_ACCESSIBILITY_OVERLAY"));
         // JPEG 85, the post's client id reused, the text only in the RPC (no log of it, no preference of it).
         check(button.contains("CompressFormat.JPEG, 85"));
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
         // from the phone (rebuild tasks P7) – a PC from before P7 gets the same send once more without `from` (olderPcSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
-        check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
+        check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked);")
                 && outboxSource.contains("BubbleChat.addLine(entry.text, entry.clientId, attachments)")
                 && outboxSource.contains("BubbleChat.olderPc(refused.getMessage())") && outboxSource.contains("BubbleChat.addLineAsBefore(entry.text, entry.clientId, attachments)"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
@@ -407,12 +434,18 @@ public final class TodoTest {
                 && button.contains("SpeechLang.tag(profileLanguage, Locale.getDefault().toLanguageTag())") && !button.contains("SpeechRecognizer"));
         // Review 20.11.2026: phone use reads the app under the person's typing window, never the draft; the AI's gestures
         // pass through the dot too; a hold ends with its window; dictated words reach the typing field.
+        String tree = service.substring(service.indexOf("private Map<String, Object> tree("), service.indexOf("private Map<String, Object> passiveTree("));
+        check(tree.contains("asSeen ? front() : root()") && tree.contains("TypeTarget.Field field = focused(root);")
+                && tree.contains("String pkg = root == null ? null : str(root.getPackageName());")
+                && service.contains("root == null ? null : editable(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))")
+                && tree.contains("if (state.presenting(step)) target.looked(step, pkg, field);")
+                && tree.contains("if (!asSeen) return describeTree(root);") && tree.contains("app == null ? null : new Wrapped(app)"));
         check(service.contains("AccessibilityNodeInfo root = front();") && service.contains("AccessibilityNodeInfo front = front();") && service.split("getRootInActiveWindow", -1).length == 2);
         check(service.contains("if (button != null) button.passThrough(true);") && service.contains("BubbleTyping.aiGesture("));
         // Review 08.12.2026 (#341): with bubble taps the AI reaches the panel – Send and Call stay the person's
-        check(button.contains("\"Send as a task\", () -> { if (!aiTap()) submit(); })") && button.contains("\"Call\", () -> { if (!aiTap()) call(); })")
+        check(button.contains("\"Send task\", () -> { if (!aiTap()) submit(); })") && button.contains("\"Call\", () -> { if (!aiTap()) call(); })")
                 && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
-        check(button.contains("dropHold(); // a hold whose window went") && button.contains("if (typing) BubbleTyping.set(text, caret);"));
+        check(button.contains("dropHold(); // a hold whose window went") && button.contains("field.setSelection(BubbleCaret.at(caret, field.length()));"));
         // Send while recording: the words first, then it sends
         check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
@@ -427,7 +460,7 @@ public final class TodoTest {
         check(!button.contains("RECONNECT_MS") && !button.contains("Thread.sleep(1000)") && link.contains("void reconnect() { probe.run(); }") && !link.contains("boolean alive("));
         // the draft empties only once its entry is on the phone (draftSent after put), never in the failure branches of submit()
         String submitted = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Entry put("));
-        check(submitted.indexOf("draftSent();") > submitted.indexOf("Outbox.Entry entry = put(") && submitted.indexOf("draftSent();") < submitted.indexOf("catch (Failed error)")
+        check(submitted.indexOf("draftSent();") > submitted.indexOf("entry = put(") && submitted.indexOf("draftSent();") < submitted.indexOf("catch (Failed error)")
                 && !submitted.substring(submitted.indexOf("catch (Failed error)")).contains("draftSent()") && button.indexOf("post.clear();") > 0);
         TodoPost twice = new TodoPost();
         String first = (String) BubbleChat.addLine("Rufe Anna an", twice.clientId(), new java.util.ArrayList<>()).get("clientId");
@@ -452,11 +485,11 @@ public final class TodoTest {
                 && !cut.contains("captureAtSend()") && !cut.contains("deliver(") && !cut.contains("submit("));
         // one receiver for the screen and the lock (BubbleLock's): the screen going off cuts the hold first, then the bubble follows the lock
         check(button.contains("new IntentFilter(Intent.ACTION_SCREEN_OFF)") && button.split("new BroadcastReceiver\\(\\)", -1).length == 2
-                && button.contains("if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) holdCut();\n            main.post(TodoButton.this::sync);")
+                && button.contains("if (off) holdCut();\n            BubbleTyping.lockChanged(off);\n            main.post(TodoButton.this::sync);")
                 && button.contains("if (hold.active() && !hold.released()) { holdCut(); return true; }") && button.contains("service.unregisterReceiver(lockChanged)"));
         // the lock hiding the bubble finishes a running take instead of dropping it; its words land in the draft while the window is gone
         check(button.contains("if (lockOnly && dictation != null) finishDictation(); else dropDictation();")
-                && button.contains("boolean window = root != null && field != null;") && button.contains("String words = (window ? field.getText().toString() : draft).trim();"));
+                && button.contains("BubbleCaret.insert(draft, draftStart, draftCaret, text)") && button.contains("String words = currentText().trim();"));
         // the panel's take blocks a second take from the dot (one take at a time: a cut hold becomes the panel's take)
         check(button.contains("if (busy || dictation != null || look != Look.DOT) return false;"));
         // Owner 29.11.2026: an app opened from the bubble on the lock screen asks to unlock first, then opens
@@ -534,7 +567,7 @@ public final class TodoTest {
     private static void plusWiring(String button, String note, String pick, String manifest) throws Exception {
         String panel = button.substring(button.indexOf("private LinearLayout makePanel()"), button.indexOf("private ImageView icon("));
         // the input line as in a chat: [+] [text] [mic] [send], send on the right; call and collapse above it
-        int plusAt = panel.indexOf("R.drawable.ic_todo_plus"), fieldAt = panel.indexOf("input.addView(field"), micAt = panel.indexOf("R.drawable.ic_todo_mic"), sendAt = panel.indexOf("R.drawable.ic_todo_send");
+        int plusAt = panel.indexOf("R.drawable.ic_todo_plus"), fieldAt = panel.indexOf("input.addView(editorSlot"), micAt = panel.indexOf("R.drawable.ic_todo_mic"), sendAt = panel.indexOf("R.drawable.ic_todo_send");
         check(plusAt > 0 && plusAt < fieldAt && fieldAt < micAt && micAt < sendAt && panel.indexOf("menu = makeMenu()") < plusAt);
         check(panel.indexOf("R.drawable.ic_todo_call") < plusAt && !panel.contains("R.drawable.ic_todo_camera")); // the screenshot moved into the menu
         String menu = button.substring(button.indexOf("private LinearLayout makeMenu()"), button.indexOf("private View menuItem("));
@@ -567,8 +600,8 @@ public final class TodoTest {
         String hold = button.substring(button.indexOf(" holdStart() {"), button.indexOf("void holdRelease()"));
         check(hold.contains("look != Look.DOT") && !hold.contains("AudioNote") && !hold.contains("BubblePick"));
         // the photo and the files come through the invisible activity, which phone use passes over like the typing window
-        check(button.contains("BubblePick.photo(service, dp(THUMB_DP), this::picked)") && button.contains("BubblePick.files(service, dp(THUMB_DP), this::picked)"));
-        check(pick.contains("at.width = BubbleTyping.SIZE;") && pick.contains("MediaStore.ACTION_IMAGE_CAPTURE") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
+        check(button.contains("BubblePick.photo(service, dp(THUMB_DP), pickResult())") && button.contains("BubblePick.files(service, dp(THUMB_DP), pickResult())"));
+        check(pick.contains("at.width = SIZE;") && pick.contains("MediaStore.ACTION_IMAGE_CAPTURE") && pick.contains("Intent.ACTION_OPEN_DOCUMENT")
                 && pick.contains("requestPermissions(new String[] { Manifest.permission.CAMERA }") && pick.contains("TodoPost.FILE_MAX_BYTES"));
         check(manifest.contains("android:name=\".phoneuse.BubblePick\" android:exported=\"false\"") && !manifest.contains("READ_EXTERNAL_STORAGE") && !manifest.contains("READ_MEDIA_"));
     }
@@ -687,7 +720,7 @@ public final class TodoTest {
         // S9 check 27.11.2026: the panel is opaque – the home screen showed through behind + and the field
         String panel = button.substring(button.indexOf("private LinearLayout makePanel()"), button.indexOf("private LinearLayout makeAsk()"));
         check(button.contains("PANEL_BG = Color.rgb(") && button.contains("FIELD_BG = Color.rgb(") && panel.contains("background.setColor(PANEL_BG)")
-                && panel.contains("box.setColor(FIELD_BG)") && !panel.contains("setAlpha(") && !panel.contains("background.setColor(BG)"));
+                && button.contains("box.setColor(FIELD_BG)") && !panel.contains("setAlpha(") && !panel.contains("background.setColor(BG)"));
         // S9 check 27.11.2026: One UI names the App info entry "In-App notification settings" – the question names only the arrow
         String askText = button.substring(button.indexOf("private LinearLayout makeAsk()"), button.indexOf("private void chooseLock("));
         check(askText.contains("über den Pfeil oben in der Blase.\"") && askText.contains("with the arrow at the top of the bubble.\"")

@@ -5,6 +5,8 @@
 // next free company folder and lets main open it.
 // Owns: these assertions only. Never: starts a company or touches the real data folders.
 
+import '../db/synthetic-replacement.ts';
+import { assertRejected, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -63,7 +65,16 @@ test('import into a new folder: secrets.csv stays out, the PC-bound rows go (tha
     mkdirSync(path.join(dir, 'company-2'), { recursive: true });
     const opened: unknown[] = [];
     const host = { app: { dataDir: first, companies: { first, dir } }, openCompany: async (input: unknown) => { opened.push(input); return { ok: true, id: 'company-3' }; } };
-    const imported = await importCompany({ host, clock: f.time, log: new MemoryLogger() } as unknown as RuntimeServices, path.join(done.path, 'manifest.json'));
+    const request = () => importCompany({ host, clock: f.time, log: new MemoryLogger() } as unknown as RuntimeServices, path.join(done.path, 'manifest.json'));
+    await assert.rejects(importCompany({ host, clock: f.time, log: new MemoryLogger() } as unknown as RuntimeServices, path.join(f.root, 'exports')), (error: WorkforceError) => error.code === 'bad_request', 'not a backup');
+    await assert.rejects(importCompany({ host: { app: { dataDir: first } }, clock: f.time, log: new MemoryLogger() } as unknown as RuntimeServices, done.path), (error: WorkforceError) => error.code === 'unavailable', 'headless');
+    if (windows) {
+      await assertRejected(f.root, request);
+      assert.deepEqual(opened, []);
+      assert.deepEqual(readdirSync(dir), ['company-2']);
+      return;
+    }
+    const imported = await request();
     assert.deepEqual(imported, { ok: true, id: 'company-3' }, 'the next free company folder');
     assert.deepEqual(opened, [{ id: 'company-3' }], 'main opens it');
     const target = path.join(dir, 'company-3');
@@ -78,7 +89,5 @@ test('import into a new folder: secrets.csv stays out, the PC-bound rows go (tha
       assert.equal((db.prepare('SELECT COUNT(*) AS n FROM agents').get() as { n: number }).n > 0, true, 'the team comes along');
       assert.equal((db.prepare("SELECT label FROM secrets WHERE id = 'sec_api'").get() as { label: string }).label, 'Shop API key');
     } finally { db.close(); }
-    await assert.rejects(importCompany({ host, clock: f.time, log: new MemoryLogger() } as unknown as RuntimeServices, path.join(f.root, 'exports')), (error: WorkforceError) => error.code === 'bad_request', 'not a backup');
-    await assert.rejects(importCompany({ host: { app: { dataDir: first } }, clock: f.time, log: new MemoryLogger() } as unknown as RuntimeServices, done.path), (error: WorkforceError) => error.code === 'unavailable', 'headless');
   } finally { f.cleanup(); }
 });

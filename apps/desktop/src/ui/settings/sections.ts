@@ -31,6 +31,7 @@ export const SECTIONS: readonly SectionInfo[] = [
     'pointer', 'mouse', 'pointer speed', 'cursor speed', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'lock screen',
     'companies', 'delete company', 'leave company', 'export company', 'import company', 'recycle bin', // 16.11.2026: CompaniesGroup.tsx
   ] },
+  { id: 'team', title: 'Team', icon: 'users-three', file: SETTINGS_FILE, requires: [], keywords: ['team', 'people', 'agents'] },
   // Listed everywhere (B-078: it holds the former Voice page); its providers and uses show where accounts.detect is allowed.
   { id: 'models', title: 'Models', icon: 'plugs', file: SETTINGS_FILE, requires: [], keywords: [
     'codex', 'claude', 'plan', 'account', 'provider', 'login', 'sign in', 'api key', 'openai', 'anthropic', 'openrouter', 'gemini', 'google plan', 'antigravity', 'google account', 'deepinfra', 'mistral',

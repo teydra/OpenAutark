@@ -33,6 +33,8 @@ export const platform: PlatformKind = desktop ? 'desktop' : 'pwa';
 export const os: OsKind = detectOs();
 /** The desktop bridge (desktop window only; undefined in the PWA). */
 export const bridge: WorkforceDesktopApi | undefined = desktop ? page?.workforce : undefined;
+/** Only this main frame can use the claimed Electron port. Its live admission is tracked separately in rpc.ts. */
+export const electronWindow = !!bridge && page?.top === page && page?.location?.protocol === 'app:' && page.location.host === 'app';
 
 /**
  * Phone layout (bottom tabs + stack navigation): narrow windows and the PWA on touch devices.

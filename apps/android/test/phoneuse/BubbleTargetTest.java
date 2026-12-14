@@ -146,10 +146,10 @@ public final class BubbleTargetTest {
         String target = method(button, "private String[] chatTarget(UseLink link, String to)");
         check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\", Json.map(\"id\", to)))"), "a call asks the PC about the pinned chat only, never for its last chat");
         check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no call reads the target late");
-        String submit = method(button, "    private void submit() {");
+        String submit = method(button, "    private void submit(boolean omitPage) {");
         check(!submit.contains("headId") && !submit.contains("headProblem()"), "the last chat does not affect a task send");
         check(button.contains("headLabel.setText(BubbleChat.destination(german))"), "the visible send target is Tasks");
-        check(method(button, "private boolean holdStart()").contains("Toast.makeText(service, BubbleChat.destination(german)"), "the hold shows the task destination while pressed");
+        check(method(button, "private boolean holdStart()").contains("if (!denied) Toast.makeText(service, BubbleChat.destination(false)"), "the hold shows the task destination unless it must warn about a missing screenshot");
         String call = method(button, "private void call()");
         check(call.contains("PhoneRoutes.call(headId)") && call.contains("putExtra(PhoneRoutes.EXTRA, route)"), "the call opens the page call in the head's chat");
         check(!button.contains("BubbleCall"), "the bubble has no call of its own");
@@ -171,7 +171,7 @@ public final class BubbleTargetTest {
         check(method(bubble, "private void send()").contains("person.wrote(to, words)") && method(bubble, "private void startTyping()").contains("to = holder;"), "Send goes to the holder the field was opened for");
         check(method(bubble, "private void startTyping()").contains("holder == null") && !method(bubble, "private void startTyping()").contains("chat"), "a field is offered only for a holder with a job");
         check(method(bubble, "void stepFrom(String agent, UseState.Run run, boolean sameJob)").contains("holder = run != null && run.job != null ? run : null;"), "the bubble keeps the step's exact holder");
-        check(method(bubble, "private void field(TextView words)").contains("BubbleChat.destination(german, toName)"), "the empty field names the agent");
+        check(method(bubble, "public void attach(BubbleTyping window)").contains("editor.setHint(BubbleChat.destination(false, toName))"), "the empty field names the agent");
         String line = method(button, "    void line(String job, String chat, String words, Runnable taken, Runnable lost)");
         check(line.contains("outbox.putLine(company, job, chat,") && !line.contains("outbox.put(") && !line.contains("tasks.addLine") && !line.contains("messages.send"), "the line is a phoneUse.line for the run, never a task or a message");
         check(method(button, "private Outbox.Wire wire(UseLink link)").contains("Outbox.forGood(method, refused.code)"), "not_found is final for phoneUse.line only, decided by the method");

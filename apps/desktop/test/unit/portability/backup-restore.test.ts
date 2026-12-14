@@ -3,6 +3,8 @@
 // staged, then put back at the next start with the replaced data moved aside; "Export" = one JSON file with the
 // agent, its folder's texts and its notes (secrets redacted).
 
+import '../db/synthetic-replacement.ts';
+import { assertRejected, windows } from '../db/replacement-refusal.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -97,6 +99,7 @@ test('restore is staged, then put back at the next start; the replaced data move
     writeFileSync(path.join(f.paths.data, 'theme.css'), 'new\n');
     writeFileSync(path.join(f.paths.data, 'settings.json'), '{ "profile": { "company": "New Co" } }\n');
     await assert.rejects(f.portability.restore(path.join(f.paths.data, 'agents')), /outside the data folder/);
+    if (windows) return await assertRejected(f.root, () => f.portability.restore(backup.path));
     await f.portability.restore(backup.path);
     assert.equal(restoreStatus({ paths: f.paths, host: {} } as never).staged?.path, path.resolve(backup.path));
     f.db.close();
@@ -119,6 +122,13 @@ test('a broken staged backup is refused once and the data stays', async () => {
   const f = portabilityFixture({ fileDb: true });
   try {
     const backup = await f.portability.backup();
+    if (windows) {
+      await assertRejected(f.root, () => f.portability.restore(backup.path));
+      writeFileSync(path.join(backup.path, 'manifest.json'), '{ broken');
+      await assert.rejects(f.portability.restore(backup.path), { code: 'bad_request' });
+      assert.equal(restorePending(f.paths.data), false);
+      return;
+    }
     await f.portability.restore(backup.path);
     writeFileSync(path.join(backup.path, 'manifest.json'), '{ broken');
     f.db.close();

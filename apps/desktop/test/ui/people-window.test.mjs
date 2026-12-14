@@ -63,9 +63,9 @@ test('Team › People: add as a plain form, no invite, rights, remove one who ne
   const contextMenu = page.locator('.menu[aria-label="Context menu"]');
   await size(1280, 820);
 
-  // 1. Team: Add › Person (one Add cell in the Team side header) opens the Add person page – a plain form; Add makes her.
+  // 1. Team: Add › Person (one Add button in Settings › Team) opens the Add person page – a plain form; Add makes her.
   await page.evaluate(() => { location.hash = '#/team'; });
-  const add = page.locator('.sidebar [data-cell="add"]');
+  const add = page.locator('.team-nav');
   await add.waitFor({ timeout: 15_000 });
   await add.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Person', exact: true }).click();
@@ -76,7 +76,7 @@ test('Team › People: add as a plain form, no invite, rights, remove one who ne
   assert.equal(await page.locator('.remote-qr, .remote-request, .person-join-card').count(), 0, 'no code, QR or request rows on Add person');
   await shot('people-01-add-light');
   await form.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.locator('.person-view h1.agent-name', { hasText: 'Anna Berg' }).waitFor({ timeout: 15_000 }); // her page opens
+  await page.locator('.person-view .profile-identity h1', { hasText: 'Anna Berg' }).waitFor({ timeout: 15_000 }); // her page opens
   const anna = (await rpc.call('people.list')).find((person) => person.name === 'Anna Berg');
   assert.ok(anna, 'Add made her');
   assert.equal(anna.status, 'invited', 'no device of hers yet');

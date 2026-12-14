@@ -167,6 +167,11 @@ final class SpokenAudio {
         return params;
     }
 
+    /** voice.transcribe's `fallback`: only the PC's small model could hear it – nobody chose that model. */
+    static boolean smallModelOnly(Object answer) {
+        return answer instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) answer).get("fallback"));
+    }
+
     /** The text of voice.transcribe's answer ({text, …}); "" when there is none. */
     static String text(Object answer) {
         if (!(answer instanceof Map)) return "";

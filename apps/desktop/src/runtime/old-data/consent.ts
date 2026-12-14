@@ -41,7 +41,7 @@ const START_DELAY_MS = 3000;
 
 function summary(t: Takeover): { taken: string; left: string } {
   const taken = [
-    t.memory.copied ? `${t.memory.copied} memory notes` : '', t.skills.copied ? `${t.skills.copied} skills` : '',
+    t.skills.copied ? `${t.skills.copied} skills` : '',
     t.secrets.taken.length ? `${t.secrets.taken.length} secrets` : '', t.settings.length ? 'your profile settings' : '',
     t.chats.count ? `your ${t.chats.count} chats as readable files` : '', t.tasks ? `your ${t.tasks} open tasks as a readable list` : '',
   ].filter(Boolean);
@@ -61,7 +61,7 @@ export function questionNotes(t: Takeover, reportFile: string, restorable = fals
       ? `You brought back your older Autark data. What you did before that is kept in ${t.source}. Nothing was deleted.`
       : `Autark started fresh because this version could not open your old data. Nothing was deleted: it is kept in ${t.source}.`,
     `Already taken over: ${taken}.`,
-    `Not taken over: ${left}. The full list and what could go wrong: ${reportFile}`,
+    `Not taken over: ${left}. Details and what could go wrong: ${reportFile}`,
     'Yes: your main agent reads that list, tells you what it can bring back and what could go wrong, and asks you before each step. It never changes or deletes the old folder.',
     ...(restorable ? [restoreLine(t.reason)] : []),
     'No: nothing more happens. Your old data stays where it is.',

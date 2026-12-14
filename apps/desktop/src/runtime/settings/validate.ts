@@ -116,6 +116,7 @@ const NAV_KEY = new RegExp(PATTERNS.navKey);
 /** Validates a complete Settings object (after merging). Throws WorkforceError('bad_request'). */
 export function validateSettings(s: Settings): void {
   if (s.apps !== undefined) { if (!isPlain(s.apps)) bad('apps', 'an object'); boolean(s.apps.resultProjection, 'apps.resultProjection'); }
+  if (s.chat !== undefined) { if (!isPlain(s.chat)) bad('chat', 'an object'); boolean(s.chat.rankedSearch, 'chat.rankedSearch'); }
   const p = s.profile;
   str(p.name, 'profile.name');
   str(p.company, 'profile.company', 200);
@@ -129,6 +130,7 @@ export function validateSettings(s: Settings): void {
   oneOf(ui.theme, 'preferences.theme');
   intIn(ui.sidebarWidth, 'preferences.sidebarWidth');
   intIn(ui.workspaceWidth, 'preferences.workspaceWidth');
+  if (ui.relistCodexOnQuickRestart !== undefined) boolean(ui.relistCodexOnQuickRestart, 'preferences.relistCodexOnQuickRestart');
   for (const key of ['sidebarOpen', 'workspaceOpen', 'enterSends', 'openAtLogin', 'autoDownloadUpdates', 'keepPcAwake', 'memoryAwareTurns'] as const) boolean(ui[key], `preferences.${key}`);
   if (ui.navOrder !== undefined && (!Array.isArray(ui.navOrder) || ui.navOrder.length > NAV_ORDER_MAX || ui.navOrder.some((key) => typeof key !== 'string' || !NAV_KEY.test(key)))) {
     bad('preferences.navOrder', `a list of up to ${NAV_ORDER_MAX} destination keys such as "tasks"`);

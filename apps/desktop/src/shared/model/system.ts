@@ -38,6 +38,8 @@ export interface Preferences {
   enterSends: boolean;
   openAtLogin: boolean;
   autoDownloadUpdates: boolean;
+  /** Ask Codex for models again on this PC even when the last full refresh is recent. */
+  relistCodexOnQuickRestart?: boolean;
   /** 0.3.20: this device does not go to standby while the app runs on mains power, or at night while work is queued (runtime/day/keep-awake.ts, the one rule); the screen may still turn off. */
   keepPcAwake: boolean;
   /** Queue additional turns while this device is low on available memory (default on). */
@@ -142,6 +144,8 @@ export interface Settings {
   security?: SecuritySettings;
   /** Company-local opt-in for explicitly configured MCP connector result projections. */
   apps?: { resultProjection: boolean };
+  /** Opt in to matching and ranking partial queries in the agent's chat.search tool. */
+  chat?: { rankedSearch: boolean };
   /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
   ai?: AiSettings;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, stop words, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */

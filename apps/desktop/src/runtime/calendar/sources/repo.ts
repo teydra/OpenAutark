@@ -6,6 +6,8 @@
 // connect) lives in kv namespace 'calendar-sources'.
 // Owns: SQL for calendar_sources. Never: a secret value, emits events, or decides a sync.
 
+import { randomBytes } from 'node:crypto';
+import { WorkforceError } from '../../../shared/errors.ts';
 import { bool, int, type Db } from '../../db/database.ts';
 import { nul, opt } from '../../store/rows.ts';
 import { KvRepo } from '../../store/kv.ts';
@@ -25,6 +27,8 @@ export interface SourceRecord {
   visible: boolean;
   writable: boolean;
   secretId?: string;
+  /** Internal snapshot of the verified Google grant that can use this vault entry. */
+  generation?: string;
   writeCalendarId?: string;
   syncToken?: string;
   status: StoredStatus;
@@ -41,8 +45,10 @@ export interface SourceState {
   clientId?: string;
   /** Google, Microsoft: the scopes the person granted (one may be left out on the consent page). */
   scopes?: string[];
-  /** Google: the account's stable id (`sub`, from the consent's ID token); cleared at every connect, so it is the account whose token this source holds. None: not known – the source only reads. */
+  /** Google: the stable sub from the consent's ID token. Also needed for writer withdrawal after grant loss. */
   account?: string;
+  /** Google: canonical owner/account key and a fresh nonce per verified consent. Never inferred on upgrade. */
+  generation?: string;
   /** Microsoft, CalDAV: the account's own address – who the person is in an entry's organizer and attendees. */
   address?: string;
   /** Microsoft: the online meeting kind the account makes ('teamsForBusiness', 'teamsForConsumer' …); none: no link. */
@@ -57,6 +63,11 @@ export interface SourceState {
 const KV_NS = 'calendar-sources';
 // Local crash journal, not a distributed lock across PCs.
 const CREATE_NS = 'calendar-google-mirror-create';
+
+export function googleGeneration(ownerId: string, account: string | undefined): string | undefined {
+  const key = accountKeyOf(ownerId, account);
+  return key ? `${key}:${randomBytes(16).toString('hex')}` : undefined;
+}
 
 function toRecord(row: Row): SourceRecord {
   const record: SourceRecord = {
@@ -94,12 +105,59 @@ export class SourcesRepo {
     const rows = ownerId === undefined
       ? this.db.all<Row>('SELECT * FROM calendar_sources ORDER BY created_at, id')
       : this.db.all<Row>('SELECT * FROM calendar_sources WHERE owner_id = ? ORDER BY created_at, id', [ownerId]);
-    return rows.map(toRecord);
+    return rows.map((row) => this.record(row));
   }
 
   get(id: string): SourceRecord | undefined {
     const row = this.db.get<Row>('SELECT * FROM calendar_sources WHERE id = ?', [id]);
-    return row ? toRecord(row) : undefined;
+    return row ? this.record(row) : undefined;
+  }
+
+  private record(row: Row): SourceRecord {
+    const source = toRecord(row);
+    if (source.kind === 'google' && source.secretId && source.status !== 'reconnect') {
+      const { account, generation } = this.state(source.id);
+      const key = typeof account === 'string' && accountKeyOf(source.ownerId, account);
+      if (key && typeof generation === 'string' && generation.startsWith(`${key}:`) && /^[a-f0-9]{32}:[a-f0-9]{32}$/.test(generation)) {
+        source.generation = generation;
+      }
+    }
+    return source;
+  }
+
+  /** Compare the request snapshot with the durable connection, including inside the publishing transaction. */
+  current(source: SourceRecord, live = this.get(source.id)): boolean {
+    return !!live && live.id === source.id && live.kind === source.kind && live.ownerId === source.ownerId && (source.kind !== 'google' ||
+      (!!source.generation && source.generation === live.generation && source.secretId === live.secretId));
+  }
+
+  /** A replacement is left alone. A hidden or unreadable generation is no proof of invalidation. */
+  googleRemovalCurrent(source: SourceRecord): boolean {
+    const live = this.get(source.id);
+    if (!live || live.kind !== 'google' || live.ownerId !== source.ownerId) return false;
+    // get() deliberately hides generations for reconnect and mismatched accounts. Check the stored value too.
+    const state = this.kv.get<SourceState>(KV_NS, source.id);
+    const failure = () => new WorkforceError('unavailable', 'Could not confirm removal of the Google sign-in.');
+    if (!state || typeof state !== 'object' || Array.isArray(state)) throw failure();
+    if (source.generation && state.generation === source.generation) throw failure();
+    if (live.secretId !== source.secretId || live.generation) return false;
+    if (state.generation !== undefined) throw failure();
+    if (source.generation) {
+      const key = typeof state.account === 'string' && accountKeyOf(live.ownerId, state.account);
+      if (!key || !source.generation.startsWith(`${key}:`) || live.status !== 'reconnect') throw failure();
+    }
+    return true;
+  }
+
+  invalidateGoogle(source: SourceRecord, error: string, at: number): boolean {
+    return this.db.tx(() => {
+      const live = this.get(source.id);
+      if (live?.kind !== 'google' || live.ownerId !== source.ownerId || live.status === 'reconnect' || live.secretId !== source.secretId || live.generation !== source.generation) return false;
+      this.patch(source.id, { status: 'reconnect', error, syncToken: null, lastSyncAt: null });
+      this.setState(source.id, { ...this.state(source.id), generation: undefined, horizon: undefined }, at);
+      if (source.generation && !this.googleRemovalCurrent(source)) throw new WorkforceError('conflict', 'Calendar connection changed.');
+      return true;
+    });
   }
 
   insert(record: SourceRecord): void {
@@ -145,10 +203,10 @@ export class SourcesRepo {
     this.kv.delete(CREATE_NS, key);
   }
 
-  finishMirrorCreate(sourceId: string, key: string, calendarId: string): void {
+  finishMirrorCreate(source: SourceRecord, key: string, calendarId: string): void {
     this.db.tx(() => {
-      if (!this.get(sourceId)) throw new Error('Calendar source was removed during creation');
-      this.patch(sourceId, { writeCalendarId: calendarId });
+      if (!this.current(source) || this.mirrorKey(source) !== key) throw new Error('Calendar connection changed during creation');
+      this.patch(source.id, { writeCalendarId: calendarId });
       this.kv.delete(CREATE_NS, key);
     });
   }

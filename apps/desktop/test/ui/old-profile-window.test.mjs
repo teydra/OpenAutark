@@ -1,43 +1,29 @@
-// Electron start with an old profile (04.12.2026; main/old-profile.ts): the isolated test profile "<tmp>/Autark" holds a
-// database at schema 90 (an Autark older than this version updates), settings, logs and an agent's file – as the customer's
-// and the Linux laptop's profiles that stood at the repair screen "This data is from an older Autark (schema 90)…":
-//   * the real app (main → runtime) starts without the repair screen: the first run's choice card, its one line saying
-//     where the earlier data was moved and that nothing was deleted;
-//   * "<tmp>/Autark-old-<time>" holds every file of the old profile byte for byte; the fresh profile is at this version's schema;
-//   * a second start keeps both folders as they are and shows no repair screen.
+// Start the same isolated schema-90 profile twice without bypassing the normal move-aside check.
+// Both starts must offer the older-version repair path and leave the original data in place.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { assertNoReplacement } from './lib/restore-checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-function hashes(dir) {
-  const out = {};
-  const walk = (sub) => {
-    for (const name of readdirSync(path.join(dir, sub))) {
-      const rel = sub ? `${sub}/${name}` : name;
-      if (statSync(path.join(dir, rel)).isDirectory()) walk(rel);
-      else out[rel] = createHash('sha256').update(readFileSync(path.join(dir, rel))).digest('hex');
-    }
-  };
-  walk('');
-  return out;
-}
-
-function schemaOf(dir) {
-  const db = new DatabaseSync(path.join(dir, 'workforce.db'), { readOnly: true });
-  try { return Number(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get().value); } finally { db.close(); }
+// Opening the database can change SQLite's journal mode and statistics. Compare the stored rows.
+function assertOldData(profile) {
+  const db = new DatabaseSync(path.join(profile, 'workforce.db'), { readOnly: true });
+  try {
+    assert.equal(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get().value, '90');
+    assert.equal(db.prepare(`SELECT title FROM tasks WHERE id = 't_1'`).get().title, 'Launch flyer');
+  } finally { db.close(); }
 }
 
 async function start(profile) {
@@ -52,7 +38,7 @@ async function start(profile) {
   return { app, page, errors };
 }
 
-test('an Autark profile at schema 90 goes aside by itself; the app starts fresh and says where the data is', { timeout: 300_000 }, async (t) => {
+test('an Autark profile at schema 90 stays in place on both starts and opens in repair', { timeout: 300_000 }, async (t) => {
   const parent = await mkdtemp(path.join(os.tmpdir(), 'workforce-old-profile-'));
   const profile = path.join(parent, 'Autark');
   t.after(() => process.env.SCREENSHOTS ? undefined : rm(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined));
@@ -65,31 +51,30 @@ test('an Autark profile at schema 90 goes aside by itself; the app starts fresh 
   writeFileSync(path.join(profile, 'settings.json'), '{"profile":{"name":"Test Person"}}\n');
   writeFileSync(path.join(profile, 'logs', 'runtime.log'), 'an old line\n');
   writeFileSync(path.join(profile, 'agents', 'ag_1', 'SYSTEM.md'), '# Mira\n');
-  const before = hashes(profile);
+  const settings = readFileSync(path.join(profile, 'settings.json'));
+  const instructions = readFileSync(path.join(profile, 'agents', 'ag_1', 'SYSTEM.md'));
 
-  const first = await start(profile);
-  try {
-    assert.equal(await first.page.locator('.repair-card').count(), 0, 'no repair screen');
-    const aside = readdirSync(parent).find((name) => name.startsWith('Autark-old-'));
-    assert.ok(aside, `the old profile lies beside the new one (${readdirSync(parent).join(', ')})`);
-    const moved = path.join(parent, aside);
-    const line = first.page.locator('.first-run-card[data-card="first-run-choice"] .first-run-moved');
-    await line.waitFor({ timeout: 30_000 });
-    assert.equal((await line.textContent())?.trim(), `Your old Autark data is kept in ${moved}. Nothing was deleted.`);
-    if (process.env.SCREENSHOTS) await first.page.screenshot({ path: path.join(process.env.SCREENSHOTS, 'old-profile-01-first-run.png') });
-    assert.deepEqual(hashes(moved), before, 'every file of the old profile, byte for byte');
-    assert.equal(schemaOf(profile) > 90, true, 'the fresh profile is at this version\'s schema');
-    assert.match(readFileSync(path.join(profile, 'logs', 'main.log'), 'utf8'), new RegExp(`old profile set aside \\(older_schema, schema 90\\): ${aside}`));
-    assert.deepEqual(first.errors, []);
-  } finally {
-    await first.app.close().catch(() => undefined);
-  }
-
-  const second = await start(profile);
-  try {
-    assert.equal(await second.page.locator('.repair-card').count(), 0);
-    assert.equal(readdirSync(parent).filter((name) => name.startsWith('Autark')).length, 2, 'nothing moves at the second start');
-  } finally {
-    await second.app.close().catch(() => undefined);
+  for (const attempt of [1, 2]) {
+    const { app, page, errors } = await start(profile);
+    try {
+      const card = page.locator('.repair-card');
+      await card.waitFor({ timeout: 30_000 });
+      assert.equal(await card.locator('#repair-title').textContent(), 'This data is from an older Autark');
+      assert.match(await card.locator('.repair-detail').textContent(), /schema 90\b/);
+      assert.equal(await card.getByRole('button', { name: 'Keep my old data' }).isEnabled(), true);
+      assert.equal(await card.getByRole('button', { name: /^Start fresh/ }).count(), 0);
+      assert.equal(await page.locator('.shell, .first-run-card').count(), 0);
+      if (process.env.SCREENSHOTS) await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `old-profile-0${attempt}-repair.png`) });
+      assert.deepEqual(errors, []);
+    } finally {
+      await app.close();
+    }
+    assert.deepEqual(readdirSync(parent).filter(name => name.startsWith('Autark-old-')), []);
+    assert.ok(!existsSync(path.join(profile, 'old-profile.json')));
+    assertNoReplacement(profile);
+    assertOldData(profile);
+    assert.deepEqual(readFileSync(path.join(profile, 'settings.json')), settings);
+    assert.deepEqual(readFileSync(path.join(profile, 'agents', 'ag_1', 'SYSTEM.md')), instructions);
+    assert.match(readFileSync(path.join(profile, 'logs', 'runtime.log'), 'utf8'), /^an old line\n/);
   }
 });

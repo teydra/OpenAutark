@@ -1,16 +1,12 @@
 // The old data's plain files (old-data takeover, 07.12.2026): what means the same in this version is copied into the new
-// data folder – memory notes outside agents/, branches/ and chats/ (those are keyed by ids the new company does not have),
-// the shared skills of a workspace that lay inside the old folder, theme.css – each file only where none of that path
-// exists yet, so nothing the person already has is overwritten and a repeat copies nothing twice. What stays behind is
-// listed by its path in the old folder for the report.
+// data folder – the shared skills of a workspace that lay inside the old folder and theme.css – each file only where
+// none of that path exists yet. Old memory stays in place, unexamined.
 // Owns: these copy rules and the list of what is left. Never: writes, moves or deletes anything in the old folder,
 // follows a link out of it, or overwrites a file in the new one.
 
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-/** Memory folders keyed by an old agent, space or chat id: listed, not copied. */
-export const KEYED_MEMORY = ['agents', 'branches', 'chats'] as const;
 /** Old folder entries the report names with what they are, when they exist. */
 export const LEFT_ENTRIES: ReadonlyArray<{ entry: string; what: string }> = [
   { entry: 'prompts', what: 'your own versions of the AI texts (they would replace today\'s standard texts)' },
@@ -29,7 +25,7 @@ const zero = (): CopyCount => ({ copied: 0, skipped: 0, failed: 0 });
 const MAX_FILES = 20_000;
 
 /** Regular files under `dir` (relative, posix), no links followed, at most MAX_FILES. */
-export function filesUnder(dir: string, skip: (rel: string) => boolean = () => false): string[] {
+function filesUnder(dir: string): string[] {
   const out: string[] = [];
   const walk = (rel: string): void => {
     let names: string[];
@@ -37,7 +33,6 @@ export function filesUnder(dir: string, skip: (rel: string) => boolean = () => f
     for (const name of names.sort()) {
       if (out.length >= MAX_FILES) return;
       const child = rel ? `${rel}/${name}` : name;
-      if (skip(child)) continue;
       let stat;
       try { stat = lstatSync(path.join(dir, child)); } catch { continue; }
       if (stat.isSymbolicLink()) continue;
@@ -64,18 +59,6 @@ function copyEach(from: string, to: string, rels: readonly string[]): CopyCount 
     }
   }
   return count;
-}
-
-/** Memory notes that mean the same here (see the header). */
-export function copyMemory(oldDir: string, dataDir: string): CopyCount & { keyed: Record<string, number> } {
-  const from = path.join(oldDir, 'memory');
-  const keyed: Record<string, number> = {};
-  for (const folder of KEYED_MEMORY) {
-    const n = filesUnder(path.join(from, folder)).length;
-    if (n) keyed[folder] = n;
-  }
-  const rels = filesUnder(from, (rel) => (KEYED_MEMORY as readonly string[]).includes(rel));
-  return { ...copyEach(from, path.join(dataDir, 'memory'), rels), keyed };
 }
 
 /** The shared skills of a workspace that lay inside the old folder (another company's; the first company's is outside). */

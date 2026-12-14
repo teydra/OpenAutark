@@ -44,6 +44,9 @@ test('a closed switch asks: a request and a to-do with the choice; "once" lets t
   assert.equal(todo.title, 'Tom: I want to run a command on this PC.', '3.4.26: the plain sentence, never the raw step');
   assert.equal(todo.ledger.askDetail, 'Run: npm install', 'the exact step behind Details');
   assert.deepEqual((todo.widget as unknown as { options: Array<{ value: string }> }).options.map((o) => o.value), ['once', 'setting', 'decline']);
+  const stored = todo.widget as unknown as { options: Array<{ value: string; more?: boolean }>; moreLabel?: string };
+  assert.deepEqual(stored.options.filter((o) => o.more).map((o) => o.value), ['setting'], '11.12.2026: the lasting choice stands behind More');
+  assert.equal(stored.moreLabel, 'More', 'the stored to-do keeps the More words');
   assert.ok(h.notified.some((n) => n.kind === 'todo'), 'pushed like every new to-do');
   h.sec.answer(request.id, 'once');
   assert.equal((await pending).ok, true);

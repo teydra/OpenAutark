@@ -14,7 +14,7 @@ test('any other address opens the Tasks page; an agent’s Work page stays its o
   assert.equal(formatRoute(parseRoute('#/team/ag_1/work')), '#/team/ag_1/work');
 });
 
-test('KI-Texte: an agent\'s whole system prompt is #/team/<id>/prompt, and Settings › AI is a page', () => {
+test('KI-Texte: an older /prompt bookmark focuses the Profile text controls, and Settings › AI is a page', () => {
   assert.deepEqual(parseRoute('#/team/ag_1/prompt'), { view: 'team', agentId: 'ag_1', prompt: true });
   assert.equal(formatRoute(parseRoute('#/team/ag_1/prompt')), '#/team/ag_1/prompt');
   assert.deepEqual(parseRoute('#/settings/ai'), { view: 'settings', section: 'ai' });
@@ -38,11 +38,11 @@ test('#/tasks/<id>: the open to-do or quest; an older ?task= opens it too; an ol
 
 test('#/team/person/<id>; an agent page stays as it was', () => {
   assert.deepEqual(parseRoute('#/team/person/per_anna'), { view: 'team', personId: 'per_anna' });
-  assert.deepEqual(parseRoute('#/team/person'), { view: 'team' }, 'no id: the team');
+  assert.deepEqual(parseRoute('#/team/person'), { view: 'settings', section: 'team' }, 'no id: the team');
   assert.deepEqual(parseRoute('#/team/ag_mara'), { view: 'team', agentId: 'ag_mara' });
   assert.equal(formatRoute({ view: 'team', personId: 'per_anna' }), '#/team/person/per_anna');
   assert.equal(formatRoute({ view: 'team', agentId: 'ag_mara' }), '#/team/ag_mara');
-  assert.equal(formatRoute({ view: 'team' }), '#/team');
+  assert.equal(formatRoute({ view: 'team' }), '#/settings/team');
 });
 
 test('F13: #/team/person/new is the Add person page – never looked up as a person id', () => {
@@ -53,7 +53,8 @@ test('F13: #/team/person/new is the Add person page – never looked up as a per
 });
 
 test('#/settings/agents opens Team; a settings page stays the section', () => {
-  assert.deepEqual(parseRoute('#/settings/agents'), { view: 'team' });
+  assert.deepEqual(parseRoute('#/settings/agents'), { view: 'settings', section: 'team' });
+  assert.deepEqual(parseRoute('#/team'), { view: 'settings', section: 'team' });
   assert.deepEqual(parseRoute('#/settings/models'), { view: 'settings', section: 'models' });
   assert.deepEqual(parseRoute('#/settings'), { view: 'settings' });
 });

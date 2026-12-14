@@ -1,10 +1,4 @@
-// Owns: where the caret of the bubble's field goes – the pure arithmetic BubbleTyping and TodoButton use, so a host test
-// can run it. The caret itself lives in one place: BubbleTyping's field, the one the keyboard types into; the bubble's
-// visible field only mirrors it. Owner 08.12.2026, FCMXDOZB (23.1.3): a tap into the middle of the typed text and a delete
-// took the caret to the end, and the delete and the next letters happened there. Cause: the tap's place never reached
-// the typing field (typing began at the text's end, a tap while typing did not move it), and every typed change put the
-// visible caret at the end too.
-// Never: touches a view or keeps the text.
+// Clamp restored offsets and insert dictated words at the native selection.
 package com.teydralab.autark.android.phoneuse;
 
 final class BubbleCaret {
@@ -27,6 +21,10 @@ final class BubbleCaret {
     static int at(int caret, int length) {
         int size = Math.max(0, length);
         return caret < 0 ? size : Math.min(caret, size);
+    }
+
+    static Edit restore(String text, int start, int end) {
+        return new Edit(text, at(start, text.length()), at(end, text.length()));
     }
 
     /** Dictated words at the caret, replacing a selection, with one space where they meet a word on either side; the caret

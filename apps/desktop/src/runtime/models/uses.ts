@@ -32,10 +32,10 @@ import { routesFor } from '../media/generate-route.ts';
 import type { GenerationKind } from '../media/providers/types.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
 import { isDecisionModelName } from './catalog-merge.ts';
-import { LOCAL_EMBEDDING_NAME, LocalEmbedder } from '../vectors/local-model.ts';
-import { embeddingChoice, embeddingLockNote } from './embeddings.ts';
+import { localPossible } from '../vectors/local-model.ts';
+import { embeddingChoice, embeddingLockNote, localState } from './embeddings.ts';
 import { functionStatus } from './functions.ts';
-import { hearingLogin } from '../voice/hear-file.ts';
+import { hearingLogin, hearingWays } from '../voice/hear-file.ts';
 import { listenerReady } from '../voice/listen-transcribe.ts';
 
 type Resolved = Omit<UseNow, 'use' | 'stored' | 'state'>;
@@ -106,6 +106,8 @@ function sttUse(s: RuntimeServices, stored: string, facts: ReturnType<typeof abi
   const found = stored === USE_AUTO && quiet(() => s.accounts.lastDetection?.()?.found?.some((entry) => entry.provider === 'codex' && entry.where === 'this-pc' && !entry.declined), false);
   const login = sttLogin(s);
   if (login) return { ...login, thisPc };
+  const listening = sttListener(s);
+  if (listening) return { ...listening, thisPc };
   const resolved = sttLocalOrService(s, stored, facts);
   return found ? { ...resolved, note: FOUND_CODEX } : stored === PLAN_DICTATION ? { ...resolved, gone: PLAN_DICTATION_NAME } : resolved;
 }
@@ -117,6 +119,23 @@ function sttLogin(s: RuntimeServices): Omit<Resolved, 'thisPc'> | undefined {
   return { kind: 'plan', accountId: pick.account.id, modelId: pick.login.value, name: pick.login.label };
 }
 
+/** A model that hears, when dictation asks one before this PC's model (hear-file.ts hearingOrder; a chosen or free endpoint may come first). */
+function sttListener(s: RuntimeServices): Omit<Resolved, 'thisPc'> | undefined {
+  const ways = quiet(() => hearingWays(s), []);
+  const at = ways.indexOf('listener');
+  if (at < 0 || !quiet(() => listenerReady(s), false)) return undefined;
+  const service = ways.indexOf('service');
+  if (service >= 0 && service < at && quiet(() => functionStatus(s, 'stt').choice, undefined)) return undefined;
+  return listenerUse(s);
+}
+
+/** The model that hears (listen options' first) on the account that would run it, as a use; undefined: none can. */
+function listenerUse(s: RuntimeServices): Omit<Resolved, 'thisPc'> | undefined {
+  const model = quiet(() => listenOptions(s, 'stt').models[0], undefined);
+  const account = model ? quiet(() => s.accounts.candidates(model.engine, model.model)[0], undefined) : undefined;
+  return model && account ? { kind: 'model', accountId: account.id, modelId: model.id, name: model.name } : undefined;
+}
+
 function sttLocalOrService(s: RuntimeServices, stored: string, facts: ReturnType<typeof abilityFacts>): Resolved {
   const thisPc = facts.engine;
   if (facts.stt && facts.engine) return { kind: 'this-pc', modelId: facts.stt.id, name: facts.stt.label, thisPc };
@@ -124,10 +143,8 @@ function sttLocalOrService(s: RuntimeServices, stored: string, facts: ReturnType
   if (status.off) return { ...OFF, thisPc };
   const gone = status.settingUnavailable ? { gone: stored } : {};
   if (status.choice) return { kind: 'model', accountId: status.choice.accountId, ...shown(s, status.choice.modelId), thisPc, ...gone };
-  const listener = quiet(() => listenOptions(s).models[0], undefined);
-  const account = listener ? quiet(() => s.accounts.candidates(listener.engine, listener.model)[0], undefined) : undefined;
-  if (listener && account) return { kind: 'model', accountId: account.id, modelId: listener.id, name: listener.name, thisPc, ...gone };
-  return { ...NONE, thisPc, ...gone };
+  const listener = listenerUse(s);
+  return listener ? { ...listener, thisPc, ...gone } : { ...NONE, thisPc, ...gone };
 }
 
 function madeUse(s: RuntimeServices, use: ModelUse, stored: string, thisPc: boolean): Resolved {
@@ -154,10 +171,14 @@ function madeUse(s: RuntimeServices, use: ModelUse, stored: string, thisPc: bool
 }
 
 function embeddingsUse(s: RuntimeServices, stored: string): Resolved {
-  const possible = quiet(() => new LocalEmbedder({ dataDir: s.paths.data }).possible(), false);
-  if (stored === USE_OFF || stored === USE_AUTO) return { ...OFF, thisPc: possible }; // nothing chosen: finding goes by words
+  const possible = quiet(() => localPossible(), false);
+  if (stored === USE_OFF) return { ...OFF, thisPc: possible };
   const choice = quiet(() => embeddingChoice(s, possible), undefined);
-  if (choice?.kind === 'local') return { kind: 'this-pc', modelId: USE_LOCAL, name: LOCAL_EMBEDDING_NAME, thisPc: possible };
+  if (choice?.kind === 'local') {
+    const auto = stored === USE_AUTO || stored === USE_LOCAL;
+    return { kind: 'this-pc', modelId: auto ? USE_AUTO : choice.model, thisPc: possible, ...localState(s.paths.data, choice.model, auto) };
+  }
+  if (stored === USE_AUTO) return { ...OFF, thisPc: possible }; // this PC cannot run a model: finding goes by words
   if (choice?.kind === 'http') {
     const account = quiet(() => s.accounts.get(choice.accountId), undefined);
     const modelId = `${account ? modelOwner(account, quiet(() => s.settings.get().providers, undefined)) : choice.provider}:${choice.model}`;

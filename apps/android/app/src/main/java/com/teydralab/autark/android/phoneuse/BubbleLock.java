@@ -38,6 +38,18 @@ final class BubbleLock {
         return !locked || !OFF.equals(mode(stored));
     }
 
+    enum Access { CLOSE, UNLOCKED_ONLY, OVER_LOCK }
+
+    static Access access(String stored, boolean locked) {
+        if (!shows(stored, locked)) return Access.CLOSE;
+        return shows(stored, true) ? Access.OVER_LOCK : Access.UNLOCKED_ONLY;
+    }
+
+    /** Null leaves a refused reply in the local editor. */
+    static String reply(String stored, boolean locked, String words) {
+        return shows(stored, locked) ? body(words, noted(stored, locked)) : null;
+    }
+
     /** Whether a line sent now carries the note: only while locked, and only in NOTE. */
     static boolean noted(String stored, boolean locked) {
         return locked && NOTE.equals(mode(stored));

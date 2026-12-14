@@ -57,7 +57,8 @@ function blobsMissing(s: Pick<RuntimeServices, 'files'>, data: string): string[]
   return blobIdsOf(parsed).filter((id) => { try { return !existsSync(s.files.path(id)); } catch { return false; } });
 }
 
-type PeerLedgerRow = LedgerRow & Pick<LocalRow, 'pc'>;
+type PeerLedgerRow = Pick<LedgerRow, 'kind' | 'ref' | 'run_id' | 'origin_engine' | 'pruned_at'> & Pick<LocalRow, 'pc'>;
+const PEER_ROW = 'SELECT pc, kind, ref, run_id, origin_engine, pruned_at FROM context_items WHERE agent_id = ? AND conversation_id = ? AND item_id = ?';
 
 interface Away { itemId: string; runItem: string; pc: string }
 
@@ -65,10 +66,14 @@ interface Away { itemId: string; runItem: string; pc: string }
 function awayRows(s: RuntimeServices, agentId: string, thread: string, itemIds: readonly string[]): Away[] {
   const out: Away[] = [];
   for (const itemId of itemIds) {
-    const row = s.db.get<PeerLedgerRow>('SELECT * FROM context_items WHERE agent_id = ? AND conversation_id = ? AND item_id = ?', [agentId, thread, itemId]);
+    const row = s.db.get<PeerLedgerRow>(PEER_ROW, [agentId, thread, itemId]);
     if (!row?.pc || !row.ref?.startsWith('item:')) continue;
-    if (withheldTool({ db: s.db }, row)?.reason === 'blocked') continue;
     const runItem = row.ref.slice(5);
+    const held = withheldTool({ db: s.db }, row);
+    if (held) {
+      if (held.reason === 'unverified' && !s.db.get('SELECT 1 FROM run_items WHERE id = ?', [runItem])) out.push({ itemId, runItem, pc: row.pc });
+      continue;
+    }
     const item = s.db.get<{ data: string }>('SELECT data FROM run_items WHERE id = ?', [runItem]);
     if (!item || blobsMissing(s, item.data).length) out.push({ itemId, runItem, pc: row.pc });
   }
@@ -86,8 +91,8 @@ export async function fetchAway(s: RuntimeServices, agentId: string, thread: str
     if (!s.paths) return;
     for (const { itemId, runItem } of away) {
       // A peer may have just supplied the name that identifies a withheld item. Do not fetch its body.
-      const row = s.db.get<LedgerRow>('SELECT * FROM context_items WHERE agent_id = ? AND conversation_id = ? AND item_id = ?', [agentId, thread, itemId]);
-      if (!row || withheldTool({ db: s.db }, row)) continue;
+      const row = s.db.get<PeerLedgerRow>(PEER_ROW, [agentId, thread, itemId]);
+      if (row?.ref !== `item:${runItem}` || withheldTool({ db: s.db }, row)) continue;
       const data = s.db.get<{ data: string }>('SELECT data FROM run_items WHERE id = ?', [runItem])?.data;
       for (const blob of data ? blobsMissing(s, data) : []) await needBlob(s, blob);
     }

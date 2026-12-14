@@ -1,0 +1,55 @@
+name: Calendar reconnect
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/calendar-reconnect.yml'
+      - 'apps/desktop/src/ui/tasks/**'
+      - 'apps/desktop/src/ui/lib/day-*.ts'
+      - 'apps/desktop/src/ui/lib/store*.ts'
+      - 'apps/desktop/src/ui/lib/rpc*.ts'
+      - 'apps/desktop/src/ui/lib/runtime-*.ts'
+      - 'apps/desktop/src/main/runtime/**'
+      - 'apps/desktop/src/main/runtime-*.ts'
+      - 'apps/desktop/src/main/desktop*.ts'
+      - 'apps/desktop/src/main/ipc.ts'
+      - 'apps/desktop/src/preload/**'
+      - 'apps/desktop/src/runtime/*-electron.ts'
+      - 'apps/desktop/src/runtime/calendar/**'
+      - 'apps/desktop/src/runtime/rpc/**'
+      - 'apps/desktop/src/shared/api/**'
+      - 'apps/desktop/src/shared/model/calendar.ts'
+      - 'apps/desktop/scripts/build.mjs'
+      - 'apps/desktop/scripts/test-network-env.mjs'
+      - 'apps/desktop/package*.json'
+      - 'apps/desktop/test/e2e/lib/runtime-client.mjs'
+      - 'apps/desktop/test/ui/lib/runtime-info.mjs'
+      - 'apps/desktop/test/native/calendar/calendar-reconnect-window.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  calendar-reconnect:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      AUTARK_NO_COUNT: '1'
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false
+      - run: npm ci
+      # Electron 45 no longer downloads its binary during npm ci.
+      - run: node node_modules/electron/install.js
+      - run: npm run build
+      - name: Native calendar reconnect window
+        run: node --test test/native/calendar/calendar-reconnect-window.test.mjs
