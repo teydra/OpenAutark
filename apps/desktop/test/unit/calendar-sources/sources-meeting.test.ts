@@ -95,10 +95,3 @@ test('the app\'s own rows and calendars without write permission are refused wit
   await assert.rejects(w.sources.removeMeeting('cev_local'), /Autark's own calendar/);
   await assert.rejects(w.sources.replyMeeting('cev_missing', 'accepted'), /No calendar entry with this id/);
 });
-
-test('free/busy of other people without a calendar that can tell it: every address unknown with the reason', async () => {
-  const { w, connect } = await setup();
-  await connect();
-  const answer = await w.sources.freeBusy(HUMAN_ID, ['ann@example.com'], meeting.startAt, meeting.endAt);
-  assert.deepEqual(answer, [{ address: 'ann@example.com', unknown: 'No connected calendar here tells other people\'s free/busy (Outlook / Microsoft 365 does).' }]);
-});

@@ -15,7 +15,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { LINK_FLOOR } from '../../../src/runtime/devices/floor.ts';
 import { TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
-import { readChecklist } from '../../../src/shared/model/task-plan.ts';
+import { readPlan } from '../../../src/shared/model/task-plan.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { agent, center } from '../task-center/fixture.ts';
 
@@ -45,19 +45,6 @@ test('the order a task comes after is in `depends_on`, beside the ids of its wai
   const row = wire(h.db, second.id);
   assert.deepEqual(column<string[]>(row, 'depends_on'), [first.id]);
   assert.deepEqual(column<{ on: string; ids: string[] }>(row, 'waiting_on').ids, [first.id]);
-});
-
-test('a checklist is stored as lines and as items, in step, and a line a 0.3.57 PC ticked is read into the items', () => {
-  const h = setup();
-  const task = h.tasks.create({ title: 'Arrange the felt planets', assigneeId: 'ag_fixture_a', createdBy: HUMAN_ID });
-  h.tasks.update(task.id, { checklist: [{ text: 'Count the felt planets', done: true }, { text: 'Arrange the felt planets', done: false }] }, 'ag_fixture_a');
-  const ledger = column<{ plan: string[]; checklist: Array<{ id: string; text: string; done: boolean }> }>(wire(h.db, task.id), 'ledger');
-  assert.deepEqual(ledger.plan, ['✓ Count the felt planets', 'Arrange the felt planets']);
-  assert.deepEqual(ledger.checklist.map((item) => [item.text, item.done]), [['Count the felt planets', true], ['Arrange the felt planets', false]]);
-  // The row comes back from the 0.3.57 PC with only its lines changed (it knows no items): the lines win.
-  const back = { ...wire(h.db, task.id), ledger: JSON.stringify({ ...ledger, plan: ['✓ Count the felt planets', '✓ Arrange the felt planets'] }), rev: 7 };
-  TABLE.get('tasks')!.write!(back, { s: h.services, first: false }, true);
-  assert.deepEqual(readChecklist(h.tasks.get(task.id)!.ledger).map((item) => [item.id, item.done]), [[ledger.checklist[0].id, true], [ledger.checklist[1].id, true]]);
 });
 
 test('a timer keeps its time in its widget beside the row\'s `at`', async () => {
@@ -151,7 +138,7 @@ test('a row a 0.3.57 PC sends – its order, lines and timer in its own shape, n
   const task = h.tasks.get('task_old00001')!;
   assert.deepEqual(task.dependsOn, [first.id]);
   assert.deepEqual(task.waitingOn?.ids, [first.id]);
-  assert.deepEqual(readChecklist(task.ledger).map((item) => [item.text, item.done]), [['Fold the paper star', true], ['Arrange the felt planets', false]]);
+  assert.deepEqual(readPlan(task.ledger.plan).map((item) => [item.text, item.done]), [['Fold the paper star', true], ['Arrange the felt planets', false]]);
   assert.equal((task.widget as { at?: string }).at, when);
   h.tasks.finish(first.id, { status: 'done', summary: 'Folded' }, 'ag_fixture_b');
   assert.equal(h.tasks.get('task_old00001')!.status, 'open', 'its order is honoured: it opens when the one it comes after ends');

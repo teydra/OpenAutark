@@ -1,7 +1,6 @@
 // B-044 schedules: clock `times` each local day (src/runtime/schedules/spec.ts) – validation, the
 // earliest next time over all times in the spec's zone, weekdays/except/until/"not before", the DST
-// days of 25.10.2026 and 28.03.2027 in Berlin, previews and the calendar's agent lane (an older
-// unanchored interval runs from its next run); stored specs without `times` stay as they were; the
+// days of 25.10.2026 and 28.03.2027 in Berlin and previews; stored specs without `times` stay as they were; the
 // launcher's next-due.json (src/runtime/schedules/next-due.ts): the scheduler reports each arm, only a
 // changed time is written, writes are serialised and the newest wins, a failed write is logged; the
 // scheduler's stop settles it (the last value on disk, no temp file – also none a crash left).
@@ -17,9 +16,7 @@ import { wallOf, wallTime } from '../../../src/shared/text/when.ts';
 import { previewTimes } from '../../../src/runtime/schedules/preview.ts';
 import { NextDueFile } from '../../../src/runtime/schedules/next-due.ts';
 import { SchedulerImpl } from '../../../src/runtime/schedules/scheduler.ts';
-import { agentRuns } from '../../../src/runtime/calendar/agent-runs.ts';
 import { agent, harness } from '../chat/harness.ts';
-import type { Schedule } from '../../../src/shared/model/tasks.ts';
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -66,15 +63,8 @@ test('the DST days in Berlin: the wall times stay, the 25-hour and 23-hour days 
   assert.ok(spring.every((at, i) => i === 0 || at > spring[i - 1]), 'in order');
 });
 
-test("stored specs without times keep their runs; the agents' lane shows times and anchors an older interval at its next run", () => {
+test('stored specs without times keep their runs', () => {
   assert.deepEqual(firesBetween({ cron: '0 9 * * *', tz: 'UTC' }, Date.UTC(2026, 9, 19), Date.UTC(2026, 9, 21)), [Date.UTC(2026, 9, 19, 9), Date.UTC(2026, 9, 20, 9)]);
-  const schedule = (id: string, spec: Schedule['spec'], nextAt?: number): Schedule => ({
-    id, ownerId: 'ag_tom', conversationId: undefined, kind: 'reminder', title: id, spec, payload: {}, runs: 0, active: true, createdAt: 0, ...(nextAt ? { nextAt } : {}),
-  });
-  const list = [schedule('times', { times: ['09:00', '17:00'], tz: TZ }), schedule('every', { everyMs: 6 * H, tz: TZ }, MON + 2 * H)];
-  const runs = agentRuns({ scheduler: { list: () => list } as never }, MON, MON + D);
-  assert.deepEqual(runs.filter((run) => run.scheduleId === 'times').map((run) => local(run.at)), ['2026-10-19 17:00', '2026-10-20 09:00']);
-  assert.deepEqual(runs.filter((run) => run.scheduleId === 'every').map((run) => run.at), [MON + 2 * H, MON + 8 * H, MON + 14 * H, MON + 20 * H]);
 });
 
 test('next-due.json: written on change only, serialised, the newest value wins; a failure is logged', async () => {

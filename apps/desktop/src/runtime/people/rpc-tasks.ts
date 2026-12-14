@@ -130,13 +130,6 @@ export function registerPersonTasks(table: HandlerTable): void {
     if (optOneOf(raw, 'status', ['open'] as const)) patch.status = 'open';
     return viewTaskFor(ctx.services, person.id, ctx.services.tasks.update(task.id, patch, person.id, optNum(o, 'rev', { min: 0 })));
   });
-  table.addPerson('tasks.undo', (params, ctx) => { // 17.11.2026: takes back the latest logged change of work that is theirs (tasks/changes.ts)
-    const person = caller(ctx);
-    const o = input(params);
-    onlyKeys(o, ['id', 'changeId']);
-    const task = changeable(readable(ctx, person, id(o)), person);
-    return viewTaskFor(ctx.services, person.id, ctx.services.tasks.undo(task.id, person.id, optText(o, 'changeId', { max: 40 })));
-  });
   table.addPerson('tasks.give', async (params, ctx) => {
     const person = caller(ctx);
     const o = input(params);

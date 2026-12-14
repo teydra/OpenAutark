@@ -125,7 +125,7 @@ test('R1.4: a quest closed by mistake comes back whole – an undo or a reopen b
   h.tasks.finish(h.quest.id, { status: 'done', summary: 'Wrong quest' }, 'ag_ida'); // the mistake
   assert.deepEqual(states(), ['dropped', 'dropped', 'dropped']);
   h.db.run('DELETE FROM wakes');
-  h.tasks.undo(h.quest.id, HUMAN_ID);
+  h.tasks.update(h.quest.id, { status: 'open' }, HUMAN_ID);
   assert.equal(h.tasks.get(h.quest.id)!.status, 'open');
   assert.deepEqual(states(), ['open', 'waiting', 'open'], 'as they were before the close');
   assert.equal(h.tasks.get(upload.id)!.waitingOn?.why, 'Certum activates the certificate', 'the wait with its reason');

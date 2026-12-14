@@ -152,17 +152,10 @@ export interface Methods {
   /** Gives the task to `to` (as tasks.create); the receiver hears at once, the giver hears how it ends. */
   'tasks.give': { params: { id: string; to: string; note?: string }; result: TaskView };
   /** Ends a task: done (default; a to-do with a widget is answered) or dropped. */
-  'tasks.undo': { params: { id: string; changeId?: string }; result: TaskView }; // 17.11.2026: takes back the latest logged change of a task within 24 hours (the person's "Undo"; tasks/changes.ts)
   'tasks.finish': { params: { id: string; status?: 'done' | 'dropped'; answer?: unknown; note?: string; clientId?: string }; result: TaskView };
-  'tasks.answerCard': { params: { ids: string[]; reply?: string; choice?: string; decline?: boolean }; result: TaskView[] }; // P7: one answer for a "Waiting on you" card – every task on it hears it and stops waiting (tasks/cards.ts)
-  'tasks.laterCard': { params: { ids: string[]; until?: number }; result: TaskView[] }; // P7 "Later": the card rests until its follow-up (default tomorrow 09:00 local)
-  'tasks.handOverItem': { params: { id: string; itemId: string; to: string }; result: TaskView };
-  'tasks.runAgain': { params: { id: string; title?: string }; result: TaskView }; // P5 "Run again": a finished task as a new one, checklist ticks reset, same owners
   'tasks.delete': { params: { id: string }; result: { ok: true } };
   /** Human to-dos: open tasks assigned to the human, across all chats. */
   'todos.list': { params: { limit?: number } | void; result: TaskView[] };
-  /** "Show as" a widget type; with `repeat` (type 'timer') the to-do repeats at its time (Repeat › Daily · Weekdays · Weekly). */
-  'todos.changeWidget': { params: { id: string; type: string; repeat?: TodoRepeat }; result: TaskView };
   /** F03: snooze a to-do (by id or its chat block) for `minutes` or until a time (epoch ms). */
   'todos.snooze': { params: { id?: string; messageId?: string; blockIndex?: number; minutes?: number; until?: number }; result: TaskView };
   'todos.stopRepeating': { params: { id: string }; result: TaskView };

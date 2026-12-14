@@ -1,5 +1,4 @@
-// Pure helpers for human to-do widgets (ask blocks from the catalog): a minimal block of a given type (the "Show as…"
-// switch), titles and an agent's ask widget as stored (normalizeAskWidget); a block's time is the agents' one time
+// Pure helpers for human to-do widgets (ask blocks from the catalog): titles and an agent's ask widget as stored (normalizeAskWidget); a block's time is the agents' one time
 // reader (tools/builtin/util.ts parseWhen), the person's line for an answer is shared/blocks/answer-text.ts.
 // Owns: those rules. Never: I/O, model calls, or a time parser of its own.
 
@@ -8,25 +7,6 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 
 export function isAskBlock(block: UiBlock): boolean {
   return ASK_TYPES.has(block.type);
-}
-
-/** A minimal valid block of `type` for an existing to-do (the "Show as…" menu). */
-export function widgetOfType(type: string, title: string, previous?: UiBlock): UiBlock {
-  const base: Partial<UiBlock> = {};
-  if (previous?.id) base.id = previous.id;
-  if (previous?.due) base.due = previous.due;
-  switch (type as BlockType) {
-    case 'timer': return { ...base, type: 'timer', label: title, ...(previous?.at ? { at: previous.at } : {}) };
-    case 'record': return { ...base, type: 'record', mode: typeof previous?.mode === 'string' ? previous.mode : 'audio', instructions: title };
-    case 'upload': return { ...base, type: 'upload', label: title };
-    case 'approve': return { ...base, type: 'approve', action: title };
-    case 'review': return { ...base, type: 'review', src: typeof previous?.src === 'string' ? previous.src : '', question: title };
-    case 'checklist': return { ...base, type: 'checklist', items: title.split(/,|;/).map(item => item.trim()).filter(Boolean) };
-    case 'choice': return { ...base, type: 'choice', question: title, options: Array.isArray(previous?.options) ? previous.options : [...YES_NO] };
-    case 'form': return { ...base, type: 'form', fields: [{ name: 'text', label: title, kind: 'longtext' }] };
-    case 'confirm': return { ...base, type: 'confirm', instructions: title };
-    default: throw new Error(`not an ask block type: ${type}`);
-  }
 }
 
 /** Short verb-first title for a to-do created from a block. */

@@ -43,8 +43,7 @@ import { isDayOnly } from '../../shared/model/day-settings.ts';
 import { dayZone } from '../day/clock.ts';
 import { dayName, dueText } from '../context/time.ts';
 import { roomOf, threadOf } from './thread.ts';
-import { itemEnded } from './checklist.ts';
-import { askDropped } from './cards.ts';
+import { askDropped } from './ask-back.ts';
 
 export { uncheckedNote } from './verification.ts';
 
@@ -135,8 +134,7 @@ export class TaskLifecycle {
     if (answered && task.parentId) endWaitOn(this.t, this.t.repo.get(task.parentId), task, by); // the asked person's answer ends the wait on them
     this.tellGiver(task, by, told ? this.parentOwner(task) : undefined);
     waitsEnded(this.t, task, task.status === 'dropped' ? 'dropped' : 'done', answered ? task.createdBy : undefined);
-    itemEnded(this.t, task); // a handed-over checklist item is ticked with its task (checklist.ts)
-    askDropped(this.t, task, by); // an ask to the person dropped without their word asks back (cards.ts)
+    askDropped(this.t, task, by); // an ask to the person dropped without their word asks back (ask-back.ts)
     if (task.parentId) { const parent = this.t.repo.get(task.parentId); if (parent) this.t.emit(parent); }
     if (task.status === 'done') this.verification.start(task, by);
   }

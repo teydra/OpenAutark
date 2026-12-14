@@ -173,21 +173,6 @@ test('a day without a time rings once at the start of that working day, not at i
   assert.equal(h.rings('Due: Call the tax office'), 1, 'once');
 });
 
-test('Repeat › Daily · Weekly: a timer that repeats at the to-do\'s time – a day without a time at its work start, none from the next work start', () => {
-  const h = setup();
-  const zone = dayZone({}); // the harness has no settings: the process zone, as the watcher reads it
-  const day = addDays(wallOf(h.clock.now(), zone).date, 1);
-  const plants = h.tasks.create({ title: 'Water the plants', assigneeKind: 'human', createdBy: HUMAN_ID, at: wallTime(day, 0, zone) });
-  const daily = h.tasks.changeWidget(plants.id, 'timer', 'daily');
-  assert.deepEqual([daily.widget?.type, presetOf(daily.widget?.repeat), daily.at], ['timer', 'daily', wallTime(day, 8 * 60, zone)]);
-  assert.deepEqual((daily.widget?.repeat as { times?: string[] }).times, ['08:00'], 'stored as its schedule at the to-do\'s time (rebuild tasks P8)');
-  const stretch = h.tasks.create({ title: 'Stretch', assigneeKind: 'human', createdBy: HUMAN_ID });
-  const weekly = h.tasks.changeWidget(stretch.id, 'timer', 'weekly');
-  assert.deepEqual([presetOf(weekly.widget?.repeat), weekly.at], ['weekly', nextWorkStart(h.clock.now(), zone, '08:00')]);
-  assert.throws(() => h.tasks.changeWidget(stretch.id, 'confirm', 'daily'), /Only a timer repeats/);
-  assert.equal(h.tasks.changeWidget(stretch.id, 'confirm').widget?.repeat, undefined, 'another widget ends the repeat');
-});
-
 test('a timer\'s wall time and a block\'s due time are read in the person\'s zone; a duration counts from the message', () => {
   const from = Date.UTC(2026, 9, 20, 7, 0);
   for (const zone of ['Asia/Tokyo', 'America/New_York']) {

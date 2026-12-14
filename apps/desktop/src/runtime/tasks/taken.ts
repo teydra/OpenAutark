@@ -24,11 +24,11 @@ export interface Taken {
 /**
  * What took `task` from `agentId` when someone else did it. The agent still owns the task and it is not finished, or the
  * agent ended or gave it away itself, or it was never the agent's task: undefined. The task's latest change of that kind
- * that has not been undone decides.
+ * decides.
  */
 export function takenFrom(task: Pick<Task, 'status' | 'assigneeKind' | 'assigneeId' | 'ledger' | 'result'>, agentId: string): Taken | undefined {
   const mine = task.assigneeKind === 'agent' && task.assigneeId === agentId;
-  const live = [...(task.ledger.changes ?? [])].reverse().filter((change) => change.undone === undefined);
+  const live = [...(task.ledger.changes ?? [])].reverse();
   if (mine) {
     if (!isFinished(task.status)) return undefined;
     const end = live.find((change) => change.kind === 'finish');
@@ -49,7 +49,7 @@ export function takenFrom(task: Pick<Task, 'status' | 'assigneeKind' | 'assignee
  */
 export function endedLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, task: Pick<Task, 'id' | 'title' | 'status' | 'ledger' | 'result'>, agentId: string): string | undefined {
   if (!isFinished(task.status)) return undefined;
-  const end = [...(task.ledger.changes ?? [])].reverse().find((change) => change.kind === 'finish' && change.undone === undefined);
+  const end = [...(task.ledger.changes ?? [])].reverse().find((change) => change.kind === 'finish');
   if (end?.by === agentId) return undefined;
   const who = end ? ` by ${nameOf(s, end.by)}` : '';
   const why = task.result?.summary?.replace(/^Dropped by [^:]*:\s*/, '').trim();

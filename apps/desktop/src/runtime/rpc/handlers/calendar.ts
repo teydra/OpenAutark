@@ -1,13 +1,8 @@
-// calendar.* (B-041, the Tasks page's calendar, shared/api/methods-calendar.ts): the owner's calendar rows for the window and phones
-// holding 'todo' (list, add, move, remove – a To-do-only phone plans its day), the connected calendars for
-// 'settings' (read) and 'settings' on a secure transport (add, change, remove, sync, Google, Microsoft, CalDAV – the owner's own phone
-// reaches every setting, 16.11.2026; Google's consent then opens in this PC's pane, side.open). Everything delegates to services.calendar /
+// calendar.* (the Tasks page's calendar, shared/api/methods-calendar.ts): the caller's own rows and the company calendar's
+// (list, add, move, remove – the owner, their phones and people of the organisation), the connected calendars for
+// 'settings' (read) and 'settings' on a secure transport (add, change, remove, sync, Google, Microsoft, CalDAV). A person
+// connects and removes their own calendars the same way. Everything delegates to services.calendar /
 // services.calendarSources and answers 'unavailable' while one is missing. Devices act as the owner ('human').
-// People (B-078 D20, owner 06.11.: "bei den Mitarbeitern, die sollen einfach ihren eigenen Kalender connecten"): the same
-// calendar.sources, addIcs and removeSource serve a colleague's own calendars (point 22, one handler) – only theirs listed
-// and removed, no room (rooms are the owner's to connect), so the head of staff's free/busy sees their real appointments;
-// external agents have none. B-078 (D20): calendar.person (owner) – a person's
-// next days for their page, from their own linked PC (calendar.ask) or their rows here.
 // Owns: parameter checks and scope rules. Never: calendar rules (runtime/calendar/*), or a source's address or
 // token in an answer or an error.
 
@@ -17,12 +12,8 @@ import '../../../shared/api/methods-calendar.ts'; // the method shapes (module a
 import { CALENDAR_ADD_KINDS } from '../../../shared/model/calendar.ts';
 import '../../contracts/calendar.ts';
 import type { CalendarService, CalendarSources } from '../../contracts/calendar.ts';
-import { bad, id, input, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
+import { bad, id, input, num, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { isPersonId, OWNER_ALIAS } from '../../../shared/model/people.ts';
-import '../../contracts/people.ts';
-import { resolveMember, roomId } from '../../calendar/members.ts';
-import { personCalendar } from '../../calendar/team.ts';
 import { personOf } from '../actor.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -30,8 +21,6 @@ const DAY_MS = 24 * 60 * 60_000;
 export const MAX_LIST_RANGE_MS = 62 * DAY_MS;
 /** The longest row a person adds or moves to (an all-day event of a few days stays possible). */
 const MAX_SPAN_MS = 14 * DAY_MS;
-/** The widest window of a person's page calendar. */
-const MAX_PERSON_RANGE_MS = 14 * DAY_MS;
 
 function calendarOf(ctx: HandlerContext): CalendarService {
   const service = ctx.services.calendar;
@@ -65,32 +54,32 @@ function icsUrl(o: Obj): string {
 const label = (o: Obj) => optText(o, 'label', { max: 80 })?.trim() || undefined;
 
 export function register(table: HandlerTable): void {
-  table.add('calendar.list', { agent: 'open', params: {
+  table.add('calendar.list', { agent: 'open', person: 'member', params: {
     type: 'object',
-    description: 'the owner\'s rows overlapping [from, to) (at most 62 days) – events, their to-dos with a time, done ones at the time they were done, the agents\' to-dos on the AI lane – with the tasks those rows show, the agents\' runs, the zone and…',
+    description: 'the caller\'s own rows and the company calendar\'s overlapping [from, to) (at most 62 days), with the tasks the to-do rows show.',
     properties: {
       from: { type: ['integer', 'null'], minimum: 0 },
       to: { type: ['integer', 'null'], minimum: 0 },
-      agentId: { type: ['string', 'null'], maxLength: 128 },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
     const from = num(o, 'from', { min: 0 });
     const to = num(o, 'to', { min: 0 });
-    const agentId = optId(o, 'agentId');
     if (to <= from || to - from > MAX_LIST_RANGE_MS) bad('to', 'a time after from (at most 62 days later)');
-    return agentId === undefined ? calendarOf(ctx).list(HUMAN_ID, from, to) : calendarOf(ctx).list(HUMAN_ID, from, to, agentId);
+    return calendarOf(ctx).list(personOf(ctx)?.id ?? HUMAN_ID, from, to);
   });
 
-  table.add('calendar.add', { agent: 'open', params: {
+  table.add('calendar.add', { agent: 'open', person: 'member', params: {
     type: 'object',
-    description: 'a click into a free slot – \'auto\' lets the text decide; a to-do is the person\'s line at that time (tasks/quick.ts quickCreate\'s flow).',
+    description: 'a click into a free slot: an appointment (\'event\'; `company`: of the company calendar), else the caller\'s to-do at that time.',
     properties: {
       text: { type: ['string', 'null'], maxLength: 2000 },
       startAt: { type: ['integer', 'null'], minimum: 0 },
       endAt: { type: ['number', 'null'] },
       kind: { type: 'string', enum: ['todo', 'auto', 'event', null] },
+      company: { type: ['boolean', 'null'] },
+      allDay: { type: ['boolean', 'null'] },
       clientId: { type: ['string', 'null'], maxLength: 100 },
     },
     additionalProperties: false,
@@ -99,80 +88,56 @@ export function register(table: HandlerTable): void {
     const startAt = num(o, 'startAt', { min: 0 });
     return calendarOf(ctx).add({
       text: text(o, 'text', { max: 2000, multiline: true }), startAt, endAt: endAfter(o, 'endAt', startAt, false),
-      kind: optOneOf(o, 'kind', CALENDAR_ADD_KINDS), clientId: optText(o, 'clientId', { max: 100 }),
-    }, HUMAN_ID);
+      kind: optOneOf(o, 'kind', CALENDAR_ADD_KINDS), company: optBool(o, 'company'), allDay: optBool(o, 'allDay'), clientId: optText(o, 'clientId', { max: 100 }),
+    }, personOf(ctx)?.id ?? HUMAN_ID);
   });
 
-  table.add('calendar.move', { agent: 'open', params: {
+  table.add('calendar.move', { agent: 'open', person: 'member', params: {
     type: 'object',
-    description: 'moves a row made on `rev` (\'conflict\' when it changed since): an event becomes the person\'s (pinned), a to-do gets that time.',
+    description: 'changes a row made on `rev` (\'conflict\' when it changed since): its time, an event\'s title and notes; a to-do gets that time.',
     properties: {
       id: { type: ['string', 'null'], maxLength: 128 },
       startAt: { type: ['integer', 'null'], minimum: 0 },
       endAt: { type: ['number', 'null'] },
       rev: { type: ['integer', 'null'], minimum: 0 },
+      title: { type: ['string', 'null'], maxLength: 200 },
+      notes: { type: ['string', 'null'], maxLength: 4000 },
+      allDay: { type: ['boolean', 'null'] },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
     const startAt = num(o, 'startAt', { min: 0 });
-    return calendarOf(ctx).move(id(o), startAt, endAfter(o, 'endAt', startAt, true)!, num(o, 'rev', { min: 0 }), HUMAN_ID);
+    const patch = {
+      title: optText(o, 'title', { max: 200 })?.trim() || undefined,
+      notes: typeof o.notes === 'string' ? o.notes === '' ? '' : text(o, 'notes', { max: 4000, multiline: true }) : undefined,
+      allDay: optBool(o, 'allDay'),
+    };
+    return calendarOf(ctx).move(id(o), startAt, endAfter(o, 'endAt', startAt, true)!, num(o, 'rev', { min: 0 }), personOf(ctx)?.id ?? HUMAN_ID, patch);
   });
 
-  table.add('calendar.remove', { agent: 'open', params: {
+  table.add('calendar.remove', { agent: 'open', person: 'member', params: {
     type: 'object',
     description: 'removes an event; a to-do only loses its time (the to-do stays).',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    calendarOf(ctx).remove(id(o), HUMAN_ID);
-  });
-
-  // B-078 (D20): the owner opens a person's page and sees their next days (calendar/team.ts personCalendar).
-  table.add('calendar.person', { agent: 'open', secure: true, params: {
-    type: 'object',
-    description: 'Owner: a person\'s (per_…) calendar for [from, to) (at most 14 days) – asked on their own PC when it is linked here.',
-    properties: {
-      id: { type: ['string', 'null'], maxLength: 128 },
-      from: { type: ['integer', 'null'], minimum: 0 },
-      to: { type: ['integer', 'null'], minimum: 0 },
-    },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const who = id(o);
-    if (!isPersonId(who) && who !== OWNER_ALIAS) bad('id', "a person's id (per_…)");
-    const from = num(o, 'from', { min: 0 });
-    const to = num(o, 'to', { min: 0 });
-    if (to <= from || to - from > MAX_PERSON_RANGE_MS) bad('to', 'a time after from (at most 14 days later)');
-    calendarOf(ctx);
-    const s = ctx.services;
-    const member = resolveMember(s, who, (person) => s.people?.nameOf(person) ?? person);
-    return personCalendar(s, member, from, to, ctx.signal);
+    calendarOf(ctx).remove(id(o), personOf(ctx)?.id ?? HUMAN_ID);
   });
 
   table.add('calendar.sources', { agent: 'open', person: 'member', params: { type: 'object', description: 'the connected calendars (no addresses, no tokens).', properties: {}, additionalProperties: false } }, (params, ctx) => {
-    const person = personOf(ctx); // a person: only their own calendars
-    return person ? sourcesOf(ctx).list(person.id) : sourcesOf(ctx).listWithRooms(HUMAN_ID); // B-078: the rooms' calendars too, so each has its Remove
+    return sourcesOf(ctx).list(personOf(ctx)?.id ?? HUMAN_ID); // a person: only their own calendars
   });
 
   table.add('calendar.addIcs', { agent: 'open', secure: true, person: 'member', params: {
     type: 'object',
-    description: 'Owner: a read-only calendar by its ICS address (stored in the vault, bound to its host); `room` (a room\'s name or room:… id): it belongs to that room. A person: one of their own (no room).',
-    properties: { url: { type: ['string', 'null'] }, label: { type: ['string', 'null'] }, room: { type: ['string', 'null'], maxLength: 80 } },
+    description: 'a read-only calendar of the caller\'s by its ICS address (stored in the vault, bound to its host).',
+    properties: { url: { type: ['string', 'null'] }, label: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
-    const person = personOf(ctx);
     const o = input(params);
-    if (person) onlyKeys(o, ['url', 'label']); // rooms are the owner's to connect
-    // B-078 (D20): `room` – a room's name or room:… id; the calendar then belongs to that room (calendar/members.ts roomId)
-    const named = optText(o, 'room', { max: 80 })?.trim();
-    const room = named ? roomId(named) : undefined;
-    if (named && !room) bad('room', 'a room name with letters or digits ("Meeting room 2")');
-    // a room's name labels the calendar; a bare room:… id leaves the label to the calendar's own name
-    const roomName = named && !named.toLowerCase().startsWith('room:') ? named : undefined;
-    return sourcesOf(ctx).addIcs({ url: icsUrl(o), label: label(o) ?? roomName, ...(room ? { room } : {}) }, person?.id ?? HUMAN_ID);
+    return sourcesOf(ctx).addIcs({ url: icsUrl(o), label: label(o) }, personOf(ctx)?.id ?? HUMAN_ID);
   });
 
   table.add('calendar.updateSource', { agent: 'open', secure: true, params: {

@@ -7,7 +7,7 @@
 // and wake the authoring agent as for a line they typed; F06: the answer's stored files ride on that line –
 // tasks/answer-files.ts, tasks/answer-receipt.ts; the person's decline {declined, reason} drops the to-do instead –
 // tasks/decline.ts, never a mini-app's own data),
-// widget switching ("Show as…"; mini-apps keep theirs; a typed line is tasks/quick.ts), "Later" (F03: the
+// a typed line is tasks/quick.ts, "Later" (F03: the
 // to-do's `at` moves – it rings then; no receipt, nobody woken) and repeating timers
 // (Done posts a receipt and the to-do's `at` moves to its next time; the author hears only the first Done; "Stop repeating"
 // ends it); every widget goes through tasks/timers.ts (validated when an agent wrote it, a timer's time is the to-do's `at`). B-054: a to-do needs no chat – one typed into the
@@ -50,7 +50,7 @@ import { blockTodo } from './block-todo.ts';
 import { threadOf } from './thread.ts';
 import { declineFrom, declineTodo } from './decline.ts';
 import { nextRepeat, prepareWidget, repeatOf, repeats } from './timers.ts';
-import { isAskBlock, titleForBlock, widgetOfType } from './widgets.ts';
+import { isAskBlock, titleForBlock } from './widgets.ts';
 import { parseWhen } from '../tools/builtin/util.ts';
 import { askTarget } from '../people/ask-target.ts';
 import { approvalAnswer, approvalIdOf } from './approval-todo.ts'; // Sicher-Runde: security requests as to-dos
@@ -80,7 +80,7 @@ type AskLineDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pic
  * own (tasks/thread.ts): the notes, then the ```ui block with an id (the to-do's own when the agent set none); a normal
  * line, not quiet – except `quiet` (04.12.2026: the repair at start, TaskWatcher.recover, gives an ask that has no line its
  * line without a push: silent). The to-do is anchored to it (messageId – the line names its room), so the one chat-block path
- * serves it: blockTodo, the answer as the person's line there (postAnswer with a chat), receipts, snooze, "Show as…", the
+ * serves it: blockTodo, the answer as the person's line there (postAnswer with a chat), receipts, snooze, the
  * cards. Its message is not ingested (ingestBlocks finds the same to-do by its block id when it is). Undefined when no line
  * could be posted (logged): the to-do stays as it is and its answer still reaches the asker (answer() tries its room again).
  */
@@ -316,30 +316,5 @@ export class HumanTodos {
     return this.t.finish(id, { status: 'done', summary: 'Stopped repeating', evidence: [{ kind: 'note', label: 'Stopped repeating' }] }, by);
   }
 
-  /** "Show as" another widget (mini-apps keep theirs). With `repeat` (the menu's Repeat › Daily · Weekdays · Weekly, type
-   *  'timer') the to-do repeats at its own time – without one from the start of the next working day; the preset is stored
-   *  as its schedule (prepareWidget, one repeat form – P8). */
-  changeWidget(id: string, type: string, repeat?: TodoRepeat): TaskView {
-    const task = this.t.require(id);
-    if (task.assigneeKind !== 'human') throw new WorkforceError('bad_request', 'Only human to-dos have a widget.');
-    if (appWidgetOf(task.widget)) throw new WorkforceError('bad_request', 'A mini-app to-do keeps its mini-app.');
-    if (repeat && type !== 'timer') throw new WorkforceError('bad_request', 'Only a timer repeats.', { details: { type } });
-    let block: UiBlock;
-    try { block = widgetOfType(type, task.title, task.widget); } catch {
-      throw new WorkforceError('bad_request', 'Unknown widget type.', { details: { type } });
-    }
-    const now = this.t.s.clock.now();
-    const zone = dayZone(this.t.s);
-    if (repeat) {
-      const { workStart } = daySettings(this.t.s);
-      const at = ringAt(task, zone, workStart) ?? nextWorkStart(now, zone, workStart); // a day without a time: its work start
-      block = { ...block, repeat, at: new Date(at).toISOString() };
-    }
-    const armed = prepareWidget(block, now, HUMAN_ID, zone);
-    const updated = this.t.mutate(id, draft => {
-      draft.widget = armed.widget;
-      if (armed.at !== undefined) draft.at = armed.at; // a timer's time is the to-do's
-    });
-    return this.t.emit(updated);
-  }
+
 }

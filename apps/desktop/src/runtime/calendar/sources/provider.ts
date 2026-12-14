@@ -9,7 +9,7 @@
 // Every provider gets the same ProviderDeps from the sources service and is built as `new X(deps)`.
 // Owns: this seam and its shapes. Never: behaviour.
 
-import type { CalendarEvent, FreeBusy, MeetingInput, MeetingReply } from '../../../shared/model/calendar.ts';
+import type { CalendarEvent, MeetingInput, MeetingReply } from '../../../shared/model/calendar.ts';
 import type { Timers } from '../../../shared/flow/timers.ts';
 import type { LoopbackServerFactory } from '../../apps/oauth/loopback.ts';
 import type { CalendarWriter } from '../writer.ts';
@@ -28,8 +28,6 @@ export interface SyncWindow { from: number; to: number }
  */
 export type ReadResult = ({ full: SourceOccurrence[] } | { upserts: SourceOccurrence[]; removals: string[] }) & { keep?: () => void };
 
-export type { FreeBusy };
-
 export interface Provider {
   /** Reads the window. Throws ReconnectNeeded (oauth-account.ts) when the sign-in is gone, a WorkforceError with a user-safe sentence otherwise. */
   read(source: SourceRecord, window: SyncWindow, zone: string): Promise<ReadResult>;
@@ -44,8 +42,6 @@ export interface Provider {
   remove?(source: SourceRecord, row: CalendarEvent, reason?: string): Promise<void>;
   /** Answers an invitation; the entry as it is now, or undefined when it left the calendar (a decline). */
   reply?(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<SourceOccurrence | undefined>;
-  /** Other people's busy times by address in [from, to) (Microsoft getSchedule; undefined: not offered). */
-  freeBusy?(source: SourceRecord, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]>;
   /** Removing a source must invalidate its local sign-in. Remote revocation is best effort. */
   disconnect?(source: SourceRecord): Promise<void>;
 }

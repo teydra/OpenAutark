@@ -89,12 +89,9 @@ test('B-054: a typed line (tasks.addLine) makes a chat-free to-do; no hidden To-
   assert.ok((await f.owner.call<TaskView[]>('todos.list')).some((entry) => entry.id === todo.id), 'on For you');
 });
 
-test('todos.changeWidget switches the widget; tasks.delete removes a task', async (t) => {
+test('tasks.delete removes a task', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  const [todo] = (await f.owner.call<AddLineResult>('tasks.addLine', { text: 'Record the intro', clientId: 'l3', slotAt: slot(f.clock) })).tasks;
-  const switched = await f.owner.call<TaskView>('todos.changeWidget', { id: todo.id, type: 'confirm' });
-  assert.equal(switched.widget?.type, 'confirm');
   const b = f.tasks.create({ conversationId: f.chat.id, title: 'B', createdBy: 'human' });
   await f.owner.call('tasks.delete', { id: b.id });
   assert.equal(f.tasks.get(b.id), undefined);

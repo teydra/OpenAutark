@@ -39,29 +39,12 @@ test('the person\'s Stop is a wait on \'paused\' with who stopped it; resuming e
   assert.deepEqual([open.status, open.waitingOn, isPaused(open)], ['open', undefined, false]);
 });
 
-test('Repeat › Daily · Weekdays · Weekly writes one ScheduleSpec at the to-do\'s time – the same tasks.remind\'s words give – and the menu reads it back', () => {
-  const h = setup();
-  const day = addDays(wallOf(h.clock.now(), h.zone).date, 1);
-  const nine = wallTime(day, 9 * 60, h.zone);
-  const make = (title: string) => h.tasks.create({ title, assigneeKind: 'human', createdBy: HUMAN_ID, at: nine });
-  const daily = h.tasks.changeWidget(make('Pills').id, 'timer', 'daily');
-  const weekdays = h.tasks.changeWidget(make('Stand-up').id, 'timer', 'weekdays');
-  const weekly = h.tasks.changeWidget(make('Plants').id, 'timer', 'weekly');
-  const words = (repeat: Record<string, unknown>) => specFromWhen({ repeat }, h.clock.now(), h.zone);
-  assert.deepEqual(daily.widget?.repeat, words({ times: ['09:00'] }));
-  assert.deepEqual(weekdays.widget?.repeat, words({ times: ['09:00'], days: ['mon', 'tue', 'wed', 'thu', 'fri'] }));
-  assert.deepEqual(weekly.widget?.repeat, words({ times: ['09:00'], days: [['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][weekdayOf(day)]] }));
-  assert.deepEqual([daily, weekdays, weekly].map((task) => presetOf(task.widget?.repeat)), ['daily', 'weekdays', 'weekly']);
-  assert.deepEqual([daily.at, weekdays.at, weekly.at], [nine, nine, nine], 'its time stays');
-  assert.equal(presetOf(words({ times: ['09:00', '18:00'] }) as never), undefined, 'any other rule is no preset');
-});
-
 test('a repeating to-do\'s Done moves to its spec\'s next time – weekdays skip the weekend; an older row\'s word still repeats and is stored as its spec', () => {
   const h = setup();
   let friday = wallOf(h.clock.now(), h.zone).date;
   while (weekdayOf(friday) !== 5) friday = addDays(friday, 1);
   const at = wallTime(addDays(friday, 7), 9 * 60, h.zone);
-  const todo = h.tasks.changeWidget(h.tasks.create({ title: 'Stand-up', assigneeKind: 'human', createdBy: HUMAN_ID, at }).id, 'timer', 'weekdays');
+  const todo = h.tasks.create({ title: 'Stand-up', assigneeKind: 'human', createdBy: HUMAN_ID, at, widget: { type: 'timer', label: 'Stand-up', at: new Date(at).toISOString(), repeat: 'weekdays' } });
   h.clock.set(at + M);
   const done = h.tasks.answer({ taskId: todo.id, answer: { event: 'done' }, by: HUMAN_ID })!;
   assert.deepEqual([done.status, done.at], ['open', wallTime(addDays(friday, 10), 9 * 60, h.zone)], 'Friday → Monday 09:00');

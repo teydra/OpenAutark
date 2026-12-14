@@ -10,10 +10,9 @@
 // its room could answer it (benchmark 08.12.2026: the notice's Open led to a request without buttons). The take guard
 // also sees a recording made at the ask's line in the room.
 // 04.12.2026 (a task opens as the normal chat): it stands under the task's start message (chat/TaskStart.tsx), or in the
-// task's details (TaskFacts.tsx) when an ask's line is the start; one menu for a task wherever it is drawn (menuOfTask).
+// task's details (TaskFacts.tsx) when an ask's line is the start.
 // 09.12.2026: this is the ask's own view, so an answer here opens the room that asked (openAskedIn); lists never jump.
-// Owns: the tool's body, the reason line, the take guard, the menu's handlers and which menu a task gets. Never: the
-// frame around it or an ask.
+// Owns: the tool's body, the reason line and the take guard. Never: the frame around it or an ask.
 
 import { DETAILS_WORD } from '../../shared/text/permission-words.ts';
 import { useEffect, useState } from 'preact/hooks';
@@ -29,18 +28,12 @@ import { toastError } from '../lib/toasts.ts';
 import { Button, confirm } from '../lib/ui.tsx';
 import { AppTodoBody } from './AppTodo.tsx';
 import { BrowserTodo, BrowserTodoNote, handBackQuietly, useBrowserTodo } from './BrowserTodo.tsx';
-import type { MenuSection } from '../lib/popover.tsx';
-import { openAskedIn, openTask } from './jump.ts';
-import { applyTask, decline, removeOwn } from './page-actions.ts';
-import { taskIndex } from './page-data.ts';
-import { isMine, questChoices } from './page-model.ts';
+import { openAskedIn } from './jump.ts';
+import { applyTask, decline } from './page-actions.ts';
 import { declining } from './page-state.ts';
 import { withoutRepeat } from './repeats-title.ts';
-import { renameTask, taskMenu } from './task-menu.ts';
 import { askTargetOf, todoLabel } from './todo-model.ts';
-import { todoMenu, type TodoMenuHandlers } from './todo-menu.ts';
 import { doneText } from './when-text.ts';
-import { asView } from './work-model.ts';
 
 /** The record widget's draft key behind a to-do (AskBlock keys its widget by the target). */
 export function takeKeyOf(task: Pick<Task, 'id'>): string {
@@ -76,21 +69,8 @@ export async function letGoOfTake(task: TakeTask): Promise<boolean> {
 /** "Mark done" on a mini-app to-do: told apart from a real wf.complete result (the takes the app registered still go, X03). */
 const MARKED_DONE_ANSWER = { done: true, manual: true, note: 'Marked done by hand (not finished in the app)' };
 
-/** What the own to-do menu's settling items do for `task`. */
-export function todoHandlers(task: Task): TodoMenuHandlers {
-  return {
-    onDecline: () => { declining.value = task.id; openTask(task.id); },
-    onMarkDone: () => void (async () => {
-      try { applyTask(await rpc.call('tasks.finish', { id: task.id, answer: MARKED_DONE_ANSWER, clientId: newId('up') })); handBackQuietly(task.id); } catch (error) { toastError(error, 'Could not complete'); }
-    })(),
-    onRemove: () => void letGoOfTake(task).then((ok) => (ok ? removeOwn(task) : undefined)),
-    onRename: () => void renameTask(task),
-  };
-}
-
-/** A task's one menu: the person's own to-do's (todo-menu.ts), any other task's (task-menu.ts). */
-export function menuOfTask(task: Task): MenuSection[] {
-  return isMine(task) && task.kind !== 'quest' ? todoMenu(task, todoHandlers(task), questChoices(taskIndex.peek())) : taskMenu(asView(task));
+export async function markDoneByHand(task: Task): Promise<void> {
+  try { applyTask(await rpc.call('tasks.finish', { id: task.id, answer: MARKED_DONE_ANSWER, clientId: newId('up') })); handBackQuietly(task.id); } catch (error) { toastError(error, 'Could not complete'); }
 }
 
 /** "Can't do…": one line why (optional), in place of the tool; the asker hears it. */
