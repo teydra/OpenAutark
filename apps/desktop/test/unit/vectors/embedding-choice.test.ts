@@ -25,6 +25,8 @@ const codex = account('a_codex', 'codex', { auth: 'cli' });
 
 test('auto (nothing chosen) takes this PC\'s own model by its RAM – never a local server or an API key; where this PC cannot run one: words alone', () => {
   const all = services('auto', [codex, openai, ollama], [model('ollama', 'bge-m3:latest', ['a_ollama']), model('ollama', 'llama3', ['a_ollama'])]);
+  assert.deepEqual(embeddingChoice(all, true, 28_000), { kind: 'local', model: 'large' });
+  assert.deepEqual(embeddingChoice(services('local', []), true, 32_000), { kind: 'local', model: 'large' });
   assert.deepEqual(embeddingChoice(all, true, 16_000), { kind: 'local', model: 'standard' }, '16 GB: Standard');
   assert.deepEqual(embeddingChoice(all, true, 7_400), { kind: 'local', model: 'standard' }, 'an 8 GB PC reports about 7.4 GB: Standard');
   assert.deepEqual(embeddingChoice(all, true, 6_000), { kind: 'local', model: 'small' }, 'a 6 GB PC: Small');
@@ -37,7 +39,10 @@ test('auto (nothing chosen) takes this PC\'s own model by its RAM – never a lo
 });
 
 test('off is off; a named model is that model or nothing, never another', () => {
-  assert.equal(embeddingChoice(services('off', [ollama]), true), undefined);
+  assert.equal(embeddingChoice(services('off', [ollama]), true, 32_000), undefined);
+  assert.deepEqual(embeddingChoice(services('standard', []), true, 32_000), { kind: 'local', model: 'standard' });
+  assert.deepEqual(embeddingChoice(services('large', []), true, 16_000), { kind: 'local', model: 'large' });
+  assert.equal(embeddingChoice(services('large', []), false, 32_000), undefined);
   const named = embeddingChoice(services('openai:text-embedding-3-large', [ollama, openai]), true);
   assert.equal(named?.kind === 'http' && named.model, 'text-embedding-3-large');
   assert.equal(embeddingChoice(services('openai:text-embedding-3-large', [ollama]), true), undefined);

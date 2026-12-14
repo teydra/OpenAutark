@@ -75,9 +75,15 @@ test('Embeddings on this PC are named by their model', async () => {
   const auto = await read('embeddings'); // nothing chosen: this PC's own model that fits its RAM
   if (auto.kind === 'this-pc') {
     assert.equal(auto.modelId, 'auto');
-    assert.match(auto.name ?? '', /^Auto: (Standard|Small) \(bekko-/);
+    assert.match(auto.name ?? '', /^Auto: ((Standard|Small) \(bekko-|Large \(IBM granite-)/);
     assert.equal(auto.state, 'ready');
     assert.match(auto.note ?? '', /downloading/);
+    assert.deepEqual(auto.choices?.slice(0, 5).map((choice) => choice.value), ['auto', 'off', 'large', 'standard', 'small']);
+    h.settings.update({ routing: { embeddings: 'large' } });
+    const large = await read('embeddings');
+    assert.equal(large.modelId, 'large');
+    assert.match(large.name ?? '', /^Large \(IBM granite-embedding-97m-multilingual-r2\)$/);
+    assert.match(large.note ?? '', /free memory and disk space/);
   } else assert.equal(auto.kind, 'off', 'a PC that cannot run a model (no ONNX runtime) has none');
   h.settings.update({ routing: { embeddings: 'small' } });
   const small = await read('embeddings');
