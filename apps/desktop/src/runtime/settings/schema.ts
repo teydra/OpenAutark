@@ -1,11 +1,7 @@
-// settings.json described in ONE place: every section and key of the app's settings – what it does, the allowed
-// values and the default – and the two texts made from it: <data>/settings.json itself (JSON with a comment line
-// above every key, like VS Code's settings.json, always written whole with the current values) and
-// <data>/settings.schema.json (JSON Schema of the same keys for editors and scripts; settings.json names it in
-// "$schema"). Reading the text back drops the comments and trailing commas (no dependency). defaults.ts builds the
-// defaults from these definitions; validate.ts takes the known keys, the options, ranges and patterns from here.
-// Owns: the definitions, both texts and how the text is read. Never: reads or writes files, decides what applies.
+// Owns: settings definitions shared by defaults.ts and validate.ts, commented JSONC, editor schema and parsing.
+// Never: reads or writes files or decides what applies. The field homes preview is inactive.
 
+import { partitionSettings, type SettingsHome } from '../../shared/settings/partition.ts';
 import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
 import { ONBOARDING_STEPS, TEAM_LANGUAGES, type Settings } from '../../shared/model/system.ts';
@@ -37,14 +33,12 @@ export const DECLINED_LOGIN_CHARS = 200;
 export const NOTES_MAX = 600;
 
 /** This PC's values the language and time zone defaults come from. */
-export interface PcDefaults {
-  language: string;
-  timezone: string;
-}
+export interface PcDefaults { language: string; timezone: string }
 
 /** One key of a section. */
 export interface KeyDef {
   key: string;
+  home?: SettingsHome; // Preview only. Unmarked leaves stay unresolved.
   /** What it does, one line without a final period. */
   about: string;
   type: 'string' | 'integer' | 'number' | 'boolean' | 'array' | 'object';
@@ -126,17 +120,17 @@ export const SECTIONS: readonly SectionDef[] = [
   ] },
   { key: 'chat', title: 'Agent chat search', keys: [flag('rankedSearch', 'Let agents find messages matching any meaningful query word and rank by the number of words matched', false)] },
   { key: 'preferences', title: 'Window and app', keys: [
-    choice('theme', 'Colour scheme of the window', ['system', 'light', 'dark'], 'system'),
+    { ...choice('theme', 'Colour scheme of the window', ['system', 'light', 'dark'], 'system'), home: 'user' },
     flag('sidebarOpen', 'The sidebar on the left is open', true),
     int('sidebarWidth', 'Width of the sidebar in pixels', 200, 420, 288),
     flag('workspaceOpen', 'The side pane on the right (the browser) is open', false),
     int('workspaceWidth', 'Width of the side pane in pixels', 280, 1200, 420),
     flag('enterSends', 'Enter sends a message, Shift+Enter starts a new line (false: Ctrl+Enter sends)', true),
-    flag('openAtLogin', 'Whether the app starts with the PC', false),
+    { ...flag('openAtLogin', 'Whether the app starts with the PC', false), home: 'device' },
     flag('autoDownloadUpdates', 'New versions download by themselves', false),
     flag('relistCodexOnQuickRestart', 'Ask Codex for models on this PC even when Autark restarts within ten minutes of the last full refresh', false),
     flag('memoryAwareTurns', 'Hold additional turns when this PC is low on available memory or Autark itself is falling behind; never stop a running turn.', true),
-    flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true),
+    { ...flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true), home: 'device' },
     // Feedback 20031F6D (owner 21.11.2026): the person's own order of the rail (ui/shell/nav-order.ts); keys a version
     // does not know are left out there and its new destinations follow the named ones, so any list of keys is fine here.
     { key: 'navOrder', about: 'Your order of the main destinations in the left rail and the phone tabs (drag them in the rail, or right-click › Reset order)', type: 'array',
@@ -436,8 +430,6 @@ export function schemaText(pc: PcDefaults): string {
   return `${JSON.stringify(schema, null, 2)}\n`;
 }
 
-// ---------------------------------------------------------------- reading the text
-
 /** The file's sections, or why the whole file cannot be used. */
 export function parseText(text: string): { data?: Plain; whole?: string } {
   let data: unknown;
@@ -446,4 +438,10 @@ export function parseText(text: string): { data?: Plain; whole?: string } {
     data = json.trim() ? JSON.parse(json) : {};
   } catch { return { whole: 'settings.json is not valid JSON' }; }
   return isPlain(data) ? { data } : { whole: 'settings.json is not a JSON object' };
+}
+
+/** Preview only the supplied JSONC values, before validation or defaults. */
+export function previewSettingsHomes(text: string) {
+  const { data, whole } = parseText(text);
+  return data ? { partition: partitionSettings(data, SECTIONS) } : { whole };
 }
