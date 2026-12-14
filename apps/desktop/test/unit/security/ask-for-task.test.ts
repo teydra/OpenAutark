@@ -16,7 +16,6 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 
 const root = path.resolve('ask-for-task-root');
@@ -87,9 +86,6 @@ function journal(h: ReturnType<typeof setup>, chat: string) {
 const own = (h: ReturnType<typeof setup>, title: string, chat: string, assigneeId = 'ag_tom') =>
   h.tasks.create({ title, createdBy: 'ag_tom', assigneeKind: 'agent', assigneeId, conversationId: chat, doneWhen: 'listed' });
 const askedFor = (h: ReturnType<typeof setup>) => h.tasks.todos(50).map((todo) => todo.ledger.askedFor);
-const cards = (h: ReturnType<typeof setup>) =>
-  waitingCards(new Map([...h.tasks.todos(50), ...h.tasks.list({ status: ['open', 'waiting'] })].map((task) => [task.id, task])).values(), h.clock.now());
-
 test('Sara\'s sequence: tasks.add in a chat turn, then a held command – the ask names that to-do', async () => {
   const h = toolSetup();
   h.settings.update({ profile: { name: 'Mia' }, security: securityDefaults('secure') } as never);
@@ -118,19 +114,6 @@ test('Sara\'s sequence: tasks.add in a chat turn, then a held command – the as
   assert.deepEqual(h.tasks.todos(50).map((todo) => todo.ledger.askedFor), [work.id]);
   security.answer(security.requests()[0].id, 'once');
   await held;
-});
-
-test('that to-do then waiting on the person makes no second card next to the permission ask', async () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
-  const todo = journal(h, chat).added('run_chat', own(h, 'List my Documents', chat));
-  const held = h.sec.gate(req({ chatId: chat, runId: 'run_chat' }));
-  // the held call gave up: Tom marks his to-do as waiting on the person
-  h.tasks.update(todo.id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'Mia: may I read Documents?' } }, 'ag_tom');
-  assert.deepEqual(cards(h), []);
-  h.sec.answer(h.sec.requests()[0].id, 'once');
-  await held;
-  assert.equal(cards(h).length, 1); // a wait that outlives the ask is its own question again
 });
 
 test('a to-do that already waits before the step is held is named too', async () => {
@@ -170,16 +153,4 @@ test('no guess: a to-do given to a colleague, or two of the turn\'s own are not 
   assert.deepEqual(askedFor(h), [undefined, undefined]);
   for (const request of h.sec.requests()) h.sec.answer(request.id, 'decline');
   await Promise.all([first, second]);
-});
-
-test('a quest a permission ask holds keeps the card of a real ask inside it', async () => {
-  const h = setup();
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
-  const quest = h.tasks.create({ kind: 'quest', title: 'Release', createdBy: 'ag_tom', assigneeId: 'ag_tom', conversationId: chat });
-  const inner = h.tasks.create({ title: 'Plug in the signing stick', assigneeKind: 'human', createdBy: 'ag_tom', parentId: quest.id });
-  h.tasks.update(quest.id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'Mia: is the stick in?' } }, 'ag_tom');
-  const held = h.sec.gate(req({ chatId: chat, taskId: quest.id }));
-  assert.deepEqual(cards(h).map((card) => card.askId), [inner.id]);
-  h.sec.answer(h.sec.requests()[0].id, 'decline');
-  await held;
 });

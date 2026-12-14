@@ -84,7 +84,7 @@ export function escalationNote(t: TaskServiceImpl, task: Task, since: number, no
 
 /** The first open step of its plan, else what it waits on, else its notes. */
 function nextStep(task: Task): string {
-  const open = task.ledger.checklist?.find((item) => !item.done)?.text ?? task.ledger.plan?.find((line) => !line.startsWith('✓'));
+  const open = task.ledger.plan?.find((line) => !line.startsWith('✓'));
   if (open) return excerpt(open, 160);
   if (task.status === 'waiting' && task.waitingOn?.why) return `waiting – ${excerpt(task.waitingOn.why, 160)}`;
   return excerpt(task.notes, 160) || 'none written down';

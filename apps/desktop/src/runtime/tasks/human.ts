@@ -50,7 +50,7 @@ import { blockTodo } from './block-todo.ts';
 import { threadOf } from './thread.ts';
 import { declineFrom, declineTodo } from './decline.ts';
 import { nextRepeat, prepareWidget, repeatOf, repeats } from './timers.ts';
-import { isAskBlock, titleForBlock, widgetOfType } from './widgets.ts';
+import { isAskBlock, titleForBlock } from './widgets.ts';
 import { parseWhen } from '../tools/builtin/util.ts';
 import { askTarget } from '../people/ask-target.ts';
 import { approvalAnswer, approvalIdOf } from './approval-todo.ts'; // Sicher-Runde: security requests as to-dos
@@ -316,30 +316,5 @@ export class HumanTodos {
     return this.t.finish(id, { status: 'done', summary: 'Stopped repeating', evidence: [{ kind: 'note', label: 'Stopped repeating' }] }, by);
   }
 
-  /** "Show as" another widget (mini-apps keep theirs). With `repeat` (the menu's Repeat › Daily · Weekdays · Weekly, type
-   *  'timer') the to-do repeats at its own time – without one from the start of the next working day; the preset is stored
-   *  as its schedule (prepareWidget, one repeat form – P8). */
-  changeWidget(id: string, type: string, repeat?: TodoRepeat): TaskView {
-    const task = this.t.require(id);
-    if (task.assigneeKind !== 'human') throw new WorkforceError('bad_request', 'Only human to-dos have a widget.');
-    if (appWidgetOf(task.widget)) throw new WorkforceError('bad_request', 'A mini-app to-do keeps its mini-app.');
-    if (repeat && type !== 'timer') throw new WorkforceError('bad_request', 'Only a timer repeats.', { details: { type } });
-    let block: UiBlock;
-    try { block = widgetOfType(type, task.title, task.widget); } catch {
-      throw new WorkforceError('bad_request', 'Unknown widget type.', { details: { type } });
-    }
-    const now = this.t.s.clock.now();
-    const zone = dayZone(this.t.s);
-    if (repeat) {
-      const { workStart } = daySettings(this.t.s);
-      const at = ringAt(task, zone, workStart) ?? nextWorkStart(now, zone, workStart); // a day without a time: its work start
-      block = { ...block, repeat, at: new Date(at).toISOString() };
-    }
-    const armed = prepareWidget(block, now, HUMAN_ID, zone);
-    const updated = this.t.mutate(id, draft => {
-      draft.widget = armed.widget;
-      if (armed.at !== undefined) draft.at = armed.at; // a timer's time is the to-do's
-    });
-    return this.t.emit(updated);
-  }
+
 }

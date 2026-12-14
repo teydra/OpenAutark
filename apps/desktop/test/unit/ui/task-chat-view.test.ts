@@ -20,7 +20,6 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import { askView } from '../../../src/shared/model/ask-view.ts';
-import { CARD_CHANGED, changedCard, waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
 import { agent } from '../chat/harness.ts';

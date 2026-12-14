@@ -17,7 +17,6 @@ import type {
   CreateTaskInput, Schedule, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
 } from '../shared/model/tasks.ts';
 import type { FinishInput, TaskPatch } from './tasks/service.ts';
-import type { CardAnswer } from './tasks/cards.ts';
 import type { NextRoute } from './agents/next-route.ts';
 import type { Handoff, KnowledgeHit, KnowledgeItem, KnowledgeQuery, ModeInfo, SkillInfo } from '../shared/model/knowledge.ts';
 import type {
@@ -172,8 +171,6 @@ export interface TaskService {
   give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; fact?: string }): Promise<TaskView>;
   /** Ends it: done with what came out, or dropped with why; the one verification step runs on a done one with doneWhen. */
   finish(id: string, input: FinishInput, by: string): TaskView;
-  /** Takes back the latest logged change of a task (or `changeId`) within 24 hours: the fields it changed come back (tasks/changes.ts). */
-  undo(id: string, by: string, changeId?: string): TaskView;
   remove(id: string, by: string): void;
   /** A person's open to-dos and those waiting for a ring (the calm "For you" list); `personId`: a colleague's instead of the owner's. */
   todos(limit?: number, personId?: string): TaskView[];
@@ -183,8 +180,6 @@ export interface TaskService {
   /** The person answered a widget/to-do: store, post their line, wake the author; {declined: true, reason?} with
    *  `decline` (todos.decline) drops it instead (tasks/decline.ts). A mini-app's data never declines. */
   answer(input: { taskId?: string; messageId?: string; blockIndex?: number; answer: unknown; by: string; clientId?: string; decline?: boolean }): TaskView | undefined;
-  /** "Show as" another widget; `repeat` (with 'timer') makes the to-do repeat at its time. */
-  changeWidget(id: string, type: string, repeat?: TodoRepeat): TaskView;
   /** A to-do waits until `until` and rings again (no receipt, nobody woken). */
   snooze(ref: string | { messageId: string; blockIndex: number }, until: number): TaskView;
   /** A repeating to-do stops repeating and is done. */
@@ -195,14 +190,6 @@ export interface TaskService {
   pause(id: string, by: string): TaskView;
   /** Ends a pause: open again, its owner goes on. */
   resume(id: string, by: string): TaskView;
-  /** P5: hands checklist item `itemId` of task `id` to `to` – a linked task of its own, ticked there when done (tasks/checklist.ts). */
-  handOverItem(id: string, itemId: string, to: string, by: string): Promise<TaskView>;
-  /** P5 "Run again": a finished task as a new one with its checklist, every tick reset, the same owners. */
-  runAgain(id: string, by: string, input?: { title?: string }): Promise<TaskView>;
-  /** P7: the person's one answer to a "Waiting on you" card – every task on it hears it and stops waiting (tasks/cards.ts). */
-  answerCard(input: CardAnswer, by: string): TaskView[];
-  /** P7 "Later": the card's waits rest with a follow-up at `until`; its ask moves there. */
-  laterCard(ids: readonly string[], until: number, by: string): TaskView[];
 }
 
 /** The follow-up of each turn of an owner on its task, and the start (tasks/watch.ts – the watcher). */

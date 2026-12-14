@@ -28,7 +28,6 @@ import { checkMayGive } from '../people/task-rules.ts';
 import { taskSpace } from './space.ts';
 import { applyDepends, checkDepends } from './depends.ts';
 import { makeQuest, questFor } from './quests.ts';
-import { checklistLedger } from '../../shared/model/task-plan.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 
 /** `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat. */
@@ -90,8 +89,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
     id: syncedId(s.db, 'task', now, input.createdBy), kind, title: input.title.trim(), notes: input.notes ?? '',
     status: 'open', assigneeKind, createdBy: input.createdBy, priority: input.priority ?? 0,
     ledger: {
-      movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),
-      ...(input.item ? { item: { ...input.item } } : {}), ...(input.again ? { again: input.again } : {}),
+      movedAt: now, ...(input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),
       ...(team && options.team?.trim() ? { team: options.team.trim() } : {}),
       ...(options.askedIn ? { askedIn: options.askedIn } : {}),
       ...(options.askedFor ? { askedFor: options.askedFor } : {}),

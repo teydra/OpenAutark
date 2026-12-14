@@ -16,7 +16,6 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer, removeTodo } from '../../tasks/decline.ts';
 import { POST_PRIORITIES, rewordPost } from '../../schedules/post.ts';
-import { MAX_CARD_TASKS } from '../../tasks/cards.ts';
 import { nextFollowUp } from '../../tasks/follow-up.ts';
 import { dayZone } from '../../day/clock.ts';
 import { PREVIEW_MAX, previewTimes } from '../../schedules/preview.ts';
@@ -165,9 +164,6 @@ export function register(table: HandlerTable): void {
       parentId: { type: ['string', 'null'] },
       conversationId: { type: ['string', 'null'] },
       title: { type: ['string', 'null'] },
-      checklist: { type: ['array', 'null'] },
-      item: { type: ['object', 'null'] },
-      again: { type: ['string', 'null'] },
       waitingOn: { type: ['object', 'null'] },
       givenIn: { type: ['string', 'null'] },
       minutes: { type: ['number', 'null'] },
@@ -205,15 +201,6 @@ export function register(table: HandlerTable): void {
     const task = taskOrThrow(ctx.services, id(o));
     return ctx.services.tasks.give(task.id, text(o, 'to', { max: 120 }), HUMAN_ID, { note: optText(o, 'note', { max: 4000, multiline: true }) });
   });
-  table.add('tasks.undo', { agent: 'open', params: {
-    type: 'object',
-    description: 'Ends a task: done (default; a to-do with a widget is answered) or dropped.',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 }, changeId: { type: ['string', 'null'], maxLength: 40 } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    return ctx.services.tasks.undo(taskOrThrow(ctx.services, id(o)).id, HUMAN_ID, optText(o, 'changeId', { max: 40 }));
-  });
   table.add('tasks.finish', { agent: 'open', params: {
     type: 'object',
     properties: {
@@ -224,57 +211,6 @@ export function register(table: HandlerTable): void {
       clientId: { type: ['string', 'null'] },
     },
   } }, (params, ctx) => finish(params, ctx));
-  // P7 (tasks/cards.ts): the person answers a "Waiting on you" card, or puts it off ("Later", default tomorrow 09:00 local)
-  table.add('tasks.answerCard', { agent: 'open', params: {
-    type: 'object',
-    description: 'one answer for a "Waiting on you" card – every task on it hears it and stops waiting (tasks/cards.ts)',
-    properties: {
-      ids: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 200 },
-      reply: { type: ['string', 'null'], maxLength: 4000 },
-      choice: { type: ['string', 'null'], maxLength: 300 },
-      decline: { type: ['boolean', 'null'] },
-    },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    return ctx.services.tasks.answerCard({
-      ids: ids(o, 'ids', MAX_CARD_TASKS), reply: optText(o, 'reply', { max: 4000, allowEmpty: true, multiline: true }),
-      choice: optText(o, 'choice', { max: 300 }), decline: optBool(o, 'decline'),
-    }, HUMAN_ID);
-  });
-  table.add('tasks.laterCard', { agent: 'open', params: {
-    type: 'object',
-    description: 'the card rests until its follow-up (default tomorrow 09:00 local)',
-    properties: { ids: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 200 }, until: { type: ['integer', 'null'], minimum: 0 } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const until = optNum(o, 'until', { min: 0 }) ?? nextFollowUp(ctx.services.clock.now(), dayZone(ctx.services));
-    return ctx.services.tasks.laterCard(ids(o, 'ids', MAX_CARD_TASKS), until, HUMAN_ID);
-  });
-  table.add('tasks.handOverItem', { agent: 'open', params: {
-    type: 'object',
-    properties: {
-      id: { type: ['string', 'null'], maxLength: 128 },
-      itemId: { type: ['string', 'null'], maxLength: 80 },
-      to: { type: ['string', 'null'], maxLength: 120 },
-    },
-    additionalProperties: false,
-  } }, async (params, ctx) => {
-    const o = input(params);
-    const task = taskOrThrow(ctx.services, id(o));
-    await ctx.services.tasks.handOverItem(task.id, text(o, 'itemId', { max: 80 }), text(o, 'to', { max: 120 }), HUMAN_ID);
-    return ctx.services.tasks.get(task.id)!;
-  });
-  table.add('tasks.runAgain', { agent: 'open', params: {
-    type: 'object',
-    description: 'a finished task as a new one, checklist ticks reset, same owners',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 }, title: { type: ['string', 'null'], maxLength: 300 } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    return ctx.services.tasks.runAgain(taskOrThrow(ctx.services, id(o)).id, HUMAN_ID, { title: optText(o, 'title', { max: 300 }) });
-  });
   table.add('tasks.delete', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     ctx.services.tasks.remove(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
     return { ok: true };
@@ -286,18 +222,6 @@ export function register(table: HandlerTable): void {
     description: 'Human to-dos: open tasks assigned to the human, across all chats.',
     properties: { limit: { type: ['integer', 'null'], minimum: 1, maximum: 200 } },
   } }, (params, ctx) => ctx.services.tasks.todos(optNum(input(params), 'limit', { min: 1, max: 200 }) ?? 50));
-  table.add('todos.changeWidget', { agent: 'open', params: {
-    type: 'object',
-    description: '"Show as" a widget type; with `repeat` (type \'timer\') the to-do repeats at its time (Repeat › Daily · Weekdays · Weekly).',
-    properties: {
-      id: { type: ['string', 'null'], maxLength: 128 },
-      type: { type: ['string', 'null'], maxLength: 40 },
-      repeat: { type: 'string', enum: ['daily', 'weekdays', 'weekly', null] },
-    },
-  } }, (params, ctx) => {
-    const o = input(params);
-    return ctx.services.tasks.changeWidget(taskOrThrow(ctx.services, id(o)).id, text(o, 'type', { max: 40 }), optOneOf(o, 'repeat', TODO_REPEATS));
-  });
   // Snooze (F03): by to-do id or by the chat block it came from; minutes from now or an exact time.
   table.add('todos.snooze', { agent: 'open', params: {
     type: 'object',
