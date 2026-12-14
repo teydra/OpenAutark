@@ -74,7 +74,7 @@ test('a first start writes the whole file: every section and key with a comment 
   assert.equal(data.notifications.quietHours, null, 'a key not set reads null');
   assert.equal(data.notifications.sound, true, 'notifications sound by default');
   assert.match(above(body, 'sound'), /^\/\/ A sound with each notification .*Default: true$/, 'the first "sound" key is the notifications one');
-  assert.deepEqual(data.lifecycle, { retention: { traceDays: 0, historyDays: 0 } }, 'a section without defaults shows its defaults too');
+  assert.deepEqual(data.lifecycle, { retention: { traceDays: 0 } }, 'a section without defaults shows its defaults too');
   assert.deepEqual(settingsFrom(data, defaults, defaults).settings, h.settings.get(), 'what the file says is what applies');
   const schema = JSON.parse(readFileSync(path.join(h.temp.dir, SETTINGS_SCHEMA_FILE), 'utf8')) as { properties: Record<string, { properties: Record<string, Record<string, unknown>> }> };
   assert.deepEqual(Object.keys(schema.properties), ['$schema', ...SECTIONS.map((section) => section.key)]);

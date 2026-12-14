@@ -130,9 +130,9 @@ test('tools reachable through tools.call count as offered; the prompt lists the 
   assert.ok(!/\d+ tools/.test(section), 'no counts in the stable part');
 });
 
-test('the default shortlist hides the 13 on-demand tools and only deduplicates known native web search', () => {
+test('the default shortlist hides the 11 on-demand tools and only deduplicates known native web search', () => {
   const onDemand = [
-    'vector.search', 'vector.embed', 'library.publish', 'library.rate',
+    'library.publish', 'library.rate',
     'patterns.find', 'patterns.load', 'decide', 'telegram.connect', 'media.segments', 'media.describe',
     'spaces.list', 'spaces.save', 'browser.save_secret',
   ];
