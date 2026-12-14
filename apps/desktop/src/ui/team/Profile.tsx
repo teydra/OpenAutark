@@ -1,221 +1,172 @@
-// One profile body for chat and Team. It reads identity, instructions and live work from their existing sources.
-// Owns: Shared profile controls and SYSTEM.md reads. Never: chooses a chat scope or key.
-import { useEffect, useRef, useState } from 'preact/hooks';
-import '../../shared/model/agent-core.ts';
-import { HUMAN_ID } from '../../shared/ids.ts';
+// One profile body for an agent's page, a person's page and the side of a 1:1 chat: who it is, then – for an agent – its
+// model, its system prompt and its raw context, and whom it reports to. Everything is edited where it stands.
+// Owns: the profile's layout. Never: chooses a chat scope or key.
+import { useEffect, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
 import type { Agent } from '../../shared/model/org.ts';
-import { AgentAvatar, Icon, IconButton } from '../lib/ui.tsx';
-import { agentMap, agentName, agents, conversations, isMobile } from '../lib/store.ts';
-import { isPersonSession, people, peopleMap } from '../lib/people.ts';
+import type { ParamsOf } from '../../shared/api/methods.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
+import { OWNER_ALIAS } from '../../shared/model/people.ts';
+import { AgentAvatar, Icon, IconButton, Select } from '../lib/ui.tsx';
+import { agentName, agents, allAgents, conversations, isMobile, knownAgentMap, models, settings, upsertById } from '../lib/store.ts';
+import { isPersonSession, people, peopleMap, upsertPerson } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
 import { addBackLayer } from '../lib/back-layers.ts';
-import { durationText } from '../../shared/text/run-notes.ts';
-import { taskTitle } from '../lib/chat-naming.ts';
-import { ownRun, presenceOfAgent } from '../lib/working.ts';
+import { presenceOfAgent } from '../lib/working.ts';
 import { useDevices } from '../lib/devices.ts';
-import { useLoad } from '../lib/use-load.ts';
 import { can, session } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
+import { isChatModel } from '../lib/model-fit.ts';
+import { AUTO } from '../lib/route-preview.ts';
+import { withSelf } from '../lib/self-identity.ts';
 import { directReachable, openDirect } from '../chat/direct.ts';
-import { Markdown } from '../blocks/markdown.tsx';
-import { ProfileTextBlocks } from './ProfileTextBlocks.tsx';
-import { AgentEditor } from './AgentEditor.tsx';
-import { AgentModelPicker } from './AgentModelPicker.tsx';
-import { modelShortName } from '../lib/model-name.ts';
-import { CallSheet } from '../calls/CallSheet.tsx';
-import { callable } from '../chat/call/CallHeader.tsx';
 import { MessageSearch } from '../chat/details/MessageSearch.tsx';
-import { existingProfileChat, profileSections } from './profile-model.ts';
-import { profileLocale, profileWords } from './profile-words.ts';
-import { managerOf } from './people-model.ts';
+import { switchRequest } from './agent-model.ts';
+import { RawContext, SystemPrompt } from './AgentTexts.tsx';
+import { Inline } from './Inline.tsx';
+import { Portrait } from './Portrait.tsx';
+import { managerOf, managerOptions } from './people-model.ts';
+import { existingProfileChat, mayEditCompany } from './profile-model.ts';
 import { pcs, runsOn } from './runs-on.ts';
-import { mayEditCompanyProfile, profileDeviceRows, profileRunAccess } from './profile-foundation.ts';
 
 type Member = { kind: 'agent'; agent: Agent } | { kind: 'person'; id: string };
 
-/** Read SYSTEM.md on open, edits and reconnects. Ignore answers superseded by a newer read. */
-function useInstructions(agentId: string | undefined, readable: boolean) {
-  const [read, setRead] = useState<{ id: string; text: string }>();
-  useLoad(() => {
-    if (!agentId || !readable) return;
-    let alive = true;
-    let request = 0;
-    const load = () => {
-      const current = ++request;
-      void rpc.call('agents.instructions', { id: agentId }).then(({ text }) => {
-        if (alive && request === current) setRead({ id: agentId, text });
-      }, () => undefined);
-    };
-    load();
-    const off = rpc.on('agentCore.changed', (event) => { if (event.agentId === agentId) load(); });
-    return () => { alive = false; off(); };
-  }, [agentId, readable]);
-  return {
-    text: readable && read?.id === agentId ? read?.text : undefined,
-    saved: (text: string) => { if (agentId && readable) setRead({ id: agentId, text }); },
-  };
-}
-
-export function Profile(props: { member: Member; conversationId?: string; onClose?: () => void; focusTexts?: boolean }) {
-  const words = profileWords();
+export function Profile(props: { member: Member; conversationId?: string; onClose?: () => void; children?: ComponentChildren }) {
   const agent = props.member.kind === 'agent' ? props.member.agent : undefined;
   const id = props.member.kind === 'agent' ? props.member.agent.id : props.member.id;
   const person = agent ? undefined : peopleMap.value.get(id);
-  const name = agent?.name ?? agentName(id);
-  const role = agent?.role ?? person?.title;
-  const instructions = useInstructions(agent?.id, can('agents.instructions'));
-  const [editing, setEditing] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const phone = isMobile.value && !!props.conversationId;
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState('');
-  const [callOpen, setCallOpen] = useState(false);
-  const [opening, setOpening] = useState(false);
-  const callAnchor = useRef<HTMLButtonElement>(null);
-  const archived = agent?.archivedAt !== undefined;
-  const running = agent ? ownRun(id) : undefined;
-  const access = running && profileRunAccess(running);
-  const live = access?.opened;
-  const companyEditor = mayEditCompanyProfile(session.value);
-  const deviceRows = profileDeviceRows(person, id === HUMAN_ID, companyEditor);
-  const presence = agent ? presenceOfAgent(agent) : undefined;
-  useDevices(!!agent);
-  const pc = agent ? runsOn({ deviceId: live ? live.deviceId : agent.deviceId }, pcs.value, { showOnlyPc: true })?.name : undefined;
-  const existing = props.conversationId || id === HUMAN_ID ? undefined : existingProfileChat(conversations.value, id);
-  const task = live && ((live.taskId && taskTitle(live.taskId)) || live.origin?.label);
-  const manager = agent && managerOf(agent.managerId, {
-    isAgent: (id) => agentMap.value.has(id), isPerson: (id) => peopleMap.value.has(id), personSession: isPersonSession(),
-  });
-  const view = profileSections({
-    conversationId: props.conversationId, existingChatId: existing?.id, showAgentChat: !archived, locale: profileLocale(),
-    canCall: can('calls.start') && !!person && person.status === 'active' && !!existing && callable(existing),
-    agent: agent && {
-      status: presence ? words[presence.key] : '', instructions: instructions.text, configured: agent.modelPolicy?.pin,
-      live, pc, manager, reports: [
-        ...agents.value.filter((entry) => entry.managerId === id && entry.archivedAt === undefined)
-          .map(({ id, name }) => ({ id, name, kind: 'agent' as const })),
-        ...people.value.filter((entry) => entry.managerId === id && entry.status !== 'revoked')
-          .map(({ id, name }) => ({ id, name, kind: 'person' as const })),
-      ],
-    },
-  });
-  const editable = agent && !archived && companyEditor && can('agents.update') && can('agents.instructions');
-  const model = view.model;
-  const modelLabel = model && [
-    model.choosing ? words.choosing : model.liveName || modelShortName(model.active) || words.auto,
-    model.pending && `${modelShortName(model.pending)} (${words.pending})`,
-    model.pc && `${words.on} ${model.pc}`,
-  ].filter(Boolean).join(' · ');
-  const phone = isMobile.value && !!props.conversationId;
   const closeSearch = () => { setSearch(false); setQuery(''); };
   useEffect(() => {
     if (!phone || !search) return;
     return addBackLayer({ open: () => true, close: closeSearch, historyChat: props.conversationId });
   }, [phone, search, props.conversationId]);
-  const action = view.action;
-  const openChat = async () => {
-    if (opening || !action) return;
-    if (action.kind === 'search') { setSearch(true); return; }
-    if (action.kind === 'open') { go.chat(action.id); return; }
-    if (!directReachable()) { if (existing) go.chat(existing.id); return; }
-    setOpening(true);
-    try { await openDirect(id); } finally { setOpening(false); }
+
+  const editable = !!agent && agent.archivedAt === undefined && mayEditCompany(session.value) && can('agents.update');
+  const existing = props.conversationId || id === HUMAN_ID ? undefined : existingProfileChat(conversations.value, id);
+  const message = agent ? agent.archivedAt === undefined && (!!existing || directReachable()) : !!existing;
+  const openChat = () => { if (existing && !directReachable()) go.chat(existing.id); else if (agent) void openDirect(id); else if (existing) go.chat(existing.id); };
+  const savePerson = async (patch: { name?: string; title?: string }) => {
+    try { upsertPerson(await rpc.call('people.save', { id, ...patch })); } catch (error) { toastError(error, 'Could not save'); }
   };
-  const ownEditable = id === HUMAN_ID && companyEditor;
-  const edit = !editing && !search && (editable || ownEditable) && <IconButton icon="pencil-simple" label={words.edit} size="small" iconSize={phone ? 20 : 16}
-    disabled={!ownEditable && instructions.text === undefined} onClick={() => ownEditable ? go.settings('general') : setEditing(true)} />;
+  const personEditable = !!person && can('people.save') && !person.fromEmployer && !props.conversationId;
+
   return (
-    <section class="profile" aria-label={words.profile}>
+    <section class="profile" aria-label="Profile">
       {props.onClose && <div class={`profile-top${phone ? ' phone' : ''}`}>
-        <IconButton icon={phone ? 'arrow-left' : 'x'} label={phone ? words.back : words.close} onClick={search && phone ? closeSearch : props.onClose} />
-        {phone && edit}
+        <IconButton icon={phone ? 'arrow-left' : 'x'} label={phone ? 'Back' : 'Close'} onClick={search && phone ? closeSearch : props.onClose} />
       </div>}
       <div class="profile-scroll">
-        {search && action?.kind === 'search' ? <>
+        {search && props.conversationId ? <>
           <div class="profile-search-field">
             <label class="details-search">
               <Icon name="magnifying-glass" size={16} />
-              <input autoFocus type="search" aria-label={words.search} placeholder={words.search} value={query} onInput={(event) => setQuery(event.currentTarget.value)} />
+              <input autoFocus type="search" aria-label="Search in this chat" placeholder="Search in this chat" value={query} onInput={(event) => setQuery(event.currentTarget.value)} />
             </label>
-            {!phone && <IconButton icon="arrow-left" label={words.back} onClick={closeSearch} />}
+            {!phone && <IconButton icon="arrow-left" label="Back" onClick={closeSearch} />}
           </div>
-          <MessageSearch conversationId={action.id} query={query} onOpen={phone ? props.onClose : undefined} />
+          <MessageSearch conversationId={props.conversationId} query={query} onOpen={phone ? props.onClose : undefined} />
         </> : <>
           <div class="profile-identity">
-            <AgentAvatar agentId={id} size={80} />
-            <h1>{name}</h1>
-            {(role || editable || ownEditable) && <div class="profile-role">
-              {role && <span>{role}</span>}
-              {!phone && edit}
-            </div>}
+            {editable ? <Portrait agent={agent} /> : <AgentAvatar agentId={id} size={80} />}
+            {agent && editable ? <AgentIdentity agent={agent} />
+              : personEditable ? <>
+                <Inline class="profile-name" label="Name" required maxLength={80} readOnly={person.owner} value={person.owner ? agentName(id) : person.name} save={(name) => savePerson({ name })} />
+                <Inline class="profile-role" label="Title" maxLength={80} value={person.title} save={(title) => savePerson({ title })} />
+              </> : <>
+                <h1>{agent?.name ?? agentName(id)}</h1>
+                <div class="profile-role">{agent?.role ?? person?.title}</div>
+              </>}
           </div>
-          {editing && editable && instructions.text !== undefined ? (
-            <AgentEditor agent={agent} instructions={instructions.text} onDone={(saved) => {
-              if (saved !== undefined) instructions.saved(saved);
-              setEditing(false);
-            }} />
-          ) : <>
-            {view.state && <button type="button" class="profile-row profile-state" onClick={() => go.work(id)}>
-              <span class={`profile-dot status-${presence?.key}`} aria-hidden="true" />
-              <span><strong>{view.state}</strong>{task && ` · ${task}`}{live && ` · ${durationText(live.startedAt, undefined)}`}{running && !live && access?.forName && ` · ${words.forPrincipal} ${access.forName}`}</span>
-              <Icon name="caret-right" size={14} class="profile-end" />
-            </button>}
-            {action && <button type="button" class="profile-row profile-action" disabled={opening || (action.kind === 'openAgent' && !existing && !directReachable())} onClick={() => void openChat()}><Icon name={action.kind === 'search' ? 'magnifying-glass' : 'chat-circle'} size={18} />
-              <span>{action.kind === 'search' ? words.search : words.openChat}</span>
-            </button>}
-            {view.call && existing && <>
-              <button ref={callAnchor} type="button" class="profile-row profile-action" aria-haspopup="dialog" aria-expanded={callOpen} onClick={() => setCallOpen(!callOpen)}>
-                <Icon name="phone" size={18} /><span>{words.call}</span>
-              </button>
-              <CallSheet open={callOpen} onClose={() => setCallOpen(false)} anchor={callAnchor.current} chat={existing} onStarted={go.chat} />
-            </>}
-            {deviceRows.link?.qrUrl && <section class="profile-row profile-divider profile-device-row" aria-label={words.pairing}>
-              <strong>{words.pairing}</strong>
-              <img src={deviceRows.link.qrUrl} alt={words.pairing} width={128} height={128} />
-            </section>}
-            {deviceRows.phoneKey?.update && <label class="profile-row profile-divider profile-device-switch">
-              <span>{words.phoneKey}<small>{words.phoneKeyHint}</small></span>
-              <input type="checkbox" role="switch" checked={deviceRows.phoneKey.sharing ?? false}
-                onChange={(event) => {
-                  const value = event.currentTarget.checked;
-                  event.currentTarget.checked = deviceRows.phoneKey?.sharing ?? false;
-                  void deviceRows.phoneKey?.update?.(value).catch((error) => toastError(error, words.phoneKey));
-                }} />
-            </label>}
-            {view.about && <div class="profile-about profile-divider" aria-label={words.about}>
-              {expanded ? <Markdown text={instructions.text ?? ''} /> : <p>{view.about.preview}</p>}
-              {view.about.expandable && <button type="button" class="profile-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                {expanded ? words.less : words.more}<Icon name={expanded ? 'caret-up' : 'caret-down'} size={12} />
-              </button>}
-            </div>}
-            {agent && !archived && session.value !== null && can('agents.prompt') && can('agents.setText') &&
-              <ProfileTextBlocks agentId={id} name={name} focus={props.focusTexts} />}
-            {agent && modelLabel && <div class="profile-divider">
-              {archived || !companyEditor || !can('models.setPolicy') ? <span class="profile-row">{modelLabel}</span> :
-                <AgentModelPicker agent={agent} label={modelLabel} title={modelLabel} className="profile-row profile-model" row policyOnly />}
-            </div>}
-            {view.manager && <div class="profile-row profile-divider profile-manager">
-              <span>{words.manager}</span>
-              {view.manager.kind === 'self'
-                ? <ManagerButton id={HUMAN_ID} kind="person" label={words.you} />
-                : <ManagerButton id={view.manager.id} kind={view.manager.kind} />}
-            </div>}
-            {view.reports.length > 0 && <div class="profile-reports profile-divider">
-              <span>{words.reports}</span>
-              <div>{view.reports.map((report) => <button key={report.id} type="button" class="profile-report" aria-label={report.name} title={report.name} onClick={() => report.kind === 'agent' ? go.agent(report.id) : go.person(report.id)}>
-                <AgentAvatar agentId={report.id} size={32} />
-              </button>)}</div>
-            </div>}
+          {agent && <AgentState agent={agent} />}
+          {props.conversationId ? <button type="button" class="profile-row profile-action" onClick={() => setSearch(true)}>
+            <Icon name="magnifying-glass" size={18} /><span>Search in this chat</span>
+          </button> : message && <button type="button" class="profile-row profile-action" onClick={openChat}>
+            <Icon name="chat-circle" size={18} /><span>Message</span>
+          </button>}
+          {agent && <>
+            <Model agent={agent} editable={editable && can('models.setPolicy')} />
+            <SystemPrompt key={agent.id} agent={agent} editable={editable} />
+            <RawContext key={`context-${agent.id}`} agentId={agent.id} />
+            <Team agent={agent} editable={editable} />
           </>}
+          {props.children}
         </>}
       </div>
     </section>
   );
 }
 
-function ManagerButton(props: { id: string; kind: 'agent' | 'person'; label?: string }) {
-  const { id, kind } = props;
-  return <button type="button" class="profile-manager-person" onClick={() => kind === 'agent' ? go.agent(id) : go.person(id)}>
-    <AgentAvatar agentId={id} size={24} /><span>{props.label ?? agentName(id)}</span><Icon name="caret-right" size={14} />
-  </button>;
+function patchAgent(id: string, patch: ParamsOf<'agents.update'>['patch']): Promise<void> {
+  return rpc.call('agents.update', { id, patch }).then((agent) => upsertById(allAgents, agent), (error) => toastError(error, 'Could not save'));
+}
+
+function AgentIdentity({ agent }: { agent: Agent }) {
+  return (
+    <>
+      <Inline class="profile-name" label="Name" required maxLength={80} value={agent.name} save={(name) => patchAgent(agent.id, { name })} />
+      <Inline class="profile-role" label="Role" maxLength={120} value={agent.role} save={(role) => patchAgent(agent.id, { role })} />
+    </>
+  );
+}
+
+/** One line while there is something to say: not free, or on another PC. */
+function AgentState({ agent }: { agent: Agent }) {
+  useDevices();
+  const presence = presenceOfAgent(agent);
+  const where = runsOn(agent, pcs.value);
+  const line = [agent.archivedAt !== undefined ? 'Archived' : presence.key === 'idle' ? '' : presence.label, where && !where.here ? `on ${where.name}` : ''].filter(Boolean).join(' · ');
+  return line ? <div class="profile-row profile-state"><span class={`profile-dot status-${presence.key}`} aria-hidden="true" />{line}</div> : null;
+}
+
+function Model(props: { agent: Agent; editable: boolean }) {
+  const { agent } = props;
+  const pin = agent.modelPolicy?.pin && agent.modelPolicy.pin !== 'auto' ? agent.modelPolicy.pin : '';
+  const options = [
+    { value: '', label: AUTO },
+    ...models.value.filter((model) => model.id === pin || (model.available && isChatModel(model))).map((model) => ({ value: model.id, label: model.name })),
+  ];
+  const save = (model: string) => {
+    void rpc.call('models.setPolicy', switchRequest(agent.id, agent.modelPolicy, model, 'next')).catch((error) => toastError(error, 'Could not save the model'));
+  };
+  return (
+    <div class="profile-row profile-divider profile-field">
+      <span>Model</span>
+      {props.editable ? <Select class="set-select" label="Model" value={pin} options={options} onChange={save} />
+        : <span>{options.find((option) => option.value === pin)?.label ?? pin}</span>}
+    </div>
+  );
+}
+
+function Team({ agent, editable }: { agent: Agent; editable: boolean }) {
+  // Whom they report to from this connection's side: no manager is the top (you; on a person's device the CEO).
+  const personSession = isPersonSession();
+  const ref = managerOf(agent.managerId, { isAgent: (id) => knownAgentMap.value.has(id), isPerson: (id) => peopleMap.value.has(id), personSession });
+  const id = ref.kind === 'self' ? '' : ref.id;
+  const value = ref.kind === 'self' ? (personSession ? HUMAN_ID : '') : id === OWNER_ALIAS ? '' : id;
+  const options = managerOptions(agent.id, withSelf(people.value, settings.value?.profile), agents.value)
+    .filter((option) => option.value !== (personSession ? OWNER_ALIAS : HUMAN_ID))
+    .map((option) => (option.value ? option : { value: '', label: personSession ? agentName(OWNER_ALIAS) : 'You' }));
+  const reports = agents.value.filter((entry) => entry.managerId === agent.id && entry.archivedAt === undefined);
+  return (
+    <>
+      <div class="profile-row profile-divider profile-field">
+        <span>Reports to</span>
+        {editable ? <Select class="set-select" label="Reports to" value={value} options={options} onChange={(managerId) => { void patchAgent(agent.id, { managerId: managerId || null }); }} />
+          : <span>{options.find((option) => option.value === value)?.label}</span>}
+        {id && <button type="button" class="profile-report" aria-label={agentName(id)} title={agentName(id)} onClick={() => ref.kind === 'agent' ? go.agent(id) : go.person(id)}>
+          <AgentAvatar agentId={id} size={24} />
+        </button>}
+      </div>
+      {reports.length > 0 && <div class="profile-reports">
+        <span>Direct reports</span>
+        <div>{reports.map((report) => <button key={report.id} type="button" class="profile-report" aria-label={report.name} title={report.name} onClick={() => go.agent(report.id)}>
+          <AgentAvatar agentId={report.id} size={32} />
+        </button>)}</div>
+      </div>}
+    </>
+  );
 }

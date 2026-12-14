@@ -16,7 +16,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import { hasJoined, isHumanActor, OWNER_ALIAS } from '../../shared/model/people.ts';
 import type { Person, PersonRole } from '../../shared/model/people.ts';
 import type { NewPerson } from '../../shared/model/remote.ts';
-import type { OrgEntry } from './model.ts';
+import { buildOrg, type OrgEntry } from './model.ts';
 
 export function statusLabel(person: Pick<Person, 'owner' | 'status'>): string {
   if (person.owner) return 'Owner';
@@ -35,14 +35,6 @@ export function managerOptions(selfId: string | undefined, people: readonly Pers
     out.push({ value: agent.id, label: `${agent.name}${agent.role ? ` · ${agent.role}` : ''} (agent)` });
   }
   return out;
-}
-
-/** F14: the people of the org chart (the owner and everyone who joined) and those invited who never joined yet. */
-export function splitInvited<T extends Pick<Person, 'owner' | 'joinedAt' | 'status'>>(people: readonly T[]): { members: T[]; invited: T[] } {
-  const members: T[] = [];
-  const invited: T[] = [];
-  for (const person of people) (hasJoined(person) ? members : invited).push(person);
-  return { members, invited };
 }
 
 /** F13: the person Add person's form names (undefined without a name); "" for Reports to is the top of the org. */
@@ -71,12 +63,6 @@ export interface PersonEntry { person: Person; people: PersonEntry[]; agents: Or
 /** The organisation's top from this connection's side: the owner's row ('human' on the owner's PC, 'owner' on a person's device). */
 export function topPersonId(people: ReadonlyArray<Pick<Person, 'id' | 'owner'>>): string {
   return people.find((person) => person.owner)?.id ?? HUMAN_ID;
-}
-
-/** Number of people and agents below a person (all levels). */
-export function countPersonReports(entry: PersonEntry): number {
-  const agents = (list: OrgEntry[]): number => list.reduce((sum, report) => sum + 1 + agents(report.reports), 0);
-  return entry.people.reduce((sum, report) => sum + 1 + countPersonReports(report), 0) + agents(entry.agents);
 }
 
 /**
@@ -117,6 +103,28 @@ export function peopleOrg(people: readonly Person[], tree: readonly OrgEntry[]):
 function push<T>(map: Map<string, T[]>, key: string, value: T): void {
   const list = map.get(key);
   if (list) list.push(value); else map.set(key, [value]);
+}
+
+/** One row of the team list, `depth` levels under the top. */
+export type TeamRow = { depth: number; person: Person; agent?: undefined } | { depth: number; agent: Agent; person?: undefined };
+
+/** The whole organisation as a list: under each person their people, then their agents, each followed by their own. */
+export function teamRows(people: readonly Person[], agents: readonly Agent[]): TeamRow[] {
+  const chart = peopleOrg(people, buildOrg(agents));
+  const top = topPersonId(people);
+  const rows: TeamRow[] = [];
+  const branch = (entries: readonly OrgEntry[], depth: number) => {
+    for (const entry of entries) { rows.push({ depth, agent: entry.agent }); branch(entry.reports, depth + 1); }
+  };
+  const walk = (entry: PersonEntry, depth: number) => {
+    rows.push({ depth, person: entry.person });
+    for (const report of entry.people) walk(report, depth + 1);
+    branch(entry.agents, depth + 1);
+    if (entry.person.id === top) branch(chart.agents, depth + 1);
+  };
+  for (const entry of chart.people) walk(entry, 0);
+  if (!people.some((person) => person.id === top)) branch(chart.agents, 0);
+  return rows;
 }
 
 /** True when following managers up from `from` comes back to `self` (a cycle in damaged data). */

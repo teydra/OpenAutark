@@ -36,13 +36,10 @@ import { roomOf } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { QuestNav, questNavHeader } from '../tasks/QuestNav.tsx';
 import { searchState } from '../tasks/task-search.ts';
-import { TeamView } from '../team/TeamView.tsx';
-import { TeamNav, teamNavHeader } from '../team/TeamNav.tsx';
+import { TeamNav } from '../team/TeamNav.tsx';
 import { AgentView } from '../team/AgentView.tsx';
 import { PersonView } from '../team/PersonView.tsx';
-import { PersonNew } from '../team/PersonNew.tsx'; // F13: #/team/person/new
 import { SplitView } from '../splits/SplitView.tsx'; // B-057: #/team/<agentId>/split/<splitId>
-import { AgentWork } from '../team/AgentWork.tsx'; // F11: #/team/<agentId>/work
 import { Settings, settingsSectionTitle } from '../settings/Settings.tsx';
 import { SettingsNav, settingsNavHeader } from '../settings/SettingsNav.tsx';
 import { chatRouteAllowed } from './gates.ts';
@@ -92,7 +89,6 @@ function chatBody(id: string): { key: string; body: ComponentChildren } {
 
 function sideView(current: Route): DesktopViews['side'] {
   switch (current.view) {
-    case 'team': return { key: 'team', body: h(TeamNav, null), header: teamNavHeader };
     case 'settings': return { key: 'settings', body: h(SettingsNav, null), header: settingsNavHeader };
     case 'tasks': return { key: 'tasks', body: h(QuestNav, null), header: questNavHeader };
     case 'calls': return { key: 'calls', body: h(CallsPage, null), header: callsListHeader };
@@ -100,14 +96,12 @@ function sideView(current: Route): DesktopViews['side'] {
   }
 }
 
-/** The team route's page: Add person (F13), a person, a split of an agent (B-057), an agent's Work page (F11), an agent or the overview. */
+/** The team route's page: a person, a split of an agent (B-057) or an agent; plain #/team is Settings › Team (lib/router.ts). */
 function teamBody(current: Extract<Route, { view: 'team' }>): { key: string; body: ComponentChildren } {
-  if (current.addPerson) return { key: 'person-new', body: h(PersonNew, null) };
   if (current.personId) return { key: `person:${current.personId}`, body: h(PersonView, { key: current.personId, personId: current.personId }) };
   if (current.agentId && current.splitId) return { key: `split:${current.splitId}`, body: h(SplitView, { key: current.splitId, agentId: current.agentId, splitId: current.splitId }) };
-  if (current.agentId && current.work) return { key: `work:${current.agentId}`, body: h(AgentWork, { key: current.agentId, agentId: current.agentId }) };
-  if (current.agentId) return { key: `agent:${current.agentId}`, body: h(AgentView, { key: current.agentId, agentId: current.agentId, focusTexts: current.prompt }) };
-  return { key: 'team', body: h(TeamView, null) };
+  if (current.agentId) return { key: `agent:${current.agentId}`, body: h(AgentView, { key: current.agentId, agentId: current.agentId }) };
+  return { key: 'team', body: h(TeamNav, null) };
 }
 
 const EMPTY_CHATS: HeaderSource = () => ({ title: '' });
@@ -157,7 +151,7 @@ export function tabTitle(current: Route): string {
   return DESTINATIONS[key];
 }
 
-/** Pushed screens: a chat, an open task (its chat), an agent, a person and Add person. */
+/** Pushed screens: a chat, an open task (its chat), an agent and a person. */
 /** 3.1.184: a meeting takes the whole width – the desktop shell draws no side zone for it. */
 export function fullWidth(current: Route): boolean {
   return current.view === 'meeting';
@@ -168,7 +162,7 @@ export function isPushed(current: Route): boolean {
   if (current.view === 'meeting') return chatRouteAllowed(); // 3.1.184: its own screen, no tab bar
   if (current.view === 'calls') return !!current.chat && chatRouteAllowed(); // 3.1.91: a chat opened from Calls, Back returns there
   if (current.view === 'tasks') return !!current.task && chatRouteAllowed();
-  return current.view === 'team' && !!(current.agentId || current.personId || current.addPerson);
+  return current.view === 'team' && !!(current.agentId || current.personId);
 }
 
 /** The phone body draws its own top row (Back as its lead): every pushed screen – the frame's row has no

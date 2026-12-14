@@ -121,27 +121,22 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await shot('lifecycle-03-home-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // Team's Add › Start setup again asks first (Cancel keeps everything).
-  await go('#/team');
-  const add = page.locator('.team-nav');
-  await add.waitFor({ timeout: 15_000 });
-  await add.getByRole('button', { name: 'Add' }).click();
-  const addMenu = page.getByRole('menu', { name: 'Context menu' });
-  assert.equal(await addMenu.getByRole('menuitem', { name: 'Set up with AI…', exact: true }).count(), 1);
-  assert.equal(await addMenu.getByRole('menuitem', { name: /Import an agent team|Agent from a folder/ }).count(), 0);
-  await addMenu.getByRole('menuitem', { name: 'Start setup again' }).click();
+  // "Set up team again" asks first (Cancel keeps everything).
   const ask = page.getByRole('dialog', { name: 'Start setup again?' });
-  await ask.waitFor({ timeout: 5_000 });
+  const setUpAgain = async () => {
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+K' : 'Control+K');
+    const palette = page.locator('.palette-input');
+    await palette.waitFor({ timeout: 10_000 });
+    await palette.fill('Set up team');
+    await page.locator('.palette-row', { has: page.locator('.palette-label', { hasText: exactly('Set up team again') }) }).click();
+    await ask.waitFor({ timeout: 5_000 });
+  };
+  await setUpAgain();
   await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
   await ask.waitFor({ state: 'hidden', timeout: 5_000 });
   assert.deepEqual(await onboarding(), { completed: true, step: 'done' }, 'Cancel changes nothing');
-  // The palette's "Set up team again" is the same confirmed flow: it brings the layer back on the Tasks page.
-  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+K' : 'Control+K');
-  const palette = page.locator('.palette-input');
-  await palette.waitFor({ timeout: 10_000 });
-  await palette.fill('Set up team');
-  await page.locator('.palette-row', { has: page.locator('.palette-label', { hasText: exactly('Set up team again') }) }).click();
-  await ask.waitFor({ timeout: 5_000 });
+  // Confirmed, it brings the layer back on the Tasks page.
+  await setUpAgain();
   await ask.getByRole('button', { name: 'Start setup', exact: true }).click();
   await page.locator('.first-run-view').waitFor({ timeout: 20_000 });
   assert.match(await page.evaluate(() => location.hash), /^#\/(tasks)?$/, 'on the Tasks page');

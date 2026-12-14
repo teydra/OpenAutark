@@ -10,21 +10,13 @@
 //       part row to its steps; the header, the composer and the line keep their boxes (20.11.2026: the bar replaced the
 //       working popover), and opening a part row moves none of the part rows above it (the bar keeps its height and
 //       scrolls inside);
-//   (b) Team › agent › Work › Activity log: the turn that split shows its agents.split call as "Split · 1 of 3 done" (spinner,
-//       the goal as title), open from the start as columns – #1 and #2 side by side, then #1 alone once #2 is back
-//       ("Done · … · back to <agent>"), #3 waiting below, the parts' own steps in their columns; closing and opening
-//       move nothing above; no sideways page scroll at phone width;
 //   (c) the worktree parts: each branch holds its own title; the main checkout is untouched (merging is the agent's
 //       job – split_merge – the split page has no Merge / Discard cell any more); scrolled to its end in a low window,
 //       closing a step and the brief moves nothing above (lib/kept-page.ts, as on the agent page);
-//   (d) the team sidebar: every group starts with its goal line (one static line, ellipsis, tooltip, no button; it
-//       sticks to the block's top while its group is scrolled half away); a row click moves no goal line, row or block;
-//   light and dark at 1280×800 and 390×844 for every view (the sidebar, which a phone does not have: 720×800, its
-//   narrowest window); no layout problems; no renderer errors.
+//   light and dark at 1280×800 and 390×844 for every view; no layout problems; no renderer errors.
 // Run: npm run build && node --test test/ui/splits-window-more.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
-import { hasScopedWorkReader } from '../../src/ui/team/profile-foundation.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -235,106 +227,6 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
   await page.locator('.chat-sub .chat-live').click();
   await barParts.waitFor({ state: 'detached', timeout: 5_000 });
 
-  // (b) Team › agent › Work › Activity log (the log's page since F11, 16.11.2026): the turn that split; its "Split" line
-  // opens to the parts; nothing above moves.
-  const STEP = '[data-test-run="split"] .run-item.split-step';
-  const runsOf = async () => {
-    await go(`#/team/${manager.id}/work`, '.agent-log .log-turn');
-    // the turn in "Launch check" that split there (group 1 was split in "Site title"); #2's return woke the Manager there
-    // once more (splits/gather.ts: each part returns on its own) – that turn has no Split line
-    const row = page.locator('.agent-log .log-turn', { has: page.locator('.log-system-text', { hasText: 'Launch check' }) })
-      .filter({ has: page.locator('.run-item.split-step') });
-    await row.first().waitFor({ timeout: 15_000 });
-    assert.equal(await row.count(), 1, 'one turn of that chat split');
-    const above = await row.evaluate((el) => {
-      const rows = [...document.querySelectorAll('.agent-log .log-turn')];
-      const index = rows.indexOf(el);
-      rows.slice(0, index).forEach((other, i) => other.setAttribute('data-test-run', `above-${i}`));
-      el.setAttribute('data-test-run', 'split');
-      return index;
-    });
-    await row.locator('.run-item.split-step').waitFor({ timeout: 15_000 });
-    await row.locator('.run-item.split-step').scrollIntoViewIfNeeded();
-    const fixed = await present(['.agent-header', '.agent-log .agent-section-title', ...Array.from({ length: above }, (_, i) => `[data-test-run="above-${i}"]`), '[data-test-run="split"] > .log-system', `${STEP} > .run-item-head`]);
-    return { row, fixed, step: row.locator('.run-item.split-step') };
-  };
-  const logReadable = hasScopedWorkReader(); // the Work page log waits for Rebuild A's scope reader
-  let runs;
-  if (logReadable) {
-    runs = await runsOf();
-    assert.equal(await runs.step.count(), 1, 'one Split line in the turn');
-    assert.equal((await runs.step.locator(':scope > .run-item-head .run-item-verb').textContent())?.trim(), 'Split');
-    assert.equal((await runs.step.locator(':scope > .run-item-head .run-item-target').textContent())?.trim(), '· 1 of 3 done');
-    assert.equal(await runs.step.locator(':scope > .run-item-head .spinner').count(), 1, 'a running group spins in its icon slot');
-    assert.equal(await runs.step.locator(':scope > .run-item-head').getAttribute('title'), G2);
-    // open from the start as columns: #1 and #2 side by side, then #1 alone after #2 is back; #3 waits for #1
-    const parts = runs.step.locator('.split-step-body.columns');
-    await parts.locator('.split-lane-row').nth(1).waitFor({ timeout: 15_000 });
-    assert.equal(await runs.step.locator(':scope > .run-item-head').getAttribute('aria-expanded'), 'true', 'open from the start');
-    const laneTitles = () => parts.locator('.split-lane-row').evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll(':scope > .split-lane .split-lane-title')].map((t) => t.textContent.trim())));
-    assert.deepEqual(await laneTitles(), [['#1 Draft the landing copy', '#2 Collect the screenshots'], ['#1 Draft the landing copy']], 'two columns, then one when #2 is back');
-    assert.match(((await parts.locator('.split-lane-end').first().textContent()) ?? '').trim(), new RegExp(`^Done · .*back to ${manager.name}$`));
-    assert.match((await parts.locator('.split-lane-waiting').textContent()) ?? '', /#3 Review the draft · /);
-    await parts.locator('.split-lane .run-item').first().waitFor({ timeout: 15_000 }); // the parts' own steps
-    const firstRow = await parts.locator('.split-lane-row').first().locator(':scope > .split-lane').evaluateAll((lanes) => lanes.map((lane) => Math.round(lane.getBoundingClientRect().top)));
-    assert.equal(firstRow[0], firstRow[1], 'side by side');
-    await noProblems('log 1280×800');
-    await shots2('more-03-runs-parts');
-    await expectStable(page, runs.fixed, async () => { await runs.step.locator(':scope > .run-item-head').click(); await parts.waitFor({ state: 'detached', timeout: 5_000 }); });
-    await expectStable(page, runs.fixed, async () => { await runs.step.locator(':scope > .run-item-head').click(); await parts.locator('.split-lane-row').nth(1).waitFor({ timeout: 5_000 }); });
-    // the page scrolled to its end, the Split line in view: closing shortens the page under the view and the page keeps its
-    // height (lib/kept-page.ts) – the browser would pull everything down by what is gone; scrolling up gives the room back
-    const scroller = page.locator('.agent-scroll');
-    await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-    await page.waitForTimeout(200);
-    const openHeight = await scroller.evaluate((el) => el.scrollHeight);
-    let headTop = (await box(`${STEP} > .run-item-head`))[1];
-    if (headTop < (await box('.agent-scroll'))[1] || headTop + 24 > (await box('.agent-scroll'))[4]) {
-      await runs.step.locator(':scope > .run-item-head').scrollIntoViewIfNeeded();
-      headTop = (await box(`${STEP} > .run-item-head`))[1];
-    }
-    assert.ok(headTop >= (await box('.agent-scroll'))[1] && headTop + 24 <= (await box('.agent-scroll'))[4], `the Split line is in view (top ${headTop}), so the click scrolls nothing itself`);
-    await expectStable(page, runs.fixed, async () => { await runs.step.locator(':scope > .run-item-head').click(); await parts.waitFor({ state: 'detached', timeout: 5_000 }); });
-    await scroller.evaluate((el) => { el.scrollTop = 0; });
-    await page.waitForTimeout(200);
-    assert.ok(await scroller.evaluate((el) => el.scrollHeight) < openHeight - 50, 'scrolled up, the page is its natural height again');
-  } else {
-    await go(`#/team/${manager.id}/work`, '.team-nav'); // the sidebar below is read from this page
-  }
-
-  // (d) The team sidebar: a goal line on top of each group; a row click moves nothing in the block.
-  const navRow = page.locator('.team-nav .team-row:not(.person)', { has: page.locator('.row-title', { hasText: new RegExp(`^${manager.name}$`) }) }).first();
-  if (await navRow.locator('.team-caret').getAttribute('aria-expanded') !== 'true') await navRow.locator('.team-caret').click();
-  const goals = page.locator('.team-splits .team-split-goal');
-  await goals.first().waitFor({ timeout: 10_000 });
-  const listed = (await rpc.call('splits.list', { agentId: manager.id })).sort((a, b) => b.createdAt - a.createdAt).slice(0, 4).reverse().map((g) => g.goal);
-  assert.deepEqual((await goals.allTextContents()).map((s) => s.trim()), listed, 'one goal line per group, oldest first');
-  assert.deepEqual(await goals.evaluateAll((list) => list.map((el) => [el.getAttribute('title'), Math.round(el.getBoundingClientRect().height), el.closest('.team-split-group')?.firstElementChild === el])),
-    listed.map((goal) => [goal, 24, true]), 'a static 24 px line on top of its group, the goal as its tooltip');
-  assert.equal(await page.locator('.team-splits button.team-split-goal, .team-splits .team-split-goal button').count(), 0, 'never a button');
-  // opened at its end (the newest group): the older group is scrolled half away, its goal stays at the block's top with
-  // a hairline under it (only there)
-  // the page knows a goal is stuck one frame after the scroll
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('.team-splits .team-split-goal').firstElementChild).boxShadow !== 'none', null, { timeout: 5_000 }).catch(() => {});
-  assert.deepEqual(await page.evaluate(() => {
-    const block = document.querySelector('.team-splits');
-    const [first, second] = [...block.querySelectorAll('.team-split-goal')];
-    const line = (goal) => getComputedStyle(goal.firstElementChild).boxShadow !== 'none';
-    return [block.scrollTop > 0, Math.round(first.getBoundingClientRect().top - block.getBoundingClientRect().top), line(first), line(second)];
-  }), [true, 0, true, false], 'the scrolled group\'s goal sticks to the block\'s top');
-  await noProblems('team sidebar 1280×800');
-  await shots2('more-04-sidebar-goals');
-  // scrolled up to the first group (a row half under a sticky goal line would be brought into view when it opens)
-  const rowB = page.locator(`.team-split-row[title="${partB.title}"]`);
-  await page.evaluate(() => { document.querySelector('.team-splits').scrollTop = 0; });
-  const navFixed = ['.team-nav .team-space-title', '.team-splits', ...Array.from({ length: await goals.count() }, (_, i) => `.team-split-group:nth-child(${i + 1}) > .team-split-goal`),
-    `.team-split-row[title="${partB.title}"]`];
-  await expectStable(page, navFixed, async () => {
-    await rowB.click();
-    await page.locator('.split-page-name', { hasText: '#2 Title idea B' }).waitFor({ timeout: 15_000 });
-  });
-  assert.equal(await page.locator('.team-split-row.active').getAttribute('title'), partB.title);
-
   // (c) The worktree parts: every branch holds its own title, the main checkout is untouched; no Merge cell.
   for (const [i, part] of [partA, partB, partC].entries()) {
     assert.match(git(repo, ['show', `${part.branch.name}:index.html`]).trim(), new RegExp(`<h1>Title ${IDEAS[i]}</h1>`), `part #${i + 1}'s branch`);
@@ -363,7 +255,7 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
     await page.locator('.split-brief-body').waitFor({ state: 'detached', timeout: 5_000 });
   });
 
-  // The phone (390×844): the bar's part line with its group's rows; the run's parts; the goal lines; a conflict.
+  // The phone (390×844): the bar's part line with its group's rows; a worktree part's page.
   await size(390, 844);
   await openPart();
   await page.waitForTimeout(400);
@@ -371,22 +263,9 @@ test('splits, part 2: the live bar\'s part line, Runs › parts, merge conflict 
   await shots2('more-08-bar-part-phone');
   await page.locator('.chat-sub .chat-live').click();
   await barParts.waitFor({ state: 'detached', timeout: 5_000 });
-  if (logReadable) {
-    runs = await runsOf();
-    await runs.step.locator('.split-lane-row').nth(1).waitFor({ timeout: 15_000 });
-    await runs.step.locator('.split-step-body').scrollIntoViewIfNeeded();
-    await noProblems('runs phone');
-    await shots2('more-09-runs-parts-phone');
-  }
   await go(`#/team/${manager.id}/split/${partC.id}`, '.split-page-name');
   await noProblems('worktree part phone');
   await shots2('more-10-worktree-part-phone');
-  // The sidebar is there from 720 px on (a phone's Team tab is the overview): its narrowest window.
-  await size(720, 800);
-  await go(`#/team/${manager.id}`, '.team-splits .team-split-goal');
-  assert.ok((await goals.evaluateAll((list) => list.map((el) => Math.round(el.getBoundingClientRect().height)))).every((h) => h === 24 || h === 28), 'one line (28 px on touch)');
-  await noProblems('team sidebar 720×800');
-  await shots2('more-11-sidebar-goals-720');
   await size(1280, 800);
 
   await rpc.call('splits.stop', { groupId: g2.id });

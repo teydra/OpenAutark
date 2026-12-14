@@ -36,7 +36,6 @@
 @import "./tasks-detail.css"; /* a task's facts (TaskFacts) and the Tasks page's quest detail */
 @import "./team.css";
 @import "./profile.css";
-@import "./agent-work.css"; /* F12: an agent's Work page – Now cards, active tasks, Jump to now */
 @import "./people.css"; /* F-52: people of the organisation */
 @import "./ai-texts.css"; /* KI-Texte: Settings › AI and an agent's system prompt view */
 @import "./app.css";
@@ -48,7 +47,7 @@
 @import "./file-tab.css"; /* the pane's file tab, the memory tree of Settings › Skills & memory */
 @import "./notes.css"; /* Chat details › Notes row */
 @import "./bridges.css";
-@import "./splits.css"; /* B-057: split rows, the sidebar's split rows, a split's page */
+@import "./splits.css"; /* B-057: split rows, a split's page */
 @import "./remote.css";
 @import "./repair.css"; /* 23.10.: repair screen after a broken upgrade or a crash loop */
 @import "./skill-editor.css"; /* Settings › Skills, a copy's text on the phone (SkillView.tsx) */

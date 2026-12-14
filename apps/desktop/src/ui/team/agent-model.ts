@@ -1,11 +1,7 @@
-// The agent page's model choice (26.11.2026, owner): the page shows the model the agent is on; a click opens the list, and a
-// picked model comes with two ways –
-//   "From next context": stored as the agent's start model; it applies where the agent's context is next rebuilt (the router
-//                        starts a context on the start model, routing/previous.ts) – until then the page names it as pending;
-//   "Now":               the agent's next turn runs on it at once and reads the whole conversation again (models.setPolicy
-//                        `now`, agents/next-route.ts) – that costs more, so the page asks first (SWITCH_NOW_CONFIRM).
-// "Auto" (no start model) has only the first way – there is nothing to switch to.
-// Owns: the request each way sends, the confirm words and what counts as pending. Never: renders or calls the runtime.
+// Choosing an agent's model: a pick is stored as its start model and applies where its context is next rebuilt, or
+// ("Now", offered in the chat's model picker) on its next turn, which reads the whole conversation again – so it asks.
+// "Auto" (no start model) has only the first way.
+// Owns: the request each way sends and the confirm words. Never: renders or calls the runtime.
 
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import type { ModelPolicy } from '../../shared/model/providers.ts';
@@ -40,9 +36,4 @@ export function switchRequest(agentId: string, current: ModelPolicy | undefined,
   const { pin: _old, pinBy: _by, ...rest } = current ?? {}; // who set it (pinBy) is the runtime's to write
   const policy: ModelPolicy = model ? { ...rest, pin: model } : rest;
   return { agentId, policy, ...(model && when === 'now' ? { now: true } : {}) };
-}
-
-/** The start model that waits for the agent's next context: set, and not the one it runs on already. */
-export function pendingModel(pin: string | undefined, runsOn: string | undefined): string | undefined {
-  return pin && pin !== 'auto' && pin !== runsOn ? pin : undefined;
 }

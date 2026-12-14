@@ -1,8 +1,6 @@
-/* Team: the org tree (TeamTree.tsx – in the sidebar and read-only on the desktop Team page: agents nested under their
-   manager, 20 px per level with a 1 px guide under an open parent, status ring/dot + one-line status, group headings),
-   the agent page (identity, facts, editor, model, skills, schedules with their "Paused (n)" fold; its
-   Browser view's two fixed halves: its own browser live, its area), the activity log and its step lines (shown on the
-   agent's Work page, whose own parts are agent-work.css), the name dropdown in a page header and the hire dialog.
+/* Team: the status avatar, the team list (TeamNav.tsx, Settings › Team), the agent and person pages' frame, the agent's
+   browser view, the step lines of a run (run-items.tsx, shown by splits), the person fields and the name dropdown in a
+   page header. The profile itself is profile.css.
    Owns: classes from src/ui/team/*. Never: colors outside tokens.css. */
 
 /* ---------------------------------------------------------------- status avatar */
@@ -20,76 +18,27 @@
 .agent-status-line.status-open .agent-status-label { color: var(--warn); }
 .agent-status-line.status-stuck .agent-status-label { color: var(--danger); }
 
-/* ---------------------------------------------------------------- sidebar */
-.team-nav { padding: 12px 0 18px; }
-.team-rows { display: flex; flex-direction: column; }
-.team-space + .team-space { margin-top: 12px; }
-/* group headings (People, Agents, one per space) read as headings: text colour, a size above the rows' preview */
-.team-space-title { padding: 10px 20px 6px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; line-height: max(18px, calc(18px * var(--ui-text, 1))); }
-/* one 20 px step per level; the caret slot (24 px) sits at 4 px + depth × 20 px */
-.team-row {
-  position: relative; display: flex; align-items: center; min-height: 52px;
-  padding: 0 12px 0 calc(4px + var(--depth, 0) * 20px); color: var(--text);
-}
+/* ---------------------------------------------------------------- team list */
+.team-nav { display: flex; flex-direction: column; padding: 4px 0 18px; }
+.team-row { display: flex; align-items: center; gap: 10px; flex: none; min-height: 48px; padding: 4px 12px 4px calc(12px + var(--depth, 0) * 20px); border-radius: var(--r-md); color: var(--text); text-align: left; }
 .team-row:hover { background: var(--hover); }
-.team-row.active { background: var(--selected); }
-.team-row:has(.team-row-open:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
-.team-row.drop-target { background: var(--selected); outline: 2px solid var(--focus); outline-offset: -2px; } /* Team-Call 21.11.2026: the one drop highlight (team-drag.ts) – colour only, nothing moves */
-.team-caret { display: grid; place-items: center; flex: none; width: 24px; height: 32px; border-radius: 6px; color: var(--muted); }
-.team-caret:hover { color: var(--text); }
-.team-caret-space { flex: none; width: 24px; }
-.team-row-open { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; align-self: stretch; min-width: 0; padding: 6px 0; color: inherit; text-align: left; }
-.team-row-open:focus-visible { outline: none; }
+.team-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .team-row-text { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
-/* an open parent's reports: in the list's own scroll (no inner box). Each report's branch (its row, its open subtree,
-   its splits; --depth is the report's) draws the parent's 1 px guide beside itself, under the parent's caret – the last
-   one only down to its row's middle, so the guide ends at the last direct report; above the rows' hover so it never
-   breaks, never hit-tested */
-.team-branch, .team-reports { position: relative; display: flex; flex-direction: column; }
-.team-reports > .team-branch::before {
-  content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--depth, 1) * 20px - 4px); z-index: 1;
-  width: 1px; background: var(--line); pointer-events: none;
-}
-.team-reports > .team-branch:last-child::before { bottom: auto; height: 26px; }
-/* a report whose space differs from the one it sits in: "Acme GmbH · <status>" – the space first, as its own label
-   that never shrinks behind a long status (the status takes the ellipsis) */
-.row-preview.team-row-sub { display: flex; }
-.team-row-space { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; color: var(--secondary); }
-.team-row-status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.team-empty { padding: 8px 20px; }
-/* the collapsed "Archived (n)" group at the end of the list (ArchivedGroup.tsx): one fixed toggle row, opening adds rows below it only */
-.team-archived { margin-top: 10px; }
-.team-archived-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 0 20px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; text-align: left; }
+.team-empty { padding: 8px 12px; }
+.team-archived-toggle { display: flex; align-items: center; gap: 6px; min-height: 32px; margin-top: 10px; padding: 0 12px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; text-align: left; }
 .team-archived-toggle:hover { color: var(--text); }
-.team-row.archived .row-title { color: var(--secondary); }
-@media (pointer: coarse) { .team-archived-toggle { min-height: 44px; } }
-/* Entwurf 2c: "▸ 6 in Konrad's team" under a closed manager in the sidebar tree (TeamTree.tsx); one tap opens the team */
-.team-more { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 0 12px 0 calc(8px + var(--depth, 1) * 20px); color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-align: left; }
-.team-more:hover { color: var(--text); background: var(--hover); }
-@media (pointer: coarse) { .team-more { min-height: 44px; } }
+.team-add { padding: 8px 12px 0; }
+.team-add .input { width: 100%; }
+@media (pointer: coarse) { .team-row { min-height: 56px; } .team-archived-toggle { min-height: 44px; } }
 
-/* ---------------------------------------------------------------- pages */
+/* ---------------------------------------------------------------- agent and person pages */
 .team-view, .agent-view { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--surface); }
 .team-scroll, .agent-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .agent-column { max-width: 740px; margin: 0 auto; padding: 24px clamp(16px, 4vw, 40px) 56px; }
-/* #/team on a computer: one overview, with the navigation only if the sidebar is closed. */
-.team-overview { max-width: 740px; margin: 0 auto; padding: 20px clamp(16px, 4vw, 40px) 56px; }
-.team-headline { padding: 0 20px 6px; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); }
-.team-overview .team-row { border-radius: var(--r-md); }
-
-/* ---------------------------------------------------------------- agent page */
 .agent-column > .spinner { display: block; margin: 24px auto; }
-.agent-archived { display: inline-block; margin-bottom: 12px; padding: 2px 10px; border-radius: 10px; background: var(--hover); color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
-.agent-editor { display: flex; flex-direction: column; margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-lg); }
-.agent-editor .field-label { margin-top: 10px; }
-.agent-editor .field-label:first-child { margin-top: 0; }
-.agent-instructions-input.input { min-height: 160px; resize: vertical; font-size: calc(13px * var(--ui-text, 1)); line-height: 1.5; }
-.agent-editor-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-.agent-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 18px; margin: 22px 0 0; font-size: calc(13px * var(--ui-text, 1)); }
-.agent-facts > div { display: contents; }
-.agent-facts dt { color: var(--muted); }
-.agent-facts dd { display: flex; flex-wrap: wrap; gap: 6px 14px; min-width: 0; margin: 0; color: var(--text); }
-.agent-section-title { margin: 0 0 8px; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; }
+.mobile-shell .agent-column { padding: 4px 16px calc(24px + env(safe-area-inset-bottom)); } /* the stack's reserved notice line above is the top air (mobile.css) */
+
+/* ---------------------------------------------------------------- browser view */
 /* the Browser view (AgentBrowser.tsx): two halves of the page, never sized by their content – the live view of the
    agent's own browser above, its area (a workspace surface on agent:<id>) below, one 1 px line between; in the area's
    full view the area alone takes the view */
@@ -101,30 +50,11 @@
 /* the shown tab stays inside the area; the address field's suggestions may reach over its page */
 .agent-area > .workspace-pane > :last-child { min-height: 0; overflow: hidden; }
 
-/* ---------------------------------------------------------------- activity log (AgentLog.tsx): oldest on top, the
-   newest at the bottom; per turn a muted system line (time, its mark, what started it), its step lines on a thread
-   below the mark, a closing system line. The agent's own words (updates, answers) read in the text colour. */
-.agent-log { margin-top: 8px; }
-.agent-log > .empty-state { padding: 8px 0; }
-.log-list { margin: 0; padding: 0; list-style: none; }
-.log-earlier { margin: 0 0 6px; }
-.log-day { margin: 14px 0 2px; padding: 0 4px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-weight: 600; }
-.log-list > .log-day:first-child { margin-top: 0; }
-.log-system { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
-.log-system > .button { flex: none; height: 24px; min-height: 24px; padding: 0 8px; }
-.log-time { flex: none; width: 40px; font-size: calc(11px * var(--ui-text, 1)); }
-.log-mark { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--secondary); }
-.log-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--secondary); }
-.log-dot.done { background: var(--success); }
-.log-dot.failed { background: var(--danger); }
-.log-dot.unknown { background: var(--warn); }
-.log-system-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.log-end.failed .log-system-text { color: var(--danger); }
-.log-route { margin: 0 4px 2px 76px; font-size: calc(11px * var(--ui-text, 1)); }
-.log-steps.run-items { margin: 0 0 0 59px; }
-.log-error.run-error { margin-left: 76px; }
+/* ---------------------------------------------------------------- step lines of a run */
+.run-error { margin-left: 76px; }
 .log-steps .run-item:is(.commentary, .answer) .run-item-text { color: var(--text); font-size: calc(13px * var(--ui-text, 1)); }
 .log-steps .run-item.answer > .run-item-head[aria-expanded=true]:not(:hover) { background: none; }
+/* ---------------------------------------------------------------- step lines of a run */
 .run-error { margin: 0 6px 8px 36px; color: var(--danger); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; }
 .run-loading { padding: 10px 36px; }
 .run-items { margin: 0 0 12px 30px; padding: 0 0 0 12px; border-left: 1px solid var(--line); list-style: none; }
@@ -170,31 +100,12 @@
 .run-item-text { margin: 2px 0 4px 26px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .run-plan { margin: 2px 0 4px 26px; padding-left: 16px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
 
-/* ---------------------------------------------------------------- hire dialog */
-.new-agent .input { margin-bottom: 12px; }
+@media (pointer: coarse) { .run-item-head { min-height: 44px; } }
 
-/* ---------------------------------------------------------------- touch */
-@media (pointer: coarse) {
-  .team-row { min-height: 56px; }
-  .team-caret { width: 36px; height: 44px; }
-  .team-nav .team-reports > .team-branch::before { left: calc(var(--depth, 1) * 20px + 2px); } /* the wider touch caret's middle (the read-only page has none) */
-  .team-reports > .team-branch:last-child::before { height: 28px; }
-  .run-item-head { min-height: 44px; }
-}
-.mobile-shell .agent-column { padding: 4px 16px calc(24px + env(safe-area-inset-bottom)); } /* the stack's reserved notice line above is the top air (mobile.css) */
-
-/* ---------------------------------------------------------------- agent editor (O6: AgentEditor.tsx, AvatarPicker.tsx) */
-.agent-editor { gap: 16px; }
+/* ---------------------------------------------------------------- person fields (person-fields.tsx) */
 .agent-editor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px 16px; }
 .agent-field { display: flex; flex-direction: column; min-width: 0; }
-.agent-editor .agent-field .field-label { margin: 0 0 6px; }
-.agent-field-hint { margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; }
-.agent-editor > .agent-editor-actions { margin-top: 0; }
-.agent-voice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.agent-voice-row > .set-select { flex: 1 1 200px; min-width: 0; }
-.avatar-picker { display: flex; flex-direction: column; gap: 12px; }
-.avatar-picker-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
-.mobile-shell .agent-editor { padding: 14px 12px; }
+.agent-field .field-label { margin: 0 0 6px; }
 
 /* ---------------------------------------------------------------- humans and AI (B-041 §8: parts.tsx AiTag) */
 .ai-tag { flex: none; margin-left: 5px; color: var(--muted); font-size: calc(10px * var(--ui-text, 1)); font-weight: 600; letter-spacing: .04em; line-height: 1; }
@@ -215,10 +126,3 @@
 .agent-section { margin: 0 0 28px; }
 .agent-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 4px; }
 .agent-section-head > .agent-section-title { margin: 0; }
-/* a folded group at a section's end – "Paused (n)" under Schedules, "N older open" / "N waiting" on the Work page
-   (agent-work.css): one fixed toggle row like "Archived (n)", opening it only adds rows below */
-.agent-fold-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 0 6px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; text-align: left; }
-.agent-fold-toggle:hover { color: var(--text); }
-@media (pointer: coarse) { .agent-fold-toggle { min-height: 44px; } }
-/* the phone's Add: a quiet text button at the top of the team list (the side header has the plus on a computer) */
-.team-add { display: block; padding: 8px 20px; font-size: calc(14px * var(--ui-text, 1)); }

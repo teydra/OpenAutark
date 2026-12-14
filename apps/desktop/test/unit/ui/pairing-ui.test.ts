@@ -22,7 +22,7 @@ const PAIRING_FILES = [
   'App.tsx', 'lib/session.ts', 'pwa/install.ts', 'pwa/person-access.ts',
   'settings/DevicesGroup.tsx', 'settings/connect-rows.tsx', 'settings/connect-incoming.tsx', 'settings/connect-text.ts', 'settings/devices-connection.tsx',
   'onboarding/ConnectCard.tsx', 'onboarding/ChoiceCard.tsx', 'onboarding/FirstRun.tsx',
-  'team/PersonNew.tsx', 'team/PersonView.tsx', 'team/person-dialogs.tsx', 'team/menus.ts', 'team/person-fields.tsx',
+  'team/TeamNav.tsx', 'team/PersonView.tsx', 'team/menus.ts', 'team/person-fields.tsx',
 ];
 
 test('the old ways are gone: no nearby list, no address, no phone QR of one device, no browser pairing, no invite card', () => {
@@ -33,8 +33,8 @@ test('the old ways are gone: no nearby list, no address, no phone QR of one devi
     assert.doesNotMatch(code(file), /remote\.nearby|phone\.pairLink|pwa\.link|pwa\.exchange|people\.invite|people\.closeInvite|people\.join|people\.awaitJoin|NearbyRows|NearbyPc|PersonJoin|AccessRequest|remoteId\b/, file);
   }
   assert.doesNotMatch(code('team/menus.ts'), /Invite a device|Invite again|inviteDevice/);
-  assert.doesNotMatch(code('team/PersonNew.tsx'), /IncomingRow|useConnectState|qrDataUrl|Copy link/, 'Add person is a plain form');
-  assert.match(code('team/PersonNew.tsx'), /rpc\.call\('people\.save', \{ name: fresh\.name/);
+  assert.doesNotMatch(code('team/TeamNav.tsx'), /IncomingRow|useConnectState|qrDataUrl|Copy link/, 'adding a person is one field');
+  assert.match(code('team/TeamNav.tsx'), /rpc\.call\('people\.save', \{ name, title: '', managerId: 'human' \}\)/);
 });
 
 test('one island: "Enter a code" and the running request are the same rows on the Devices page and in the first run', () => {
@@ -84,7 +84,6 @@ test('a device asking here: its code big, Decline at once, Accept with its name 
   assert.match(incoming, /person\.status !== 'revoked' && !person\.fromEmployer/);
   assert.match(incoming, /name: typed \?\? request\.proposedName \?\? ''/, 'the proposed name, following its changes until someone types here');
   assert.match(incoming, /<PersonFields id=\{`\$\{id\}-person`\}/, 'the Team page\'s person fields, not a copy');
-  assert.match(code('team/PersonNew.tsx'), /<PersonFields id="person-new"/, 'the same fields on Team › Add person');
   assert.match(code('team/person-fields.tsx'), /managerOptions\(undefined, withSelf\(people\.value, settings\.value\?\.profile\), agents\.value\)/, 'where they stand: the org picker');
   assert.match(code('team/person-fields.tsx'), /\{isOwner\(\) && \(/, 'only the owner gives the role');
   assert.match(code('settings/DevicesGroup.tsx'), /\{incoming\.map\(\(request\) => <IncomingRow key=\{request\.id\} request=\{request\} \/>\)\}/);
@@ -107,7 +106,7 @@ test('the phone reaches every pairing method on a secure transport – the metho
 });
 
 test('texts say "a device" – never "your PC", "the PC" or "Choose PC"', () => {
-  for (const file of ['settings/connect-rows.tsx', 'settings/connect-incoming.tsx', 'onboarding/ConnectCard.tsx', 'onboarding/ChoiceCard.tsx', 'team/PersonNew.tsx', 'App.tsx']) {
+  for (const file of ['settings/connect-rows.tsx', 'settings/connect-incoming.tsx', 'onboarding/ConnectCard.tsx', 'onboarding/ChoiceCard.tsx', 'team/PersonView.tsx', 'App.tsx']) {
     assert.doesNotMatch(code(file), /your PC|the PC\b|Choose PC/i, file);
   }
 });

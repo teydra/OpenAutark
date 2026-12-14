@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pendingModel, SWITCH_HINT, SWITCH_LABEL, SWITCH_NOW_CONFIRM, switchRequest } from '../../../src/ui/team/agent-model.ts';
+import { SWITCH_HINT, SWITCH_LABEL, SWITCH_NOW_CONFIRM, switchRequest } from '../../../src/ui/team/agent-model.ts';
 import { modelsStatus } from '../../../src/ui/settings/uses-view.ts';
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
@@ -41,21 +41,9 @@ test('"Now" asks first, in English: title, text and the two buttons', () => {
   assert.match(dialog, /Cancel/, 'the confirm dialog has its Cancel');
 });
 
-test('a start model that waits for the next context is named pending until the agent runs on it', () => {
-  assert.equal(pendingModel(SOL, OPUS), SOL);
-  assert.equal(pendingModel(SOL, SOL), undefined, 'applied at the rebuild: no longer pending');
-  assert.equal(pendingModel(undefined, OPUS), undefined);
-  assert.equal(pendingModel('auto', OPUS), undefined);
-  assert.equal(pendingModel(SOL, undefined), SOL, 'it has not run yet');
-});
 
-test('the agent page shows the model it is on and opens the choice on a click', () => {
-  const page = read('team/Profile.tsx');
-  assert.match(page, /<AgentModelPicker agent=\{agent\} label=\{modelLabel\}/, 'the row hands the picker the current model');
-  assert.match(read('team/AgentModelPicker.tsx'), /onClick=\{\(\) => show\(!open\)\}>\s*<span class="chip-label">\{props\.label\}<\/span>/, 'the button carries the current model');
-  assert.doesNotMatch(page, /Start model/, 'one row: the former Now and Start model rows are one');
-  assert.match(page, /row policyOnly \/>/, 'Profile edits only the stored policy');
-  assert.match(read('team/AgentModelPicker.tsx'), /if \(props\.policyOnly\) \{ void apply\(model\.id, 'next'\); return; \}/, 'the Profile does not request the one-shot Now route');
+test('the agent page offers the stored model policy only, never the one-shot Now route', () => {
+  assert.match(read('team/Profile.tsx'), /switchRequest\(agent\.id, agent\.modelPolicy, model, 'next'\)/);
 });
 
 test('Settings › Models: up front only whether models work; the ten uses and Model choice are behind "Advanced"', () => {

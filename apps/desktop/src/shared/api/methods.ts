@@ -33,6 +33,9 @@ import './methods-github.ts';
 
 type Page<T> = { items: T[]; next?: string };
 
+/** One piece of an agent's raw context; `cut`: only the file's end is in `text`. */
+export interface ContextPart { title: string; file: string; text: string; cut?: boolean }
+
 export interface Methods {
   // ----------------------------------------------------------------- system
   'system.info': { params: void; result: SystemInfo };
@@ -81,6 +84,8 @@ export interface Methods {
   'agents.get': { params: { id: string }; result: Agent };
   /** The agent's instructions: its SYSTEM.md as it is now ('' without one) – the agent page reads them here, no list carries them. */
   'agents.instructions': { params: { id: string }; result: { text: string } };
+  /** The agent's raw context: what was sent on its last turn and its engine's session file (context/raw.ts). */
+  'agents.context': { params: { id: string }; result: { parts: ContextPart[] } };
   'agents.org': { params: void; result: OrgNode[] };
   'agents.templates': { params: void; result: AgentTemplate[] };
   'agents.create': { params: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; home?: string }; result: Agent };

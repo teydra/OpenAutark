@@ -66,7 +66,8 @@ test('one-to-one Profile: avatar and name, desktop and 412px, Team, and group de
   const panel = page.locator('.chat-profile');
   const content = panel.locator('.profile');
   const assertProfile = async () => {
-    await content.getByRole('heading', { name: 'Felix', exact: true }).waitFor();
+    await content.getByRole('textbox', { name: 'Name', exact: true }).waitFor();
+    assert.equal(await content.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Felix');
     await content.getByText(preview, { exact: true }).waitFor();
     assert.equal(await content.getByText(/fourth sentence/).count(), 0);
     assert.equal(await page.locator('.chat-details').count(), 0);
@@ -85,10 +86,9 @@ test('one-to-one Profile: avatar and name, desktop and 412px, Team, and group de
   await avatar.click();
   await assertProfile();
   assert.equal((await panel.boundingBox()).width, 360);
-  assert.equal(await content.getByRole('button').count(), 8, 'Close, Edit, Work, Search, more, text overrides, model and manager');
   await shot('pc-1-profile-in-chat');
-  await content.getByRole('button', { name: 'more', exact: true }).click();
-  await content.getByText(/fourth sentence/).waitFor();
+  await content.getByRole('button', { name: 'System prompt' }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.chat-profile textarea')].some((field) => field.value.includes('fourth sentence')));
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
   await name.click();
@@ -103,7 +103,6 @@ test('one-to-one Profile: avatar and name, desktop and 412px, Team, and group de
   await panel.filter({ visible: true }).waitFor();
   assert.ok(Math.abs((await panel.boundingBox()).width - 412) < 1);
   assert.equal(await page.locator('.chat-panel.sheet, .chat-panel-scrim').count(), 0);
-  assert.equal(await content.getByRole('button').count(), 8);
   await shot('phone-1-profile');
   await content.getByRole('button', { name: 'Back' }).click();
   await panel.waitFor({ state: 'detached' });
@@ -122,28 +121,22 @@ test('one-to-one Profile: avatar and name, desktop and 412px, Team, and group de
   await go(`#/team/${felix.id}`);
   const teamProfile = page.locator('.agent-view .profile');
   await teamProfile.getByText(preview, { exact: true }).waitFor();
-  assert.equal(await teamProfile.getByRole('button', { name: 'Text overrides' }).getAttribute('aria-expanded'), 'false');
-  await go(`#/team/${felix.id}/prompt`);
-  await teamProfile.getByRole('heading', { name: 'Texts you can change for Felix' }).waitFor();
-  await page.waitForFunction(() => document.activeElement?.textContent === 'Texts you can change for Felix');
-  assert.equal(await teamProfile.getByRole('button', { name: 'Text overrides' }).getAttribute('aria-expanded'), 'true');
-  await go(`#/team/${felix.id}`);
   const count = (await rpc.call('chats.list')).length;
-  await teamProfile.getByRole('button', { name: 'Open chat' }).click();
+  await teamProfile.getByRole('button', { name: 'Message', exact: true }).click();
   await name.waitFor();
   assert.equal(await page.evaluate(() => location.hash), `#/chat/${direct}`);
   assert.equal((await rpc.call('chats.list')).length, count);
 
   await go(`#/team/${manager.id}`);
-  await teamProfile.getByRole('heading', { name: 'Konrad' }).waitFor();
-  await teamProfile.getByRole('button', { name: 'Open chat' }).click();
+  await page.waitForFunction(() => document.querySelector('.agent-view .profile-name')?.value === 'Konrad');
+  await teamProfile.getByRole('button', { name: 'Message', exact: true }).click();
   await name.getByText('Konrad').waitFor();
   assert.equal((await rpc.call('chats.list')).length, count + 1, 'first open, not hire, creates the direct row');
   await go('#/team/person/human');
   const self = page.locator('.person-view .profile');
-  await self.getByRole('button', { name: 'Edit' }).waitFor();
+  await self.getByRole('textbox', { name: 'Name', exact: true }).waitFor();
   assert.equal(await self.getByRole('switch').count(), 0, 'no dead key switch before Rebuild A supplies it');
-  assert.equal(await self.getByRole('button', { name: 'Open chat' }).count(), 0, 'no chat with yourself');
+  assert.equal(await self.getByRole('button', { name: 'Message', exact: true }).count(), 0, 'no chat with yourself');
   await go(`#/chat/${group.id}`);
   await name.click();
   await page.locator('.chat-panel.sheet .chat-details').waitFor();

@@ -21,10 +21,10 @@ test('the cell is the button where feedback is allowed, else a placeholder of th
   assert.match(cell, /isMobile\.value \? \[feedbackCell\(\)\] : \[\]/);
 });
 
-test('every phone row ends with it: the frame row, a chat, an agent, its Work page and a person', () => {
+test('every phone row ends with it: the frame row, a chat, an agent and a person', () => {
   assert.match(read('shell/MobileShell.tsx'), /feedbackCell\(\), PROFILE\]/, 'before Profile, kept as a placeholder when not allowed');
   assert.match(read('chat/ChatHeader.tsx'), /cells: \[call, tabs\('workspace'\), feedbackCell\(\)\]/);
-  for (const name of ['team/AgentView.tsx', 'team/AgentWork.tsx', 'team/PersonView.tsx']) {
+  for (const name of ['team/AgentView.tsx', 'team/PersonView.tsx']) {
     const source = read(name);
     const headers = source.match(/<Header\b[\s\S]*? \/>(?=\s*(?:\n|$))/g) ?? [];
     if (name === 'team/PersonView.tsx') assert.equal(headers.length, 1, 'one shared header above loading and content');
