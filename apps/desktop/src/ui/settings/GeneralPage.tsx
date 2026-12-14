@@ -26,7 +26,7 @@ import { uploadFile } from '../lib/files.ts';
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { bridge, os } from '../lib/platform.ts';
-import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
+import { can, canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { BrokerRow } from './BrokerRow.tsx';
@@ -36,6 +36,7 @@ import { CompaniesGroup } from './CompaniesGroup.tsx';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { act, CLEAR, Group, PxField, Row, Segmented, TextField, Toggle } from './controls.tsx';
 import { paceChoices } from './pace-options.ts';
+import { teamLanguageControl } from './team-language.ts';
 import { COUNT_HINT, COUNT_LABEL } from './usage-count.ts';
 
 const START_HINT = 'Opens the app when the PC starts and keeps agents working in the background';
@@ -81,6 +82,14 @@ export function GeneralPage() {
         </Row>
         <Row label="Your name"><TextField label="Your name" value={profile.name} disabled={locked} onCommit={(name) => void setProfile({ name: name.trim() })} /></Row>
         <Row label="Company" hint="Used by your agents"><TextField label="Company" value={profile.company} disabled={locked} onCommit={(company) => void setProfile({ company: company.trim() })} /></Row>
+        {/* Keep the visibility gate of the AI page where this row used to live. */}
+        {can('texts.company') && (
+          <Row label="Team language">
+            <Segmented label="Team language" {...teamLanguageControl(value, locked, (patch) => {
+              void act(() => updateSettings(patch), 'Could not save');
+            })} />
+          </Row>
+        )}
       </Group>
 
       <Group title="Appearance">

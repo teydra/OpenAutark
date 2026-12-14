@@ -141,11 +141,11 @@ export function PxField(props: { value: number; min: number; max: number; label:
   );
 }
 
-export function Segmented<T extends string>(props: { value: T; options: Array<Option<T>>; onChange: (value: T) => void; label: string }) {
+export function Segmented<T extends string>(props: { value: T; options: Array<Option<T>>; disabled?: boolean; onChange: (value: T) => void; label: string }) {
   return (
     <div class="segmented" role="radiogroup" aria-label={props.label}>
       {props.options.map((option) => (
-        <button key={option.value} type="button" role="radio" aria-checked={option.value === props.value}
+        <button key={option.value} type="button" role="radio" disabled={props.disabled} aria-checked={option.value === props.value}
           class={option.value === props.value ? 'selected' : ''} onClick={() => props.onChange(option.value)}>
           {option.label}
         </button>

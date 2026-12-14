@@ -80,6 +80,17 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
     await nav.nth(index).click();
     await page.locator('.settings-top h2', { hasText: title }).waitFor({ timeout: 10_000 });
     assert.ok(await page.locator('.settings-top button[aria-label^="Open "]').count() === 1, `${title} opens its file`);
+    if (title === 'General' || title === 'AI') {
+      const language = page.locator('[role="radiogroup"][aria-label="Team language"]');
+      if (title === 'General') {
+        await language.waitFor({ state: 'visible', timeout: 10_000 });
+        assert.equal(await language.count(), 1);
+        assert.deepEqual(await language.getByRole('radio').allTextContents(), ['Same as with you', 'English inside the team']);
+      } else {
+        await page.getByRole('textbox', { name: 'Language', exact: true }).waitFor({ state: 'visible', timeout: 10_000 });
+        assert.equal(await language.count(), 0, 'AI keeps the language instructions only');
+      }
+    }
     await shot(`settings-page-${String(index + 1).padStart(2, '0')}-${title.replace(/\W+/g, '-').toLowerCase()}`);
   }
 

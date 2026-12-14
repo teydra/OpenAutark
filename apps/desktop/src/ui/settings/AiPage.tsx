@@ -1,8 +1,8 @@
 // Settings › AI (owner 02.12.2026, "ein Platz dafür, wie die KI arbeitet"): (0) the company's own lines on how agents work
 // (the text company-how, owner 07.12.2026: they add to the standard in every prompt, so the standard keeps its updates);
 // (1) the team's standard system prompt "How I work"
-// with where it comes from, a read-only view and one edit for the whole team; (2) the language the team writes in (a switch
-// in settings.json `ai.language`) and the language text agents read in every turn; (3) the updates Autark fetches from
+// with where it comes from, a read-only view and one edit for the whole team; (2) the language text agents
+// read in every turn (the Team language choice is in General); (3) the updates Autark fetches from
 // GitHub – last check, the texts in use, the tasks from Autark, "Check now"; (4) how many parts of itself an agent runs at
 // once (`ai.partsAtOnce`, owner 07.12.2026 "Machen wir mal 100, dem Maximum"; the range is PARTS_AT_ONCE). Every text has three levels – the standard,
 // the company's copy (here) and an agent's copy (the agent's prompt view); the copy highest up stands.
@@ -11,21 +11,15 @@
 
 import { aiOf } from '../../shared/model/system.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
-import type { TeamLanguage } from '../../shared/model/system.ts';
 import type { FeedView, TextBlock } from '../../shared/api/methods-texts.ts';
 import { relative } from '../lib/format.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { rpc } from '../lib/rpc.ts';
 import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
-import { ActionButton, Group, Note, PxField, Row, Segmented, act, useAsync } from './controls.tsx';
+import { ActionButton, Group, Note, PxField, Row, act, useAsync } from './controls.tsx';
 import { TextEditor } from './ai-text-edit.tsx';
 import { companyLine } from './ai-texts.ts';
-
-const LANGUAGES: Array<{ value: TeamLanguage; label: string }> = [
-  { value: 'same', label: 'Same as with you' },
-  { value: 'english', label: 'English inside the team' },
-];
 
 /** What "back" means for a company text whose standard is not just "the standard". */
 const BACK: Record<string, string> = { how: 'Back to the Autark standard', 'company-how': 'Remove our lines' };
@@ -103,11 +97,7 @@ export function AiPage() {
         <CompanyText block={block('how')} editable={editable} collapsed rows={18} onSaved={reload} />
         {!texts.data && texts.error && <Note tone="error">{texts.error}</Note>}
       </Group>
-      <Group title="Language" hint="Your agents read this in every turn. If neither fits, write it in your own words, e.g. that Maria reads German best and technical terms may stay English.">
-        <Row label="Team language">
-          <Segmented label="Team language" value={language} options={LANGUAGES}
-            onChange={(value) => { if (editable && value !== language) void act(() => updateSettings({ ai: { language: value } }), 'Could not save'); }} />
-        </Row>
+      <Group title="Language" hint="Your agents read this in every turn. You can write your own instructions here, e.g. that Maria reads German best and technical terms may stay English.">
         <CompanyText block={block('language')} editable={editable} rows={5} onSaved={reload} />
       </Group>
       <Group title="Parts at once" hint={`An agent can split its work into parts of itself that run side by side. This many run at once per agent (${PARTS_AT_ONCE.min}–${PARTS_AT_ONCE.max}); more wait for one to end. Each part is its own AI session: while this PC is low on memory, a part waits before it starts.`}>
