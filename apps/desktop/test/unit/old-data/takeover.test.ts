@@ -1,12 +1,13 @@
 // Old data takeover (runtime/old-data, 07.12.2026): after a start that set an old folder aside, what means the same is taken
-// over read-only – memory, shared skills, theme, default settings, secrets this app's key still decrypts – chats and open
+// over read-only – shared skills, theme, default settings, secrets this app's key still decrypts – chats and open
 // tasks become readable files, the report names what was not taken over, the old folder stays byte for byte as it was, a
 // second start does nothing twice, and the person's answer decides: only a yes gives the Manager one task.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, createDecipheriv } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
 import { askConsent, NO, QUESTION, RECOVER_TITLE, RESTORE, RESTORE_QUESTION, settleConsent, startOldData, YES } from '../../../src/runtime/old-data/consent.ts';
@@ -88,10 +89,8 @@ test('an old folder of schema 91: what means the same is taken over, chats and t
   const result = await takeOverOldData(f.s);
   assert.ok(result);
   assert.equal(result.database, 'read');
-  assert.equal(readFileSync(path.join(f.data, 'memory', 'company', 'customers.md'), 'utf8'), '---\ntitle: Customers\n---\nThe fair is in April.\n');
-  assert.ok(existsSync(path.join(f.data, 'memory', 'references', 'person', 'style.md')));
-  assert.ok(!existsSync(path.join(f.data, 'memory', 'agents')), "an old agent's memory is keyed by an id the new company does not have");
-  assert.deepEqual(result.memory.keyed, { agents: 1 });
+  assert.equal(existsSync(path.join(f.data, 'memory')), false);
+  assert.ok(!('memory' in result));
   assert.ok(existsSync(path.join(f.workspace, 'skills', 'brand', 'SKILL.md')), 'the shared skill of a workspace inside the old folder');
   assert.ok(!existsSync(path.join(f.workspace, 'projects')), 'projects stay in the old folder');
   assert.equal(readFileSync(path.join(f.data, 'theme.css'), 'utf8'), ':root { --focus: #345; }\n');
@@ -111,6 +110,7 @@ test('an old folder of schema 91: what means the same is taken over, chats and t
   assert.doesNotMatch(tasks, /Book the hall/, 'finished work is not listed');
   const report = readFileSync(path.join(oldDataDir(f.data), REPORT), 'utf8');
   assert.match(report, new RegExp(`kept here: ${f.oldDir.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`));
+  assert.doesNotMatch(report, /^- Memory/im);
   assert.match(report, /Secrets: 2 \(Shop API token, Door code\)/);
   assert.match(report, /- Mira \(Manager\) – .*ag_lead \(SYSTEM\.md, HUMAN\.md, 1 skills\)/);
   assert.match(report, /prompts/);
@@ -135,7 +135,8 @@ test('an unreadable database: the files are still taken over, the report says th
   const before = snapshot(f.oldDir);
   const result = await takeOverOldData(f.s);
   assert.equal(result?.database, 'unreadable');
-  assert.ok(existsSync(path.join(f.data, 'memory', 'company', 'customers.md')));
+  assert.equal(existsSync(path.join(f.data, 'memory')), false);
+  assert.ok(existsSync(path.join(f.workspace, 'skills', 'brand', 'SKILL.md')));
   assert.deepEqual(result?.agents.map((agent) => agent.name), ['ag_lead'], 'agents known by their folder only');
   assert.match(readFileSync(path.join(oldDataDir(f.data), REPORT), 'utf8'), /The database could not be read/);
   assert.deepEqual(snapshot(f.oldDir), before);
@@ -156,17 +157,55 @@ test('the old folder stays byte for byte as it was – also with unwritten rows 
   }
 });
 
-test('a second start imports nothing twice and asks once', async (t) => {
+test('takeover does not inspect old memory or touch existing memory', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  assert.ok(await takeOverOldData(f.s));
-  writeFileSync(path.join(f.data, 'memory', 'company', 'customers.md'), 'Changed by the person.\n');
+  const memory = path.join(f.data, 'memory');
+  writeFileSync(path.join(mk(path.join(memory, 'company')), 'customers.md'), 'Current note.');
+  const before = snapshot(memory);
+  const probes = (['readdirSync', 'readFileSync', 'copyFileSync', 'lstatSync', 'statSync', 'existsSync'] as const)
+    .map((name) => t.mock.method(fs, name));
+  syncBuiltinESMExports();
+  try {
+    assert.ok(await takeOverOldData(f.s));
+    assert.ok(askConsent(f.s));
+    const old = path.join(f.oldDir, 'memory');
+    for (const probe of probes) {
+      const paths = probe.mock.calls.map((call) => String(call.arguments[0]));
+      assert.deepEqual(paths.filter((file) => file === old || file.startsWith(old + path.sep)), []);
+    }
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(snapshot(memory), before);
+});
+
+test('old memory alone triggers no recovery question, even with historical counts', async (t) => {
+  const f = setup({ old: (dir) => writeFileSync(path.join(mk(path.join(dir, 'memory', 'agents')), 'old.md'), 'Old note.') });
+  t.after(f.cleanup);
+  const result = await takeOverOldData(f.s);
+  assert.ok(result);
+  assert.equal(askConsent(f.s), undefined);
+  const historical = { ...result, memory: { copied: 0, skipped: 0, failed: 0, keyed: { agents: 1 } } };
+  writeMarker(f.data, historical);
+  assert.equal(askConsent(f.s), undefined);
+});
+
+test('a second start with a historical marker imports nothing twice and asks once', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const result = await takeOverOldData(f.s);
+  assert.ok(result);
+  const historical = { ...result, memory: { copied: 2, skipped: 0, failed: 0, keyed: { agents: 1 } } };
+  writeMarker(f.data, historical);
   f.stored.clear();
   assert.equal(await takeOverOldData(f.s), undefined);
-  assert.equal(readFileSync(path.join(f.data, 'memory', 'company', 'customers.md'), 'utf8'), 'Changed by the person.\n');
+  assert.equal(existsSync(path.join(f.data, 'memory')), false);
   assert.equal(f.stored.size, 0, 'no secret saved again');
   const first = askConsent(f.s);
   assert.ok(first);
+  assert.doesNotMatch(first.notes ?? '', /memory notes/i);
   assert.equal(askConsent(f.s), undefined);
   assert.equal(f.todos.size, 1);
 });
