@@ -225,6 +225,8 @@ export interface ModelInfo {
   smarts?: number;
   /** 08.12.2026: Artificial Analysis' intelligence index (the daily model rating feed), beside our smarts; undefined when AA lists no such model. */
   aaIndex?: number;
+  /** Artificial Analysis intelligence at explicitly measured reasoning levels only. */
+  aaByEffort?: Partial<Record<Effort, number>>;
   /** 08.12.2026: our own practice line for the model ("Good for: … Not for: …", the priors' note). */
   note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */

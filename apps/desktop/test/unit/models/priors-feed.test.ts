@@ -40,6 +40,22 @@ test('a copy counts with a dated version and at least one model; anything else i
   assert.equal(PRIORS_FEED_URL, 'https://openautark.com/model-priors.json');
 });
 
+test('new model: no data yet, then best index, then measured efforts and prices without waiting for curation', () => {
+  const base = copy('2026-12-15');
+  const priors = Priors.parse(base);
+  const model = () => buildModel({ provider: 'codex', engine: 'codex', listed: { model: 'vendor/future-7', name: 'Future 7', efforts: ['high'] }, priors });
+  assert.equal(model().name, 'Future 7');
+  assert.deepEqual([model().aaIndex, model().aaByEffort, model().price], [undefined, undefined, undefined]);
+  const legacy = { ...base, aaIndex: { future7: 63 } };
+  adoptCopy(priors, feedCopy(legacy));
+  assert.deepEqual([model().aaIndex, model().aaByEffort], [63, undefined]);
+  const detail = { byEffort: { high: 63, medium: 52.22, low: -4, custom: 11, max: 102 }, inputPerM: 2, outputPerM: 8 };
+  adoptCopy(priors, feedCopy({ ...legacy, aaDetails: { future7: detail } }));
+  assert.deepEqual(model().aaByEffort, { medium: 52.2, high: 63 });
+  assert.deepEqual(model().efforts, ['high'], 'AA cannot grant engine support');
+  assert.deepEqual(model().price, { inputPerM: 2, outputPerM: 8, source: 'feed' });
+});
+
 test('a copy is taken in place when not older than the priors in use; older or equal content changes nothing', () => {
   const priors = Priors.parse(copy('2026-11-06', 94));
   const model = () => buildModel({ provider: 'claude', engine: 'claude', listed: { model: 'claude-opus-5-5', name: 'claude-opus-5-5', efforts: [] }, priors });
@@ -77,7 +93,7 @@ test('package C: a price the copy does not carry stays, a price it carries wins,
   assert.equal(priors.forModel('claude-sonnet-5-5'), undefined, 'the copy is the list of models');
 });
 
-test('refreshPriorsFeed: once a day, stored and taken; a newer shipped file wins over an older copy', async () => {
+test('refreshPriorsFeed: every two hours, stored and taken; a newer shipped file wins over an older copy', async () => {
   const db = memoryDb();
   const time = clock();
   const log = new MemoryLogger();
@@ -91,7 +107,7 @@ test('refreshPriorsFeed: once a day, stored and taken; a newer shipped file wins
   assert.deepEqual(urls, [PRIORS_FEED_URL]);
   assert.equal(priors.data.version, '2999-01-01');
   assert.ok(log.entries.some((entry) => entry.message === 'model priors refreshed'));
-  assert.equal(await refreshPriorsFeed(deps), false, 'not due again the same day');
+  assert.equal(await refreshPriorsFeed(deps), false, 'not due again within two hours');
   assert.equal(urls.length, 1);
 
   // the next start: the stored copy goes into the shipped priors; an app update with newer priors keeps its own
@@ -110,7 +126,7 @@ test('refreshPriorsFeed: once a day, stored and taken; a newer shipped file wins
   assert.equal(fresh.data.version, shippedVersion);
 });
 
-test('refreshPriorsFeed: a 404 page, odd JSON or no network is skipped – the stored copy and the priors stay; retried after 6 h', async () => {
+test('refreshPriorsFeed: a 404 page, odd JSON or no network is skipped – the stored copy and the priors stay; retried after 1 h', async () => {
   const db = memoryDb();
   const time = clock();
   const log = new MemoryLogger();
@@ -126,17 +142,17 @@ test('refreshPriorsFeed: a 404 page, odd JSON or no network is skipped – the s
   assert.ok(log.entries.some((entry) => entry.message === 'model priors skipped' && entry.data?.error === 'HTTP 404'));
   assert.equal(priors.data.version, '2999-01-01', 'the priors in use stay');
   assert.equal(priorsFeedDue(db, time.now()), false, 'a failure waits');
-  time.advance(6 * 60 * 60_000);
+  time.advance(60 * 60_000);
   assert.equal(priorsFeedDue(db, time.now()), true);
   reply = answer('{"version": "2026-11-14", "models": []}');
   assert.equal(await refreshPriorsFeed(deps), false);
-  time.advance(6 * 60 * 60_000);
+  time.advance(60 * 60_000);
   reply = answer('not json');
   assert.equal(await refreshPriorsFeed(deps), false);
-  time.advance(6 * 60 * 60_000);
+  time.advance(60 * 60_000);
   reply = async () => { throw new Error('offline'); };
   assert.equal(await refreshPriorsFeed(deps), false, 'a thrown fetch never throws on');
-  time.advance(6 * 60 * 60_000);
+  time.advance(60 * 60_000);
   reply = answer('x'.repeat(2_000_001));
   assert.equal(await refreshPriorsFeed(deps), false);
   const next = Priors.load(SHIPPED);

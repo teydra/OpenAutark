@@ -7,7 +7,7 @@
 // its models "<id>:<model>" and what the file says joins its listing (catalog-named.ts); an older "<provider>:<model>" still finds them.
 // B-078 (D16): a started catalog's full refresh also asks for the daily keyless price list (price-feed.ts) – it prices only
 // models the curated priors leave unpriced – and, since 14.11., for the daily global model rating (priors-feed.ts).
-// Every 6 h a started catalog lists all accounts again (cooling ones too), so a model a provider adds while the app
+// Every 2 h a started catalog lists all accounts again (cooling ones too), so a model a provider adds while the app
 // runs is in the catalog, the menu and the routing without a restart.
 // Never: proves entitlement (only a completed turn does) or throws from refresh (per-account errors are logged).
 
@@ -33,7 +33,7 @@ export interface CatalogDeps {
   priors: Priors;
   /** Debounce for account events (default 1500 ms). */
   debounceMs?: number;
-  /** How often a started catalog lists every account again (default 6 h). */
+  /** How often a started catalog lists every account again (default 2 h). */
   relistMs?: number;
   /** B-078: the daily keyless price list (price-feed.ts) of a started catalog – false: never (tests; nor the global model rating, priors-feed.ts); a function: its GET. */
   priceFeed?: false | FeedDeps['fetch'];
@@ -49,10 +49,10 @@ export interface CatalogStatus {
 
 const NS = 'catalog';
 const REFRESH_INTERVAL_MS = 10 * 60_000;
-/** How often a started catalog lists every account again: a provider's new model shows within this time. 6 h, not 30 min
+/** How often a started catalog lists every account again: a provider's new model shows within this time. 2 h, not 30 min
  *  (Einfach-Runde 2, point 2): each CLI listing starts a process, a new model is rare, and an account change, a sign-in and
  *  the person's own refresh (models.list refresh) list at once. */
-const RELIST_EVERY_MS = 6 * 60 * 60_000;
+const RELIST_EVERY_MS = 2 * 60 * 60_000;
 const CLI_LIST_TIMEOUT_MS = 45_000; // CLI engines may have to start their server first
 const HTTP_LIST_TIMEOUT_MS = 15_000;
 const MAX_MODELS_PER_ACCOUNT = 500;

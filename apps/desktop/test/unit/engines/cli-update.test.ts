@@ -35,6 +35,7 @@ function rig(found: Record<string, Executable | null>, options: { version?: stri
     if (work(call)) return;
     setImmediate(() => {
       if (call.args.at(-1) === '--version') { call.child.stdout.write(`codex-cli ${version}\n`); call.child.exit(0); return; }
+      if (call.args.includes('view')) { call.child.stdout.write(options.next ?? version); call.child.exit(0); return; }
       if (options.code === 'hang') return;
       if ((options.code ?? 0) === 0) version = options.next ?? version;
       call.child.exit(options.code ?? 0);
@@ -78,7 +79,8 @@ test('a Codex in npm\'s global folder updates by npm itself – its own updater 
   const r = rig({ codex: NPM_CODEX, npm: exe(NPM) }, { next: '0.171.0' });
   assert.equal(await updateCli('codex', r.deps), 'updated');
   assert.deepEqual(r.lines(), [
-    `${NODE} ${NPM_CODEX.prefixArgs[0]} --version`, 'cmd.exe /d /s /c npm install -g @openai/codex@latest', `${NODE} ${NPM_CODEX.prefixArgs[0]} --version`,
+    `${NODE} ${NPM_CODEX.prefixArgs[0]} --version`, 'cmd.exe /d /s /c npm view @openai/codex@latest version',
+    'cmd.exe /d /s /c npm install -g @openai/codex@latest', `${NODE} ${NPM_CODEX.prefixArgs[0]} --version`,
   ]);
   assert.deepEqual(r.updated, ['codex']);
 
@@ -193,4 +195,33 @@ test('one cycle per CLI: an account that arrives after the first attempt gets it
   r.accounts.push({ provider: 'claude', enabled: true });
   await new Promise((resolve) => setTimeout(resolve, 80));
   assert.equal(r.calls.length, calls, 'stopped: no further attempt');
+});
+
+test('ACP plans update with their own CLI and relist only after a version change', async () => {
+  for (const [provider, id, args] of [
+    ['antigravity', 'agy', 'update'], ['copilot', 'copilot', 'update'],
+    ['grok-cli', 'grok', 'update'], ['kimi-cli', 'kimi', 'upgrade -y'],
+  ] as const) {
+    const r = rig({ [id]: exe(id) }, { accounts: [{ provider, enabled: true }], next: '1.2.3' });
+    const running = r.supervisor.spawn({ command: id, args: ['-p'], owner: 'acp:acc_1', kind: 'heavy' });
+    assert.equal(await updateCli(provider, r.deps), 'busy');
+    await running.release();
+    assert.equal(await updateCli(provider, r.deps), 'updated');
+    assert.deepEqual(r.lines(), [id + ' --version', id + ' ' + args, id + ' --version']);
+    assert.equal(await updateCli(provider, r.deps), 'current');
+    assert.deepEqual(r.updated, [provider]);
+  }
+});
+
+test('Gemini updates only in global npm, never over a different install', async () => {
+  const options = { accounts: [{ provider: 'gemini-cli', enabled: true }], next: '1.0.0' };
+  const shim = { ...NPM_CODEX, prefixArgs: [NPM_CODEX.prefixArgs[0].replace('@openai\\codex', '@google\\gemini-cli')] };
+  const r = rig({ gemini: shim, npm: exe(NPM) }, options);
+  assert.equal(await updateCli('gemini-cli', r.deps), 'updated');
+  assert.equal(r.lines()[2], 'cmd.exe /d /s /c npm install -g @google/gemini-cli@latest');
+  assert.equal(await updateCli('gemini-cli', r.deps), 'current');
+  assert.equal(r.lines().filter(line => line.includes('npm install')).length, 1);
+  const other = rig({ gemini: exe('gemini'), npm: exe(NPM) }, options);
+  assert.equal(await updateCli('gemini-cli', other.deps), 'app');
+  assert.deepEqual(other.lines(), []);
 });
