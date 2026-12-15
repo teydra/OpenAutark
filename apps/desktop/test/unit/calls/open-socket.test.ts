@@ -63,6 +63,42 @@ for (const provider of providers) {
     assert.deepEqual(log.filter((line) => line.startsWith('closed')), ['closed:undefined']);
   });
 
+  test(`${provider.name}: a failed setup send rejects instead of returning a closed session`, async () => {
+    const fake = fakeConnect();
+    const log: string[] = [];
+    const opening = provider.make(fake.connect).open(config, events(log));
+    fake.last().send = () => { throw new Error('private provider text'); };
+    provider.ready(fake.last());
+    await assert.rejects(opening, /^Error: The realtime connection closed\.$/);
+    assert.notEqual(fake.last().closedWith, undefined);
+    assert.deepEqual(log, []);
+  });
+
+  for (const end of ['local', 'remote', 'failed send']) {
+    test(`${provider.name}: ${end} ends the session once and silences both directions`, async () => {
+      const fake = fakeConnect();
+      const log: string[] = [];
+      const opening = provider.make(fake.connect).open(config, events(log));
+      const socket = fake.last();
+      provider.ready(socket);
+      const session = await opening;
+      if (end === 'local') session.close();
+      else if (end === 'remote') socket.close(1011);
+      else {
+        socket.send = () => { throw new Error('private provider text'); };
+        session.sendAudio(new Uint8Array(48));
+      }
+      assert.notEqual(socket.closedWith, undefined);
+      socket.emit('error', new Error('late'));
+      socket.message({ type: 'input_audio_buffer.speech_started', serverContent: { interrupted: true } });
+      socket.send = () => { log.push('late send'); };
+      session.sendAudio(new Uint8Array(48));
+      session.close();
+      assert.equal(log.length, 1);
+      assert.match(log[0], end === 'local' ? /^closed(:undefined)?$/ : /^closed:The realtime connection closed\.$/);
+    });
+  }
+
   test(`${provider.name}: silence times out once`, async () => {
     const fake = fakeConnect();
     await assert.rejects(provider.make(fake.connect, 20).open(config, events([])), /did not answer/);

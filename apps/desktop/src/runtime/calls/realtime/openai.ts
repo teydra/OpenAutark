@@ -26,8 +26,8 @@
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
 import { voiceIds } from '../../../shared/model/voice-catalog.ts';
-import { openSocketSession } from './open-socket.ts';
-import type { EngineSocket, SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
+import { openSocketSession, SocketAdapter } from './open-socket.ts';
+import type { SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
 
 export const DEFAULT_REALTIME_MODEL = VOICE_DEFAULTS.openai;
 export const DEFAULT_REALTIME_VOICE = 'marin';
@@ -78,7 +78,7 @@ export class OpenAiRealtime implements VoiceEngine {
   open(config: VoiceEngineConfig, events: VoiceEngineEvents, signal?: AbortSignal): Promise<VoiceEngineSession> {
     return openSocketSession({
       connect: () => this.options.connect(realtimeUrl(this.options.baseUrl, config.model), { Authorization: `Bearer ${this.options.key}` }),
-      make: (socket) => new OpenAiSession(socket, events),
+      make: (socket) => new OpenAiSession(socket),
       events, signal, timeoutMs: this.options.timeoutMs,
       early(event, session) {
         if (event.type === 'session.created') { session.configure(config); return true; }
@@ -88,10 +88,7 @@ export class OpenAiRealtime implements VoiceEngine {
     });
   }
 }
-class OpenAiSession implements VoiceEngineSession {
-  private readonly socket: EngineSocket;
-  private readonly events: VoiceEngineEvents;
-  private open = true;
+class OpenAiSession extends SocketAdapter implements VoiceEngineSession {
   private answering = false; // a response is active (response.created … response.done)
   private requested = false; // response.create sent, response.created not yet seen
   private respondAfter = false; // a response.create waits for the active response's end
@@ -102,11 +99,6 @@ class OpenAiSession implements VoiceEngineSession {
   private informs = 0;
   private readonly informed = new Map<string, { id: string; text: string }>(); // key → its latest status item
   private readonly partials = new Map<string, string>(); // input item → what the person said in it so far
-
-  constructor(socket: EngineSocket, events: VoiceEngineEvents) {
-    this.socket = socket;
-    this.events = events;
-  }
 
   configure(config: VoiceEngineConfig): void {
     const transcription = { model: TRANSCRIBE_MODEL, ...(config.vocabulary ? { prompt: config.vocabulary } : {}) };
@@ -180,19 +172,6 @@ class OpenAiSession implements VoiceEngineSession {
     if (!value.trim()) return;
     this.item_(role, value);
     if (options.respond) this.respond();
-  }
-
-  close(): void {
-    if (!this.open) return;
-    this.open = false;
-    try { this.socket.close(1000); } catch { /* already closed */ }
-    this.events.closed();
-  }
-
-  closedBy(reason?: string): void {
-    if (!this.open) return;
-    this.open = false;
-    this.events.closed(reason);
   }
 
   handle(event: Record<string, unknown>): void {
@@ -289,11 +268,6 @@ class OpenAiSession implements VoiceEngineSession {
   private item_(role: 'user' | 'assistant' | 'system', value: string, id?: string): void {
     const type = role === 'assistant' ? 'output_text' : 'input_text';
     this.send({ type: 'conversation.item.create', item: { type: 'message', ...(id ? { id } : {}), role, content: [{ type, text: value.slice(0, 4000) }] } });
-  }
-
-  private send(event: Record<string, unknown>): void {
-    if (!this.open) return;
-    try { this.socket.send(JSON.stringify(event)); } catch { this.closedBy('The realtime connection closed.'); }
   }
 }
 

@@ -24,8 +24,8 @@
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
 import { voiceIds } from '../../../shared/model/voice-catalog.ts';
-import { openSocketSession } from './open-socket.ts';
-import type { EngineSocket, SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
+import { openSocketSession, SocketAdapter } from './open-socket.ts';
+import type { SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
 import { HAND_OVER_TOOL, QUIET_LINE } from './openai.ts';
 import { Pcm24To16 } from './pcm.ts';
 
@@ -86,7 +86,7 @@ export class GeminiLive implements VoiceEngine {
   open(config: VoiceEngineConfig, events: VoiceEngineEvents, signal?: AbortSignal): Promise<VoiceEngineSession> {
     return openSocketSession({
       connect: () => this.options.connect(geminiLiveUrl(this.options.baseUrl), { 'x-goog-api-key': this.options.key }),
-      make: (socket) => new GeminiSession(socket, events),
+      make: (socket) => new GeminiSession(socket),
       events, signal, timeoutMs: this.options.timeoutMs,
       onOpen: (session) => session.setup(config),
       early(message, session) {
@@ -98,11 +98,8 @@ export class GeminiLive implements VoiceEngine {
     });
   }
 }
-class GeminiSession implements VoiceEngineSession {
-  private readonly socket: EngineSocket;
-  private readonly events: VoiceEngineEvents;
+class GeminiSession extends SocketAdapter implements VoiceEngineSession {
   private readonly down = new Pcm24To16();
-  private open = true;
   private answering = false;
   private cut = false; // interrupt(): the rest of this answer's audio is dropped
   private heardText = '';
@@ -110,11 +107,6 @@ class GeminiSession implements VoiceEngineSession {
   private held: Array<{ role: 'user' | 'model'; text: string; respond: boolean; key?: string }> = []; // chat text while an answer runs
   private readonly informed = new Map<string, string>(); // key → the status text last sent or held under it
   private quiet = false;
-
-  constructor(socket: EngineSocket, events: VoiceEngineEvents) {
-    this.socket = socket;
-    this.events = events;
-  }
 
   setup(config: VoiceEngineConfig): void {
     const words = config.vocabulary ? `\n\nNames and terms the person uses (I spell them like this): ${config.vocabulary.slice(0, 1000)}` : '';
@@ -176,19 +168,6 @@ class GeminiSession implements VoiceEngineSession {
     if (!this.answering) { this.content([entry]); return; }
     if (entry.key) this.held = this.held.filter((item) => item.key !== entry.key);
     this.held.push(entry);
-  }
-
-  close(): void {
-    if (!this.open) return;
-    this.open = false;
-    try { this.socket.close(1000); } catch { /* already closed */ }
-    this.events.closed();
-  }
-
-  closedBy(reason?: string): void {
-    if (!this.open) return;
-    this.open = false;
-    this.events.closed(reason);
   }
 
   handle(message: Record<string, unknown>): void {
@@ -255,11 +234,6 @@ class GeminiSession implements VoiceEngineSession {
     }
     if (!pending.length) { if (responses.length) this.send({ toolResponse: { functionResponses: responses } }); return; }
     void Promise.all(pending).then((answers) => this.send({ toolResponse: { functionResponses: [...responses, ...answers] } }));
-  }
-
-  private send(message: Record<string, unknown>): void {
-    if (!this.open) return;
-    try { this.socket.send(JSON.stringify(message)); } catch { this.closedBy('The realtime connection closed.'); }
   }
 }
 
