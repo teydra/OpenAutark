@@ -153,7 +153,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   return (
     <>
       <button ref={ref} type="button" class="profile-button" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => { if (!open) loadCompanies(); setOpen(!open); }}>
-        <HumanAvatar size={props.size ?? 36} />
+        {desktopCompany?.profile ? <Badge name={desktopCompany.profile.name} photo={desktopCompany.profile.photo} size={props.size ?? 36} /> : <HumanAvatar size={props.size ?? 36} />}
       </button>
       <Menu
         anchor={ref.current}

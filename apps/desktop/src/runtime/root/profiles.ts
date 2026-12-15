@@ -6,13 +6,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, watchFile, unwatchFil
 import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { nextCompanyId, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
+import { LOCAL_PROFILE_FILE, nextCompanyId, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
 import { companyFolder, loginsFolder, profileOf } from './companies.ts';
 import { ROOT_SETTINGS } from './layout.ts';
 import { writeAtomic } from './text-doc.ts';
 
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
-const binding = (data: string) => path.join(data, '.local-profile.json');
+const binding = (data: string) => path.join(data, LOCAL_PROFILE_FILE);
 const profileFile = (dir: string, id: string) => path.join(dir, '.profiles', id + '.json');
 const valid = (id: string) => /^(legacy|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(id);
 const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
@@ -47,7 +47,9 @@ export function localProfile(app: App): LocalProfile | undefined {
   if (existsSync(file)) {
     const saved = read(file);
     if (saved.id !== id || typeof saved.name !== 'string') throw new WorkforceError('conflict', 'Unreadable local profile.');
-    return profile(id, saved.name, saved.photo);
+    const account = profile(id, saved.name, saved.photo);
+    if (typeof saved.username === 'string') account.username = saved.username;
+    return account;
   }
   const name = profileOf(app.dataDir)?.name;
   return profile(id, typeof name === 'string' ? name : '');
@@ -64,10 +66,11 @@ export function profileEntries(app: App, entries: CompanyEntry[]): CompanyEntry[
   });
 }
 
-function save(dir: string, id: string, name: string, photo?: string | null): LocalProfile {
+function save(dir: string, id: string, name: string, photo?: string | null, username?: string): LocalProfile {
   if (!name.trim() || name.length > 120 || /[\u0000-\u001f]/.test(name)) throw new WorkforceError('bad_request', 'Enter your name.');
   if (photo && (photo.length > 48000 || !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(photo))) throw new WorkforceError('bad_request', 'Choose a smaller photo.');
   const result = profile(id, name.trim(), photo);
+  if (username) result.username = username;
   writeAtomic(profileFile(dir, id), JSON.stringify(result));
   return result;
 }
@@ -75,7 +78,7 @@ function save(dir: string, id: string, name: string, photo?: string | null): Loc
 export function saveProfile(app: App, name: string, photo?: string | null): LocalProfile {
   const own = localProfile(app);
   if (!app.companies || !own) throw new WorkforceError('unavailable', 'No profile on this PC.');
-  return save(app.companies.dir, own.id, name, photo === undefined ? own.photo : photo);
+  return save(app.companies.dir, own.id, name, photo === undefined ? own.photo : photo, own.name ? own.username : undefined);
 }
 
 /** Reserve a new folder and choose the plan home before the new runtime starts. */

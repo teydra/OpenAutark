@@ -21,7 +21,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { forgetCreditApproval } from './machine-bound.ts';
 import { scrubInitiators } from './run-initiator.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { REMOVED_FILE, RUNTIME_FILE } from '../../shared/model/companies.ts';
+import { LOCAL_PROFILE_FILE, REMOVED_FILE, RUNTIME_FILE } from '../../shared/model/companies.ts';
 import { isElectronProfileEntry } from '../../shared/model/electron-profile.ts';
 import type { Logger, Paths } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
@@ -44,7 +44,7 @@ export const EXPORT_SECRETS = 'secrets.csv';
 const NOT_COPIED = new Set([DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, `${DB_FILE}-journal`, BACKUPS_DIR, 'pre-upgrade', 'accounts', 'logs', 'tmp', 'engine-cwd', 'engine-prompts', 'engine-transcripts', 'chats', 'custom', 'bin', 'workspace',
   'restore-from.json', 'restore-from.json.part', 'restore-failed.json', 'restore-result.json', REMOVED_FILE, // a removal mark never travels into another company
   RUNTIME_FILE, // the running runtime's port and owner token: never in an export, never another company's address
-  MACHINE_KEY_FILE]); // this PC's own key (host-node.ts): another PC's key would make its carried-over identity unreadable
+  LOCAL_PROFILE_FILE, MACHINE_KEY_FILE]); // this PC's own key (host-node.ts): another PC's key would make its carried-over identity unreadable
 /**
  * The temp file of an atomic write, at any depth: <name>.tmp (next-due.json.tmp; device sync's <file>.<uuid>.tmp in
  * memory/, agents/, workspace/skills …) or <uuid>.part (a file upload in blobs/tmp) – renamed away while a backup runs.

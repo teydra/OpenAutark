@@ -40,8 +40,10 @@ test('migration keeps the old settings and plan home; saved changes reach every 
     assert.equal(profileLogins(company), old);
     assert.equal(localProfile(company)?.name, 'Alex Lane');
   }
+  const username = localProfile(app)!.username;
   saveProfile(app, 'A. Lane', 'data:image/jpeg;base64,abcd');
   assert(entries().every(({ profile }) => profile?.name === 'A. Lane' && profile.photo));
+  assert.equal(localProfile(other('company-2'))!.username, username);
   saveProfile(app, 'Alex', null);
   assert.equal(localProfile(other('company-2'))?.photo, undefined);
   assert.deepEqual(readFileSync(settings), before);

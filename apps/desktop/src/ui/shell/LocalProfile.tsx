@@ -10,8 +10,8 @@ import { companyList } from '../settings/settings-lists.ts';
 
 export const profileLine = (account: LocalProfile) => account.name + ' · @' + account.username;
 
-export function Badge({ name, photo, square }: { name: string; photo?: string; square?: boolean }) {
-  return <span class={`avatar company-pic${square ? ' agent' : ''}`} data-color={paletteIndex(name)} aria-hidden="true">
+export function Badge({ name, photo, square, size }: { name: string; photo?: string; square?: boolean; size?: number }) {
+  return <span class={`avatar company-pic${square ? ' agent' : ''}`} style={size ? { width: size, height: size, fontSize: Math.round(size * .36) } : undefined} data-color={paletteIndex(name)} aria-hidden="true">
     {photo ? <img src={photo} alt="" /> : <span>{Array.from(name.trim())[0]?.toUpperCase() || '?'}</span>}
   </span>;
 }
@@ -70,7 +70,7 @@ export function ProfileForm({ entries, create, close }: { entries: CompanyEntry[
       {existing ? <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>
         <label class="first-run-field">Your name<input class="input" required maxLength={120} value={name} onInput={(e) => rename(e.currentTarget.value)} /></label>
         <Photo name={name} photo={photo} change={change} />
-        <p class="dialog-text">Saved on this PC. Your name and photo appear in every company you use with this profile.</p>
+        <p class="dialog-text">Saved on this PC. This photo appears in the company switcher. Your team photo is separate.</p>
       </>}
       <p role="alert" hidden={!failure}>{failure}</p>
       <DialogActions>

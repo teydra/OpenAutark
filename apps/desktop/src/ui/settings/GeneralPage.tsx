@@ -1,4 +1,4 @@
-// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it): company name,
+// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it): company name and team photo,
 // appearance (the theme, on the PC's window only – a phone follows its own light/dark; finer looks are <data>/theme.css;
 // 21.11.2026 the Labels and Text sizes in px, kept on this device – lib/text-size.ts),
 // notifications (the sound – to-dos, blockers and important
@@ -21,9 +21,13 @@
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
 import type { NotificationSettings, Preferences, Profile } from '../../shared/model/system.ts';
+import { HumanAvatar } from '../lib/avatar.tsx';
+import { pickFiles } from '../lib/field/pick-files.ts';
+import { uploadFile } from '../lib/files.ts';
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
+import { isPersonSession } from '../lib/people.ts';
 import { bridge, os } from '../lib/platform.ts';
-import { canEditOwnerSettings, settingsLockNote } from '../lib/session.ts';
+import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { BrokerRow } from './BrokerRow.tsx';
@@ -48,7 +52,9 @@ export function GeneralPage() {
   const setPrefs = (patch: Partial<Preferences>) => act(() => updateSettings({ preferences: patch }), 'Could not save');
   const setNotes = (patch: Partial<NotificationSettings>) => act(() => updateSettings({ notifications: patch }), 'Could not save');
   const locked = !canEditOwnerSettings();
+  const photoUpload = canUploadOwnerPhoto();
   const lockNote = settingsLockNote();
+  const person = isPersonSession();
   const installed = systemInfo.value?.packaged === true; // the launcher registers only in the installed app
   const pcOs = bridge ? os : systemInfo.value?.platform === 'win32' ? 'windows' : 'other'; // the PC's, not this phone's
   const start = pcOs === 'windows' ? 'Start with Windows' : 'Start at login';
@@ -57,9 +63,23 @@ export function GeneralPage() {
   const phoneAudio = usePhoneAudio();
   const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
 
+  const pickPhoto = () => {
+    if (!canUploadOwnerPhoto()) return;
+    void pickFiles({ accept: 'image/*' }).then(([file]) => {
+      if (file) void act(async () => { const ref = await uploadFile(file); await updateSettings({ profile: { avatarFileId: ref.fileId } }); }, 'Could not upload photo');
+    });
+  };
+
   return (
     <>
-      <Group title="Company">
+      <Group title="Company" hint={locked ? (person ? 'Your name and title are set by the owner of the organisation' : lockNote) : undefined}>
+        <Row label="Team photo" hint={!locked && !photoUpload ? 'Uploading a photo needs file access on this device' : 'Visible in this company’s chats'}>
+          <div class="set-inline">
+            <HumanAvatar size={36} />
+            {photoUpload && <button type="button" class="button secondary small" onClick={pickPhoto}>Change</button>}
+            {!locked && <button type="button" class="button ghost small" disabled={!profile.avatarFileId} onClick={() => void setProfile({ avatarFileId: CLEAR })}>Remove</button>}
+          </div>
+        </Row>
         <Row label="Company" hint="Used by your agents"><TextField label="Company" value={profile.company} disabled={locked} onCommit={(company) => { if (company.trim()) void setProfile({ company: company.trim() }); }} /></Row>
       </Group>
 

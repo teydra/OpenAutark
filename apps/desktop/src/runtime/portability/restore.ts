@@ -22,6 +22,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { RestoreStatus } from '../../shared/model/restore.ts';
 import type { Logger } from '../contracts.ts';
+import { LOCAL_PROFILE_FILE } from '../../shared/model/companies.ts';
 import { AGENT_SKILLS, DB_FILE, EXPORT_SECRETS, MACHINE_KEY_FILE, MANIFEST_FILE, WORKSPACE_SKILLS, checkBackup, stamp } from './backup.ts';
 import { carryOver, forgetBound } from './machine-bound.ts';
 
@@ -149,7 +150,7 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
   if (!options.workspace && (sharedSkills || agentSkills)) {
     throw new WorkforceError('conflict', 'Restore requires a workspace for the backed-up skills.');
   }
-  const entries = contents.filter(name => !NOT_DATA.has(name) && !source.files.includes(name));
+  const entries = contents.filter(name => name.toLowerCase() !== LOCAL_PROFILE_FILE && !NOT_DATA.has(name) && !source.files.includes(name));
   if (entries.some(name => name.endsWith('.workforce-lock') || name.endsWith(REPLACING) ||
       name.startsWith('before-') || [RESTORE_MARKER, RESULT_FILE, 'backups'].includes(name))) {
     throw new WorkforceError('conflict', 'Backup contains reserved recovery entries.');
