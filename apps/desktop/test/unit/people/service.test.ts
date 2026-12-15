@@ -20,8 +20,6 @@ test('the owner is the first person; a new person is created, audited and listed
   assert.equal(anna.managerId, 'human');
   const list = await r.owner.call<Person[]>('people.list');
   assert.deepEqual(list.map((person) => [person.name, person.owner]), [['Mara', true], ['Anna Berg', false]]);
-  const audit = await r.owner.call<Array<{ action: string }>>('people.audit', { id: anna.id });
-  assert.deepEqual(audit.map((line) => line.action), ['created']);
   await assert.rejects(r.owner.call('people.save', { id: anna.id, managerId: anna.id }), /themselves/);
   await assert.rejects(r.owner.call('people.save', { id: 'human', managerId: anna.id }), /top of the organisation/);
 });

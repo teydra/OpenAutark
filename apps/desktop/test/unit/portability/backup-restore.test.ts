@@ -12,7 +12,7 @@ import path from 'node:path';
 import { copyEntry, isTempFile } from '../../../src/runtime/portability/backup.ts';
 import { applyPendingRestore, restorePending } from '../../../src/runtime/portability/restore.ts';
 import { restoreStatus } from '../../../src/runtime/portability/service.ts';
-import { portabilityFixture, remember, SECRET_VALUE } from './fixture.ts';
+import { portabilityFixture, remember } from './fixture.ts';
 
 test('backup copies the data folder (not logins, logs, chats or old backups) and the workspace skills', async () => {
   const f = portabilityFixture({ fileDb: true });
@@ -137,19 +137,5 @@ test('a broken staged backup is refused once and the data stays', async () => {
     assert.equal(restorePending(f.paths.data), false);
     assert.ok(existsSync(path.join(f.paths.data, 'restore-failed.json')));
     assert.equal(restoreStatus({ paths: f.paths, host: {} } as never).last?.ok, false);
-  } finally { f.cleanup(); }
-});
-
-test('Export writes one redacted JSON file (Duplicate is the skill agent-duplicate, no method)', async () => {
-  const f = portabilityFixture();
-  try {
-    const source = f.org.create({ name: 'Vic', role: 'Video editor', instructions: `Cut fast. Key ${SECRET_VALUE}`, mode: 'video', createdBy: 'human' });
-    remember(f, source.id, 'Format', '9:16 for shorts');
-    const file = await f.portability.exportAgent(source.id);
-    const doc = JSON.parse(new TextDecoder().decode(await f.files.read(file.id)));
-    assert.equal(doc.format, 'workforce-agent');
-    assert.equal(doc.agent.role, 'Video editor');
-    assert.ok(!JSON.stringify(doc).includes(SECRET_VALUE), 'secret values are redacted');
-    assert.deepEqual(doc.knowledge.map((note: { title: string }) => note.title), ['Format']);
   } finally { f.cleanup(); }
 });

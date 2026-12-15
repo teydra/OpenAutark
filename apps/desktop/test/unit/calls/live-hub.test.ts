@@ -53,7 +53,7 @@ test('calls.state: at once on open, a role or a stop change; lines coalesce to o
   assert.equal(entry.state.caption.length, 6, 'the caption keeps its last six lines');
 });
 
-test('RPC: calls.stop stops and holds, calls.state shows it, calls.resume goes on; an unknown call is not_found', async (t) => {
+test('RPC: calls.state shows a call\'s live state, calls.resume goes on; an unknown call is not_found', async (t) => {
   const f = rpcFixture({ table: (() => { const table = new HandlerTable(); chats(table); callsLive(table); return table; })() });
   t.after(f.cleanup);
   f.org.add(agent('ag_ava', 'Ava'));
@@ -67,17 +67,16 @@ test('RPC: calls.stop stops and holds, calls.state shows it, calls.resume goes o
   f.dispatcher.active = [{ agentId: 'ag_ava', runId: 'run_1', conversationId: 'task_1', taskId: 'task_1', note: '', startedAt: 0 }];
   const owner = new TestClient(f.server, OWNER);
 
-  assert.deepEqual(await owner.call('calls.stop', { callId: 'call_r' }), { stopped: ['ag_ava'] });
+  assert.deepEqual(await live.stops.stop(live.hub.entry('call_r')!, 'button', { id: 'human' }), ['ag_ava']); // a stop is said by voice; the same path
   assert.deepEqual(f.dispatcher.interrupts, [{ agentId: 'ag_ava', conversationId: 'task_1' }], "stopped in the chat its turn runs in (the task's)");
-  const state = await owner.call<CallLiveState>('calls.state', { callId: 'call_r' });
-  assert.equal(state.stop?.by, 'button');
+  assert.equal((await owner.call<CallLiveState>('calls.state', { callId: 'call_r' })).stop?.by, 'button');
   f.dispatcher.active = [];
   assert.deepEqual(await owner.call('calls.resume', { callId: 'call_r', note: 'Use the server' }), { resumed: ['ag_ava'] });
   const wake = f.wakeRows().find((row) => row.agent_id === 'ag_ava' && row.reason === 'manual');
   assert.ok(wake, 'woken on its task');
   assert.equal((await owner.call<CallLiveState>('calls.state', { callId: 'call_r' })).stop, undefined);
   assert.equal((await owner.request('calls.state', { callId: 'call_nope' })).error?.code, 'not_found');
-  assert.equal((await owner.request('calls.stop', {})).error?.code, 'bad_request');
+  assert.equal((await owner.request('calls.resume', {})).error?.code, 'bad_request');
 });
 
 function ctxOf(s: ReturnType<typeof liveSetup>, agentId: string): ToolContext {

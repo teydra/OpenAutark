@@ -54,6 +54,12 @@ const promptLines = (body) => body.split('\n').filter((line) => line.startsWith(
  * (inside strings only – the args have no arrays), so this turn neither runs it nor fills in "$task". */
 const hidden = (args) => JSON.stringify(args).replace(/[[\]$]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
+/** The org tree as the person sees it, from agents.list (managerId): roots, each with its reports. */
+const orgOf = (agents) => {
+  const node = (agent) => ({ agent, reports: agents.filter((other) => other.managerId === agent.id).map(node) });
+  return agents.filter((agent) => !agents.some((other) => other.id === agent.managerId)).map(node);
+};
+
 /** A waiter that never becomes an unhandled rejection when the test fails before awaiting it. */
 const later = (promise) => { promise.catch(() => undefined); return promise; };
 
@@ -77,7 +83,7 @@ test('hiring and delegation: the secretary at once, delegated work comes back to
   assert.equal(manager.managerId, undefined, 'the Manager reports to the person');
   assert.equal(manager.spaceId, undefined, 'the Manager spans all areas');
   assert.deepEqual(await client.call('spaces.list'), [], 'no space before the first hire of an area');
-  assert.deepEqual((await client.call('agents.org')).map((node) => [node.agent.id, node.reports.length]), [[manager.id, 0]]);
+  assert.deepEqual(orgOf(await client.call('agents.list')).map((node) => [node.agent.id, node.reports.length]), [[manager.id, 0]]);
   const keys = (await client.call('agents.templates')).map((template) => template.key);
   assert.ok(keys.includes('secretary') && keys.includes('web-developer'), 'both templates can be hired');
   const first = (await client.call('chats.list')).find((chat) => chat.members.some((member) => member.memberId === manager.id));
@@ -96,7 +102,7 @@ test('hiring and delegation: the secretary at once, delegated work comes back to
   assert.equal((await client.call('agents.list')).filter((agent) => agent.template === 'secretary').length, 1, 'one secretary');
   const privateSpace = (await client.call('spaces.list')).find((space) => space.id === secretary.spaceId);
   assert.deepEqual([privateSpace?.kind, privateSpace?.name, created.space], ['private', 'Private', 'Private'], 'she works in the Private space');
-  const roots = await client.call('agents.org');
+  const roots = orgOf(await client.call('agents.list'));
   assert.deepEqual(roots.map((node) => node.agent.id).sort(), [manager.id, secretary.id].sort(), 'two roots: the Manager and the Secretary');
   assert.equal(roots.find((node) => node.agent.id === manager.id).reports.length, 0, 'she is not in the Manager\'s branch');
 
@@ -150,7 +156,7 @@ test('hiring and delegation: the secretary at once, delegated work comes back to
 
   // Its giver hears how it ended (tasks/lifecycle.ts tellGiver): the person, with a 'done' notice on the task.
   assert.equal((await notice).taskId, done.id);
-  const tree = await client.call('agents.org');
+  const tree = orgOf(await client.call('agents.list'));
   assert.deepEqual(tree.find((node) => node.agent.id === manager.id).reports.map((node) => node.agent.id), [dev.id]);
   assert.equal((await client.call('todos.list')).filter((task) => task.widget?.type === 'approve').length, 0, 'no approval card anywhere');
 });
@@ -186,7 +192,7 @@ test('scale: 30 agents in 3 spaces under 3 managers', { timeout: FILE_LIMIT_MS }
 
   // Reads with 30 agents stay fast.
   const reads = {};
-  for (const method of ['agents.list', 'agents.org', 'spaces.list', 'chats.list']) {
+  for (const method of ['agents.list', 'spaces.list', 'chats.list']) {
     const { value, ms } = await timed(() => client.call(method));
     reads[method] = value;
     timings[method] = ms;
@@ -200,7 +206,7 @@ test('scale: 30 agents in 3 spaces under 3 managers', { timeout: FILE_LIMIT_MS }
   assert.deepEqual([perSpace(spaces.Acme), perSpace(spaces.Studio), perSpace(spaces.Lab), all.filter((agent) => !agent.spaceId).length], [19, 6, 4, 1]);
 
   // Org depth and counts: the Manager → 3 managers → 25 reports → 1 report of a report.
-  const tree = reads['agents.org'];
+  const tree = orgOf(all);
   const levels = [];
   const walk = (nodes, depth) => { for (const node of nodes) { levels[depth] = (levels[depth] ?? 0) + 1; walk(node.reports, depth + 1); } };
   walk(tree, 0);

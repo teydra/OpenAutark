@@ -9,14 +9,10 @@
 // Never: business logic (people/service.ts) or any person access the variants do not check.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { Avatar } from '../../../shared/model/org.ts';
-import type { Person, PersonChat, PersonScopes } from '../../../shared/model/people.ts';
+import type { Person, PersonScopes } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import '../../contracts/people.ts';
-import { chatIdsOf } from '../../people/access.ts';
-import { memberName } from '../../chat/titles.ts';
-import { displayTitle } from '../../../shared/text/chat-names.ts';
 import { registerPersonBase } from '../../people/rpc-base.ts';
 import { registerPersonChats } from '../../people/rpc-chats.ts';
 import { registerPersonTasks } from '../../people/rpc-tasks.ts';
@@ -24,7 +20,7 @@ import { registerPersonPane } from '../../people/rpc-pane.ts'; // the tabs share
 import type { PeopleService, SaveInput } from '../../people/service.ts';
 import { viewPerson } from '../../people/perspective.ts';
 import { actorOf, personOf, type Actor } from '../actor.ts';
-import { id, input, onlyKeys, optNum, optObj, optOneOf, optText } from '../params.ts';
+import { id, input, onlyKeys, optObj, optOneOf, optText } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
 export function peopleOf(services: RuntimeServices): PeopleService {
@@ -56,26 +52,6 @@ function target(ctx: HandlerContext, who: Actor, idOf: string): string {
 
 /** F13: a person as the CEO who manages them sees them – whole, ids in her view; the owner's as stored. */
 const seenBy = (who: Actor, person: Person): Person => (who.person ? viewPerson(who.id, person, true) : person);
-
-/** A person's chats as metadata (titles and member names): the current ones, and the ones they left that the owner is not in
- *  (marked `left` – the owner may take such a chat over by joining, PersonDetails.tsx). */
-function chatsOf(services: RuntimeServices, personId: string): PersonChat[] {
-  const people = peopleOf(services);
-  const name = (memberId: string) => people.nameOf(memberId) ?? services.org.get(memberId)?.name ?? 'Former member';
-  const current = chatIdsOf(services.db, personId);
-  const withoutOwner = (chatId: string) => !services.chats.members(chatId).some((member) => member.memberId === HUMAN_ID && !member.leftAt);
-  const former = services.db.all<{ conversation_id: string }>('SELECT conversation_id FROM members WHERE member_id = ? AND left_at IS NOT NULL', [personId])
-    .map((row) => String(row.conversation_id)).filter((chatId) => !current.has(chatId) && withoutOwner(chatId));
-  return [...current, ...former].map((chatId) => {
-    const chat = services.chats.get(chatId);
-    const members = services.chats.members(chatId);
-    return chat && {
-      // B-050 K2: its title, else (a default 1:1 or an untitled group stores none) named as the person sees it.
-      id: chat.id, title: chat.title.trim() || displayTitle(chat, members.filter((member) => !member.leftAt), personId, (memberId) => memberName(services, memberId)), members: members.map((member) => name(member.memberId)), withOwner: members.some((member) => member.memberId === HUMAN_ID),
-      ...(current.has(chatId) ? {} : { left: true }),
-    };
-  }).filter((entry): entry is PersonChat => Boolean(entry));
-}
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- the owner (admin)
@@ -131,28 +107,6 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     return seenBy(who, peopleOf(ctx.services).removeDevice(target(ctx, who, id(o)), id(o, 'deviceId'), who.id));
   });
-  table.add('people.audit', { agent: 'open', secure: true, person: 'ceo', params: {
-    type: 'object',
-    description: 'Owner: a person\'s audit lines, newest first.',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 }, limit: { type: ['integer', 'null'], minimum: 1, maximum: 500 } },
-  } }, (params, ctx) => {
-    const who = actorOf(ctx);
-    const o = input(params);
-    const lines = peopleOf(ctx.services).audit(target(ctx, who, id(o)), optNum(o, 'limit', { min: 1, max: 500 }));
-    return who.person ? lines.map((line) => ({ ...line, actor: who.view(line.actor) })) : lines;
-  });
-  // F13: of a member's chats with the owner, a CEO gets only those she reads (his own stay his, titles included).
-  table.add('people.chats', { agent: 'open', secure: true, person: 'ceo', params: {
-    type: 'object',
-    description: 'Owner (admin): a person\'s chats as metadata – titles and members, never messages.',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-  } }, (params, ctx) => {
-    const who = actorOf(ctx);
-    const personId = target(ctx, who, id(input(params)));
-    peopleOf(ctx.services).require(personId);
-    return chatsOf(ctx.services, personId).filter((entry) => !who.person || !entry.withOwner || who.access(entry.id) !== undefined);
-  });
-
   // ---------------------------------------------------------------- what a person's device may call
   registerPersonBase(table);
   registerPersonChats(table);

@@ -39,8 +39,8 @@ async function withCeo() {
   return { r, anna, ben, saved, scope, ceo };
 }
 
-const CEO_ONLY = ['agents.archive', 'agents.create', 'agents.instructions', 'agents.newPortrait', 'agents.restore', 'agents.templates', 'agents.update',
-  'people.audit', 'people.chats', 'people.remove', 'people.removeDevice', 'people.revoke', 'people.save'];
+const CEO_ONLY = ['agents.archive', 'agents.create', 'agents.instructions', 'agents.newPortrait', 'agents.restore', 'agents.templates', 'agents.update', 'agents.voices',
+  'people.remove', 'people.removeDevice', 'people.revoke', 'people.save'];
 
 test('the owner makes a person CEO: top of the org, every space, and their device scope carries the role', async (t) => {
   const { r, anna, ben, saved, scope } = await withCeo();
@@ -76,7 +76,7 @@ test('session.info: a CEO gets exactly the CEO methods more than a member – ne
   const table = createHandlerTable();
   const ceoScope: PersonScope = { kind: 'person', personId: 'per_aaaaaaaa', deviceId: 'd', tokenId: 't', secure: true, role: 'ceo' };
   for (const method of ['accounts.list', 'accounts.add', 'accounts.login', 'secrets.list', 'secrets.save', 'secrets.export', 'secrets.capture',
-    'spend.list', 'settings.get', 'settings.update', 'remote.state', 'remote.decide', 'devices.list', 'pwa.state', 'models.setPolicy', 'feedback.inboxList']) {
+    'settings.get', 'settings.update', 'remote.state', 'remote.decide', 'devices.list', 'pwa.state', 'models.setPolicy', 'feedback.inboxList']) {
     const entry = table.get(method);
     if (!entry) continue; // a method this build does not have
     if (method === 'settings.get') { assert.ok(allowedScope(entry.rule, ceoScope), 'settings.get answers defaults with their name (personSettings)'); continue; }

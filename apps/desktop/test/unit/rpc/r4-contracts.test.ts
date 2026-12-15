@@ -1,4 +1,4 @@
-// R4 contracts on the RPC surface: media.*, agents.export, system.backup/restore
+// R4 contracts on the RPC surface: media.*, system.backup/restore
 // and bridges.* are registered with the right scopes, check their params and hand clean input
 // to RpcExtras (media, portability, bridges); media.upserted / bridge.upserted travel on the
 // right topics.
@@ -18,8 +18,7 @@ import type { Bridge } from '../../../src/shared/model/bridges.ts';
 import type { MediaInfo } from '../../../src/shared/model/media.ts';
 
 const FILE = 'a'.repeat(64);
-const TOKEN = ['123456789', 'AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw'].join(':'); // a made-up bot token (bot id 123456789), joined so it does not look like one
-const R4_METHODS = ['agents.export', 'bridges.connectTelegram', 'bridges.disconnect', 'bridges.list',
+const R4_METHODS = ['bridges.disconnect', 'bridges.list',
   'media.describe', 'media.list', 'system.backup', 'system.restore'];
 
 const MEDIA: MediaInfo = { fileId: FILE, conversationId: 'ch_1', kind: 'image', mime: 'image/png', name: 'a.png', createdAt: 1, updatedAt: 1 };
@@ -31,11 +30,10 @@ function fixture() {
   const extras = {
     media: { list: record('media.list', [MEDIA]), describe: record('media.describe', MEDIA), get: record('media.get', MEDIA) },
     portability: {
-      exportAgent: record('exportAgent', Promise.resolve({ id: FILE })),
       backup: record('backup', Promise.resolve({ path: '/b', bytes: 1 })),
       restore: record('restore', Promise.resolve({ ok: true, restartRequired: true })),
     },
-    bridges: { list: record('bridges.list', [BRIDGE]), connectTelegram: record('connectTelegram', Promise.resolve(BRIDGE)), disconnect: record('disconnect', undefined) },
+    bridges: { list: record('bridges.list', [BRIDGE]), disconnect: record('disconnect', undefined) },
   } as unknown as RpcExtras;
   const table = createHandlerTable();
   const ctx: HandlerContext = { scope: { kind: 'owner', person: true }, services: {} as RuntimeServices, extras, topics: new Set(), signal: new AbortController().signal };
@@ -54,7 +52,7 @@ async function rejectsParam(promise: Promise<unknown>, param: string, secret?: s
   });
 }
 
-test('media and agent transfer for every phone; backups and bridges over a secure transport only (Einfach-Runde 2)', () => {
+test('media for every phone; backups and bridges over a secure transport only (Einfach-Runde 2)', () => {
   const { table } = fixture();
   const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_x', secure });
   for (const method of R4_METHODS) {
@@ -63,8 +61,7 @@ test('media and agent transfer for every phone; backups and bridges over a secur
   }
   for (const method of ['media.list', 'media.describe']) assert.ok(allowedScope(table.get(method)!.rule, device(false)), `${method} for every phone`);
   assert.equal(table.get('agents.derive'), undefined, 'Duplicate is the skill agent-duplicate, not a method');
-  assert.ok(allowedScope(table.get('agents.export')!.rule, device(false)), 'agents.export for every phone');
-  for (const method of ['bridges.connectTelegram', 'bridges.disconnect', 'bridges.list', 'system.backup', 'system.restore']) {
+  for (const method of ['bridges.disconnect', 'bridges.list', 'system.backup', 'system.restore']) {
     assert.ok(allowedScope(table.get(method)!.rule, device(true)), `${method}: a secure phone`);
     assert.ok(!allowedScope(table.get(method)!.rule, device(false)), `${method}: never over plain LAN http`);
   }
@@ -105,15 +102,6 @@ test('R41 media.thumb: every phone may ask; a checked file id reaches the librar
   await rejectsParam(call('media.thumb', { fileId: FILE, size: 400 }), 'params.size');
 });
 
-test('agent portability handlers check ids and pass defaults', async () => {
-  const { call, last } = fixture();
-  await call('agents.export', { id: 'ag_1' });
-  assert.deepEqual(last(), { fn: 'exportAgent', args: ['ag_1', { includeKnowledge: true }] });
-  await call('agents.export', { id: 'ag_1', includeKnowledge: false });
-  assert.deepEqual(last()?.args, ['ag_1', { includeKnowledge: false }]);
-  await rejectsParam(call('agents.export', { id: 'ag_1', knowledge: true }), 'params.knowledge');
-});
-
 test('backup and restore take absolute paths only', async () => {
   const { call, last } = fixture();
   await call('system.backup');
@@ -125,19 +113,6 @@ test('backup and restore take absolute paths only', async () => {
   assert.deepEqual(await call('system.restore', { path: path.join(dir, 'b.zip') }), { ok: true, restartRequired: true });
   await rejectsParam(call('system.restore', { path: 'b.zip' }), 'path');
   await rejectsParam(call('system.restore', {}), 'path');
-});
-
-test('bridges.connectTelegram takes exactly one of botToken / secretId and never echoes the token', async () => {
-  const { call, last } = fixture();
-  assert.deepEqual(await call('bridges.connectTelegram', { conversationId: 'ch_1', botToken: ` ${TOKEN} `, externalChatId: ' -100123 ' }), BRIDGE);
-  assert.deepEqual(last(), { fn: 'connectTelegram', args: [{ conversationId: 'ch_1', externalChatId: '-100123', botToken: TOKEN }] });
-  await call('bridges.connectTelegram', { conversationId: 'ch_1', secretId: 'sec_1', externalChatId: '@my_channel' });
-  assert.deepEqual(last()?.args, [{ conversationId: 'ch_1', externalChatId: '@my_channel', secretId: 'sec_1' }]);
-  await rejectsParam(call('bridges.connectTelegram', { conversationId: 'ch_1', externalChatId: '42' }), 'botToken');
-  await rejectsParam(call('bridges.connectTelegram', { conversationId: 'ch_1', botToken: TOKEN, secretId: 'sec_1', externalChatId: '42' }), 'botToken', TOKEN);
-  await rejectsParam(call('bridges.connectTelegram', { conversationId: 'ch_1', botToken: 'secret-but-wrong', externalChatId: '42' }), 'botToken', 'secret-but-wrong');
-  await rejectsParam(call('bridges.connectTelegram', { conversationId: 'ch_1', botToken: TOKEN, externalChatId: 'some chat' }), 'externalChatId', TOKEN);
-  await rejectsParam(call('bridges.connectTelegram', { botToken: TOKEN, externalChatId: '42' }), 'conversationId', TOKEN);
 });
 
 test('bridges.list and bridges.disconnect delegate', async () => {

@@ -9,11 +9,11 @@ import type { ClientScope } from '../../shared/api/protocol.ts';
 import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
 import type { Device, PushConfig, PwaState } from '../../shared/model/devices.ts';
 import type { ModelPolicy } from '../../shared/model/providers.ts';
-import type { FileRef, ResourceState, Settings, SystemInfo } from '../../shared/model/system.ts';
+import type { ResourceState, Settings, SystemInfo } from '../../shared/model/system.ts';
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
-import type { Bridge, ConnectTelegramInput } from '../../shared/model/bridges.ts';
+import type { Bridge } from '../../shared/model/bridges.ts';
 
 export interface PwaApi {
   state(): Promise<PwaState>;
@@ -95,9 +95,8 @@ export interface MediaApi {
   get(fileId: string): MediaInfo | undefined;
 }
 
-/** Agent export, whole-installation backup/restore (src/runtime/portability). */
+/** Whole-installation backup/restore (src/runtime/portability). */
 export interface PortabilityApi {
-  exportAgent(id: string, opts: { includeKnowledge?: boolean }): Promise<FileRef>;
   backup(dir?: string): Promise<{ path: string; bytes: number }>;
   restore(path: string): Promise<{ ok: true; restartRequired: true }>;
 }
@@ -105,7 +104,6 @@ export interface PortabilityApi {
 /** Chat bridges to external messengers (src/runtime/bridges/service.ts Bridges). */
 export interface BridgesApi {
   list(conversationId?: string): Bridge[];
-  connectTelegram(input: ConnectTelegramInput): Promise<Bridge>;
   disconnect(id: string): void;
 }
 

@@ -1,4 +1,4 @@
-// RPC handlers: spaces, agents (list/get/org tree/templates/hire/update/archive/restore), live
+// RPC handlers: spaces, agents (list/get/templates/hire/update/archive/restore), live
 // activity, run audit (runs, items) and cancelling a run. agents.update also checks that an image
 // avatar is a stored image and that 'Works on' names this PC (stored as none) or a linked PC (O6) – Umzug 21.11.2026:
 // not one of my PCs that cannot be reached now (the agent's record could not go; agents/move.ts moveRefused, as the tool).
@@ -30,7 +30,7 @@
 import { HOME_MAX_CHARS, MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
+import { id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import { staleBase } from '../../root/text-doc.ts';
 import { readAgentLog } from '../../runs/log.ts';
 import { rawContext } from '../../context/raw.ts';
@@ -48,6 +48,7 @@ import { viewAgent } from '../../people/perspective.ts';
 import { presenceOf } from '../../idle/presence.ts';
 import { giveOwnFaceTask } from '../../org/own-face.ts';
 import type { OpenWork } from '../../../shared/api/events.ts';
+import { voiceList } from '../../org/voices.ts';
 
 const SPACE_KINDS = ['company', 'brand', 'private', 'custom'] as const;
 /** Fields the human may change through agents.update (identity, org place, model policy, the pause switch). */
@@ -85,10 +86,6 @@ export function register(table: HandlerTable): void {
     if (sort !== undefined) space.sort = sort;
     return ctx.services.org.saveSpace(space);
   });
-  table.add('spaces.archive', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
-    ctx.services.org.archiveSpace(id(input(params)));
-    return { ok: true };
-  });
 
   // ---------------------------------------------------------------- agents
   table.add('agents.list', { agent: 'open', person: 'member', params: { type: 'object', properties: { includeArchived: { type: ['boolean', 'null'] } } } }, (params, ctx) => {
@@ -111,7 +108,8 @@ export function register(table: HandlerTable): void {
   // Everything the model reads, the owner's chats with it included: the owner only.
   table.add('agents.context', { agent: 'person', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) =>
     ({ parts: await rawContext(ctx.services, ctx.services.org.require(id(input(params))).id) }));
-  table.add('agents.org', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.org.tree());
+  // 3.4.24: the voices this company's calls can speak, each with who has it now (agents.update voice "auto" picks one).
+  table.add('agents.voices', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => voiceList(ctx.services));
   table.add('agents.templates', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => { stillHere(ctx); return ctx.services.org.templates(); });
   // F13: a CEO's hire names an agent as manager (org/hire.ts); a person manager (in her view) is set right after it, the owner is the top.
   table.add('agents.create', { agent: 'team', person: 'ceo', params: {

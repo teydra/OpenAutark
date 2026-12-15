@@ -124,7 +124,6 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'accounts.try', // B-051 (owner): one tiny real turn on one account (handler: accounts/try-rpc.test.ts)
     'accounts.running', // 06.12.2026: running turns per account on Settings › Models (accounts/account-view.test.ts)
     'models.uses', 'models.setUse', // what each use resolves to now (models/uses.test.ts) – the owner and the secure phone, like accounts.*
-    'spend.list',
     'secrets.list', 'secrets.save', 'secrets.delete', 'secrets.capture',
     'secrets.fromMessage', // 16.11.2026: a key or a marked piece of a message into the catalog (secrets/text-capture.test.ts)
     'secrets.groups', 'secrets.saveGroup', 'secrets.deleteGroup', // X05
@@ -164,20 +163,6 @@ test('a phone on plain LAN http reaches the plain methods; secrets and accounts 
   assert.deepEqual(await call('theme.get', undefined, PHONE), { css: ':root { --accent: teal; }' }, 'every device reads the look');
   const employee: ClientScope = { kind: 'person', personId: 'per_anna000000', deviceId: 'dev_anna00000001', tokenId: 'tok_1' };
   assert.deepEqual(await call('theme.get', undefined, employee), { css: ':root { --accent: teal; }' }, "an employee's device too");
-});
-
-test('spend.list reads the ledger newest first with filters', async () => {
-  const { call, db } = setup();
-  const insert = (id: string, agent: string, amount: number, at: number) => db.run('INSERT INTO spend (id, agent_id, amount, currency, kind, ref, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, agent, amount, 'EUR', 'purchase', at === 3 ? 'order-7' : null, at]);
-  insert('spd_a', 'ag_a', 10, 1);
-  insert('spd_b', 'ag_b', 5.5, 2);
-  insert('spd_c', 'ag_a', 2, 3);
-  const all = await call('spend.list');
-  assert.deepEqual(all.map((entry: { id: string }) => entry.id), ['spd_c', 'spd_b', 'spd_a']);
-  assert.deepEqual(all[0], { id: 'spd_c', agentId: 'ag_a', amount: 2, currency: 'EUR', kind: 'purchase', ref: 'order-7', createdAt: 3 });
-  assert.equal(all[1].ref, undefined);
-  assert.deepEqual((await call('spend.list', { agentId: 'ag_a', since: 2 })).map((entry: { id: string }) => entry.id), ['spd_c']);
-  await rejectsCode(call('spend.list', { since: -1 }), 'bad_request');
 });
 
 test('secrets never leave the runtime: list/save return metadata only', async () => {
@@ -324,8 +309,6 @@ test('DEV2: the permissions tier needs a secure transport; a secure owner device
   assert.equal(named('secrets.save').length, 2, 'secure owner-device update reaches the vault');
   await call('secrets.delete', { id: 'sec_1' }, FULL_SECURE);
   await rejectsCode(call('secrets.export', {}, FULL_LAN), 'forbidden'); // the plaintext file never over plain LAN http
-  assert.deepEqual(await call('spend.list', undefined, FULL_SECURE), []);
-  await rejectsCode(call('spend.list', undefined, FULL_LAN), 'forbidden');
 });
 
 test('B-083 models.setPolicy: an agent\'s start model names who set it; an unchanged pin keeps its origin, Auto carries none', async () => {

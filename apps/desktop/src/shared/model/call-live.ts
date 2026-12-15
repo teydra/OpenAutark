@@ -410,8 +410,6 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** P2. The call's live state. */
     'calls.state': { params: { callId: string }; result: CallLiveState };
-    /** P2. The Stop button: the in-call agents' turns stop and hold (DESIGN §5.5). */
-    'calls.stop': { params: { callId: string }; result: { stopped: string[] } };
     /** P2. Continue after a stop; note: what the person typed, if anything. */
     'calls.resume': { params: { callId: string; note?: string }; result: { resumed: string[] } };
     /** P3. The person's tap: bring in, send to background, remove, let a knocking agent in (in) or not (out). */

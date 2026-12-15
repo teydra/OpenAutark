@@ -1,8 +1,8 @@
 // The owner's Telegram account on a bridge (src/runtime/bridges/owner-link.ts) against the fake Bot API, the real
 // ChatService on SQLite and an in-memory vault: "Link my Telegram" codes (8 characters, 10 minutes, single use, memory
 // only), /link from the owner's account (stored, confirmed once, never posted), that account's messages posting as the
-// human (never echoed), bots/channels/other chats never linking, unlink, disconnect and restart – plus the two RPC
-// methods. A real bot stays a manual check.
+// human (never echoed), bots/channels/other chats never linking, unlink, disconnect and restart. A real bot stays a
+// manual check.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,11 +12,6 @@ import type { Bridge, OwnerLinkCode } from '../../../src/shared/model/bridges.ts
 import { OWNER_LINK_CODE_MS } from '../../../src/shared/model/bridges.ts';
 import { linkCommand, linkedText, normalizeCode, privateChatOwner } from '../../../src/runtime/bridges/owner-link.ts';
 import { newestPrivateChat } from '../../../src/runtime/bridges/tools.ts';
-import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { allowedScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
-import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { GROUP_ID, OWNER_TG, TOKEN, delivered, ownerSetup, until } from './fake-telegram.ts';
 
 const CONFIRM = linkedText('Sam');
@@ -223,33 +218,6 @@ test('linkOwner refuses unknown bridges and channels', async () => {
   } finally {
     s.bridges.stop();
   }
-});
-
-test('RPC: bridges.linkOwner / unlinkOwner are owner only and take exactly { id }', async () => {
-  const calls: Array<[string, string]> = [];
-  const code: OwnerLinkCode = { bridgeId: 'br_1', code: 'ABCDEFGH', expiresAt: 1 };
-  const bridge: Bridge = { id: 'br_1', kind: 'telegram', conversationId: 'ch_1', externalChatId: '42', status: 'connected', createdAt: 1, updatedAt: 1 };
-  const extras = {
-    bridges: {
-      list: () => [], connectTelegram: async () => bridge, disconnect: () => undefined,
-      linkOwner: (id: string) => { calls.push(['linkOwner', id]); return code; },
-      unlinkOwner: (id: string) => { calls.push(['unlinkOwner', id]); return bridge; },
-    },
-  } as unknown as RpcExtras;
-  const table = createHandlerTable();
-  const ctx: HandlerContext = { scope: { kind: 'owner', person: true }, services: {} as RuntimeServices, extras, topics: new Set(), signal: new AbortController().signal };
-  const call = async (method: string, params?: unknown) => table.get(method)!.handler(params as never, ctx);
-  const device = (secure: boolean): ClientScope => ({ kind: 'device', deviceId: 'dev_x', secure });
-  for (const method of ['bridges.linkOwner', 'bridges.unlinkOwner']) {
-    assert.ok(allowedScope(table.get(method)!.rule, { kind: 'owner' }), method);
-    assert.ok(allowedScope(table.get(method)!.rule, device(true)), `${method}: the owner's phone over a secure transport (Einfach-Runde 2)`);
-    assert.ok(!allowedScope(table.get(method)!.rule, device(false)), `${method}: bot tokens never over plain LAN http`);
-  }
-  assert.deepEqual(await call('bridges.linkOwner', { id: 'br_1' }), code);
-  assert.deepEqual(await call('bridges.unlinkOwner', { id: 'br_1' }), bridge);
-  assert.deepEqual(calls, [['linkOwner', 'br_1'], ['unlinkOwner', 'br_1']]);
-  await assert.rejects(call('bridges.linkOwner', { id: 'br_1', code: 'X' }), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
-  await assert.rejects(call('bridges.unlinkOwner', {}), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
 });
 
 test('a private chat with the bot is the owner\'s without a link; telegram.connect picks the newest private chat', () => {

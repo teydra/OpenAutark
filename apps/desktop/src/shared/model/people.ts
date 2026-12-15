@@ -164,10 +164,6 @@ declare module '../api/methods.ts' {
     'people.remove': { params: { id: string }; result: { ok: true } };
     /** Owner: removes one device of a person (its token stops working at once). */
     'people.removeDevice': { params: { id: string; deviceId: string }; result: Person };
-    /** Owner: a person's audit lines, newest first. */
-    'people.audit': { params: { id: string; limit?: number }; result: PersonAudit[] };
-    /** Owner (admin): a person's chats as metadata – titles and members, never messages. */
-    'people.chats': { params: { id: string }; result: PersonChat[] };
   }
 }
 

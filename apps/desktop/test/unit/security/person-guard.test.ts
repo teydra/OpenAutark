@@ -169,7 +169,7 @@ test('companies.tool: never from an agent\'s own wf; another company\'s runtime 
 test('declared needs: families, single methods and the paths', () => {
   assert.deepEqual(methodNeed('tasks.create', {}), { kind: 'open' });
   assert.deepEqual(methodNeed('skills.save', {}), { kind: 'switch', capability: 'setup' });
-  assert.deepEqual(methodNeed('bridges.connectTelegram', {}), { kind: 'switch', capability: 'accounts' });
+  assert.deepEqual(methodNeed('secrets.save', {}), { kind: 'switch', capability: 'accounts' });
   assert.deepEqual(methodNeed('browser.navigate', {}), { kind: 'switch', capability: 'web' });
   assert.deepEqual(methodNeed('phoneUse.attach', {}), { kind: 'switch', capability: 'phone' });
   assert.deepEqual(methodNeed('files.writePath', { path: 'x', device: 'pc2' }), { kind: 'switch', capability: 'write', path: 'x' }, 'another PC\'s path keeps its path (REVIEW-2 3)');

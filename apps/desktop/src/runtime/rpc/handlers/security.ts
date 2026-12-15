@@ -11,9 +11,9 @@
 // owner's own fill answer).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { SecretInfo, SpendEntry } from '../../../shared/model/security.ts';
+import type { SecretInfo } from '../../../shared/model/security.ts';
 import type { SecretGroup, SecretGroupFieldInput, SecretGroupKind } from '../../../shared/model/security.ts'; // X05
-import { bad, id, ids, input, oneOf, onlyKeys, optId, optIds, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
+import { bad, id, ids, input, oneOf, onlyKeys, optId, optIds, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { importSecrets, importParsed, startReview, type SecretImportResult } from '../../secrets/import.ts';
@@ -34,7 +34,7 @@ import { findSource, listBrowserSources, readSource, thisPc } from '../../secret
 import { FIELD_KINDS, SECRET_KINDS } from '../../secrets/groups.ts';
 
 const GROUP_KINDS: readonly SecretGroupKind[] = ['login', 'card', 'other'];
-const SPEND_LIMIT = 1000;
+
 
 const isPlain = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -81,34 +81,10 @@ function groupFields(o: Obj): SecretGroupFieldInput[] | undefined {
   });
 }
 
-interface SpendRow { id: string; agent_id: string; amount: number; currency: string; kind: SpendEntry['kind']; ref: string | null; created_at: number }
+
 
 export function register(table: HandlerTable): void {
   registerChatCapture(table);
-  // ---------------------------------------------------------------- money
-  table.add('spend.list', { agent: 'open', secure: true, params: {
-    type: 'object',
-    properties: { agentId: { type: ['string', 'null'], maxLength: 128 }, since: { type: ['integer', 'null'], minimum: 0 } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const agentId = optId(o, 'agentId');
-    const since = optNum(o, 'since', { min: 0 });
-    const where: string[] = [];
-    const args: Array<string | number> = [];
-    if (agentId) { where.push('agent_id = ?'); args.push(agentId); }
-    if (since !== undefined) { where.push('created_at >= ?'); args.push(since); }
-    const rows = ctx.services.db.all<SpendRow>(
-      `SELECT id, agent_id, amount, currency, kind, ref, created_at FROM spend${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, id DESC LIMIT ${SPEND_LIMIT}`,
-      args,
-    );
-    return rows.map((row): SpendEntry => {
-      const entry: SpendEntry = { id: row.id, agentId: row.agent_id, amount: Number(row.amount), currency: row.currency, kind: row.kind, createdAt: Number(row.created_at) };
-      if (row.ref !== null) entry.ref = row.ref;
-      return entry;
-    });
-  });
-
   // ---------------------------------------------------------------- secrets (metadata only)
   table.add('secrets.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.list().map((info) => publicSecret(info, held)); });
   table.add('secrets.save', { agent: 'accounts', secure: true, params: {
