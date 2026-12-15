@@ -22,7 +22,7 @@ import { toTask } from '../../shared/model/from-row.ts';
 type Row = Record<string, unknown>;
 
 /** Rows of the app itself, or of a source the person shows (alias `e`). */
-export const SHOWN = `(e.source_id = '${LOCAL_SOURCE_ID}' OR e.source_id IN (SELECT id FROM calendar_sources WHERE visible = 1))`;
+const SHOWN = `(e.source_id = '${LOCAL_SOURCE_ID}' OR e.source_id IN (SELECT id FROM calendar_sources WHERE visible = 1))`;
 const MIN = 60_000;
 /** A to-do row is at most this long, so a window looks this far back for one that reaches into it. */
 const LONGEST_MS = 24 * 60 * MIN;
@@ -131,12 +131,16 @@ export class CalendarRepo {
     return this.db.run('DELETE FROM calendar_events WHERE id = ?', [id]).changes > 0;
   }
 
-  /** The member's shown rows overlapping [from, to) – events and to-do rows – by start. */
-  inRange(ownerId: string, from: number, to: number): CalendarEvent[] {
-    const events = this.db.all<Row>(
+  eventsInRange(ownerId: string, from: number, to: number): CalendarEvent[] {
+    return this.db.all<Row>(
       `SELECT e.* FROM calendar_events e WHERE e.owner_id = ? AND e.start_at < ? AND e.end_at > ? AND ${SHOWN} ORDER BY e.start_at, e.end_at, e.id`,
       [ownerId, to, from],
     ).map(toEvent);
+  }
+
+  /** The member's shown rows overlapping [from, to) – events and to-do rows – by start. */
+  inRange(ownerId: string, from: number, to: number): CalendarEvent[] {
+    const events = this.eventsInRange(ownerId, from, to);
     const todos = this.todosInRange(ownerId, from, to).map((entry) => entry.row);
     return [...events, ...todos].sort((a, b) => a.startAt - b.startAt || a.endAt - b.endAt || a.id.localeCompare(b.id));
   }

@@ -75,9 +75,10 @@ test('personal calendar shows only visible events of the same local person, read
   const { app, other, entries } = fixture('calendar');
   profileLogins(app);
   const separate = other(createForProfile(app, entries(), { company: 'Private', name: 'Jamie' }));
-  for (const source of [other('company-2'), separate]) {
+  for (const source of [other('company-2'), other('company-3'), separate]) {
     const db = new DatabaseSync(path.join(source.dataDir, 'workforce.db'));
-    db.exec(`CREATE TABLE calendar_sources(id TEXT, visible INTEGER);
+    db.exec(`CREATE TABLE devices(name TEXT, self INTEGER, revoked_at INTEGER, kind TEXT, allow TEXT);
+      CREATE TABLE calendar_sources(id TEXT, visible INTEGER);
       CREATE TABLE calendar_events(id TEXT, owner_id TEXT, kind TEXT, start_at INTEGER, end_at INTEGER, source_id TEXT, title TEXT, external_id TEXT);
       INSERT INTO calendar_sources VALUES ('off',0),('on',1);
       INSERT INTO calendar_events VALUES
@@ -85,6 +86,10 @@ test('personal calendar shows only visible events of the same local person, read
         ('c','human','event',1,5,'off','Hidden',NULL), ('d','human','todo',1,5,'local','Task',NULL),
         ('e','company','event',1,5,'local','Company',NULL), ('f','someone','event',1,5,'local','Other',NULL),
         ('g','human','event',8,9,'local','Outside',NULL), ('h','human','event',1,5,'local','Local',NULL)`);
+    if (source.dataDir.endsWith('company-3')) {
+      db.exec(`INSERT INTO devices VALUES ('Work PC', 0, NULL, 'pc', '{"joinedAs":"employee"}');
+        UPDATE calendar_events SET title = 'Employer', external_id = NULL;`);
+    }
     db.close();
   }
   const list = personalCalendar(app, { events: [], tasks: [], staleSources: [], tz: 'UTC' }, 0, 7);
