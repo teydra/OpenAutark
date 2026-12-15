@@ -144,12 +144,10 @@ export interface ChatService {
   reconcileStreaming(): number;
 }
 
-/** Decides which agents a new message wakes (1:1, mentions, lead, decision model in groups). */
+/* Queued text consumes a pending id. Calls may explicitly route an already stored line without queuing it. */
 export interface DeliveryService {
-  onMessage(message: Message, evidence?: WakeInitiatorEvidence): void;
-  /** Addition (C3), optional so simple fakes stay valid: startup sweep after wakes.reconcile() – the newest
-   *  unanswered human/external message of a chat no agent has seen and nothing will wake for is delivered
-   *  again (without notifying the person again). Returns how many messages were delivered. */
+  onMessage(message: Message, evidence?: WakeInitiatorEvidence, source?: 'queued' | 'replay'): void;
+  /** Resume pending routing after wakes.reconcile(), without another notification. */
   recover?(): number;
 }
 // ------------------------------------------------------------------ tasks

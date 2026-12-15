@@ -82,7 +82,7 @@ test('a company agent never runs on her PC; a chat she starts there with one goe
 
   const delivered: string[] = [];
   const onMessage = a.h.services.delivery.onMessage.bind(a.h.services.delivery);
-  a.h.services.delivery.onMessage = (message) => { delivered.push(message.body); return onMessage(message); };
+  a.h.services.delivery.onMessage = (message, ...args) => { delivered.push(message.body); return onMessage(message, ...args); };
   const chat = e.h.chats.create({ agentIds: ['ag_mira'], createdBy: 'human' });
   await settle();
   e.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'Hallo Mira' });
@@ -91,6 +91,13 @@ test('a company agent never runs on her PC; a chat she starts there with one goe
   assert.ok(there, 'the chat reached the company');
   assert.deepEqual(a.h.db.all<{ member_id: string }>('SELECT member_id FROM members WHERE conversation_id = ? ORDER BY member_id', [chat.id]).map((m) => m.member_id), ['ag_mira', LENA]);
   assert.deepEqual(delivered, ['Hallo Mira'], 'delivered like a line from her phone');
+  a.h.services.delivery.onMessage = () => {}; // the company PC stops after the next two inserts
+  for (const body of ['One', 'Two']) e.h.chats.send({ conversationId: chat.id, authorId: 'human', body });
+  await settle();
+  a.h.services.delivery.onMessage = onMessage;
+  assert.equal(a.h.delivery.recover(), 2, 'from a member every new message counts, not just the newest');
+  assert.equal(a.h.delivery.recover(), 0);
+  assert.deepEqual(a.h.chats.messages(chat.id).filter(m => m.kind === 'text').map(m => m.body), ['Hallo Mira', 'One', 'Two']);
 });
 
 test('a chat with one of her own agents stays on her PC', async () => {

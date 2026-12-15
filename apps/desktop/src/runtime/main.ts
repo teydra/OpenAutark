@@ -122,8 +122,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   let asks = 0; // 10.12.2026: a permission ask from before the start has no call waiting for it – it leaves "Needs you" (security/service.ts)
   try { asks = s.security?.reconcile?.() ?? 0; } catch (error) { log.warn('security requests not reconciled', { error: String(error) }); }
   log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes, asks });
-  // C3: human/external messages a crash left without a wake (e.g. during the responder decision) are delivered once more.
-  try { log.info('redelivered unanswered messages', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
+  try { log.info('resumed pending deliveries', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
   // First run: the Manager. Rebuild B step 1 (12.12.2026): the Manager's 1:1 – untitled, named after the agent, so the person can
   // start talking right away – is the one default 1:1 made here (chat/direct.ts firstDirect; empty, unread nothing, wakes
   // nobody). Every other one is found or made on first open or first line (chats.direct), never at a hire or a start.

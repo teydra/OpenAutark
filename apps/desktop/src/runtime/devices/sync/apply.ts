@@ -13,7 +13,7 @@ import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
 import { Refused, type Ctx, type Kind, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
-import { wakeOnLines } from './line-wake.ts';
+import { deliveryMessage, queueDelivery } from '../../chat/delivery-recovery.ts';
 import type { DeviceSync } from './pull.ts';
 
 export const errorText = (error: unknown) => String((error as Error)?.message ?? error);
@@ -50,7 +50,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       if (line && !newer(wire, line, from, self)) continue;
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, ...(line ? { local: { at: line.at } } : {}) };
       const existed = sync.kinds.get(wire.k)!.has(wire.id);
-      const outcome = await write(sync, took.wire, ctx, existed, line);
+      const outcome = await write(sync, took, ctx, existed, line);
       if (outcome === 'same') continue;
       applied.push({ took, existed, ctx });
       if (outcome === 'partial') partial.push({ took, ctx });
@@ -63,10 +63,9 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   for (const { took, ctx } of partial) {
     const kind = sync.kinds.get(took.wire.k)!;
     const line = sync.feed.get(took.wire.k, took.wire.id)!;
-    try { if ((await write(sync, took.wire, ctx, true, undefined)) === 'partial') failed.push([took.wire.k, took.wire.id]); else sync.feed.put(kind.name, took.wire.id, line); } catch (error) { s.log.warn('synced thing not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
+    try { if ((await write(sync, took, ctx, true, undefined)) === 'partial') failed.push([took.wire.k, took.wire.id]); else sync.feed.put(kind.name, took.wire.id, line); } catch (error) { s.log.warn('synced thing not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
   }
   for (const item of applied) announce(sync, item.took, item.existed, item.ctx, self.id);
-  wakeOnLines(s, applied.filter(({ took, existed }) => took.scoped && took.wire.k === 'messages' && took.wire.s !== null && !existed).map(({ took }) => took.wire.id)); // the company's lines on a member's device
   for (const { took } of applied) for (const move of took.moves) if (took.wire.k === 'tasks' && took.wire.id === move.id) moveStatus(s, move, took.person!);
   if (first && from.user.role === 'ceo' && applied.some(({ took }) => took.wire.k === 'agents')) retireSeed(s, new DevicesRepo(s.db).get(from.id)?.pairedAt ?? s.clock.now());
   if (applied.length) sync.poke();
@@ -80,7 +79,7 @@ function valid(sync: DeviceSync, raw: unknown): raw is Wire {
 }
 
 /** Writes one line and notes it with the version it came with; 'same': what is here says the same already. */
-async function write(sync: DeviceSync, wire: Wire, ctx: Ctx, existed: boolean, line: Entry | undefined): Promise<'applied' | 'partial' | 'same'> {
+async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx, existed: boolean, line: Entry | undefined): Promise<'applied' | 'partial' | 'same'> {
   const kind = sync.kinds.get(wire.k)!;
   const { k, id, l, at, by, s: state } = wire;
   const gone = (value: State | null | undefined) => !value || Boolean(kind.removal?.(value));
@@ -105,6 +104,7 @@ async function write(sync: DeviceSync, wire: Wire, ctx: Ctx, existed: boolean, l
   return sync.s.db.tx(() => {
     if (state === null) { if (existed) void kind.drop(id, ctx); keep(null); return 'applied' as const; }
     const written = kind.write(id, state, ctx, existed) as Written;
+    if (k === 'messages' && !existed && (person || scoped)) queueDelivery(sync.s.db, id, scoped ? sync.s.clock.now() : undefined);
     return after(written, kind.read(id) as State | undefined);
   });
 }
@@ -117,8 +117,11 @@ function announce(sync: DeviceSync, took: Taken, existed: boolean, ctx: Ctx, sel
   try {
     if (took.scoped) takeSetup(s, { t: wire.k, id: wire.id, row: wire.s }, self); // the agent the company moved here: its SYSTEM.md
     sync.kinds.get(wire.k)!.emit(wire.id, ctx, existed);
-    // Written on a member's device, where no agent of this company runs: delivered here, like a line from their phone.
-    if (took.person && wire.k === 'messages' && !existed) { const message = s.chats.message(wire.id); if (message) s.delivery.onMessage(message); }
+    // From a member: like a local send. On their PC: only the newest unanswered company line.
+    if ((took.person || took.scoped) && wire.k === 'messages' && !existed) {
+      const message = deliveryMessage(s, wire.id, took.scoped);
+      if (message) s.delivery.onMessage(message, undefined, 'queued');
+    }
   } catch (error) {
     s.log.warn('synced thing not announced', { kind: wire.k, key: wire.id, error: errorText(error) });
   }

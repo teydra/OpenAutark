@@ -1,70 +1,34 @@
-// Startup sweep of chat delivery (C3, F-44): a message is committed in its own transaction before
-// delivery writes its wakes, and an un-addressed group message waits for the decision model – a
-// crash, quit or failed delivery in between leaves it unanswered. After wakes.reconcile() this
-// finds, per chat that has agent members (archived ones and tasks' threads too, C2), the newest non-silent text message
-// when it is human- or external-authored, younger than RECOVER_WINDOW_MS, above every agent
-// member's read cursor (no agent has seen it), no agent member has any wake for that chat and no
-// agent member has a run in that chat that started at or after it. That run took the message up:
-// a turn the person stopped (its empty bubble is removed and the cursor stays) or that failed
-// counts as answered. A run cut off by a crash, quit or urgent message is no exception – its
-// wake went back to the queue (wakes.reconcile/release), so the wake check already skips it.
-// The window keeps a first start after an update from waking agents for long-forgotten messages.
-// Owns: that selection rule. Never: wakes or notifies (DeliveryServiceImpl.recover delivers).
-
+// A text line and its pending id commit together. Delivery consumes the id with the routing decision, never the line.
+// Only fresh messages the PC is responsible for enter here, not updates or mirrored copies from another PC of mine.
 import type { Message } from '../../shared/model/chat.ts';
-import type { Run } from '../../shared/model/runs.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import type { Db } from '../db/database.ts';
 
-/** Older messages are not delivered again: a crash recovery, not a backlog. */
-export const RECOVER_WINDOW_MS = 3 * 24 * 60 * 60_000;
-/** Newest messages looked at per chat (status lines and task anchors in between are skipped). */
-const SCAN = 50;
-/** Newest runs looked at per agent (the journal's maximum page). */
-const RUNS = 500;
-
-export type RecoveryDeps = Pick<RuntimeServices, 'chats' | 'wakes' | 'clock'> & Partial<Pick<RuntimeServices, 'runs'>>;
-
-export function unansweredMessages(s: RecoveryDeps): Message[] {
-  const now = s.clock.now();
-  const wakeChats = new Map<string, Set<string>>(); // agent → chats it has a wake for (claimed or not)
-  const hasWake = (agentId: string, conversationId: string): boolean => {
-    let chats = wakeChats.get(agentId);
-    if (!chats) {
-      chats = new Set(s.wakes.list(agentId).flatMap(wake => (wake.conversationId ? [wake.conversationId] : [])));
-      wakeChats.set(agentId, chats);
-    }
-    return chats.has(conversationId);
-  };
-  const agentRuns = new Map<string, Run[]>(); // agent → its newest runs (newest first)
-  const tookUp = (agentId: string, conversationId: string, since: number): boolean => {
-    if (!s.runs) return false;
-    let runs = agentRuns.get(agentId);
-    if (!runs) {
-      try { runs = s.runs.list(agentId, RUNS); } catch { runs = []; } // without the journal: deliver again
-      agentRuns.set(agentId, runs);
-    }
-    return runs.some(run => run.conversationId === conversationId && (run.startedAt ?? -1) >= since);
-  };
-  const found: Message[] = [];
-  for (const chat of s.chats.list({ includeHidden: true, threads: true })) {
-    const agents = chat.members.filter(member => member.kind === 'agent' && !member.leftAt);
-    if (!agents.length) continue;
-    const newest = newestText(s.chats.messages(chat.id, { limit: SCAN }));
-    if (!newest || (newest.authorKind !== 'human' && newest.authorKind !== 'external')) continue;
-    if (now - newest.createdAt > RECOVER_WINDOW_MS) continue;
-    if (agents.some(member => member.readSeq >= newest.seq)) continue;
-    if (agents.some(member => hasWake(member.memberId, chat.id))) continue;
-    if (agents.some(member => tookUp(member.memberId, chat.id, newest.createdAt))) continue;
-    found.push(newest);
-  }
-  return found;
+export function queueDelivery(db: Db, id: string, scopedAt?: number): void {
+  // Judge a backlog line's age on arrival. It must not expire if the PC crashes before routing it.
+  const cutoff = scopedAt === undefined ? null : scopedAt - 3 * 86_400_000;
+  db.run(`INSERT INTO pending_deliveries(message_id, scoped)
+          SELECT id, ? IS NOT NULL FROM messages WHERE id=? AND kind='text' AND state!='streaming'
+          AND (? IS NULL OR (author_kind='human' AND silent=0 AND created_at>=?))`, [cutoff, id, cutoff, cutoff]);
 }
 
-/** The newest visible text message of a page (oldest first); an agent's failed or stopped reply counts. */
-function newestText(page: Message[]): Message | undefined {
-  for (let i = page.length - 1; i >= 0; i--) {
-    const message = page[i];
-    if (message.kind === 'text' && !message.silent && message.state !== 'streaming') return message;
+/** A company line on a member's PC is a backlog candidate until the whole batch (including read marks) lands.
+ * Admit only the newest unanswered human line. A crash before admission repeats this check, not a scan of all chats.
+ * Read just ids from the last page, never 50 complete messages per arriving line. */
+export function deliveryMessage(s: Pick<RuntimeServices, 'db' | 'chats'>, id: string, scoped: boolean): Message | undefined {
+  if (scoped) {
+    const admitted = s.db.run(`UPDATE pending_deliveries SET scoped=0 WHERE message_id=? AND scoped=1 AND EXISTS (
+      SELECT 1 FROM messages m WHERE m.id=pending_deliveries.message_id
+        AND (SELECT MAX(read_seq) FROM members WHERE conversation_id=m.conversation_id AND kind='agent' AND left_at IS NULL) < m.seq
+        AND m.id = (
+          SELECT id FROM (SELECT id, kind, silent, state, seq FROM messages WHERE conversation_id=m.conversation_id ORDER BY seq DESC LIMIT 50)
+          WHERE kind='text' AND silent=0 AND state!='streaming' ORDER BY seq DESC LIMIT 1
+        )
+    )`, [id]);
+    if (!admitted.changes) {
+      s.db.run('DELETE FROM pending_deliveries WHERE message_id=? AND scoped=1', [id]);
+      return;
+    }
   }
-  return undefined;
+  return s.chats.message(id);
 }
