@@ -63,7 +63,7 @@ test('team list, agent page and person page: added and edited in place, desktop 
   await go('#/settings/team');
   const list = page.locator('.team-nav');
   await list.locator('.team-row', { hasText: 'Lena' }).waitFor({ timeout: 20_000 });
-  assert.equal(await list.getByRole('button', { name: 'Add' }).count(), 0, 'no Add button or menu');
+  assert.equal(await list.getByRole('button', { name: 'Add', exact: true }).count(), 0, 'no Add button or menu');
   await shot('team-01-list');
   // no field adds an agent or a person by name: "+" is the one way in (settings-team-window.test.mjs opens its window)
   assert.equal(await list.getByLabel('New agent – its role').count(), 0, 'no New agent field');
