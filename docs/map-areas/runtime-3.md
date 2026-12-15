@@ -1,0 +1,27 @@
+- `runtime/github` - GitHub device-flow sign-in, one shared token secret, connected-app switch, and the once-asked "star?" card | worth a look: contracts/github.ts and star.ts (consent card) are product extras, small but separate from apps/oauth
+- `runtime/contracts.ts` - barrel re-exporting the contracts/ type files plus core RuntimeServices interface | worth a look: sits beside the runtime/contracts/ folder (22 files) – two places for one contract set
+- `runtime/waits` - the single `waitFor` mechanism: argument schema, deadline engine, file/process/chat probes, step wrapper
+- `runtime/chat-files` - exports chats to a folder format (chat.json plus monthly jsonl plus attachments by sha256)
+- `runtime/abilities` - computes the Settings abilities overview (speech, vision, etc.) from local facts; removes downloaded speech models
+- `runtime/runs` - run journal (durable audit of agent runs, tool items, idempotency keys) and the agent activity-log page reader | worth a look: store/runs.ts also is a repository for runs/run_items – two layers for the same tables
+- `runtime/main.ts` - runtime composition root: builds services, network, starts timers, monitors, bridges and peer listener
+- `runtime/day` - person's day settings/timezone, personal-assistant lookup, helper model runner, one keep-awake hold | worth a look: keep-awake.ts:1 plus main/power-source.ts and host-*.ts all touch power holds
+- `runtime/flow` - runtime timers and ordered "ways" fallback chain with staggered starts | worth a look: ways.ts and stagger.ts both describe themselves as "the one chain"; shared/flow also has timers
+- `runtime/patterns` - read-only team pattern library (built-in md files and old saved rows) with patterns.find/load tools | worth a look: library.ts says the Team > Patterns page that wrote rows is gone; only readers remain – likely leftover
+- `runtime/pointers` - in-memory last pointer per person/agent per surface, with rate-limited change events and RPC
+- `runtime/notify` - single path for "human should know": toast/OS push/web push, per-chat levels, merged "due" notice
+- `runtime/privacy` - data retention passes (old tool traces) and deleting a Claude Code account's native histories
+- `runtime/usage` - anonymous hourly usage counter written to Firestore via REST commit | worth a look: usage/service.ts:79 and library/hub.ts:190 and feedback/transport.ts:7 each speak Firestore REST separately
+- `runtime/onboarding` - first-run layer end, Manager's two opening chat lines, hold cards until first useful answer
+- `runtime/importers` - tiny YAML subset parser (front matter) used only by patterns/format.ts | worth a look: skills/frontmatter.ts:59 parseYamlSubset is a second YAML-subset parser; importers/yaml-lite.ts:139 parseYaml duplicates it
+- `runtime/feedback` - feedback receiving (developer company only), Firebase receiver config, bounded HTTP to Firestore | worth a look: receive.ts reads a service account to turn feedback into tasks; sending side is elsewhere – check CEO's "text goes to Firebase" simplicity
+- `runtime/entry-electron.ts` - utility-process entry: waits for init, builds runtime, serves MessagePorts to the UI
+- `runtime/host-electron.ts` - Electron host adapter: forwards host capabilities to main over parentPort
+- `runtime/host.ts` - interface of capabilities only the host process can provide (notify, power, encryption, open)
+- `runtime/offers` - one registry/rule for cards Autark offers by itself (password, star), one at a time
+- `runtime/host-node.ts` - headless host: file-key secret encryption, OS opener, inert notify/power answers
+- `runtime/notes` - one shared Markdown note per chat, last write wins, versioned with update event
+- `runtime/cli.ts` - headless runtime launcher for worker PCs, dev and e2e tests
+- `runtime/idle` - derives agent presence (paused/working/open/idle) on demand and the lead's team-now section | worth a look: name "idle" is misleading; overlaps work-presence/ (service.ts:1) and chat/live presence
+- `runtime/spend` - spend table ledger: writes model cost entries and formats money
+- `runtime/bus.ts` - in-process typed event bus with synchronous fan-out and error isolation

@@ -1,0 +1,28 @@
+- `runtime/settings` - settings.json store: schema of every key, validation, whole-file read/write, security change log | worth a look: key definitions split over schema.ts:113, call-keys.ts:34, phone-keys.ts:13, security-keys.ts:26 plus legacy-security.ts:88 migration; one schema could hold them
+- `runtime/remote` - Pairing a new device to a company: join code entry, accept on holder, grant on joiner | worth a look: six step files (join/requests/shown/accept/grant/service, ~1500 lines) for one handshake; compare with runtime/devices pairing
+- `runtime/knowledge` - Memory notes as Markdown tree, the one FTS5 word search, open-by-id, history tagger
+- `runtime/org` - Agents, chain of command, hiring, agent edits, spaces, own-face task for new agents
+- `runtime/system` - Process supervisor leases, post-crash wake notes, memory-pressure reading for the turn gate
+- `runtime/decision` - Typed choice/score/predicate answers from a tool-less model turn, "System One" backend | worth a look: engine-runner.ts:63-250 (runOnce, createEngineRunner, kept chats) is its own engine-turn runner beside runtime/engines; check overlap
+- `runtime/agent-core` - Each agent's SYSTEM.md core folder, its home project folder, and the prompt text built from them
+- `runtime/pwa` - Phone/browser access to the UI, Web Push subscriptions and delivery, held pushes
+- `runtime/skills` - agentskills.io skill library: discover SKILL.md folders, install external skills from memory
+- `runtime/routing` - Picks model and effort for each turn, model facts texts, per-agent model policy storage
+- `runtime/compose` - Composition root: builds every runtime service and wires late bindings, network and start/stop | worth a look: services.ts (397 lines) is one wiring list; late bindings hide the real dependency order
+- `runtime/numbers` - Users and devices by number, lists merged from other devices (identity-sync)
+- `runtime/contracts` - TypeScript interfaces of runtime services (models, safety, splits, voice), shapes only | worth a look: contracts.ts:1 re-exports contracts/*.ts and also holds interfaces itself; two homes for one contract
+- `runtime/git` - Git calls for split worktrees: runner, create worktree, commit/merge operations
+- `runtime/texts` - Editable AI texts as one list, their shipped standard, tasks made from them
+- `runtime/store` - SQL repositories for runs, run items, split groups and run-initiator snapshots
+- `runtime/library` - Public skill/note library: local catalogue, hub ends, publishing own entries
+- `runtime/old-data` - Takes over data of an earlier profile: consent, read-only old database, takeover
+- `runtime/company` - Company key (Ed25519), device certificate, state two linked devices exchange on link-up
+- `runtime/repair` - Repair screen service, boot.json start guard, diagnostics export file
+- `runtime/portability` - Backup (VACUUM INTO snapshot), restore, data bound to this PC's OS key
+- `runtime/wakes` - Durable wake queue with retries, the runtime's one timer, next-due hint file for launcher | worth a look: clock.ts:11 claims ONE timer, yet 11 setInterval calls remain elsewhere in runtime
+- `runtime/work-presence` - In-memory ledger of who touched which file, so agents notice parallel edits
+- `runtime/router` - Task router: builds the company picture a cheap model reads to place new work
+- `runtime/watch` - Watch sources that wake agents: page text change, phone notification
+- `runtime/pane` - Putting and sharing a tab between PCs and people over the mesh
+- `runtime/mcp` - One MCP HTTP server in the runtime for CLI engine runs, JSON-RPC and tool conversion
+- `runtime/modes` - Mode bundles (prompt plus info) and the mode strategy text for an agent
