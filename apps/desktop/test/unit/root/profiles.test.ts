@@ -1,0 +1,91 @@
+// A copy of the pre-profile layout. No real company, keychain, network or interactive session.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import os from 'node:os';
+import path from 'node:path';
+import { listCompanies } from '../../../src/runtime/root/companies.ts';
+import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
+import { personalCalendar } from '../../../src/runtime/calendar/personal.ts';
+
+const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-profiles-'));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+function fixture(label: string) {
+  const first = path.join(tmp, label, 'Autark');
+  const dir = first + ' Companies';
+  const companies = { first, dir };
+  const app = { dataDir: first, companies };
+  const other = (id: string) => ({ dataDir: path.join(dir, id), companies });
+  for (const [i, company] of ['YMAD', 'Company 2', 'ORENDA', 'Teydra Lab'].entries()) {
+    const data = i ? other('company-' + (i + 1)).dataDir : first;
+    mkdirSync(data, { recursive: true });
+    writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Alex Lane', company } }));
+  }
+  const entries = () => profileEntries(app, listCompanies(app));
+  return { app, other, entries, dir };
+}
+
+test('migration keeps the old settings and plan home; saved changes reach every linked company', () => {
+  const { app, other, entries, dir } = fixture('upgrade');
+  const old = path.join(dir, 'logins');
+  mkdirSync(old);
+  writeFileSync(path.join(old, 'marker'), 'keep');
+  const settings = path.join(app.dataDir, 'settings.json');
+  const before = readFileSync(settings);
+  assert.equal(entries().length, 4);
+  for (const company of [app, other('company-2'), other('company-3'), other('company-4')]) {
+    assert.equal(profileLogins(company), old);
+    assert.equal(profileLogins(company), old);
+    assert.equal(localProfile(company)?.name, 'Alex Lane');
+  }
+  saveProfile(app, 'A. Lane', 'data:image/jpeg;base64,abcd');
+  assert(entries().every(({ profile }) => profile?.name === 'A. Lane' && profile.photo));
+  saveProfile(app, 'Alex', null);
+  assert.equal(localProfile(other('company-2'))?.photo, undefined);
+  assert.deepEqual(readFileSync(settings), before);
+  assert.equal(readFileSync(path.join(old, 'marker'), 'utf8'), 'keep');
+});
+
+test('choose an existing profile or a separate one before startup; reject empty and unknown selections', () => {
+  const { app, other, entries } = fixture('create');
+  const old = profileLogins(app);
+  const profileId = localProfile(app)!.id;
+  assert.throws(() => createForProfile(app, entries(), { company: '   ', profileId }));
+  assert.throws(() => createForProfile(app, entries(), { company: 'Studio', profileId: 'absent' }));
+  assert.throws(() => createForProfile(app, entries(), { company: 'Studio', name: '' }));
+  assert.equal(entries().length, 4);
+  const reuse = other(createForProfile(app, entries(), { company: 'Studio', profileId }));
+  assert.equal(profileLogins(reuse), old);
+  const stop = followProfile(reuse, (name, company) => assert.deepEqual([name, company], ['Alex Lane', 'Studio']), assert.fail);
+  stop();
+  const separate = other(createForProfile(app, entries(), { company: 'New', name: 'Jamie' }));
+  const fresh = profileLogins(separate);
+  assert.notEqual(fresh, old);
+  assert.notEqual(localProfile(separate)?.id, profileId);
+  const second = other(createForProfile(app, entries(), { company: 'Second', profileId: localProfile(separate)!.id }));
+  assert.equal(profileLogins(second), fresh);
+  assert.equal(localProfile(second)?.name, 'Jamie');
+});
+
+test('personal calendar shows only visible events of the same local person, read-only and once', () => {
+  const { app, other, entries } = fixture('calendar');
+  profileLogins(app);
+  const separate = other(createForProfile(app, entries(), { company: 'Private', name: 'Jamie' }));
+  for (const source of [other('company-2'), separate]) {
+    const db = new DatabaseSync(path.join(source.dataDir, 'workforce.db'));
+    db.exec(`CREATE TABLE calendar_sources(id TEXT, visible INTEGER);
+      CREATE TABLE calendar_events(id TEXT, owner_id TEXT, kind TEXT, start_at INTEGER, end_at INTEGER, source_id TEXT, title TEXT, external_id TEXT);
+      INSERT INTO calendar_sources VALUES ('off',0),('on',1);
+      INSERT INTO calendar_events VALUES
+        ('a','human','event',1,5,'on','Personal','one'), ('b','human','event',1,5,'on','Duplicate','one'),
+        ('c','human','event',1,5,'off','Hidden',NULL), ('d','human','todo',1,5,'local','Task',NULL),
+        ('e','company','event',1,5,'local','Company',NULL), ('f','someone','event',1,5,'local','Other',NULL),
+        ('g','human','event',8,9,'local','Outside',NULL), ('h','human','event',1,5,'local','Local',NULL)`);
+    db.close();
+  }
+  const list = personalCalendar(app, { events: [], tasks: [], staleSources: [], tz: 'UTC' }, 0, 7);
+  assert.deepEqual(list.events.map((event) => event.title), ['Personal', 'Local']);
+  assert(list.events.every((event) => event.readOnly && event.notes?.includes('Company 2') && event.sourceId === 'local'));
+});
