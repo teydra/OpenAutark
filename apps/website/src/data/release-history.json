@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.59",
-    "version": "0.3.59",
+    "tag": "v0.3.60",
+    "version": "0.3.60",
     "date": "2026-12-15",
-    "title": "Version 0.3.59",
-    "summary": "<p>Autark 0.3.59 – a simpler first setup, an English-only app, and an iPhone build that passes Apple's check again.</p><p>Changed</p><ul><li>First setup: \"Public library\" is ticked by default.</li><li>Secure mode says plainly that the AI works worse there, because it often has to stop and wait for you.</li><li>The app is English only; the language choice is gone.</li><li>The \"Import from browsers\" password button is gone. Your agents bring in browser logins themselves when a task needs them.</li></ul><p>Fixed</p><ul><li>iPhone: the TestFlight build passes Apple's check again. It is the first iPhone build with the new sync from 0.3.58.</li></ul>",
+    "title": "Version 0.3.60",
+    "summary": "<p>Autark 0.3.60 – profiles that list their chats, no model picker in chats, and calls from your AI.</p><p>Changed</p><ul><li>An agent's profile lists its chats, and its open system prompt shows every text that acts on it.</li><li>No model picker in chats: the agent's model decides. The AI gets short hints on when a model or effort change is worth it.</li><li>Calls: an AI can call you (or one of your devices) with a reason, in a private 1:1. The Calls tab in Settings is gone; realtime voice is under Models, Audio Port under Apps.</li><li>Fresh model data: intelligence and cost scores per effort. Connected AI command-line tools are checked for updates every 2 hours.</li><li>Parts of a split can tell their main agent at once when they finish.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.59-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.60-mac-universal-notarized.dmg · 306 MB",
         "href": "/get/mac"
       },
       {
@@ -37,6 +37,49 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.60",
+      "link": "https://openautark.com/changelog/#v0.3.60",
+      "published": "2026-12-15T12:40:25Z",
+      "description": "Autark 0.3.60: profiles that list their chats, no model picker in chats, and calls from your AI. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-15",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.59",
+    "version": "0.3.59",
+    "date": "2026-12-15",
+    "title": "Version 0.3.59",
+    "summary": "<p>Autark 0.3.59 – a simpler first setup, an English-only app, and an iPhone build that passes Apple's check again.</p><p>Changed</p><ul><li>First setup: \"Public library\" is ticked by default.</li><li>Secure mode says plainly that the AI works worse there, because it often has to stop and wait for you.</li><li>The app is English only; the language choice is gone.</li><li>The \"Import from browsers\" password button is gone. Your agents bring in browser logins themselves when a task needs them.</li></ul><p>Fixed</p><ul><li>iPhone: the TestFlight build passes Apple's check again. It is the first iPhone build with the new sync from 0.3.58.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.59-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
