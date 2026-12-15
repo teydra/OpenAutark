@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
 import { DeviceMesh, type Timers } from '../../../src/runtime/devices/mesh.ts';
-import { EARLY_REFUSAL_MS, FRESH_MS, RACE_RETRY_MS } from '../../../src/runtime/devices/mesh-retry.ts';
+import { EARLY_REFUSAL_MS, FRESH_MS, MeshRetries, RACE_RETRY_MS } from '../../../src/runtime/devices/mesh-retry.ts';
 import { socketPair } from './socket-pair.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from './fakes.ts';
@@ -113,6 +113,29 @@ test('exactly one race retry: a second refusal ends it; close() clears a pending
   await dial.catch(() => undefined);
   await settle();
   assert.equal(late.low.timers.count(), 0, 'no timer survives close()');
+});
+
+test('one retry slot per PC: a race retry and a backoff step never pend together, the first armed stands', () => {
+  const timers = handTimers();
+  const runs: string[] = [];
+  const retries = new MeshRetries(timers, (id) => runs.push(id));
+  retries.refused('pc', 1_000, 1_500); // an early refusal: the race retry
+  retries.schedule('pc'); // a failed dial (e.g. a call's) meanwhile
+  retries.schedule('pc', 2);
+  assert.equal(timers.count(), 1, 'one timer for the PC, not one per cause');
+  assert.deepEqual(timers.delays, [RACE_RETRY_MS]);
+  timers.fire();
+  assert.deepEqual(runs, ['pc']);
+  retries.schedule('pc'); // that dial failed: the backoff starts at its first step
+  assert.equal(timers.delays.at(-1), 1_000);
+  retries.schedule('other');
+  assert.equal(timers.count(), 2, 'each PC has its own slot');
+  retries.cancel('pc');
+  assert.equal(timers.count(), 1);
+  retries.clear();
+  retries.schedule('pc');
+  retries.refused('other', 1_000, 1_500);
+  assert.equal(timers.count(), 0, 'after clear() nothing is armed');
 });
 
 test('a refusal later than EARLY_REFUSAL_MS after linking ends the retries as before', async () => {

@@ -6,9 +6,11 @@
 // to (TRIGGER_MS) gets one retry on the larger id too, at TRIGGER_STEP – after the smaller id's own first step, whose
 // link cancels it (both PCs dialing at once swapped the link and ran the link-up twice).
 // Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts) – the backoff is againIn(step + 1, PACE.link): 1, 2, 4, 8, 16, 30 s.
-// Owns: the timers per linked PC (armed only by events: a close, a failed dial, a refusal), the backoff steps and the
-// windows above. Never: dials itself (the mesh's `run` does), polls, or keeps a timer after `cancel`/`clear` (after
-// `clear` – the mesh closed – a refusal or failure of a dial still in flight arms none).
+// 15.12.2026: one slot per linked PC – at most one retry timer is pending for a PC, whatever armed it (a close, a failed
+// dial, a refusal); the first one armed stands until it fires or is cancelled.
+// Owns: the slots (armed only by events), the backoff steps and the windows above. Never: dials itself (the mesh's `run`
+// does), polls, or keeps a timer after `cancel`/`clear` (after `clear` – the mesh closed – a refusal or failure of a dial
+// still in flight arms none).
 
 import type { Timers } from '../flow/timers.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
@@ -37,8 +39,8 @@ export const pairedWithin = (pairedAt: number | undefined, now: number, windowMs
   typeof pairedAt === 'number' && now >= pairedAt && now - pairedAt < windowMs;
 
 export class MeshRetries {
-  private readonly backoff = new Map<string, { attempt: number; handle?: unknown }>();
-  private readonly race = new Map<string, unknown>();
+  /** The one slot per PC: the backoff steps it took and its pending timer. */
+  private readonly slots = new Map<string, { attempt: number; handle?: unknown }>();
   /** Pairings (deviceId + pairedAt) that had their one race retry. */
   private readonly raced = new Set<string>();
   private readonly timers: Timers;
@@ -51,40 +53,39 @@ export class MeshRetries {
     this.run = run;
   }
 
-  /** The next backoff step, at least `fromStep`; at most one pending per PC. */
+  /** The next backoff step, at least `fromStep`. */
   schedule(deviceId: string, fromStep = 0): void {
-    if (this.stopped) return;
-    const state = this.backoff.get(deviceId) ?? { attempt: 0 };
-    if (state.handle !== undefined) return;
-    const delay = againIn(Math.max(state.attempt, fromStep) + 1, PACE.link);
-    state.handle = this.timers.set(() => {
-      state.handle = undefined;
-      state.attempt++;
-      this.run(deviceId); // a failure schedules the next step
-    }, delay);
-    this.backoff.set(deviceId, state);
+    const attempt = this.slots.get(deviceId)?.attempt ?? 0;
+    this.arm(deviceId, againIn(Math.max(attempt, fromStep) + 1, PACE.link), attempt + 1);
   }
 
   /** After a refusal: the one more dial when it came within EARLY_REFUSAL_MS of linking and this pairing had none yet. */
   refused(deviceId: string, pairedAt: number | undefined, now: number): void {
     this.cancel(deviceId);
     const key = `${deviceId}:${pairedAt}`;
-    if (this.stopped || !pairedWithin(pairedAt, now, EARLY_REFUSAL_MS) || this.raced.has(key)) return;
+    if (!pairedWithin(pairedAt, now, EARLY_REFUSAL_MS) || this.raced.has(key)) return;
     this.raced.add(key);
-    this.race.set(deviceId, this.timers.set(() => { this.race.delete(deviceId); this.run(deviceId); }, RACE_RETRY_MS));
+    this.arm(deviceId, RACE_RETRY_MS, 0);
   }
 
   cancel(deviceId: string): void {
-    const state = this.backoff.get(deviceId);
-    if (state?.handle !== undefined) this.timers.clear(state.handle);
-    this.backoff.delete(deviceId);
-    if (this.race.has(deviceId)) this.timers.clear(this.race.get(deviceId));
-    this.race.delete(deviceId);
+    const handle = this.slots.get(deviceId)?.handle;
+    if (handle !== undefined) this.timers.clear(handle);
+    this.slots.delete(deviceId);
   }
 
   /** The mesh closed: every timer goes and none is armed again. */
   clear(): void {
     this.stopped = true;
-    for (const id of new Set([...this.backoff.keys(), ...this.race.keys()])) this.cancel(id);
+    for (const id of [...this.slots.keys()]) this.cancel(id);
+  }
+
+  /** Arms the PC's slot unless it already holds a timer; when it fires, its step is `attempt` and `run` dials (a failure arms the next). */
+  private arm(deviceId: string, ms: number, attempt: number): void {
+    if (this.stopped) return;
+    const slot = this.slots.get(deviceId) ?? { attempt: 0 };
+    if (slot.handle !== undefined) return;
+    slot.handle = this.timers.set(() => { slot.handle = undefined; slot.attempt = attempt; this.run(deviceId); }, ms);
+    this.slots.set(deviceId, slot);
   }
 }

@@ -5,7 +5,7 @@
 // Dialing (reach.ts): stored and meeting-seen addresses at once (never this PC's own), WebRTC, then a tunnel through the
 // meeting server (`setMeeting`). `reconnect()` dials every linked PC without a live link (start, resume/unlock/online,
 // the peer listener opened). Only the smaller deviceId retries with backoff (≤ 30 s; both in a row's first minute) – not
-// after a refusal (4003), except once right after linking (mesh-retry.ts); if both dial at once, the smaller id's link
+// after a refusal (4003), except once right after linking; one retry timer per PC at most (mesh-retry.ts); if both dial at once, the smaller id's link
 // stays (once per race window). B-077/B-087: both ends ping every 15 s (keepalive.ts) and only the keepalive judges a live
 // link; a close soon after a trigger found it live gets one retry on the larger id too (TRIGGER_MS, 5 s); a PC already
 // offline stays 'offline' while redialed; dials, closes (with their code) and refusals are info lines. 19.11.2026: `bye`
@@ -212,7 +212,7 @@ export class DeviceMesh implements DeviceService {
     if (id === this.deps.identity.deviceId) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
     const next = this.repo.patch(id, { status: 'revoked', revokedAt: this.deps.clock.now() });
     if (!next) throw new WorkforceError('not_found', 'Device not found.');
-    this.cancelRetry(id);
+    this.retries.cancel(id);
     const link = this.links.get(id);
     this.links.delete(id);
     this.unreachable.delete(id);
@@ -241,7 +241,7 @@ export class DeviceMesh implements DeviceService {
   linked(deviceId: string, side: 'joiner' | 'inviter'): void {
     if (this.closed || this.online(deviceId)) return;
     this.unreachable.delete(deviceId);
-    this.cancelRetry(deviceId);
+    this.retries.cancel(deviceId);
     if (side === 'joiner') { void this.connect(deviceId).catch(() => undefined); return; }
     this.emit(deviceId); // connecting
     this.scheduleRetry(deviceId);
@@ -338,7 +338,7 @@ export class DeviceMesh implements DeviceService {
   }
 
   private redial(deviceId: string): void {
-    this.cancelRetry(deviceId);
+    this.retries.cancel(deviceId);
     void this.connect(deviceId).catch(() => undefined); // a failure schedules the retry
   }
 
@@ -366,7 +366,7 @@ export class DeviceMesh implements DeviceService {
     const link: Link = { peer, dialer, at: now, ...(outdated ? { outdated: true as const } : {}) };
     this.links.set(deviceId, link);
     this.unreachable.delete(deviceId);
-    this.cancelRetry(deviceId);
+    this.retries.cancel(deviceId);
     this.markSeen(deviceId, outdated ? 'offline' : 'online'); // an update-only link is seen, never online (floor.ts)
     if (outdated) this.deps.log.info('peer below the version floor: update-only link', { deviceId, version: peer.channel.peerVersion.app ?? record.caps.version ?? 'unknown' });
     peer.channel.onClose((code, why) => {
@@ -419,7 +419,6 @@ export class DeviceMesh implements DeviceService {
   }
 
   private scheduleRetry(deviceId: string): void { if (this.keeps(deviceId)) this.retries.schedule(deviceId); }
-  private cancelRetry(deviceId: string): void { this.retries.cancel(deviceId); }
 
   private markSeen(deviceId: string, status: 'online' | 'offline'): void {
     if (this.repo.patch(deviceId, { status, lastSeenAt: this.deps.clock.now(), ...(status === 'online' ? { away: undefined } : {}) })) this.emit(deviceId); // back: its goodbye is over
