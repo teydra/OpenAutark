@@ -43,7 +43,7 @@ export function nextBack(current: Route, open: Layers): 'overlay' | 'sheet' | 'p
   }
 }
 
-/** The chat's side panel as a layer: only in the phone layout, where it is a pushed profile or a details sheet. */
+/** The chat's side panel as a layer: only in the phone layout, where it is a details sheet. */
 const panelOpen = (current: Route, panel = chatPanel.peek()) => current.view === 'chat' && isMobile.peek() && panel !== null;
 
 function layers(current: Route): Layers {

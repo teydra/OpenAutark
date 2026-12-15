@@ -1,17 +1,16 @@
-// One profile body for an agent's page, a person's page and the side of a 1:1 chat: who it is, then – for an agent – its
-// model, its system prompt, its Activity page and whom it reports to. Everything is edited where it stands.
+// One profile body for an agent's page and a person's page: who it is, the chats with them, then – for an agent – its
+// model, its system prompt, its Activity page and whom it reports to. Everything is edited where it stands. A chat's
+// side pane (chat/ChatDetails.tsx) never shows these: they belong to the agent, not to one chat.
 // Owns: the profile's layout. Never: chooses a chat scope or key.
-import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { OWNER_ALIAS } from '../../shared/model/people.ts';
-import { AgentAvatar, Icon, IconButton, Select } from '../lib/ui.tsx';
-import { agentName, agents, allAgents, conversations, isMobile, knownAgentMap, models, settings, upsertById } from '../lib/store.ts';
+import { AgentAvatar, Icon, Select } from '../lib/ui.tsx';
+import { agentName, agents, allAgents, conversations, knownAgentMap, models, settings, upsertById } from '../lib/store.ts';
 import { isPersonSession, people, peopleMap, upsertPerson } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
-import { addBackLayer } from '../lib/back-layers.ts';
 import { presenceOfAgent } from '../lib/working.ts';
 import { useDevices } from '../lib/devices.ts';
 import { can, session } from '../lib/session.ts';
@@ -21,7 +20,6 @@ import { isChatModel } from '../lib/model-fit.ts';
 import { AUTO } from '../lib/route-preview.ts';
 import { withSelf } from '../lib/self-identity.ts';
 import { directReachable, openDirect } from '../chat/direct.ts';
-import { MessageSearch } from '../chat/details/MessageSearch.tsx';
 import { switchRequest } from './agent-model.ts';
 import { SystemPrompt } from './AgentTexts.tsx';
 import { Inline } from './Inline.tsx';
@@ -33,66 +31,42 @@ import { pcs, runsOn } from './runs-on.ts';
 
 type Member = { kind: 'agent'; agent: Agent } | { kind: 'person'; id: string };
 
-export function Profile(props: { member: Member; conversationId?: string; onClose?: () => void; children?: ComponentChildren }) {
+export function Profile(props: { member: Member; children?: ComponentChildren }) {
   const agent = props.member.kind === 'agent' ? props.member.agent : undefined;
   const id = props.member.kind === 'agent' ? props.member.agent.id : props.member.id;
   const person = agent ? undefined : peopleMap.value.get(id);
-  const phone = isMobile.value && !!props.conversationId;
-  const [search, setSearch] = useState(false);
-  const [query, setQuery] = useState('');
-  const closeSearch = () => { setSearch(false); setQuery(''); };
-  useEffect(() => {
-    if (!phone || !search) return;
-    return addBackLayer({ open: () => true, close: closeSearch, historyChat: props.conversationId });
-  }, [phone, search, props.conversationId]);
 
   const editable = !!agent && agent.archivedAt === undefined && mayEditCompany(session.value) && can('agents.update');
   const savePerson = async (patch: { name?: string; title?: string }) => {
     try { upsertPerson(await rpc.call('people.save', { id, ...patch })); } catch (error) { toastError(error, 'Could not save'); }
   };
-  const personEditable = !!person && can('people.save') && !person.fromEmployer && !props.conversationId;
+  const personEditable = !!person && can('people.save') && !person.fromEmployer;
 
   return (
     <section class="profile" aria-label="Profile">
-      {props.onClose && <div class={`profile-top${phone ? ' phone' : ''}`}>
-        <IconButton icon={phone ? 'arrow-left' : 'x'} label={phone ? 'Back' : 'Close'} onClick={search && phone ? closeSearch : props.onClose} />
-      </div>}
       <div class="profile-scroll">
-        {search && props.conversationId ? <>
-          <div class="profile-search-field">
-            <label class="details-search">
-              <Icon name="magnifying-glass" size={16} />
-              <input autoFocus type="search" aria-label="Search in this chat" placeholder="Search in this chat" value={query} onInput={(event) => setQuery(event.currentTarget.value)} />
-            </label>
-            {!phone && <IconButton icon="arrow-left" label="Back" onClick={closeSearch} />}
-          </div>
-          <MessageSearch conversationId={props.conversationId} query={query} onOpen={phone ? props.onClose : undefined} />
-        </> : <>
-          <div class="profile-identity">
-            {editable ? <Portrait agent={agent} /> : <AgentAvatar agentId={id} size={80} />}
-            {agent && editable ? <AgentIdentity agent={agent} />
-              : personEditable ? <>
-                <Inline class="profile-name" label="Name" required maxLength={80} readOnly={person.owner} value={person.owner ? agentName(id) : person.name} save={(name) => savePerson({ name })} />
-                <Inline class="profile-role" label="Title" maxLength={80} value={person.title} save={(title) => savePerson({ title })} />
-              </> : <>
-                <h1>{agent?.name ?? agentName(id)}</h1>
-                <div class="profile-role">{agent?.role ?? person?.title}</div>
-              </>}
-          </div>
-          {agent && <AgentState agent={agent} />}
-          {props.conversationId ? <button type="button" class="profile-row profile-action" onClick={() => setSearch(true)}>
-            <Icon name="magnifying-glass" size={18} /><span>Search in this chat</span>
-          </button> : id !== HUMAN_ID && <Chats memberId={id} canStart={!!agent && agent.archivedAt === undefined} />}
-          {agent && <>
-            <Model agent={agent} editable={editable && can('models.setPolicy')} />
-            <SystemPrompt key={agent.id} agent={agent} editable={editable} />
-            <button type="button" class="profile-row profile-divider" onClick={() => go.work(agent.id)}>
-              <span>Activity</span><Icon name="caret-right" size={14} class="profile-end" />
-            </button>
-            <Team agent={agent} editable={editable} />
-          </>}
-          {props.children}
+        <div class="profile-identity">
+          {editable ? <Portrait agent={agent} /> : <AgentAvatar agentId={id} size={80} />}
+          {agent && editable ? <AgentIdentity agent={agent} />
+            : personEditable ? <>
+              <Inline class="profile-name" label="Name" required maxLength={80} readOnly={person.owner} value={person.owner ? agentName(id) : person.name} save={(name) => savePerson({ name })} />
+              <Inline class="profile-role" label="Title" maxLength={80} value={person.title} save={(title) => savePerson({ title })} />
+            </> : <>
+              <h1>{agent?.name ?? agentName(id)}</h1>
+              <div class="profile-role">{agent?.role ?? person?.title}</div>
+            </>}
+        </div>
+        {agent && <AgentState agent={agent} />}
+        {id !== HUMAN_ID && <Chats memberId={id} canStart={!!agent && agent.archivedAt === undefined} />}
+        {agent && <>
+          <Model agent={agent} editable={editable && can('models.setPolicy')} />
+          <SystemPrompt key={agent.id} agent={agent} editable={editable} />
+          <button type="button" class="profile-row profile-divider" onClick={() => go.work(agent.id)}>
+            <span>Activity</span><Icon name="caret-right" size={14} class="profile-end" />
+          </button>
+          <Team agent={agent} editable={editable} />
         </>}
+        {props.children}
       </div>
     </section>
   );
