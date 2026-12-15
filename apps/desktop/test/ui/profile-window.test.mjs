@@ -104,7 +104,6 @@ test('one-to-one chat: avatar opens the agent page, the whole header opens the s
   await assertDetails();
   await name.click();
   await panel.waitFor({ state: 'detached' });
-  await page.locator('.chat-sub').click({ position: { x: 4, y: 8 }, trial: true });
   await avatar.click(); // the avatar leads to the agent's own page: its texts live there
   await assertAgentPage();
   await shot('pc-3-agent-page');

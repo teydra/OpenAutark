@@ -21,7 +21,8 @@ import { Notes } from './details/Notes.tsx';
 export function ChatDetails(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const [query, setQuery] = useState('');
-  const group = showsGroupInfo(chat) && !profilePartner(chat); // a 1:1 shows search, its two members and notes – the agent's own texts are on its page
+  const partner = profilePartner(chat);
+  const group = showsGroupInfo(chat) && !partner; // a 1:1 shows search, who it is with and notes – the agent's own texts are on its page
   const rows = visibleMemberRows(chat);
   const count = rows.members.length + rows.external.length + rows.humans.length;
   const countLabel = count === 1 ? '1 member' : `${count} members`;
@@ -42,7 +43,7 @@ export function ChatDetails(props: { chat: ConversationSummary }) {
       <MessageSearch conversationId={chat.id} query={query} />
       {!query.trim() && (
         <>
-          <Members chat={chat} rows={rows} heading={group ? 'Members' : countLabel} />
+          <Members chat={chat} rows={rows} heading={group ? 'Members' : partner ? 'Chat with' : countLabel} />
           <Notes chat={chat} />
         </>
       )}
