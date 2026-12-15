@@ -142,6 +142,12 @@ test('08.12.2026: one AA index table – the best effort variant per model base,
   assert.deepEqual(feed.aaIndex, table);
   assert.ok(feed.$source.includes('intelligence index'));
   const copy = feedCopy(feed)!;
+  assert.deepEqual(copy.aaDetailOf('claude-opus-5-5'), { byEffort: { low: 44, high: 54, max: 58 } });
+  const uncurated = { name: 'Future 7', artificial_analysis_intelligence_index_cost: { total_cost: 245, cost_per_task: { total_cost: 1.25 } }, evaluations: { artificial_analysis_intelligence_index: 51 }, pricing: { price_1m_input_tokens: 1, price_1m_output_tokens: 8 } };
+  const future = feedCopy(buildFeed({ judgment, pages: [{ data: [uncurated, { ...uncurated, name: 'Other 8 (High)' }] }], today: '2026-12-15' }).feed)!;
+  assert.equal(future.aaIndexOf('future-7'), 51);
+  assert.deepEqual(future.aaDetailOf('other-8')?.costByEffort, { high: 1.25 });
+  assert.deepEqual(future.aaDetailOf('vendor/future-7'), { taskCost: 1.25, inputPerM: 1, outputPerM: 8 }, 'no invented effort');
   assert.equal(copy.aaIndexOf('claude-opus-5-5'), table.claudeopus55, 'the app finds it by the engine id');
   assert.ok(report.some((line) => line.startsWith(`claude-opus-5-5*: smarts 94 · AA ${table.claudeopus55} · `)), report.join('\n'));
   // a price 5x away from our verified one is a wrong match: ours stays, the report says why

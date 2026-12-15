@@ -1,3 +1,4 @@
+// New aaDetails output needs AA commercial license before publication (https://artificialanalysis.ai/data-api).
 // Builds the global model rating that openautark.com serves as /model-priors.json (14.11., Unterbewusstsein v1 point 4;
 // the app loads it once a day, apps/desktop/src/runtime/models/priors-feed.ts): our judgement from
 // apps/desktop/resources/model-priors.json – tier, strengths, smarts, notes, efforts, caps, unchanged – with the list prices
@@ -21,6 +22,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import type { AaDetail } from '../../apps/desktop/src/runtime/models/priors.ts';
 import type { Effort } from '../../apps/desktop/src/shared/model/providers.ts';
 import { effortRank, normalizeEffort } from '../../apps/desktop/src/runtime/models/efforts.ts';
 import { feedCopy } from '../../apps/desktop/src/runtime/models/priors-feed.ts';
@@ -38,9 +40,9 @@ const MAX_PRICE = 10_000;
 /** Our judgement as the shipped file has it (entries kept raw, so every field passes through). */
 export interface Judgment { version: string; categories: Record<string, string>; models: Array<Record<string, unknown>> }
 /** The file the site serves; aaIndex: AA's intelligence index per model base (aa-names.ts baseOf), its best effort variant. */
-export interface Feed { $source: string; version: string; categories: Record<string, string>; models: Array<Record<string, unknown>>; aaIndex?: Record<string, number> }
+export interface Feed { $source: string; version: string; categories: Record<string, string>; models: Array<Record<string, unknown>>; aaIndex?: Record<string, number>; aaDetails?: Record<string, AaDetail> }
 /** One AA row (one effort variant of one model). */
-export interface AaRow { name: string; bases: string[]; effort?: Effort; intelligence?: number; input?: number; output?: number; cached?: number }
+export interface AaRow { name: string; bases: string[]; effort?: Effort; intelligence?: number; taskCost?: number; input?: number; output?: number; cached?: number }
 export type AaFetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 function record(value: unknown): Record<string, unknown> {
@@ -69,6 +71,7 @@ export function parseAaPage(json: unknown): AaRow[] {
       name: name || slug,
       bases: [...new Set([name, slug].filter(Boolean).map(baseOf))],
       effort: effortOf(name) ?? effortOf(slug),
+      taskCost: num(record(record(raw.artificial_analysis_intelligence_index_cost).cost_per_task).total_cost),
       intelligence: num(record(raw.evaluations).artificial_analysis_intelligence_index),
       input: price(pricing.price_1m_input_tokens),
       output: price(pricing.price_1m_output_tokens),
@@ -149,6 +152,32 @@ export function buildFeed(input: { judgment: Judgment; pages?: readonly unknown[
     report.push(`${String(entry.match)}: smarts ${num(entry.smarts) ?? '–'} · AA ${stem && table[stem] !== undefined ? table[stem] : '–'} · price ${before} → ${priceText(entry)}`);
     return entry;
   });
+  // Keep the legacy best score. An unlabeled score never becomes a guessed effort.
+  // Only add prices for models outside our judgement; curated entries already went through offPrice.
+  const aaDetails: Record<string, AaDetail> = Object.create(null);
+  for (const row of byEffort(rows, 'medium')) {
+    for (const base of row.bases) {
+      if (!base) continue;
+      const detail = aaDetails[base] ?? {};
+      if (!used.has(row) && detail.inputPerM === undefined && row.input !== undefined && row.output !== undefined) {
+        detail.inputPerM = row.input;
+        detail.outputPerM = row.output;
+      }
+      const { effort, intelligence } = row;
+      if (effort && intelligence !== undefined && intelligence > 0 && intelligence <= 100) {
+        const scores = detail.byEffort ??= {};
+        if (intelligence > (scores[effort] ?? 0)) {
+          scores[effort] = intelligence;
+          // Keep the cost paired with the same variant as the score.
+          if (row.taskCost !== undefined && row.taskCost >= 0) (detail.costByEffort ??= {})[effort] = row.taskCost;
+          else delete detail.costByEffort?.[effort];
+        }
+      } else if (!effort && row.taskCost !== undefined && row.taskCost >= 0) {
+        detail.taskCost ??= row.taskCost;
+      }
+      if (detail.byEffort || detail.inputPerM !== undefined || detail.taskCost !== undefined) aaDetails[base] = detail;
+    }
+  }
   if (rows.length) {
     const best = new Map<string, { name: string; intelligence: number }>();
     for (const row of rows) {
@@ -166,6 +195,7 @@ export function buildFeed(input: { judgment: Judgment; pages?: readonly unknown[
       version: input.judgment.version, // the judgement's, so an app update with a newer judgement wins over a fresh price list (review 14.11.)
       categories: input.judgment.categories,
       models,
+      ...(Object.keys(aaDetails).length ? { aaDetails } : {}),
       ...(Object.keys(table).length ? { aaIndex: table } : {}),
     },
     report,
