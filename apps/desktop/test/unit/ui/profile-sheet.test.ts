@@ -45,6 +45,7 @@ const bundle = await build({
   stdin: {
     resolveDir: UI, loader: 'ts',
     contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
+      export { ProfileForm } from './shell/LocalProfile.tsx'; export { rpc } from './lib/rpc.ts';
       export { ProfileButton } from './shell/ProfileMenu.tsx'; export { QuotaRail } from './shell/QuotaRail.tsx';
       export { closeBackLayer, backLayerOpen } from './lib/back-layers.ts';
       export { went } from './lib/router.ts'; export { isMobile, usage } from './lib/store.ts';`,
@@ -63,7 +64,7 @@ const bundle = await build({
   }],
 });
 
-interface Fired { type: string; target: Node; key?: string; pointerType?: string; stopped?: boolean; preventDefault(): void; stopPropagation(): void }
+interface Fired { currentTarget: Node; type: string; target: Node; key?: string; pointerType?: string; stopped?: boolean; preventDefault(): void; stopPropagation(): void }
 type Handler = { type: string; run: (event: Fired) => void; capture: boolean };
 
 /** As much of the DOM as Preact and these three components touch. */
@@ -116,7 +117,7 @@ class Node {
   }
 }
 // Preact takes an event's lower-case name when the element knows it.
-for (const type of ['click', 'mouseenter', 'mouseleave', 'focus', 'blur', 'focusin', 'focusout', 'keydown', 'pointerdown']) {
+for (const type of ['submit', 'change', 'input', 'click', 'mouseenter', 'mouseleave', 'focus', 'blur', 'focusin', 'focusout', 'keydown', 'pointerdown']) {
   Object.defineProperty(Node.prototype, `on${type}`, { value: null, writable: true });
 }
 
@@ -144,7 +145,7 @@ function open(mobile: boolean) {
   const root = body.appendChild(new Node('div'));
 
   const fire = (target: Node, type: string, init: { key?: string; pointerType?: string } = {}) => {
-    const event: Fired = { type, target, ...init, preventDefault() {}, stopPropagation() { event.stopped = true; } };
+    const event: Fired = { type, target, currentTarget: target, ...init, preventDefault() {}, stopPropagation() { event.stopped = true; } };
     const up: Node[] = [];
     for (let node: Node | null = target; node; node = node.parentNode) up.push(node);
     const bubbles = type !== 'mouseenter' && type !== 'mouseleave';
@@ -303,4 +304,28 @@ test('PC with a mouse: a rail badge\u2019s details open on a click only, in the 
   fire(badge('home'), 'click');
   await settle(5);
   assert.deepEqual(shown(), []);
+});
+
+test('desktop join links only the chosen profile or a new name, never a company name', () => {
+  for (const choice of ['other', '']) {
+    const { page, root, fire } = open(false);
+    const calls: unknown[] = [];
+    page.rpc.call = (...args: unknown[]) => { calls.push(args); return new Promise(() => {}); };
+    const entries = ['own', 'other', 'other'].map((id) => ({ current: id === 'own', profile: { id, name: id, username: id } }));
+    page.act(() => page.render(page.h(page.ProfileForm, { mode: 'join', entries }), root));
+    const form = root.byClass('local-profile')[0]!;
+    assert.doesNotMatch(form.textContent, /Company name|Your name/);
+    const select = form.byClass('input')[0]!;
+    assert.equal(select.childNodes.length, 3, 'two distinct profiles and one create option');
+    fire(Object.assign(select, { value: choice }), 'change');
+    if (!choice) {
+      fire(form, 'submit');
+      assert.match(form.textContent, /Your name/);
+      fire(Object.assign(form.byClass('input')[1]!, { value: 'Robin' }), 'input');
+    }
+    assert.equal(calls.length, 0, 'selection alone never links a profile');
+    fire(form, 'submit');
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['profiles.createCompany', choice
+      ? { start: 'join', profileId: 'other' } : { start: 'join', name: 'Robin' }]]);
+  }
 });

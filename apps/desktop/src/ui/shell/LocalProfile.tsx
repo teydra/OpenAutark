@@ -1,4 +1,4 @@
-// Owns: editing a local profile and choosing one for a new company.
+// Owns: editing a local profile and choosing one when creating or joining a company.
 import { useState } from 'preact/hooks';
 import type { CompanyEntry, LocalProfile } from '../../shared/model/companies.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -37,12 +37,15 @@ export function Photo({ name, photo, change }: { name: string; photo?: string; c
   </div>;
 }
 
-export function ProfileForm({ entries, create, close }: { entries: CompanyEntry[]; create: boolean; close: () => void }) {
+export function ProfileForm({ entries, mode, close }: { entries: CompanyEntry[]; mode: 'new' | 'join' | 'edit'; close: () => void }) {
+  const create = mode === 'new';
+  const join = mode === 'join';
+  const choose = create || join;
   const own = entries.find((entry) => entry.current)?.profile;
   const profiles = new Map(entries.flatMap(({ profile }) => profile?.name ? [[profile.id, profile] as const] : []));
-  const [selected, select] = useState(create && own?.name ? own.id : '');
-  const [name, rename] = useState(create ? '' : own?.name ?? '');
-  const [photo, change] = useState(create ? undefined : own?.photo);
+  const [selected, select] = useState(choose && own?.name ? own.id : '');
+  const [name, rename] = useState(choose ? '' : own?.name ?? '');
+  const [photo, change] = useState(choose ? undefined : own?.photo);
   const [company, setCompany] = useState('');
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,29 +53,37 @@ export function ProfileForm({ entries, create, close }: { entries: CompanyEntry[
   const ready = (!create || company.trim()) && (existing || name.trim());
   const save = async () => {
     if (!ready || busy) return;
+    setFailure('');
     setBusy(true);
     try {
-      if (create) await rpc.call('profiles.createCompany', { company, ...(existing ? { profileId: existing.id } : { name, photo }) });
+      const identity = existing ? { profileId: existing.id } : { name, photo };
+      if (join) await rpc.call('profiles.createCompany', { start: 'join', ...identity });
+      else if (create) await rpc.call('profiles.createCompany', { company, ...identity });
       else await rpc.call('profiles.save', { name, photo: photo ?? null });
       companyList.reload();
       close();
     } catch (error) { setFailure(error instanceof Error ? error.message : 'Could not save. Try again.'); setBusy(false); }
   };
+  const fields = <>
+    {choose && <label class="first-run-field">Profile<select class="input" value={selected} onChange={(e) => select(e.currentTarget.value)}>
+      {Array.from(profiles.values()).map((account) => <option key={account.id} value={account.id}>{profileLine(account)}</option>)}
+      <option value="">Create a new profile</option>
+    </select></label>}
+    {existing ? !join && <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>
+      <label class="first-run-field">Your name<input class="input" required maxLength={120} value={name} onInput={(e) => rename(e.currentTarget.value)} /></label>
+      <Photo name={name} photo={photo} change={change} />
+      <p class="dialog-text">Saved on this PC. This photo appears in the company switcher. Your team photo is separate.</p>
+    </>}
+    <p role="alert" hidden={!failure}>{failure}</p>
+  </>;
+  if (join) return <form class="set-row local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    {fields}
+    <button type="submit" class="button primary small" style={{ justifySelf: 'start' }} disabled={!ready || busy}>Link profile and continue</button>
+  </form>;
   return <Dialog open onClose={close} title={create ? 'New company' : 'My profile'} width={420}>
     <form id="local-profile" class="local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      {create && <>
-        <label class="first-run-field">Company name<input class="input" required maxLength={200} autoFocus value={company} onInput={(e) => setCompany(e.currentTarget.value)} /></label>
-        <label class="first-run-field">Profile<select class="input" value={selected} onChange={(e) => select(e.currentTarget.value)}>
-          {Array.from(profiles.values()).map((account) => <option key={account.id} value={account.id}>{profileLine(account)}</option>)}
-          <option value="">Create a new profile</option>
-        </select></label>
-      </>}
-      {existing ? <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>
-        <label class="first-run-field">Your name<input class="input" required maxLength={120} value={name} onInput={(e) => rename(e.currentTarget.value)} /></label>
-        <Photo name={name} photo={photo} change={change} />
-        <p class="dialog-text">Saved on this PC. This photo appears in the company switcher. Your team photo is separate.</p>
-      </>}
-      <p role="alert" hidden={!failure}>{failure}</p>
+      {create && <label class="first-run-field">Company name<input class="input" required maxLength={200} autoFocus value={company} onInput={(e) => setCompany(e.currentTarget.value)} /></label>}
+      {fields}
       <DialogActions>
         <button type="button" class="button secondary" onClick={close}>Cancel</button>
         <button form="local-profile" type="submit" class="button primary" disabled={!ready || busy}>{create ? 'Create company' : 'Save'}</button>

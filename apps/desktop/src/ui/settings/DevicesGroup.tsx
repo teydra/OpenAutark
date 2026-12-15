@@ -1,5 +1,5 @@
-// Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*; every row is
-// gated by can(), never by the platform):
+// Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*; only a local desktop
+// can link a profile on this PC):
 // "This phone" (a phone or browser only): install, notifications, shared files, forget.
 // "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window).
@@ -25,6 +25,8 @@ import { pushToast } from '../lib/toasts.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { IOS_PHONE_USE } from '../pwa/hosted.ts';
 import { forgetThisPhone, inHostedApp, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
+import { ProfileForm } from '../shell/LocalProfile.tsx';
+import { companyList } from './settings-lists.ts';
 import { AddBody } from './AddPanel.tsx';
 import { useConnectState } from './connect-rows.tsx';
 import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
@@ -145,6 +147,15 @@ function AddRows(props: { remote?: RemoteState; relay?: RelayState }) {
   );
 }
 
+function ConnectCompany() {
+  const entries = companyList.use();
+  const [revision, reset] = useState(0);
+  if (!entries.length) return null;
+  return <Group title="Connect to a company" hint="Choose a profile on this PC, then enter the Company ID or your My ID in the new window.">
+    <ProfileForm key={revision} mode="join" entries={entries} close={() => reset(revision + 1)} />
+  </Group>;
+}
+
 export function DevicesGroup() {
   const devices = useDevices();
   const { remote, relay } = useConnectState();
@@ -153,6 +164,7 @@ export function DevicesGroup() {
   return (
     <>
       {platform !== 'desktop' && <BrowserRows />}
+      {platform === 'desktop' && can('companies.list') && can('profiles.createCompany') && <ConnectCompany />}
       {can('remote.state') && <AddRows remote={remote.data} relay={relay.data} />}
       {can('devices.list') && (
         <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined}>
