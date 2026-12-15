@@ -50,6 +50,6 @@ test('UI step order: the tour leads to the AI card and shows no "Step n of 3"; t
   assert.equal(nextStep('tour'), 'ai');
   assert.equal(previousStep('ai'), 'tour', 'B-085: the AI card goes back to the choice card (step id tour)');
   assert.equal(stepText('tour'), '');
-  assert.deepEqual(CARDS, ['ai', 'about', 'browsers']);
-  assert.deepEqual([stepText('ai'), stepText('about'), stepText('browsers')], ['Step 1 of 3', 'Step 2 of 3', 'Step 3 of 3']);
+  assert.deepEqual(CARDS, ['ai', 'about']);
+  assert.deepEqual([stepText('ai'), stepText('about')], ['Step 1 of 2', 'Step 2 of 2']);
 });

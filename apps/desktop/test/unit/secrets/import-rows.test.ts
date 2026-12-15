@@ -11,7 +11,6 @@ import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { parseCsv, parseExport } from '../../../src/runtime/secrets/import-parse.ts';
 import { importParsed } from '../../../src/runtime/secrets/import.ts';
-import { reasonLines } from '../../../src/ui/settings/browser-import.ts';
 
 const host = {
   encrypt: async (plain: string) => Uint8Array.from(Buffer.from(plain, 'utf8'), (byte) => byte ^ 0x5a),
@@ -46,11 +45,6 @@ test('well-formed quotes are not reported broken', () => {
   const broken = new Set<number>();
   parseCsv(HEADER + '"a, b","https://x.example/","u ""q"" x","p,w",\r\n', undefined, broken);
   assert.equal(broken.size, 0);
-});
-
-test('the person sees the reason of a skipped row', () => {
-  const lines = reasonLines([{ format: 'Chrome', added: 1, cards: 0, keys: 0, unchanged: 0, differing: 0, skipped: 1, failed: 0, tag: 't', notImported: [{ name: 'row 3', reason: 'its quotes are broken, so the columns cannot be told apart', outcome: 'skipped' }] }]);
-  assert.deepEqual(lines, ['row 3: its quotes are broken, so the columns cannot be told apart']);
 });
 
 test('two logins of one site get separate names from a browser; one login keeps the plain host', async () => {

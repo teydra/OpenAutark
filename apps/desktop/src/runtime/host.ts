@@ -104,8 +104,6 @@ export interface Host {
   /** Repair only: quits and opens the app again, so Chromium asks the OS keyring anew. */
   repairRelaunch?(): Promise<void>;
   repairDownloads?(): Promise<string>;
-  /** The person's Downloads, Documents and Desktop as the OS names them, `more`: Music, Pictures, Videos and home (host op 'user.folders'). Missing headless – the home folder's own then. */
-  userFolders?(): Promise<{ downloads: string; documents: string; desktop: string; more?: string[] }>;
   /** MM7: long start work is about to run before the runtime is ready (applying a staged restore); the host waits longer. */
   extendBoot?(reason: 'restore'): Promise<void>;
   /**

@@ -56,8 +56,6 @@ export const ENTRIES = [
   'src/ui/hosted/shell.ts', // the iPhone web app's shell (apps/website/src/app/shell.js, scripts/hosted-bundle.mjs)
   'src/ui/hosted/sw.ts', // its service worker (apps/website/src/app/sw.js)
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
-  'src/shared/model/browser-export.ts', // the guided browser export driven for real on a throwaway profile (scripts/browser-export-guided.mjs)
-  'src/runtime/secrets/browser-export-guided.ts', // … the same wait the app runs
 ];
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */

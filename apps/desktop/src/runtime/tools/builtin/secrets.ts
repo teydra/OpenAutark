@@ -277,7 +277,7 @@ function notImportedNote(entries: NonNullable<Parameters<typeof settleFile>[1]['
 
 const importFile = defineTool<{ path: string }>({
   name: 'secrets.import',
-  description: 'Imports a password export or key/value file from this PC into the catalog. The app reads it, so no value reaches me (reading it myself would); a browser or manager export is deleted once all is stored, and then I name, describe and check the new entries.',
+  description: 'Imports a password export or key/value file from this PC into the catalog. The app reads it, so no value reaches me (reading it myself would); a browser or manager export is deleted once all is stored, and then I name, describe and check the new entries. A browser\'s saved logins (any browser on this PC) I bring in myself when a task needs them: I export them in its password settings (chrome://password-manager/settings for Chrome, Brave, Opera, Vivaldi; edge://settings/autofill/passwords; about:logins in Firefox) and import that file.',
   inputSchema: {
     type: 'object',
     properties: { path: { type: 'string', minLength: 1, maxLength: 1000, description: 'A browser or password-manager CSV, a secrets.export file, Bitwarden JSON, .env or flat JSON.' } },
