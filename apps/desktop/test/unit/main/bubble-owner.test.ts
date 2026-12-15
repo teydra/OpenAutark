@@ -155,6 +155,33 @@ test('the bubble fails to open: the lock goes to a waiting company, and the fail
   }
 });
 
+test('a click in a waiting company takes the bubble over (CEO 15.12.2026: the icon in every company); and back again', { skip: mac ? 'macOS flock: no hand-over' : noLock }, async () => {
+  const address = testAddress();
+  const own = { a: 0, b: 0 }, lost = { a: 0, b: 0 };
+  const make = (who: 'a' | 'b') => holdBubbleLock({ address, log: () => undefined, retryMs: 400, onOwn: () => { own[who]++; }, onLose: () => { lost[who]++; } });
+  const a = make('a');
+  await until(() => a.owned, 5000, 'a first');
+  const b = make('b');
+  try {
+    await pause(300);
+    assert.equal(b.owned, false, 'b waits');
+    assert.equal(a.take(), false, 'the holder has nothing to take');
+    assert.equal(b.take(), true);
+    await until(() => b.owned, 5000, 'b taking it over');
+    assert.equal(a.owned, false);
+    assert.equal(lost.a, 1, 'a closed its bubble');
+    await pause(1200); // a retries every 400 ms: it waits, it never takes it back by itself
+    assert.equal(b.owned, true);
+    assert.equal(own.a, 1);
+    assert.equal(a.take(), true);
+    await until(() => a.owned, 5000, 'a taking it back');
+    assert.deepEqual([b.owned, lost.b, own.a, own.b], [false, 1, 2, 1]);
+  } finally {
+    a.dispose();
+    b.dispose();
+  }
+});
+
 test('the holder\'s process is killed: a running company takes over at once, the others keep waiting', { skip: noLock }, async () => {
   const address = testAddress();
   const holder = company(address);

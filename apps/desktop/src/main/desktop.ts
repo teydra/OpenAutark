@@ -143,7 +143,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     onOpen: () => appWindow?.show(),
     onQuit: () => stop.requestStop(),
     onStopWork: () => { void workStop.stop(); },
-    onResumeWork: () => { void workStop.resume(); }, onBubble: show => { floatBar?.bar.setHidden(!show); }, // 19.11.2026: Show/Hide bubble
+    onResumeWork: () => { void workStop.resume(); }, onBubble: show => { if (floatBar) floatBar.bar.setHidden(!show); else if (show) takeBubble(); }, // 19.11.2026: Show/Hide bubble
   });
   let badge = 0;
   /** B-072: another company (07.12.2026: every one, once there are several) names itself in the window title and the tray tooltip ("Autark – <label>"). */
@@ -395,7 +395,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     clipboardWrite: text => clipboard.writeText(text),
     openExternal: url => shell.openExternal(url),
     titleBarLayout: layout => mainWindow.setTitleBarLayout(layout),
-    voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => floatBar?.bar.handle(step), bubbleHome: at => { bubbleHomeAt = at; }, bubbleState: () => ({ available: !!floatBar, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }), // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
+    voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => { if (floatBar) floatBar.bar.handle(step); else if (step === 'pull' || step === 'press') takeBubble(); }, bubbleHome: at => { bubbleHomeAt = at; }, bubbleState: () => ({ available: !!floatBar || !!bubbleLock, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }), // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
     broker, log: line => log.line(line),
   }));
 
@@ -427,9 +427,13 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (testMode || bubbleLock || wayland) return; // Wayland: no bubble, no Ctrl+Alt+N, no tray entry (bubble-owner.ts runsOnWayland)
     const address = bubbleLockAddress({ platform, home: os.homedir(), product: productName, packaged: app.isPackaged });
     if (!address) { if (!company) openFloat(); return; }
-    bubbleLock = holdBubbleLock({ address, onOwn: openFloat, onUnsupported: () => { if (!company) openFloat(); }, log: line => log.line(line) });
+    bubbleLock = holdBubbleLock({ address, onOwn: openFloat, onUnsupported: () => { if (!company) openFloat(); }, onLose: closeFloat, log: line => log.line(line) });
   }
-  function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, home: () => mainWindow.pageToScreen(bubbleHomeAt), log: line => log.line(line) }); } if (options.background) startFloat();
+  // CEO 15.12.2026: the icon shows in every company; a click or pull on it here, while another company has the bubble, brings it here
+  let bubbleWanted = false;
+  function takeBubble(): void { if (bubbleLock?.take()) bubbleWanted = true; }
+  function closeFloat(): void { floatBar?.close(); floatBar = null; tray.setBubble(false); renderer.send(IPC.bubbleState, { available: true, out: false }); }
+  function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, home: () => mainWindow.pageToScreen(bubbleHomeAt), log: line => log.line(line) }); if (bubbleWanted) { bubbleWanted = false; floatBar.bar.setHidden(false); } } if (options.background) startFloat();
   // ---------------------------------------------------------------- go
   runtimeHost.start();
   tray.create();
