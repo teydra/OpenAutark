@@ -152,6 +152,7 @@ test('one-to-one chat: avatar opens the agent page, the whole header opens the s
   await go(`#/chat/${group.id}`);
   await name.click();
   await page.locator('.chat-panel.sheet .chat-details').waitFor();
-  assert.equal(await panel.count(), 0);
+  await details.getByText('Members', { exact: true }).waitFor();
+  assert.equal(await page.locator('.chat-panel textarea, .chat-panel .profile').count(), 0, 'a group sheet holds members, no agent settings');
   assert.deepEqual(errors, [], 'no renderer errors');
 });
