@@ -43,6 +43,7 @@ export function ProfileForm({ entries, create, close }: { entries: CompanyEntry[
   const [name, rename] = useState(create ? '' : own?.name ?? '');
   const [photo, change] = useState(create ? undefined : own?.photo);
   const [company, setCompany] = useState('');
+  const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
   const existing = profiles.get(selected);
   const ready = (!create || company.trim()) && (existing || name.trim());
@@ -54,10 +55,10 @@ export function ProfileForm({ entries, create, close }: { entries: CompanyEntry[
       else await rpc.call('profiles.save', { name, photo: photo ?? null });
       companyList.reload();
       close();
-    } catch (error) { toastError(error, create ? 'Could not create company' : 'Could not save your profile'); setBusy(false); }
+    } catch (error) { setFailure(error instanceof Error ? error.message : 'Could not save. Try again.'); setBusy(false); }
   };
   return <Dialog open onClose={close} title={create ? 'New company' : 'My profile'} width={420}>
-    <form class="local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form id="local-profile" class="local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       {create && <>
         <label class="first-run-field">Company name<input class="input" required maxLength={200} autoFocus value={company} onInput={(e) => setCompany(e.currentTarget.value)} /></label>
         <label class="first-run-field">Profile<select class="input" value={selected} onChange={(e) => select(e.currentTarget.value)}>
@@ -70,9 +71,10 @@ export function ProfileForm({ entries, create, close }: { entries: CompanyEntry[
         <Photo name={name} photo={photo} change={change} />
         <p class="dialog-text">Saved on this PC. Your name and photo appear in every company you use with this profile.</p>
       </>}
+      <p role="alert" hidden={!failure}>{failure}</p>
       <DialogActions>
         <button type="button" class="button secondary" onClick={close}>Cancel</button>
-        <button class="button primary" disabled={!ready || busy}>{create ? 'Create company' : 'Save'}</button>
+        <button form="local-profile" type="submit" class="button primary" disabled={!ready || busy}>{create ? 'Create company' : 'Save'}</button>
       </DialogActions>
     </form>
   </Dialog>;

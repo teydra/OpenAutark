@@ -82,7 +82,7 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await about.waitFor({ timeout: 15_000 });
 
   // Start: nobody is created, the Manager's first chat opens with the start text as the person's line, once.
-  await about.getByLabel('Your name').fill('Pat');
+  await about.getByLabel('Your name', { exact: true }).fill('Pat');
   const startButton = about.getByRole('button', { name: 'Start' });
   assert.equal(await startButton.isEnabled(), false, 'Start waits for a company name');
   await about.getByLabel('Company').fill('Studio North');
