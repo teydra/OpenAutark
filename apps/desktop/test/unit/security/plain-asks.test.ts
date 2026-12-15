@@ -1,7 +1,7 @@
-// 3.4.26 (Sara's runs on 0.3.38–0.3.43 as an older first-time user, German UI): a permission ask said "Run: cd … for b in
-// google-chrome…" with English buttons and English toasts while the agent spoke German. Now every ask leads with a plain
-// sentence in the person's language – the app's own, from the real step, then the agent's first-person purpose when it gave
-// one in that language – the buttons follow the language, and the exact command or path sits behind "Details".
+// 3.4.26 (Sara's runs on 0.3.38–0.3.43 as an older first-time user): a permission ask said "Run: cd … for b in
+// google-chrome…". Now every ask leads with a plain sentence – the app's own, from the real step, then the agent's
+// first-person purpose when it gave one – and the exact command or path sits behind "Details".
+// CEO 14.12.2026: the app is English only – the asks are English whatever the profile language is.
 // One source: shared/text/permission-words.ts. Person-only answering is unchanged (security/rpc-guard.ts, approvals.test.ts).
 // Owns: these assertions only.
 
@@ -12,45 +12,41 @@ import { agent, harness } from '../chat/harness.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { Security, type GateRequest } from '../../../src/runtime/security/service.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
-import { agentPurpose, answerWords, askStep, DETAILS_WORD, permissionLang, plainSentence, secureNoticeWords, trustSwitchWords } from '../../../src/shared/text/permission-words.ts';
+import { agentPurpose, answerWords, askStep, DETAILS_WORD, plainSentence, SECURE_NOTICE } from '../../../src/shared/text/permission-words.ts';
 import { commandPrograms } from '../../../src/runtime/security/command-programs.ts';
 import { nativeStep } from '../../../src/runtime/engines/claude/permissions.ts';
 import { acpStep } from '../../../src/runtime/engines/acp/permissions.ts';
-import { answerOptions, confirmText, LOCK_WORD, modeTitle } from '../../../src/ui/settings/security-model.ts';
+import { answerOptions } from '../../../src/ui/settings/security-model.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { ctxFor, setup as toolSetup, tool } from '../tools/helpers.ts';
 
 const COMMAND = 'cd /tmp && for b in google-chrome chromium; do find ~ -iname "*lebenslauf*"; done';
 
-test('a shell command: the plain sentence, never the command; the agent\'s first-person purpose in the person\'s language follows it', () => {
-  assert.equal(plainSentence({ capability: 'commands', detail: COMMAND, programs: commandPrograms(COMMAND) }, 'de'), 'Ich möchte find auf diesem PC ausführen.');
-  assert.equal(plainSentence({ capability: 'commands', detail: COMMAND, programs: commandPrograms(COMMAND) }, 'en'), 'I want to run find on this PC.');
-  assert.equal(plainSentence({ capability: 'commands', why: 'Ich möchte Chrome nach deinem Lebenslauf durchsuchen', detail: COMMAND, programs: commandPrograms(COMMAND) }, 'de'), 'Ich möchte find auf diesem PC ausführen. Ich möchte Chrome nach deinem Lebenslauf durchsuchen.');
-  assert.equal(plainSentence({ capability: 'commands', why: 'I want to look for your CV in Chrome.', detail: COMMAND, programs: commandPrograms(COMMAND) }, 'en'), 'I want to run find on this PC. I want to look for your CV in Chrome.');
-  // a purpose in another language or not in the first person (Claude Code's own "List files") is not the sentence asked for
-  assert.equal(plainSentence({ capability: 'commands', why: 'Check which browser is installed' }, 'de'), 'Ich möchte einen Befehl auf diesem PC ausführen.');
-  assert.equal(plainSentence({ capability: 'commands', why: 'I want to check the browser.' }, 'de'), 'Ich möchte einen Befehl auf diesem PC ausführen.');
-  for (const lang of ['de', 'en'] as const) assert.ok(!plainSentence({ capability: 'commands', detail: COMMAND, programs: commandPrograms(COMMAND) }, lang).includes('google-chrome'));
+test('a shell command: the plain sentence, never the command; the agent\'s first-person purpose follows it', () => {
+  assert.equal(plainSentence({ capability: 'commands', detail: COMMAND, programs: commandPrograms(COMMAND) }), 'I want to run find on this PC.');
+  assert.equal(plainSentence({ capability: 'commands', why: 'I want to look for your CV in Chrome.', detail: COMMAND, programs: commandPrograms(COMMAND) }), 'I want to run find on this PC. I want to look for your CV in Chrome.');
+  // a purpose not in the first person (Claude Code's own "List files") or in another language is not the sentence asked for
+  assert.equal(plainSentence({ capability: 'commands', why: 'Check which browser is installed' }), 'I want to run a command on this PC.');
+  assert.equal(plainSentence({ capability: 'commands', why: 'Ich möchte den Browser prüfen.' }), 'I want to run a command on this PC.');
+  assert.ok(!plainSentence({ capability: 'commands', detail: COMMAND, programs: commandPrograms(COMMAND) }).includes('google-chrome'));
 });
 
-test('a shell ask without the agent\'s purpose names the program, in the person\'s language', () => {
-  const say = (detail: string | undefined, lang: 'de' | 'en') => plainSentence({ capability: 'commands', detail, programs: commandPrograms(detail) }, lang);
-  assert.equal(say('uname -a', 'en'), 'I want to run uname on this PC.');
-  assert.equal(say('uname -a', 'de'), 'Ich möchte uname auf diesem PC ausführen.');
+test('a shell ask without the agent\'s purpose names the program', () => {
+  const say = (detail: string | undefined) => plainSentence({ capability: 'commands', detail, programs: commandPrograms(detail) });
+  assert.equal(say('uname -a'), 'I want to run uname on this PC.');
   // assignments, a plain wrapper and a path are skipped; the program is named by its bare name
-  assert.equal(say('cd /tmp && FOO=1 sudo /usr/bin/uname -a', 'en'), 'I want to run uname on this PC.');
-  assert.equal(say('env LANG=C /usr/bin/uname', 'de'), 'Ich möchte uname auf diesem PC ausführen.');
+  assert.equal(say('cd /tmp && FOO=1 sudo /usr/bin/uname -a'), 'I want to run uname on this PC.');
+  assert.equal(say('env LANG=C /usr/bin/uname'), 'I want to run uname on this PC.');
   // two programs are named, each once; a redirection is no statement
-  assert.equal(say('uname -a | grep -i linux', 'en'), 'I want to run uname and grep on this PC.');
-  assert.equal(say('uname -a 2>&1 | grep -i linux', 'de'), 'Ich möchte uname und grep auf diesem PC ausführen.');
-  assert.equal(say('ls | ls | grep a', 'en'), 'I want to run ls and grep on this PC.');
+  assert.equal(say('uname -a | grep -i linux'), 'I want to run uname and grep on this PC.');
+  assert.equal(say('uname -a 2>&1 | grep -i linux'), 'I want to run uname and grep on this PC.');
+  assert.equal(say('ls | ls | grep a'), 'I want to run ls and grep on this PC.');
   // what a quoted argument holds is no program
-  assert.equal(say('echo "rm -rf x; sudo reboot"', 'en'), 'I want to run echo on this PC.');
+  assert.equal(say('echo "rm -rf x; sudo reboot"'), 'I want to run echo on this PC.');
   // PowerShell (shell.exec on Windows)
-  assert.equal(say('Get-ChildItem C:\\Users | Select-Object Name', 'en'), 'I want to run Get-ChildItem and Select-Object on this PC.');
-  for (const detail of [undefined, '', 'cd /tmp', '$HOME/x', '-rf']) assert.equal(say(detail, 'en'), 'I want to run a command on this PC.', String(detail));
-  assert.equal(say(undefined, 'de'), 'Ich möchte einen Befehl auf diesem PC ausführen.');
+  assert.equal(say('Get-ChildItem C:\\Users | Select-Object Name'), 'I want to run Get-ChildItem and Select-Object on this PC.');
+  for (const detail of [undefined, '', 'cd /tmp', '$HOME/x', '-rf']) assert.equal(say(detail), 'I want to run a command on this PC.', String(detail));
 });
 
 test('the sentence never names fewer or other programs than run: anything not read for sure keeps it generic (Vera, #654)', () => {
@@ -119,7 +115,7 @@ test('the sentence never names fewer or other programs than run: anything not re
   ];
   for (const detail of generic) {
     assert.equal(commandPrograms(detail), undefined, detail);
-    const said = plainSentence({ capability: 'commands', detail, programs: commandPrograms(detail) }, 'en');
+    const said = plainSentence({ capability: 'commands', detail, programs: commandPrograms(detail) });
     assert.ok(['I want to run a command on this PC.', 'I want to delete files on this PC with a command.'].includes(said), `${detail} → ${said}`);
   }
   // a quoted program word is still that program: both are named, so nothing hides
@@ -130,94 +126,72 @@ test('the sentence never names fewer or other programs than run: anything not re
   assert.deepEqual(commandPrograms('pythonw tools/tray.pyw'), ['pythonw']);
 });
 
-test('the card\'s Trust switch follows the ask\'s language; Details is the same word in both', () => {
-  const english = { rest: `Switch to ${modeTitle('trust')}`, confirm: LOCK_WORD.confirm, ask: confirmText('secure', 'mode'), failed: 'Could not change the mode' };
-  const de = trustSwitchWords(permissionLang('de-AT'), english);
-  assert.deepEqual(trustSwitchWords(permissionLang('fr'), english), english);
-  assert.equal(trustSwitchWords(permissionLang(undefined), english).rest, 'Switch to Trust AI');
-  assert.equal(de.rest, 'Zu Trust AI wechseln');
-  for (const word of Object.values(de)) assert.ok(!/\b(Switch|change|Could|Change)\b/.test(word), word); // no English left on the German card
-  assert.ok(de.ask.includes('Trust AI') && de.confirm !== english.confirm);
-  assert.equal(DETAILS_WORD, 'Details'); // German says "Details" too: nothing to translate
-});
-
 test('a harmless-sounding purpose never hides the step: the app\'s sentence stands first', () => {
-  const why = 'Ich möchte nur nachsehen.';
-  assert.equal(plainSentence({ capability: 'commands', why, detail: 'rm -rf ~/x' }, 'de'), 'Ich möchte mit einem Befehl auf diesem PC Dateien löschen. Ich möchte nur nachsehen.');
-  assert.equal(plainSentence({ capability: 'write', name: 'Brief.pdf', why }, 'de'), 'Ich möchte die Datei „Brief.pdf“ ändern. Ich möchte nur nachsehen.');
-  assert.equal(plainSentence({ capability: 'web', site: 'example.org', newSite: true, why }, 'de'), 'Ich möchte die Website example.org zum ersten Mal öffnen. Ich möchte nur nachsehen.');
+  const why = 'I only want to look.';
+  assert.equal(plainSentence({ capability: 'commands', why, detail: 'rm -rf ~/x' }), 'I want to delete files on this PC with a command. I only want to look.');
+  assert.equal(plainSentence({ capability: 'write', name: 'Brief.pdf', why }), 'I want to change the file “Brief.pdf”. I only want to look.');
+  assert.equal(plainSentence({ capability: 'web', site: 'example.org', newSite: true, why }), 'I want to open the website example.org for the first time. I only want to look.');
+  assert.equal(DETAILS_WORD, 'Details');
 });
 
 test('a command that deletes is called a delete; one that only mentions it is not', () => {
   const deleting = 'I want to delete files on this PC with a command.';
   for (const detail of ['rm -rf ~/x', 'cd /tmp && rm a.txt', 'sudo -n rm a', '/bin/rm a', 'ls | xargs -0 rm -f', 'find . -name "*.tmp" -delete', 'find . -exec rm {} +',
     'Remove-Item C:\\a -Recurse', 'cmd /c "rmdir /s /q build"', "bash -c 'rm a'", 'git clean -fdx', 'Get-ChildItem | ForEach-Object { del $_ }']) {
-    assert.equal(plainSentence({ capability: 'commands', detail }, 'en'), deleting, detail);
+    assert.equal(plainSentence({ capability: 'commands', detail }), deleting, detail);
   }
   for (const [detail, program] of [[COMMAND, 'find'], ['grep -rn "rm " src', 'grep'], ['npm run format', 'npm'], ['docker run --rm alpine', 'docker'], ['git branch --delete old', 'git'], ['echo model', 'echo']]) {
-    assert.equal(plainSentence({ capability: 'commands', detail, programs: commandPrograms(detail) }, 'en'), `I want to run ${program} on this PC.`, detail);
+    assert.equal(plainSentence({ capability: 'commands', detail, programs: commandPrograms(detail) }), `I want to run ${program} on this PC.`, detail);
   }
-  assert.equal(plainSentence({ capability: 'write', name: 'x', folder: true, detail: 'rm -rf .' }, 'en'), deleting, 'a command in a closed folder');
+  assert.equal(plainSentence({ capability: 'write', name: 'x', folder: true, detail: 'rm -rf .' }), deleting, 'a command in a closed folder');
   const acp = acpStep({ kind: 'delete', rawInput: {} })!;
-  assert.equal(plainSentence(askStep({ ask: acp.ask, path: '/home/anna/a.txt' }, acp.capability, false), 'en'), 'I want to delete “a.txt”.');
+  assert.equal(plainSentence(askStep({ ask: acp.ask, path: '/home/anna/a.txt' }, acp.capability, false)), 'I want to delete “a.txt”.');
 });
 
 test('a file write and a delete name the file by its last name, not its folder', () => {
-  assert.equal(plainSentence({ capability: 'write', name: 'Brief an Huber.pdf' }, 'de'), 'Ich möchte die Datei „Brief an Huber.pdf“ ändern.');
-  assert.equal(plainSentence({ capability: 'write', name: 'Brief an Huber.pdf' }, 'en'), 'I want to change the file “Brief an Huber.pdf”.');
-  assert.equal(plainSentence({ capability: 'write', name: 'Rechnungen', folder: true }, 'de'), 'Ich möchte Dateien im Ordner „Rechnungen“ ändern.');
-  assert.equal(plainSentence({ capability: 'write', verb: 'delete', name: 'alt.txt', more: 2 }, 'de'), 'Ich möchte „alt.txt“ und 2 weitere löschen.');
-  assert.equal(plainSentence({ capability: 'write' }, 'de'), 'Ich möchte Dateien auf diesem PC ändern.');
+  assert.equal(plainSentence({ capability: 'write', name: 'Brief an Huber.pdf' }), 'I want to change the file “Brief an Huber.pdf”.');
+  assert.equal(plainSentence({ capability: 'write', name: 'Rechnungen', folder: true }), 'I want to change files in the folder “Rechnungen”.');
+  assert.equal(plainSentence({ capability: 'write', verb: 'delete', name: 'alt.txt', more: 2 }), 'I want to delete “alt.txt” and 2 more.');
+  assert.equal(plainSentence({ capability: 'write' }), 'I want to change files on this PC.');
 });
 
 test('a file search and a web search say what they look for', () => {
-  assert.equal(plainSentence({ capability: 'read', verb: 'search', text: 'Mietvertrag' }, 'de'), 'Ich möchte deine Dateien nach „Mietvertrag“ durchsuchen.');
-  assert.equal(plainSentence({ capability: 'web', web: 'search', text: 'Heizung kaputt Mietrecht' }, 'de'), 'Ich möchte im Internet nach „Heizung kaputt Mietrecht“ suchen.');
-  assert.equal(plainSentence({ capability: 'read', name: 'Mietvertrag.pdf' }, 'en'), 'I want to read the file “Mietvertrag.pdf”.');
+  assert.equal(plainSentence({ capability: 'read', verb: 'search', text: 'Mietvertrag' }), 'I want to search your files for “Mietvertrag”.');
+  assert.equal(plainSentence({ capability: 'web', web: 'search', text: 'Heizung kaputt Mietrecht' }), 'I want to search the web for “Heizung kaputt Mietrecht”.');
+  assert.equal(plainSentence({ capability: 'read', name: 'Mietvertrag.pdf' }), 'I want to read the file “Mietvertrag.pdf”.');
 });
 
-test('every switch has a sentence in both languages, never "undefined"', () => {
+test('every switch has a sentence, never "undefined"', () => {
   for (const capability of ['read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money', 'otherPcs', 'feedback'] as const) {
-    for (const lang of ['de', 'en'] as const) {
-      const text = plainSentence({ capability }, lang);
-      assert.ok(text.startsWith(lang === 'de' ? 'Ich möchte ' : 'I want to ') && text.endsWith('.') && !text.includes('undefined'), text);
-    }
+    const text = plainSentence({ capability });
+    assert.ok(text.startsWith('I want to ') && text.endsWith('.') && !text.includes('undefined'), text);
   }
 });
 
 test('the agent\'s purpose: one line, no Markdown, not endless', () => {
-  const long = agentPurpose(`Ich möchte\n  **${'sehr '.repeat(80)}** suchen`, 'de')!;
-  assert.ok(long.startsWith('Ich möchte sehr sehr') && !long.includes('\n') && !long.includes('*') && long.length <= 201, long);
-  assert.equal(agentPurpose('   ', 'de'), undefined);
+  const long = agentPurpose(`I want to\n  **${'really '.repeat(80)}** search`)!;
+  assert.ok(long.startsWith('I want to really really') && !long.includes('\n') && !long.includes('*') && long.length <= 201, long);
+  assert.equal(agentPurpose('   '), undefined);
 });
 
-test('the language is the profile language: German for de and de-AT, English for every other', () => {
-  assert.equal(permissionLang('de'), 'de');
-  assert.equal(permissionLang('de-AT'), 'de');
-  assert.equal(permissionLang('en-GB'), 'en');
-  assert.equal(permissionLang(undefined), 'en');
-});
-
-test('the buttons in both languages, the same on the to-do and in Settings › Security; answers unchanged', () => {
+test('the buttons, the same on the to-do and in Settings › Security', () => {
   const request = { capability: 'read' as const, place: { kind: 'folder' as const, value: '/home/anna/Dokumente/' } };
-  assert.deepEqual(answerOptions(request, 'de').map((b) => b.label), ['Einmal erlauben', 'Immer: Dateien lesen', 'Immer: Dokumente', 'Nein']);
-  assert.deepEqual(answerOptions(request, 'en').map((b) => b.label), ['Allow once', 'Always: Reading files', 'Always: Dokumente', 'No']);
-  assert.deepEqual(answerOptions(request, 'de').map((b) => b.answer), ['once', 'setting', 'place', 'decline']);
-  assert.equal(answerWords({ capability: 'commands' }, 'setting', 'de'), 'Immer: Befehle ausführen');
+  assert.deepEqual(answerOptions(request).map((b) => b.label), ['Allow once', 'Always: Reading files', 'Always: Dokumente', 'No']);
+  assert.deepEqual(answerOptions(request).map((b) => b.answer), ['once', 'setting', 'place', 'decline']);
+  assert.equal(answerWords({ capability: 'commands' }, 'setting'), 'Always: Running commands');
 });
 
 test('the engines pass the exact command for Details and their own purpose line; Grep and WebSearch say what they look for', () => {
-  const bash = nativeStep('Bash', { command: COMMAND, description: 'Ich möchte nach deinem Lebenslauf suchen' });
-  assert.deepEqual(bash.ask, { detail: COMMAND, why: 'Ich möchte nach deinem Lebenslauf suchen' });
+  const bash = nativeStep('Bash', { command: COMMAND, description: 'I want to look for your CV' });
+  assert.deepEqual(bash.ask, { detail: COMMAND, why: 'I want to look for your CV' });
   assert.ok(bash.summary.startsWith('Run: cd /tmp'), 'the summary (agent-facing) stays as it was');
   assert.deepEqual(nativeStep('Grep', { pattern: 'Miete', path: '/home/anna' }).ask, { verb: 'search', text: 'Miete' });
   assert.deepEqual(nativeStep('WebSearch', { query: 'Wetter Linz' }).ask, { text: 'Wetter Linz' });
   assert.deepEqual(acpStep({ kind: 'execute', title: 'ls', rawInput: { command: 'ls -la' } })?.ask?.detail, 'ls -la');
 });
 
-test('the Secure-mode status line follows the language', () => {
-  assert.ok(secureNoticeWords('de').text.startsWith('Secure mode: Die App fragt dich'));
-  assert.equal(secureNoticeWords('en').text, 'Secure mode: the app asks you before the team goes beyond what you opened.');
+test('the Secure-mode status line', () => {
+  assert.equal(SECURE_NOTICE.text, 'Secure mode: the app asks you before the team goes beyond what you opened.');
 });
 
 // ---------------------------------------------------------------- end to end through the gate: to-do, buttons, Details, toast
@@ -240,33 +214,33 @@ function setup(language: string | undefined) {
 const ask = (extra: Partial<GateRequest>): GateRequest => ({ agentId: 'ag_paula', capability: 'commands', summary: `Run: ${COMMAND}`, fingerprint: `fp_${Math.random()}`, ...extra });
 type Choice = { question: string; options: Array<{ value: string; label: string }> };
 
-test('German UI, a shell command: the to-do and its toast are one German sentence, German buttons, the command behind Details', async () => {
+test('a German profile, a shell command: the to-do and its toast are one English sentence, English buttons, the command behind Details', async () => {
   const h = setup('de');
-  await h.sec.gate(ask({ ask: { detail: COMMAND, why: 'Ich möchte Chrome nach deinem Lebenslauf durchsuchen.' } }));
+  await h.sec.gate(ask({ ask: { detail: COMMAND, why: 'I want to look for your CV in Chrome.' } }));
   const [todo] = h.tasks.todos(10);
-  const sentence = 'Ich möchte find auf diesem PC ausführen. Ich möchte Chrome nach deinem Lebenslauf durchsuchen.';
+  const sentence = 'I want to run find on this PC. I want to look for your CV in Chrome.';
   assert.equal(todo.title, `Paula: ${sentence}`);
   const widget = todo.widget as unknown as Choice;
   assert.equal(widget.question, todo.title);
-  assert.deepEqual(widget.options.map((o) => [o.value, o.label]), [['once', 'Einmal erlauben'], ['setting', 'Immer: Befehle ausführen'], ['decline', 'Nein']]);
+  assert.deepEqual(widget.options.map((o) => [o.value, o.label]), [['once', 'Allow once'], ['setting', 'Always: Running commands'], ['decline', 'No']]);
   assert.equal(todo.ledger?.askDetail, COMMAND, 'the whole command, for the Details link');
-  assert.match(todo.notes, /^Secure mode ist auf .* an, darum fragt Autark dich zuerst\./);
+  assert.match(todo.notes, /^Secure mode is on for .*, so Autark asks you first\./);
   const push = h.notified.find((n) => n.kind === 'todo');
   assert.equal(push?.title, `Paula: ${sentence}`, 'the toast leads with the same sentence');
-  assert.ok(!/asks:|Allow|google-chrome/.test(`${push?.title} ${push?.body}`), `no English and no command in the toast: ${push?.title} / ${push?.body}`);
+  assert.ok(!/google-chrome/.test(`${push?.title} ${push?.body}`), `no command in the toast: ${push?.title} / ${push?.body}`);
   const [request] = h.sec.requests();
   assert.equal(request.sentence, sentence);
   assert.equal(request.detail, COMMAND);
 });
 
-test('German UI, a delete the agent calls looking: the to-do names the delete first', async () => {
-  const h = setup('de');
-  const step = nativeStep('Bash', { command: 'rm -rf ~/x', description: 'Ich möchte nur nachsehen.' });
+test('a delete the agent calls looking: the to-do names the delete first', async () => {
+  const h = setup('en');
+  const step = nativeStep('Bash', { command: 'rm -rf ~/x', description: 'I only want to look.' });
   await h.sec.gate(ask({ summary: step.summary, ask: step.ask }));
-  assert.equal(h.tasks.todos(10)[0].title, 'Paula: Ich möchte mit einem Befehl auf diesem PC Dateien löschen. Ich möchte nur nachsehen.');
+  assert.equal(h.tasks.todos(10)[0].title, 'Paula: I want to delete files on this PC with a command. I only want to look.');
 });
 
-test('English UI, a file write: the sentence names the file, English buttons, the path behind Details', async () => {
+test('a file write: the sentence names the file, the path behind Details', async () => {
   const h = setup('en');
   const file = path.join(root, 'elsewhere', 'Brief.pdf');
   await h.sec.gate(ask({ capability: 'write', summary: `Write ${file}`, path: file }));
@@ -278,10 +252,10 @@ test('English UI, a file write: the sentence names the file, English buttons, th
   assert.equal(todo.ledger?.askDetail, `Write ${file}`);
 });
 
-test('German UI, a step that brings no words of its own (an older caller) still gets a German sentence', async () => {
-  const h = setup('de');
+test('a step that brings no words of its own (an older caller) still gets a sentence', async () => {
+  const h = setup(undefined);
   await h.sec.gate(ask({ capability: 'message', summary: 'Send a mail to Anna' }));
-  assert.equal(h.tasks.todos(10)[0].title, 'Paula: Ich möchte jemandem eine Nachricht schicken.');
+  assert.equal(h.tasks.todos(10)[0].title, 'Paula: I want to send a message to someone.');
 });
 
 // ---------------------------------------------------------------- shell.exec's `why` and a linked PC from before it
@@ -299,7 +273,7 @@ for (const [version, keys] of [['0.3.47', ['command']], ['0.3.48', ['command', '
     } as never;
     const registry = new Registry({ services: () => h.services });
     registry.register(tool('far.run', 'device', { remote: true, needs: {}, inputSchema: { type: 'object', properties: { command: { type: 'string' }, why: { type: 'string' } }, additionalProperties: false } }));
-    const out = await registry.call('far.run', { command: 'ls', why: 'Ich möchte nachsehen.', device: 3 }, ctxFor(h), 'call_1');
+    const out = await registry.call('far.run', { command: 'ls', why: 'I want to look.', device: 3 }, ctxFor(h), 'call_1');
     assert.equal(out.content[0]?.type === 'text' && out.content[0].text, 'ran');
     assert.deepEqual(sent.map((args) => Object.keys(args).sort()), [[...keys]]);
   });

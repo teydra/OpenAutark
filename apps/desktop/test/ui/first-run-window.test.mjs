@@ -362,13 +362,15 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await access.getByRole('radio', { name: /^Trust AI/ }).isChecked(), false);
   assert.match(await access.getByRole('radio', { name: /^Trust AI/ }).evaluate((input) => input.labels[0].innerText), /saved logins without asking/);
   assert.match(await access.getByRole('radio', { name: /^Secure/ }).evaluate((input) => input.labels[0].innerText), /Autark asks before/);
-  // 17.11.2026: sharing in the public library is asked here; 08.12.2026: unticked on a new company, this run keeps it so.
+  // 17.11.2026: sharing in the public library is asked here; CEO 14.12.2026: ticked on a new company, this run keeps it so.
   const share = about.getByRole('checkbox', { name: /^Public library/ });
-  assert.equal(await share.isChecked(), false, 'sharing in the public library is visible and not ticked');
+  assert.equal(await share.isChecked(), true, 'sharing in the public library is visible and ticked');
   assert.notEqual((await settings()).library?.publish, false, 'the setting itself is untouched until Start');
   await shot('first-run-04b-about-library-default');
   await share.scrollIntoViewIfNeeded(); // scrolling to the box is not a move; the sticky action row needs it in view first
-  await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => { await share.check(); await share.uncheck(); }); // ticking moves nothing
+  await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => { await share.uncheck(); await share.check(); }); // ticking moves nothing
+  // CEO 14.12.2026: English only – no language choice on the card.
+  assert.equal(await about.getByRole('combobox').count(), 0, 'no language select');
   t.diagnostic(`card heights: AI ${aiHeight}px, About ${await cardHeight()}px`);
   await shot('first-run-05-about-light');
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -384,11 +386,6 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await size(1280, 820);
   await page.waitForTimeout(400);
 
-  const language = about.getByRole('combobox', { name: 'Your team\'s language', exact: true });
-  await language.selectOption('de');
-  assert.equal(await about.getByText('Menus stay in English.', { exact: true }).count(), 1, 'choosing Deutsch sets the team\'s language, not the menus');
-  await language.scrollIntoViewIfNeeded();
-  await shot('first-run-06b-about-team-language');
   // Start: the profile is saved, nobody is created, the Manager's chat opens with its two opening lines – F07 the start
   // line in the person's name, then the Manager's first message directly below it (B-090: both written by the app, no
   // turn) – and the Manager answers the person's reply; that first turn reads the start line too.
@@ -397,7 +394,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await start.click();
   const secureNote = about.locator('.first-run-secure-note');
   await secureNote.waitFor({ timeout: 5_000 });
-  assert.match((await secureNote.innerText()).trim(), /^Secure: your team asks you before many steps and can't do everything on its own\. You can switch any time in Settings › Security\.\s+Start with Trust AI$/);
+  assert.match((await secureNote.innerText()).trim(), /^Secure: you have to approve many steps, and your team can't do everything on its own\. The AI also works noticeably worse in Secure, because it often has to stop and wait for you\. You can switch any time in Settings › Security\.\s+Start with Trust AI$/);
   assert.equal((await settings()).onboarding.step, 'about', 'the first Start with Secure untouched starts nothing');
   assert.equal(await about.getByRole('button', { name: 'Start with Secure', exact: true }).count(), 1);
   await shot('first-run-07b-about-secure-note-light');
@@ -416,10 +413,9 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
   const done = await settings();
   assert.deepEqual([done.profile.name, done.profile.company], ['Test Person', 'Test GmbH']);
-  assert.equal(done.profile.language, 'de', 'Start saves the selected language');
   assert.deepEqual(done.onboarding, { completed: true, step: 'done' });
   assert.equal(done.security?.mode, 'secure', 'Start writes the Secure defaults');
-  assert.equal(done.library?.publish, false, 'unticked: sharing in the public library is off');
+  assert.equal(done.library?.publish, true, 'ticked: sharing in the public library is on');
   assert.equal((await rpc.call('agents.list')).filter((agent) => !agent.archivedAt).length, agentsBefore, 'only the Manager: nobody was created');
   await page.locator('article.message.agent').first().waitFor({ timeout: 20_000 }); // the Manager's first message
   let messages = await rpc.call('messages.list', { conversationId: chatId, limit: 20 });

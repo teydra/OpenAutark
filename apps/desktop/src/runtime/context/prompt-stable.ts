@@ -43,7 +43,7 @@ import { runsHere } from './lean.ts';
 import { offeredTools as engineTools } from '../agents/session-key.ts';
 import path from 'node:path';
 import { SECURITY_DIR, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
-import { aiOf, securityOf } from '../../shared/model/system.ts';
+import { securityOf } from '../../shared/model/system.ts';
 import { securityTopics } from '../security/topics.ts';
 import { agreementsSection } from '../security/agreements.ts';
 
@@ -144,11 +144,10 @@ export function humanSection(services: RuntimeServices, agent: Agent, name: stri
 
 /**
  * KI-Texte 02.12.2026: "## Language" – the language agreement (prompts/language.md: my own copy, the company's, else the
- * standard of the variant Settings › AI chose – the team writes in the person's language, or English inside the team).
+ * standard – CEO 14.12.2026, English only: English inside the team, with the person their language).
  */
-export function languageSection(services: RuntimeServices, templates: PromptTemplates, agent: Agent, values: Readonly<Record<string, string>>): string {
-  const variant = safe(() => (aiOf(services.settings.get()).language === 'english' ? 'english' : undefined), undefined);
-  const text = safe(() => templates.renderText('language', values, { agentId: agent.id, ...(variant ? { variant } : {}) }), '');
+export function languageSection(templates: PromptTemplates, agent: Agent, values: Readonly<Record<string, string>>): string {
+  const text = safe(() => templates.renderText('language', values, { agentId: agent.id }), '');
   return text ? ['## Language', text].join('\n') : '';
 }
 
@@ -202,7 +201,7 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
     { name: 'rich-answers', text: blockLine(blockOptions(services, { agent, mode, route })) }, // one line; the quick reference is ui.help "blocks"
     { name: 'mode', text: modeSection(mode) },
     { name: 'security', text: securitySection(services, values.user_name, agent.id) }, // owner 19.11.2026: Trust AI mode or Secure mode
-    { name: 'language', text: languageSection(services, templates, agent, values) }, // KI-Texte 02.12.2026: how the team writes
+    { name: 'language', text: languageSection(templates, agent, values) }, // KI-Texte 02.12.2026: how the team writes
     { name: 'human', text: humanSection(services, agent, values.user_name) }, // owner 15.11.2026: the person's own lines stand last
   ];
   return sections.filter((section) => section.text.trim());

@@ -109,8 +109,8 @@ test('S11 now: one ask to look, one to operate, none for the adb command – and
   const h = setup();
   const { asks, results } = await replay(h, tools(false), S11);
   assert.deepEqual(asks, [
-    'Ich möchte für diese Aufgabe auf dein Handy schauen – nur lesen, in deinen Apps tippe ich nichts an.',
-    'Clara möchte in Einstellungen tippen und wischen.',
+    'I want to look at your phone for this job – only read, I tap nothing in your apps.',
+    'Clara wants to tap and swipe in Einstellungen.',
   ]);
   assert.match(results[2], /adb from the shell is off for agents/);
   assert.ok(!results[2].includes('permission'), 'no ask, no "waited for permission" note on a refused rule');
@@ -165,7 +165,7 @@ test('an open is a use in the app it opens, and covers the taps there', async ()
   const screen = { front: 'home' };
   const list = tools(false, screen);
   const first = await replay(h, list, [['phone.open', { app: 'WhatsApp' }]], 'run_open');
-  assert.deepEqual(first.asks, ['Clara möchte in WhatsApp tippen und wischen.']);
+  assert.deepEqual(first.asks, ['Clara wants to tap and swipe in WhatsApp.']);
   screen.front = 'whatsapp';
   assert.equal((await replay(h, list, [['phone.tap', { x: 1, y: 1 }], ['phone.open', { package: 'com.whatsapp' }]], 'run_open')).asks.length, 0);
 });
@@ -216,9 +216,8 @@ test('the job\'s own button: "Allow for this job", not "Allow once"', () => {
   void h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'Read the phone screen', fingerprint: 'job:phone:look', job: 'look', runId: 'run_btn' });
   return new Promise<void>((resolve) => setTimeout(() => {
     const widget = h.tasks.todos(10)[0].widget as unknown as { options: Array<{ value: string; label: string }> };
-    assert.equal(widget.options[0].label, 'Für diese Aufgabe erlauben');
-    assert.equal(plainSentence({ capability: 'phone', job: 'use', app: 'WhatsApp', who: 'Sara' }, 'en'), 'Sara wants to tap and swipe in WhatsApp.');
-    assert.equal(plainSentence({ capability: 'phone', job: 'use', app: 'WhatsApp', who: 'Sara' }, 'de'), 'Sara möchte in WhatsApp tippen und wischen.');
+    assert.equal(widget.options[0].label, 'Allow for this job', 'English whatever the profile language (CEO 14.12.2026)');
+    assert.equal(plainSentence({ capability: 'phone', job: 'use', app: 'WhatsApp', who: 'Sara' }), 'Sara wants to tap and swipe in WhatsApp.');
     h.bus.emit('run.upserted', { id: 'run_btn', status: 'done' } as never);
     resolve();
   }, 5));

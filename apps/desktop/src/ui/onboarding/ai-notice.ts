@@ -21,7 +21,7 @@ import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { extraUsageAllowed, quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { resetClock } from '../lib/limits.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
-import { permissionLang, secureNoticeWords } from '../../shared/text/permission-words.ts';
+import { SECURE_NOTICE } from '../../shared/text/permission-words.ts';
 import { navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { accounts, loaded, models, route, settings, updateSettings } from '../lib/store.ts';
@@ -126,8 +126,8 @@ export function secureNotice(input: SecureNoticeInput, open: () => unknown): Not
   return {
     id: SECURE_NOTICE_ID, tone: 'info', priority: SECURE_NOTICE_PRIORITY,
     // 3.4.26: in the person's language, like the asks it announces
-    text: secureNoticeWords(permissionLang(s.profile?.language)).text,
-    actions: [{ label: secureNoticeWords(permissionLang(s.profile?.language)).action, run: open }],
+    text: SECURE_NOTICE.text,
+    actions: [{ label: SECURE_NOTICE.action, run: open }],
   };
 }
 

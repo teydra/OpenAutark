@@ -19,7 +19,7 @@ import type { Effort } from '../../shared/model/providers.ts';
 import { STANCE_MARK, shownTemperature } from '../../shared/model/runs.ts';
 import { workNote } from '../lib/format.ts';
 import { partLabel } from '../splits/split-text.ts';
-import { askFor, heldIn, waitsForYou } from '../tasks/asks.ts';
+import { askFor, heldIn, WAITS_FOR_YOU } from '../tasks/asks.ts';
 import { settings } from '../lib/store.ts';
 import { shortModelName } from '../lib/model-fit.ts';
 export { shortModelName };
@@ -56,7 +56,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const onward = (text: string) => text.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
 /** What a run does in words ('' while it says nothing yet). */
 const doingWords = (run: Doing): string => {
-  if (run.taskId ? askFor(run.taskId) : run.chats?.some((room) => heldIn(room))) return waitsForYou(); // 24.1.16: its step waits for the person's click on a card – not "Running …"
+  if (run.taskId ? askFor(run.taskId) : run.chats?.some((room) => heldIn(room))) return WAITS_FOR_YOU; // 24.1.16: its step waits for the person's click on a card – not "Running …"
   const doing = doingOf(run, settings.value?.profile?.language);
   return doing?.trim() ? workNote(doing) : '';
 };

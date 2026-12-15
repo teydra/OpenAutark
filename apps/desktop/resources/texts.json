@@ -11,15 +11,10 @@
    "sha256": "eeb4680faabb27f6c35959af9a7ce59dc566803cdcf4f17d07a666ec24dae4ac",
    "minApp": "0.3.27"
   },
-  "prompts/language.english.md": {
-   "v": 2,
-   "sha256": "56df1c678cb15c409f0f912dfd7caa1f286e75d3ef0526c138ae94e76f7e070a",
-   "minApp": "0.3.36"
-  },
   "prompts/language.md": {
-   "v": 2,
-   "sha256": "ffcc73d249ae0f178f16defe589820d04b424ed908f357470f297d52edf1e68b",
-   "minApp": "0.3.36"
+   "v": 3,
+   "sha256": "0598a2997e02b718f95657e91ba49e8cee1357197406b35a8e3a3b268cc60245",
+   "minApp": "0.3.58"
   },
   "prompts/onboarding.md": {
    "v": 11,
@@ -182,9 +177,9 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 5,
-   "sha256": "b19af356239f2b484f95731fd6aad343e96680fcb248efe4ce00a3e912087050",
-   "minApp": "0.3.48"
+   "v": 6,
+   "sha256": "3a6fa6c863cd533855daf4a280e36252e3e4da81990f2285d49aaa5f04b02b21",
+   "minApp": "0.3.58"
   },
   "skills/bookkeeping-basics/SKILL.md": {
    "v": 1,
@@ -372,9 +367,9 @@
    "minApp": "0.3.48"
   },
   "skills/system-prompt/SKILL.md": {
-   "v": 3,
-   "sha256": "aff08b815456ce6a31b81dc7854b1e77798ec6db3021898249237c79b42127ac",
-   "minApp": "0.3.36"
+   "v": 4,
+   "sha256": "413f74d3e4be80ba004fb2b4fa27bc455561e9d0b819061f225ada9fe485c28d",
+   "minApp": "0.3.58"
   },
   "skills/task-ownership/SKILL.md": {
    "v": 4,

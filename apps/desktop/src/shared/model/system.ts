@@ -151,23 +151,15 @@ export interface Settings {
   calls?: CallSettings;
 }
 
-/**
- * The language agreement's standard (prompts/language.md and its variants): 'same' = the team writes in the person's
- * language too; 'english' = inside the team (notes, tasks, briefs, code) English, with the person their language. A
- * company's own text (<data>/prompts/language.md) stands whatever this says.
- */
-export type TeamLanguage = 'same' | 'english';
-export const TEAM_LANGUAGES: readonly TeamLanguage[] = ['same', 'english'];
-
+// CEO 14.12.2026: English only – the team-language choice (ai.language) is gone; prompts/language.md is the one text.
 export interface AiSettings {
-  language?: TeamLanguage;
   /** Owner 07.12.2026: how many of its parts an agent runs at once (shared/model/splits.ts PARTS_AT_ONCE). */
   partsAtOnce?: number;
 }
 
-/** Settings › AI with its defaults (the team writes in the person's language; PARTS_AT_ONCE.default parts at once). */
+/** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once). */
 export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
-  return { language: settings?.ai?.language === 'english' ? 'english' : 'same', partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce) };
+  return { partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce) };
 }
 
 /** The company's security settings: the stored section, or Trust AI mode's defaults when a file has none yet. */
