@@ -37,8 +37,6 @@ export interface PromptView {
   blocks: TextBlock[];
   /** The placeholders and what they stand for for this agent ("user_name" → "Maria"). */
   values: Record<string, string>;
-  /** The file with what the app sent on the agent's last turn (last-prompt.md), when there is one. */
-  lastPrompt?: string;
 }
 
 /** The text feed as Settings › AI shows it. */

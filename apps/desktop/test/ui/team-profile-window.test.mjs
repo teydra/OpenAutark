@@ -96,7 +96,6 @@ test('team list, agent page and person page: added and edited in place, desktop 
   await activity.getByText('Nothing yet', { exact: false }).or(activity.locator('.log-turn').first()).first().waitFor();
   await shot('team-04-activity');
   await activity.getByRole('tab', { name: 'Context' }).click();
-  await activity.getByRole('button', { name: 'Copy all' }).waitFor();
   await activity.locator('.profile-preview, .profile-raw').first().waitFor();
   await shot('team-05-activity-context');
   await go(`#/team/${lena.id}`);

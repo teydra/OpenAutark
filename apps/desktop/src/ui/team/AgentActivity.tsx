@@ -2,7 +2,7 @@
 // is the first thing on the page, no scrolling to the end of a chat – and the context it is sent, to read and copy.
 // Two areas in the page, no pop-up: "Steps" (each turn: a line with its time, trigger, chat and model, then its journaled steps
 // as the compact step lines of run-steps.tsx, newest first, and how it ended) and "Context" (the raw parts agents.context reads –
-// the last prompt exactly as it went out and the engine's own session file – with Copy for all of it and "Show in side pane").
+// the last prompt exactly as it went out and the engine's own session file – each with "Open in side pane" and "Copy").
 // Live: the newest turns come over `runs:<agentId>` (counted, run-items.tsx holdRunsTopic); "Show earlier" reads the page before.
 // Owns: this page, its paging and live merge. Never: renders a step itself (run-steps.tsx), decides what the runtime journals.
 
@@ -12,7 +12,7 @@ import type { Run, RunItem } from '../../shared/model/runs.ts';
 import type { ContextPart } from '../../shared/api/methods.ts';
 import '../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import { RUN_STATUS_LABELS, durationText, tokenLine, triggerLabel } from '../../shared/text/run-notes.ts';
-import { Button, EmptyState, Icon, Spinner } from '../lib/ui.tsx';
+import { Button, EmptyState, Spinner } from '../lib/ui.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import { rpc, errorText } from '../lib/rpc.ts';
 import { back, go } from '../lib/router.ts';
@@ -33,7 +33,7 @@ import { holdRunsTopic } from './run-items.tsx';
 import { StepEntry, entryKey } from './run-steps.tsx';
 import { runEntries } from './model.ts';
 import { useAgent } from './AgentView.tsx';
-import { type Log, contextText, dayKey, fromPage, isLive, newestFirst, withRun } from './activity-model.ts';
+import { type Log, dayKey, fromPage, isLive, newestFirst, withRun } from './activity-model.ts';
 
 /** "Today", "Yesterday", else "30 Oct". */
 function dayLine(ms: number): string {
@@ -136,38 +136,22 @@ function Steps({ agentId }: { agentId: string }) {
   );
 }
 
-/** The context the runtime sends the model, as it lies on this PC: read again at every open and on Refresh. */
+/** The context the runtime sends the model, as it lies on this PC: read again at every open. */
 function Context({ agentId }: { agentId: string }) {
   const [parts, setParts] = useState<ContextPart[]>();
-  const [copied, setCopied] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const load = () => {
-    setBusy(true);
-    return rpc.call('agents.context', { id: agentId })
-      .then((result) => setParts(result.parts), (error) => toastError(error, 'Could not read the context'))
-      .finally(() => setBusy(false));
-  };
-  useEffect(() => { setParts(undefined); void load(); }, [agentId]);
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [copied]);
+    setParts(undefined);
+    void rpc.call('agents.context', { id: agentId }).then((result) => setParts(result.parts), (error) => toastError(error, 'Could not read the context'));
+  }, [agentId]);
   if (!parts) return <div class="run-loading"><Spinner size={16} /></div>;
-  const copy = () => { void navigator.clipboard.writeText(contextText(parts)).then(() => setCopied(true), (error) => toastError(error, 'Could not copy')); };
   return (
     <div class="activity-context">
-      <p class="muted">What the model got on this agent's last turn: the system prompt and input as the runtime built them, then the engine's own session record (its real request history).</p>
-      <div class="activity-actions">
-        <Button onClick={copy} disabled={!parts.length}><Icon name={copied ? 'check' : 'copy'} size={16} /> {copied ? 'Copied' : 'Copy all'}</Button>
-        <Button variant="ghost" busy={busy} onClick={() => void load()}>Refresh</Button>
-      </div>
       {!parts.length && <p class="profile-preview">Nothing recorded on this PC yet.</p>}
       {parts.map((part) => (
         <section key={part.title} class="profile-text">
           <h3>
             <span>{part.title}{part.cut && ' (end only)'}</span>
-            {hasPane() && <button type="button" class="text-button" onClick={() => openPanel({ kind: 'file', path: part.file })}>Show in side pane</button>}
+            {hasPane() && <button type="button" class="text-button" onClick={() => openPanel({ kind: 'file', path: part.file })}>Open in side pane</button>}
             <button type="button" class="text-button" onClick={() => { void navigator.clipboard.writeText(part.text); }}>Copy</button>
           </h3>
           <small class="profile-file">{part.file}</small>

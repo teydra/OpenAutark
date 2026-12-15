@@ -5,8 +5,6 @@
 .activity-tabs { display: flex; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--line); }
 .activity-tab { padding: 8px 12px; border-bottom: 2px solid transparent; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
 .activity-tab[aria-selected="true"] { border-bottom-color: var(--text); color: var(--text); }
-.activity-actions { display: flex; gap: 8px; margin: 8px 0 14px; }
-.activity-context > .muted { margin: 0; font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; }
 .activity-context .profile-text h3 { display: flex; align-items: center; gap: 12px; }
 .activity-context .profile-text h3 > span { flex: 1 1 auto; }
 .activity-context .profile-raw { max-height: 70vh; overflow: auto; }

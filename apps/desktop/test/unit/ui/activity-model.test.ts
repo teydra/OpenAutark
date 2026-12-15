@@ -1,9 +1,9 @@
 // The Activity page's model (src/ui/team/activity-model.ts): pages merge into one log, a live run replaces or joins it,
-// the page lists newest first, and the context copies as one readable text.
+// the page lists newest first.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextText, fromPage, newestFirst, withRun } from '../../../src/ui/team/activity-model.ts';
+import { fromPage, newestFirst, withRun } from '../../../src/ui/team/activity-model.ts';
 import type { Run, RunItem } from '../../../src/shared/model/runs.ts';
 
 const run = (id: string, startedAt: number, status = 'done') => ({ id, agentId: 'ag_1', status, startedAt }) as unknown as Run;
@@ -28,13 +28,4 @@ test('the page lists the newest first and leaves the log as it is', () => {
   const runs = [run('a', 1), run('b', 2)];
   assert.deepEqual(newestFirst(runs).map((entry) => entry.id), ['b', 'a']);
   assert.deepEqual(runs.map((entry) => entry.id), ['a', 'b']);
-});
-
-test('the context copies as every part, each under a line with its title and file, its text untouched', () => {
-  const text = contextText([
-    { title: 'Sent on the last turn', file: '/x/last-prompt.md', text: '{"a":1}\n' },
-    { title: 'Engine session', file: '/x/s.jsonl', text: 'line', cut: true },
-  ]);
-  assert.equal(text, '===== Sent on the last turn · /x/last-prompt.md =====\n{"a":1}\n\n\n===== Engine session · /x/s.jsonl · end of the file only =====\nline');
-  assert.equal(contextText([]), '');
 });

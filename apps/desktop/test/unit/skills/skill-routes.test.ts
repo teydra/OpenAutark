@@ -134,7 +134,7 @@ test('last-prompt.md: written each turn into the agent\'s folder, never creating
     mkdirSync(path.join(root, 'agents', 'ag_here'), { recursive: true });
     writeLastPrompt(root, 'ag_here', parts);
     assert.equal(readFileSync(path.join(root, 'agents', 'ag_here', 'last-prompt.md'), 'utf8'), lastPromptText(parts));
-    assert.match(lastPromptText(parts), /# System prompt\n\nSTABLE\n\n# Input\n\nINPUT\n$/);
+    assert.equal(lastPromptText(parts), '# System prompt\n\nSTABLE\n\n# Input\n\nINPUT\n', 'only what was sent, no prose around it');
     writeLastPrompt(undefined, 'ag_here', parts);
     writeLastPrompt(root, '../escape', parts);
   } finally { rmSync(root, { recursive: true, force: true }); }

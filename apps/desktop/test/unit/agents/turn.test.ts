@@ -207,7 +207,7 @@ test('last-prompt.md holds what is sent: the system prompt, then the input with 
     const plan = (await planTurn(h.services, h.request()))!;
     const turn = await buildTurn(h.services, plan, h.request(), h.route, []);
     const written = readFileSync(path.join(temp.dir, 'agents', h.tom.id, 'last-prompt.md'), 'utf8');
-    assert.ok(written.includes(`# System prompt\n\n${turn.prompt.stable}\n\n# Input\n\n<live>\n${turn.prompt.volatile}\n</live>`), written);
+    assert.ok(written.startsWith(`# System prompt\n\n${turn.prompt.stable}\n\n# Input\n\n<live>\n${turn.prompt.volatile}\n</live>`), written);
     const text = turn.input.map((part) => (part.type === 'text' ? part.text : '')).join('');
     assert.ok(written.includes(text), 'the turn input as it goes out');
   } finally { temp.cleanup(); }
