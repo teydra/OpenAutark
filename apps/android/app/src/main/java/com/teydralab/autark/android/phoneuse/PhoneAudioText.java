@@ -18,7 +18,7 @@ public final class PhoneAudioText {
 
     /** Under the switch: what it does, that Android asks at each start, and calls. */
     public static String sentence() {
-        return "Dictation also records the sound of other apps, e.g. a video – also when you switch apps. Android asks each time a take starts. Calls: the other side is only heard with the speaker on – record them only with their consent.";
+        return "Dictation also records the sound of other apps, e.g. a video – also when you switch apps. Android shows its \"screen sharing\" question at the start of every take; Android allows no shorter way, and nothing of the screen is captured – sound only. Calls: the other side is only heard with the speaker on – record them only with their consent.";
     }
 
     /** Where Android cannot capture other apps' sound. */
