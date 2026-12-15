@@ -5,6 +5,14 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.61
+- Sending silently is gone for people: no "Send silently" in the Plus or Send menu, no `/silent`. Agents still send quiet lines, and `wf send --silent` in the terminal stays for scripts. Lines already queued as silent still go out silently; old silent messages keep their mark. Nothing from an older version has to be repaired.
+- The bubble is the same thing on your PC and your phone: the Autark logo instead of the old block, the same head and quick area, the same words. It keeps its size while you drag it, snaps back onto its icon in the sidebar, and is put away either there or with its ×. The right-click menu is gone. On a PC the icon shows in every company and takes the bubble over on a click or pull.
+- Calls and meetings: one path instead of several for ringing, voices, the running meeting and who speaks. Answered calls now follow your speaking speed, a second speaker no longer gets the first one's voice, and a failed answer or decline can be tried again.
+- A run you stop stays stopped, also after a power cut, and a quit of the app cannot be outlived by a running step.
+- Settings › Models is one page: nine provider tiles, compact account rows with when a plan resets, and keys that belong to a plan.
+- Phone audio in dictation says why Android asks its "screen sharing" question at every take: Android allows no shorter way, and nothing of the screen is recorded.
+
 ## 0.3.60
 - An agent's profile lists its chats, and its open system prompt shows every text that acts on it.
 - No model picker in chats: the agent's model decides. The AI's prompt has short hints on when a model or effort change is worth it.
