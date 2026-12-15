@@ -99,7 +99,6 @@ test('the plan button from the phone opens the sheet and waits; the PC opens non
     let waiting = 0;
     const env: PlanEnv = {
       rpc: {
-        install: async () => ({}),
         add: async () => ({ ...account('acc_new', 'codex', 'needs_login'), signInUrl: DEVICE, ...(away ? { code: 'FR4A-CONBK' } : {}) }),
         recheck: async () => ({}),
         login: async () => ({}),

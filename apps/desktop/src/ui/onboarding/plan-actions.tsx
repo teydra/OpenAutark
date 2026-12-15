@@ -15,7 +15,6 @@ import { startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider } from '
 import { planFlow } from './plan-status.ts';
 
 const PLAN_RPC: PlanEnv['rpc'] = {
-  install: (provider) => rpc.call('accounts.install', { provider }),
   add: (provider) => rpc.call('accounts.add', { provider }),
   recheck: () => rpc.call('accounts.detect'),
   login: (id) => rpc.call('accounts.login', { id }),
