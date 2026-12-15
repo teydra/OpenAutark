@@ -2,6 +2,7 @@
 // Merged into Methods by module augmentation. Owns: these method shapes. Never: behaviour.
 
 import type { SecretExportSummary, SecretFolder, SecretImportSummary, SecretInfo, SecretInputLog, SpendEntry } from '../model/security.ts';
+import type { BrowserSource } from '../model/browser-export.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -21,6 +22,10 @@ declare module '../api/methods.ts' {
     /** owner 06.12.2026: an input recording's status and who recorded or replayed it when, on which device, with what result. */
     'secrets.inputLog': { params: { id: string }; result: SecretInputLog };
     'secrets.inputApprove': { params: { id: string }; result: SecretInputLog };
+    /** 15.12.2026, Trust AI mode only: the browsers on this PC with a saved-password store, and how many logins each holds. Never a value. */
+    'secrets.browserSources': { params: void; result: BrowserSource[] };
+    /** 15.12.2026, Trust AI mode only: imports the ticked sources' logins (host only) into the catalog and starts the review. */
+    'secrets.browserImport': { params: { ids: string[] }; result: { results: SecretImportSummary[] } };
   }
 }
 

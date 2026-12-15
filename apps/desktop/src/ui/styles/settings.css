@@ -250,6 +250,9 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .secret-kv-row > .input { height: 34px; padding: 6px 10px; font: inherit; font-size: calc(13px * var(--ui-text, 1)); line-height: max(20px, calc(20px * var(--ui-text, 1))); }
 .secret-kv-value { overflow: hidden; resize: none; white-space: pre; overflow-wrap: normal; -webkit-text-security: disc; } /* one line: a long value never shows the top of a second */
 .secret-kv-gap { width: 28px; height: 28px; }
+.secret-browser-list { display: grid; gap: 10px; align-content: start; }
+.secret-browser-row { display: flex; align-items: center; gap: 10px; }
+.secret-browser-row span:first-of-type { flex: 1; }
 /* a phone (feedback 16.11.2026 00403337, "Voll schwierig die Secrets hinzutragen … schönere Felder, mehr Platz"): each
    row stacks – the name over the whole width with its ×, the value under it, both a finger's height */
 @media (max-width: 719px) {
