@@ -7,7 +7,6 @@
 // Owns: these pure translations. Never: keeps, logs or shows a value, or talks RPC.
 
 import type { MenuSection } from '../lib/popover.tsx';
-import { EXPORT_SOURCES } from '../../shared/model/browser-export.ts';
 import { isKeyValueFormat, parseKeyValues } from '../../shared/model/key-values.ts';
 import {
   MAX_GROUP_FIELDS, SECRET_GROUP_TEMPLATES, type SecretGroup, type SecretGroupInput, type SecretGroupKind, type SecretImportSummary, type SecretInfo,
@@ -149,7 +148,14 @@ export function readyRows(rows: readonly KvRow[], named: boolean): { ready: KvRo
   return { ready, blocked: '' };
 }
 
-export { EXPORT_SOURCES }; // the one copy lives in shared/model/browser-export.ts (the guided export opens the same pages)
+/** Where each browser or manager exports its passwords (an export goes in with Choose file… or a drop; an agent makes one itself and runs secrets.import). */
+export const EXPORT_SOURCES: ReadonlyArray<[string, string]> = [
+  ['Chrome, Brave, Opera, Vivaldi', 'chrome://password-manager/settings › Export passwords'],
+  ['Edge', 'edge://settings/autofill/passwords › ⋯ next to Passwords › Export passwords'],
+  ['Firefox', 'about:logins › ⋯ › Export passwords'],
+  ['Safari', 'File › Export › Passwords'],
+  ['Password managers', 'Bitwarden, 1Password, KeePass, LastPass, Dashlane, Proton Pass, NordPass: export as CSV (Bitwarden also JSON)'],
+];
 
 /** The band's line while nothing happened yet (two lines at phone width; the sources are its right-click menu). */
 export const BAND_HINT = 'Paste a .env into Name to split it, or drop a .env, a JSON or a password export here. Right-click: where each browser exports.';

@@ -57,7 +57,7 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'phone.files': 'android phone files photos videos shared storage list copy pull download push upload resume',
   'phone.ui_tree': 'screen notification sms code authenticator 2fa otp text read elements',
   'secrets.': 'password secret credential token key vault login 2fa',
-  'secrets.import': 'import export csv env dotenv file bitwarden', // 04.11.2026: a password export or a .env by its path
+  'secrets.import': 'import export csv env dotenv file bitwarden browser saved passwords logins chrome edge firefox brave opera vivaldi safari', // 04.11.2026: a password export or a .env by its path
   'secrets.export': 'export download file passwords logins backup', // B-075
   'secrets.delete': 'delete remove clear passwords logins', // B-075
   'spend.': 'money budget purchase payment receipt invoice cost',
