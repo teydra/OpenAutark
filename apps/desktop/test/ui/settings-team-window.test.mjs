@@ -71,9 +71,21 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     await go('#/settings/team');
     await page.waitForURL(/#\/settings\/team$/);
 
-    const add = page.locator('.team-nav').getByLabel('New agent – its role');
+    // "+": no "New agent" field, no name-only person – one row opens the small window with the Company ID
+    const add = page.locator('.team-nav:visible').getByRole('button', { name: /^Add a person/ });
     await add.waitFor();
-    assert.equal(await page.getByRole('dialog').count(), 0, 'adding is two fields, no dialog');
+    assert.equal(await page.getByLabel('New agent – its role').count(), 0, 'no New agent field');
+    assert.equal(await page.getByLabel('New person – their name').count(), 0, 'no name-only person field');
+    assert.equal(await page.getByRole('dialog').count(), 0, 'nothing is open before the click');
+    await add.click();
+    const personWindow = page.getByRole('dialog', { name: 'Add a person', exact: true });
+    await personWindow.waitFor();
+    await personWindow.getByText('Company ID', { exact: true }).waitFor();
+    assert.equal(await personWindow.getByText('My ID', { exact: true }).count(), 0, 'a new person gets the Company ID only');
+    await page.waitForTimeout(600);
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `team-plus-window-${width}.png`) });
+    await page.keyboard.press('Escape');
+    await personWindow.waitFor({ state: 'detached' });
 
     await button('Search settings').click();
     await page.locator('.frame-header-search').fill('Test Orchard');
@@ -92,5 +104,15 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
 
     await go('#/team/person/human');
     await person.getByRole('textbox', { name: 'Name', exact: true }).waitFor();
+    // your own entry: "Add a device" opens the small window with My ID
+    await person.getByRole('button', { name: 'Add a device', exact: true }).click();
+    const deviceWindow = page.getByRole('dialog', { name: 'Add a device', exact: true });
+    await deviceWindow.waitFor();
+    await deviceWindow.getByText('My ID', { exact: true }).waitFor();
+    assert.equal(await deviceWindow.getByText('Company ID', { exact: true }).count(), 0, 'another device gets My ID only');
+    await page.waitForTimeout(600);
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: path.join(process.env.SCREENSHOTS, `person-plus-window-${width}.png`) });
+    await page.keyboard.press('Escape');
+    await deviceWindow.waitFor({ state: 'detached' });
   }
 });
