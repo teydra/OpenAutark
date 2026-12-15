@@ -47,6 +47,8 @@ declare module '../contracts/models.ts' {
 }
 
 export interface AccountServiceDeps {
+  /** Desktop: other companies with the same local profile may still have pre-shared plan homes. */
+  app?: Pick<import('../../shared/api/host-bridge.ts').AppInfo, 'dataDir' | 'companies'>;
   /**
    * `accounts`: this PC's logins folder (the plans' homes); `data` → the empty engine folder CLIs start in (system/paths.ts
    * engineCwd); without it temp, else the OS temp.

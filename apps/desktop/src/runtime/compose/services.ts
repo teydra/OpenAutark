@@ -287,7 +287,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // Accounts own CLI homes + API keys; keys go through the vault (agents never see them). The plans' homes live once per PC
   // in its logins folder (paths.accounts), shared by every company here (accounts/cli-homes.ts).
   const accounts = new AccountServiceImpl({
-    db, bus, clock, paths, log, finder, supervisor, demo: options.fakeEngine,
+    db, bus, clock, paths, app: host.app, log, finder, supervisor, demo: options.fakeEngine,
     version: options.version, // PR8: the client version ACP sign-in probes report
     enginePrompts: enginePromptDir(paths), // B-049 F3: Gemini CLI's own prompt replaced by ours (engines/acp/providers.ts)
     engines: () => s.engines,

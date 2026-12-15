@@ -46,6 +46,7 @@ export interface HarnessOptions {
   install?: (call: SpawnCall) => void;
   /** The accounts folder and the user's home folder (default: folders below `data` with no login in them). */
   accounts?: string;
+  app?: Pick<import('../../../src/shared/api/host-bridge.ts').AppInfo, 'dataDir' | 'companies'>;
   homeDir?: string;
   /** The company's data folder. */
   data?: string;
@@ -106,7 +107,7 @@ export function harness(options: HarnessOptions = {}) {
   const made: string[] = [];
   const offline = async (): Promise<Response> => { throw new Error('offline'); };
   service = new AccountServiceImpl({
-    db, bus, clock, paths: { accounts: options.accounts ?? ACCOUNTS, ...(options.data ? { data: options.data } : {}) }, env, homeDir: options.homeDir ?? path.resolve('data', 'home'), finder: options.finder ?? fakeFinder(clis), supervisor, secrets, signInUrlMs: options.signInUrlMs ?? 0,
+    db, bus, clock, app: options.app, paths: { accounts: options.accounts ?? ACCOUNTS, ...(options.data ? { data: options.data } : {}) }, env, homeDir: options.homeDir ?? path.resolve('data', 'home'), finder: options.finder ?? fakeFinder(clis), supervisor, secrets, signInUrlMs: options.signInUrlMs ?? 0,
     engines: () => ({ get: (id: EngineId) => options.realEngine?.(id) ?? engine(id), all: () => [] }),
     log: options.log, demo: options.demo, testProfile: options.testProfile ?? false,
     mkdir: options.realMkdir ? undefined : async (dir) => { made.push(dir); },
