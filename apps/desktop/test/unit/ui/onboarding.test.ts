@@ -106,10 +106,10 @@ test('Start calls onboarding.start without params and opens the Manager\'s chat'
   assert.deepEqual(route.value, { view: 'chat', id: 'cv_first' }, "the Manager's chat opens");
 });
 
-test('About you asks for name, company and language, but not permissions', () => {
+test('About you asks for name and company – no language (CEO 14.12.2026: English only) – and not permissions', () => {
   const card = readFileSync(path.join(root, 'src/ui/onboarding/AboutCard.tsx'), 'utf8');
-  assert.deepEqual([...card.matchAll(/<(?:span|label) class="field-label"[^>]*>(.*?)<\/(?:span|label)>/g)].map((match) => match[1]!.replace(/\s*<.*$/, '')), ['Your name', 'Company', '{LANGUAGE_LABEL}']);
-  assert.match(card, /export const LANGUAGE_LABEL = '.*language';/, 'the language field says it is the language');
+  assert.deepEqual([...card.matchAll(/<(?:span|label) class="field-label"[^>]*>(.*?)<\/(?:span|label)>/g)].map((match) => match[1]!.replace(/\s*<.*$/, '')), ['Your name', 'Company']);
+  assert.doesNotMatch(card, /LANGUAGE_LABEL|<select/, 'no language field');
   assert.doesNotMatch(card, /<textarea|firstTask/, 'no first-request field');
   assert.match(card, /useState\(draft\.name \?\? profile\?\.name \?\? ''\)/, 'a remount (desktop ↔ phone shell) starts from the draft');
   assert.match(card, /draft\.company = next/, 'every change is kept in the draft');

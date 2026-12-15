@@ -15,7 +15,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
 import type { FeedView, PromptView, TextBlock, TextLevel } from '../../shared/api/methods-texts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { aiOf, securityOf } from '../../shared/model/system.ts';
+import { securityOf } from '../../shared/model/system.ts';
 import { SECURITY_LABELS, TRUST_TOPICS, type SecurityTopic } from '../../shared/model/security-settings.ts';
 import { kindOf } from '../../shared/model/agent-kind.ts';
 import { writeAtomic } from '../root/text-doc.ts';
@@ -56,10 +56,6 @@ function standardInfo(s: RuntimeServices, rel: string): Pick<TextBlock, 'from' |
   return standard ? { from: standard.from, v: standard.v } : {};
 }
 
-function languageVariant(s: RuntimeServices): string | undefined {
-  try { return aiOf(s.settings.get()).language === 'english' ? 'english' : undefined; } catch { return undefined; }
-}
-
 function writeOrRemove(file: string, text: string | null): void {
   if (text === null) { rmSync(file, { force: true }); return; }
   mkdirSync(path.dirname(file), { recursive: true });
@@ -80,14 +76,13 @@ const isCompanyText = (id: string): id is CompanyTextId => Object.hasOwn(COMPANY
 function companyBlock(s: RuntimeServices, id: CompanyTextId): TextBlock {
   const set = prompts(s);
   const { name, title } = COMPANY_TEXTS[id];
-  const variant = id === 'language' ? languageVariant(s) : undefined;
-  const standard = set.standardText(name, variant);
-  const own = set.resolve(name, variant ? { variant } : {});
+  const standard = set.standardText(name);
+  const own = set.resolve(name);
   const file = set.companyFile(name);
   return {
     id, title,
     level: own.level, text: own.text, standard, ...(own.level === 'company' && file ? { file } : {}),
-    levels: ['company'], ...standardInfo(s, `prompts/${variant ? `${name}.${variant}` : name}.md`),
+    levels: ['company'], ...standardInfo(s, `prompts/${name}.md`),
   };
 }
 
@@ -107,8 +102,7 @@ export function setCompanyText(s: RuntimeServices, id: string, text: string | nu
   const clean = cleanText(text, 'A text');
   const file = set.companyFile(name);
   if (!file) throw new WorkforceError('unavailable', 'This runtime has no data folder.');
-  const variant = id === 'language' ? languageVariant(s) : undefined;
-  writeOrRemove(file, clean === null || clean === set.standardText(name, variant) ? null : clean);
+  writeOrRemove(file, clean === null || clean === set.standardText(name) ? null : clean);
   set.invalidate(`${name}.md`);
   return companyBlock(s, id);
 }
@@ -161,11 +155,10 @@ function systemBlock(s: RuntimeServices, agent: Agent): TextBlock {
 
 function languageBlock(s: RuntimeServices, agent: Agent): TextBlock {
   const set = prompts(s);
-  const variant = languageVariant(s);
-  const company = set.resolve('language', variant ? { variant } : {});
-  const mine = set.resolve('language', { agentId: agent.id, ...(variant ? { variant } : {}) });
+  const company = set.resolve('language');
+  const mine = set.resolve('language', { agentId: agent.id });
   const file = mine.level === 'agent' ? set.agentFile('language', agent.id) : mine.level === 'company' ? set.companyFile('language') : undefined;
-  return { id: 'language', title: 'Language', level: mine.level, text: mine.text, standard: company.text, ...(file ? { file } : {}), levels: ['company', 'agent'], ...standardInfo(s, `prompts/language${variant ? `.${variant}` : ''}.md`) };
+  return { id: 'language', title: 'Language', level: mine.level, text: mine.text, standard: company.text, ...(file ? { file } : {}), levels: ['company', 'agent'], ...standardInfo(s, 'prompts/language.md') };
 }
 
 function securityBlock(s: RuntimeServices, agent: Agent, topic: SecurityTopic): TextBlock {
@@ -221,7 +214,7 @@ export function setAgentText(s: RuntimeServices, agentId: string, id: string, te
     const set = prompts(s);
     const file = set.agentFile('language', agent.id);
     if (!file) throw new WorkforceError('bad_request', 'Invalid agent folder.');
-    const company = set.resolve('language', languageVariant(s) ? { variant: languageVariant(s)! } : {}).text;
+    const company = set.resolve('language').text;
     writeOrRemove(file, clean === null || clean === company ? null : clean);
     return languageBlock(s, agent);
   }

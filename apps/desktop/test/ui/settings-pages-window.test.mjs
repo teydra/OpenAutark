@@ -74,9 +74,8 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
     await page.locator('.settings-top h2', { hasText: title }).waitFor({ timeout: 10_000 });
     assert.ok(await page.locator('.settings-top button[aria-label^="Open "]').count() === 1, `${title} opens its file`);
     if (title === 'General') {
-      const language = page.locator('[role="radiogroup"][aria-label="Team language"]');
-      await language.waitFor({ state: 'visible', timeout: 10_000 });
-      assert.deepEqual(await language.getByRole('radio').allTextContents(), ['Same as with you', 'English inside the team']);
+      // CEO 14.12.2026: English only – no team-language row.
+      assert.equal(await page.locator('[role="radiogroup"][aria-label="Team language"]').count(), 0, 'no language choice');
     }
     await shot(`settings-page-${String(index + 1).padStart(2, '0')}-${title.replace(/\W+/g, '-').toLowerCase()}`);
   }

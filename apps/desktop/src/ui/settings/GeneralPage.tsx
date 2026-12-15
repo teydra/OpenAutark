@@ -4,8 +4,9 @@
 // notifications (the sound – to-dos, blockers and important
 // messages always arrive, notify/service.ts) and behaviour (start at login – desktop window only; closing the window
 // always keeps agents running in the tray, the tray's Quit ends them (20.11.2026: no second toggle for that) –, keep this
-// PC awake without keeping the screen on, Enter sends). Language and time zone come from the PC; the AI notices the
-// language the person speaks and keeps profile.language and profile.notes itself (skill app-settings). The removed rows'
+// PC awake without keeping the screen on, Enter sends). The app is English only (CEO 14.12.2026: no language choice); the
+// time zone comes from the PC; the AI notices the language the person speaks and keeps profile.language and
+// profile.notes itself (skill app-settings). The removed rows'
 // keys stay in settings.json for the AI. Every row is a view on settings.json. A securely paired owner phone
 // also edits profile and day, and (owner 12.11.2026) the PC's own start at login, marked as changing the PC (the automatic
 // update download sits in About, beside the version, on every device); colleagues and plain-LAN devices do not.
@@ -26,7 +27,7 @@ import { uploadFile } from '../lib/files.ts';
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { bridge, os } from '../lib/platform.ts';
-import { can, canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
+import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { BrokerRow } from './BrokerRow.tsx';
@@ -36,7 +37,6 @@ import { CompaniesGroup } from './CompaniesGroup.tsx';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { act, CLEAR, Group, PxField, Row, Segmented, TextField, Toggle } from './controls.tsx';
 import { paceChoices } from './pace-options.ts';
-import { teamLanguageControl } from './team-language.ts';
 import { COUNT_HINT, COUNT_LABEL } from './usage-count.ts';
 
 const START_HINT = 'Opens the app when the PC starts and keeps agents working in the background';
@@ -82,14 +82,6 @@ export function GeneralPage() {
         </Row>
         <Row label="Your name"><TextField label="Your name" value={profile.name} disabled={locked} onCommit={(name) => void setProfile({ name: name.trim() })} /></Row>
         <Row label="Company" hint="Used by your agents"><TextField label="Company" value={profile.company} disabled={locked} onCommit={(company) => void setProfile({ company: company.trim() })} /></Row>
-        {/* Keep the visibility gate of the AI page where this row used to live. */}
-        {can('texts.company') && (
-          <Row label="Team language">
-            <Segmented label="Team language" {...teamLanguageControl(value, locked, (patch) => {
-              void act(() => updateSettings(patch), 'Could not save');
-            })} />
-          </Row>
-        )}
       </Group>
 
       <Group title="Appearance">

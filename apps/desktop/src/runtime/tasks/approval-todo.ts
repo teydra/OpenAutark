@@ -12,7 +12,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
-import { answerWords, closedWords, moreWords, permissionLang, secureWords, type PermissionLang } from '../../shared/text/permission-words.ts';
+import { answerWords, closedWords, MORE_WORD, secureWords } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Db } from '../db/database.ts';
@@ -25,10 +25,6 @@ const PREFIX = 'apr:';
 const ANSWERS: readonly ApprovalAnswer[] = ['once', 'setting', 'place', 'decline'];
 
 type TodoServices = Partial<Pick<RuntimeServices, 'tasks' | 'log' | 'devices' | 'runs' | 'settings'>>;
-
-function langOf(s: TodoServices): PermissionLang {
-  try { return permissionLang(s.settings?.get().profile.language); } catch { return 'en'; }
-}
 
 /**
  * The PC whose rules closed it (Umzug 21.11.2026: each PC keeps its own mode; the to-do reaches every PC). The to-do's text
@@ -47,10 +43,10 @@ function pcName(s: TodoServices): string | undefined {
 const LASTING: ReadonlySet<ApprovalAnswer> = new Set(['setting', 'place']);
 
 /** The choice the person answers. */
-export function approvalWidget(request: Pick<ApprovalRequest, 'agentName' | 'sentence' | 'capability' | 'place'>, lang: PermissionLang): UiBlock {
+export function approvalWidget(request: Pick<ApprovalRequest, 'agentName' | 'sentence' | 'capability' | 'place'>): UiBlock {
   const answers: ApprovalAnswer[] = ['once', 'setting', ...(request.place ? ['place' as const] : []), 'decline'];
-  const options = answers.map((value) => ({ value, label: answerWords(request, value, lang), ...(LASTING.has(value) ? { more: true } : {}) }));
-  return { type: 'choice', question: questionOf(request), options, moreLabel: moreWords(lang) } as unknown as UiBlock;
+  const options = answers.map((value) => ({ value, label: answerWords(request, value), ...(LASTING.has(value) ? { more: true } : {}) }));
+  return { type: 'choice', question: questionOf(request), options, moreLabel: MORE_WORD } as unknown as UiBlock;
 }
 
 /** The question and the to-do's title: who asks, then the plain sentence (one that already starts with the name stands alone). */
@@ -64,8 +60,8 @@ export function questionOf(request: Pick<ApprovalRequest, 'agentName' | 'sentenc
  * Settings › Security (the app's own `#` link; Markdown links in notes stay plain text in a push, tasks/give.ts).
  * Settings › Security asks "Change the mode?" before anything switches. Else the switch that is closed.
  */
-export function approvalNotes(request: Pick<ApprovalRequest, 'capability'>, pc: string | undefined, bySecure: boolean, lang: PermissionLang): string {
-  return bySecure ? secureWords(pc, lang) : closedWords(request.capability, pc, lang);
+export function approvalNotes(request: Pick<ApprovalRequest, 'capability'>, pc: string | undefined, bySecure: boolean): string {
+  return bySecure ? secureWords(pc) : closedWords(request.capability, pc);
 }
 
 /** The task a journaled tasks.add result names (its JSON part; another text line may stand in front); undefined when it cannot be read. */
@@ -102,15 +98,14 @@ function madeThisTurn(s: TodoServices, agentId: string, runId: string): string |
 /** Makes the to-do; its id, or undefined where there is no task service (tests, a headless start before it). `bySecure`: Secure mode itself holds the step; `runId`: the turn that was held. */
 export function openApprovalTodo(s: TodoServices, request: ApprovalRequest & { taskId?: string }, bySecure = false, runId?: string): string | undefined {
   if (!s.tasks) return undefined;
-  const lang = langOf(s);
   // the client id, the widget is the runtime's, and the room that asked (tasks/create.ts CreateOptions)
   const room = request.chatId ?? request.taskId;
   const work = request.taskId ?? (runId ? madeThisTurn(s, request.agentId, runId) : undefined); // the work that waits – its lists say so while this to-do is open
   const options = { clientId: `${PREFIX}${request.id}`, runtimeWidget: true, askDetail: request.detail, ...(room ? { askedIn: room } : {}), ...(work ? { askedFor: work } : {}) };
   const question = questionOf(request);
   const view = s.tasks.create({
-    title: question.length > 300 ? `${question.slice(0, 299)}…` : question, assigneeKind: 'human', widget: approvalWidget(request, lang),
-    notes: approvalNotes(request, pcName(s), bySecure, lang), createdBy: SYSTEM_ID, priority: 1,
+    title: question.length > 300 ? `${question.slice(0, 299)}…` : question, assigneeKind: 'human', widget: approvalWidget(request),
+    notes: approvalNotes(request, pcName(s), bySecure), createdBy: SYSTEM_ID, priority: 1,
     origin: { source: 'security', label: 'Security request' },
   }, options);
   return view.id;

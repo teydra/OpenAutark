@@ -11,7 +11,7 @@ import {
   type ApprovalAnswer, type PcUse, type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
 } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
-import { answerWords, type PermissionLang } from '../../shared/text/permission-words.ts';
+import { answerWords } from '../../shared/text/permission-words.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
 import { isStamp } from '../../shared/stamp.ts';
 
@@ -31,9 +31,12 @@ import { isStamp } from '../../shared/stamp.ts';
  * (policy.ts decide(), vaultRefusal), not for a payment the app cannot see. Messages that ask besides: chat bridges
  * (bridges/tools.ts), connected apps (apps/tools.ts app://).
  */
+/** CEO 14.12.2026: Secure must say plainly that the AI does worse work there, not only that you approve steps. One sentence, shown wherever Secure is explained. */
+export const SECURE_WEAKER = 'The AI also works noticeably worse in Secure, because it often has to stop and wait for you.';
+
 export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: string; summary: string }> = [
   { id: 'trust', title: 'Trust AI', summary: 'Agents can use your files, apps, phone and saved logins without asking. They follow your agreements when sending, posting or spending in your name.', text: 'Without asking, agents change files anywhere your account can, run commands, use your apps, browser, phone and stored passwords, and message, post and spend money in your name. Written agreements guide them; you can change them in Settings › Security.' },
-  { id: 'secure', title: 'Secure', summary: 'Agents work freely in their own folders. Autark asks before they use other files, apps or saved logins, and blocks recognised payments.', text: 'Without asking, agents work in their own folders, search the web and hire, change or archive agents. The app asks before they use your other files, commands, apps, your phone, stored passwords, messages through connected apps or a new website. On a website you have allowed, the app still asks before a send or post button it recognises, but not before other clicks. The app blocks stored cards and the pay or order buttons it recognises in its browser.' },
+  { id: 'secure', title: 'Secure', summary: `You approve many steps first: Autark asks before agents use files outside their own folders, apps or saved logins, and blocks recognised payments. ${SECURE_WEAKER}`, text:'Without asking, agents work in their own folders, search the web and hire, change or archive agents. The app asks before they use your other files, commands, apps, your phone, stored passwords, messages through connected apps or a new website. On a website you have allowed, the app still asks before a send or post button it recognises, but not before other clicks. The app blocks stored cards and the pay or order buttons it recognises in its browser.' },
 ];
 
 export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) => row.id === mode)?.title ?? mode;
@@ -41,7 +44,7 @@ export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) =>
 /** The Security page's two-line explanation of the mode in force (the row's reserved hint). */
 export const MODE_TEXT: Readonly<Record<SecurityMode, string>> = {
   trust: 'The team works everywhere and decides itself, guided by the agreements below. A switch set to Ask waits for you.',
-  secure: 'The team works freely in its own folders. For everything set to Ask, the app asks you first.',
+  secure: `The team works freely in its own folders. For everything set to Ask, the app asks you first. ${SECURE_WEAKER}`,
 };
 
 /** One line under each switch: what it covers. */
@@ -213,14 +216,14 @@ export function addTo(list: readonly string[], entry: string): string[] | null {
 
 export interface AnswerOption { answer: ApprovalAnswer; label: string; title?: string }
 
-/** The answers a waiting request offers, in the to-do's order and words – in the person's language (3.4.26, shared/text/permission-words.ts). */
-export function answerOptions(request: Pick<ApprovalRequest, 'capability' | 'place'>, lang: PermissionLang = 'en'): AnswerOption[] {
+/** The answers a waiting request offers, in the to-do's order and words (3.4.26, shared/text/permission-words.ts). */
+export function answerOptions(request: Pick<ApprovalRequest, 'capability' | 'place'>): AnswerOption[] {
   const options: AnswerOption[] = [
-    { answer: 'once', label: answerWords(request, 'once', lang) },
-    { answer: 'setting', label: answerWords(request, 'setting', lang) },
+    { answer: 'once', label: answerWords(request, 'once') },
+    { answer: 'setting', label: answerWords(request, 'setting') },
   ];
-  if (request.place) options.push({ answer: 'place', label: answerWords(request, 'place', lang, placeName(request.place)), title: request.place.value });
-  options.push({ answer: 'decline', label: answerWords(request, 'decline', lang) });
+  if (request.place) options.push({ answer: 'place', label: answerWords(request, 'place', placeName(request.place)), title: request.place.value });
+  options.push({ answer: 'decline', label: answerWords(request, 'decline') });
   return options;
 }
 

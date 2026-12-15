@@ -45,11 +45,9 @@ test('About you: Start never waits for something to type – the company is opti
   assert.doesNotMatch(about, /<input[^>]*\srequired\b/);
 });
 
-test('About you: the language field says whose language it sets – the app stays English (10.12.2026)', () => {
+test('About you: no language field – the app is English only (CEO 14.12.2026)', () => {
   const about = aboutCard();
-  assert.match(about, /LANGUAGE_LABEL = 'Your team\\'s language'/);
-  assert.match(about, /LANGUAGE_HELP = 'Menus stay in English\.'/);
-  assert.match(about, /aria-describedby="first-run-language-help"/);
+  assert.doesNotMatch(about, /LANGUAGE_LABEL|first-run-language|<select/);
 });
 
 test('About you writes the trimmed name and company, only what changed', () => {
@@ -57,8 +55,6 @@ test('About you writes the trimmed name and company, only what changed', () => {
   assert.deepEqual(profilePatch({ name: 'Ada', company: 'X' }, 'Ada', 'Y'), { company: 'Y' });
   assert.equal(profilePatch({ name: 'Ada', company: '' }, ' Ada', ''), undefined, 'nothing changed: no write');
   assert.equal(profilePatch(undefined, 'a'.repeat(300), '')?.name?.length, 120, 'within the setting\'s limit');
-  assert.deepEqual(profilePatch({ name: 'Ada', company: 'X', language: 'de-AT' }, 'Ada', 'X', 'fr'), { language: 'fr' }, 'a new language is written');
-  assert.equal(profilePatch({ name: 'Ada', company: 'X', language: 'de-AT' }, 'Ada', 'X', 'de'), undefined, "Deutsch left as it was keeps 'de-AT'");
 });
 
 test('the public-library tick writes only a change: left ticked nothing, unticked publish false', () => {

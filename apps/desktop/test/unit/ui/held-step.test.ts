@@ -13,7 +13,8 @@ import { atToastTarget } from '../../../src/ui/lib/store-events.ts';
 import { doingText } from '../../../src/ui/chat/live-text.ts';
 import { heldIn } from '../../../src/ui/tasks/asks.ts';
 import { approvalWidget } from '../../../src/runtime/tasks/approval-todo.ts';
-import { secureWords, switchLabel } from '../../../src/shared/text/permission-words.ts';
+import { secureWords } from '../../../src/shared/text/permission-words.ts';
+import { SECURITY_LABELS } from '../../../src/shared/model/security-settings.ts';
 import { parseUiFence } from '../../../src/shared/blocks/parse.ts';
 
 type Options = { options: Array<{ value: string; label: string; more?: boolean }>; moreLabel?: string };
@@ -27,7 +28,7 @@ function view(id: string, extra: Partial<TaskView> = {}): TaskView {
 const request = { agentName: 'Tom', sentence: 'I want to look into the folder “Documents”.', capability: 'read' as const, place: { kind: 'folder' as const, value: '/var/tmp/x/Documents' } };
 /** The person's permission ask for a step held in `room` (runtime/tasks/approval-todo.ts openApprovalTodo). */
 const ask = (id: string, room: string, extra: Partial<TaskView> = {}) => view(id, {
-  assigneeKind: 'human', assigneeId: undefined, createdBy: 'system', widget: approvalWidget(request, 'en'), ledger: { askedIn: room }, ...extra,
+  assigneeKind: 'human', assigneeId: undefined, createdBy: 'system', widget: approvalWidget(request), ledger: { askedIn: room }, ...extra,
 });
 
 test('a chat shows the open permission ask its turn holds – the same to-do; answered, declined or removed, it is gone', () => {
@@ -55,21 +56,17 @@ test('one card at a time: the oldest ask of the chat first, the next when it is 
   assert.equal(heldIn('ch_held0003'), undefined, 'the person\'s own to-do without a widget is not an ask');
 });
 
-test('the card shows Allow once, No, More: the lasting choices stand behind More, in the ask\'s language', () => {
-  const en = approvalWidget(request, 'en') as unknown as Options;
+test('the card shows Allow once, No, More: the lasting choices stand behind More', () => {
+  const en = approvalWidget(request) as unknown as Options;
   assert.deepEqual(en.options.filter((o) => !o.more).map((o) => o.label), ['Allow once', 'No']);
-  assert.deepEqual(en.options.filter((o) => o.more).map((o) => o.label), [`Always: ${switchLabel('read', 'en')}`, 'Always: /var/tmp/x/Documents']);
+  assert.deepEqual(en.options.filter((o) => o.more).map((o) => o.label), [`Always: ${SECURITY_LABELS.read}`, 'Always: /var/tmp/x/Documents']);
   assert.equal(en.moreLabel, 'More');
   assert.deepEqual(en.options.map((o) => o.value), ['once', 'setting', 'place', 'decline'], 'the answers keep their values and order');
-  const de = approvalWidget(request, 'de') as unknown as Options;
-  assert.deepEqual(de.options.filter((o) => !o.more).map((o) => o.label), ['Einmal erlauben', 'Nein']);
-  assert.equal(de.moreLabel, 'Mehr');
 });
 
 test('the card no longer says where to change the mode (Switch to Trust AI is behind More)', () => {
-  assert.equal(secureWords('this PC', 'en'), 'Secure mode is on for this PC, so Autark asks you first.');
-  assert.equal(secureWords('diesem PC', 'de'), 'Secure mode ist auf diesem PC an, darum fragt Autark dich zuerst.');
-  assert.equal(secureWords(undefined, 'en'), 'Secure mode is on for your computer, so Autark asks you first.', 'the only computer: no host name (#640)');
+  assert.equal(secureWords('this PC'), 'Secure mode is on for this PC, so Autark asks you first.');
+  assert.equal(secureWords(undefined), 'Secure mode is on for your computer, so Autark asks you first.', 'the only computer: no host name (#640)');
 });
 
 test('any choice may put options behind its More: the block keeps the flag', () => {

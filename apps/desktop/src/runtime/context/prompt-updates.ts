@@ -43,8 +43,6 @@ interface DefaultState { text: string; offered?: string; pendingFrom?: string }
 const NS = 'prompt-defaults';
 /** The changed lines a review note carries at most; beyond, it names the two reference files. */
 const NOTE_LINES_MAX = 8_000;
-/** Language variants of the language agreement (prompts/language.<variant>.md). */
-const LANGUAGE_VARIANTS = ['english'] as const;
 const revision = (text: string): string => createHash('sha256').update(text).digest('hex');
 /** Who removed an untouched security copy, as Settings › Security's log names it. */
 const STANDARD_UPDATE: SecurityActor = { kind: 'other', name: 'A new Autark standard (the copy said what the old one said)' };
@@ -66,16 +64,13 @@ interface Reviewable {
   security?: { mode: SecurityMode; topic: SecurityTopic };
 }
 
-/** Every text the review follows: each prompt (and its variants) and each security text (and its variants). */
+/** Every text the review follows: each prompt and each security text (and its variants). */
 function reviewables(s: Services): Reviewable[] {
   const out: Reviewable[] = [];
   const agentAt = (rel: string) => (agentId: string) => (isCoreFolderName(agentId) ? path.join(agentFolder(s.paths.data, agentId), ...rel.split('/')) : undefined);
   for (const name of OVERRIDABLE) {
-    const variants: Array<string | undefined> = [undefined, ...(name === 'language' ? LANGUAGE_VARIANTS : [])];
-    for (const variant of variants) {
-      const own = `prompts/${name}.md`;
-      out.push({ rel: `prompts/${standardFile(name, variant)}`, label: variant ? `${name}.${variant}` : name, company: path.join(s.paths.data, 'prompts', `${name}.md`), ...(AGENT_LEVEL.has(name) ? { agentCopy: agentAt(own) } : {}) });
-    }
+    const own = `prompts/${name}.md`;
+    out.push({ rel: `prompts/${standardFile(name)}`, label: name, company: path.join(s.paths.data, 'prompts', `${name}.md`), ...(AGENT_LEVEL.has(name) ? { agentCopy: agentAt(own) } : {}) });
   }
   for (const mode of SECURITY_MODES) {
     for (const topic of SECURITY_TOPICS) {

@@ -4,7 +4,7 @@
 
 import type { SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { SECURITY_LABELS } from '../../shared/model/security-settings.ts';
-import { answerWords, type PermissionLang } from '../../shared/text/permission-words.ts';
+import { answerWords } from '../../shared/text/permission-words.ts';
 import type { StoredRequest } from './approvals.ts';
 
 /**
@@ -44,6 +44,6 @@ export function declinedText(summary: string, name: string, secureReason?: strin
  * The call gave up waiting. The request stays only while this turn runs (an answer meanwhile wakes me and the step goes
  * through); when my turn ends it ends too (10.12.2026: old asks no longer wait under "Needs you" for a job that is over).
  */
-export function waitingText(request: StoredRequest, name: string, pc: string, lang: PermissionLang, secureReason?: string): string {
-  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet. The request stays in ${name}'s to-dos while I keep working in this turn – if they tap "${answerWords(request, 'once', lang)}" meanwhile, I'm woken and the same step goes through – and it ends with my turn. This step did not run and I never report it as done. I work on what is open; if my answer still needs this step, it says in one plain line what I could not do and that I do it when ${name} says yes (the app then asks once more).`;
+export function waitingText(request: StoredRequest, name: string, pc: string, secureReason?: string): string {
+  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet. The request stays in ${name}'s to-dos while I keep working in this turn – if they tap "${answerWords(request, 'once')}" meanwhile, I'm woken and the same step goes through – and it ends with my turn. This step did not run and I never report it as done. I work on what is open; if my answer still needs this step, it says in one plain line what I could not do and that I do it when ${name} says yes (the app then asks once more).`;
 }

@@ -11,7 +11,6 @@
 // which open old-data questions the Welcome card shows (oldDataChoices).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
-import { welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { MEDIA_ONLY_PROVIDERS, type Account, type AccountState, type ModelInfo } from '../../shared/model/providers.ts';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
@@ -107,27 +106,27 @@ export function asksPaidUse(accounts: readonly Account[], settings: Pick<Setting
   return Boolean(settings) && !settings!.routing.allowPaidFallback && usable.length > 0 && usable.every((account) => accountCharge(account) === 'paid');
 }
 
-/** The About card's profile write: trimmed name and company and the chosen language, only what changed. */
-export function profilePatch(current: Partial<Pick<Settings['profile'], 'name' | 'company' | 'language'>> | undefined, name: string, company: string, language?: WelcomeLanguage): Partial<Settings['profile']> | undefined {
+/** The About card's profile write: trimmed name and company, only what changed. */
+export function profilePatch(current: Partial<Pick<Settings['profile'], 'name' | 'company'>> | undefined, name: string, company: string): Partial<Settings['profile']> | undefined {
   const next = { name: name.trim().slice(0, 120), company: company.trim().slice(0, 200) };
   const patch: Partial<Settings['profile']> = {};
   if (next.name !== (current?.name ?? '')) patch.name = next.name;
   if (next.company !== (current?.company ?? '')) patch.company = next.company;
-  if (language && language !== welcomeLanguage(current?.language)) patch.language = language; // 'de-AT' left as Deutsch stays 'de-AT'
   return Object.keys(patch).length ? patch : undefined;
 }
 
 /**
  * 08.12.2026 (task 3.1.83): what the About card shows before the person chooses. Only a company in its first ever run
- * gets Secure and an unticked "Public library". The settings cannot tell: every read is filled with the defaults
- * (Trust AI, publish on), and those stay as they are, so an update changes no company. A company that ran before – its
- * first run is completed, or, after "Set up team again" cleared that flag, some chat has a line – sees what is in force.
+ * gets Secure preselected. "Public library" is ticked there too (CEO 14.12.2026: it should be on by default, as the
+ * setting's own default is). The settings cannot tell a first run: every read is filled with the defaults (Trust AI,
+ * publish on), and those stay as they are, so an update changes no company. A company that ran before – its first run is
+ * completed, or, after "Set up team again" cleared that flag, some chat has a line – sees what is in force.
  */
 export function aboutDefaults(
   settings: Pick<Settings, 'onboarding' | 'security' | 'library'> | null | undefined,
   chats: readonly { lastMessageAt?: number }[],
 ): { mode: SecurityMode; share: boolean } {
-  return ranBefore(settings, chats) ? { mode: securityOf(settings ?? undefined).mode, share: settings?.library?.publish !== false } : { mode: 'secure', share: false };
+  return ranBefore(settings, chats) ? { mode: securityOf(settings ?? undefined).mode, share: settings?.library?.publish !== false } : { mode: 'secure', share: true };
 }
 
 /** A company that ran before: its first run is completed, or some chat has a line (aboutDefaults). */

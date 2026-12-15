@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.59
+- First setup: "Public library" is ticked by default. Your own choice stays as it is.
+- First setup and Settings › Security say plainly that the AI works worse in Secure mode, because it has to stop and wait for you.
+- English only: the language choice is gone from first setup and Settings, and permission cards and the recording bar are English. Agents still answer you in the language you write in. Nothing from an older version has to be repaired: an old `ai.language` in settings.json is ignored.
+
 ## 0.3.58
 **Update all your devices together.** 0.3.58 syncs in a new way: PCs and phones on an older version no longer sync with it, and they can no longer send feedback.
 

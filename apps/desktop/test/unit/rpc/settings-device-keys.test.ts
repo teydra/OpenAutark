@@ -74,7 +74,7 @@ test('on a current PC the phone reads the picked call voice and its own pick sav
   assert.equal(f.services.settings.get().voice.engine, 'talker', 'the phone\'s pick is the PC\'s');
   const calls = await phone.call<Settings>('settings.update', { calls: { ringNight: 'phone-sound', stopWords: ['halt'] } });
   assert.equal(calls.calls?.ringNight, 'phone-sound', 'Settings › Calls rows save from the phone too');
-  assert.equal((await phone.call<Settings>('settings.update', { ai: { language: 'english' } })).ai?.language, 'english', 'and Settings › AI');
+  assert.equal((await phone.call<Settings>('settings.update', { ai: { partsAtOnce: 3 } })).ai?.partsAtOnce, 3, 'and Settings › AI');
 });
 
 test('mobile owner settings: secure settings device edits profile/day, other callers do not acquire owner authority', async (t) => {
