@@ -52,6 +52,8 @@ export function relCostOfPrices(inputPerM: number, outputPerM: number): number {
 
 export interface AaDetail {
   byEffort?: ModelInfo['aaByEffort'];
+  costByEffort?: ModelInfo['aaCostByEffort'];
+  taskCost?: number;
   inputPerM?: number;
   outputPerM?: number;
 }
@@ -212,7 +214,11 @@ export class Priors {
     for (const [base, detail] of Object.entries(raw.aaDetails ?? {})) {
       if (!/^[a-z0-9]{1,80}$/.test(base) || !detail || typeof detail !== 'object') continue;
       const clean: AaDetail = {};
+      const taskCost = price(detail.taskCost);
+      if (taskCost !== undefined) clean.taskCost = taskCost;
       for (const effort of EFFORT_ORDER) {
+        const cost = price(detail.costByEffort?.[effort]);
+        if (cost !== undefined) (clean.costByEffort ??= {})[effort] = cost;
         const score = detail.byEffort?.[effort];
         if (typeof score === 'number' && score > 0 && score <= 100) (clean.byEffort ??= {})[effort] = Math.round(score * 10) / 10;
       }

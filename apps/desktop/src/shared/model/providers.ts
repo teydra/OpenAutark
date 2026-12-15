@@ -227,6 +227,9 @@ export interface ModelInfo {
   aaIndex?: number;
   /** Artificial Analysis intelligence at explicitly measured reasoning levels only. */
   aaByEffort?: Partial<Record<Effort, number>>;
+  /** USD per Artificial Analysis Intelligence Index task, not the cost of a user's task. */
+  aaCostByEffort?: Partial<Record<Effort, number>>;
+  aaTaskCost?: number; // only for an AA row without a named effort
   /** 08.12.2026: our own practice line for the model ("Good for: … Not for: …", the priors' note). */
   note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */

@@ -194,7 +194,7 @@ export function priceFor(input: { local: boolean; prior?: PriorEntry; model: str
 }
 
 /** smarts, AA index, our note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
-function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; priors: Priors }): Pick<ModelInfo, 'relCost' | 'smarts' | 'aaIndex' | 'aaByEffort' | 'note' | 'price'> {
+function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; priors: Priors }): Pick<ModelInfo, 'relCost' | 'smarts' | 'aaIndex' | 'aaByEffort' | 'aaCostByEffort' | 'aaTaskCost' | 'note' | 'price'> {
   const local = LOCAL_PROVIDERS.has(input.provider);
   const media = staticMediaModel(input.provider, input.model);
   const aa = input.priors.aaDetailOf(input.model);
@@ -204,6 +204,8 @@ function valueFields(input: { provider: ProviderId; model: string; prior?: Prior
     relCost: media?.relCost ?? relCostFor({ local, prior: input.prior, tier: input.tier, price }),
     ...(input.prior?.smarts !== undefined ? { smarts: input.prior.smarts } : {}),
     ...(aaIndex !== undefined ? { aaIndex } : {}),
+    ...(aa?.costByEffort ? { aaCostByEffort: aa.costByEffort } : {}),
+    ...(aa?.taskCost !== undefined ? { aaTaskCost: aa.taskCost } : {}),
     ...(aa?.byEffort ? { aaByEffort: aa.byEffort } : {}),
     ...(input.prior?.note ? { note: input.prior.note } : {}),
     ...(price ? { price } : {}),

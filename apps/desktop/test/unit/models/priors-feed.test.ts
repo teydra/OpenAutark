@@ -49,9 +49,11 @@ test('new model: no data yet, then best index, then measured efforts and prices 
   const legacy = { ...base, aaIndex: { future7: 63 } };
   adoptCopy(priors, feedCopy(legacy));
   assert.deepEqual([model().aaIndex, model().aaByEffort], [63, undefined]);
-  const detail = { byEffort: { high: 63, medium: 52.22, low: -4, custom: 11, max: 102 }, inputPerM: 2, outputPerM: 8 };
+  const detail = { costByEffort: { high: 1.23, low: -1 }, taskCost: 0.45, byEffort: { high: 63, medium: 52.22, low: -4, custom: 11, max: 102 }, inputPerM: 2, outputPerM: 8 };
   adoptCopy(priors, feedCopy({ ...legacy, aaDetails: { future7: detail } }));
   assert.deepEqual(model().aaByEffort, { medium: 52.2, high: 63 });
+  assert.deepEqual(model().aaCostByEffort, { high: 1.23 });
+  assert.equal(model().aaTaskCost, 0.45);
   assert.deepEqual(model().efforts, ['high'], 'AA cannot grant engine support');
   assert.deepEqual(model().price, { inputPerM: 2, outputPerM: 8, source: 'feed' });
 });
