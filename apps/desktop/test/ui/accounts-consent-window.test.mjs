@@ -6,7 +6,7 @@
 // team" (off = only the person's own PCs).
 // The demo engine never scans this PC and has no plan accounts, so the page's answers are replaced (as accounts-detect-window.test.mjs
 // and away-sign-in-window.test.mjs do): an init script answers accounts.list / detect / update / useFound / declineFound / remove
-// and people.list from a small in-page state and pushes the runtime events (account.upserted / account.removed); every other
+// from a small in-page state and pushes the runtime events (account.upserted / account.removed / person.upserted); every other
 // call reaches the runtime. The runtime rules themselves are unit-tested (test/unit/accounts/consent.test.ts). Nothing is
 // signed in or removed.
 // Screenshots at 1280 and 390 px (light, dark); no horizontal scroll; every control inside the window; no renderer errors.
@@ -50,15 +50,15 @@ const FAKE = `(() => {
     if (at >= 0) state.accounts[at] = account; else state.accounts.push(account);
     deliver({ event: 'account.upserted', data: account });
   };
-  Object.defineProperty(window, '__wfConsent', { value: { calls, state } });
-  const FAKED = new Set(['accounts.list', 'accounts.detect', 'accounts.update', 'accounts.useFound', 'accounts.declineFound', 'accounts.remove', 'people.list']);
+  const addColleague = () => deliver({ event: 'person.upserted', data: { id: 'per_lena', name: 'Lena', role: 'member', status: 'active', createdAt: 1 } });
+  Object.defineProperty(window, '__wfConsent', { value: { calls, state, addColleague } });
+  const FAKED = new Set(['accounts.list', 'accounts.detect', 'accounts.update', 'accounts.useFound', 'accounts.declineFound', 'accounts.remove']);
   MessagePort.prototype.postMessage = function (frame, ...rest) {
     const method = frame && typeof frame === 'object' ? frame.method : undefined;
     if (!FAKED.has(method)) return post.call(this, frame, ...rest);
     port = this;
     const params = frame.params ?? {};
     const answer = (result) => setTimeout(() => deliver({ id: frame.id, result }), 0);
-    if (method === 'people.list') return answer([{ id: 'per_lena', name: 'Lena', role: 'member', status: 'active', createdAt: 1 }]);
     if (method !== 'accounts.list' && method !== 'accounts.detect') calls.push({ method, params });
     if (method === 'accounts.list') return answer(state.accounts);
     if (method === 'accounts.detect') {
@@ -202,6 +202,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.match((await extra.locator('.account-extra-hint').textContent()) ?? '', /^On: costs money once the plan is used up – billed by Claude at API rates from your usage credits\./);
 
   // ---- (4) Share with team: on for an account that exists; off and on again without a question
+  await page.evaluate(() => window.__wfConsent.addColleague());
   const share = claude.getByRole('switch', { name: 'Share Claude Code with the team', exact: true });
   assert.equal(await share.getAttribute('aria-checked'), 'true');
   await share.click();
