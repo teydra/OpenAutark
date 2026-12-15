@@ -36,7 +36,7 @@ class FakeChild implements RuntimeChild {
   types() { return this.posted.map(message => (message as { type: string }).type); }
 }
 
-function harness() {
+function harness(quitting = () => false) {
   const children: FakeChild[] = [];
   const statuses: RuntimeStatus[] = [];
   const handled: HostRequest[] = [];
@@ -48,7 +48,7 @@ function harness() {
     modulePath: '/app/app/runtime.mjs',
     env: {},
     token: TOKEN,
-    app: APP,
+    app: APP, quitting,
     handle: async request => { handled.push(request); return { ok: true }; },
     onStatus: status => statuses.push(status),
     setTimer: (fn, ms) => { const id = next++; timers.set(id, { fn, ms }); return id; },
@@ -112,6 +112,42 @@ test('runtime.restart: a quit during the restart wins – nothing is started aga
   assert.equal(c.children.length, 2);
   for (const { fn } of [...c.timers.values()]) fn(); // a leftover timer would fork a third process
   assert.equal(c.children.length, 2);
+});
+
+test('the desktop mark blocks a new child even before drafts and goodbye finish', async () => {
+  for (const reason of ['restart', 'crash', 'late request']) {
+    let marked = false;
+    const h = harness(() => marked);
+    h.host.start();
+    const child = h.children[0];
+    h.ready(child);
+    if (reason === 'restart') void h.host.restart();
+    if (reason === 'crash') child.exit(1);
+    marked = true;
+    if (reason === 'restart') child.exit();
+    if (reason === 'crash') for (const { fn } of h.timers.values()) fn();
+    if (reason === 'late request') {
+      h.ask(child, 1, 'runtime.restart');
+      assert.ok(!child.types().includes('shutdown'), 'the ordered quit owns the drain');
+    }
+    await tick();
+    assert.equal(h.children.length, 1, reason);
+  }
+});
+
+test('the child gets the remaining budget; kill is not an exit confirmation', async () => {
+  const h = harness();
+  h.host.start();
+  let stopped = false;
+  const done = h.host.stop('quit', 1234).then(() => { stopped = true; });
+  assert.deepEqual([...h.timers.values()].map(t => t.ms), [1234]);
+  [...h.timers.values()][0].fn();
+  await tick();
+  assert.ok(h.children[0].killed);
+  assert.equal(stopped, false);
+  h.children[0].exit();
+  await done;
+  assert.equal(h.timers.size, 0);
 });
 
 test('a late runtime restart cannot undo a quit, even while booting', async () => {

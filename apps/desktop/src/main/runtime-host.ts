@@ -49,6 +49,7 @@ export interface RuntimeHostDeps<P> extends TimerHooks {
   log?: Writable | null;
   logLine?(message: string): void;
   now?(): number;
+  quitting?(): boolean; // desktop mark: even while drafts are saving, never start another child
   bootTimeoutMs?: number; // default 90 s, then 2x and 3x after a start in a row that missed it (18.11.2026: BOOT_TIMEOUT_MS)
   restoreBootMs?: number; // default 20 min: boot wait after the runtime announced a restore
   stopTimeoutMs?: number; // default 8 s
@@ -81,8 +82,7 @@ export class RuntimeHost<P> {
   private queued: Array<{ message: MainToRuntime; transfer?: P[] }> = [];
   private readonly sticky = new Map<string, MainToRuntime>(); // last value per main-produced event, and the power source
   private draining?: PromiseWithResolvers<void>;
-  /** A restart is under way: the coming exit reports 'restarting' and start() follows. */
-  private restartWanted = false;
+  private restartWanted = false; // the coming exit reports 'restarting' and start() follows
   private restarting: Promise<void> | null = null;
   private bootMisses = 0; // starts in a row that were killed for missing the ready wait
 
@@ -100,10 +100,8 @@ export class RuntimeHost<P> {
    */
   start(): void {
     if (this.child) return;
-    if (this.stopping) {
-      this.stopping = false;
-      this.crashes = 0;
-    }
+    if (this.stopping) this.crashes = 0;
+    this.stopping = false;
     this.spawn();
   }
 
@@ -126,9 +124,9 @@ export class RuntimeHost<P> {
   }
 
   /** Asks the runtime to drain and exit; kills it after the stop timeout. Ends a restart under way. */
-  async stop(reason: 'quit' | 'update' = 'quit'): Promise<void> {
+  stop(reason: 'quit' | 'update' = 'quit', budgetMs?: number): Promise<void> {
     this.restartWanted = false;
-    return this.drain(reason);
+    return this.drain(reason, budgetMs);
   }
 
   /**
@@ -138,7 +136,7 @@ export class RuntimeHost<P> {
    */
   restart(): Promise<void> {
     if (this.restarting) return this.restarting;
-    if (this.stopping) return this.draining?.promise ?? Promise.resolve();
+    if (this.stopping || this.deps.quitting?.()) return this.draining?.promise ?? Promise.resolve();
     const run = (async () => {
       this.restartWanted = true;
       if (this.child) await this.drain('quit');
@@ -151,7 +149,7 @@ export class RuntimeHost<P> {
     return this.restarting;
   }
 
-  private async drain(reason: 'quit' | 'update'): Promise<void> {
+  private async drain(reason: 'quit' | 'update', budgetMs = this.deps.stopTimeoutMs ?? 8000): Promise<void> {
     if (this.stopping) return this.draining?.promise;
     this.stopping = true;
     this.clear('bootTimer');
@@ -160,13 +158,14 @@ export class RuntimeHost<P> {
     if (!child) { this.deps.onStatus({ state: 'stopped' }); return; }
     const exited = this.draining = Promise.withResolvers<void>();
     try { child.postMessage({ type: 'shutdown', reason }); } catch { /* channel already gone */ }
-    const timer = this.timers.set(() => { try { child.kill(); } catch { /* gone */ } }, this.deps.stopTimeoutMs ?? 8000);
+    const timer = this.timers.set(() => { try { child.kill(); } catch { /* gone */ } }, budgetMs);
     await exited.promise;
     this.timers.clear(timer);
   }
 
   private spawn(): void {
     const { deps } = this;
+    if (deps.quitting?.()) { deps.onStatus({ state: 'stopped' }); return; }
     this.up = false;
     this.startedAt = this.now();
     deps.onStatus({ state: 'starting' });
@@ -296,5 +295,5 @@ export class RuntimeHost<P> {
     this[name] = null;
   }
 
-  private now(): number { return this.deps.now ? this.deps.now() : Date.now(); }
+  private now(): number { return this.deps.now?.() ?? Date.now(); }
 }
