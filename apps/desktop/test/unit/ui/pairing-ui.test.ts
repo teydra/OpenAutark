@@ -109,13 +109,13 @@ test('a device asking here: its code big, Decline at once, Accept with its name 
   assert.match(code('settings/AddPanel.tsx'), /\{incoming\.map\(\(request\) => <IncomingRow key=\{request\.id\} request=\{request\} \/>\)\}/);
 });
 
-test('the device list: Remove only on a CEO\'s device, Communication only per device with the runtime\'s refusal as the toast', () => {
+test('the device list: Remove only on a CEO\'s device, Communication only per device with the runtime\'s refusal in the row', () => {
   const group = code('settings/DevicesGroup.tsx');
   assert.match(group, /const ceo = remote\.data\?\.self\.ceo === true;/);
   assert.match(group, /const removable = !device\.self && props\.ceo && can\('devices\.revoke'\);/);
-  assert.match(group, /if \(await confirm\([^\n]*\) await act\(\(\) => rpc\.call\('devices\.revoke'/, 'Remove asks once before it revokes');
-  assert.match(group, /menu=\{sections\}/, 'the right click and the "…" button share one menu');
-  assert.match(group, /act\(\(\) => rpc\.call\('devices\.commOnly', \{ id: device\.id, on \}\), /);
+  assert.match(group, /inline\.ask\(\{[\s\S]*?yes: 'Remove',\s*run: \(\) => rpc\.call\('devices\.revoke'/, 'Remove asks once, in its row, before it revokes');
+  assert.match(group, /menu=\{sections\} inline=\{inline\}/, 'the right click and the "…" button share one menu; the question and errors stay in the row');
+  assert.match(group, /inline\.run\(\(\) => rpc\.call\('devices\.commOnly', \{ id: device\.id, on \}\)\)/);
   assert.match(group, /label: commOnly \? COMM_ONLY_OFF : COMM_ONLY/);
 });
 
