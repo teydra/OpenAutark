@@ -24,8 +24,8 @@
 // button without a reason read as broken, so the company is optional (unnamed until named in Settings › General).
 // 08.12.2026 (benchmark: a first reply came from a model nobody expected): the status line names the model the Manager
 // answers with – routing.preview, no turn and nothing spent. No answer, no line; Start never waits; a Start error takes it.
-// 09.12.2026 (task 3.4.38): Start no longer ends the layer – it saves these choices and goes on to the skippable
-// "Bring in your saved passwords?" card (BrowsersCard.tsx), which opens the Manager's chat and runs the tour.
+// 15.12.2026 (Stanislaus: "Das muss man nicht anklicken. Die Agenten können das selber"): Start ends the layer again – the
+// saved-passwords card after it is gone; it saves these choices and opens the Manager's chat (first-run.ts finishFirstRun).
 // 08.12.2026 (Stanislaus, task 3.4.14): Start with Secure preselected and untouched says once, in one line above the
 // buttons, what Secure means for the team, with a one-tap switch to Trust AI; Start then starts with Secure.
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company), security and library.publish, or
@@ -43,7 +43,7 @@ import { firstRunSecurity, MODE_ROWS, SECURE_WEAKER } from '../settings/security
 import { USAGE_LINE } from '../settings/usage-count.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { aboutDefaults, cannotUseTools, libraryPatch, noToolsLine, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
-import { goStep } from './first-run.ts';
+import { finishFirstRun, goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
@@ -103,7 +103,7 @@ export function AboutCard() {
       const library = libraryPatch(settings.value?.library, share);
       const security = firstRunSecurity(settings.value?.security, pick ?? mode);
       if (patch || library || security) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
-      await goStep('browsers'); // 09.12.2026: the safety choice is made; the last card offers the browsers' saved passwords (BrowsersCard.tsx), which ends the layer
+      await finishFirstRun(); // the last card: the Manager's chat opens
       delete draft.name; delete draft.company; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
     } catch (failure) { toastError(failure, 'Could not start'); setError('Could not start – try again.'); } finally { setBusy(null); }
   };

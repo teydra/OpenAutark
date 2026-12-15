@@ -172,7 +172,7 @@ export function validateSettings(s: Settings): void {
 
   boolean(s.onboarding.completed, 'onboarding.completed');
   const step = s.onboarding.step as string;
-  if (step === 'team' || step === 'voice') s.onboarding.step = 'about'; // cards that became "About you" (a first run that stopped there)
+  if (step === 'team' || step === 'voice' || step === 'browsers') s.onboarding.step = 'about'; // cards that became "About you", and the saved-passwords card after it (removed 15.12.2026): a first run that stopped there ends with Start
   oneOf(s.onboarding.step, 'onboarding.step'); // B-044 first run
   boolean(s.feedback.includeDiagnostics, 'feedback.includeDiagnostics');
   if (s.library !== undefined) { if (!isPlain(s.library)) bad('library', 'an object'); boolean(s.library.publish, 'library.publish'); } // B-078

@@ -9,6 +9,7 @@ here before it ships (the release check looks for it).
 - First setup: "Public library" is ticked by default. Your own choice stays as it is.
 - First setup and Settings › Security say plainly that the AI works worse in Secure mode, because it has to stop and wait for you.
 - English only: the language choice is gone from first setup and Settings, and permission cards and the recording bar are English. Agents still answer you in the language you write in. Nothing from an older version has to be repaired: an old `ai.language` in settings.json is ignored.
+- First setup has 2 steps: the saved-passwords card is gone, and so is "Import from browsers" in Settings. Your agents bring in browser logins themselves when a task needs them; a password file still goes in with Choose file… in Settings. Passwords imported before stay in your secrets.
 
 ## 0.3.58
 **Update all your devices together.** 0.3.58 syncs in a new way: PCs and phones on an older version no longer sync with it, and they can no longer send feedback.

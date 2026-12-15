@@ -147,8 +147,7 @@ export async function importSecrets(vault: Vault, text: string, options: ImportO
 }
 
 /**
- * Stores already parsed items – the one write path: a file's text comes here through importSecrets, a browser's own logins
- * (secrets/browser-read.ts, 09.12.2026) without being turned into CSV text first. `parsed.format` names the source.
+ * Stores already parsed items – the one write path: a file's text comes here through importSecrets. `parsed.format` names the source.
  */
 export async function importParsed(vault: Vault, parsed: ParsedExport, options: ImportOptions): Promise<SecretImportResult> {
   const date = new Date(options.now).toISOString().slice(0, 10);

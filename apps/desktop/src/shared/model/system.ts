@@ -108,10 +108,10 @@ export interface RoutingSettings {
 /**
  * The first run (ui/onboarding): the choice card (step 'tour': new company or my other PC), the AI card, then About
  * you; 'done' once it is through. A stored 'team'
- * or 'voice' (older cards) reads as 'about'. "Set up team again" starts at 'ai'.
+ * or 'voice' (older cards), or 'browsers' (the saved-passwords card, removed 15.12.2026), reads as 'about'. "Set up team again" starts at 'ai'.
  */
-export type OnboardingStep = 'tour' | 'ai' | 'about' | 'browsers' | 'done';
-export const ONBOARDING_STEPS: readonly OnboardingStep[] = ['tour', 'ai', 'about', 'browsers', 'done'];
+export type OnboardingStep = 'tour' | 'ai' | 'about' | 'done';
+export const ONBOARDING_STEPS: readonly OnboardingStep[] = ['tour', 'ai', 'about', 'done'];
 
 export interface Settings {
   profile: Profile;
