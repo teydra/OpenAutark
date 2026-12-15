@@ -97,7 +97,7 @@ export class DispatcherImpl implements Dispatcher {
 
   constructor(deps: DispatcherDeps) {
     this.deps = deps;
-    this.restarts = new RestartGuard(deps.restartLimit);
+    this.restarts = new RestartGuard(deps.services().db, deps.restartLimit);
     this.live = new LiveStatus(deps.services, () => this.activity());
     // A microtask after bindTurn the engine's run() has begun: lines refused before it make the first request (dispatch-fold.ts).
     this.runs = new RunningTurns(deps, this.live, (agentId, split) => this.handOver(agentId, split), (agentId) => this.accounts.usable(agentId),

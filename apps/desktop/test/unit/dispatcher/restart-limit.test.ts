@@ -23,22 +23,23 @@ function capture() {
 }
 
 test('RestartGuard: at most `limit` automatic restarts per window, then a cooldown; spaced restarts never trip it', () => {
-  const guard = new RestartGuard(LIMIT);
+  const { db } = setup();
+  const guard = new RestartGuard(db, LIMIT);
   const t0 = 1_000_000;
   assert.equal(guard.record('ag_tom', t0), undefined);
   assert.equal(guard.record('ag_tom', t0 + 1_000), undefined);
   assert.equal(guard.holdUntil('ag_tom', t0 + 1_000), undefined, 'below the limit nothing waits');
-  const until = guard.record('ag_tom', t0 + 2_000);
+  const until = new RestartGuard(db, LIMIT).record('ag_tom', t0 + 2_000);
   assert.equal(until, t0 + 2_000 + LIMIT.cooldownMs, 'the restart that reaches the limit starts the cooldown');
-  assert.equal(guard.holdUntil('ag_tom', t0 + 3_000), until);
+  assert.equal(new RestartGuard(db, LIMIT).holdUntil('ag_tom', t0 + 3_000), until, 'restarting loses neither attempts nor cooldown');
   assert.equal(guard.holdUntil('ag_ava', t0 + 3_000), undefined, 'per agent');
   assert.equal(guard.holdUntil('ag_tom', until), undefined, 'over once the cooldown has passed');
-  assert.equal(guard.count('ag_tom', until), 0, 'a fresh budget after the cooldown');
+  assert.equal(guard.record('ag_tom', until), undefined, 'a fresh budget after the cooldown');
 
-  const spaced = new RestartGuard(LIMIT);
-  for (let i = 0; i < 20; i++) assert.equal(spaced.record('ag_tom', t0 + i * (LIMIT.windowMs / 2 + 1)), undefined, `spaced restart ${i}`);
+  const spaced = new RestartGuard(db, LIMIT);
+  for (let i = 0; i < 20; i++) assert.equal(spaced.record('ag_ava', t0 + i * (LIMIT.windowMs / 2 + 1)), undefined, `spaced restart ${i}`);
 
-  const defaults = new RestartGuard();
+  const defaults = new RestartGuard(db);
   assert.deepEqual(defaults.limits, { limit: RESTART_LIMIT, windowMs: RESTART_WINDOW_MS, cooldownMs: RESTART_COOLDOWN_MS });
 });
 
