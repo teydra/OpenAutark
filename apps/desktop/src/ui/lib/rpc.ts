@@ -24,7 +24,7 @@
 // 'unavailable' with NOT_SENT – none of it went out (D6, 19.11.).
 // Liveness of an open socket (browser, Android, iPhone): the PC sends it a frame at least every 15 s (its beat,
 // runtime/http/keepalive.ts – a page cannot see pings). A call that heard nothing back for ANSWER_QUIET_MS – no frame of
-// any kind since it went out – sends the one probe (3 s for the ping), so a half-open socket under a waiting call
+// any kind since it went out; one deadline for all calls, any frame clears it – sends the one probe (3 s for the ping), so a half-open socket under a waiting call
 // is replaced within seconds, never minutes; an idle socket that hears nothing for SILENT_MS (shared/api/protocol.ts) is
 // replaced too; while a file's bytes are on the way (MOVING) neither cuts before MOVING_LIMIT silent minutes. The new
 // socket reloads everything (rpc.open). The desktop port reports its own end.
@@ -92,7 +92,7 @@ const topics = new Map<Topic, number>();
 let transport: Transport | null = null;
 let nextId = 1;
 let failures = 0; // reconnect attempts since the runtime last answered
-let frames = 0; // frames heard in this page life (a waiting call compares)
+let answerDue: ReturnType<typeof setTimeout> | undefined; // the one answer deadline: armed by the first call since the last frame
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let started = false;
 let connecting = false; // one connect attempt at a time
@@ -123,7 +123,7 @@ const epochs = new RuntimeEpochs();
 
 function handleFrame(raw: unknown): void {
   failures = 0; // the runtime answered: this connection was accepted
-  frames += 1;
+  clearTimeout(answerDue); answerDue = undefined; // heard: the calls out so far wait without a deadline
   if (refused.peek() !== null) { refused.value = null; refusals.answered(); }
   let frame = raw;
   if (typeof raw === 'string') {
@@ -158,20 +158,20 @@ function onOpen(next: Transport): void {
   status.value = 'open';
   everOpen = true;
   tell('events.subscribe', [...topics.keys()]);
-  for (const request of queue.take()) { next.send(request); watchAnswer(request.id); }
+  for (const request of queue.take()) { watchAnswer(); next.send(request); }
   emitLocal('rpc.open');
 }
 
-/** A sent call: when no frame at all came in for ANSWER_QUIET_MS while it waits, the socket is probed (phone/browser). */
-function watchAnswer(id: number): void {
-  if (bridge) return;
-  const seen = frames;
-  setTimeout(() => { if (pending.has(id) && frames === seen && status.peek() === 'open' && !probing && !moving()) probe(); }, ANSWER_QUIET_MS);
+/** A call went out (phone/browser): unless the one deadline already runs, the socket is probed when no frame at all comes in for ANSWER_QUIET_MS. */
+function watchAnswer(): void {
+  if (bridge || answerDue) return;
+  answerDue = setTimeout(() => { answerDue = undefined; if (pending.size && status.peek() === 'open' && !probing && !moving()) probe(); }, ANSWER_QUIET_MS);
 }
 
 function onClosed(): void {
   if (!transport && status.value === 'closed') return;
   transport = null;
+  clearTimeout(answerDue); answerDue = undefined;
   if (desktopPort) desktopPort.value = null;
   status.value = 'closed';
   const error = new RpcError({ code: 'unavailable', message: LOST_TEXT });
@@ -340,18 +340,23 @@ function watchRuntime(): void {
 }
 
 /**
- * Phone/browser (the desktop port reports its own end): a socket that is not open connects now
- * (a connect attempt older than OPEN_LIMIT_MS is replaced); an open one answers a ping within 3 s (events.subscribe of no
- * topic: every session may call it and the answer is a few bytes – session.info lists every method), or
- * it is half-open (events stopped, calls hang) and is replaced at once. Runs on visible, pageshow,
- * online, a push (pwa/install.ts), the Android app's `resume` and the iPhone shell's new channel (autarkResume).
+ * The one health entry. A socket that is not open connects now – a resume leaves an attempt younger than OPEN_LIMIT_MS
+ * alone, a pull starts over. An open one answers a ping within 3 s (events.subscribe
+ * of no topic: every session may call it and the answer is a few bytes – session.info lists every method), or it is
+ * half-open (events stopped, calls hang) and is replaced at once; one probe at a time. `reload` (pull-down): the answer
+ * reloads everything; the desktop port, which reports its own end, only reconnects or reloads then.
  */
-export function checkAlive(): void {
-  if (bridge || !started || probing) return;
-  if (connecting && Date.now() - attemptAt < OPEN_LIMIT) return;
-  if (status.peek() !== 'open') { reconnectNow(); return; }
-  probe();
+function health(reload: boolean): void {
+  if (!started) { if (reload) start(); return; }
+  if (bridge && !reload) return;
+  if (status.peek() !== 'open') { if (reload || !connecting || Date.now() - attemptAt >= OPEN_LIMIT) reconnectNow(); return; }
+  if (bridge) { emitLocal('rpc.open'); return; }
+  reloadOnAnswer ||= reload;
+  if (!probing) probe();
 }
+
+/** Phone/browser: visible, pageshow, online, a push (pwa/install.ts), the Android app's `resume`, the iPhone shell's new channel (autarkResume). */
+export function checkAlive(): void { health(false); }
 
 function probe(): void {
   probing = true;
@@ -360,14 +365,8 @@ function probe(): void {
     .finally(() => { clearTimeout(dead); probing = false; reloadOnAnswer = false; });
 }
 
-/** Pull-down: a socket that is not open connects now; an open one is probed and its answer reloads everything (rpc.open). */
-export function refresh(): void {
-  if (!started) return start();
-  if (status.peek() !== 'open') { reconnectNow(); return; }
-  if (bridge) { emitLocal('rpc.open'); return; }
-  reloadOnAnswer = true;
-  if (!probing) probe();
-}
+/** Pull-down (pwa/pull-refresh.ts): the health entry, and everything reloads. */
+export function refresh(): void { health(true); }
 
 function emitLocal(name: string): void {
   const set = listeners.get(name);
@@ -381,7 +380,7 @@ function call<M extends MethodName>(method: M, params?: ParamsOf<M>): Promise<Re
   return new Promise<ResultOf<M>>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (value: unknown) => void, reject, method });
     if (transport && status.value === 'open') {
-      try { transport.send(request); watchAnswer(id); } catch (error) { pending.delete(id); reject(error); }
+      try { watchAnswer(); transport.send(request); } catch (error) { pending.delete(id); reject(error); }
     } else {
       const expired = () => { if (pending.delete(id)) reject(new RpcError({ code: 'unavailable', message: NOT_SENT })); };
       queue.add(request, platform !== 'desktop' || everOpen ? expired : undefined); // a desktop cold start waits
