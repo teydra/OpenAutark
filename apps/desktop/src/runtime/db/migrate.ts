@@ -36,6 +36,7 @@ import { sql as planVoiceOn } from './migrations/134-plan-voice-on.ts';
 import { sql as agentLook } from './migrations/135-agent-look.ts';
 import { sql as creditOwner } from './migrations/137-credit-owner.ts';
 import { sql as syncUnitsLogical } from './migrations/138-sync-units-logical.ts';
+import { sql as splitNotify } from './migrations/143-split-notify.ts';
 import { sql as feed } from './migrations/142-feed.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
 import { sql as runInitiatorSource } from './migrations/140-run-initiator-source.ts';
@@ -45,7 +46,7 @@ import { sql as initiatorInsertions } from './migrations/141-initiator-insertion
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (141 now).
+ * number above the highest one used so far.
  */
 export interface Migration {
   version: number;
@@ -102,6 +103,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 140, name: 'run-initiator-source', sql: runInitiatorSource },
   { version: 141, name: 'initiator-insertions', sql: initiatorInsertions },
   { version: 142, name: 'feed', sql: feed }, // the sync is one change list per device (devices/sync/feed.ts)
+  { version: 143, name: 'split-notify', sql: splitNotify },
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

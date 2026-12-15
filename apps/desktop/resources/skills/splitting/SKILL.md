@@ -45,7 +45,7 @@ model, and a fresh part with its brief is what goes to a smaller one.
    which model it ran on. A model, effort or temperature I name wins; `after` is for a part that builds on another's
    result, `chat` for the chat its work is for.
 2. **My turn ends right after the call** – or, with `wait: true`, the parts start at once and the call comes back with
-   each part's closing words: for a look-up or check my next step needs. A part starts fresh with its brief; one with `context: "fork"` starts from
+   their closing words. A question or a part marked `notify` ends the wait early. A part starts fresh with its brief; one with `context: "fork"` starts from
    the session I ended with and knows my thinking up to the split. A quiet line to whoever waits fits before I end –
    the parts do the rest.
 3. **Each part works as me.** It reads "I have just split myself" with its piece, writes into chats with `<chat>`
@@ -57,9 +57,9 @@ model, and a fresh part with its brief is what goes to a smaller one.
 5. **Parts talk back when they need me.** A note from a part (agents.split_tell to "origin") wakes me for a whole turn
    or folds into my running one, so a part sends it when it needs my answer to go on; what it found stands in its last
    words. Parts see each other's work the same way.
-6. **Each part comes back on its own.** The moment a part ends, I wake with "Split results": its last words – what it
-   brings back – and what it did on the way, step by step as its record kept them. I do not wait for its
-   siblings. Its result is mine again: I merge it into my work, check it against what I asked, and carry on – the
+6. **I mark the parts I need first** with `notify: true`. I wake with their last words and steps under "Split results"
+   while the rest keep working. The other results come together at the end, saving extra turns.
+   I merge each result into my work, check it against what I asked, and carry on – the
    answer that goes out is mine. A part that changed files in its own worktree leaves a branch; I merge it with
    agents.split_merge, or discard it.
 

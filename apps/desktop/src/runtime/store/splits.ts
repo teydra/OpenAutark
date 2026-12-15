@@ -63,6 +63,7 @@ const SPLIT_COLUMNS: Record<keyof SplitPatch, { column: string; value: (v: unkno
   temperature: { column: 'temperature', value: (v) => nul(v as number | undefined) },
   chat: { column: 'chat', value: (v) => nul(v as string | undefined) },
   after: { column: '"after"', value: (v) => toJson(v ?? []) },
+  notify: { column: 'notify', value: (v) => (v ? 1 : 0) },
   worktree: { column: 'worktree', value: (v) => (v ? 1 : 0) },
   status: { column: 'status', value: (v) => String(v ?? 'pending') },
   attempts: { column: 'attempts', value: (v) => Number(v ?? 0) },
@@ -119,6 +120,7 @@ function toSplit(row: Row): Split {
     temperature: optNumber(row.temperature),
     chat: opt<string>(row.chat),
     after: Array.isArray(after) ? after.map(Number).filter((n) => Number.isInteger(n)) : [],
+    ...(Number(row.notify) === 1 ? { notify: true } : {}),
     worktree: Number(row.worktree) === 1,
     status: row.status as SplitStatus,
     attempts: Number(row.attempts ?? 0),
@@ -185,18 +187,18 @@ export class SplitRepo {
   /** Insert or replace a split's stored fields (its `of` is derived, never written). */
   saveSplit(split: Split): void {
     this.db.run(
-      `INSERT INTO splits (id, group_id, agent_id, idx, title, brief, returns, context, model, effort, temperature, "after", worktree,
+      `INSERT INTO splits (id, group_id, agent_id, idx, title, brief, returns, context, model, effort, temperature, "after", notify, worktree,
          fork, branch, status, attempts, error, created_at, started_at, ended_at, chat, gathered_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET title = excluded.title, brief = excluded.brief, returns = excluded.returns,
          context = excluded.context, model = excluded.model, effort = excluded.effort, temperature = excluded.temperature,
-         "after" = excluded."after",
+         "after" = excluded."after", notify = excluded.notify,
          worktree = excluded.worktree, fork = excluded.fork, branch = excluded.branch, status = excluded.status,
          attempts = excluded.attempts, error = excluded.error, started_at = excluded.started_at, ended_at = excluded.ended_at, chat = excluded.chat,
          gathered_at = excluded.gathered_at`,
       [
         split.id, split.groupId, split.agentId, split.idx, split.title, split.brief, nul(split.returns), split.context,
-        nul(split.model), nul(split.effort), nul(split.temperature), toJson(split.after ?? []), split.worktree ? 1 : 0, jsonOrNull(split.fork),
+        nul(split.model), nul(split.effort), nul(split.temperature), toJson(split.after ?? []), split.notify ? 1 : 0, split.worktree ? 1 : 0, jsonOrNull(split.fork),
         jsonOrNull(split.branch), split.status, split.attempts, nul(split.error), split.createdAt, nul(split.startedAt), nul(split.endedAt), nul(split.chat), nul(split.gatheredAt),
       ],
     );

@@ -33,7 +33,7 @@ import { SPLIT_LIMITS, type Split, type SplitGroup, type SplitStatus } from '../
 import type { Dispatcher } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
-import { coalesceKey, returned, settle } from './gather.ts';
+import { cancelSplitWakes, returned, settle } from './gather.ts';
 import { MOVED_AGAIN, MOVED_NOTE, PUT_BACK, RESTART_NOTE, mayPutBack, putBack, putBackByRestart } from './reconcile.ts';
 import { SplitHolds, WAIT_TEXT } from './holds.ts';
 import { recordedParent } from './fork.ts';
@@ -119,6 +119,7 @@ export class SplitRunner {
         if (!patch) continue;
         const next = this.core.repo.updateSplit(split.id, patch);
         if (next) byIdx.set(next.idx, next);
+        if (next?.status === 'skipped' && next.notify) returned(this.core, next.id);
         moved = true;
       }
     }
@@ -214,6 +215,7 @@ export class SplitRunner {
         const text = message(error);
         this.core.repo.updateSplit(split.id, { status: 'failed', endedAt: this.core.now(), error: text.startsWith('Part #') ? text : `Part #${split.idx} got no worktree: ${text}` });
         this.core.release([split]); // an attempt before a restart may have left one
+        returned(this.core, split.id);
         this.after(split.groupId);
       } else this.pump();
     }).catch(this.lost);
@@ -330,9 +332,10 @@ export class SplitRunner {
       if ((group.status === 'pending' && (whole || ended)) || (group.status === 'running' && whole && !self)) {
         this.core.repo.updateGroup(group.id, { status: 'stopped', endedAt: this.core.now() });
         this.core.release(this.core.repo.listSplits({ groupId: group.id }));
-        try { this.core.deps.wakes.cancelKey?.(group.agentId, coalesceKey(group.id)); } catch { /* a part's return wake finds no results */ }
+        cancelSplitWakes(this.core, group);
         changed.add(group.id);
       } else if (this.advance(group.id)) changed.add(group.id);
+      else if (!whole && live[0]?.notify) returned(this.core, live[0].id);
     }
     if (count) this.core.deps.log.info('splits stopped', { count, by: by === HUMAN_ID ? 'person' : by });
     this.core.waits.look(); // decision 10: a stopped part ends the wait of the turn that split it

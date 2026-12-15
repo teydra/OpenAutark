@@ -43,7 +43,7 @@ const UNAVAILABLE = 'Splitting is not available here. I do the parts myself, one
 export function nextText(parts: number, fromPart = false): string {
   if (fromPart) return `My ${parts === 1 ? 'new part starts' : `${parts} new parts start`} now beside me in my group; like mine, ${parts === 1 ? 'its notes and last words go' : 'their notes and last words go'} to my origin.`;
   const start = parts === 1 ? 'My part starts' : `My ${parts} parts start`;
-  return `${start} as soon as this turn ends, so I end it now (a short line to the person fits). Each part comes back to me on its own as soon as it ends – its last words and what it did; a note from a part wakes me for a whole turn in between.`;
+  return `${start} as soon as this turn ends, so I end it now (a short line to the person fits). I get their last words together. Parts marked notify come back early; questions reach me right away.`;
 }
 
 const PART_SCHEMA = {
@@ -57,6 +57,7 @@ const PART_SCHEMA = {
     effort: { type: 'string', enum: [...EFFORT_ORDER] },
     temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
     after: { type: 'array', items: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall - 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'Parts it waits for.' },
+    notify: { type: 'boolean', description: 'true: wake me or end my wait with this result before the rest finish.' },
     worktree: { type: 'boolean', description: 'true: its own git worktree for file changes (agents.split_merge).' },
     chat: { type: 'string', minLength: 1, maxLength: 80, description: 'The chat its work is for.' },
   },
@@ -64,9 +65,9 @@ const PART_SCHEMA = {
 };
 
 const DESCRIPTION = 'Splits my work into parts of me that run in parallel and come back into me. '
-  + 'They start when my turn ends, so I end it; each comes back with its last words; a note from one wakes me for a whole turn. '
+  + 'They start when my turn ends, so I end it; I get their last words together unless I mark a part notify; a note from one wakes me for a whole turn. '
   + 'A part runs on my model unless I name one. '
-  + 'With wait they start at once and this call brings their last words back inside my turn; a new line for me ends the wait. '
+  + 'With wait they start now and answer here; a new line or part question ends the wait. '
   + `Up to ${SPLIT_LIMITS.partsPerCall} parts; as many run at once as the parts-at-once setting allows (${PARTS_AT_ONCE.default} unless set), more wait.`;
 
 /** The turn's working folder (agents/turn-attempt.ts: turnCwd of its task and agent). */
@@ -115,7 +116,7 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
     properties: {
       goal: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.goalChars, description: 'The whole job.' },
       parts: { type: 'array', items: PART_SCHEMA, minItems: 1, maxItems: SPLIT_LIMITS.partsPerCall },
-      wait: { type: 'boolean', description: 'true: they start now and this call answers with what each of them brought back.' },
+      wait: { type: 'boolean', description: 'true: start now and return results in this call.' },
     },
     required: ['goal', 'parts'], additionalProperties: false,
   },
@@ -139,16 +140,16 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
       throw error;
     }
     const added = ctx.split ? group.splits.slice(-args.parts.length) : group.splits;
-    const parts = await Promise.all(added.map(async (part) => {
-      const instead = waits ? undefined : await insteadOf(ctx, part); // a waiting call's results name it (splits/results.ts)
-      return { idx: part.idx, title: part.title, id: part.id, ...(instead ? { instead } : {}) };
-    }));
     // Decision 10: this call holds while they work and answers with what they brought back (splits/wait.ts).
     if (waits) {
-      ctx.status(`Waiting for ${plural(parts.length, 'part')} of me`);
-      const waited = await splits.waitFor!({ agentId: ctx.agent.id, runId: ctx.runId, splitIds: parts.map((part) => part.id), signal: ctx.signal });
+      ctx.status(`Waiting for ${plural(added.length, 'part')} of me`);
+      const waited = await splits.waitFor!({ agentId: ctx.agent.id, runId: ctx.runId, splitIds: added.map((part) => part.id), signal: ctx.signal });
       return text(waited.text);
     }
+    const parts = await Promise.all(added.map(async (part) => {
+      const instead = await insteadOf(ctx, part);
+      return { idx: part.idx, title: part.title, id: part.id, ...(instead ? { instead } : {}) };
+    }));
     return json({ ok: true, groupId: group.id, parts, next: nextText(parts.length, Boolean(ctx.split)) });
   },
 });

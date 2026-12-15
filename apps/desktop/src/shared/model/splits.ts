@@ -43,7 +43,7 @@ export const ACTIVE_SHOWN = 3;
 
 /** One part as the agent asks for it (agents.split input). B-083: `temperature` (0..2) like model and effort – engines that take one send it. */
 export interface SplitPartInput { title: string; brief: string; returns?: string; context?: SplitContext;
-  model?: string; effort?: Effort; temperature?: number; after?: number[]; worktree?: boolean; chat?: string }
+  model?: string; effort?: Effort; temperature?: number; after?: number[]; notify?: boolean; worktree?: boolean; chat?: string }
 
 /** How a split's session was seeded (set at its first start). F26: 'ledger' – from its own copy of its parent's record, condensed with its notes (splits/fork.ts). */
 export interface SplitFork { how: 'native' | 'ledger' | 'text' | 'fresh'; engine?: EngineId; accountId?: string; parentRef?: string }
@@ -65,7 +65,7 @@ export interface SplitGroup { id: string; agentId: string; parentRunId: string; 
 
 export interface Split { id: string; groupId: string; agentId: string; idx: number /* 1-based */; of: number;
   title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number;
-  after: number[]; worktree: boolean; /** The chat this part's work is for (its run's conversation_id). */ chat?: string; status: SplitStatus; attempts: number; error?: string; fork?: SplitFork;
+  after: number[]; notify?: boolean; worktree: boolean; /** The chat this part's work is for (its run's conversation_id). */ chat?: string; status: SplitStatus; attempts: number; error?: string; fork?: SplitFork;
   branch?: { name: string; stat?: string; merged?: 'merged' | 'discarded' | 'conflict' };
   createdAt: number; startedAt?: number; endedAt?: number;
   /** When its result reached my origin (a turn of my origin that showed it ended done) – each part returns on its own. */ gatheredAt?: number }

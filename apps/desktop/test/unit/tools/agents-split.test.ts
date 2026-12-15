@@ -111,9 +111,9 @@ test('create gets the calling turn\'s facts; the result lists the parts and tell
   assert.deepEqual(out.data, {
     ok: true, groupId: 'sgr_1',
     parts: [{ idx: 1, title: 'Search the docs', id: 'spl_sgr_1_1' }, { idx: 2, title: 'Check #1', id: 'spl_sgr_1_2' }],
-    next: 'My 2 parts start as soon as this turn ends, so I end it now (a short line to the person fits). Each part comes back to me on its own as soon as it ends – its last words and what it did; a note from a part wakes me for a whole turn in between.',
+    next: 'My 2 parts start as soon as this turn ends, so I end it now (a short line to the person fits). I get their last words together. Parts marked notify come back early; questions reach me right away.',
   });
-  assert.equal(nextText(1), 'My part starts as soon as this turn ends, so I end it now (a short line to the person fits). Each part comes back to me on its own as soon as it ends – its last words and what it did; a note from a part wakes me for a whole turn in between.');
+  assert.equal(nextText(1), 'My part starts as soon as this turn ends, so I end it now (a short line to the person fits). I get their last words together. Parts marked notify come back early; questions reach me right away.');
   assert.equal(nextText(2, true), 'My 2 new parts start now beside me in my group; like mine, their notes and last words go to my origin.');
 
   // B-083: a part's own call goes to the service with its split (the service adds the parts to its group); the answer lists the new ones.
