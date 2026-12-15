@@ -44,12 +44,10 @@ type Cli = DetectionReport['clis'][number];
 /** One offered plan login: the row's name and its one quiet line. */
 export function foundText(found: FoundLogin, cli?: Pick<Cli, 'method'>): { label: string; hint: string } {
   const name = PROVIDER_NAMES[found.provider] ?? found.provider;
-  const who = found.email ?? (found.where === 'this-pc' ? (cli?.method ? `${cli.method} login` : 'signed in on this PC') : 'signed in in another company on this PC');
-  if (found.declined) {
-    return { label: `Not used here: ${name} (${who})`, hint: 'You removed this sign-in or chose not to use it in this company. It stays on this PC.' };
-  }
+  const account = found.email ?? (found.where === 'this-pc' ? cli?.method : undefined);
+  const source = found.where === 'this-pc' ? 'CLI on this PC' : found.company ?? 'Autark on this PC';
   return {
-    label: `Found: ${name} (${who}) – use in this company?`,
-    hint: 'Not used until you say Use',
+    label: account ? name + ' · ' + account : name,
+    hint: found.declined ? source + ' · Not used here' : source,
   };
 }

@@ -1,5 +1,5 @@
 // The model setup – the first run's AI card (`connections`) and Settings › Models show the same tree (15.12.2026), top to bottom:
-// the plan logins this PC found that are no account here yet ("Found: … – use in this company?", Use / Not here – 17.11.2026:
+// the plan logins this PC found that are no account here yet (Use / Not here – 17.11.2026:
 // used and shared only after Use), a short list right above the tiles; one grid of nine tiles – the seven plan programs
 // (PC_CLIS) plus API key and Local server – driven by one dispatcher (`add`); one status line for the plan flow with its
 // sign-in link and Start again, and the one inline connection form (account-forms.tsx). Then "My plans": each plan login
@@ -45,7 +45,7 @@ const COPILOT_MISSING = 'Install Copilot CLI on this PC, then check again.';
 
 /**
  * A plan login on offer (accounts.detect → found): no account yet – nothing uses it and no PC of the company gets it –
- * until Use; Not here keeps it out of this company (it stays on the PC). A declined one of another company can still be used.
+ * until Use; Not here keeps it out of this company (it stays on the PC). A declined one can still be used under My plans.
  */
 function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: () => void }) {
   const { found } = props;
@@ -61,10 +61,10 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: (
   const decline = () => void run(async () => {
     await rpc.call('accounts.declineFound', { key: found.key });
     props.onChanged();
-    pushToast({ title: `${name} not used here`, body: 'Still signed in on this PC.' });
   });
   return (
-    <Row class={`found-row${found.declined ? ' declined' : ''}`} label={text.label} hint={text.hint}>
+    <Row class={`found-row${found.declined ? ' declined' : ''}`} hint={text.hint}
+      label={<><span class={`found-mark provider-${found.provider}`} aria-hidden="true" data-mark={name.slice(0, 2)} /><span>{text.label}</span></>}>
       <span class="found-actions">
         <ActionButton variant={found.declined ? 'secondary' : 'primary'} label="Use" busy={busy} onClick={use} />
         {!found.declined && <ActionButton label="Not here" disabled={busy} onClick={decline} />}
@@ -168,7 +168,6 @@ export function ModelSetup(props: { connections?: boolean }) {
       ...keys.filter((key) => parentOf(key)?.id === account.id).map((key) => <div key={`linked ${key.id}`} class="account-linked">{keyRow(key)}</div>),
       form(account.id),
     ]);
-    const declinedHere = found.filter((entry) => entry.provider === provider && entry.declined);
     const offered = found.some((entry) => entry.provider === provider);
     const view = !list.length && !offered && scanned && cli ? cliRowView(cli, all) : undefined;
     const detected = view?.action === 'add-again' || view?.action === 'check' ? (
@@ -177,12 +176,13 @@ export function ModelSetup(props: { connections?: boolean }) {
           onClick={() => view.action === 'add-again' ? addCli(provider, true) : void scan(true)} />
       </Row>
     ) : null;
-    return [...rows, ...declinedHere.map(foundRow), detected].filter(Boolean);
+    return [...rows, detected].filter(Boolean);
   });
+  myPlans.push(...found.filter((entry) => entry.declined).map(foundRow));
 
   return (
     <>
-      {/* Found on this PC: plan logins not used here yet, a short list right above the tiles (seam for logins found in other companies) */}
+      {/* Found on this PC: plan logins not used here yet, a short list right above the tiles */}
       <div class="model-setup-found">{found.filter((entry) => !entry.declined).map(foundRow)}</div>
       <div class="model-setup-tiles" role="group" aria-label="Connect a provider">
         {tiles.map((tile) => {

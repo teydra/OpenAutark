@@ -22,8 +22,13 @@ const STUBS: Record<string, string> = {
     export const accounts = signal([]); export const settings = signal({ preferences: {} }); export const signInFailures = signal({});
     export const forgetSignInFailure = () => {}; export const loadModels = async () => {};`,
   'lib/rpc.ts': `export const rpc = { call: (method, params) => {
-      calls.push([method, params?.provider]);
-      if (method === 'accounts.detect') return Promise.resolve(report);
+      calls.push([method, params?.provider ?? params?.key]);
+      if (method === 'accounts.declineFound' || method === 'accounts.useFound') {
+        const found = report.found.flatMap((f) => f.key !== params.key ? [f] : method === 'accounts.declineFound' ? [{ ...f, declined: true }] : []);
+        Object.assign(report, { found });
+        return Promise.resolve({});
+      }
+      if (method === 'accounts.detect') return Promise.resolve({ ...report });
       if (method === 'accounts.list') return Promise.resolve([]);
       return new Promise(() => {}); // an install or a sign-in stays under way
     } };`,
@@ -33,7 +38,6 @@ const STUBS: Record<string, string> = {
     export const useBusy = () => [false, (run) => run()];
     export const ActionButton = (p) => h('button', { onClick: p.onClick }, p.label);
     export const Row = (p) => h('div', { class: 'set-row' }, h('div', { class: 'set-row-label' }, p.label), h('div', { class: 'set-row-hint' }, p.hint), p.children);`,
-  'settings/extra-usage.ts': `export const foundText = () => ({ label: 'Found login', hint: '' });`,
   'settings/accounts-running.ts': 'export const useAccountsRunning = () => ({});',
   'lib/dialog.tsx': empty('choose'),
   'lib/icons.tsx': empty('Icon'),
@@ -152,14 +156,24 @@ test('a plan tile starts that plan\'s flow: install first, busy on that tile onl
   assert.deepEqual(card.tiles().filter((one) => one.attributes['aria-busy'] === 'true').length, 1, 'busy on that tile only');
 });
 
-test('a found login sits above the tiles; one the person said no to waits under My plans', async () => {
-  const card = await setup({ connections: true }, [
-    { key: 'k1', provider: 'codex', where: 'this-pc' },
-    { key: 'k2', provider: 'claude', where: 'this-pc', declined: true },
+test('fresh offers above the tiles move under My plans after Not here, where Use still works', async () => {
+  const card = await setup({}, [
+    { key: 'k1', provider: 'codex', where: 'this-pc', email: 'a@example.com' },
+    { key: 'k2', provider: 'claude', where: 'other-company', company: 'Studio', declined: true },
   ]);
-  assert.deepEqual(shown(card.rows(card.part('model-setup-found')!)).map((row) => row[0]), ['Found login']);
-  assert.deepEqual(shown(card.rows(card.part('model-setup-plans')!)).map((row) => row[0]), ['Found login']);
-  assert.match(shown(card.rows(card.part('model-setup-plans')!))[0]![2]!, /^Use/, 'it can still be used later');
+  const fresh = () => card.rows(card.part('model-setup-found')!);
+  const later = () => card.rows(card.part('model-setup-plans')!);
+  const choices = () => JSON.parse(JSON.stringify(card.calls)).filter(([method]: string[]) => method?.endsWith('Found'));
+  assert.deepEqual(choices(), []);
+  assert.deepEqual(shown(fresh()), [['Codex · a@example.com', 'CLI on this PC', 'Use, Not here']]);
+  assert.deepEqual(shown(later()), [['Claude Code', 'Studio · Not used here', 'Use']]);
+  fresh()[0]!.buttons[1]!.click();
+  await until(() => fresh().length === 0 && later().length === 2, 'Not here moves the row');
+  const codex = later().find((row) => row.label.startsWith('Codex'))!;
+  assert.deepEqual(shown([codex]), [['Codex · a@example.com', 'CLI on this PC · Not used here', 'Use']]);
+  codex.buttons[0]!.click();
+  await until(() => later().length === 1, 'Use removes that offer');
+  assert.deepEqual(choices(), [['accounts.declineFound', 'k1'], ['accounts.useFound', 'k1']]);
 });
 
 test('Settings names the programs; Copilot without its CLI says what to do, in the status line', async () => {

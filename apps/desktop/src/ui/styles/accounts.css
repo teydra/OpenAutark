@@ -52,7 +52,15 @@
 }
 /* a plan login on offer (ModelSetup FoundRow): the two choices side by side in the control column */
 .found-actions { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; }
-.set-row.found-row .set-row-label { font-weight: 500; overflow-wrap: anywhere; white-space: normal; }
+.set-row.found-row { min-height: 44px; padding-block: 6px; gap: 6px 12px; }
+.found-row .set-row-text { flex-flow: row wrap; align-items: center; gap: 2px 12px; flex-basis: 152px; }
+.set-row.found-row .set-row-label { flex-wrap: nowrap; min-width: 0; font-weight: 500; white-space: normal; }
+.found-row .set-row-hint { margin-left: auto; }
+.set-row.found-row:not(.stack) > .set-row-control { flex: 0 0 auto; margin-left: auto; }
+.found-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--secondary); background: color-mix(in srgb, currentColor 12%, transparent); }
+.found-mark::before { content: attr(data-mark); }
+.found-mark.provider-claude { color: var(--provider-claude); }
+.found-mark.provider-codex { color: var(--provider-codex); }
 /* the decision is made: a declined login is a quiet line, not an open question */
 .set-row.found-row.declined .set-row-label { color: var(--secondary); font-weight: 400; }
 /* the slot sits on the label's line (not centred on label, hint and bars) */

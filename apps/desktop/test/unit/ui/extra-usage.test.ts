@@ -42,19 +42,14 @@ test('plan label: the tier as the person knows it; an unknown tier stays as the 
   assert.deepEqual(['max', 'Pro', 'plus', 'free', 'api', 'Ultra', 'Copilot Business', '', undefined].map((plan) => planLabel(plan)), ['Max plan', 'Pro plan', 'Plus plan', 'Free plan', 'API key', 'Ultra plan', 'Copilot Business', undefined, undefined]);
 });
 
-test('found text: what is on offer and what stays true until "Use"; a declined one says so and stays on the PC', () => {
+test('found rows name the account and source separately, also after Not here', () => {
   const here: FoundLogin = { key: 'codex:default', provider: 'codex', where: 'this-pc' };
-  assert.deepEqual(foundText(here, { method: 'ChatGPT' }), {
-    label: 'Found: Codex (ChatGPT login) – use in this company?',
-    hint: 'Not used until you say Use',
-  });
-  assert.equal(foundText(here).label, 'Found: Codex (signed in on this PC) – use in this company?', 'no method known');
+  assert.deepEqual(foundText(here, { method: 'ChatGPT' }), { label: 'Codex · ChatGPT', hint: 'CLI on this PC' });
+  assert.equal(foundText(here).label, 'Codex', 'no method known');
   const other: FoundLogin = { key: 'claude:acc_lena', provider: 'claude', where: 'other-company', email: 'lena@example.com' };
-  assert.equal(foundText(other).label, 'Found: Claude Code (lena@example.com) – use in this company?', 'the whole address: the person must see which login they take');
-  assert.equal(foundText({ ...here, email: 'lena@example.com' }, { method: 'ChatGPT' }).label, 'Found: Codex (lena@example.com) – use in this company?', 'this PC\'s own sign-in too');
-  assert.equal(foundText({ ...other, email: undefined } as FoundLogin).label, 'Found: Claude Code (signed in in another company on this PC) – use in this company?');
-  assert.deepEqual(foundText({ ...other, declined: true }), {
-    label: 'Not used here: Claude Code (lena@example.com)',
-    hint: 'You removed this sign-in or chose not to use it in this company. It stays on this PC.',
+  assert.deepEqual(foundText(other), { label: 'Claude Code · lena@example.com', hint: 'Autark on this PC' });
+  assert.equal(foundText({ ...here, email: other.email }, { method: 'ChatGPT' }).label, 'Codex · lena@example.com');
+  assert.deepEqual(foundText({ ...other, company: 'Studio', declined: true }), {
+    label: 'Claude Code · lena@example.com', hint: 'Studio · Not used here',
   });
 });
