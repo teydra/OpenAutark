@@ -1,3 +1,4 @@
+// Owns: the local, read-only view of sibling personal events.
 // A view, not a copy. Only a local desktop request gets this overlay. No task,
 // company event, hidden calendar, source address or login crosses company boundaries.
 import { DatabaseSync } from 'node:sqlite';

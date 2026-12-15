@@ -1,3 +1,4 @@
+// Owns: local profile identity and company bindings.
 // A local profile belongs to the OS user, not to an exported/synced company. The binding
 // is local too. It is not a pairing credential; My ID still proves company membership.
 import { randomUUID } from 'node:crypto';

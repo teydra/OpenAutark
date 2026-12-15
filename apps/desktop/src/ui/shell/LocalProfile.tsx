@@ -1,3 +1,4 @@
+// Owns: editing a local profile and choosing one for a new company.
 import { useState } from 'preact/hooks';
 import type { CompanyEntry, LocalProfile } from '../../shared/model/companies.ts';
 import { rpc } from '../lib/rpc.ts';
