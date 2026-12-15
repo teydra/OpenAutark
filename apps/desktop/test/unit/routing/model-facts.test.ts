@@ -39,10 +39,31 @@ test('the shortlist uses real AA ratings, not internal smarts, and shows the lat
   ];
   const recent = [{ model: 'Claude Opus 5.5', count: 8 }, { model: 'Opus via a gateway', count: 3 }, { model: 'Claude Fable 5.2', count: 10 }];
   const line = factsLine(options(models), recent);
-  assert.equal(line, 'Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence score, higher is better · how a turn is paid): Claude Opus 5.5 $4/$20 · AA 59 · plan or API key; Claude Fable 5.2 · AA 65 · plan; qwen3.8 · local · takes temperature. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.');
+  assert.equal(line, 'Models I can use (API $in/$out per 1M tokens · AA intelligence, higher is better (Data: Artificial Analysis) · effort on preferred route): Claude Opus 5.5 $4/$20 · AA 59 · plan or API key; Claude Fable 5.2 · AA 65 · plan; qwen3.8 · AA: no data yet · local · takes temperature. Plan: included up to quota; API key: metered; local: no token charge.');
   assert.equal(factsLine(options([...models].reverse()), recent), line, 'catalog order does not affect output');
   assert.match(factsLine(options(models)), /: Claude Fable 5\.2 · AA 65 · plan; Claude Opus 5\.5/);
   assert.equal(factsLine([]), '');
+});
+
+test('the prompt shows measured scores only at supported efforts, independently of API price and overall score', () => {
+  const entry = model('Test', {
+    efforts: ['low', 'medium', 'high'], aaIndex: 58, aaByEffort: { high: 57, max: 58, low: 0 },
+    price: { inputPerM: 2, outputPerM: 10, source: 'priors' },
+  });
+  assert.ok(factsLine(options([entry])).includes('Test $2/$10 · AA 58 (low 0, high 57) · low–high · plan'));
+  assert.ok(factsLine(options([{ ...entry, aaIndex: undefined }])).includes('AA (low 0, high 57) · low–high'));
+});
+
+test('AA task cost is a benchmark, not an API rate; missing costs stay absent and tiny ones stay visible', () => {
+  const values = model('Test', {
+    efforts: ['low', 'medium', 'high'], aaIndex: 58, aaByEffort: { high: 57, low: 44 },
+    aaCostByEffort: { low: 0.0001234, max: 10, medium: 0, high: 0.51 }, aaTaskCost: 0.2,
+  });
+  const line = factsLine(options([values]));
+  assert.ok(line.includes('AA $/task: benchmark only, not a forecast'));
+  assert.ok(line.includes('AA 58 (low 44/$0.000123, medium –/$0, high 57/$0.51, unspecified $0.2)'));
+  assert.doesNotMatch(line, /max|\$10/);
+  assert.ok(!factsLine(options([model('Other', { aaIndex: 35 })])).includes('$/task'));
 });
 
 test(`at most ${FACTS_MODELS} models, duplicates counted once, with the most used ahead of higher scores`, () => {
@@ -73,7 +94,7 @@ test('B-083: a key holding a plan\'s monthly API credits is paid like a plan, as
   assert.equal(sourceOf(opus, key), 'API key');
   assert.equal(sourceOf(opus, { ...key, credits: true }), 'plan');
   assert.equal(sourceOf(opus, { ...key, auth: 'env', credits: true }), 'plan');
-  assert.match(factsLine(options([opus], [{ ...key, credits: true }])), /Claude Opus 5\.5 · plan\./);
+  assert.match(factsLine(options([opus], [{ ...key, credits: true }])), /Claude Opus 5\.5 · AA: no data yet · plan\./);
 });
 
 test('B-083 (owner 09.11.): the temperature tag marks only models that take one beside their thinking – never Claude Code, a thinking Claude or a reasoning GPT', () => {
@@ -91,7 +112,7 @@ test('B-083 (owner 09.11.): the temperature tag marks only models that take one 
   assert.equal(temperatureTag({ engine: 'compatible', model: 'anthropic/claude-haiku-4.5', efforts: ['low', 'high'] }), undefined);
   assert.equal(temperatureTag({ engine: 'compatible', model: 'anthropic/claude-sonnet-4.6', efforts: ['none'] }), undefined, 'adaptive thinking');
   const sonnet = model('Claude Sonnet 4.6', { model: 'claude-sonnet-4-6', smarts: 80 });
-  assert.match(factsLine(options([sonnet])), /Claude Sonnet 4\.6 · plan\./);
+  assert.match(factsLine(options([sonnet])), /Claude Sonnet 4\.6 · AA: no data yet · plan\./);
 });
 
 test('a model of an ACP plan CLI is paid by its plan, with or without the account at hand', () => {

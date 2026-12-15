@@ -70,6 +70,19 @@ test('models.list: what runs now, best first, facts per line, the AA index and o
   assert.match(text, /I have no model of my own: .* model\.set names another model, effort or account for me/);
 });
 
+test('models.list separates measured effort scores from the overall score and labels missing data', async () => {
+  const h = await standardSetup();
+  const catalog = h.services.catalog.list().map((entry) => entry.id === OPUS
+    ? { ...entry, aaIndex: 59, aaByEffort: { medium: 50, high: 56 }, aaCostByEffort: { medium: 0.23 } }
+    : { ...entry, aaIndex: undefined, aaByEffort: undefined });
+  Object.assign(h.services.catalog, { list: () => catalog });
+  const text = await list(h.services, agent('ag_ada'), 'general');
+  assert.match(text, /Data: Artificial Analysis/);
+  assert.ok(text.includes('AA $/task: benchmark only, not a forecast'));
+  assert.ok(lineOf(text, OPUS).includes('AA 59 (medium 50/$0.23, high 56)'));
+  assert.match(lineOf(text, SOL), /AA: no data yet/);
+});
+
 test('models.list: my own model and account are named; a model without a usable account only with includeUnavailable', async () => {
   const h = await standardSetup();
   const pinned = agent('ag_pin', { modelPolicy: { pin: SOL, account: 'acc_codex' } });

@@ -76,7 +76,7 @@ test('the prompt names the newest Fable once, on a plan first; models.list keeps
   await h.catalog.refresh({ force: true });
   assert.equal(h.catalog.get('anthropic:claude-fable-5-2')?.available, true);
   h.db.run("INSERT INTO runs (id, agent_id, trigger, model, status) VALUES ('run_fable', 'agent_test', 'manual', ?, 'done')", [F52]);
-  assert.match(modelsFactsLine(h.services), /how a turn is paid\): claude-fable-5-2 · plan or API key/);
+  assert.match(modelsFactsLine(h.services), /route\): claude-fable-5-2 · AA: no data yet · low–max · plan or API key/);
   assert.doesNotMatch(modelsFactsLine(h.services), /Fable API|Fable 5\.1/);
   const list = modelList({ services: h.services, agent: agent('ag_1') });
   assert.match(list, /^- claude:claude-fable-5-2 · frontier · plan · low–max/m);
