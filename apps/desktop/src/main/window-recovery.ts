@@ -2,7 +2,7 @@
 // left alone (show() – tray "Open" – loads it again); any other crash reloads the page, at most MAX_RELOADS
 // times within WINDOW_MS – then main stops and tells the person (a dialog with "Try again"). The system refusing
 // the renderer's code (integrity-failure) is never retried: reloading cannot fix it.
-// Owns: this decision and the dialog text. Never: imports electron or touches a window.
+// PageReload is the one way the page is loaded or reloaded: a pending delayed reload is dropped by the next one and by close,\n// and the crash budget resets only on a fresh (asked-for) reload.\n// Owns: this decision, the reload timing and the dialog text. Never: imports electron or touches a window.
 
 export type CrashStep =
   | { kind: 'ignore' }
@@ -35,6 +35,32 @@ export class RendererRecovery {
     const now = this.now();
     this.crashes = [...this.crashes.filter((at) => now - at < WINDOW_MS), now];
     return this.crashes.length > MAX_RELOADS ? { kind: 'stuck', why: 'repeated' } : { kind: 'reload', delayMs: DELAY_MS };
+  }
+}
+
+export class PageReload {
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly options: { recovery: RendererRecovery; load(): Promise<unknown>; alive(): boolean; log(line: string): void };
+
+  constructor(options: { recovery: RendererRecovery; load(): Promise<unknown>; alive(): boolean; log(line: string): void }) {
+    this.options = options;
+  }
+
+  /** Loads the page now, or after delayMs (a crash's reload). resh: the person asked – the crash count starts over. */
+  run({ delayMs = 0, fresh = false }: { delayMs?: number; fresh?: boolean } = {}): void {
+    this.cancel();
+    if (fresh) this.options.recovery.reset();
+    const go = () => {
+      this.timer = null;
+      if (this.options.alive()) void this.options.load().catch((error) => this.options.log(`window reload failed: ${(error as Error).message}`));
+    };
+    if (delayMs > 0) { this.timer = setTimeout(go, delayMs); this.timer.unref?.(); } else go();
+  }
+
+  /** The window is closed (or replaced): a waiting reload never happens. */
+  cancel(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
   }
 }
 

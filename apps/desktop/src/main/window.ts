@@ -19,7 +19,7 @@ import type { RendererLink } from './renderer-link.ts';
 import { mainFrameNavigation, subFrameNavigationAllowed, windowOpenDecision } from './security.ts';
 import { titleBarColors, titleBarOverlay, trafficLightPosition } from './title-bar.ts';
 import { MIN_HEIGHT, MIN_WIDTH, clampBounds } from './window-state.ts';
-import { RendererRecovery, stuckDialog, type CrashStep } from './window-recovery.ts';
+import { PageReload, RendererRecovery, stuckDialog, type CrashStep } from './window-recovery.ts';
 import { VoiceHold } from './window-voice.ts';
 import { revealWhenReady } from './window-reveal.ts';
 import { askInBox } from './box-window.ts';
@@ -47,6 +47,7 @@ export class MainWindow {
   private window: BrowserWindow | null = null;
   private state: WindowState;
   private readonly recovery = new RendererRecovery({ now: () => Date.now() });
+  private readonly reload = new PageReload({ recovery: this.recovery, load: () => this.window?.loadURL(APP_URL) ?? Promise.resolve(), alive: () => Boolean(this.browserWindow), log: (line) => this.deps.log(line) });
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   /** The UI's layout (IPC titleBarLayout); a new window starts in columns until its page reports. */
   private captionLayout: TitleBarLayout = 'columns';
@@ -79,10 +80,7 @@ export class MainWindow {
     const window = this.browserWindow;
     if (!window) { this.create(true); return; }
     // A renderer that crashed too often (or was killed) stays blank until the user asks again.
-    if (window.webContents.isCrashed()) {
-      this.recovery.reset();
-      void window.loadURL(APP_URL).catch(error => this.deps.log(`window reload failed: ${(error as Error).message}`));
-    }
+    if (window.webContents.isCrashed()) this.reload.run({ fresh: true });
     this.voice.shown(); // brought back: a close that waited for the voice is off
     if (this.maximizeOnShow) { this.maximizeOnShow = false; window.maximize(); }
     if (window.isMinimized()) window.restore();
@@ -132,7 +130,6 @@ export class MainWindow {
   private create(visible: boolean): void {
     const { deps } = this;
     this.captionLayout = 'columns';
-    this.recovery.reset();
     const bounds = clampBounds(this.state.bounds, screen.getAllDisplays().map(display => display.workArea), screen.getPrimaryDisplay().workArea);
     const dark = nativeTheme.shouldUseDarkColors;
     const mac = deps.platform === 'darwin';
@@ -219,11 +216,12 @@ export class MainWindow {
       if (this.window === window) this.window = null;
       if (this.saveTimer) clearTimeout(this.saveTimer);
       this.saveTimer = null;
+      this.reload.cancel();
       deps.renderer.detach();
       this.goneNow();
       deps.onClosed();
     });
-    void window.loadURL(APP_URL).catch(error => deps.log(`window load failed: ${(error as Error).message}`));
+    this.reload.run({ fresh: true });
   }
 
   private goneNow(): void {
@@ -249,10 +247,7 @@ export class MainWindow {
     this.deps.log(`renderer gone (${reason}): ${step.kind === 'reload' ? 'reload' : `stopped (${step.why})`}`);
     const window = this.browserWindow;
     if (!window) return;
-    if (step.kind === 'reload') {
-      setTimeout(() => { if (!window.isDestroyed()) void window.loadURL(APP_URL).catch(() => {}); }, step.delayMs).unref?.();
-      return;
-    }
+    if (step.kind === 'reload') { this.reload.run({ delayMs: step.delayMs }); return; }
     this.askAfterCrashes(window, step.why);
   }
 
@@ -262,7 +257,7 @@ export class MainWindow {
     void askInBox({ ...stuckDialog(why), defaultId: 0, cancelId: 1 })
       .then(response => {
         if (window.isDestroyed()) return;
-        if (response === 0) { this.recovery.reset(); void window.loadURL(APP_URL).catch(() => {}); } else this.close();
+        if (response === 0) this.reload.run({ fresh: true }); else this.close();
       })
       .catch(error => this.deps.log(`crash box failed: ${(error as Error).message}`));
   }
