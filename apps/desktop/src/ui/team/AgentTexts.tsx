@@ -1,5 +1,6 @@
-// The two folded parts of an agent's page (rebuild order 12.12.): "System prompt" – closed, its first sentences; open,
-// every text of it, edited in place – and "Context" – the raw context, exactly as it goes to the model, read when opened.
+// The two folded parts of an agent's page (rebuild order 12.12.; CEO 15.12.): "System prompt" – closed, its first sentences; open,
+// every text that acts on the agent (the team's standard, the company's lines, its own SYSTEM.md, language, HUMAN.md and the
+// Trust AI agreements), each edited in place where it may be – and "Context" – the raw context, exactly as it goes to the model, read when opened.
 // Owns: these two folds. Never: decides which texts may be changed (the runtime does).
 
 import { useState } from 'preact/hooks';
@@ -56,30 +57,38 @@ export function SystemPrompt(props: { agent: Agent; editable: boolean }) {
   };
   return (
     <Fold title="System prompt" closed={<p class="profile-preview">{preview(instructions.text)}</p>}>
-      {() => editable && can('agents.prompt') && can('agents.setText')
-        ? <Texts agentId={agent.id} />
+      {() => can('agents.prompt')
+        ? <Texts agentId={agent.id} editable={editable} />
         : <Inline label="Instructions" rows={12} maxLength={MAX_SYSTEM_MD} readOnly={!editable} value={instructions.text!} save={saveInstructions} />}
     </Fold>
   );
 }
 
-function Texts({ agentId }: { agentId: string }) {
+/** Every text that acts on the agent, in prompt order: the team's standard, the company's own lines, the agent's own texts. */
+function Texts({ agentId, editable }: { agentId: string; editable: boolean }) {
   const [view, setView] = useState<PromptView>();
   const load = () => rpc.call('agents.prompt', { agentId }).then(setView, (error) => toastError(error, 'Could not read the prompt'));
   useLoad(() => { void load(); }, [agentId]);
   if (!view) return <Spinner />;
+  // An agent's own copy where the text has one; a company-wide text (company-how) is written for the whole company.
+  const scope = (block: TextBlock) => block.levels.includes('agent') ? 'agent' : block.levels.includes('company') ? 'company' : undefined;
+  const mayEdit = (block: TextBlock) => editable && (scope(block) === 'agent' ? can('agents.setText') : scope(block) === 'company' && can('texts.setCompany'));
   const save = async (block: TextBlock, text: string | null) => {
-    try { await rpc.call('agents.setText', { agentId, id: block.id, text }); await load(); } catch (error) { toastError(error, 'Could not save the text'); }
+    try {
+      if (scope(block) === 'company') await rpc.call('texts.setCompany', { id: block.id, text });
+      else await rpc.call('agents.setText', { agentId, id: block.id, text });
+      await load();
+    } catch (error) { toastError(error, 'Could not save the text'); }
   };
   return (
     <>
       {view.blocks.map((block) => (
         <div key={block.id} class="profile-text">
           <h3>
-            <span>{block.title}</span>
-            {block.level === 'agent' && block.standard !== '' && <button type="button" class="text-button" onClick={() => { void save(block, null); }}>Reset</button>}
+            <span>{block.title}{scope(block) === 'company' && ' · whole company'}</span>
+            {mayEdit(block) && block.level === scope(block) && block.standard !== '' && <button type="button" class="text-button" onClick={() => { void save(block, null); }}>Reset</button>}
           </h3>
-          <Inline label={block.title} rows={block.id === 'system' || block.id === 'how' ? 12 : 4} readOnly={!block.levels.includes('agent')}
+          <Inline label={block.title} rows={block.id === 'system' || block.id === 'how' ? 12 : 4} readOnly={!mayEdit(block)}
             value={block.text} save={(text) => save(block, text)} />
         </div>
       ))}
