@@ -21,12 +21,12 @@ test('/todo adds the text through tasks.addLine from its chat and clears the com
   assert.deepEqual(SLASH_COMMANDS.find((command) => command.name === 'todo')?.needs, ['tasks.addLine']);
   const command = parseSlash('/todo Milch kaufen morgen');
   assert.deepEqual(command, { name: 'todo', arg: 'Milch kaufen morgen' });
-  const clear = await runSlash(command!, { chat: { id: 'ch_1' } as ConversationSummary, openModelMenu: () => undefined, setLevel: () => undefined, send: async () => true });
+  const clear = await runSlash(command!, { chat: { id: 'ch_1' } as ConversationSummary, setLevel: () => undefined, send: async () => true });
   assert.equal(clear, true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'tasks.addLine');
   assert.deepEqual(calls[0].params.from, { chat: 'ch_1' }, 'the chat is the task\'s origin');
   assert.equal(calls[0].params.text, 'Milch kaufen morgen');
   assert.match(String(calls[0].params.clientId), /^up_/);
-  assert.equal(await runSlash({ name: 'todo', arg: '' }, { chat: { id: 'ch_1' } as ConversationSummary, openModelMenu: () => undefined, setLevel: () => undefined, send: async () => true }), false, 'nothing to add');
+  assert.equal(await runSlash({ name: 'todo', arg: '' }, { chat: { id: 'ch_1' } as ConversationSummary, setLevel: () => undefined, send: async () => true }), false, 'nothing to add');
 });

@@ -65,7 +65,7 @@ declare module '../api/methods.ts' {
     /** One use set to one of its choices (or another model id), as Settings' selects set it; answers models.uses again. */
     'models.setUse': { params: { use: string; value: string }; result: UseNow[] };
     /** `now` (agent scope): the new start model also runs the agent's next turn at once – it reads its whole conversation again on it; else it applies from its next context. */
-  'models.setPolicy': { params: { agentId?: string; conversationId?: string; policy: ModelPolicy; now?: boolean }; result: { ok: true } };
+  'models.setPolicy': { params: { agentId?: string; policy: ModelPolicy; now?: boolean }; result: { ok: true } };
     /** RT5: like a turn, the chat's last done run is the previous choice (a chat's model choice is information for the AI, never a route); `ignorePin` = as on the agent page's "nothing chosen" option: without a chat the agent's own pin does not answer. It answers for the PC this connection is to, with that PC's accounts and limits – every PC routes with its own, so a turn that runs on another PC can pick another model. */
     'routing.preview': { params: { agentId: string; conversationId?: string; text?: string; mode?: string; ignorePin?: boolean }; result: RouteDecision };
   }

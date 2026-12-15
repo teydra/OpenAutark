@@ -82,7 +82,7 @@ export interface VoiceApi {
 
 export interface PolicyApi {
   /** `options.now`: an agent's new start model also runs its next turn at once (the agent page's "Now"), else from its next context. */
-  set(scope: { agentId?: string; conversationId?: string }, policy: ModelPolicy, options?: { now?: boolean }): void;
+  set(scope: { agentId?: string }, policy: ModelPolicy, options?: { now?: boolean }): void;
 }
 
 // ------------------------------------------------------------------ added by R4 contracts

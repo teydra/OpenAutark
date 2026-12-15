@@ -1,5 +1,5 @@
 // The person's line arrives whole (KI-Runde 17.11.2026, contract 5.10): a 21,000-character dictation whose ask is its last
-// sentence reaches the turn that answers it uncut (context/render.ts renderMessages `suggestions`, BODY_CAP not applied
+// sentence reaches the turn that answers it uncut (context/render.ts renderMessages `fresh`, BODY_CAP not applied
 // to a person's new line), and chat.read {seq} returns that line alone, whole, past the output head cut (tools/outputs.ts
 // whole). Older lines and an agent's long line keep their cap.
 // Owns: these assertions only.
@@ -26,13 +26,13 @@ test('a 21,000-character line of the person whose last sentence is the ask: whol
   const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body });
   const rctx = renderContext(h.services as RuntimeServices, 'ag_kon');
 
-  const turn = renderMessages(rctx, [line], { images: false, suggestions: true }).lines.join('\n');
+  const turn = renderMessages(rctx, [line], { images: false, fresh: true }).lines.join('\n');
   assert.ok(turn.endsWith(ASK), 'the turn that answers it reads the ask');
   assert.ok(!turn.includes('[truncated'));
   const later = renderMessages(rctx, [line], { images: false }).lines.join('\n');
   assert.ok(later.includes('[truncated') && later.length < BODY_CAP + 300, 'an older line keeps its cap');
   const agentLine = h.chats.send({ conversationId: chat.id, authorId: 'ag_kon', body });
-  assert.ok(renderMessages(rctx, [agentLine], { images: false, suggestions: true }).lines.join('\n').includes('[truncated'), 'an agent\u2019s long line keeps its cap');
+  assert.ok(renderMessages(rctx, [agentLine], { images: false, fresh: true }).lines.join('\n').includes('[truncated'), 'an agent\u2019s long line keeps its cap');
 
   const ctx = { agent: h.org.get('ag_kon')!, runId: 'run_kon', conversationId: chat.id, mode: 'general', services: h.services as RuntimeServices,
     signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
@@ -61,7 +61,7 @@ test('"whole" has one bound: a 500,000-character line comes as its head and tail
   assert.ok(line.body.length > 400_000);
   const rctx = renderContext(h.services as RuntimeServices, 'ag_kon');
 
-  const turn = renderMessages(rctx, [line], { images: false, suggestions: true }).lines.join('\n');
+  const turn = renderMessages(rctx, [line], { images: false, fresh: true }).lines.join('\n');
   assert.ok(turn.length < WHOLE_CHARS + 1_000, `the turn holds at most the bound (${turn.length})`);
   assert.ok(turn.includes('START') && turn.endsWith(ASK), 'its head and its tail with the ask');
   assert.match(turn, new RegExp(`chars of #${line.seq} left out here; chat\.read \{seq: ${line.seq}\}`), 'the line between names where all of it is');
@@ -90,7 +90,7 @@ test('a line of exactly the bound comes whole from chat.read too, its label besi
   const body = `${'x'.repeat(WHOLE_CHARS - ASK.length - 1)} ${ASK}`;
   const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body });
   const rctx = renderContext(h.services as RuntimeServices, 'ag_kon');
-  assert.ok(renderMessages(rctx, [line], { images: false, suggestions: true }).lines.join('\n').includes(body), 'the turn has it whole');
+  assert.ok(renderMessages(rctx, [line], { images: false, fresh: true }).lines.join('\n').includes(body), 'the turn has it whole');
   const ctx = { agent: h.org.get('ag_kon')!, runId: 'run_kon', conversationId: chat.id, mode: 'general', services: h.services as RuntimeServices,
     signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
   const files = { put: async () => ({ id: 'blob_1' }), path: () => 'C:/blobs/blob_1' } as unknown as Parameters<typeof finalizeOutput>[1]['files'];

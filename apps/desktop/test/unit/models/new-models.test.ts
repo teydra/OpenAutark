@@ -11,8 +11,7 @@ import { Catalog } from '../../../src/runtime/models/catalog.ts';
 import { resolvePin, routeOrder } from '../../../src/runtime/routing/pins.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import { chosenModel } from '../../../src/shared/model/model-guide.ts';
-import { pickedModel } from '../../../src/ui/lib/model-picker.ts';
+import { modelEntry } from '../../../src/ui/lib/model-name.ts';
 import { account, setup, standardSetup } from './harness.ts';
 
 const PRIORS = Priors.parse({
@@ -105,7 +104,6 @@ test('by default a quick restart keeps the saved selection without an eager read
   const h = await standardSetup();
   const codex = h.engine('codex');
   const saved = 'codex:gpt-6-luna';
-  h.addChat('chat', ['agent'], { modelHints: { agent: saved } });
   const lastFull = h.catalog.status().refreshedAt;
   const restarted = new Catalog({ services: () => h.services, priors: PRIORS, priceFeed: false });
   restarted.start();
@@ -117,7 +115,7 @@ test('by default a quick restart keeps the saved selection without an eager read
   assert.deepEqual(h.engine('claude').calls, ['acc_claude']);
   assert.equal(h.settings.get().preferences.relistCodexOnQuickRestart, false);
   assert.equal(restarted.status().refreshedAt, lastFull);
-  const selection = () => pickedModel(chosenModel(h.conversations.get('chat')!.settings, 'agent')!, restarted.list());
+  const selection = () => modelEntry(saved, restarted.list());
   assert.equal(selection()?.id, saved);
 
   h.clock.advance(9 * 60_000);
@@ -172,8 +170,8 @@ test('opted-in quick restart discovers a newly visible Codex model on the same p
   assert.equal(restarted.status().refreshedAt, lastFull);
   const model = restarted.get(pin)!;
   assert.equal(resolvePin(restarted.list(), pin, routeOrder(h.services)), model);
-  assert.equal(pickedModel('codex:original', restarted.list())?.id, 'codex:original');
-  assert.equal(pickedModel(`openai:${later}`, restarted.list())?.id, `openai:${later}`);
+  assert.equal(modelEntry('codex:original', restarted.list())?.id, 'codex:original');
+  assert.equal(modelEntry(`openai:${later}`, restarted.list())?.id, `openai:${later}`);
   assert.equal(model.model, later);
   assert.equal(model.name, 'Quartz Orbit');
   assert.equal(model.engine, 'codex');

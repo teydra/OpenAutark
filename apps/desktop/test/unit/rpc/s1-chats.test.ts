@@ -33,31 +33,18 @@ test('chats.create with a first message sends it as the human and remembers the 
   assert.deepEqual((await f.phone.request('chats.archive', { id: chat.id })).result, { ok: true }, 'every phone may archive');
 });
 
-// B-050 K6 (deliberate change): `model` is a hint for the addressed agent and the message's tag; pin: true pins it.
-// 26.11.2026 (owner): it applies to that one message – the line carries it, the chat is on Auto again (chat/sticky-model.ts).
-test('messages.send: model is the addressed agent\'s hint and the message\'s tag for that message only, pin: true pins it for the tag, auto clears', async (t) => {
+// 15.12.2026 (owner): a chat carries no model choice – messages.send takes no model, effort or pin, and the line has no tag.
+test('messages.send: no model, effort or pin (the agent\'s own model decides); the line carries no model tag', async (t) => {
   const f = setup();
   t.after(f.cleanup);
   const chat = f.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: 'human' });
-  const lead = f.chats.lead(chat.id)!;
-  const settings = () => f.chats.get(chat.id)!.settings;
-  const first = await f.owner.call<Message>('messages.send', { conversationId: chat.id, body: 'Draft the post', model: 'claude:claude-opus-5-5', effort: 'high' });
+  const first = await f.owner.call<Message>('messages.send', { conversationId: chat.id, body: 'Draft the post' });
   assert.equal(first.authorKind, 'human');
-  assert.deepEqual(first.meta.modelHint, { modelId: 'claude:claude-opus-5-5', effort: 'high' });
-  assert.deepEqual([settings().modelHints, settings().models, settings().efforts], [undefined, undefined, undefined], 'one message only: the chat is on Auto again');
+  assert.equal('modelHint' in first.meta, false);
   assert.equal(f.extras.policyStore.size, 0, 'no second writer (the policy store is untouched)');
-  const low = await f.owner.call<Message>('messages.send', { conversationId: chat.id, body: '@Ben check this', effort: 'low' });
-  assert.deepEqual(low.meta.modelHint, { effort: 'low' }, 'the mentioned agent gets the choice');
-  assert.equal(settings().efforts, undefined);
-  const pinned = await f.owner.call<Message>('messages.send', { conversationId: chat.id, body: '@Ben always', model: 'codex:gpt-6-luna', pin: true });
-  assert.deepEqual(pinned.meta.modelHint, { modelId: 'codex:gpt-6-luna', pinned: true });
-  assert.equal(settings().models, undefined, 'a pin does not stay either');
-  assert.notEqual(lead, 'ag_ben');
-  const auto = await f.owner.call<Message>('messages.send', { conversationId: chat.id, body: 'back to auto', model: 'auto', effort: 'auto' });
-  assert.equal(auto.meta.modelHint, undefined);
-  assert.equal((await f.owner.request('messages.send', { conversationId: chat.id, body: 'x', model: 'use opus\nnow' })).error?.code, 'bad_request', 'a model id only (it reaches prompts)');
-  assert.equal((await f.owner.request('messages.send', { conversationId: chat.id, body: 'x', pin: true })).error?.code, 'bad_request', 'pin: true needs a model');
-  assert.equal((await f.owner.request('messages.send', { conversationId: chat.id, body: 'x', effort: 'turbo' })).error?.code, 'bad_request');
+  for (const extra of [{ model: 'claude:claude-opus-5-5' }, { effort: 'low' }, { pin: true }]) {
+    assert.equal((await f.owner.request('messages.send', { conversationId: chat.id, body: 'x', ...extra })).error?.code, 'bad_request', JSON.stringify(extra));
+  }
   assert.equal((await f.owner.request('messages.send', { conversationId: chat.id, body: '  ' })).error?.code, 'bad_request');
   assert.equal((await f.owner.request('messages.send', { conversationId: chat.id, body: 'x', attachments: [{ fileId: 'f'.repeat(64) }] })).error?.code, 'bad_request');
 });

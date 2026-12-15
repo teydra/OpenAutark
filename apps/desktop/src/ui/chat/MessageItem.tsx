@@ -7,7 +7,7 @@
 // their short error and Retry. A person's line kept whole in a task's thread (a status line with details.quote) is a
 // quoted block of its own (KeptLine.tsx).
 // The meta row every message reserves holds the markers (important, silent, Ultra, scheduled, voice, from a
-// messenger), the model tag (model-tag-view.ts), the time and "edited"/"imported" – nothing moves on hover. The time's
+// messenger), the time and "edited"/"imported" – nothing moves on hover. The time's
 // title names what an agent's answer was written on (B-083: the model and effort the turn ended on, and its temperature).
 // 13.11.2026: only real messages are here – who works shows in the live bar above the composer (LiveBar.tsx); a row an
 // older version left (meta.live / meta.lines, a stopped or streaming state) renders as its body.
@@ -26,7 +26,7 @@
 
 import { memo } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
-import { messageLevel, type Message, type ModelTag as PickTag } from '../../shared/model/chat.ts';
+import { messageLevel, type Message } from '../../shared/model/chat.ts';
 import { fromBridgeOwner } from '../../shared/model/bridges.ts';
 import { isAutomaticSender, isExternalAgent } from '../../shared/model/external-agents.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
@@ -52,9 +52,7 @@ import { ReplyQuote } from './ReplyQuote.tsx';
 import { statusText } from './status-text.ts';
 import { burstView, isWaitLine, quoteOf } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
-import { answeredTag, messageModelTag } from './model-tag-view.ts';
 import { temperatureTitle } from './live-text.ts';
-import { ModelTagMark } from './ModelTagMark.tsx';
 import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './message-keys.ts';
 import { ReceiptMark } from './Receipt.tsx';
 import type { Receipt } from './receipts.ts';
@@ -111,12 +109,7 @@ function Failure(props: { message: Message; superseded?: boolean }) {
 
 const bridgeKind = (message: Message): unknown => (message.meta.bridge as { kind?: unknown } | undefined)?.kind;
 
-/** K6: the model a person's message asked for or an agent's message recommended – its short name, a pin when pinned; nothing for Auto. */
-function ModelTag(props: { message: Message; suggested?: PickTag }) {
-  return <ModelTagMark tag={messageModelTag(props.message, modelShortName) ?? answeredTag(props.message, props.suggested, modelShortName)} />;
-}
-
-function Actions(props: { message: Message; suggested?: PickTag; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt }) {
+function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt }) {
   const { message } = props;
   const warmth = temperatureTitle(message.meta.temperature); // B-083
   const via = message.meta.model ? ` · ${message.meta.model}${message.meta.effort ? ` ${message.meta.effort}` : ''}${warmth ? ` · ${warmth}` : ''}` : '';
@@ -130,7 +123,6 @@ function Actions(props: { message: Message; suggested?: PickTag; own: boolean; m
       {message.meta.via === 'schedule' && <Icon name="clock" size={12} title="Scheduled" />}
       {message.meta.via === 'voice' && <Icon name={message.meta.call ? 'phone' : 'microphone'} size={12} title={message.meta.call ? `Said in the call · ${message.meta.call.name}` : 'Voice'} />}
       {fromBridgeOwner(message) && <Icon name="chat-text" size={12} title={bridgeKind(message) === 'telegram' ? 'Sent from Telegram' : 'Sent from a linked messenger'} />}
-      <ModelTag message={message} suggested={props.suggested} />
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
       {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
       {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
@@ -179,7 +171,7 @@ function SendingLine(props: { message: Message }) {
   );
 }
 
-function MessageItemInner(props: { message: Message; suggested?: PickTag; receipt?: Receipt; superseded?: boolean }) {
+function MessageItemInner(props: { message: Message; receipt?: Receipt; superseded?: boolean }) {
   const { message } = props;
   const [editing, setEditing] = useState(false);
   const build = (open: MenuOpen) => messageMenu(message, open, { edit: () => setEditing(true) });
@@ -224,7 +216,7 @@ function MessageItemInner(props: { message: Message; suggested?: PickTag; receip
         <SecretAttachments ids={message.meta.secrets} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} superseded={props.superseded} />}
-      <Actions message={message} suggested={props.suggested} own={human} menu={build} receipt={props.receipt} />
+      <Actions message={message} own={human} menu={build} receipt={props.receipt} />
     </article>
   );
 }

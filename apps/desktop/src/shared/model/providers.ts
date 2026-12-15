@@ -269,9 +269,9 @@ export interface RouteDecision {
   effort: Effort;
   category: string;
   reason: string; // short human-readable explanation ("video animation · Opus strongest prior")
-  by: 'pin' | 'rules' | 'decision-model' | 'fallback' | 'previous' | 'hint'; // 'hint' (SG): the chat's model suggestion, shared/model/model-guide.ts
+  by: 'pin' | 'rules' | 'decision-model' | 'fallback' | 'previous';
   alternatives: string[]; // next candidates (failover order)
-  /** B-083: the temperature this turn asks for (the agent's own request, else the person's suggestion in the chat); undefined = the model's own. */
+  /** B-083: the temperature this turn asks for (the agent's own request); undefined = the model's own. */
   temperature?: number;
 }
 
