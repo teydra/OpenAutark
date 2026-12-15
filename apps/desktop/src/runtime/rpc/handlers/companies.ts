@@ -20,7 +20,7 @@ import { isCompanyId, isCompanyStart } from '../../../shared/model/companies.ts'
 import { exportCompany, importCompany } from '../../portability/company.ts';
 import { callCompany, companyFolder, listCompanies, withOtherFacts } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
-import { bad, input, onlyKeys, optBool, optObj, optText, text } from '../params.ts';
+import { bad, input, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { MeshApi } from '../extras.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';

@@ -23,7 +23,7 @@
 // or presents page text as instructions (it is labelled untrusted content).
 
 import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
-import { failure, text } from '../types.ts';
+import { failure } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
 import { defineTool } from './util.ts';

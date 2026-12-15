@@ -7,7 +7,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import '../../contracts/lifecycle.ts';
 import '../../../shared/api/methods-provider-history.ts'; // the method shapes (module augmentation)
-import { bad, id, input, onlyKeys } from '../params.ts';
+import { bad, id, input } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 

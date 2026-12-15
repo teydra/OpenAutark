@@ -13,7 +13,7 @@ import path from 'node:path';
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
 import { OLD_PROFILE_FILE, parseOldProfileNote } from '../../../shared/model/old-profile.ts';
 import { readTheme } from '../../root/theme.ts';
-import { bad, input, onlyKeys, optText, text, type Obj } from '../params.ts';
+import { bad, input, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import { register as registerVoiceRetry } from './voice-retry.ts';
 

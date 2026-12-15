@@ -20,14 +20,14 @@ import type { SpeechToText } from '../../contracts.ts';
 import { MEDIA_LIMITS, MediaLibrary } from '../../media/library.ts';
 import type { ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
-import { DATA_NOTE, MEDIA_DESCRIBE_HINT, mediaFileId, readableMedia, TRANSCRIPT_NOTE, untilStopped, view } from './media-common.ts';
+import { DATA_NOTE, mediaFileId, readableMedia, TRANSCRIPT_NOTE, untilStopped, view } from './media-common.ts';
 import { generationTools } from './media-generate.ts';
 import { hearsHere, savedText } from './media-hearing.ts'; // B-058 G9: the one format/length gate (media/hear-any.ts)
 import { listen } from './media-listen.ts';
 import { look } from './media-look.ts';
 import { mediaView } from './media-view.ts'; // B-058 G10 (T4): media.view – see a stored or workspace image
 import { mediaSegmentTools } from './media-segments.ts'; // media.segments: marked parts of a file, in a memory note
-import { clip, defineTool, internal, readChat, resolveChat } from './util.ts';
+import { clip, defineTool, internal, resolveChat } from './util.ts';
 import { FILE_ID_PROPERTY } from '../types.ts';
 
 export { MEDIA_DESCRIBE_HINT, mediaFileId } from './media-common.ts';

@@ -7,9 +7,8 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import '../../../shared/api/methods-splits.ts'; // the method shapes (module augmentation)
 import '../../contracts/splits.ts'; // RuntimeServices.splits
-import { SPLIT_TERMINAL, type SplitGroup, type SplitView } from '../../../shared/model/splits.ts';
-import { bad, id, input, notFound, oneOf, onlyKeys, optBool, optId, optNum } from '../params.ts';
-import type { HandlerContext, HandlerTable } from '../table.ts';
+import { bad, id, input, notFound, optBool, optId, optNum } from '../params.ts';
+import type { HandlerTable } from '../table.ts';
 
 const LIST_MAX = 200;
 

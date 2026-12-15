@@ -6,9 +6,9 @@
 // Owns: param checks and scope rules. Never: business logic.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { LINE_DEVICES, LINE_TEXT_MAX, QUICK_TARGET_KINDS, type LineFrom, type QuickTaskTarget } from '../../../shared/model/task-center.ts';
+import { LINE_DEVICES, LINE_TEXT_MAX, type LineFrom } from '../../../shared/model/task-center.ts';
 import { addLine } from '../../tasks/line.ts';
-import { bad, id, input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
+import { bad, id, input, oneOf, onlyKeys, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import { attachmentsOf } from './messages.ts';
 
