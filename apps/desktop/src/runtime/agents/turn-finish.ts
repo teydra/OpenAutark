@@ -313,8 +313,11 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   splitTurnEnded(services, plan, turn, request, attempt, status); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
+  // A busy or lost session can recover once. Other known errors without a wait need a person.
+  const blocked = result.error && (result.error.code !== 'conflict' || result.error.details?.setup === true);
   return {
     runId: request.runId, status, messageId: finalMessage?.id, error: status === 'failed' || paused ? result.error?.message : undefined, ...(wait ? { wait } : {}),
+    ...(!wait && stop !== 'done' && (blocked || attempt.toolCalls || out?.posted.length || result.files?.length) ? { manual: true } : {}),
     ...(unanswered ? { unanswered } : {}),
   };
 }

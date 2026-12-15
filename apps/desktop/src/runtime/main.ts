@@ -6,6 +6,7 @@
 // headless CLI (cli.ts) alike. The restore call and the stop steps live in compose/lifecycle.ts.
 // Owns: the start order, what a host power event restarts (afterPower) and when the stop runs. Never: business logic; never polls.
 
+import { recoverTurns } from './agents/turn-wakes.ts';
 import { startupOwnership } from '../host/company-ownership.ts';
 import { adoptSchedules } from './tasks/old-schedules.ts';
 import { writeFileSync } from 'node:fs';
@@ -117,8 +118,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // ---- reconciliation after a crash, update or power loss (before anything runs)
   const stopped = s.chats.reconcileStreaming();
   const calls = endCallsLeftOpen(s); // B-075: a call left open at a stop or crash ends at its last line, and that travels
-  const runs = s.runs.reconcile(); // runs left 'running' end 'interrupted'; nobody works now – the dispatcher's map starts empty
-  const wakes = s.wakes.reconcile();
+  const { runs, wakes } = recoverTurns(s);
   let asks = 0; // 10.12.2026: a permission ask from before the start has no call waiting for it – it leaves "Needs you" (security/service.ts)
   try { asks = s.security?.reconcile?.() ?? 0; } catch (error) { log.warn('security requests not reconciled', { error: String(error) }); }
   log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes, asks });

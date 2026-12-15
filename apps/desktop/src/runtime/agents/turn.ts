@@ -305,7 +305,7 @@ export class TurnExecutor {
     await out.done();
     unseen();
     const outcome = finishTurn(services, plan, turn, request, attempt, out);
-    // A declined turn stops for good (dispatch-runs.ts markRetry); with no chat or task to say it in, the person gets a notice.
+    // A declined turn stops for good (turn-wakes.ts); with no chat or task to say it in, the person gets a notice.
     if (isDeclined(attempt.result.error)) {
       outcome.declined = true;
       if (!outcome.messageId && !plan.split && !plan.task) services.notifications?.notify({ kind: 'blocker', title: `${plan.agent.name} stopped: a model declined`, body: attempt.result.error!.message });
@@ -428,6 +428,6 @@ export class TurnExecutor {
       }
     }
     splitTurnFailed(services, plan, request.runId, error); // B-057: a split's run that never reached its engine
-    return { runId: request.runId, status: paused ? 'interrupted' : 'failed', messageId, error: message, ...(wait ? { wait } : {}) };
+    return { runId: request.runId, status: paused ? 'interrupted' : 'failed', messageId, error: message, ...(wait ? { wait } : { manual: true }) };
   }
 }

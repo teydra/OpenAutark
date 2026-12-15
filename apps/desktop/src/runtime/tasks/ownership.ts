@@ -50,7 +50,7 @@ export class TaskOwnership implements OwnershipService {
     if (isPaused(task)) return;
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
-    if (input.outcome === 'interrupted') tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: restartNote({ cause: 'cut', on: excerpt(task.title, 60) }) });
+    if (input.outcome === 'interrupted' && !this.s.wakes.list(input.agentId).some(w => w.taskId === task.id && w.claimedAt !== undefined)) tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: restartNote({ cause: 'cut', on: excerpt(task.title, 60) }) });
   }
 
   /** At start: the cut-off turns woken, one pass; returns how many tasks go on now. */
@@ -61,7 +61,8 @@ export class TaskOwnership implements OwnershipService {
       const run = this.s.runs?.get(runId);
       if (!run) continue;
       if (run.taskId) { cut.add(run.taskId); continue; }
-      if (run.conversationId && this.active(run.agentId)) {
+      // Older versions and turns without claims need a fallback. Never duplicate a returned wake.
+      if (run.conversationId && this.active(run.agentId) && !this.s.wakes.list(run.agentId).some(w => w.conversationId === run.conversationId && !w.taskId && w.attempts > 0)) {
         this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: restartNote({ cause: cutCause(run.error) }), coalesceKey: `recover:${run.conversationId}` });
       }
     }
@@ -69,7 +70,7 @@ export class TaskOwnership implements OwnershipService {
     for (const id of cut) {
       const task = this.t.repo.get(id);
       if (task && !isFinished(task.status) && !isPaused(task) && task.assigneeKind === 'agent' && task.assigneeId && this.here(task)) {
-        tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, note: restartNote({ cause: 'restart', on: excerpt(task.title, 60) }) });
+        if (!this.s.wakes.list(task.assigneeId).some(w => w.taskId === id && w.attempts > 0)) tell(this.s, task.assigneeId, { reason: 'retry', taskId: id, note: restartNote({ cause: 'restart', on: excerpt(task.title, 60) }) });
         continued++;
       }
     }

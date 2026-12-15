@@ -1,54 +1,8 @@
-// Turn phase 2 – one engine attempt: wires engine.run to our tools (dynamic tools or the
-// MCP hub lease), the streamed text (kept for the finish – no chat row) and every text to the run's chat outbox
-// (agents/chat-out.ts: a complete <chat> block posts at once – 13.11.2026), live status, usage, account limits and the run journal for engine-own tools.
-// D5: reasoning is journaled live per block (reasoning-log.ts) and its headline is the live status;
-// an engine-native call is journaled with its human line (shared/text/step-label.ts: summary + step),
-// which is also the live status while it runs (the engine's raw "running <cmd>" line is dropped then).
-// Owns: the EngineTurnInput callbacks, admission (heavy slot while a CLI engine runs) and the
-// latest input coordinates for interruption context (interruption-context.ts),
-// tool-call count failover relies on (engine-own, callTool and MCP hub calls) and whether each
-// call succeeded (ours: its output, else tool_end; engine-native ones: tool_end – the progress signal), and each call's start and
-// end for the dispatcher's tool boundaries (request.onTool, agents/dispatch-boundary.ts: engine-native
-// calls by the engine's id; our calls under the registry's id – callTool here, MCP hub calls through
-// the registry's onCall, so the engine's tool_start for them is not counted twice under another id).
-// An abort releases the MCP lease at once, so a hub
-// call arriving after a cut never starts (B-059: nor a callTool call). The dynamic tool
-// list comes with the routed turn (buildTurn computes the offer the prompt key covers).
-// The engine's folder is the task's active worktree (git/records.ts turnCwd), else the agent's home project (B-044), else the workspace.
-// B-044 stall watchdog (stall-watch.ts): an engine quiet for 10 min (65 min while a tool call runs – the longest command plus 5, 04.12.2026) is cut
-// and the attempt ends 'unavailable' ("The
-// engine stopped responding."), so turn.ts's failover applies (B-080: no account cools for it); a run note records the cut
-// with how long the engine was silent (quietMs) and how long the attempt ran (afterMs).
-// B-048 E1 (LEDGER): the attempt names its run to the context ledger (services.ledger.capture – the chat lines its
-// input shows, then the run's journal items, become ledger items); an engine-native call's full output
-// (tool_end.output, redacted) is journaled with its result, so the ledger can restore and replay it. B-049 F9: an
-// engine-native call made inside a code-mode script is journaled with `nested` (and its script's id as `parent`).
-// B-054: our tools see what started the run (ToolContext.origin, the wake group's) and the first line of an app-written
-// wake note (ToolContext.wakeNote, at most WAKE_NOTE_MAX characters; only an outside event's ('event') own note, never a
-// schedule, retry, review or message note – dispatch-groups.ts originNote).
-// B-057 (agents/split-turn.ts): a split's calls carry ToolContext.split (also through the hub lease); its engine runs in its
-// worktree or its group's folder. 07.11.2026: no turn waits for a heavy slot any more (split-admit.ts and the
-// supervisor's admission are gone) – the attempt goes straight to 'Working'; how many turns run is the dispatcher's rule.
-// B-059 #184: a provider's transient failure (an engine timeout, a cloud provider's HTTP 500/502/504 – never a local
-// runtime's) ends the attempt 'unavailable' – an outage, not a failure of the model (engines/provider-outage.ts
-// providerOutage), so turn.ts's cooling and failover apply (B-080: an engine timeout is our own process, details.local: no cooling).
-// B-059 #182: the journal links each engine-native tool_result to its tool name by call id so readers can see which call failed.
-// B-080: that result's `preview` is its summary and output ("exit 1" and the error text), as our tools' preview; a fresh
-// native session the engine announces ('session') is bound at once with the turn's start cursor (finishTurn overwrites it);
-// an in-turn model switch ('model', Engine.setModel – Claude Code reports it once a request runs on it, Codex once it applied
-// it, before a request did: open under FIXES-3 C1) moves the turn's
-// route, the run's books and the activity row to it, names the model my
-// first requests ran on in the route's reason (FIXES-3 C1);
-// the engine's own background work ('background') counts as a call in flight for the stall watch.
-// B-083: the engine gets the turn's temperature – the agent's own request (plan), else the person's suggestion on the route;
-// the activity row says whether the engine sends it (liveRoute, engines/http/temperature.ts); an in-turn switch posts the
-// quiet switch line with the agent's name (route-line.ts postRunLine) – a running turn keeps its temperature.
-// B-085: a turn the person stopped (stopKind 'human') whose engine still returns 'done' ends 'interrupted'.
-// B-089 / package C (what a run costs): the attempt counts its model calls – one per 'usage' event of a per-request engine
-// (Codex), else the count the event carries (Claude Code: its main-thread message_start), else absent – and costs itself from a
-// session's running total; the engine sets, the kept total and the own cost are in agents/attempt-cost.ts.
-// An in-turn switch that changes the effort makes it the agent's own. The off switch and the cost lock: account-watch.ts.
-// Never: decides failover or integrates the result (turn.ts / turn-finish.ts do).
+// One engine attempt: wire its tools, stream, account guard and journal. Abort closes the
+// lease immediately. A cut engine that ignores the signal gets the same deadline as a
+// stopped turn (dispatch-settle.ts); the next attempt cannot inherit its late events.
+// Owns: engine callbacks, tool boundaries and measured usage. Never: decides failover,
+// settles wakes, or publishes the final result (turn.ts / turn-finish.ts).
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { EngineEvent, EngineTurnResult } from '../engines/types.ts';
@@ -170,6 +124,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const temperature = turnTemperature(plan, turn); // B-083 (T3 request 1): the agent's own, else the person's suggestion
 
   const onEvent = (event: EngineEvent) => {
+    if (ended.signal.aborted) return;
     watch.activity();
     try {
       switch (event.type) {
@@ -337,7 +292,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     watch.signal.throwIfAborted(); // an engine that subscribes on startup won't hear an earlier abort
     services.log.info('engine dispatch attempt', { runId: request.runId, engine: turn.engine.id, model: turn.model });
     guard.check(); // right before the engine request (30.11.2026: the cost lock)
-    result = await turn.engine.run({
+    const pending = turn.engine.run({
       runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)
       session: turn.session ? { ref: turn.session.ref, generation: turn.session.generation, ...(turn.session.contextTokens !== undefined ? { contextTokens: turn.session.contextTokens } : {}) } : undefined,
@@ -359,6 +314,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       cwd: splitCwd(services, plan.split) ?? turnCwd(services, plan.task, plan.agent.id), // I02: the task's own worktree once it has one, else (B-044) the agent's home project, else the workspace; B-057: a split's worktree or its group's folder
       onEvent, signal: watch.signal, beforeDispatch: guard.check,
     });
+    result = await (request.control.waitForAttempt?.(pending, watch.signal) ?? pending);
   } catch (error) {
     if (request.signal.aborted) result = { text: streamed, stop: 'interrupted' };
     else if (watch.cutError) result = { text: streamed, stop: 'error', error: watch.cutError };

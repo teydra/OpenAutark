@@ -85,7 +85,7 @@ test("a split lane cut by a shutdown and hung frees its lane but stays the split
   let late!: (outcome: TurnOutcome) => void;
   const hung = lanes(() => new Promise<TurnOutcome>((resolve) => { late = resolve; }));
   await flush();
-  abortTurn(hung.entry, 'The split was cut off.', 'shutdown', 'release');
+  abortTurn(hung.entry, 'The split was cut off.', 'shutdown');
   await sleep(60);
   await flush();
   assert.deepEqual(hung.turns.lanes(), []);

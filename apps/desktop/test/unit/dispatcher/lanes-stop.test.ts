@@ -70,7 +70,7 @@ test('stopPendingSplits: only after the person\'s Stop of an own turn; a shutdow
   const entry = (lane = 'ag_tom', split?: SplitTurn) => runEntry({ runId: `run_${calls.length}_${lane}`, agentId: 'ag_tom', lane, reason: 'message', wakeIds: [], attempts: 0, startedAt: 0, ...(split ? { split } : {}) });
 
   const urgent = entry();
-  abortTurn(urgent, 'Interrupted by an important message.', 'urgent', 'release');
+  abortTurn(urgent, 'Interrupted by an important message.', 'urgent');
   stopPendingSplits(services, urgent);
   assert.deepEqual(calls, [], 'an urgent hand-over is no Stop');
   abortTurn(urgent, 'The turn was stopped.', 'human'); // the person's Stop after the urgent cut makes it a stop
@@ -78,7 +78,7 @@ test('stopPendingSplits: only after the person\'s Stop of an own turn; a shutdow
   assert.deepEqual(calls, [[urgent.runId, 'stopped']]);
 
   const shutdown = entry();
-  abortTurn(shutdown, 'The runtime is shutting down.', 'shutdown', 'release');
+  abortTurn(shutdown, 'The runtime is shutting down.', 'shutdown');
   abortTurn(shutdown, 'The turn was stopped.', 'human');
   stopPendingSplits(services, shutdown);
   assert.equal(calls.length, 1, 'the first kind decides: a cut stays a cut');

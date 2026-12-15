@@ -98,7 +98,7 @@ test('released wakes after an urgent cut; a crashed turn closes its run as faile
   r.turns.start(r.services, tom, groupWakes([wake('wk_1', { conversationId: 'cv_a' })])[0]!);
   await flush();
   const entry = r.turns.get('ag_tom')!;
-  abortTurn(entry, 'Interrupted by an important message.', 'urgent', 'release');
+  abortTurn(entry, 'Interrupted by an important message.', 'urgent');
   await entry.finished;
   assert.ok(r.events.includes('release:wk_1'));
   assert.deepEqual(r.ended, ['ag_tom']);
@@ -117,28 +117,24 @@ function entryFor(): RunEntry {
   return r.turns.get('ag_tom')!;
 }
 
-test('abort kinds: the first decides, a Stop after an urgent cut is a stop, a shutdown keeps the wakes', () => {
+test('abort kinds: the first decides, a Stop after an urgent cut is a stop, shutdown does not undo Stop', () => {
   const urgent = entryFor();
   urgent.boundary.tool('call_1', true);
   assert.equal(urgent.boundary.at(() => {}), false);
-  abortTurn(urgent, 'Interrupted by urgent work.', 'urgent', 'release');
+  abortTurn(urgent, 'Interrupted by urgent work.', 'urgent');
   assert.equal(urgent.control.stopKind, 'urgent');
-  assert.equal(urgent.settle, 'release');
   assert.equal(urgent.boundary.deferred, true, 'an urgent abort leaves the boundary action');
   const reason = urgent.controller.signal.reason as { code: string; details?: { stopKind?: string } };
   assert.equal(reason.code, 'cancelled');
   assert.equal(reason.details?.stopKind, 'urgent');
   abortTurn(urgent, 'The turn was stopped.', 'human');
   assert.equal(urgent.control.stopKind, 'human');
-  assert.equal(urgent.settle, 'done', 'stopped work never comes back through the urgent hand-over');
   assert.equal(urgent.boundary.deferred, false);
 
   const human = entryFor();
   abortTurn(human, 'The turn was stopped.', 'human');
-  abortTurn(human, 'Interrupted by urgent work.', 'urgent', 'release');
+  abortTurn(human, 'Interrupted by urgent work.', 'urgent');
   assert.equal(human.control.stopKind, 'human');
-  assert.equal(human.settle, 'done');
-  abortTurn(human, 'The runtime is shutting down.', 'shutdown', 'release');
+  abortTurn(human, 'The runtime is shutting down.', 'shutdown');
   assert.equal(human.control.stopKind, 'human', 'the first kind decides');
-  assert.equal(human.settle, 'release', 'a shutdown keeps the wakes');
 });
