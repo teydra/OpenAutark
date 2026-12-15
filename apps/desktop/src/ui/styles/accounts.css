@@ -57,7 +57,7 @@
 .set-row.found-row .set-row-label { flex-wrap: nowrap; min-width: 0; font-weight: 500; white-space: normal; }
 .found-row .set-row-hint { margin-left: auto; }
 .set-row.found-row:not(.stack) > .set-row-control { flex: 0 0 auto; margin-left: auto; }
-.found-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--secondary); background: color-mix(in srgb, currentColor 12%, transparent); }
+.found-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; color: var(--secondary); background: color-mix(in srgb, currentColor 12%, transparent); }
 .found-mark::before { content: attr(data-mark); }
 .found-mark.provider-claude { color: var(--provider-claude); }
 .found-mark.provider-codex { color: var(--provider-codex); }

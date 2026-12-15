@@ -151,7 +151,7 @@ function ConnectCompany() {
   const entries = companyList.use();
   const [revision, reset] = useState(0);
   if (!entries.length) return null;
-  return <Group title="Connect to a company" hint="Choose a profile on this PC, then enter the Company ID or your My ID in the new window.">
+  return <Group title="Connect to a company" hint="Choose a profile on this PC, then enter the Company ID or your My ID in the new window">
     <ProfileForm key={revision} mode="join" entries={entries} close={() => reset(revision + 1)} />
   </Group>;
 }
