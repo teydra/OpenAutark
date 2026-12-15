@@ -35,22 +35,97 @@ export function Group(props: { title?: string; id?: string; children: ComponentC
 
 const NO_MENU = (): MenuSection[] => [];
 
+/** A question a row asks in its own place before a step that destroys something: `yes` names the step, `run` does it. */
+export interface Ask { title: string; body?: string; yes: string; run: () => Promise<unknown> }
+
+/**
+ * A row's own state, the one way a settings row asks and reports – no dialog, no toast: while it asks, the hint line holds
+ * the question and the control area Cancel and the yes; a failed step leaves its error in the hint line until the next one.
+ * `run` keeps the row busy and returns the result, or undefined when it failed; its `done` text ("Waking …") shows there too.
+ */
+export interface Inline {
+  ask: (question: Ask) => void;
+  run: <T>(step: () => Promise<T>, done?: string) => Promise<T | undefined>;
+  asking: Ask | null; error: string | null; done: string | null; busy: boolean;
+  cancel: () => void;
+}
+
+export function useInline(): Inline {
+  const [asking, setAsking] = useState<Ask | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async <T,>(step: () => Promise<T>, said?: string) => {
+    setBusy(true); setError(null); setDone(null);
+    try { const result = await step(); if (said) setDone(said); return result; }
+    catch (cause) { setError(errorText(cause)); return undefined; }
+    finally { setBusy(false); setAsking(null); }
+  }, []);
+  return { ask: (question) => { setError(null); setDone(null); setAsking(question); }, run, asking, error, done, busy, cancel: () => setAsking(null) };
+}
+
+function inlineHint(inline: Inline): ComponentChildren {
+  if (inline.asking) return <span class="set-asking" role="alert">{[inline.asking.title, inline.asking.body].filter(Boolean).join(' ')}</span>;
+  if (inline.error) return <Note tone="error">{inline.error}</Note>;
+  return inline.done ? <Note tone="ok">{inline.done}</Note> : undefined;
+}
+
+function InlineControl(props: { inline: Inline }) {
+  const { inline } = props;
+  const question = inline.asking!;
+  return (
+    <>
+      <ActionButton label="Cancel" variant="ghost" disabled={inline.busy} onClick={inline.cancel} />
+      <ActionButton label={question.yes} class="danger-fill" busy={inline.busy} onClick={() => void inline.run(question.run)} />
+    </>
+  );
+}
+
 /**
  * `reserve`: the hint line is always there (one line, clipped, the full text as tooltip; `2`: two lines).
  * `disabled`: the control is off for now (the label turns quiet). `menu`: the right-click menu, built when it opens.
+ * `inline`: the row's question or error (useInline) takes the hint line and, while it asks, the control area.
+ * `onOpen`: the whole row is one button that opens something (a file: `title` names it).
  */
-export function Row(props: { label: ComponentChildren; hint?: ComponentChildren; children?: ComponentChildren; stack?: boolean; reserve?: boolean | 2; disabled?: boolean; class?: string; menu?: () => MenuSection[] }) {
-  const hint = props.hint === false ? undefined : props.hint;
+export function Row(props: {
+  label: ComponentChildren; hint?: ComponentChildren; children?: ComponentChildren; stack?: boolean; reserve?: boolean | 2; disabled?: boolean;
+  class?: string; menu?: () => MenuSection[]; inline?: Inline; onOpen?: () => void; title?: string;
+}) {
+  const own = props.inline && inlineHint(props.inline);
+  const hint = own ?? (props.hint === false ? undefined : props.hint);
+  const asking = Boolean(props.inline?.asking);
+  const children = asking ? <InlineControl inline={props.inline!} /> : props.children;
   const menu = useContextMenu(props.menu ?? NO_MENU);
-  return (
-    <div class={`set-row${props.stack ? ' stack' : ''}${props.reserve ? ' reserve' : ''}${props.disabled ? ' disabled' : ''}${props.class ? ` ${props.class}` : ''}`} {...(props.menu ? menu : {})}>
+  const opens = props.onOpen && !asking;
+  const cls = `set-row${props.stack ? ' stack' : ''}${props.reserve ? ' reserve' : ''}${props.disabled ? ' disabled' : ''}${opens ? ' file-open-row' : ''}${props.class ? ` ${props.class}` : ''}`;
+  const inner = (
+    <>
       <div class="set-row-text">
         <div class="set-row-label">{props.label}</div>
         {props.reserve
           ? <div class={`set-row-hint reserved${props.reserve === 2 ? ' two' : ''}`} title={typeof hint === 'string' ? hint : undefined}>{hint ?? ''}</div>
           : hint && <div class="set-row-hint">{hint}</div>}
       </div>
-      {props.children !== undefined && <div class="set-row-control">{props.children}</div>}
+      {children !== undefined && <div class="set-row-control">{children}</div>}
+    </>
+  );
+  const context = props.menu ? menu : {};
+  return opens
+    ? <button type="button" class={cls} title={props.title} {...context} onClick={props.onOpen}>{inner}</button>
+    : <div class={cls} {...context}>{inner}</div>;
+}
+
+/**
+ * A settings form in its own place – the group it belongs to, no panel or pop-up: it opens where its button is, its
+ * DialogActions (lib/panel.tsx) render in place as its foot, Escape closes it. Takes Dialog's props, so a form moves by its tag.
+ */
+export function InlineForm(props: { open: boolean; onClose: () => void; title?: string; class?: string; width?: number; children: ComponentChildren }) {
+  if (!props.open) return null;
+  return (
+    <div class={`set-form${props.class ? ` ${props.class}` : ''}`} role="group" aria-label={props.title}
+      onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); props.onClose(); } }}>
+      {props.title && <h4 class="set-form-title">{props.title}</h4>}
+      {props.children}
     </div>
   );
 }
