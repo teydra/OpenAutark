@@ -154,12 +154,6 @@ export function engineDetails(voice: CallVoiceState | undefined, ranMs: number, 
   return rows;
 }
 
-/** "In call · Ava, Ben · 3:12" – the Calls page's green bar and the pill's words. */
-export function runningLine(state: Pick<CallLiveState, 'agents' | 'lead' | 'startedAt'>, now: number): string {
-  const names = inAgents(state).map((agent) => agent.name);
-  return `In call · ${names.join(', ') || 'connecting'} · ${callLength(now - state.startedAt)}`;
-}
-
 /** The pill: "3:12 Ava" (the lead, or who speaks now). */
 export function pillLine(state: Pick<CallLiveState, 'agents' | 'lead' | 'startedAt'>, now: number): string {
   const speaking = state.agents.find((agent) => agent.speaking && agent.role === 'in');

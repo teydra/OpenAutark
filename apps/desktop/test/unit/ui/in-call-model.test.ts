@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { fakeLive } from '../../../src/ui/calls/fake-live.ts';
 import {
   andList, captionView, costLine, digestLine, engineBadge, engineDetails, gateLine, inAgents, knockingAgents, listeningLine,
-  paidOffNote, pillLine, resumeWordFor, runningLine, stopBanner, titleLine, whyLine,
+  paidOffNote, pillLine, resumeWordFor, stopBanner, titleLine, whyLine,
 } from '../../../src/ui/calls/in-call-model.ts';
 import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
 
@@ -89,11 +89,11 @@ test('the engine badge and its details: "unofficial" for the plan voice, the mon
   assert.equal(rows.Mode, 'live');
 });
 
-test('title, the pill and the green bar', () => {
+test('title and the pill', () => {
   const state = fakeLive('normal', 'c1', NOW);
   assert.equal(titleLine('Leadership', state.startedAt, NOW), 'Leadership · 3:12');
   assert.equal(pillLine(state, NOW), '3:12 Ava');
-  assert.equal(runningLine(state, NOW), 'In call · Ava, Ben · 3:12');
+  assert.equal(pillLine({ ...state, agents: [] }, NOW), '3:12');
 });
 
 test('no voice named by the runtime: just "Voice" (the title says Connecting…), or the voice chat this device runs', () => {

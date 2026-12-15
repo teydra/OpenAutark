@@ -89,8 +89,7 @@ export function hangUp(conversationId: string, callId?: string): void {
 }
 
 /** This device is in the chat's call – it talks there, or the demo shows a call in it. */
-function inCallHere(conversationId: string): boolean {
-  const shown = demo ? liveInChat(conversationId) : undefined;
+export function inCallHere(conversationId: string, shown = demo ? liveInChat(conversationId) : undefined): boolean {
   return talking(conversationId) || (!!shown && demoHere(shown));
 }
 

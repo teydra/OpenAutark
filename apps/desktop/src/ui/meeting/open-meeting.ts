@@ -12,8 +12,8 @@ import { selfIdentity } from '../lib/self-identity.ts';
 import { conversationMap, settings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
-import { joinRoom, talking } from '../chat/call/CallHeader.tsx';
-import { demo, demoHere, demoSeat, liveInChat, startScoped } from '../calls/call-live-store.ts';
+import { inCallHere, joinRoom } from '../chat/call/CallHeader.tsx';
+import { demo, demoSeat, liveInChat, startScoped } from '../calls/call-live-store.ts';
 import { fakeMembers } from '../calls/fake-live.ts';
 
 /** Whether the chat is a room: its meetings have their own screen (a group's or a 1:1's call stays in its chat). */
@@ -26,33 +26,26 @@ export function meetingName(chat: ConversationSummary): string {
   return (chat.settings.room && chat.title?.trim()) || chatTitle(chat);
 }
 
-/** This device is in the room's meeting – it talks there, or the demo shows it in. */
-export function inMeeting(conversationId: string): boolean {
-  if (talking(conversationId)) return true;
-  const state = demo ? liveInChat(conversationId) : undefined;
-  return !!state && demoHere(state);
-}
-
-/** Who is in the room's meeting now: calls.live's roster, the same on every PC (a demo window: its drawn call's). */
-export function meetingMembers(conversationId: string): readonly CallMember[] {
+// The screen, room list and Join all read the same running call, including on a PC without its live state.
+export function runningMeeting(conversationId: string): { callId?: string; members: readonly CallMember[] } {
   if (demo) {
     const state = liveInChat(conversationId);
-    return state ? fakeMembers(state, selfIdentity(settings.value?.profile).name) : [];
+    return state ? { callId: state.callId, members: fakeMembers(state, selfIdentity(settings.value?.profile).name) } : { members: [] };
   }
-  return liveCalls.value.find((call) => call.conversationId === conversationId && call.state === 'running')?.members ?? [];
+  const call = liveCalls.value.find((one) => one.conversationId === conversationId && one.state === 'running');
+  return call ? { callId: call.callId, members: call.members ?? [] } : { members: [] };
 }
 
 /** Joins the running meeting, or starts it when nobody is there. Call from the tap. */
 export async function joinMeeting(conversationId: string): Promise<void> {
-  if (inMeeting(conversationId)) return;
+  if (inCallHere(conversationId)) return;
   if (demo) {
     const state = liveInChat(conversationId);
     if (state) demoSeat(state.callId, true);
     else await startScoped({ conversationId });
     return;
   }
-  const live = liveCalls.value.find((call) => call.conversationId === conversationId && call.state === 'running');
-  await joinRoom(conversationId, live?.callId);
+  await joinRoom(conversationId, runningMeeting(conversationId).callId);
 }
 
 /** Opens the room's meeting screen; `join`: and joins it with this tap. */

@@ -4,10 +4,11 @@
 // Owns: the bar. Never: joins, leaves or changes the call.
 
 import { Icon } from '../lib/ui.tsx';
-import { inMeeting, isRoom, openMeeting } from './open-meeting.ts';
+import { inCallHere } from '../chat/call/CallHeader.tsx';
+import { isRoom, openMeeting } from './open-meeting.ts';
 
 export function MeetingBar(props: { conversationId: string }) {
-  if (!isRoom(props.conversationId) || !inMeeting(props.conversationId)) return null;
+  if (!isRoom(props.conversationId) || !inCallHere(props.conversationId)) return null;
   return (
     <button type="button" class="meeting-bar" onClick={() => openMeeting(props.conversationId)}>
       <Icon name="phone" size={16} /><span>In meeting</span><strong>Open</strong>

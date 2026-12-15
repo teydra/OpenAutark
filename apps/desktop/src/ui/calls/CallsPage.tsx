@@ -26,11 +26,11 @@ import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
-import { joinRoom, talking } from '../chat/call/CallHeader.tsx';
-import { demo, inCallOpen, liveInChat, startScoped } from './call-live-store.ts';
+import { inCallHere, joinRoom } from '../chat/call/CallHeader.tsx';
+import { inCallOpen, startScoped } from './call-live-store.ts';
 import { roomLine, whoIsIn } from '../meeting/meeting-model.ts';
 import { tileKey } from '../chat/call/people-call.ts';
-import { inMeeting, isRoom, meetingMembers, meetingName, openMeeting } from '../meeting/open-meeting.ts';
+import { isRoom, meetingName, openMeeting, runningMeeting } from '../meeting/open-meeting.ts';
 import { CallSheet } from './CallSheet.tsx';
 import { Face as AgentFace } from './Roster.tsx';
 import { callSections, notCalledYet, roomList, type CallEntry } from './calls-list-model.ts';
@@ -89,7 +89,7 @@ function Trail(props: { entry: CallEntry; live: LiveCall | undefined; title: str
     return <button type="button" class="calls-pill accept" onClick={() => acceptRing(live)}><Icon name="phone" size={16} /> Accept</button>;
   }
   if (entry.state === 'running') {
-    if (talking(id) || (demo && liveInChat(id))) return <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = entry.last.callId; openEntry(id, entry.last.itemId); }}><Icon name="phone" size={16} /> Open</button>;
+    if (inCallHere(id)) return <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = entry.last.callId; openEntry(id, entry.last.itemId); }}><Icon name="phone" size={16} /> Open</button>;
     const join = () => { void joinRoom(id, live?.callId ?? entry.last.callId); };
     return <button type="button" class="calls-pill join" onClick={join}><Icon name="phone" size={16} /> Join</button>;
   }
@@ -146,8 +146,8 @@ function Uncalled(props: { chat: ConversationSummary }) {
 function Room(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const title = meetingName(chat);
-  const who = whoIsIn(meetingMembers(chat.id), tileKey);
-  const joined = inMeeting(chat.id);
+  const who = whoIsIn(runningMeeting(chat.id).members, tileKey);
+  const joined = inCallHere(chat.id);
   return (
     <li class={`meeting-card${who.length ? ' live' : ''}`} data-chat={chat.id}>
       <button type="button" class="meeting-card-open" onClick={() => openMeeting(chat.id)}>
