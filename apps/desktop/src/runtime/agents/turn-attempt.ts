@@ -346,7 +346,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       callTool: async (name, args, callId) => {
         if (callSignal.aborted) return failure('The turn was stopped; this call did not run.'); // B-059: never after a cut or the attempt's end
         boundary(callId, true);
-        watch.call(callId, true); // B-059: before the count – an overrun it triggers waits for this call to end
+        watch.call(callId, true);
         try {
           const use = countOurs(callId, calledTool(name, args).name); // B-049 F4: tools.call counts as its target
           const output = await services.tools.call(name, args, toolCtx, callId);
@@ -361,7 +361,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     });
   } catch (error) {
     if (request.signal.aborted) result = { text: streamed, stop: 'interrupted' };
-    else if (watch.cutError) result = { text: streamed, stop: 'error', error: watch.cutError }; // the stall cut, or B-059's overrun
+    else if (watch.cutError) result = { text: streamed, stop: 'error', error: watch.cutError };
     else {
       const data = toErrorData(error);
       result = { text: streamed, stop: data.code === 'rate_limited' ? 'limit' : 'error', error: error instanceof WorkforceError ? data : { ...data, code: data.code } };
@@ -377,7 +377,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // B-085: the person's Stop wins over an engine that did not hear it and still says 'done'.
   if (request.signal.aborted && request.control.stopKind === 'human' && result.stop === 'done') result = { ...result, stop: 'interrupted' };
   result = providerOutage(result, turn.account); // B-059 #184: an engine timeout or a cloud HTTP 500/502/504 is an outage of the account
-  // The engine answered the cut as an interrupt (or an error of its own): the stall (B-059: or the overrun) is what happened.
+  // The engine answered the cut as an interrupt (or an error of its own): use the actual cause.
   const cut = watch.cutError;
   if (cut && !request.signal.aborted && result.stop !== 'done') {
     result = { text: streamed, stop: 'error', error: cut, ...(result.session ? { session: result.session } : {}), ...(result.usage ? { usage: result.usage } : {}) };
