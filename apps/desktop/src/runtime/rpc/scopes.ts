@@ -95,14 +95,13 @@ export function mayReceive(scope: ClientScope, topic: Topic, event: EventName, d
   return deviceTopic(scope, topic) && deviceEvent(scope, topic, event);
 }
 
-/** C8: a message as an external agent sees it – no run id, no meta besides a status line's type and text and the model tag (B-050 K6). */
+/** C8: a message as an external agent sees it – no run id, no meta besides a status line's type and text. */
 export function externalMessage(message: Message): Message {
   const { runId: _run, meta, ...rest } = message;
   return {
     ...rest,
     meta: {
       ...(meta?.status ? { status: { type: meta.status.type, text: meta.status.text } } : {}),
-      ...(meta?.modelHint ? { modelHint: meta.modelHint } : {}),
     },
   };
 }

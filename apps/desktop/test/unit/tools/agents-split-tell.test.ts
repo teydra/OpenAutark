@@ -1,7 +1,7 @@
 // B-083 (Ultra as one being) – agents.split_tell and agents.split_results {steps} over the real split service (the split
 // test world) with a dispatcher that records tell / continueNow:
 // - a part → its origin: folded into the origin's running turn on the group's thread, else a 'child' wake there with the
-//   note (notes not yet read and the group's own fan-in join one wake);
+//   note (notes not yet read survive gathering the results);
 // - the origin → a working part: into its lane's turn; → a part not started yet: read with its input at its start;
 //   model / effort: the part's row from now on and a switch inside its running turn (continueNow with its run), the part
 //   is told; stop ends a part (to "all" without a group: every group of this thread); 'all' from a part: its other parts only; refusals in one line each;
@@ -79,9 +79,10 @@ test('a part tells its origin: into the origin\'s running turn on the group\'s t
   assert.match(wakes[0].note ?? '', /My part #1 “A” .* tells me: Found the cause\.[\s\S]*My part #2 “B” .* tells me: Half of the files are done\./);
   w.lanes.end(a, 'done', { answer: 'A' });
   w.lanes.end(b, 'done', { answer: 'B' });
+  w.splits.markGathered('run_other', [a, b]);
   const after = w.wakes.list('ag_ava');
-  assert.equal(after.length, 1, 'the group\'s fan-in joins the same wake');
-  assert.match(after[0].note ?? '', /Found the cause[\s\S]*My 2 parts for "Review the release" ended/);
+  assert.equal(after.length, 1, 'gathering results cannot cancel an unread question');
+  assert.match(after[0].note ?? '', /Found the cause/);
 
   const refused = await r.tell({ to: 'origin', text: 'x', model: 'cheap' }, r.turnOf(a));
   assert.ok(refused.failed && /My origin sets its own model/.test(refused.text));

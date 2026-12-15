@@ -93,7 +93,7 @@ function AudioPortHint(props: { anchor: HTMLElement | null; open: boolean; onClo
           <pre class="call-port-snippet">{'ffmpeg -i in.wav -f s16le -ar 24000 -ac 1 - | wf call pipe --chat <chat> | ffplay -f s16le -ar 24000 -ac 1 -'}</pre></>
         : state?.note ? <p class="muted" role="status">{state.note}</p>
         : <><p class="muted">Pick a virtual cable (for example VB-Audio's "CABLE Input") as the speaker above, or turn on the Audio Port for apps that speak PCM.</p>
-          <button type="button" class="button secondary small" onClick={() => { props.onClose(); go.settings('calls'); }}>Settings → Calls</button></>}
+          <button type="button" class="button secondary small" onClick={() => { props.onClose(); go.settings('apps'); }}>Settings → Apps</button></>}
     </Popover>
   );
 }

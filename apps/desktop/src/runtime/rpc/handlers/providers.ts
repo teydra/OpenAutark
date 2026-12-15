@@ -106,13 +106,9 @@ export function policyOf(o: Obj): ModelPolicy {
   return policy;
 }
 
-function policyScope(o: Obj): { agentId?: string; conversationId?: string } {
-  const scope: { agentId?: string; conversationId?: string } = {};
+function policyScope(o: Obj): { agentId?: string } {
   const agentId = optId(o, 'agentId');
-  if (agentId) scope.agentId = agentId;
-  const conversationId = optId(o, 'conversationId');
-  if (conversationId) scope.conversationId = conversationId;
-  return scope;
+  return agentId ? { agentId } : {};
 }
 
 /**
@@ -363,7 +359,6 @@ export function register(table: HandlerTable): void {
     description: '`now` (agent scope): the new start model also runs the agent\'s next turn at once – it reads its whole conversation again on it; else it applies from its next context.',
     properties: {
       agentId: { type: ['string', 'null'] },
-      conversationId: { type: ['string', 'null'] },
       policy: { type: ['object', 'null'] },
       now: { type: ['boolean', 'null'] },
     },
@@ -373,23 +368,23 @@ export function register(table: HandlerTable): void {
     const scope = policyScope(o);
     const policy = policyOf(obj(o, 'policy'));
     const now = optBool(o, 'now') === true;
-    if (now && (!scope.agentId || scope.conversationId)) bad('now', 'only with an agent\'s start model');
+    if (now && !scope.agentId) bad('now', 'only with an agent\'s start model');
     // The global cost mode and default model are Settings.routing.costMode / routing.work (policies.ts): the same rule as
     // settings.update's routing section (B-084: the owner's phone with 'settings' on a secure transport may, every other
-    // device not). Agent/chat choices stay 'manage'.
-    const global = !scope.agentId && !scope.conversationId;
+    // device not). An agent's choice stays 'manage'.
+    const global = !scope.agentId;
     const securePhone = ctx.scope.kind === 'device' && ctx.scope.secure === true;
     if (global && (policy.costMode || policy.pin) && ctx.scope.kind !== 'owner' && !securePhone) {
       throw new WorkforceError('forbidden', 'The model choice for all agents can only be changed on the PC.', { details: { key: policy.costMode ? 'costMode' : 'pin' } });
     }
-    const stored = scope.agentId && !scope.conversationId ? withOrigin(ctx, scope.agentId, policy) : policy;
+    const stored = scope.agentId ? withOrigin(ctx, scope.agentId, policy) : policy;
     if (now) ctx.extras.policies.set(scope, stored, { now: true });
     else ctx.extras.policies.set(scope, stored);
     return { ok: true };
   });
   table.add('routing.preview', { agent: 'open', params: {
     type: 'object',
-    description: 'like a turn, the chat\'s last done run is the previous choice (a chat\'s model choice is information for the AI, never a route); `ignorePin` = as on the agent page\'s "nothing chosen" option: without a chat the agent\'s own pin does not answer…',
+    description: 'like a turn, the chat\'s last done run is the previous choice; `ignorePin` = as on the agent page\'s "nothing chosen" option: without a chat the agent\'s own pin does not answer…',
     properties: {
       agentId: { type: ['string', 'null'], maxLength: 128 },
       conversationId: { type: ['string', 'null'], maxLength: 128 },
@@ -403,8 +398,7 @@ export function register(table: HandlerTable): void {
     const agent = ctx.services.org.get(id(o, 'agentId')) ?? notFound('Agent');
     const mode = ctx.services.modes.get(optText(o, 'mode', { max: 80 }) ?? agent.mode);
     const conversationId = optId(o, 'conversationId');
-    // RT5: like a turn (agents/turn-prepare.ts), a live session's model is what runs while nothing names one; a chat's
-    // model choice never routes. `ignorePin` = what the agent page's "nothing chosen" option would run: without a chat the
+    // RT5: like a turn (agents/turn-prepare.ts), a live session's model is what runs while nothing names one. `ignorePin` = what the agent page's "nothing chosen" option would run: without a chat the
     // agent's own model does not answer. The answer is for the PC this connection is to – its accounts, its limits, its
     // cooling-down plans; a turn that runs on another PC routes with that PC's own.
     const ignorePin = optBool(o, 'ignorePin');

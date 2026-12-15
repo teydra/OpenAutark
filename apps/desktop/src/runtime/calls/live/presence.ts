@@ -1,12 +1,6 @@
-// Calls rebuilt (DESIGN 07.12.2026 §5.7.4): which of the person's devices an agent's ring may reach, and which of them the
-// person is using now – what RingPolicy's 'auto' needs. The person's devices are this company's PCs and phones that are
-// theirs (an employee's PC rings for its own person, never for the owner's agents; revoked devices never). "In use":
-// this PC – input in the last 5 minutes (host.idleSeconds) that was not Autark's own (computer/injected.ts: when the last
-// input falls on one of our steps it is unknown whether the person is there, and unknown counts as away); another PC – no idle time travels over the PCs' link yet, so
-// it counts as away (named in the plan's skipped list); a phone or the phone's browser app – a request from it in the
-// last 2 minutes (its device row's lastSeenAt). Phones ring in 'auto' whether in use or not; the flag only informs.
-// Owns: the device list a ring plans with. Never: the decision (ring-policy.ts) or the delivery (ring.ts).
-
+// Owns: linked devices of one person and activity for invitations. Never: user preferences.
+// Only linked devices belonging to the selected user can be ring targets.
+import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { wasInjected } from '../../computer/injected.ts';
 
@@ -35,20 +29,24 @@ export const PHONE_IN_USE_MS = 2 * 60_000;
 const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
 /** The person's devices now, this PC first. */
-export async function ringTargets(services: Pick<RuntimeServices, 'devices' | 'host' | 'clock'>): Promise<RingTarget[]> {
+export async function ringTargets(services: Pick<RuntimeServices, 'devices' | 'host' | 'clock' | 'numbers'>, person = HUMAN_ID): Promise<RingTarget[]> {
   const now = services.clock.now();
   const all = quiet(() => services.devices.list(), []);
+  const local = all.find((device) => device.self);
+  const localUser = local?.user ?? services.numbers?.self?.()?.user ?? 1;
+  const user = person === HUMAN_ID ? localUser : services.numbers?.userOf(person)?.n;
   let idle = Number.POSITIVE_INFINITY;
   try { idle = await services.host.idleSeconds(); } catch { idle = Number.POSITIVE_INFINITY; }
   const here = idle < PC_IN_USE_S && !wasInjected(now - idle * 1000, now);
   const out: RingTarget[] = [];
   for (const device of all) {
-    if (device.status === 'revoked' || device.revokedAt !== undefined || device.personId) continue; // not the person's own
+    if (device.status === 'revoked' || device.revokedAt !== undefined) continue;
+    if (device.personId ? device.personId !== person : (device.user ?? localUser) !== user) continue;
     const kind: RingTarget['kind'] = device.kind === 'pc' ? 'pc' : 'phone';
     const inUse = device.self ? here : kind === 'phone' ? (device.lastSeenAt ?? 0) >= now - PHONE_IN_USE_MS : false;
     out.push({ device: device.id, name: device.name, ...(device.n !== undefined ? { n: device.n } : {}), kind, ...(device.self ? { self: true as const } : {}), inUse });
   }
   // this PC always rings for its person – also where it has no device record yet (a new install, a test): 'pc'
-  if (!out.some((target) => target.self)) out.push({ device: SELF_PC, name: 'This PC', kind: 'pc', self: true, inUse: here });
+  if (person === HUMAN_ID && !local) out.push({ device: SELF_PC, name: 'This PC', kind: 'pc', self: true, inUse: here });
   return out.sort((a, b) => Number(Boolean(b.self)) - Number(Boolean(a.self)));
 }

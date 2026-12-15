@@ -1660,10 +1660,10 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   (`routing/pool.ts` `newestOnly`, 16.11.): an entry leaves the pool while a newer version of its family can run, and a
   model an agent or its subconscious names runs as that newest one (`pool.entryFor`); the person's start pin and the Work
   model keep their exact model, and the older one runs when the newer cannot. B-083 (owner: a pick is "nur eine Empfehlung … ein kleiner Tipp"):
-  nothing a person picks is a hard pin – the composer writes `settings.modelHints` / `efforts` / `temperatures`, the agent
-  page the agent's start model with its origin (`ModelPolicy.pinBy`); the agent's own request beats both, also for the
-  effort (`routing/previous.ts` startEffort: requested → chat suggestion → fixed → previous → default). The route carries
-  `temperature` (the agent's own, else the chat's) to the engine; it is sent only where it costs no thinking (owner
+  (15.12.: the composer picker and the chat's `settings.modelHints` / `efforts` / `temperatures` are gone.) The agent
+  page sets the agent's start model with its origin (`ModelPolicy.pinBy`); the agent's own request beats it, also for the
+  effort (`routing/previous.ts` startEffort). The route carries
+  `temperature` (the agent's own) to the engine; it is sent only where it costs no thinking (owner
   09.11.: thinking is never turned off for a temperature – `engines/http/temperature.ts` `takesTemperature`,
   effort-aware): compatible servers beside their models' reasoning (not Gemini 3+, a gateway's Claude ids only at effort
   none), the OpenAI API to models without reasoning and to a step at effort none, the Anthropic API to the older Claude
@@ -3133,20 +3133,15 @@ area). On the phone, files open with the system app.
   Chrome-like tabs for pages and panels – §10.
 * **"Set up with AI"** (`team/set-up-with-ai.ts`): for anything without a screen of its own, a menu item opens the
   Manager's 1:1 with a prepared request in the composer; the person adds the detail and sends.
-* **Composer** (`chat/Composer.tsx`): one action row of fixed cells [+] [spacer/waveform] [Ultra] [Model] [Mic] [Send].
-  Ultra is a small labelled switch beside the model chip (`UltraCell.tsx`); the model chip has a fixed width and shows
-  the short name ("Opus 5.5", `lib/model-name.ts`). With nothing chosen it reads "Auto" with the model `routing.preview`
-  routes the agent to in this chat as its muted second part ("Auto Opus 5.5", 16.11.; `ignorePin`,
-  `lib/route-preview.ts`; the last model the agent used here until it answers); its
-  menu's first item names that model ("Chosen per task", stored as `auto`), then one searchable list, effort. The agent
-  page's Model select names its unpinned option the same way (without a chat `ignorePin` also leaves out the agent's own
-  pin). The + menu (`composer/PlusMenu.tsx`: Files & folders, Photos & videos, Record audio, Record video – on a touch
+* **Composer** (`chat/Composer.tsx`): one action row of fixed cells [+] [spacer/waveform] [Ultra] [Mic] [Send].
+  There is no model or effort picker in a chat (15.12.): the agent's own model (agent page, `AgentModelPicker.tsx`) or
+  the AI's own choice decides. The + menu (`composer/PlusMenu.tsx`: Files & folders, Photos & videos, Record audio, Record video – on a touch
   device also Take photo – §9, Secret – the composer's secret mode, §7.4 –, Task, then the send items of
   `composer/slash.ts`) and the Send button's right-click (Send as important, Send
   silently, **Schedule…**) never grey an entry out: with nothing to send a level sets the draft's level and Task fills
   "/task ". No permission chip. **Schedule
   mode** (§4.6): one settings block over the text inside the frame, the text area grows, and the bottom edge of the
-  composer, Plus, Ultra, the model chip, Send and the header do not move (the window test measures them in light, dark,
+  composer, Plus, Ultra, Send and the header do not move (the window test measures them in light, dark,
   640×480 and phone width, and that the block's boxes do not change when switching Once/Repeat); Send turns into a round
   clock button "Schedule", the right-click menu then reads Schedule as important · Schedule silently · Schedule….
 * **Chat header** (`chat/ChatHeader.tsx`): the chat's avatar and two fixed lines (name; who is working – `LiveLine.tsx`

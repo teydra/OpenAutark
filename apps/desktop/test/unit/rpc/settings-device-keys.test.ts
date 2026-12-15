@@ -72,8 +72,8 @@ test('on a current PC the phone reads the picked call voice and its own pick sav
   assert.equal((await phone.call<Settings>('settings.get', {})).voice.engine, 'codex-live', 'the phone shows the PC\'s pick, not Auto');
   assert.equal((await phone.call<Settings>('settings.update', { voice: { engine: 'talker' } })).voice.engine, 'talker');
   assert.equal(f.services.settings.get().voice.engine, 'talker', 'the phone\'s pick is the PC\'s');
-  const calls = await phone.call<Settings>('settings.update', { calls: { ringNight: 'phone-sound', stopWords: ['halt'] } });
-  assert.equal(calls.calls?.ringNight, 'phone-sound', 'Settings › Calls rows save from the phone too');
+  const calls = await phone.call<Settings>('settings.update', { calls: { stopWords: ['halt'] } });
+  assert.deepEqual(calls.calls?.stopWords, ['halt']);
   assert.equal((await phone.call<Settings>('settings.update', { ai: { partsAtOnce: 3 } })).ai?.partsAtOnce, 3, 'and Settings › AI');
 });
 

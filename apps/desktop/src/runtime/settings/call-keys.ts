@@ -1,5 +1,5 @@
 // settings.json section `calls` and the key voice.engine (Calls rebuilt, workspace DESIGN.md 07.12.2026 §2.8 and §5.2,
-// shared/model/call-live.ts CallSettings): how each device may ring, night ringing, the stop and resume words, the Audio
+// shared/model/call-live.ts CallSettings): the stop and resume words, the Audio
 // Port – described as schema.ts describes every section, and checked here (validate.ts calls validateCalls). The section
 // is optional: absent, or any key absent, reads as CALL_SETTINGS_DEFAULT and every language's STOP_WORDS / RESUME_WORDS.
 // Owns: these key definitions and their checks. Never: reads files, decides a ring or a stop (runtime/calls/live).
@@ -11,10 +11,8 @@ import type { KeyDef, SectionDef } from './schema.ts';
 
 /** voice.engine's choices: auto = the first that can run; codex-live is unofficial (DESIGN §0.1). */
 export const VOICE_ENGINES: readonly ('auto' | VoiceEngineId)[] = ['auto', 'codex-live', 'gpt-live', 'gpt-realtime', 'gemini-live', 'talker'];
-export const CALL_DEVICES_MAX = 50;
 export const CALL_WORDS_MAX = 40;
 export const CALL_WORD_CHARS = 40;
-const RING = ['sound', 'display', 'never'] as const;
 const PORT_MIN = 1024;
 const PORT_MAX = 65535;
 
@@ -34,13 +32,7 @@ const FLOOR_MODES = ['off', 'on'] as const;
 
 /** The section as settings.json and settings.schema.json show it. */
 export const CALLS_SECTION: SectionDef = {
-  key: 'calls', title: 'Calls – ringing, stop words and connecting other apps', optional: true, keys: [
-    { key: 'devices', type: 'object',
-      about: 'How each device may ring when an agent calls, by device id: sound, display (no sound, no vibration) or never; unset = phones with sound, PCs with sound by day',
-      allowed: `{ "<device id>": "sound" | "display" | "never" } for up to ${CALL_DEVICES_MAX} devices, or null (the defaults)`,
-      schema: { maxProperties: CALL_DEVICES_MAX, additionalProperties: { type: 'string', enum: [...RING] } } },
-    { key: 'ringNight', type: 'string', options: ['display', 'phone-sound'], default: CALL_SETTINGS_DEFAULT.ringNight,
-      about: 'At night (notifications.quietHours, else 22:00–07:00): display = every ring without sound, phone-sound = phones may ring with sound for urgent calls' },
+  key: 'calls', title: 'Calls – stop words and connecting other apps', optional: true, keys: [
     words('stopWords', 'Words that stop the agents\' work in a call: "stop" at the start of what you say; "stop" or a phrase such as "hör auf" as a clause of its own; other single words when you say nothing else'),
     words('resumeWords', 'Words that let the agents go on after a stop, when they are all you say'),
     { key: 'audioPort', type: 'boolean', options: [true, false], default: CALL_SETTINGS_DEFAULT.audioPort,
@@ -57,12 +49,6 @@ export const CALLS_SECTION: SectionDef = {
 export function validateCalls(calls: CallSettings, bad: (path: string, expected: string) => never): void {
   const plain = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
   if (!plain(calls)) bad('calls', 'an object');
-  const devices = calls.devices as unknown;
-  if (devices !== undefined && (!plain(devices) || Object.keys(devices).length > CALL_DEVICES_MAX
-    || Object.entries(devices).some(([id, value]) => !id || id.length > 120 || !(RING as readonly unknown[]).includes(value)))) {
-    bad('calls.devices', `{ "<device id>": "sound" | "display" | "never" } for up to ${CALL_DEVICES_MAX} devices`);
-  }
-  if (calls.ringNight !== undefined && calls.ringNight !== 'display' && calls.ringNight !== 'phone-sound') bad('calls.ringNight', 'display | phone-sound');
   for (const key of ['stopWords', 'resumeWords'] as const) {
     const list = calls[key] as unknown;
     if (list === undefined) continue;

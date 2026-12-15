@@ -11,9 +11,9 @@ import { asListed, resolvePin } from '../../../src/runtime/routing/pins.ts';
 import { servesUse } from '../../../src/shared/model/models-uses.ts';
 import { modelOwner } from '../../../src/shared/model/provider-entries.ts';
 import { functionCandidates, type Account, type ModelInfo, type ProviderId } from '../../../src/shared/model/providers.ts';
-import type { Priors } from '../../../src/runtime/models/priors.ts';
+import { Priors } from '../../../src/runtime/models/priors.ts';
 
-const priors = { forModel: () => undefined, forNewer: () => undefined, aaIndexOf: () => undefined } as unknown as Priors;
+const priors = Priors.empty();
 const account = (id: string, provider: ProviderId): Account => ({
   id, provider, label: id, auth: 'api_key', baseUrl: 'https://x.test/v1', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1,
 });

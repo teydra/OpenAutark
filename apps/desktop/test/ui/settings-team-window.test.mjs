@@ -81,7 +81,7 @@ test('Settings Team: directory, Add, management and Back at desktop and phone wi
     assert.equal(await row('Test Meadow').count(), 0, 'Settings search filters the directory');
     await row('Test Orchard').click();
     await page.waitForFunction(() => document.querySelector('.agent-view .profile-name')?.value === 'Test Orchard');
-    await profile.getByRole('button', { name: 'Message', exact: true }).waitFor();
+    await profile.getByRole('button', { name: 'Start a direct chat', exact: true }).waitFor();
     await page.locator('.agent-header .title-menu').click();
     await item('Archive').waitFor();
     await page.keyboard.press('Escape');

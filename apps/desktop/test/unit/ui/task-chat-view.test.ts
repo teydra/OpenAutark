@@ -121,26 +121,20 @@ test('a click turns the card into its receipt and the person\'s line stands in t
   assert.deepEqual(keepInPlace(['a', 'B2', 'c'], new Map([['x', { item: 'B*', at: 0 }]]), (item) => item[0].toLowerCase()).map((entry) => entry.key), ['x', 'a', 'c'], 'the card a slot shows already is not shown twice');
 });
 
-test('an open task is the chat\'s own view: the whole composer – the "+" menu and the model cell, whose pick reaches the room\'s agent', async () => {
+test('an open task is the chat\'s own view: the whole composer – the "+" menu, no model cell (a chat carries no model choice)', async () => {
   const composer = read('chat/Composer.tsx');
   assert.doesNotMatch(composer, /slim/);
-  assert.match(composer, /\n\s+<ModelChip chat=\{chat\} agentId=\{agentId\} openSignal=\{modelSignal\} \/>\n/, 'the model cell, in every chat');
+  assert.doesNotMatch(composer, /ModelChip/, 'no model cell in any chat');
   assert.match(composer, /<PlusMenu chat=\{chat\} actions=\{\{[^]*makeTask: \(\) => void makeTask\(\),[^]*\.\.\.record\.actions,/);
   assert.match(composer, /<div class="composer-area">/);
   assert.match(read('chat/ChatView.tsx'), /<Composer chat=\{chat\} \/>/);
   assert.match(read('tasks/TaskChat.tsx'), /return <ChatView key=\{room\} conversationId=\{room\} \/>;/, 'no second layout');
   assert.doesNotMatch(read('styles/composer.css'), /\.slim/);
-  // The model cell has an effect in a task's room: the pick (what ModelChip writes) is stamped on the person's next line
-  // for the room's agent – the agent reads it there – and the chip is Auto again.
   const work = f.tasks.create({ title: 'Cut the launch video', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: HUMAN_ID });
   const room = await owner.call<ConversationSummary>('chats.thread', { taskId: work.id });
   assert.equal(room.task, true);
-  const lead = room.members.find((member) => member.kind === 'agent' && member.role === 'lead' && !member.leftAt)?.memberId;
-  assert.equal(lead, 'ag_tom', 'the chip\'s agent: the room\'s lead (composer/target.ts)');
-  await owner.call('chats.update', { id: room.id, settings: { models: {}, modelHints: { ag_tom: 'claude-opus-5-5' } } });
   const line = await owner.call<Message>('messages.send', { conversationId: room.id, body: 'Keep it under a minute, please.' });
-  assert.equal(line.meta.modelHint?.modelId, 'claude-opus-5-5');
-  assert.equal(f.chats.get(room.id)!.settings.modelHints?.ag_tom, undefined, 'one line only: the chip is Auto again');
+  assert.equal('modelHint' in line.meta, false, 'the room\'s line carries no model tag');
 });
 
 /** A task row as the window holds it, for the start rule. */

@@ -1,7 +1,4 @@
-// Owner 13.11.2026 ("die letzte Nachricht wird automatisch der Main-Sitzung zurückgegeben", "dass es wirklich wieder
-// verschmelzen kann"): each part returns to its origin on its own as soon as it ends – a wake while its sibling still
-// works, a "Split results" block with only what has not reached the origin yet, gathered per part – and carries what it
-// did on the way: the steps of its own runs' journal (splits/digest.ts; a real turn's step: agents/split-turn.test.ts).
+// Notify parts can return while siblings still work. Other parts wait for the final collection.
 // Owns: these checks. Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
@@ -12,11 +9,11 @@ import { CHAT, PARENT, part, splitAndEnd, world, type World } from './fixture.ts
 
 test('a part comes back on its own while its sibling works; the group closes once both reached the origin', () => {
   const w = world();
-  const groupId = splitAndEnd(w, [part('Answer the CEO'), part('Long job')]);
+  const groupId = splitAndEnd(w, [part('Answer the CEO', { notify: true }), part('Long job')]);
   const [quick, long] = w.lanes.started;
   w.lanes.end(quick, 'done', { answer: 'The CEO has the numbers.' });
   const wakes = w.wakes.list('ag_ava');
-  assert.equal(wakes.length, 1, 'the origin wakes at once');
+  assert.equal(wakes.length, 1, 'the origin has a wake queued');
   assert.match(wakes[0].note ?? '', /^My part #1 "Answer the CEO" .* ended \(done\)\./);
 
   const first = w.splits.pendingResults('ag_ava', CHAT)!;
@@ -39,6 +36,29 @@ test('a part comes back on its own while its sibling works; the group closes onc
   const group = w.splits.list({ groupId })[0];
   assert.equal(group.status, 'gathered');
   assert.equal(w.wakes.list('ag_ava').length, 0);
+});
+
+test('quiet parts neither wake nor ride along; two notify finishes share a wake and late results arrive once', () => {
+  const w = world();
+  splitAndEnd(w, [part('Quiet'), part('A', { notify: true }), part('B', { notify: true }), part('Last')]);
+  const [quiet, a, b, last] = w.lanes.started;
+  w.lanes.end(quiet, 'done', { answer: 'Not yet.' });
+  assert.equal(w.wakes.list('ag_ava').length, 0);
+  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined);
+  w.lanes.end(a, 'done', { answer: 'First answer.' });
+  w.clock.advance(500);
+  assert.deepEqual(w.wakes.claim('ag_ava'), [], 'leave a short window for nearby finishes');
+  w.lanes.end(b, 'done', { answer: 'Second answer.' });
+  w.clock.advance(500);
+  assert.equal(w.wakes.claim('ag_ava').length, 1, 'the second finish does not postpone the first');
+  const first = w.splits.pendingResults('ag_ava', CHAT)!;
+  assert.deepEqual(first.splitIds, [a, b]);
+  assert.match(first.text, /First answer[\s\S]*Second answer/);
+  assert.doesNotMatch(first.text, /Not yet/);
+  w.lanes.end(last, 'done', { answer: 'Last answer.' });
+  w.splits.markGathered('run_next', first.splitIds);
+  assert.equal(w.wakes.claim('ag_ava').length, 1, 'a finish during the origin turn survives gathering');
+  assert.deepEqual(w.splits.pendingResults('ag_ava', CHAT)?.splitIds, [quiet, last]);
 });
 
 /** A step as the journal keeps it (tools/registry.ts, agents/turn-attempt.ts). */

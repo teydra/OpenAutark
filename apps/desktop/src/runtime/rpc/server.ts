@@ -31,12 +31,14 @@ import { isRequest } from '../../shared/api/protocol.ts';
 import type { ClientScope, RpcEvent, RpcRequest, RpcResponse, Topic } from '../../shared/api/protocol.ts';
 import { WorkforceError, toErrorData } from '../../shared/errors.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
+import type { LiveCall, PhoneRing } from '../../shared/model/call.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { allActivity } from '../chat/live.ts';
 import { withCaller } from './caller.ts';
 import { callLogOf } from '../calls/wiring.ts';
+import { liveForDevice, ringForDevice } from './ring-device.ts';
 import { callSignalFor } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
 import { parseFrame } from './connection.ts';
@@ -338,6 +340,12 @@ export class RpcServer {
       return;
     }
     if (!mayReceive(client.scope, topic, event, data)) return;
+    if (event === 'calls.live') {
+      const { calls } = data as { calls: LiveCall[] };
+      this.send(client, { event, data: { calls: liveForDevice(this.deps.services(), client.scope, calls) } });
+      return;
+    }
+    if (event === 'notify' && !ringForDevice(this.deps.services(), client.scope, (data as { call?: PhoneRing }).call)) return;
     const visible = visibleData(client.scope, event, data); // per-scope payload (an external agent's messages)
     this.send(client, visible === data ? (shared.frame ??= { event, data }) : { event, data: visible });
   }

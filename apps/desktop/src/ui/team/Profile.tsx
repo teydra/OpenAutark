@@ -27,7 +27,8 @@ import { RawContext, SystemPrompt } from './AgentTexts.tsx';
 import { Inline } from './Inline.tsx';
 import { Portrait } from './Portrait.tsx';
 import { managerOf, managerOptions } from './people-model.ts';
-import { existingProfileChat, mayEditCompany } from './profile-model.ts';
+import { chatsWith, mayEditCompany } from './profile-model.ts';
+import { chatTitle } from '../lib/chat-naming.ts';
 import { pcs, runsOn } from './runs-on.ts';
 
 type Member = { kind: 'agent'; agent: Agent } | { kind: 'person'; id: string };
@@ -46,9 +47,6 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
   }, [phone, search, props.conversationId]);
 
   const editable = !!agent && agent.archivedAt === undefined && mayEditCompany(session.value) && can('agents.update');
-  const existing = props.conversationId || id === HUMAN_ID ? undefined : existingProfileChat(conversations.value, id);
-  const message = agent ? agent.archivedAt === undefined && (!!existing || directReachable()) : !!existing;
-  const openChat = () => { if (existing && !directReachable()) go.chat(existing.id); else if (agent) void openDirect(id); else if (existing) go.chat(existing.id); };
   const savePerson = async (patch: { name?: string; title?: string }) => {
     try { upsertPerson(await rpc.call('people.save', { id, ...patch })); } catch (error) { toastError(error, 'Could not save'); }
   };
@@ -84,9 +82,7 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
           {agent && <AgentState agent={agent} />}
           {props.conversationId ? <button type="button" class="profile-row profile-action" onClick={() => setSearch(true)}>
             <Icon name="magnifying-glass" size={18} /><span>Search in this chat</span>
-          </button> : message && <button type="button" class="profile-row profile-action" onClick={openChat}>
-            <Icon name="chat-circle" size={18} /><span>Message</span>
-          </button>}
+          </button> : id !== HUMAN_ID && <Chats memberId={id} canStart={!!agent && agent.archivedAt === undefined} />}
           {agent && <>
             <Model agent={agent} editable={editable && can('models.setPolicy')} />
             <SystemPrompt key={agent.id} agent={agent} editable={editable} />
@@ -96,6 +92,25 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
           {props.children}
         </>}
       </div>
+    </section>
+  );
+}
+
+/** Every chat this member is in – a click opens it; with none yet, one row opens the default 1:1 (the runtime makes it). */
+function Chats({ memberId, canStart }: { memberId: string; canStart: boolean }) {
+  const chats = chatsWith(conversations.value, memberId);
+  const start = !chats.length && canStart && directReachable();
+  if (!chats.length && !start) return null;
+  return (
+    <section class="profile-chats" aria-label="Chats">
+      {chats.map((chat) => (
+        <button key={chat.id} type="button" class="profile-row" onClick={() => go.chat(chat.id)}>
+          <Icon name="chat-circle" size={18} /><span>{chatTitle(chat)}</span>
+        </button>
+      ))}
+      {start && <button type="button" class="profile-row profile-action" onClick={() => { void openDirect(memberId); }}>
+        <Icon name="chat-circle" size={18} /><span>Start a direct chat</span>
+      </button>}
     </section>
   );
 }

@@ -3,10 +3,9 @@
 // waveform sits in the action row's spacer) and one primary button: Send, disabled without content – a take that records or
 // is transcribed counts (feedback FCMWNZ0H 20.11.2026: Send stops it, waits for its words and sends them, an empty field too);
 // while it runs the + is an × that cancels it (composer/PlusCancel.tsx), the mic cell only shows its state.
-// Action row, fixed cells: [+] [spacer] [Model] [Mic] [Send] – nothing in it moves on a click (B-083: no Ultra cell –
+// Action row, fixed cells: [+] [spacer] [Mic] [Send] – nothing in it moves on a click (B-083: no Ultra cell –
 // the agent splits itself when it pays, owner 08.11.).
-// 04.12.2026 (A2): one composer, no variant – a task's room gets this whole composer with its frame, "+" menu and model
-// cell (the pick reaches the room's agent: its line carries the model hint, runtime/chat/service.ts); "+ › Task" there
+// 04.12.2026 (A2): one composer, no variant – a task's room gets this whole composer with its frame and "+" menu; "+ › Task" there
 // makes a part of the task (composer/slash.ts). Only the first caret differs: a task's room never takes it from its view.
 // How a message goes out: /important, /silent, or the Plus menu's and the Send button's right-click menu's "Send as important",
 // "Send silently" (with nothing to send yet: the draft's level). Plus › Secret opens the secret mode (settings/SecretRows.tsx
@@ -48,7 +47,6 @@ import { newId } from '../../shared/ids.ts';
 import { createTaskFromText, parseSlash, runSlash, sendMenuItems } from './composer/slash.ts';
 import { findToken, suggestionsFor, SuggestionList, useSuggestions } from './composer/Suggestions.tsx';
 import type { Suggestion } from './composer/Suggestions.tsx';
-import { ModelChip } from './composer/ModelChip.tsx';
 import { PlusMenu } from './composer/PlusMenu.tsx';
 import { useRecordSlot } from './composer/RecordBar.tsx';
 import { isMedia, uploadMedia } from './composer/record-take.ts';
@@ -57,7 +55,7 @@ import { useAutoHeight } from '../lib/field/auto-height.ts';
 import { MicCell, targetOf, useDictationField } from '../lib/field/MicCell.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { Wave, WAVE_FIELD, waveState } from '../lib/field/Wave.tsx';
-import { mentionsIn, targetAgent } from './composer/target.ts';
+import { mentionsIn } from './composer/target.ts';
 import { composerControls } from './composer/controls.ts';
 import type { SpanMark } from '../../shared/voice/marks.ts';
 import { markAt } from './composer/draft-marks.ts';
@@ -92,7 +90,6 @@ export function Composer(props: { chat: ConversationSummary }) {
   const preparingSend = useRef(false);
   const [dragOver, setDragOver] = useState(false);
   const [secretOpen, setSecretOpen] = useState(false);
-  const [modelSignal, setModelSignal] = useState(0);
   const suggest = useSuggestions();
   const record = useRecordSlot(chat.id, (files) => void addFiles(files)); // F23: the RecordBar, the camera input
   const isDictating = dictating.value === chat.id;
@@ -212,7 +209,6 @@ export function Composer(props: { chat: ConversationSummary }) {
         const originalText = draft.peek().text;
         const clear = await runSlash(slash, {
           chat,
-          openModelMenu: () => setModelSignal(Date.now()),
           setLevel: (next) => updateDraft(chat.id, { level: next }),
           send: (rest, options) => { sent = true; return dispatch(rest, options?.level ?? draft.peek().level); },
         });
@@ -253,7 +249,6 @@ export function Composer(props: { chat: ConversationSummary }) {
     else if (await createTaskFromText(chat, body)) updateDraft(chat.id, { text: '', replyTo: undefined }); // in a task's room: a part of it
   };
 
-  const agentId = targetAgent(text, chat, replyTo);
   const placeholder = composerPlaceholder(chat); // a task's thread: "Write about <task>…"
 
   const controls = composerControls({ hasContent, dictating: isDictating, transcribing: transcribingHere });
@@ -314,7 +309,6 @@ export function Composer(props: { chat: ConversationSummary }) {
             ...sendActions,
           }} />
           <div class="composer-spacer"><Wave state={waveState(chat.id)} look={WAVE_FIELD} class="dictation-wave" /></div>
-          <ModelChip chat={chat} agentId={agentId} openSignal={modelSignal} />
           <MicCell draftKey={chat.id} onToggle={() => void (dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current)))} />
           {primary}
         </div>

@@ -35,6 +35,7 @@ button.profile-row:hover, .profile-report:hover, .profile-portrait:hover { backg
 .profile-end { color: var(--muted); margin-inline-start: auto; flex: none; }
 .profile-action { border: 1px solid var(--line); padding-inline: 11px; color: var(--muted); border-radius: 10px; }
 .profile-action + .profile-action { margin-top: 6px; }
+.profile-chats { margin-bottom: 8px; }
 .profile-divider { border-top: 1px solid var(--line); margin-top: 12px; }
 .profile-reports { padding: 12px 5px; color: var(--muted); }
 .profile-reports > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }

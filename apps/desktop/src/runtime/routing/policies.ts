@@ -1,27 +1,22 @@
 // An agent's model and effort, and where they are stored:
 //   agent        → agents.model_policy (org.update, model.set): `pin` is the agent's model and `pinBy` who set it, `effort`,
 //                  `account` the account it chose to run on, `avoid` models it never gets
-//   chat + agent → conversation.settings.modelHints / efforts / temperatures[agentId] – the person's suggestion in the chat
-//                  (the composer chip): information for the AI, never a route
-//   global       → kv ns 'routing', key 'default_policy' – effort and avoid for every agent; the default model is the
+//   chat         → none: a chat carries no model choice (15.12.2026); the agent's own model or the AI's own pick decides
+//   global      → kv ns 'routing', key 'default_policy' – effort and avoid for every agent; the default model is the
 //                  Work use, Settings.routing.work (a global setPolicy with a pin writes it there)
-// Owns: validation of ModelPolicy input, set per scope, the PolicyApi factory for RPC, chatChoice and effectivePolicy.
-// Never: routes (router.ts does) or lets the chat choice route.
+// Owns: validation of ModelPolicy input, set per scope, the PolicyApi factory for RPC and effectivePolicy.
+// Never: routes (router.ts does).
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { PolicyApi } from '../rpc/extras.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Effort, ModelInfo, ModelPolicy } from '../../shared/model/providers.ts';
-import type { Message } from '../../shared/model/chat.ts';
-import { addressedAgents } from '../chat/sticky-model.ts';
-import { newestPersonLine } from '../chat/person-line.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { KvRepo } from '../store/kv.ts';
 import { normalizeEffort } from '../models/efforts.ts';
 
 export interface PolicyScope {
   agentId?: string;
-  conversationId?: string;
 }
 
 export const POLICY_NS = 'routing';
@@ -31,7 +26,6 @@ const COST_MODES: ReadonlySet<string> = new Set(['economy', 'balanced', 'best'])
 const MAX_LIST = 50;
 const MAX_ID = 200;
 const MAX_NAME = 80;
-const MAX_TEMPERATURE = 2;
 
 function bad(message: string): never {
   throw new WorkforceError('bad_request', message);
@@ -98,12 +92,6 @@ function setBy(value: unknown): ModelPolicy['pinBy'] {
   return { name, at: raw.at, ...(raw.self === true ? { self: true } : {}) };
 }
 
-/** The single agent of a chat when a client names only the conversation (1:1 composer). */
-function soleAgent(services: RuntimeServices, conversationId: string): string | undefined {
-  const agents = services.chats.members(conversationId).filter((member) => member.kind === 'agent' && !member.leftAt);
-  return agents.length === 1 ? agents[0].memberId : undefined;
-}
-
 /** The global default policy (or undefined); a pin is no part of it (the Work use is). */
 export function defaultPolicy(services: RuntimeServices): ModelPolicy | undefined {
   const stored = new KvRepo(services.db).get<ModelPolicy>(POLICY_NS, DEFAULT_POLICY_KEY);
@@ -114,48 +102,9 @@ export function defaultPolicy(services: RuntimeServices): ModelPolicy | undefine
   } catch { return undefined; }
 }
 
-/**
- * The person's suggestion for one agent in one chat (the composer chip): the model (modelHints, else an older chat's
- * `models` entry), the effort and the temperature (0..2) – information for the AI, never a route ('auto' = none).
- */
-export function chatChoice(services: RuntimeServices, conversationId: string | undefined, agentId: string): { pin?: string; effort?: Effort; temperature?: number } {
-  if (!conversationId) return {};
-  const settings = services.chats.get(conversationId)?.settings;
-  const pin = settings?.modelHints?.[agentId] ?? settings?.models?.[agentId];
-  const effort = settings?.efforts?.[agentId] === 'auto' ? undefined : normalizeEffort(settings?.efforts?.[agentId]);
-  const temperature = settings?.temperatures?.[agentId];
-  const warmth = typeof temperature === 'number' && temperature >= 0 && temperature <= MAX_TEMPERATURE ? { temperature } : {};
-  return { pin: typeof pin === 'string' && pin && pin !== 'auto' ? pin : undefined, effort, ...warmth };
-}
-
-type LineChoice = { pin?: string; effort?: Effort; temperature?: number };
-
-/**
- * 26.11.2026: what the person picked in the composer for ONE message, read off that line (meta.modelHint, stamped when the
- * line was sent – chat/sticky-model.ts; the chat's own pick is gone by then). Only for an agent the line addresses (a
- * mention, a reply, else the lead); {} on any other line, in Auto and where the line cannot be read.
- */
-export function lineChoice(services: RuntimeServices, line: Pick<Message, 'conversationId' | 'authorKind' | 'kind' | 'meta' | 'mentions'> | undefined, agentId: string): LineChoice {
-  const tag = line?.authorKind === 'human' && line.kind === 'text' ? line.meta?.modelHint : undefined;
-  if (!line || !tag) return {};
-  try {
-    if (!addressedAgents(line, services.chats.members(line.conversationId)).includes(agentId)) return {};
-  } catch { return {}; }
-  const effort = tag.effort && tag.effort !== 'auto' ? normalizeEffort(tag.effort) : undefined;
-  const warmth = typeof tag.temperature === 'number' && tag.temperature >= 0 && tag.temperature <= MAX_TEMPERATURE ? { temperature: tag.temperature } : {};
-  return { pin: typeof tag.modelId === 'string' && tag.modelId && tag.modelId !== 'auto' ? tag.modelId : undefined, effort, ...warmth };
-}
-
-/** `lineChoice` of the person's newest line in a chat – for a turn that has no line of its own in hand. */
-export function newestLineChoice(services: RuntimeServices, conversationId: string | undefined, agentId: string): LineChoice {
-  try { return lineChoice(services, newestPersonLine(services, conversationId), agentId); } catch { return {}; }
-}
-
 export function setPolicy(services: RuntimeServices, scope: PolicyScope, policy: ModelPolicy): void {
   const clean = cleanPolicy(policy);
-  const conversationId = scope.conversationId || undefined;
-  const agentId = scope.agentId || (conversationId ? soleAgent(services, conversationId) : undefined);
-  if (conversationId && !agentId) bad('Choose which agent this model choice is for.');
+  const agentId = scope.agentId || undefined;
 
   if (!agentId) {
     // One default model (the Work use) and the cost mode Settings shows, both in settings.json.
@@ -167,23 +116,7 @@ export function setPolicy(services: RuntimeServices, scope: PolicyScope, policy:
     return;
   }
   if (!services.org.get(agentId)) throw new WorkforceError('not_found', 'This agent does not exist.');
-  if (!conversationId) {
-    services.org.update(agentId, { modelPolicy: clean });
-    return;
-  }
-  // Chat scope stores only the composer choice; the maps are replaced whole (shallow settings merge).
-  const conversation = services.chats.get(conversationId);
-  if (!conversation) throw new WorkforceError('not_found', 'This chat does not exist.');
-  const models = { ...(conversation.settings.models ?? {}) };
-  const efforts = { ...(conversation.settings.efforts ?? {}) };
-  if (clean.pin) models[agentId] = clean.pin;
-  else delete models[agentId];
-  if (clean.effort) efforts[agentId] = clean.effort;
-  else delete efforts[agentId];
-  // SG: the chat choice is replaced whole – the agent's soft hint goes too, so a later "no pin" never revives it.
-  const hints = conversation.settings.modelHints;
-  const modelHints = hints && agentId in hints ? Object.fromEntries(Object.entries(hints).filter(([id]) => id !== agentId)) : undefined;
-  services.chats.update(conversationId, { settings: { models, efforts, ...(modelHints ? { modelHints } : {}) } }, 'human');
+  services.org.update(agentId, { modelPolicy: clean });
 }
 
 /** RPC surface (`models.setPolicy`). A model chosen applies from the agent's next turn. */

@@ -14,7 +14,7 @@ import type { ChatService, OrgService } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import type { ConversationRepo } from './conversation-repo.ts';
 import { pickLead } from './lead.ts';
-import { cleanSettings } from './sticky-model.ts';
+import { cleanSettings } from './clean-settings.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import { activePerson } from '../people/repo.ts';
 

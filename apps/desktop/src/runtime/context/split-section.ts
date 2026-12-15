@@ -82,7 +82,7 @@ export function splitSection(agent: Pick<Agent, 'name'>, facts: SplitFacts): str
 }
 
 export const ACTIVE_HEADER = '## My parts';
-export const ACTIVE_TAIL = 'Their notes reach me as they come; each part comes back to me on its own as soon as it ends – its last words and what it did. '
+export const ACTIVE_TAIL = 'Questions reach me right away. Parts marked notify return early, the rest together. '
   + 'agents.split_tell talks to them, agents.split_results {steps} shows more of what one does.';
 const LINE_CHARS = 640;
 /** A working part's newest steps shown here (owner 13.11.2026: "was die gerade sagen … nicht Kontext überfüllt"). */

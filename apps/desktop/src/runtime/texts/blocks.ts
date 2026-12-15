@@ -178,9 +178,9 @@ function humanBlock(s: RuntimeServices, agent: Agent): TextBlock {
   return { id: 'human', title: 'From you (HUMAN.md)', level: 'agent', text, standard: '', file: path.join(agentFolder(s.paths.data, agent.id), 'HUMAN.md'), levels: ['agent'] };
 }
 
-/** The agent's editable texts in the order they stand in its prompt. */
+/** The agent's editable texts in the order they stand in its prompt: the standard, the company's lines on top of it (company-wide), then its own. */
 function agentBlocks(s: RuntimeServices, agent: Agent): TextBlock[] {
-  const blocks = [howBlock(s, agent), systemBlock(s, agent)];
+  const blocks = [howBlock(s, agent), companyBlock(s, 'company-how'), systemBlock(s, agent)];
   if (trustHere(s)) for (const topic of TRUST_TOPICS) blocks.push(securityBlock(s, agent, topic));
   blocks.push(languageBlock(s, agent), humanBlock(s, agent));
   return blocks;

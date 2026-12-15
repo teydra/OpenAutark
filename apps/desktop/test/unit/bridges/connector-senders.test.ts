@@ -86,12 +86,12 @@ test('silent posts quietly; important needs a trusted token; the minute limit co
   assert.equal(s.f.chats.members(s.chat.id).some((m) => m.memberId.endsWith(':late:Late')), false, 'a refused send adds no sender');
 });
 
-test('the external view keeps the model tag and a status line, nothing else of meta', () => {
+test('the external view keeps a status line, nothing else of meta', () => {
   const message = {
     id: 'msg_1', conversationId: 'ch_1', seq: 1, authorId: HUMAN_ID, authorKind: 'human', kind: 'text', body: 'Use the big one', attachments: [], mentions: [],
     priority: 'normal', state: 'final', silent: false, runId: 'run_1', createdAt: 1,
-    meta: { modelHint: { modelId: 'opus', effort: 'high' }, secrets: ['sec_1'], model: 'x' },
+    meta: { status: { type: 'note', text: 'Working' }, secrets: ['sec_1'], model: 'x' },
   } as Message;
-  assert.deepEqual(externalMessage(message).meta, { modelHint: { modelId: 'opus', effort: 'high' } });
+  assert.deepEqual(externalMessage(message).meta, { status: { type: 'note', text: 'Working' } });
   assert.equal(externalMessage(message).runId, undefined);
 });

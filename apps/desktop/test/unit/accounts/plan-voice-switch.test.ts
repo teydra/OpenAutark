@@ -35,7 +35,7 @@ test('the voice offer without a usable plan says what is really missing, and whe
   };
   const login = { id: 'acc_codex', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', priority: 1, home: true };
   assert.equal(whyWith([]), 'needs a ChatGPT plan login in Settings › Models');
-  assert.equal(whyWith([{ ...login, planVoice: false }]), `turn on "${PLAN_VOICE_LABEL}" in Settings › Calls`);
+  assert.equal(whyWith([{ ...login, planVoice: false }]), `turn on "${PLAN_VOICE_LABEL}" in Settings › Models`);
   // the switch is on but the login itself is off: never "turn on" a switch that is already on
   assert.equal(whyWith([{ ...login, planVoice: true, enabled: false }]), 'Live voice can\'t run while this ChatGPT account is switched off – switch it on under Models.', 'the menu says it in the switch row\'s own words');
   assert.equal(whyWith([{ ...login, planVoice: true, state: 'needs_login' }]), 'Live voice can\'t run while this ChatGPT account is signed out – sign in again.');

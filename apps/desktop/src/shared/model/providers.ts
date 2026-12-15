@@ -225,6 +225,11 @@ export interface ModelInfo {
   smarts?: number;
   /** 08.12.2026: Artificial Analysis' intelligence index (the daily model rating feed), beside our smarts; undefined when AA lists no such model. */
   aaIndex?: number;
+  /** Artificial Analysis intelligence at explicitly measured reasoning levels only. */
+  aaByEffort?: Partial<Record<Effort, number>>;
+  /** USD per Artificial Analysis Intelligence Index task, not the cost of a user's task. */
+  aaCostByEffort?: Partial<Record<Effort, number>>;
+  aaTaskCost?: number; // only for an AA row without a named effort
   /** 08.12.2026: our own practice line for the model ("Good for: … Not for: …", the priors' note). */
   note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */
@@ -264,9 +269,9 @@ export interface RouteDecision {
   effort: Effort;
   category: string;
   reason: string; // short human-readable explanation ("video animation · Opus strongest prior")
-  by: 'pin' | 'rules' | 'decision-model' | 'fallback' | 'previous' | 'hint'; // 'hint' (SG): the chat's model suggestion, shared/model/model-guide.ts
+  by: 'pin' | 'rules' | 'decision-model' | 'fallback' | 'previous';
   alternatives: string[]; // next candidates (failover order)
-  /** B-083: the temperature this turn asks for (the agent's own request, else the person's suggestion in the chat); undefined = the model's own. */
+  /** B-083: the temperature this turn asks for (the agent's own request); undefined = the model's own. */
   temperature?: number;
 }
 

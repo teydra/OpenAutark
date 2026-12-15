@@ -52,14 +52,14 @@ A topic the token may not hear stays silent. A connector token hears only `chat:
 | `chats.get` | `{id}` | Owner, devices, connector (its chat) |
 | `chats.direct` | `{memberId}`: the default 1:1 with an agent or person, created on first use | Owner, devices |
 | `messages.list` | `{conversationId, beforeSeq?, limit?}`: oldest first; a connector gets ≤ 100 | Owner, devices, connector |
-| `messages.send` | `{conversationId, body, attachments?, mentions?, replyTo?, priority?, silent?, model?, pin?, clientId?}` | Owner, devices (as the owner), connector (see below) |
+| `messages.send` | `{conversationId, body, attachments?, mentions?, replyTo?, priority?, silent?, clientId?}` | Owner, devices (as the owner), connector (see below) |
 | `files.upload` | `{name, dataBase64, mime?}`: returns `{id, …}` to use as `attachments: [{fileId}]` | Owner, devices, connector (≤ 2 MB per file, 10 per minute, 20 MB per hour) |
 | `events.subscribe` / `events.unsubscribe` | `{topics}` | Everyone, filtered as above |
 | `chats.export` | See [Chat folders](#chat-folders) | Owner, devices over https or the tailnet |
 
 This table is checked against `rpc.methods` (`test/unit/rpc/external-protocol-doc.test.ts`): "devices" means every paired phone or browser, "over https" a method marked `secure`, "connector" one with a connector variant.
 
-`clientId` makes a send idempotent: the same id returns the same message. `model` is a recommendation stored as the message's model tag (`meta.modelHint`). `pin: true` pins it for the addressed agent.
+`clientId` makes a send idempotent: the same id returns the same message. A chat carries no model choice: the agent's own model decides.
 
 **Connector sends.** A connector posts as its member, at most 10 messages a minute for the token and all its senders together. It may add:
 
@@ -99,7 +99,7 @@ The added fields `author`, `chat` and `level` come on `GET /events`, and on `/ws
 - `state` (`streaming`, `final`, `failed` or `stopped`)
 - `meta`, `createdAt`, `editedAt?` (times in ms since 1970)
 
-For a connector, `runId` is left out, and `meta` keeps only a status line's `{type, text}` and the model tag `modelHint`.
+For a connector, `runId` is left out, and `meta` keeps only a status line's `{type, text}`.
 
 ## Chat folders
 
@@ -130,7 +130,7 @@ Each line in a month file holds these fields:
 - `body` (secrets redacted)
 - `attachments`, `mentions?`, `replyTo?`, `taskId?`
 - `state?` (`failed` or `stopped`; absent when final)
-- `meta? {model?, modelHint?, status?, imported?}` (`imported`: a line an earlier chat import brought to this PC)
+- `meta? {model?, status?, imported?}` (`imported`: a line an earlier chat import brought to this PC)
 - `createdAt`, `editedAt?`
 
 The folder name follows the chat's title and ends with the last 8 characters of the chat id. That ending stays when the title changes, so two folders of one chat are found by it (and by `id` in `chat.json`). Two folders of one chat, say from two PCs, join by message `id`: each line once, the later `editedAt` wins, ordered by `createdAt`, since every PC counts its own `seq`.

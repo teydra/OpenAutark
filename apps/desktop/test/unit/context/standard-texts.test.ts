@@ -21,7 +21,7 @@ const BOTH: Array<[string, string]> = [['agent', AGENT], ['manager', LEAD]];
 test('the standard is at most 8 KB, its parts in reading order', () => {
   assert.ok(Buffer.byteLength(RAW, 'utf8') <= 8000, `${Buffer.byteLength(RAW, 'utf8')} bytes`);
   for (const [kind, text] of BOTH) {
-    const order = ['# How I work', '## Getting it done', '## Thinking', '## Writing', '## Splitting and briefing', kind === 'manager' ? '## Leading' : '## Doing my part', '## Where things are', '## My role', '## What I have here'];
+    const order = ['# How I work', '## Getting it done', '## Thinking', '## Writing', '## Splitting and briefing', '## Models and effort', kind === 'manager' ? '## Leading' : '## Doing my part', '## Where things are', '## My role', '## What I have here'];
     const at = order.map((heading) => text.indexOf(heading));
     assert.ok(at.every((index) => index >= 0), `${kind}: ${order.filter((_, i) => at[i] < 0).join(', ')} missing`);
     assert.deepEqual([...at].sort((a, b) => a - b), at, `${kind}: in reading order`);

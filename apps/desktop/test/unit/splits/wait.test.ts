@@ -26,6 +26,7 @@ import { WAIT_MS } from '../../../src/runtime/splits/wait.ts';
 import { HUB_CALL_MS } from '../../../src/runtime/engines/claude/lean.ts';
 import { STALL_TOOL_MS } from '../../../src/runtime/agents/stall-watch.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
+import { threadKey } from '../../../src/shared/model/origin.ts';
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
 import { agent } from '../chat/harness.ts';
 import { CHAT, PARENT, part, world, type World } from './fixture.ts';
@@ -142,22 +143,38 @@ test('a waiting turn cut for another reason leaves its parts working; they come 
   assert.deepEqual(w.splits.list({ groupId })[0].splits.map((split) => split.status), ['running', 'running']);
   assert.equal(w.lanes.stopped.length, 0, 'no lane was aborted');
   w.lanes.end(w.lanes.started[0], 'done', { answer: 'Four drone files lie on D:.' });
-  assert.equal(w.wakes.list('ag_ava').length, 1, 'nobody waits any more: the part wakes its origin');
+  assert.equal(w.wakes.list('ag_ava').length, 0, 'unmarked parts stay quiet until the final collection');
+  w.lanes.end(w.lanes.started[1], 'done', { answer: 'Twelve videos.' });
+  assert.equal(w.wakes.list('ag_ava').length, 1);
 });
 
-test('a part that ended while the call waited, then the call is cut: its origin wakes for it at once, with the notes', async () => {
+test('a question arriving while the waiting call is cut wakes the origin even without finished parts', async () => {
   const w = world();
   const { splitIds } = waiting(w);
   const stop = new AbortController();
   const result = w.splits.waitFor({ agentId: 'ag_ava', runId: PARENT, splitIds, signal: stop.signal });
-  assert.equal(w.splits.tellWaiting(splitIds[1], 'Halfway through the channel.'), true);
-  w.lanes.end(w.lanes.started[0], 'done', { answer: 'Four drone files lie on D:.' });
-  stop.abort(lease()); // the hub's lease, a client cancel, an urgent cut - not the person
+  stop.abort(lease());
+  assert.equal(w.splits.tellWaiting(splitIds[1], 'Which channel?'), true);
   assert.equal((await result).ended, 'stopped');
   const wakes = w.wakes.list('ag_ava');
-  assert.equal(wakes.length, 1, 'the ended part reaches its origin');
-  assert.match(wakes[0].note ?? '', /ended \(1 done\)[\s\S]*Halfway through the channel\./);
-  assert.deepEqual(w.splits.pendingResults('ag_ava', CHAT)?.splitIds, [splitIds[0]]);
+  assert.equal(wakes.length, 1);
+  assert.match(wakes[0].note ?? '', /Which channel/);
+});
+
+test('notify ends the wait early; quiet results are gathered only with the last part', async () => {
+  const w = world();
+  const parts = [part('Quiet'), part('First', { notify: true }), part('Last')];
+  const result = caller(w, new AbortController().signal)(splitTool, { goal: 'Check', parts, wait: true });
+  const [quiet, first, last] = w.lanes.started;
+  w.lanes.end(quiet, 'done', { answer: 'A quiet result.' });
+  w.lanes.end(first, 'done', { answer: 'Start now.' });
+  const waited = await result;
+  assert.match(waited.text, /Start now/);
+  assert.doesNotMatch(waited.text, /A quiet result/);
+  assert.equal(w.wakes.list('ag_ava').length, 0);
+  w.splits.afterParentTurn(PARENT, 'done');
+  w.lanes.end(last, 'done', { answer: 'All done.' });
+  assert.deepEqual(w.splits.pendingResults('ag_ava', threadKey({}))?.splitIds, [quiet, last]);
 });
 
 test('a call that outlives its failed turn: its wait ends with the turn, and the parts wake their origin', async () => {
@@ -198,13 +215,14 @@ test('a line for the waiting turn ends its wait with what is there; the parts go
   w.splits.endWait(PARENT); // dispatcher: a person's line, an important line, a call voice's 'now'
   const waited = await result;
   assert.equal(waited.ended, 'early');
-  assert.match(waited.text, /### #1 Look on D: – done[\s\S]*### #2 List the channel – still running/);
+  assert.doesNotMatch(waited.text, /Four drone files/);
+  assert.match(waited.text, /### #2 List the channel – still running/);
   assert.ok(waited.text.endsWith(STILL_WORKING));
   assert.equal(w.lanes.stopped.length, 0, 'the parts go on');
   w.splits.afterParentTurn(PARENT, 'done');
   w.lanes.end(w.lanes.started[1], 'done', { answer: 'Twelve videos.' });
   assert.equal(w.wakes.list('ag_ava').length, 1, 'the second part returns on its own');
-  assert.deepEqual(w.splits.pendingResults('ag_ava', CHAT)?.splitIds, [splitIds[1]]);
+  assert.deepEqual(w.splits.pendingResults('ag_ava', CHAT)?.splitIds, splitIds);
   assert.equal(w.splits.list({ groupId })[0].status, 'settled');
 });
 
@@ -247,9 +265,8 @@ test('a part\'s note to its origin rides in the waiting call\'s result', async (
   assert.deepEqual(told.data, { ok: true, to: 'origin', note: 'my origin reads it in the result of the call it waits in' });
   assert.equal(w.wakes.list('ag_ava').length, 0, 'a waiting origin is not woken for a note');
 
-  w.lanes.end(w.lanes.started[0], 'done', { answer: 'The card is on D:.' });
-  w.lanes.end(w.lanes.started[1], 'done', { answer: 'Twelve videos.' });
   const waited = await result;
+  assert.equal(waited.ended, 'early', 'the origin can answer while the part is still working');
   assert.ok(waited.text.includes(`${TOLD_WAITING}\n- My part #1 “Look on D:”`), waited.text);
   assert.match(waited.text, /tells me: The drone card is on D:, 40 videos\./);
   assert.equal(w.splits.tellWaiting(splitIds[0], 'too late'), false, 'nobody waits any more');
@@ -262,7 +279,7 @@ test('at the wait\'s bound the call answers with what is there; the rest comes b
   w.lanes.end(w.lanes.started[0], 'done', { answer: 'Four drone files lie on D:.' });
   const waited = await result;
   assert.equal(waited.ended, 'early');
-  assert.match(waited.text, /### #1 Look on D: – done[\s\S]*Four drone files lie on D:\./);
+  assert.doesNotMatch(waited.text, /Four drone files/);
   assert.match(waited.text, /### #2 List the channel – still running/);
   assert.ok(waited.text.endsWith(STILL_WORKING), waited.text);
 
@@ -271,7 +288,7 @@ test('at the wait\'s bound the call answers with what is there; the rest comes b
   w.lanes.end(w.lanes.started[1], 'done', { answer: 'Twelve videos on the channel.' });
   assert.equal(w.wakes.list('ag_ava').length, 1, 'the part that was still working returns on its own');
   const pending = w.splits.pendingResults('ag_ava', CHAT)!;
-  assert.deepEqual(pending.splitIds, [splitIds[1]], 'only the part the call did not bring back');
+  assert.deepEqual(pending.splitIds, splitIds, 'both quiet parts come back at the end');
   assert.match(pending.text, /### #2 List the channel – done/);
 });
 
@@ -297,7 +314,7 @@ test('four parts of mine run at once while the call waits; it holds until the fi
 
 test('the tool: wait is a boolean of its own, the parts start inside the call and it answers with their results', async () => {
   const schema = splitTool.inputSchema as { properties: Record<string, { type?: string }>; additionalProperties?: boolean; required: string[] };
-  assert.deepEqual(schema.properties.wait, { type: 'boolean', description: 'true: they start now and this call answers with what each of them brought back.' });
+  assert.deepEqual(schema.properties.wait, { type: 'boolean', description: 'true: start now and return results in this call.' });
   assert.equal(schema.additionalProperties, false, 'nothing else reaches the service');
   assert.deepEqual(schema.required, ['goal', 'parts'], 'a split without wait is unchanged');
 

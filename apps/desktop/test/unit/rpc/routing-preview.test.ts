@@ -62,13 +62,13 @@ test('the model my session is on continues in the preview like in the turn; with
   const then = await h.turn('ch_main');
   assert.deepEqual([fresh.modelId, fresh.effort, fresh.by], [then.modelId, then.effort, then.by]);
 });
-test('a chat with a suggestion: the preview is what runs – the chat\'s choice never routes (13.11.2026), its last run continues', async () => {
+test('a chat: the preview is what runs – a chat carries no model choice (15.12.2026), its last run continues', async () => {
   const h = await previewSetup([run('run_1', 'ch_chip', LUNA, 'low', 'pin')]);
   h.session(LUNA);
-  h.addChat('ch_chip', [VERA], { modelHints: { [VERA]: OPUS }, efforts: { [VERA]: 'max' } });
+  h.addChat('ch_chip', [VERA]);
   const plain = await h.preview({ conversationId: 'ch_chip' });
   const auto = await h.preview({ conversationId: 'ch_chip', ignorePin: true });
-  assert.deepEqual([plain.modelId, plain.by], [LUNA, 'previous'], 'not the suggested Opus');
+  assert.deepEqual([plain.modelId, plain.by], [LUNA, 'previous']);
   assert.notEqual(plain.effort, 'max');
   assert.deepEqual([auto.modelId, auto.effort, auto.by], [plain.modelId, plain.effort, plain.by], 'in a chat ignorePin changes nothing');
   const next = await h.turn('ch_chip');

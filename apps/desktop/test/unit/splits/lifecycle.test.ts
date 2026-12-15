@@ -43,13 +43,13 @@ test('a group waits for the end of the turn that split, then its parts run on la
   assert.equal(running.split.run?.status, 'running', 'the view joins the split run');
 });
 
-test('each part wakes its origin as it ends (one coalesced wake while unclaimed); settled once every part ended, cost summed', () => {
+test('notify parts wake their origin as they end (one coalesced wake while unclaimed); settled once every part ended, cost summed', () => {
   const w = world();
-  const groupId = splitAndEnd(w, [part('A'), part('B'), part('C')]);
+  const groupId = splitAndEnd(w, [part('A', { notify: true }), part('B', { notify: true }), part('C')]);
   const [a, b, c] = w.lanes.started;
   w.lanes.end(a, 'done', { answer: 'Result A', costUsd: 0.01 });
   w.lanes.end(b, 'failed', { error: 'The model refused.' });
-  assert.equal(w.wakes.list('ag_ava').length, 1, 'the first part to end wakes its origin at once (owner 13.11.2026)');
+  assert.equal(w.wakes.list('ag_ava').length, 1, 'both notify parts queue just one wake');
   const runC = w.lanes.end(c, 'done', { answer: 'Result C', costUsd: 0.02 });
   const wakes = w.wakes.list('ag_ava');
   assert.equal(wakes.length, 1, 'still one wake: unclaimed, the returns and the group end coalesce');

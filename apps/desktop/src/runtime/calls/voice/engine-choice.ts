@@ -57,7 +57,7 @@ export const REALTIME_OFF_WHY = 'paid voices are off – ask the AI to allow pai
 export function planOffWhy(accounts: readonly Account[]): string {
   const logins = accounts.filter((account) => account.provider === 'codex');
   if (!logins.length) return 'needs a ChatGPT plan login in Settings › Models';
-  if (!logins.some((account) => account.planVoice)) return `turn on "${PLAN_VOICE_LABEL}" in Settings › Calls`;
+  if (!logins.some((account) => account.planVoice)) return `turn on "${PLAN_VOICE_LABEL}" in Settings › Models`;
   return logins.map(planVoiceOffLine).find((line) => line) ?? 'needs a ChatGPT plan login in Settings › Models';
 }
 

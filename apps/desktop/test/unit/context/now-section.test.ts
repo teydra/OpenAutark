@@ -75,10 +75,3 @@ test("Halb 21.11.2026: my context's size from my session's own count, rounded to
   assert.ok(!sizeOf(undefined).includes('My context'), 'no count yet');
   assert.ok(!sizeOf(300_000, 'split:spl_1').includes('My context'), 'a part starts small and ends');
 });
-
-test("13.11.2026: the person's suggestion in this chat is not in \"## Now\" – it stands on their line (context/render.ts)", () => {
-  const f = fixture();
-  const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: 'human' });
-  f.chats.update(chat.id, { settings: { modelHints: { [f.vid.id]: 'codex:luna' }, efforts: { [f.vid.id]: 'high' }, temperatures: { [f.vid.id]: 0.4 } } }, 'human');
-  assert.doesNotMatch(nowOf(f, { conversationId: chat.id }), /suggest/);
-});

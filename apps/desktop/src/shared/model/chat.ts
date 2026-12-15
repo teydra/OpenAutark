@@ -28,9 +28,6 @@ export interface ConversationSettings {
   defaultRoom?: true;
   notifications?: NotificationLevel;
   sound?: boolean;
-  /** Sticky model choice per member agent (agentId → model id or 'auto'). */
-  models?: Record<string, string>;
-  efforts?: Record<string, string>;
   mode?: string; // active mode for this chat (status line on change)
   image?: string; // file id or emoji for groups
   hiddenFromList?: boolean; // agent-only work groups ("Team activity")
@@ -158,9 +155,6 @@ export interface SendMessageInput {
   mentions?: string[];
   priority?: 'normal' | 'important';
   replyTo?: string;
-  /** Suggested model for the addressed agent (a hint stored on the message as meta.modelHint and as the chat's model hint); 'auto' clears; pin: true pins it. */
-  model?: string;
-  effort?: string;
   /** The sender's key for this line: a message id it made, or any key of its own (runtime/chat/message-repo.ts
    *  messageIdFor). The same key again is the same message on every PC. */
   clientId?: string;
@@ -261,17 +255,6 @@ export function directPair(settings: ConversationSettings, active: ReadonlyArray
 
 export interface SendMessageInput {
   silent?: boolean; // quiet: lands in the history, wakes only @mentioned members, never unread or pushed
-  pin?: boolean; // with `model`: pin it for the addressed agent instead of a hint (K6)
-}
-
-/**
- * K6: what the person picked in the composer for this one message – a recommendation for whoever takes the work; `pinned`:
- * pinned for the addressed agent. 0.3.21: the pick applies to this message only (chat/sticky-model.ts takes it off the chat
- * when the message is sent), so the message carries all of it: a model and/or an effort and/or a temperature.
- */
-export interface ModelTag { modelId?: string; effort?: string; temperature?: number; pinned?: boolean }
-export interface MessageMeta {
-  modelHint?: ModelTag; // the model asked for with this message – a recommendation for whoever takes the work, shown small under it; absent = Auto
 }
 
 // ------------------------------------------------------------------ a run's step

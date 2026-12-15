@@ -94,7 +94,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   // D15: the own lines the agent's live voice said in a call (the newest few) – what the person was told.
   const voiced = new Set(settled.filter((message) => own(message) && liveVoiceLine(message)).slice(-MAX_VOICE_LINES));
   const visible = settled.filter((message) => !own(message) || voiced.has(message));
-  const freshLines = renderMessages(ctx, visible, { texts, images: true, suggestions: true }); // the person's suggestion rides on their new lines (render.ts suggestionTag)
+  const freshLines = renderMessages(ctx, visible, { texts, images: true, fresh: true }); // the person's new lines arrive whole
   // Same for a message whose attached file text is still being extracted: the next delta
   // shows it again with the text (a native session would otherwise never receive it).
   if (freshLines.pendingSeq !== undefined) lastSeq = Math.min(lastSeq, freshLines.pendingSeq - 1);

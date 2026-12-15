@@ -32,7 +32,7 @@ import type { SplitCreateContext, SplitProgress, SplitRunEnd, SplitService } fro
 import { BUSY_GROUPS, LIVE_SPLITS, OPEN_GROUPS, SplitCore, isTerminal, type SplitServiceDeps } from './core.ts';
 import { checkCreate, checkTune, type CheckedPart } from './validate.ts';
 import { SplitRunner } from './runner.ts';
-import { coalesceKey, markGathered, pendingResults, results, wakeUnread, waitedResults } from './gather.ts';
+import { cancelSplitWakes, visible, markGathered, pendingResults, results, wakeUnread, waitedResults } from './gather.ts';
 import { workerNotes } from './results.ts';
 import { reconcileSplits, type SplitRecovery } from './reconcile.ts';
 import { groupView, groupViews } from './views.ts';
@@ -109,16 +109,17 @@ export class SplitServiceImpl implements SplitService {
   }
 
   /**
-   * Decision 10: the calling turn waits here while those parts work. It ends when they have all ended, at the wait's
+   * Decision 10: the calling turn waits here while those parts work. It ends on a note, a notify part, all parts, the wait's
    * bound or on a line for the turn (with what is there – the rest comes back on its own), or when the call is cut.
    * What the parts brought back is the block the origin's next turn would have got, so it reaches it in this one; they
    * are gathered when this turn ends 'done'. A cut call's answer reaches nobody: its ended parts wake the origin.
    */
   async waitFor(input: { agentId: string; runId: string; splitIds: string[]; signal: AbortSignal; limit?: number }): Promise<SplitWaited> {
     const { ended, notes } = await this.core.waits.hold(input.runId, input.splitIds, input.signal, input.limit);
-    const shown = input.splitIds.flatMap((id) => { const split = this.core.repo.getSplit(id); return split ? [split] : []; }).sort((a, b) => a.idx - b.idx);
-    const group = shown.length ? this.core.repo.getGroup(shown[0].groupId) : undefined;
+    const parts = input.splitIds.flatMap((id) => { const split = this.core.repo.getSplit(id); return split ? [split] : []; }).sort((a, b) => a.idx - b.idx);
+    const group = parts.length ? this.core.repo.getGroup(parts[0].groupId) : undefined;
     if (!group) return { ended, text: 'The parts I waited for are gone.' };
+    const shown = parts.filter((split) => !isTerminal(split.status) || visible(group, split));
     const text = waitedResults(this.core, group, this.core.repo.listSplits({ groupId: group.id }), shown, notes);
     if (ended === 'stopped') wakeUnread(this.core, group, notes);
     else this.read.set(input.runId, [...(this.read.get(input.runId) ?? []), ...shown.filter((split) => isTerminal(split.status)).map((split) => split.id)]);
@@ -366,7 +367,7 @@ export class SplitServiceImpl implements SplitService {
       const groups = this.core.repo.listGroups({ ...q, statuses: ['settled'] });
       for (const group of groups) {
         this.core.repo.updateGroup(group.id, { status: 'stopped' });
-        try { this.core.deps.wakes.cancelKey?.(group.agentId, coalesceKey(group.id)); } catch { /* the wake finds nothing to gather */ }
+        cancelSplitWakes(this.core, group);
         this.core.release(this.core.repo.listSplits({ groupId: group.id }));
       }
       this.core.emit(groups.map((group) => group.id));

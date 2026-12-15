@@ -2,7 +2,7 @@
 // address, when a paused plan is back, models), a line only when something is wrong, a plan's two limit bars, its switches
 // (paid extra usage; "Share with team" where the company has other people – Account.thisPcOnly off = their PCs get it too, the
 // person's own PCs always do), one action slot (Sign in / Replace key / Use reset / Plan credits), On/Off and the "…" menu
-// (also the right-click menu). The ChatGPT Live voice switch lives in Settings › Calls.
+// (also the right-click menu). The ChatGPT Live voice switch lives in Settings › Models.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)

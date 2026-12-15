@@ -24,7 +24,7 @@ export const TEMPERATURE_MAX = 2;
 
 /** A part as stored: trimmed, defaults applied ('same' model = none named). */
 export interface CheckedPart {
-  title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number; after: number[]; worktree: boolean; chat?: string;
+  title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number; after: number[]; notify?: boolean; worktree: boolean; chat?: string;
 }
 
 /** What agents.split_tell changes on a part; a key that is present changes it (model undefined = 'same' again). */
@@ -94,6 +94,7 @@ function partOf(core: SplitCore, cwd: string | undefined, given: SplitPartInput,
   const returns = textOf(given.returns, `${part}'s returns`, SPLIT_LIMITS.returnsChars, false);
   const context = given.context === undefined || given.context === null ? 'brief' : given.context; // owner 15.11.2026: a part starts fresh unless it needs what I know now
   if (context !== 'fork' && context !== 'brief') no(`${part}: context must be fork or brief.`);
+  if (given.notify != null && typeof given.notify !== 'boolean') no(`${part}: notify must be true or false.`);
   if (given.worktree !== undefined && given.worktree !== null && typeof given.worktree !== 'boolean') no(`${part}: worktree must be true or false.`);
   const worktree = given.worktree === true;
   if (worktree && !cwd) no(`${part} asks for its own worktree, but this turn has no working folder (a git repository in the workspace).`, 'conflict');
@@ -103,7 +104,7 @@ function partOf(core: SplitCore, cwd: string | undefined, given: SplitPartInput,
   const chat = textOf(given.chat, `${part}'s chat`, 80, false);
   return {
     title, brief, ...(returns ? { returns } : {}), context, ...(model ? { model } : {}), ...(effort ? { effort } : {}),
-    ...(temperature !== undefined ? { temperature } : {}), after: afterOf(given.after, idx, part), worktree, ...(chat ? { chat } : {}),
+    ...(temperature !== undefined ? { temperature } : {}), after: afterOf(given.after, idx, part), ...(given.notify ? { notify: true } : {}), worktree, ...(chat ? { chat } : {}),
   };
 }
 
