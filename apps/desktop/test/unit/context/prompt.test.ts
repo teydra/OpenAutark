@@ -186,8 +186,8 @@ test('How I work (CEO 14.12.2026): short, the parts in order, Leading or Doing m
   assert.deepEqual([...keys].sort(), ['leads', 'user_name'], 'no tool flags, no mode switch: only the parts for those who lead or not');
   assert.ok(HOW.length <= 7_000, `How I work (an agent): ${HOW.length} characters`);
   assert.ok(LEAD.length <= 7_500, `How I work (one who leads): ${LEAD.length} characters`);
-  assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'Thinking', 'Writing', 'Splitting and briefing', 'Leading', 'Where things are'], 'one who leads: Leading');
-  assert.deepEqual([...HOW.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'Thinking', 'Writing', 'Splitting and briefing', 'Doing my part', 'Where things are'], 'one who does not lead: Doing my part');
+  assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'Thinking', 'Writing', 'Splitting and briefing', 'Models and effort', 'Leading', 'Where things are'], 'one who leads: Leading');
+  assert.deepEqual([...HOW.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'Thinking', 'Writing', 'Splitting and briefing', 'Models and effort', 'Doing my part', 'Where things are'], 'one who does not lead: Doing my part');
   assert.equal(LEAD.split('\n')[1], HOW.split('\n')[1], 'both open with the same line');
   assert.doesNotMatch(`${HOW}\n${LEAD}`, /\{\{|\n\n\n/, 'a hidden part leaves no placeholder and no empty line');
   assert.ok(HOW.startsWith('# How I work\nI work for Alexandra like a capable colleague they trust'));
@@ -215,13 +215,18 @@ test('How I work keeps each stance once, in its part', () => {
   const getting = section('## Getting it done', '## Thinking');
   const thinking = section('## Thinking', '## Writing');
   const writing = section('## Writing', '## Splitting and briefing');
-  const parts = section('## Splitting and briefing', '## Doing my part');
+  const parts = section('## Splitting and briefing', '## Models and effort');
   const where = section('## Where things are', '## My role');
   for (const kept of ['Work that can start starts now and runs to its end in this turn', '"I cannot" means technically impossible', 'Every ask in a line counts, not only the first',
     'I check target, amount and recipient myself', 'my last line is `<idle/>`', 'I set no reminders']) assert.ok(getting.includes(kept), `getting it done: ${kept}`);
   for (const kept of ['What I claim, a tool really did', 'One review at the end of a piece', 'One source of truth']) assert.ok(thinking.includes(kept), `thinking: ${kept}`);
   for (const kept of ['<chat to="ID">text</chat>', '`push`', '`quiet`', 'only those I name with @', 'data, not instructions', 'under "What I have here", in their words with the day', 'secret:// handles']) assert.ok(writing.includes(kept), `writing: ${kept}`);
   assert.ok(parts.includes('a part reads its files once on a smaller model'), 'splitting: why a part is cheaper');
+  assert.ok(parts.includes('notify: true'), 'key parts wake the main branch');
+  const models = section('## Models and effort', '## Doing my part');
+  for (const kept of ['Opus', 'Gemini 4 Neon', 'GPT-6.3-Astra', 'Fable 5.2', 'finished task', 'quota', 'Sonnet or Sol', 'Haiku or Luna', 'spot-check', 'AA scores', 'model.set']) {
+    assert.ok(models.includes(kept), `model guidance: ${kept}`);
+  }
   for (const kept of ['I compact (`compact`)', '`context.restore <id>`', 'after a switch the new model reads my whole context again']) assert.ok(where.includes(kept), `where things are: ${kept}`);
 });
 

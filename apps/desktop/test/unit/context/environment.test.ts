@@ -296,12 +296,12 @@ test('B-078: the person\'s profile.notes in the stable part (the language stance
   const text = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: route() }, undefined, WIN);
   assert.ok(!text.includes('profile.language'), text);
   assert.ok(text.includes('How the person wants to be spoken to (profile.notes, kept by us agents): English for code reviews, German for everything else; "du".'), text);
-  const line = 'Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence score, higher is better · how a turn is paid): Claude Opus 5.5 $4/$20 · plan. A plan costs me nothing per turn while its quota lasts';
+  const line = 'Claude Opus 5.5 $4/$20 · AA: no data yet · plan. Plan: included up to quota';
   assert.ok(!text.includes('Models I can use'), 'B-089: no models line in the stable part');
   const sections = volatileSections(f.services, { agent: f.vid, route: route() });
   const names = sections.map((section) => section.name);
   const models = sections.find((section) => section.name === 'models');
-  assert.ok(models?.text.startsWith(line), models?.text);
+  assert.ok(models?.text.startsWith('Models I can use') && models.text.includes(line), models?.text);
   assert.equal(names.indexOf('models'), names.indexOf('now') + 1 + (names.includes('environment') ? 1 : 0), 'right after "Now" and the live environment (owner 15.11.: its engines line)');
   assert.equal(notesLine('  '), '');
 });

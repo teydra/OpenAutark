@@ -82,6 +82,30 @@ export function temperatureTag(model: { engine: string; model: string; efforts?:
   return takesTemperature(model.engine, model.model, onlyNone ? 'none' : undefined) ? 'takes temperature' : undefined;
 }
 
+type Ratings = Pick<ModelInfo, 'aaIndex' | 'aaByEffort' | 'aaCostByEffort' | 'aaTaskCost'>;
+
+export function modelLegend(models: readonly Ratings[]): string {
+  const hasCost = models.some(({ aaTaskCost, aaCostByEffort }) => aaTaskCost !== undefined || aaCostByEffort);
+  return 'API $in/$out per 1M tokens · AA intelligence, higher is better (Data: Artificial Analysis)'
+    + (hasCost ? ' · AA $/task: benchmark only, not a forecast' : '');
+}
+
+/** Round to significant digits so that a small non-zero cost never reads as $0. */
+const taskPrice = (usd: number) => `$${Number(usd.toPrecision(3))}`;
+
+/** The top score and the cost without a named effort need not come from the same run. */
+export function aaText({ efforts, aaIndex, aaByEffort, aaCostByEffort, aaTaskCost }: Ratings & Pick<ModelInfo, 'efforts'>): string {
+  const measured = EFFORT_ORDER.flatMap((level) => {
+    if (efforts.length && !efforts.includes(level)) return [];
+    const score = aaByEffort?.[level], cost = aaCostByEffort?.[level];
+    if (score === undefined && cost === undefined) return [];
+    return [`${level} ${score ?? '–'}${cost === undefined ? '' : '/' + taskPrice(cost)}`];
+  });
+  if (aaTaskCost !== undefined) measured.push(`unspecified ${taskPrice(aaTaskCost)}`);
+  if (aaIndex === undefined && !measured.length) return 'AA: no data yet';
+  return ['AA', aaIndex, measured.length ? `(${measured.join(', ')})` : undefined].filter((value) => value !== undefined).join(' ');
+}
+
 /** Models named in the facts line. */
 export const FACTS_MODELS = 8;
 
@@ -111,7 +135,7 @@ function groupRoutes<T extends { model: ModelInfo; account?: Account }>(entries:
 }
 
 /** The live shortlist: the most used first (`recent`), and while it has to leave models out, its last place goes to the
- *  best-rated one with no use there, so a new release shows up. AA is the daily feed's index, never compared with our
+ *  best-rated one with no use there, so a new release shows up. AA is the feed's index, never compared with our
  *  separate internal capability estimate. */
 export function factsLine(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = []): string {
   if (!entries.length) return '';
@@ -122,6 +146,9 @@ export function factsLine(entries: readonly PoolEntry[], recent: readonly { mode
     model: first.model,
     price: priceText(first.model) ?? variants.map(({ model }) => priceText(model)).find(Boolean),
     aaIndex: first.model.aaIndex ?? variants.find(({ model }) => model.aaIndex !== undefined)?.model.aaIndex,
+    aaByEffort: first.model.aaByEffort ?? variants.find(({ model }) => model.aaByEffort)?.model.aaByEffort,
+    aaCostByEffort: first.model.aaCostByEffort ?? variants.find(({ model }) => model.aaCostByEffort)?.model.aaCostByEffort,
+    aaTaskCost: first.model.aaTaskCost ?? variants.find(({ model }) => model.aaTaskCost !== undefined)?.model.aaTaskCost,
     sources: new Set(variants.flatMap(({ model, accounts }) => accounts.map((account) => sourceOf(model, account)))),
     uses: variants.reduce((sum, { model }) => sum + (counts.get(model.id) ?? 0), 0),
   })).sort((a, b) => b.uses - a.uses || (b.aaIndex ?? -1) - (a.aaIndex ?? -1)
@@ -130,10 +157,11 @@ export function factsLine(entries: readonly PoolEntry[], recent: readonly { mode
   // ranked puts the unused ones by AA index, so the first rated one of them is the best
   const unused = ranked.find(({ uses, aaIndex }) => !uses && aaIndex !== undefined);
   if (unused && !shown.includes(unused)) shown.splice(-1, 1, unused);
-  const items = shown.map(({ model, price, aaIndex, sources }) => {
+  const items = shown.map((entry) => {
+    const { model, price, sources } = entry;
     const ways = SOURCES.filter((source) => sources.has(source)).join(' or ');
-    return [`${model.name}${price ? ` ${price}` : ''}`, aaIndex !== undefined ? `AA ${aaIndex}` : undefined, ways, temperatureTag(model)].filter(Boolean).join(' · ');
+    return [`${model.name}${price ? ` ${price}` : ''}`, aaText({ ...entry, efforts: model.efforts }), effortRange(model.efforts), ways, temperatureTag(model)].filter(Boolean).join(' · ');
   });
   const more = ranked.length > items.length ? ` (+${ranked.length - items.length} more in models.list)` : '';
-  return `Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence score, higher is better · how a turn is paid): ${items.join('; ')}${more}. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.`;
+  return `Models I can use (${modelLegend(shown)} · effort on preferred route): ${items.join('; ')}${more}. Plan: included up to quota; API key: metered; local: no token charge.`;
 }

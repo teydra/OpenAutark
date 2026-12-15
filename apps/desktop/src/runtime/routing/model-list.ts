@@ -15,7 +15,7 @@ import { headroom } from '../accounts/candidates.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
 import { effectivePolicy } from './policies.ts';
 import { modelAccess, newestOnly, runnableEntries, tierRank } from './pool.ts';
-import { effortRange, priceText, sourceOf, temperatureTag } from './model-facts.ts';
+import { aaText, effortRange, modelLegend, priceText, sourceOf, temperatureTag } from './model-facts.ts';
 
 export const MAX_MODELS = 30;
 export const NO_MODELS_TEXT = 'No model is connected yet. The person adds a plan, an API key or a local server in Settings → Models.';
@@ -26,8 +26,6 @@ export interface ModelListInput {
   category?: string;
   includeUnavailable?: boolean;
 }
-
-const LEGEND = '$in/$out = API list price per 1M tokens (a plan costs nothing per turn while its quota lasts) · smarts = our own estimate 0…100 · AA = Artificial Analysis intelligence index · ours = what we found it good and not good for';
 
 export function modelList(input: ModelListInput): string {
   const s = input.services;
@@ -49,7 +47,9 @@ export function modelList(input: ModelListInput): string {
   if (input.includeUnavailable) lines.push(...others.map((model) => `${lineOf(model)} · cannot run now`));
   const own = policy.pin ? `My model is ${policy.pin}.` : 'I have no model of my own: I run on the company default, else the best connected one.';
   return [
-    'Models that run now, best first:', LEGEND, ...lines.slice(0, MAX_MODELS),
+    'Models that run now, best first:',
+    `${modelLegend(models)} · smarts = our estimate 0…100 · ours = our experience`,
+    ...lines.slice(0, MAX_MODELS),
     ...(lines.length > MAX_MODELS ? [`… ${lines.length - MAX_MODELS} more not shown.`] : []),
     ...(!input.includeUnavailable && others.length ? [`${others.length} more cannot run now (includeUnavailable: true lists them).`] : []),
     ...accountLines(s, policy.account),
@@ -61,7 +61,7 @@ function lineOf(model: ModelInfo, account?: Account): string {
   const named = model.name && model.name.toLowerCase() !== model.model.toLowerCase();
   return `- ${[
     named ? `${model.id} (${model.name})` : model.id, model.tier, sourceOf(model, account), effortRange(model.efforts), priceText(model),
-    model.smarts !== undefined ? `smarts ${model.smarts}` : undefined, model.aaIndex !== undefined ? `AA ${model.aaIndex}` : undefined,
+    model.smarts !== undefined ? `smarts ${model.smarts}` : undefined, aaText(model),
     model.note ? `ours: ${model.note}` : undefined, temperatureTag(model),
   ].filter(Boolean).join(' · ')}`;
 }
