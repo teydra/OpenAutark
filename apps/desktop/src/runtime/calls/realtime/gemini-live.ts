@@ -19,11 +19,12 @@
 // setQuiet cannot change the setup's system instruction mid-session – they send the new instructions / "Speak only when addressed"
 // as a clientContent note instead; partial transcripts from inputTranscription (the text so far); more function tools
 // (config.tools → functionDeclarations, their calls answered through events.toolCall).
-// Owns: this protocol mapping, the open timeout and safe error texts. Never: logs or returns the key, a close reason or
+// Owns: this protocol mapping and safe error texts (open-socket.ts owns the open lifecycle and timeout). Never: logs or returns the key, a close reason or
 // a provider body, keeps audio, or retries a failed session by itself.
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
 import { voiceIds } from '../../../shared/model/voice-catalog.ts';
+import { openSocketSession } from './open-socket.ts';
 import type { EngineSocket, SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
 import { HAND_OVER_TOOL, QUIET_LINE } from './openai.ts';
 import { Pcm24To16 } from './pcm.ts';
@@ -32,7 +33,6 @@ export const GEMINI_LIVE_MODEL = VOICE_DEFAULTS.google;
 export const GEMINI_VOICE = 'Kore';
 export const GEMINI_VOICES: ReadonlySet<string> = new Set(voiceIds('google')); // the one catalog (shared/model/voice-catalog.ts)
 const LIVE_PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
-const OPEN_TIMEOUT_MS = 15_000;
 
 /** A Google account's base URL (its OpenAI-compatible endpoint) → the Live socket of the same origin. */
 export function geminiLiveUrl(baseUrl: string | undefined): string {
@@ -73,7 +73,6 @@ export interface GeminiLiveOptions {
 }
 
 const bytes = (base64: string) => new Uint8Array(Buffer.from(base64, 'base64'));
-const text = (data: unknown) => (typeof data === 'string' ? data : Buffer.isBuffer(data) ? data.toString('utf8') : data instanceof ArrayBuffer ? Buffer.from(data).toString('utf8') : String(data));
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' ? value as Record<string, unknown> : {});
 
 export class GeminiLive implements VoiceEngine {
@@ -85,47 +84,20 @@ export class GeminiLive implements VoiceEngine {
   }
 
   open(config: VoiceEngineConfig, events: VoiceEngineEvents, signal?: AbortSignal): Promise<VoiceEngineSession> {
-    if (signal?.aborted) return Promise.reject(new Error('The realtime session was cancelled.'));
-    const socket = this.options.connect(geminiLiveUrl(this.options.baseUrl), { 'x-goog-api-key': this.options.key });
-    return new Promise((resolve, reject) => {
-      let ready = false;
-      let ended = false;
-      const aborted = () => fail('The realtime session was cancelled.');
-      const settle = () => { clearTimeout(timer); signal?.removeEventListener('abort', aborted); };
-      const fail = (message: string) => {
-        if (ready || ended) return;
-        ended = true;
-        settle();
-        try { socket.close(); } catch { /* already closed */ }
-        reject(new Error(message));
-      };
-      const timer = setTimeout(() => fail('The realtime model did not answer.'), this.options.timeoutMs ?? OPEN_TIMEOUT_MS);
-      timer.unref?.();
-      signal?.addEventListener('abort', aborted, { once: true });
-      const session = new GeminiSession(socket, events);
-      socket.on('open', () => { if (!ended) session.setup(config); });
-      socket.on('message', (data) => {
-        let message: Record<string, unknown>;
-        try { message = record(JSON.parse(text(data))); } catch { return; }
-        if (!ready) {
-          if (message.setupComplete === undefined || ended) return; // a refused setup arrives as a close
-          ready = true;
-          settle();
-          session.started(config);
-          resolve(session);
-          return;
-        }
-        session.handle(message);
-      });
-      socket.on('error', (error) => { if (!ready) fail(connectError(error)); else events.error('The realtime connection failed.'); });
-      socket.on('close', (code) => {
-        if (!ready) { if (!ended) fail(closeText(code)); return; }
-        session.closedBy(code === 1000 ? undefined : 'The realtime connection closed.');
-      });
+    return openSocketSession({
+      connect: () => this.options.connect(geminiLiveUrl(this.options.baseUrl), { 'x-goog-api-key': this.options.key }),
+      make: (socket) => new GeminiSession(socket, events),
+      events, signal, timeoutMs: this.options.timeoutMs,
+      onOpen: (session) => session.setup(config),
+      early(message, session) {
+        if (message.setupComplete === undefined) return undefined; // a refused setup arrives as a close
+        session.started(config);
+        return true;
+      },
+      closedEarly: closeText,
     });
   }
 }
-
 class GeminiSession implements VoiceEngineSession {
   private readonly socket: EngineSocket;
   private readonly events: VoiceEngineEvents;
@@ -296,12 +268,4 @@ function closeText(code: number): string {
   if (code === 1008) return 'Gemini Live refused the session: check the API key and the model.';
   if (code === 1007) return 'Gemini Live refused the session setup.';
   return 'The realtime connection closed.';
-}
-
-function connectError(error: Error): string {
-  const status = /Unexpected server response: (\d+)/.exec(error.message)?.[1];
-  if (status === '401' || status === '403') return 'The realtime model refused the API key.';
-  if (status === '404') return 'This realtime model is not available for the account.';
-  if (status === '429') return 'The realtime model is rate limited right now.';
-  return 'The realtime model could not be reached.';
 }

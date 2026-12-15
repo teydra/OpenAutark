@@ -21,17 +21,17 @@
 //   (and back) and the line "Speak only when addressed" in the instructions (the answer then comes from addText respond);
 //   partial transcripts: conversation.item.input_audio_transcription.delta, summed per item → events.heardPartial;
 //   more function tools (config.tools): their calls resolve through events.toolCall and answer as a function_call_output.
-// Owns: this protocol mapping, the open timeout and safe error texts. Never: logs or returns the key or a
+// Owns: this protocol mapping and safe error texts (open-socket.ts owns the open lifecycle and timeout). Never: logs or returns the key or a
 // provider error body (only its code/type), keeps audio, or retries a failed session by itself.
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
 import { voiceIds } from '../../../shared/model/voice-catalog.ts';
+import { openSocketSession } from './open-socket.ts';
 import type { EngineSocket, SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
 
 export const DEFAULT_REALTIME_MODEL = VOICE_DEFAULTS.openai;
 export const DEFAULT_REALTIME_VOICE = 'marin';
 export const TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
-const OPEN_TIMEOUT_MS = 15_000;
 
 /** Voices the OpenAI Realtime API speaks with. */
 export const OPENAI_VOICES: ReadonlySet<string> = new Set(voiceIds('openai')); // the one catalog (shared/model/voice-catalog.ts)
@@ -66,7 +66,6 @@ export interface OpenAiRealtimeOptions {
 }
 
 const bytes = (base64: string) => new Uint8Array(Buffer.from(base64, 'base64'));
-const text = (data: unknown) => (typeof data === 'string' ? data : Buffer.isBuffer(data) ? data.toString('utf8') : data instanceof ArrayBuffer ? Buffer.from(data).toString('utf8') : String(data));
 
 export class OpenAiRealtime implements VoiceEngine {
   readonly id = 'openai-realtime';
@@ -77,47 +76,18 @@ export class OpenAiRealtime implements VoiceEngine {
   }
 
   open(config: VoiceEngineConfig, events: VoiceEngineEvents, signal?: AbortSignal): Promise<VoiceEngineSession> {
-    if (signal?.aborted) return Promise.reject(new Error('The realtime session was cancelled.'));
-    const socket = this.options.connect(realtimeUrl(this.options.baseUrl, config.model), { Authorization: `Bearer ${this.options.key}` });
-    return new Promise((resolve, reject) => {
-      let ready = false;
-      let ended = false;
-      const aborted = () => fail('The realtime session was cancelled.');
-      const settle = () => { clearTimeout(timer); signal?.removeEventListener('abort', aborted); };
-      const fail = (message: string) => {
-        if (ready || ended) return;
-        ended = true;
-        settle();
-        try { socket.close(); } catch { /* already closed */ }
-        reject(new Error(message));
-      };
-      const timer = setTimeout(() => fail('The realtime model did not answer.'), this.options.timeoutMs ?? OPEN_TIMEOUT_MS);
-      timer.unref?.();
-      signal?.addEventListener('abort', aborted, { once: true });
-      const session = new OpenAiSession(socket, events);
-      socket.on('message', (data) => {
-        let event: Record<string, unknown>;
-        try { event = JSON.parse(text(data)) as Record<string, unknown>; } catch { return; }
-        if (!ready && event.type === 'session.created') {
-          if (ended) return;
-          ready = true;
-          settle();
-          session.configure(config);
-          resolve(session);
-          return;
-        }
-        if (!ready && event.type === 'error') { fail(errorText(event)); return; }
-        if (ready) session.handle(event);
-      });
-      socket.on('error', (error) => { if (!ready) fail(connectError(error)); else events.error('The realtime connection failed.'); });
-      socket.on('close', (code) => {
-        if (!ready) { if (!ended) fail(code === 1008 || code === 4001 ? 'The realtime model refused the API key.' : 'The realtime connection closed.'); return; }
-        session.closedBy(code === 1000 ? undefined : 'The realtime connection closed.');
-      });
+    return openSocketSession({
+      connect: () => this.options.connect(realtimeUrl(this.options.baseUrl, config.model), { Authorization: `Bearer ${this.options.key}` }),
+      make: (socket) => new OpenAiSession(socket, events),
+      events, signal, timeoutMs: this.options.timeoutMs,
+      early(event, session) {
+        if (event.type === 'session.created') { session.configure(config); return true; }
+        return event.type === 'error' ? errorText(event) : undefined;
+      },
+      closedEarly: (code) => (code === 1008 || code === 4001 ? 'The realtime model refused the API key.' : 'The realtime connection closed.'),
     });
   }
 }
-
 class OpenAiSession implements VoiceEngineSession {
   private readonly socket: EngineSocket;
   private readonly events: VoiceEngineEvents;
@@ -335,12 +305,4 @@ function errorText(event: Record<string, unknown>): string {
   if (/model_not_found|not_found/i.test(code)) return 'This realtime model is not available for the account.';
   if (/rate_limit|quota/i.test(code)) return 'The realtime model is rate limited right now.';
   return code ? `The realtime model reported an error (${code.replace(/[^a-z0-9_.-]/gi, '').slice(0, 60)}).` : 'The realtime model reported an error.';
-}
-
-function connectError(error: Error): string {
-  const status = /Unexpected server response: (\d+)/.exec(error.message)?.[1];
-  if (status === '401' || status === '403') return 'The realtime model refused the API key.';
-  if (status === '404') return 'This realtime model is not available for the account.';
-  if (status === '429') return 'The realtime model is rate limited right now.';
-  return 'The realtime model could not be reached.';
 }
