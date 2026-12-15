@@ -17,6 +17,7 @@ import { conversations, systemInfo, updateState } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { aboutUpdateAction, autoDownloadApplies, installingText } from '../shell/update-control.ts';
 import { act, Group, Row, useAsync, useBusy, useInline } from './controls.tsx';
+import { plural } from './company-actions.ts';
 import { lastRestoreText } from './feedback-text.ts';
 import { openInData, openInTab, openPathHere } from './open-file.ts';
 
@@ -109,7 +110,6 @@ function BackupRows() {
 }
 
 const MAX_EXPORT = 500; // chats.export takes at most 500 chats a call
-const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 type Exported = { dir: string; chats: number; messages: number; files: number };
 
 /** Every chat of the list as a folder with its messages and files (<data>/exports/chats-<time>); more than MAX_EXPORT go call by call into the one folder. */
@@ -135,7 +135,7 @@ function ChatExportRow() {
     if (dir) await start(dir);
   };
   return (
-    <Row label="Export chats" reserve hint={done ? `Exported ${count(done.chats, 'chat')} · ${count(done.messages, 'message')} · ${count(done.files, 'file')}` : 'Readable chat folders with messages and files; not a backup'}>
+    <Row label="Export chats" reserve hint={done ? `Exported ${plural(done.chats, 'chat')} · ${plural(done.messages, 'message')} · ${plural(done.files, 'file')}` : 'Readable chat folders with messages and files; not a backup'}>
       <Button variant="ghost" class="small" disabled={!done} onClick={() => done && open(done.dir)}>Show in folder</Button>
       {pickFolder && <Button variant="ghost" class="small" disabled={busy || !chats.length} onClick={() => void startTo()}>Export to…</Button>}
       <Button variant="ghost" class="small" busy={busy} disabled={!chats.length} onClick={() => void start()}>Export</Button>
