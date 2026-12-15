@@ -42,7 +42,7 @@ import { CallLimits } from './call-limits.ts';
 import { afterLastWords } from './last-words.ts';
 import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';
 import { autoEngine, expectedLive, fallbackLine, firstThatOpens, mouthOrder, tryOrder, type EngineCandidate } from './engine-choice.ts';
-import { liveVoice } from './live-webrtc.ts';
+import { liveVoice } from './live-voices.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { candidatesNow, chatLine, logSend, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
 import { noteOnCard } from '../no-lane.ts';
@@ -52,7 +52,6 @@ import { MUTE_RENEWS, RENEW_MS, answered, renewable, swapIn, unwatch, watchMute 
 
 export type { OpenedSocket, SocketCall, VoiceCallsDeps } from './voice-held.ts';
 export { MUTE_MS, MUTE_RENEWS, RENEW_MS } from './voice-renew.ts';
-
 export class VoiceCalls {
   private readonly deps: VoiceCallsDeps;
   /** callId → voice key (SHARED_VOICE or an agent's id) → its session. */
@@ -136,7 +135,8 @@ export class VoiceCalls {
     const conversationId = running.conversationId;
     const agentId = mouth?.agentId ?? voiceAgentOf(this.s, conversationId);
     const order = mouth ? mouthOrder(this.candidates(), this.voices(callId)) : tryOrder(this.candidates(), ['webrtc']);
-    const shared = mouth ? liveVoice(this.voice(callId)?.config?.voice) : undefined; // a mouth sounds unlike it
+    const main = mouth ? this.voice(callId) : undefined;
+    const shared = main && liveVoice(main.config?.voice, main.engine === 'codex-live' ? 'codex' : 'public');
     let held!: Held; // the try of now
     let said: { why?: string } | undefined; // what the line may say about the first engine that failed
     const { opened, failed, error } = await firstThatOpens(order, async (candidate) => {
@@ -429,7 +429,7 @@ export class VoiceCalls {
       held.heard = () => limits.heard();
       held.off.push(() => limits.stop());
       if (!this.deps.hub?.()) {
-        const line = (message: Message) => chatLine(this.s, held, message);
+        const line = (message: Message) => chatLine(this.s, held, message, held.session);
         held.off.push(s.bus.on('message.created', line), s.bus.on('message.updated', line));
       }
     }

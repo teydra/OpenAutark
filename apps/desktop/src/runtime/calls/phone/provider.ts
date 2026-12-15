@@ -23,9 +23,6 @@ export interface PhoneSession {
   end(reason: string): void;
 }
 
-/** Called once per admitted call when its media is live. */
-export type PhoneCallHandler = (session: PhoneSession, agentId: string) => void;
-
 /** Why an attempt ended without a call, or how a call ended – counted for the status, no number or content. */
 export interface PhoneStats {
   answered: number;

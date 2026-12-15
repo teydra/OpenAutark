@@ -12,8 +12,6 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { VOICE_CATALOG, catalogVoice, companyVoiceProviders, offeredVoices, speakAs, voiceIds, voiceOn } from '../../../src/shared/model/voice-catalog.ts';
 import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
-import { OPENAI_VOICES } from '../../../src/runtime/calls/realtime/openai.ts';
-import { GEMINI_VOICES } from '../../../src/runtime/calls/realtime/gemini-live.ts';
 import { adapterFor } from '../../../src/runtime/calls/realtime/adapters.ts';
 import { speechVoice } from '../../../src/runtime/media/providers/openai.ts';
 import { register as orgVoice } from '../../../src/runtime/rpc/handlers/org-voice.ts';
@@ -28,12 +26,10 @@ test('every catalog voice plays on every route of its provider: Live, the Realti
   for (const entry of VOICE_CATALOG) {
     if (entry.provider === 'openai') {
       assert.ok(LIVE_VOICES.includes(entry.id), `${entry.id} in Live`);
-      assert.ok(OPENAI_VOICES.has(entry.id), `${entry.id} on the Realtime socket`);
       assert.equal(liveVoice(entry.id), entry.id);
       assert.equal(openai.voice(entry.id), entry.id);
       assert.equal(speechVoice('openai', entry.id), entry.id, `${entry.id} in speech`);
     } else {
-      assert.ok(GEMINI_VOICES.has(entry.id), `${entry.id} in Gemini Live`);
       assert.equal(google.voice(entry.id), entry.id);
     }
   }

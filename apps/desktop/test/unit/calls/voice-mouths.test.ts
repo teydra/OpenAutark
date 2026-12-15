@@ -250,6 +250,20 @@ test('F3: a mouth\'s device hears every end it did not ask for; a cut is the sha
   assert.deepEqual(v.control, [{ type: MOUTH, agentId: 'ag_ben', open: false }]);
 });
 
+test('a configured second voice cannot sound like the shared voice on the ChatGPT plan', async () => {
+  for (const [lead, second] of [['cedar', 'cedar'], ['alloy', 'marin'], ['cove', 'verse'], ['cedar', 'verse']]) {
+    const v = voices();
+    v.h.org.require('ag_ava').voice = { name: lead };
+    v.h.org.require('ag_ben').voice = { name: second };
+    const callId = await v.start();
+    await v.voice.connect(callId, DEVICE.key, 'v=0 mouth', { agentId: 'ag_ben' });
+    const [shared, own] = v.opened.map((o) => liveVoice(o.voice, 'codex'));
+    assert.notEqual(own, shared, lead + ' and ' + second);
+    if (lead === 'cedar' && second === 'verse') assert.equal(own, liveVoice(second, 'codex'));
+    v.voice.stop();
+  }
+});
+
 test('F3 own voice: a mouth sounds unlike the shared voice, the same each time; the agent\'s own voice wins', async () => {
   const v = voices();
   const callId = await v.start();

@@ -23,7 +23,6 @@
 // a provider body, keeps audio, or retries a failed session by itself.
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
-import { voiceIds } from '../../../shared/model/voice-catalog.ts';
 import { openSocketSession, SocketAdapter } from './open-socket.ts';
 import type { SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
 import { HAND_OVER_TOOL, QUIET_LINE } from './openai.ts';
@@ -31,7 +30,6 @@ import { Pcm24To16 } from './pcm.ts';
 
 export const GEMINI_LIVE_MODEL = VOICE_DEFAULTS.google;
 export const GEMINI_VOICE = 'Kore';
-export const GEMINI_VOICES: ReadonlySet<string> = new Set(voiceIds('google')); // the one catalog (shared/model/voice-catalog.ts)
 const LIVE_PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
 /** A Google account's base URL (its OpenAI-compatible endpoint) → the Live socket of the same origin. */

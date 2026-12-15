@@ -4,6 +4,7 @@
 // a refused setup as a safe sentence; a Google key alone is enough for the choice, a chosen model wins.
 // Owns: these assertions only. Never: the real provider (no key here: no real call ran).
 
+import { adapterFor } from '../../../src/runtime/calls/realtime/adapters.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
@@ -15,7 +16,7 @@ import { geminiLiveUrl } from '../../../src/runtime/calls/realtime/gemini-live.t
 import { Pcm24To16 } from '../../../src/runtime/calls/realtime/pcm.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
-import { realtimeChoice, realtimeVoice } from '../../../src/runtime/calls/realtime/setup.ts';
+import { realtimeChoice } from '../../../src/runtime/calls/realtime/setup.ts';
 import { wsConnect } from '../../../src/runtime/calls/wiring.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -78,8 +79,8 @@ test('the choice: a Google key alone, its newest listed Live model, a chosen mod
   assert.equal(realtimeChoice(setup('http://127.0.0.1:9', undefined, listed).services)?.model, 'gemini-3.9-live', 'a live transcriber or translator gives no conversation');
   assert.equal(isChatModel({ model: 'gemini-4.0-transcribe-live', strengths: {} }), false, 'and is no chat model either');
   assert.equal(realtimeChoice(setup('http://127.0.0.1:9', 'google:gemini-mine-live').services)?.model, 'gemini-mine-live');
-  assert.equal(realtimeVoice('aoede', { provider: 'google' }), 'Aoede');
-  assert.equal(realtimeVoice('marin', { provider: 'google' }), 'Kore');
+  assert.equal(adapterFor({ provider: 'google' })!.voice('aoede'), 'Aoede');
+  assert.equal(adapterFor({ provider: 'google' })!.voice('marin'), 'Kore');
   assert.equal(isRealtimeModel({ model: 'gemini-3.8-live' }), true);
   assert.equal(isRealtimeModel({ model: 'gemini-2.5-flash-native-audio-preview' }), true);
   assert.equal(isRealtimeModel({ model: 'gemini-3.8-flash' }), false);

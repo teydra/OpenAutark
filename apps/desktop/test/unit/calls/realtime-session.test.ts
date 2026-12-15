@@ -10,6 +10,7 @@
 // connection signal, and the idle close.
 // Owns: these assertions only. Never: the real provider.
 
+import { adapterFor } from '../../../src/runtime/calls/realtime/adapters.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
@@ -22,7 +23,7 @@ import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
-import { NO_REALTIME_ACCOUNT, otherAgents, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeVoice, voiceAgent } from '../../../src/runtime/calls/realtime/setup.ts';
+import { NO_REALTIME_ACCOUNT, otherAgents, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, voiceAgent } from '../../../src/runtime/calls/realtime/setup.ts';
 import { wsConnect } from '../../../src/runtime/calls/wiring.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -87,8 +88,8 @@ test('the choice: an OpenAI key, the GA model before a listed preview; the voice
   assert.equal(realtimeChoice(h.services), undefined);
   withAccount(h.services, 'http://127.0.0.1:9/v1');
   assert.equal(realtimeChoice(h.services)?.model, 'gpt-realtime-mini');
-  assert.equal(realtimeVoice('nova'), 'marin');
-  assert.equal(realtimeVoice('Cedar'), 'cedar');
+  assert.equal(adapterFor({ provider: 'openai' })!.voice('nova'), 'marin');
+  assert.equal(adapterFor({ provider: 'openai' })!.voice('Cedar'), 'cedar');
   const text = realtimeInstructions(h.services, 'ag_ava', h.solo.id);
   assert.match(text, /I am Ava, speaking live in a voice call/);
   assert.match(text, /hand_over/);

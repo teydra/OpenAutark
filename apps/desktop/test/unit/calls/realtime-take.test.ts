@@ -56,9 +56,11 @@ function setup(options: { group?: boolean; key?: string | null; beforeOpen?: () 
 
 test('open with a ring in a 1:1: it answers as the caller and opens with its line', async () => {
   const h = setup();
+  h.org.require('ag_ava').voice = { name: 'cedar', speed: 1.15 };
   const opened = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
   assert.equal(opened.agentId, 'ag_ava');
   assert.match(h.opened[0].config.instructions, /I am Ava/);
+  assert.equal(h.opened[0].config.speed, 1.15, 'an answered ring uses the agent’s speech speed too');
   // Calls rebuilt (07.12.2026): the opening line goes through the voice seam's tell.
   assert.equal(h.opened[0].texts.length, 1);
   assert.equal(h.opened[0].texts[0].respond, true);

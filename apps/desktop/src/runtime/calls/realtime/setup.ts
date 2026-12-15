@@ -25,7 +25,6 @@ import { coreInstructions } from '../../agent-core/prompt.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
 import { isRoomChat, joinCallsChat, systemLead } from '../live/calls-chat.ts';
 import { adapterFor } from './adapters.ts';
-import { DEFAULT_REALTIME_VOICE } from './openai.ts';
 import { paidAllowed, paidOffError, withinPlan } from '../../accounts/paid-lock.ts';
 
 const HISTORY_LINES = 16;
@@ -83,11 +82,6 @@ function choose(s: RealtimeServices, allowed: (accounts: Account[]) => Account[]
     if (model && servesAuto(account, settings?.providers, 'voice', model)) return { account, model };
   }
   return undefined;
-}
-
-/** The agent's voice when this account's provider knows it, else the provider's default (without an account: OpenAI's). */
-export function realtimeVoice(voice: string | undefined, account: Pick<Account, 'provider'> = { provider: 'openai' }): string {
-  return adapterFor(account)?.voice(voice) ?? DEFAULT_REALTIME_VOICE;
 }
 
 /** The chat's active agents (ids): members that have not left, not archived. */
