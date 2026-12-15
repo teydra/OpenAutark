@@ -5,6 +5,14 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.61-dev.1
+- Local test build of the 13:43 rebuild order, not published.
+- Local profiles: a person picks their profile before a company opens; the company switcher shows company and person. Root profile files are migrated on first start; all companies keep working.
+- An agent's profile has an Activity page: steps newest first and a Context tab with Copy.
+- A 1:1 chat's side pane holds only chat things (no system prompt or model editor); the whole header row opens it.
+- Settings > Team: '+' adds a person in a small window with Company ID and QR; your own entry adds another device with My ID. No 'New agent' there and no personal name in General.
+- Nothing from an older version has to be repaired.
+
 ## 0.3.60
 - An agent's profile lists its chats, and its open system prompt shows every text that acts on it.
 - No model picker in chats: the agent's model decides. The AI's prompt has short hints on when a model or effort change is worth it.
