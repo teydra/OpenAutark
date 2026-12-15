@@ -1,4 +1,4 @@
-// Pure rules of the profile: which chat is a person's 1:1, the first sentences of a system prompt, who may edit.
+// Pure rules of the profile: which chats a member is in, which one is a 1:1, the first sentences of a system prompt, who may edit.
 // Owns: these rules. Never: calls the runtime or stores facts.
 import type { SessionInfo } from '../../shared/api/methods.ts';
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
@@ -18,9 +18,9 @@ export function profilePartner(chat: Pick<Chat, 'members' | 'task' | 'settings' 
   }
 }
 
-/** The current person's existing 1:1 with a member. */
-export function existingProfileChat<C extends Chat>(chats: readonly C[], memberId: string): C | undefined {
-  return chats.filter((chat) => !chat.archivedAt && profilePartner(chat)?.memberId === memberId).sort((a, b) => Number(!!b.settings.direct) - Number(!!a.settings.direct) || byActivity(a, b))[0];
+/** Every open chat a member is in (1:1s and groups, not task threads), the most recent first. */
+export function chatsWith<C extends Chat>(chats: readonly C[], memberId: string): C[] {
+  return chats.filter((chat) => !chat.archivedAt && !chat.task && chat.members.some((member) => member.memberId === memberId && !member.leftAt)).sort(byActivity);
 }
 
 /** The first three sentences of a text, its Markdown headings and rules left out. */
