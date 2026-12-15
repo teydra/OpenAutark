@@ -34,6 +34,7 @@ import { follow, reportToApp, voiceSignals } from './voice-live.ts';
  * its own thread, its tool and its line in the chat); a chat with a task's message there (the floating bar's request).
  */
 export async function openTarget(request: NavigateRequest): Promise<void> {
+  if (request.view === 'tasks' || request.view === 'chats') { navigate({ view: request.view }); return; }
   if (request.taskId && !request.conversationId) { navigate({ view: 'tasks', task: request.taskId }); return; }
   let conversationId = request.conversationId;
   let messageId: string | undefined;

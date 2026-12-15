@@ -28,7 +28,7 @@ export interface FloatElectron {
   globalShortcut: { register(accelerator: string, callback: () => void): boolean; unregister(accelerator: string): void };
 }
 
-const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup']);
+const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup', 'details', 'go']);
 
 /** The page's JSON as an action, or null (anything else is refused). */
 export function readAction(value: unknown): FloatAction | null {
@@ -43,6 +43,7 @@ export function readAction(value: unknown): FloatAction | null {
     case 'text': { const text = str('text'); return text === null ? null : { act: 'text', text }; }
     case 'hear': { const wav = str('wav'); return wav === null ? null : { act: 'hear', wav }; }
     case 'quick': { const wav = str('wav'); return wav === null ? null : { act: 'quick', wav }; }
+    case 'go': { const to = str('to'); return to === null ? null : { act: 'go', to }; }
     case 'send': { const text = str('text'); return text === null ? null : { act: 'send', text, ...(raw.call === true ? { call: true } : {}) }; }
     default: return { act: raw.act } as FloatAction;
   }

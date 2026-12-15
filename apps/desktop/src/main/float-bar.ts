@@ -1,6 +1,6 @@
 // The floating to-do button over the whole desktop (owner 18.11.2026): one always-on-top window, three looks – the dot
 // (drag anywhere, tap: panel, hold: quick task – the screen at the hold's start, the words posted at the release), the panel
-// (shot, dictate, call, send, fold, close; one text field; shots as thumbnails; the first opening of a draft takes one shot,
+// (details, shot, dictate, call, send, close; one text field; shots as thumbnails; the first opening of a draft takes one shot,
 // the window itself is out of every capture) and the tab (glued to an edge). Send uploads the shots and posts through the one
 // task door (tasks.addLine from 'float', a kept clientId so a retry never makes a second task); Call also starts the call in
 // the app's page (deps.call). While the page holds a call the dot is the call pill. Unheard recordings are kept and heard
@@ -15,6 +15,7 @@ import type { MethodName, ParamsOf, ResultOf } from '../shared/api/methods.ts';
 import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import { HOME_SNAP } from '../shared/brand/autark-mark.ts';
+import { QUICK_WORDS, quickLines, quickTarget, type QuickLine } from './float-quick.ts';
 import { DOT, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, snapHome, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
 
 export const MAX_SHOTS = 6;
@@ -77,6 +78,7 @@ export interface FloatView {
   done?: boolean;
   /** The page's call (the pill; a folded tab shows it as its colour); `title` is "Calling…" until the page reports it. */
   call?: { title: string };
+  quick?: QuickLine[]; // the panel's quick area, open: the phone's rows (float-quick.ts)
 }
 
 export type FloatAction =
@@ -95,9 +97,8 @@ export type FloatAction =
   | { act: 'send'; text: string; call?: boolean }
   | { act: 'hold' }
   | { act: 'quick'; wav: string }
-  | { act: 'hide' }
-  | { act: 'app' }
-  | { act: 'hangup' };
+  | { act: 'hide' } | { act: 'app' }
+  | { act: 'hangup' } | { act: 'details' } | { act: 'go'; to: string };
 
 export class FloatBar {
   private look: FloatLook = 'dot';
@@ -108,6 +109,7 @@ export class FloatBar {
   private done = false;
   private clientId = randomUUID();
   private busy = false;
+  private details: QuickLine[] | null = null; private detailsRound = 0; // the quick area: open with its lines, or closed
   private holdShot: FloatShot | null = null; // the screen at a hold's start (until the release)
   /** Recordings nobody could hear yet, in order; heard again by itself, or sent along as audio. */
   private readonly held = new HeldAudio({
@@ -148,7 +150,7 @@ export class FloatBar {
     const call = this.call ? { title: this.call.title } : this.calling ? { title: 'Calling…' } : undefined;
     return {
       look: this.look, shots: this.shots.map((shot) => shot.thumb), text: this.text,
-      ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(call ? { call } : {}),
+      ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(call ? { call } : {}), ...(this.details && this.look === 'panel' ? { quick: this.details } : {}),
     };
   }
 
@@ -232,12 +234,15 @@ export class FloatBar {
         this.place('panel', true);
         if (!this.autoShot) { this.autoShot = true; await this.takeShot(); } // one automatic shot per draft
         break;
-      case 'close': this.place('dot', false); break;
+      case 'close': this.details = null; this.place('dot', false); break;
       case 'fold': this.place('tab', false); break;
       case 'unfold': this.dot = dotFromTab(this.window.bounds(), this.area()); this.place('dot', false); break;
       case 'hide': this.setHidden(true); break;
       case 'app': this.deps.open(this.call ? { conversationId: this.call.conversationId } : {}); break;
       case 'hangup': this.hangUp(); break;
+      case 'go': { const to = quickTarget(action.to); if (to) this.deps.open(to); break; }
+      case 'details': { const round = ++this.detailsRound; this.details = this.details ? null : [{ text: QUICK_WORDS.loading, kind: 'row' }]; // the head's arrow
+        if (this.details) { this.window.redraw(); const lines = await quickLines(this.deps.rpc); if (round === this.detailsRound && this.details) this.details = lines; } break; }
       case 'shot': await this.takeShot(); break;
       case 'drop': this.shots.splice(action.index, 1); break;
       case 'move': { // always the look's own size: Windows grows a scaled window that is moved by setPosition alone
