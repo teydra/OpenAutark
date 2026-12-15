@@ -198,18 +198,26 @@ test('attachments are extracted before the delta; a failed extraction does not s
   assert.deepEqual(h.contextCalls, []);
 });
 
-test('last-prompt.md holds what is sent: the system prompt, then the input with the live context first', async () => {
+test('context.md gets what is sent appended: the system prompt once while unchanged, then each turn\'s input with the live context first', async () => {
   const h = setup();
-  const temp = tempDir('wf-last-turn-');
+  const temp = tempDir('wf-context-turn-');
   try {
     mkdirSync(path.join(temp.dir, 'agents', h.tom.id), { recursive: true });
     Object.assign(h.services.paths, { data: temp.dir });
+    const file = path.join(temp.dir, 'agents', h.tom.id, 'context.md');
     const plan = (await planTurn(h.services, h.request()))!;
     const turn = await buildTurn(h.services, plan, h.request(), h.route, []);
-    const written = readFileSync(path.join(temp.dir, 'agents', h.tom.id, 'last-prompt.md'), 'utf8');
-    assert.ok(written.startsWith(`# System prompt\n\n${turn.prompt.stable}\n\n# Input\n\n<live>\n${turn.prompt.volatile}\n</live>`), written);
+    const first = readFileSync(file, 'utf8');
+    assert.match(first, /^----- system prompt · \d{4}-\d\d-\d\d \d\d:\d\d · [0-9a-f]{12}\n/);
+    assert.ok(first.includes(`\n${turn.prompt.stable}\n\n----- input · `), first.slice(0, 500));
+    assert.ok(first.includes(`\n<live>\n${turn.prompt.volatile}\n</live>`), 'the live context opens the input');
     const text = turn.input.map((part) => (part.type === 'text' ? part.text : '')).join('');
-    assert.ok(written.includes(text), 'the turn input as it goes out');
+    assert.ok(first.includes(text), 'the turn input as it goes out');
+    await buildTurn(h.services, (await planTurn(h.services, h.request()))!, h.request(), h.route, []);
+    const second = readFileSync(file, 'utf8');
+    assert.ok(second.startsWith(first), 'appended, not rewritten');
+    assert.equal(second.match(/^----- system prompt · /gm)?.length, 1, 'the unchanged system prompt is not written again');
+    assert.equal(second.match(/^----- input · /gm)?.length, 2);
   } finally { temp.cleanup(); }
 });
 

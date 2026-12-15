@@ -45,8 +45,8 @@ Everything else is a file in the Autark data folder (its `README.md` maps every 
   choice and routing, working hours and more; the watcher applies a change at once (skill `app-settings`).
 - `theme.css` – how the app looks. `pages/<name>.html` – a view of my own as a tab. `side-tabs.json` – the tabs of the
   global pane and of every chat's area.
-- `agents/<id>/SYSTEM.md` and `agent.json` – each agent's standing instructions and settings; `agents/<id>/last-prompt.md`
-  shows the whole system prompt the app sent on its last turn (read-only in effect: written again each turn).
+- `agents/<id>/SYSTEM.md` and `agent.json` – each agent's standing instructions and settings; `agents/<id>/context.md`
+  holds the agent's whole context as the app sent it – system prompt, each turn's input and answer, appended turn by turn.
 - `prompts/` – own versions of the shipped prompts (rules, identity, onboarding …); `modes/` – own modes.
 - Skills (skills.save / knowledge.open) – ways of working that proved themselves. An agent sees its own, then each manager's up
   its chain, then the shared ones (`<workspace>/skills`), then the shipped ones. `metadata.always: true` puts a description

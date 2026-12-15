@@ -999,13 +999,16 @@ rewords every scheduled message – an agent's too, still posted under its name 
   keeps up to three lines in its own main skill `briefing-notes` (which reaches everyone below it by skill route), from
   the person's reactions and real outcomes – own-impression notes made results worse in the B-086 tests. The manager mode
   lists the skill and names the brief as the manager's leverage and the promotion path.
-* **What was really sent** (B-066): `agents/<id>/last-prompt.md` holds each agent's last system prompt as the engine
-  got it (`context/last-prompt.ts`; B-076: its head names SYSTEM.md as the main part), and beside it
-  `agents/<id>/last-run.md` what the agent did on that turn (`context/last-run.ts`, written at the turn's end: the input –
+* **What was really sent** (B-066; CEO 15.12.2026: one appended file, no per-turn rewrite): `agents/<id>/context.md` holds each agent's
+  whole context as the app sent it, appended and never rewritten per turn (`context/context-file.ts`): the system prompt
+  when it is first seen and again only when it changed (its hash on the separator line), each turn's input with the live
+  context, the answer – each block under one `----- <kind> · <time> · …` line; past 4 MB whole blocks leave from the
+  front. agents.context offers it first, the engine's session file second. Beside it
+  `agents/<id>/last-run.md` what the agent did on its last turn (`context/last-run.ts`, written at the turn's end: the input –
   start and end of a long one –, every step with each result under its call, the final text; redacted before any cut;
   the newest steps stay when the file would pass 200,000 characters); both only for the main lane, not a split's parts;
   earlier turns are in the activity log (Team › agent › Show work, `agents.log` / `runs.items`, the `agents.log` tool);
-  asked for its system prompt, an agent hands over `last-prompt.md` as a file (skill `system-prompt`). Engines add their own text around ours (Claude's prefix and tool
+  asked for its system prompt, an agent hands over `context.md` as a file (skill `system-prompt`). Engines add their own text around ours (Claude's prefix and tool
   descriptions, Codex's skills and multi-agent notes and the person's `~/.codex/AGENTS.md`); our prose was about 15 %
   (Claude) and 25 % (Codex) of a first request, measured 03.11., the rest mostly tool schemas.
 * **Stable section** (`context/prompt-stable.ts`, byte-identical for the same agent and mode so providers cache it; since
