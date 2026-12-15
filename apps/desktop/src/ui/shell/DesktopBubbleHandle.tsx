@@ -5,6 +5,7 @@ import type { ComponentChildren } from 'preact';
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import type { BubbleHandleState } from '../../shared/api/desktop.ts';
+import { MARK_PATHS } from '../../shared/brand/autark-mark.ts';
 import type { HeaderCell } from '../lib/header-model.ts';
 import { bridge as desktop } from '../lib/platform.ts';
 
@@ -65,8 +66,7 @@ export function DesktopBubbleHandle() {
         swept.current = false;
       }}>
       <svg width="22" height="22" viewBox="0 0 512 512" aria-hidden="true">
-        <path fill="currentColor" d="M216,43 L296,43 L480,468 L396,468 L256,138 L116,468 L32,468 Z" />
-        <path fill="currentColor" d="M208,351 a48,48 0 1,0 96,0 a48,48 0 1,0 -96,0 Z" />
+        {MARK_PATHS.map((d) => <path fill="currentColor" d={d} />)}
       </svg>
     </button>
   );

@@ -18,9 +18,12 @@
 
 import { microphoneConstraints, openCapture } from '../shared/voice/capture.ts';
 import { pcm16Bytes, pcm16Wav, resample } from '../shared/voice/wav.ts';
+import { BUBBLE_BG, markSvg } from '../shared/brand/autark-mark.ts';
+
+/** The dot is the Autark mark on the phone's round colour, as on the phone (owner 15.12.2026: no box with a tick). */
+const MARK = markSvg(22).replace('<svg ', '<svg class="mark" ');
 
 const ICONS: Record<string, string> = {
-  todo: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
   shot: '<path d="M4 8a2 2 0 0 1 2-2h2l2-2h4l2 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   call: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
@@ -42,8 +45,9 @@ button:focus-visible { outline: 2px solid #7aa7ff; }
 button.on { color: #ff6b6b; }
 button.go { background: #3d6df2; color: #fff; }
 button.go:hover { background: #4f7bf5; }
-#dot { position: fixed; inset: 0; border-radius: 50%; background: rgba(28,28,32,.88); border: 1px solid rgba(255,255,255,.18); display: grid; place-items: center; cursor: grab; touch-action: none; }
-#dot svg { width: 22px; height: 22px; }
+#dot { position: fixed; inset: 0; border-radius: 50%; background: ${BUBBLE_BG}; display: grid; place-items: center; cursor: grab; touch-action: none; }
+svg.mark { width: 22px; height: 22px; stroke: none; }
+#grip svg.mark { width: 18px; height: 18px; }
 #dot.done { background: rgba(46,160,90,.92); }
 #dot.rec { background: rgba(200,40,40,.92); box-shadow: 0 0 0 3px rgba(255,90,90,.45); }
 #dot.busy { opacity: .6; }
@@ -244,7 +248,7 @@ document.addEventListener('DOMContentLoaded', () => {
 `;
 
 const BODY = `
-<div id="dot" role="button" aria-label="To-do: tap to open, hold to talk and send, drag to move" title="To-do · tap: open · hold: talk and send · drag: move · right-click: hide (Ctrl+Alt+N)" data-icon="todo"></div>
+<div id="dot" role="button" aria-label="To-do: tap to open, hold to talk and send, drag to move" title="To-do · tap: open · hold: talk and send · drag: move · right-click: hide (Ctrl+Alt+N)">${MARK}</div>
 <div id="tab" role="button" aria-label="Show the to-do button" title="To-do" hidden></div>
 <div id="pill" hidden>
   <div id="who" role="button" aria-label="Open the call in the app"><i class="pulse"></i><span id="name"></span></div>
@@ -253,7 +257,7 @@ const BODY = `
 </div>
 <div id="panel" hidden>
   <div class="row">
-    <button id="grip" data-icon="todo" title="Drag to move · tap to close" aria-label="Close"></button>
+    <button id="grip" title="Drag to move · tap to close" aria-label="Close">${MARK}</button>
     <button id="shot" data-icon="shot" title="One more screenshot" aria-label="One more screenshot"></button>
     <button id="mic" data-icon="mic" title="Dictate" aria-label="Dictate"></button>
     <span id="note" class="grow" role="status"></span>

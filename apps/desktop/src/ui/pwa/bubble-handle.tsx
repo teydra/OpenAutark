@@ -9,6 +9,7 @@
 
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
+import { BUBBLE_BG, MARK_PATHS } from '../../shared/brand/autark-mark.ts';
 import type { HeaderCell } from '../lib/header-model.ts';
 import { onNative, sendNative } from './native-port.ts';
 import { ICON_SIZE, bubbleStateOf, startPull, type BubbleState } from './bubble-pull.ts';
@@ -24,8 +25,6 @@ export function bubbleLead(): HeaderCell | undefined {
 }
 
 const LEAD: HeaderCell = { id: 'bubble', slot: <BubbleHandle /> };
-/** The bubble's own look (TodoButton: its background at its see-through alpha). */
-const DOT = 'rgba(32, 36, 34, 0.68)';
 
 function BubbleHandle() {
   const { out } = bubbleState.value;
@@ -58,7 +57,7 @@ function BubbleHandle() {
       ref={button} type="button" class="bubble-handle" aria-label={out ? 'Your bubble is out' : 'Pull your bubble out'} aria-disabled={out || undefined}
       title={out ? 'Your bubble is out' : 'Pull out your bubble'}
       style={{
-        width: `${ICON_SIZE}px`, height: `${ICON_SIZE}px`, margin: 0, padding: 0, border: 0, borderRadius: '50%', background: DOT,
+        width: `${ICON_SIZE}px`, height: `${ICON_SIZE}px`, margin: 0, padding: 0, border: 0, borderRadius: '50%', background: BUBBLE_BG,
         display: 'grid', placeItems: 'center', touchAction: 'none', opacity: out ? 0.35 : 1, cursor: out ? 'default' : 'grab',
       }}
       onPointerDown={(event) => {
@@ -73,8 +72,7 @@ function BubbleHandle() {
       onClick={() => { if (!out && !dragged.current) sendNative({ t: 'bubble.pull' }); dragged.current = false; }}
     >
       <svg width="20" height="20" viewBox="0 0 512 512" aria-hidden="true">
-        <path fill="#fff" d="M216,43 L296,43 L480,468 L396,468 L256,138 L116,468 L32,468 Z" />
-        <path fill="#fff" d="M208,351 a48,48 0 1,0 96,0 a48,48 0 1,0 -96,0 Z" />
+        {MARK_PATHS.map((d) => <path fill="#fff" d={d} />)}
       </svg>
     </button>
   );
