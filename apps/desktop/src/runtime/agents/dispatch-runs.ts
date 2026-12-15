@@ -216,10 +216,12 @@ export class RunningTurns {
       if (outcome.status === 'failed') services.log.info('turn failed', { agentId: entry.agentId, runId: entry.runId, error: outcome.error });
     } catch (error) {
       services.log.error('turn crashed', { agentId: entry.agentId, runId: entry.runId, error: String(error) });
+      // A released turn was settled at its release; only a split's service still hears the late end (its session frees).
+      if (entry.split) turnEndedEarly(services, entry.runId, entry.split, entry.control.stopKind === 'human' ? 'stopped' : 'crashed');
+      if (entry.released) return;
       const open = closeRun(services, entry.runId);
       entry.outcome = { status: 'failed', error: String(error), manual: !open || !!entry.boundary.inFlight };
-      turnEndedEarly(services, entry.runId, entry.split, 'crashed'); // B-057 – a mail-started run's splits too (it splits like any turn)
-      if (!mailMarker(entry.origin)) settleCrash(services, entry, open); // B-059 #17: its bubble fails, its task gets its after-turn handling (a mail's run: its retry below)
+      if (!entry.split) settleCrash(services, entry, open);
     } finally {
       entry.releaseMemory?.();
       if (!entry.released) this.finish(services, entry); // B-059 #18: a released turn was settled already

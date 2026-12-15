@@ -4,6 +4,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { RunItemRepo } from '../store/runs.ts';
+import { mailMarker } from '../tools/mail-scope.ts';
 import type { RunEntry } from './dispatch-runs.ts';
 
 /** How long an aborted turn may take to end before it is released. */
@@ -41,8 +42,14 @@ export function armRelease(services: RuntimeServices, entry: RunEntry, ms: numbe
   };
 }
 
-/** #17: the executor threw – a failed bubble is posted in its chat and a task turn that was still open gets its after-turn handling. */
+/**
+ * #17: a main-lane executor threw – its parts hear how it ended (after the person's Stop: stopped, never failed, so no
+ * unread part wakes the stopped agent); a failed bubble is posted and a task turn that was still open gets its
+ * after-turn handling. A mail's run has neither: its wake goes back (turn-wakes.ts).
+ */
 export function settleCrash(services: RuntimeServices, entry: RunEntry, wasOpen: boolean): void {
+  try { services.splits?.afterParentTurn(entry.runId, entry.control.stopKind === 'human' ? 'stopped' : 'failed'); } catch (error) { services.log.warn('splits of a crashed turn not settled', { runId: entry.runId, error: String(error) }); }
+  if (mailMarker(entry.origin)) return;
   if (wasOpen) failedBubble(services, entry); // a turn whose finish ran posted its own answer
   if (!entry.taskId || !wasOpen || entry.control.stopKind || entry.split) return;
   try {
