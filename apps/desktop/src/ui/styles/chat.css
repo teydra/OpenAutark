@@ -124,12 +124,18 @@
    resting line from its start –, so nothing moves when agent work starts or the chat changes. On the desktop the title track has one fixed width
    (--title-track) and Call and Browser follow right after it. An open details panel turns the caret up. */
 .frame-header.chat-header.has-segments { --title-track: clamp(220px, 42%, 420px); }
-.chat-header .frame-header-title { grid-template-rows: 36px; height: 36px; }
-.chat-head { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; height: 36px; }
+.chat-header .frame-header-title { grid-template-rows: var(--header-h); height: var(--header-h); }
+/* the head fills the whole header row and its name button stretches over all of it (::after below): the name, the line
+   under it and the space around them open the details – one big target, no thin strip. The avatar and the live line stay
+   their own buttons above it. */
+.chat-head { position: relative; display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; height: 100%; cursor: pointer; }
+.chat-title-button::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-sm); }
+.chat-head:has(.chat-title-button:hover) { background: var(--hover); border-radius: var(--r-sm); }
+.chat-head-avatar, .chat-sub > button, .chat-sub .chat-ask { position: relative; z-index: 1; }
 /* 36 px for every chat (a 28 px avatar; its working ring lies inside it, base.css): the name starts at the same x in a 1:1 and a group */
 .chat-head-avatar { display: grid; flex: none; place-items: center; width: 36px; height: 36px; }
-/* At narrow widths group Details still opens from the name; keep both targets for a 1:1 Profile. */
-@media (max-width: 519px) { .mobile-shell .chat-head:not(.has-profile) .chat-head-avatar { display: none; } }
+/* On a phone the avatar only shows where it leads somewhere (a 1:1's agent or person page); the name opens the details. */
+@media (max-width: 519px) { .mobile-shell .chat-head:not(.has-page) .chat-head-avatar { display: none; } }
 /* the two lines 2 px apart (38 px in the 36 px head, centred – the header row keeps its height) and the title's
    button 3 px past its line: a keyboard ring (base.css, inside the button) clears the title's descenders and the
    live line's ring below by 2 px or more (C3 fix) */
@@ -138,7 +144,7 @@
   display: inline-flex; align-items: center; gap: 7px; justify-self: start; min-width: 0; max-width: calc(100% + 6px); height: 26px;
   margin: -3px 0 -3px -6px; padding: 0 6px; border-radius: var(--r-sm); color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 500; line-height: max(20px, calc(20px * var(--ui-text, 1)));
 }
-.chat-title-button:hover { background: var(--hover); }
+.chat-title-button:hover { background: none; } /* the whole head shows the hover (.chat-head:hover), not just the name */
 .chat-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-title-caret { flex: none; opacity: .55; }
 .chat-title-button[aria-expanded=true] .chat-title-caret { opacity: 1; }

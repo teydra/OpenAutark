@@ -1,4 +1,5 @@
-// The same Profile opens from the two 1:1 header targets, from Team, and as a pushed page at phone width.
+// A 1:1's header: the avatar opens the agent's own page (its texts), the whole title area opens the chat's side pane
+// (search, members, notes – no prompt, model or manager), on a PC and as a sheet at phone width.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -13,7 +14,7 @@ const root = path.resolve(import.meta.dirname, '../..');
 const executablePath = path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const preview = 'I am Felix, tool scout and designer for Autark. I report to Konrad (Head of Software & Product). I compare other tools with Autark and make it simpler to use.';
 
-test('one-to-one Profile: avatar and name, desktop and 412px, Team, and group details unchanged', { timeout: 120_000 }, async (t) => {
+test('one-to-one chat: avatar opens the agent page, the whole header opens the side pane (desktop and 412px), Team and group details', { timeout: 120_000 }, async (t) => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'autark-profile-'));
   const app = await electron.launch({
     executablePath, args: [root], cwd: root, timeout: 60_000,
@@ -63,60 +64,69 @@ test('one-to-one Profile: avatar and name, desktop and 412px, Team, and group de
   const go = (hash) => page.evaluate((target) => { location.hash = target; }, hash);
   const avatar = page.locator('.chat-header .chat-head-avatar button');
   const name = page.locator('.chat-header .chat-title-button');
-  const panel = page.locator('.chat-profile');
-  const content = panel.locator('.profile');
-  const assertProfile = async () => {
-    await content.getByRole('textbox', { name: 'Name', exact: true }).waitFor();
-    assert.equal(await content.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Felix');
-    await content.getByText(preview, { exact: true }).waitFor();
-    assert.equal(await content.getByText(/fourth sentence/).count(), 0);
-    assert.equal(await page.locator('.chat-details').count(), 0);
-    assert.equal(await content.getByRole('button', { name: 'Search in this chat' }).count(), 1);
-    assert.equal(await content.getByRole('button', { name: 'Open chat' }).count(), 0);
+  const head = page.locator('.chat-header .chat-head');
+  const panel = page.locator('.chat-panel');
+  const details = panel.locator('.chat-details');
+  // The chat's side pane holds what belongs to the chat – search, its members, notes – and nothing of the agent's own settings.
+  const assertDetails = async () => {
+    await details.waitFor();
+    await details.getByRole('searchbox', { name: "Search this chat's messages" }).waitFor();
+    await details.getByText('Felix', { exact: true }).first().waitFor();
+    assert.equal(await panel.locator('textarea, .profile').count(), 0, 'no prompt or profile fields in the chat pane');
+    for (const label of ['System prompt', 'Raw context', 'Model', 'Reports to']) assert.equal(await panel.getByText(label, { exact: true }).count(), 0, `no ${label} in the chat pane`);
   };
-  const shot = async (name) => {
+  const assertAgentPage = async () => {
+    const profile = page.locator('.agent-view .profile');
+    await profile.getByRole('textbox', { name: 'Name', exact: true }).waitFor();
+    assert.equal(await profile.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Felix');
+    await profile.getByText(preview, { exact: true }).waitFor();
+    assert.equal(await profile.getByText(/fourth sentence/).count(), 0);
+    await profile.getByRole('button', { name: 'System prompt' }).waitFor();
+  };
+  const shot = async (shotName) => {
     if (!process.env.PROFILE_SCREENSHOTS) return;
     await mkdir(process.env.PROFILE_SCREENSHOTS, { recursive: true });
-    if (patch.avatar) await content.locator('.profile-identity .avatar img').waitFor();
-    await page.screenshot({ path: path.join(process.env.PROFILE_SCREENSHOTS, `${name}.png`), animations: 'disabled' });
+    await page.screenshot({ path: path.join(process.env.PROFILE_SCREENSHOTS, `${shotName}.png`), animations: 'disabled' });
   };
 
   await size(1440, 756);
   await go(`#/chat/${direct}`);
-  await avatar.click();
-  await assertProfile();
-  assert.equal((await panel.boundingBox()).width, 360);
-  await shot('pc-1-profile-in-chat');
-  await content.getByRole('button', { name: 'System prompt' }).click();
-  await page.waitForFunction(() => [...document.querySelectorAll('.chat-profile textarea')].some((field) => field.value.includes('fourth sentence')));
-  await page.keyboard.press('Escape');
+  // the header's row is one target: its name, the line under it and the empty corner of its box all open the side pane
+  const box = await head.boundingBox();
+  assert.ok(box.height >= 44, `the title area fills the 48px header row (is ${box.height}px)`);
+  await page.mouse.click(box.x + box.width - 6, box.y + 3);
+  await assertDetails();
+  assert.ok((await panel.boundingBox()).width >= 280, 'the pane has room');
+  await shot('pc-2-chat-pane');
+  await page.mouse.click(box.x + box.width - 6, box.y + box.height - 3);
   await panel.waitFor({ state: 'detached' });
   await name.click();
-  await assertProfile();
+  await assertDetails();
   await name.click();
   await panel.waitFor({ state: 'detached' });
+  await page.locator('.chat-sub').click({ position: { x: 4, y: 8 }, trial: true });
+  await avatar.click(); // the avatar leads to the agent's own page: its texts live there
+  await assertAgentPage();
+  await shot('pc-3-agent-page');
+  await go(`#/chat/${direct}`);
+  await name.waitFor();
 
   await size(412, 915);
   await page.locator('.mobile-shell').waitFor();
-  await name.click();
-  await assertProfile();
-  await panel.filter({ visible: true }).waitFor();
-  assert.ok(Math.abs((await panel.boundingBox()).width - 412) < 1);
-  assert.equal(await page.locator('.chat-panel.sheet, .chat-panel-scrim').count(), 0);
-  await shot('phone-1-profile');
-  await content.getByRole('button', { name: 'Back' }).click();
+  await shot('phone-0-chat-header');
+  await head.click({ position: { x: 300, y: 4 } });
+  await page.locator('.chat-panel.sheet .chat-details').waitFor();
+  await assertDetails();
+  await shot('phone-2-chat-pane');
+  await details.getByRole('searchbox', { name: "Search this chat's messages" }).fill('stays open');
+  await details.locator('.details-hit', { hasText: needle }).click();
+  await page.locator('.message-scroller').getByText(needle, { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  if (await panel.count()) await name.click();
   await panel.waitFor({ state: 'detached' });
   await avatar.click();
-  await assertProfile();
-  await content.getByRole('button', { name: 'Search in this chat' }).click();
-  await content.getByRole('searchbox', { name: 'Search in this chat' }).waitFor();
-  await content.getByRole('button', { name: 'Back' }).click();
-  await assertProfile();
-  await content.getByRole('button', { name: 'Search in this chat' }).click();
-  await content.getByRole('searchbox', { name: 'Search in this chat' }).fill('stays open');
-  await content.locator('.details-hit', { hasText: needle }).click();
-  await panel.waitFor({ state: 'detached' });
-  await page.locator('.message-scroller').getByText(needle, { exact: true }).waitFor();
+  await assertAgentPage();
+  await go(`#/chat/${direct}`);
 
   await go(`#/team/${felix.id}`);
   const teamProfile = page.locator('.agent-view .profile');
