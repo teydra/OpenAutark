@@ -95,14 +95,14 @@ function JoinRunning(props: { out: RemoteOutgoing }) {
   );
 }
 
-/** The Company ID and My ID (each once this device has it), each with its QR on show and Copy. */
-export function IdRows(props: { self?: RemoteSelf; relay?: RelayState }) {
+/** The Company ID and My ID (each once this device has it), each with its QR on show and Copy; `only` shows just one of them. */
+export function IdRows(props: { self?: RemoteSelf; relay?: RelayState; only?: 'company' | 'my' }) {
   const self = props.self;
   const qr = useAsync(() => (can('remote.qr') ? rpc.call('remote.qr') : Promise.resolve(undefined)), [self?.companyId, self?.myId]);
   return (
     <>
-      {self?.companyId && <IdRow label="Company ID" id={self.companyId} hint={qr.error ?? idHint(props.relay, self.findable, COMPANY_ID_HINT)} url={qr.data?.companyId?.qrDataUrl} />}
-      {self?.myId && <IdRow label="My ID" id={self.myId} hint={qr.error ?? MY_ID_HINT} url={qr.data?.myId?.qrDataUrl} />}
+      {self?.companyId && props.only !== 'my' && <IdRow label="Company ID" id={self.companyId} hint={qr.error ?? idHint(props.relay, self.findable, COMPANY_ID_HINT)} url={qr.data?.companyId?.qrDataUrl} />}
+      {self?.myId && props.only !== 'company' && <IdRow label="My ID" id={self.myId} hint={qr.error ?? MY_ID_HINT} url={qr.data?.myId?.qrDataUrl} />}
     </>
   );
 }

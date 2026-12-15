@@ -1,7 +1,8 @@
 // Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*; every row is
 // gated by can(), never by the platform):
 // "This phone" (a phone or browser only): install, notifications, shared files, forget.
-// "Add a device": devices asking to join, then the Company ID and my own ID, each with its QR on show (connect-rows.tsx).
+// "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
+// with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window).
 // "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Communication only, Wake, Remove.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
@@ -24,9 +25,9 @@ import { pushToast } from '../lib/toasts.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { IOS_PHONE_USE } from '../pwa/hosted.ts';
 import { forgetThisPhone, inHostedApp, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
-import { IncomingRow } from './connect-incoming.tsx';
-import { IdRows, useConnectState } from './connect-rows.tsx';
-import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, linkHint, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { AddBody } from './AddPanel.tsx';
+import { useConnectState } from './connect-rows.tsx';
+import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { act, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 
@@ -134,14 +135,12 @@ function BrowserRows() {
   );
 }
 
-/** The devices asking to join first, then the two codes with their QR. */
+/** The devices asking to join first, then the two codes with their QR, and what each code is for. */
 function AddRows(props: { remote?: RemoteState; relay?: RelayState }) {
-  const incoming = props.remote?.incoming ?? [];
   const privacy = <>End-to-end encrypted. <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>;
   return (
-    <Group title="Add a device" id="settings-add-device" hint={privacy}>
-      {incoming.map((request) => <IncomingRow key={request.id} request={request} />)}
-      <IdRows self={props.remote?.self} relay={props.relay} />
+    <Group title="Add a device" id="settings-add-device" hint={<>{IDS_HELP} {privacy}</>}>
+      <AddBody remote={props.remote} relay={props.relay} />
     </Group>
   );
 }

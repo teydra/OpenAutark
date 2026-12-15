@@ -47,9 +47,10 @@ test('F13: a second CEO – the role choice, its line for either role, and the r
   assert.match(read('styles/people.css'), /\.person-role-hint \{[^}]*min-height: calc\(2 \* 1\.4em\)/);
 });
 
-test('F14 wiring: a person is added by name and opens their page; a never-joined person offers Remove', () => {
+test('F14 wiring: a person is added through the "+" window (Company ID), not by name; a never-joined person offers Remove', () => {
   const read = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
-  assert.match(read('team/TeamNav.tsx'), /upsertPerson\(person\);\s*go\.person\(person\.id\);/, 'Add opens their page');
+  assert.doesNotMatch(read('team/TeamNav.tsx'), /people\.save/, 'no name-only add');
+  assert.match(read('team/TeamNav.tsx'), /<AddPanel kind="person"/, '"+" opens the small window');
   const menus = read('team/menus.ts');
   assert.match(menus, /label: hasJoined\(person\) \? 'Remove access' : 'Remove'/);
   assert.match(menus, /rpc\.call\('people\.remove', \{ id: person\.id \}\)/);

@@ -1,8 +1,9 @@
 // Electron window check of the team list (Settings › Team) and the agent and person pages, with the demo engine in an
-// isolated test profile: everything is added and edited where it stands – no dialog, no edit button.
-//   * an agent is added by its role, renamed in place, put under another one, its "System prompt" and "Context" open;
+// isolated test profile: everything is edited where it stands – no dialog, no edit button; the list has no field to add
+//   an agent or a person by name (its "+" opens the small window of settings-team-window.test.mjs).
+//   * an agent is renamed in place, put under another one, its "System prompt" and "Context" open;
 //   * the page title is the agent's menu; Archive moves its reports up, "Archived (n)" offers Restore;
-//   * a person is added by name, their permissions are ticked on their page;
+//   * a person's permissions are ticked on their page;
 //   * both pages fit at 390 px; screenshots light, dark and phone; no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -64,12 +65,10 @@ test('team list, agent page and person page: added and edited in place, desktop 
   await list.locator('.team-row', { hasText: 'Lena' }).waitFor({ timeout: 20_000 });
   assert.equal(await list.getByRole('button', { name: 'Add' }).count(), 0, 'no Add button or menu');
   await shot('team-01-list');
-  await list.getByLabel('New agent – its role').fill('Video editor');
-  await list.getByLabel('New agent – its role').press('Enter');
-  await until(async () => (await agents()).some((agent) => agent.role === 'Video editor'), 'the agent is added');
-  // Enter also opens the new agent's page (TeamNav: go.agent after the create): wait for it, or that late jump lands on top of ours
-  const editor = (await agents()).find((agent) => agent.role === 'Video editor');
-  await until(async () => (await page.evaluate(() => location.hash)).includes(editor.id), 'the new agent\'s page opens');
+  // no field adds an agent or a person by name: "+" is the one way in (settings-team-window.test.mjs opens its window)
+  assert.equal(await list.getByLabel('New agent – its role').count(), 0, 'no New agent field');
+  assert.equal(await list.getByLabel('New person – their name').count(), 0, 'no name-only person field');
+  await list.getByRole('button', { name: /^Add a person/ }).waitFor();
 
   // The agent page: name and role edited in place.
   await go(`#/team/${lena.id}`);
@@ -116,9 +115,9 @@ test('team list, agent page and person page: added and edited in place, desktop 
   await page.getByRole('menuitem', { name: 'Restore', exact: true }).click();
   await until(async () => !(await get(lena.id)).archivedAt, 'restored');
 
-  // A person: added by name, permissions on their page.
-  await list.getByLabel('New person – their name').fill('Anna Berg');
-  await list.getByLabel('New person – their name').press('Enter');
+  // A person (joined through the Company ID – made here through the runtime): permissions on their page.
+  const joined = await rpc.call('people.save', { name: 'Anna Berg', title: '', managerId: 'human' });
+  await go(`#/team/person/${joined.id}`);
   const person = page.locator('.person-view .profile');
   await person.getByLabel('Name', { exact: true }).waitFor({ timeout: 15_000 });
   const anna = async () => (await rpc.call('people.list')).find((entry) => entry.name === 'Anna Berg');

@@ -25,8 +25,9 @@
 .team-empty { padding: 8px 12px; }
 .team-archived-toggle { display: flex; align-items: center; gap: 6px; min-height: 32px; margin-top: 10px; padding: 0 12px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; text-align: left; }
 .team-archived-toggle:hover { color: var(--text); }
-.team-add { padding: 8px 12px 0; }
-.team-add .input { width: 100%; }
+.team-add { width: 100%; margin-top: 8px; }
+.team-add-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--hover); color: var(--secondary); }
+.team-add-hint { margin: 0; padding: 2px 12px 8px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-wrap: pretty; }
 @media (pointer: coarse) { .team-row { min-height: 56px; } .team-archived-toggle { min-height: 44px; } }
 
 /* ---------------------------------------------------------------- agent and person pages */

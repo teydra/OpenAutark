@@ -49,8 +49,14 @@ export function readCode(value: string): { digits?: string; problem?: string } {
 export const ENTER_CODE_HINT = 'A Company ID, or a person’s My ID to join as one of their devices';
 
 /** The Company ID and My ID rows (each with its QR on show and Copy). */
-export const COMPANY_ID_HINT = 'Adds someone to the company – scan it, or enter the number on their device';
-export const MY_ID_HINT = 'Adds your own phone or PC – scan it, or enter the number there';
+export const COMPANY_ID_HINT = 'For new people – they scan it or type the number on their device';
+export const MY_ID_HINT = 'For more devices of the same person – your own phone or PC';
+/** What the two IDs are, in one line each place that shows them: Devices, Team's "+" and a person's "Add a device". */
+export const IDS_HELP = 'Company ID is for new people. My ID is for more devices of the same person.';
+export const ADD_PERSON_HELP = 'A new person scans this QR or types the Company ID on their device. Their request shows up here – accept it when the codes match.';
+export const ADD_DEVICE_HELP = 'Another phone or PC of the same person scans this QR or types My ID. Its request shows up here – accept it when the codes match.';
+export const ADD_DEVICE_ROW = 'Another phone or PC of yours – it uses My ID';
+export const TEAM_ADD_HELP = 'New people join with the Company ID (+). More devices of the same person join with that person’s My ID – open your own entry.';
 export const PRIVACY_URL = 'https://openautark.com/privacy/#meeting-server';
 
 /** An ID row's hint with how other devices find this one: through the meeting server, or only on this network. */
