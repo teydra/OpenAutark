@@ -62,7 +62,7 @@ export function register(table: HandlerTable): void {
     properties: {},
     additionalProperties: false,
   } }, (params, ctx) => {
-    if (ctx.services.host.app.companies) {
+    if (ctx.services.host.app?.companies) {
       const { name, company } = ctx.services.settings.get().profile;
       if (!name.trim() || !company.trim()) throw new WorkforceError('bad_request', 'Enter your name and company name.');
     }
