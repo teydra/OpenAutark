@@ -138,7 +138,7 @@ export function CallSheet(props: CallSheetProps) {
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [engines, setEngines] = useState<{ list: VoiceEngineOffer[]; auto?: VoiceEngineId; note?: string }>({ list: [] });
-  const enginePick = pickedEngine(); // the setting voice.engine (Settings → Calls shows the same one)
+  const enginePick = pickedEngine(); // the setting voice.engine (Settings → Models shows the same one)
   useEffect(() => {
     if (!props.open) return;
     setWhole(!!props.wholeSystem || !chat); setPicked([]);

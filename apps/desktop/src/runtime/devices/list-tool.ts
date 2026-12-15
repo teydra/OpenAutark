@@ -17,7 +17,7 @@
 // clock offset – devices/link-quality.ts); the pings above are timed for it (pingLink). identity-sync P2 (30.11.2026): a PC
 // below the version floor is not pinged and says so with its version (`outdated`, devices/floor.ts) – it links only for its update.
 // identity-sync P4 (30.11.2026): each device by its number (`n`, the one the legend and the tools' `device` take), never by its
-// link id; an app phone by its number too, an ADB phone by its serial; an employee's PC with its user's number.
+// link id; an app phone by its number too, an ADB phone by its serial; each linked device with its user's number.
 // identity-sync P9 (30.11.2026): a device set to communication only says so (`commOnly` – no tools, no agents there), and
 // each PC names its agents as the legend does ("2 Lukas"): `agents` run there now (it holds their lease – the device an
 // agent's row names, agent-homes.ts), `homeFor` are at home there (one of those PCs goes on with an agent while the one it
@@ -83,12 +83,15 @@ export function devicesList(link?: DeviceLink): ToolDef {
       const pcs = linked(); // after the pings: status and last-seen as they are now
       // B-080: the home my calls really go to without device (tools/placement.ts) – none when they run here
       const home = ctx.agent.deviceId && ctx.agent.deviceId !== self.id ? forwardedHome(ctx.services, ctx.agent.deviceId) : undefined;
-      const numberOf = (ref: string) => { try { return ctx.services.numbers?.deviceByRef(ref)?.n; } catch { return undefined; } };
+      const phoneNumbers = (ref: string) => {
+        const device = ctx.services.numbers?.deviceByRef(ref);
+        return device ? { n: device.n, user: device.user } : {};
+      };
       const flagged = new Set(service.list().filter((device) => device.commOnly).map((device) => device.id)); // P9: communication only
       const places = agentPlaces(ctx.services); // P9: where each agent runs (its lease) and is at home
       const named = (pick: (place: AgentPlace) => boolean) => places.filter(pick).map((place) => place.label);
       const phones = linkedPhones(ctx.services).map((phone) => ({
-        ...(phone.via === 'app' ? { n: numberOf(phone.id) } : { serial: phone.id }), name: phone.name, via: phone.via === 'app' ? 'Autark app' : 'ADB',
+        ...(phone.via === 'app' ? phoneNumbers(phone.id) : { serial: phone.id }), name: phone.name, via: phone.via === 'app' ? 'Autark app' : 'ADB',
         ...(flagged.has(phone.id) ? { commOnly: true } : {}),
         ...(phone.pc ? { pc: phone.pc } : { pc: self.name }),
         ...(phone.use ? { phoneUse: phone.use === 'away' ? 'not connected right now' : phone.use } : {}),
@@ -111,7 +114,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
             n: device.n, name: device.name, ...(thisPc ? { thisPc: true } : {}), ...(device.commOnly ? { commOnly: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: shownCaps(device.caps),
             ...(agents.length ? { agents } : {}), ...(homeFor.length ? { homeFor } : {}),
             ...('runs' in load ? { load } : {}), ...(security ? { security, ...(otherPcs ? { otherPcs } : {}) } : {}),
-            ...(device.personId && device.user !== undefined ? { user: device.user } : {}), // an employee's PC: that person's number
+            ...(device.user !== undefined ? { user: device.user } : {}),
             ...(device.outdated ? { outdated: outdatedText(device.name, device.outdated.version) } : {}), // identity-sync P2 (floor.ts)
             ...(thisPc || !online ? {} : linkOf(linkQuality(device.id))),
             ...(!thisPc && device.lastSeenAt ? { lastSeen: new Date(device.lastSeenAt).toISOString() } : {}),

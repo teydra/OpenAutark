@@ -38,6 +38,7 @@ import { configureCall, ringRoles, startPlace } from '../../calls/live/start-sco
 import { voiceOffer } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
+import { liveForDevice } from '../ring-device.ts';
 import { callSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { bad, id, input, num, onlyKeys, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
@@ -197,7 +198,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     callDevice(ctx); // the owner's PCs and paired devices; a person's calls come after B-080
-    return { calls: ringsOf(ctx.services)?.live() ?? [] };
+    return { calls: liveForDevice(ctx.services, ctx.scope, ringsOf(ctx.services)?.live() ?? []) };
   });
   table.add('calls.turn', { agent: 'open', params: {
     type: 'object',

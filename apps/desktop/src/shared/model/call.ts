@@ -102,6 +102,8 @@ export interface CallJoin { participant: string; name: string; pc?: string; pers
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
 export interface CallRing {
+  /** A member's PC returns its call outcome to this PC (system rows do not sync back from members). */
+  callerPc?: string;
   by: string; why: string; say?: string; until: number; answeredAt?: number; declined?: { at: number; name: string };
   /** Calls rebuilt (DESIGN 07.12.2026 §5.7): sound or display only (RingPolicy), the devices it rings, urgent, and the agents that joined the ring. */
   alert?: RingAlert; devices?: string[]; urgent?: true; also?: string[];

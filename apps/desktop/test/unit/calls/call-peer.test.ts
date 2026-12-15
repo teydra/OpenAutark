@@ -109,3 +109,38 @@ test('Momo\'s seat: the join goes to the CEO\'s PC by the mesh (no note here), t
   assert.deepEqual(callPeers(h.s, h.chat.id, 'call_ceo', 'pc', LIVE).peers, [{ id: 'dev_ceo/device:pc', name: 'Dominik', audio: true }]);
   rings.stop();
 });
+
+test('a targeted seat returns pickup, hangup or decline to the caller without syncing system messages back', async (t) => {
+  const ceo = setup('dev_ceo', 'Dominik', [pcRecord('dev_momo', { personId: 'per_momo' })]);
+  const seat = setup('dev_momo', 'Momo', [pcRecord('dev_ceo', { joinedAs: 'employee' } as Partial<DeviceRecord>)]);
+  const timers = { set: () => 0, clear: () => undefined };
+  const rings = new Rings({ services: () => seat.s, log: seat.log, timers });
+  t.after(() => rings.stop());
+  const ring = (id: string) => {
+    for (const h of [ceo, seat]) {
+      const call: CallRecord = { id, participant: 'agent:ag_jonas', name: 'Jonas', pc: 'dev_ceo', startedAt: h.clock.now(), lines: [],
+        ring: { by: 'ag_jonas', why: 'Review', until: h.clock.now() + 45_000, devices: ['dev_momo'], callerPc: 'dev_ceo' } };
+      h.chats.send({ conversationId: h.chat.id, body: 'Call', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Call' }, call } });
+    }
+  };
+  const deliver = async (data: string) => {
+    await seat.tick();
+    const sent = seat.sent.shift()!;
+    assert.equal(sent?.pc, 'dev_ceo');
+    assert.equal(sent.params.data, data);
+    servePeer(ceo.s, { ...sent.params, conversationId: ceo.chat.id }, 'dev_momo', LIVE);
+  };
+  const device = { ...PC, personId: ownerPersonId(seat.s) };
+  ring('call_pickup');
+  seat.log.attach(seat.chat.id, 'call_pickup', device);
+  await deliver('running');
+  assert.equal(ceo.record('call_pickup').pc, 'dev_momo');
+  assert.ok(ceo.record('call_pickup').ring?.answeredAt !== undefined);
+  seat.log.end('call_pickup', 'pc');
+  await deliver('ended');
+  assert.ok(ceo.record('call_pickup').endedAt !== undefined);
+  ring('call_no');
+  rings.decline('call_no', device);
+  await deliver('declined');
+  assert.ok(ceo.record('call_no').ring?.declined);
+});

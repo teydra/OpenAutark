@@ -55,7 +55,7 @@ export async function callPipe(ctx: Ctx, io: PipeIo = processIo): Promise<void> 
   let { url, token } = options;
   if (!url || !token) {
     const info = await ctx.rpc.call('calls.audioPort', {}) as { on: boolean; url?: string; token?: string };
-    if (!info.on || !info.url) throw new CliError('unavailable', 'The Audio Port is off. Turn it on: wf call settings.update \'{"calls":{"audioPort":true}}\' (or in Settings › Calls).');
+    if (!info.on || !info.url) throw new CliError('unavailable', 'The Audio Port is off. Turn it on: wf call settings.update \'{"calls":{"audioPort":true}}\' (or in Settings › Apps).');
     url ??= info.url;
     token ??= info.token;
     if (!token) throw new CliError('forbidden', 'The Audio Port\'s token is only given to this PC\'s own connection; pass --token.');

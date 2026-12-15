@@ -256,7 +256,7 @@
 /* ---------------------------------------------------------------- the call bubble's summary (§2.7) */
 .call-summary { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 12px 8px 54px; list-style: none; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
 
-/* ---------------------------------------------------------------- Settings › Calls */
+/* ---------------------------------------------------------------- Settings › Models */
 .call-port-url, .call-port-token { padding: 2px 6px; border-radius: 6px; background: var(--hover); font-family: var(--mono); font-size: calc(12px * var(--ui-text, 1)); }
 
 @keyframes call-fade { from { opacity: 0; } }
