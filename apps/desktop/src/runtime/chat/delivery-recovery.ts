@@ -1,3 +1,4 @@
+// Owns: the `pending_deliveries` ledger - writing a line's pending id and handing unsettled ids back after a restart.
 // A text line and its pending id commit together. Delivery consumes the id with the routing decision, never the line.
 // Only fresh messages the PC is responsible for enter here, not updates or mirrored copies from another PC of mine.
 import type { Message } from '../../shared/model/chat.ts';

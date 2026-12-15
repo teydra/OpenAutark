@@ -1,3 +1,4 @@
+// Owns: importance, the notification brake and the notifications themselves; it consumes a message's pending id.
 // One delivery path for live messages, held recordings and startup replay. The pending id belongs to the message;
 // its deletion and all wakes (including no wake) are one transaction. Notifications run outside it, never on replay.
 // DeliveryRouter owns addresses, guards, tasks and steering. This service owns importance, the brake and notifications.
