@@ -34,6 +34,14 @@ function installing(platform = 'win32', helper: 'starts' | 'fails' = 'starts') {
   return { ...h, launches, updates: new DesktopUpdates(h.deps) };
 }
 
+test('installFile: quit during draft save prevents a late install or resume', async () => {
+  const h = installing();
+  const install = h.updates.installFile(INSTALLER);
+  h.updates.commitQuit();
+  await assert.rejects(install, /quitting/);
+  assert.deepEqual(h.order, ['drafts']);
+});
+
 test('installFile: the drain in order, then the relaunch helper with this installer, then quit', async () => {
   const h = installing();
   await h.updates.installFile(INSTALLER);
@@ -72,9 +80,8 @@ test('installFile: a committed, drained quit cannot resume the runtime while the
   const h = installing();
   const fns: Array<() => void> = [];
   h.deps.setTimer = (fn, ms) => { if (ms === INSTALL_FILE_WATCHDOG_MS) fns.push(fn); return 0; };
-  assert.equal(h.updates.commitDrainedQuit(), false, 'without the drain there is no commit');
   await h.updates.installFile(INSTALLER);
-  assert.equal(h.updates.commitDrainedQuit(), true);
+  h.updates.commitQuit();
   assert.equal(fns.length, 1);
   fns[0]!();
   assert.equal(h.updates.draining, true);

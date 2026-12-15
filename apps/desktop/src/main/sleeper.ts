@@ -11,7 +11,6 @@
 import { spawn as spawnChild } from '../host/child-process.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import type { AwayReason } from '../shared/model/devices.ts';
 import type { QuitBy } from '../shared/model/launch.ts';
 import type { LaunchDecision, LaunchSource } from './launcher.ts';
 
@@ -59,15 +58,6 @@ export interface SleeperStart {
   spawn?: typeof spawnChild;
   exists?(file: string): boolean;
   log?(line: string): void;
-}
-
-/** desktop.ts's part of the quit order (shutdown.ts QuitActions): who quit, the goodbye over main's link, the helper's start. */
-export function quitWake(input: { by: QuitBy | undefined; call(method: 'devices.bye', params: { reason: AwayReason }): Promise<{ sleeper: boolean }>; start: SleeperStart }) {
-  return {
-    by: input.by,
-    bye: () => input.call('devices.bye', { reason: input.by === 'system' ? 'session-end' : 'quit' }),
-    startSleeper: () => startSleeper(input.start),
-  };
 }
 
 /** Starts the helper detached; false when the build or the data folder has no helper. Never throws. */

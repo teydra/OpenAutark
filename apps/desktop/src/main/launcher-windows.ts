@@ -157,7 +157,7 @@ export async function windowsTask(enabled: boolean, deps: WindowsTaskDeps): Prom
  * task's one time trigger at the runtime's next due work (next-due.json, settled at runtime stop), the person's
  * removes it – a schtasks process only when that time changed; overdue work waits for the next start. Never throws.
  */
-export async function armDueStart(enabled: boolean, by: QuitBy | undefined, deps: WindowsTaskDeps): Promise<void> {
+export async function armDueStart(enabled: boolean, by: QuitBy | undefined, deps: WindowsTaskDeps, budgetMs = QUIT_TIMEOUT_MS): Promise<void> {
   if (!enabled || (by !== 'person' && by !== 'update') || deps.platform !== 'win32' || !deps.packaged || deps.testMode) return;
   try {
     const now = deps.now?.() ?? Date.now();
@@ -165,7 +165,7 @@ export async function armDueStart(enabled: boolean, by: QuitBy | undefined, deps
     const due = by === 'update' && typeof next === 'number' && next > now ? Math.max(next, now + MIN_LEAD_MS) : null;
     const stored = await readRegistered(deps);
     if (stored && stored.hash === baseHash(deps) && stored.due === due) return;
-    await registerTask(deps, due, QUIT_TIMEOUT_MS);
+    await registerTask(deps, due, budgetMs);
   } catch (error) {
     deps.log?.(`launcher due start not written: ${(error as Error)?.message ?? 'error'}`);
   }

@@ -35,8 +35,7 @@ test('voice ending without a close asked for closes nothing; showing the window 
 test('a quit lets go: a close during a call closes; a page that is gone has no voice', () => {
   const quit = new VoiceHold();
   quit.setLive(true);
-  quit.letGo();
-  assert.equal(quit.close(), 'close');
+  assert.equal(quit.close(true), 'close');
   const gone = new VoiceHold();
   gone.setLive(true);
   assert.equal(gone.close(), 'hide');
@@ -56,8 +55,7 @@ test('without a bubble a close during voice minimizes, and still closes when the
   hold.shown();
   assert.equal(hold.setLive(false), false, 'back from the dock: the window stays');
   hold.setLive(true);
-  hold.letGo();
-  assert.equal(hold.close(), 'close', 'a quit closes');
+  assert.equal(hold.close(true), 'close', 'a quit closes');
 });
 
 test('wiring: the window asks the hold at close and on voice changes; the quit, an update and the session end let go', () => {
@@ -65,12 +63,9 @@ test('wiring: the window asks the hold at close and on voice changes; the quit, 
   assert.match(window, /if \(this\.voice\.setLive\(on\)\) this\.browserWindow\?\.close\(\);/);
   assert.match(window, /this\.voice\.shown\(\);/);
   assert.match(window, /private goneNow\(\): void \{\n\s*this\.voice\.pageGone\(\);/);
-  // Windows sign-out/shutdown and the system's shutdown let go before the windows close
-  assert.match(window, /window\.on\('query-session-end', \(\) => this\.voice\.letGo\(\)\);/);
-  assert.match(window, /window\.on\('session-end', \(\) => this\.voice\.letGo\(\)\);/);
-  assert.match(window, /powerMonitor\.on\('shutdown', \(\) => this\.voice\.letGo\(\)\);/);
-  assert.ok(window.indexOf("window.on('session-end'") < window.indexOf("window.on('close'"), 'registered before the close handler');
+  assert.match(window, /this\.voice\.close\(deps\.closing\(\)\)/);
+  assert.doesNotMatch(window, /query-session-end|letGo/);
   const desktop = read('main/desktop.ts');
-  assert.match(desktop, /app\.on\('before-quit', beforeDesktopQuit\(\{[\s\S]*?begin: \(\) => \{ mainWindow\.letGo\(\);/);
-  assert.match(desktop, /before-quit-for-update', \(\) => \{ desktopUpdates\.markUpdateQuit\(\); mainWindow\.letGo\(\); \}/);
+  assert.match(desktop, /closing: \(\) => stop\.closing\(\)/);
+  assert.match(desktop, /'before-quit-for-update', stop\.beforeUpdate/);
 });

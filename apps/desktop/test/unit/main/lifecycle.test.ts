@@ -8,7 +8,9 @@ import type { UpdateState } from '../../../src/shared/model/system.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { appInfo, appPaths, launchFlags, shouldFailStart } from '../../../src/main/app-paths.ts';
 import { PICK_LIMIT, dialogOptions, folderFiles, pickAndUpload } from '../../../src/main/files-pick.ts';
-import { armQuitWatchdog, beforeDesktopQuit, QUIT_MS, quitSteps, runShutdown } from '../../../src/main/shutdown.ts';
+import { stopHarness } from './stop-harness.ts';
+import { readRunState } from '../../../src/main/launcher.ts';
+import { VoiceHold } from '../../../src/main/window-voice.ts';
 import { DesktopUpdates, inactiveUpdater } from '../../../src/main/updates-wiring.ts';
 import type { DesktopUpdatesDeps } from '../../../src/main/updates-wiring.ts';
 import type { Updater } from '../../../src/main/updates/update-service.ts';
@@ -37,28 +39,6 @@ test('forced startup failure requires a test profile and the exact opt-in flag',
   assert.equal(shouldFailStart(tmp, undefined), false);
   assert.equal(shouldFailStart(tmp, '0'), false);
   assert.equal(shouldFailStart(tmp, '1'), true);
-});
-
-test('shutdown runs steps in order, skips failures and hung steps', async () => {
-  const order: string[] = [];
-  const lines: string[] = [];
-  await runShutdown([
-    { name: 'a', run: () => { order.push('a'); } },
-    { name: 'b', run: () => { order.push('b'); throw new Error('boom'); } },
-    { name: 'c', run: () => new Promise(() => { order.push('c'); }), timeoutMs: 20 },
-    { name: 'd', run: async () => { order.push('d'); } },
-  ], { log: line => lines.push(line) });
-  assert.deepEqual(order, ['a', 'b', 'c', 'd']);
-  assert.equal(lines.length, 2);
-  assert.match(lines[0], /"b" failed: boom/);
-  assert.match(lines[1], /"c" timed out/);
-});
-
-test('quit order: drafts → updates → runtime; drained update quits fast', () => {
-  const noop = () => undefined;
-  const actions = { drained: false, flushDrafts: noop, disposeUpdates: noop, stopRuntime: noop, releasePower: noop, destroyTray: noop };
-  assert.deepEqual(quitSteps(actions).map(step => step.name), ['drafts', 'updates', 'runtime', 'power', 'tray']);
-  assert.deepEqual(quitSteps({ ...actions, drained: true }).map(step => step.name), ['updates', 'power', 'tray']);
 });
 
 test('folder picking: sorted, nested, bounded; uploads one by one and skips empty files', async () => {
@@ -144,20 +124,35 @@ test('an asynchronous installer error restarts the actual drained runtime wiring
   assert.equal(updates.draining, false);
   assert.equal(updates.state().status, 'downloaded');
   assert.equal(updates.state().failure, 'restart');
-  assert.equal(updates.blockFailedUpdateQuit(), false, 'an ordinary Quit is not blocked by an old error');
-  updates.markUpdateQuit(); // BaseUpdater emits this immediately before its already queued app.quit
-  assert.equal(updates.blockFailedUpdateQuit(), true, 'a failed installer must not close the resumed app');
-  assert.equal(updates.blockFailedUpdateQuit(), false, 'only that queued quit is cancelled');
-  updates.dispose();
+  const q = stopHarness(tmp, { updates });
+  const voice = new VoiceHold();
+  voice.setLive(true);
+  q.stop.beforeUpdate(); // BaseUpdater emits this immediately before its queued app.quit
+  assert.equal(voice.close(q.stop.closing()), 'hide', 'a failed attempt never releases the call');
+  q.stop.beforeQuit(q.event);
+  q.stop.requestStop('update', 'stale helper');
+  assert.deepEqual(q.calls, ['defer'], 'neither the queued nor the late helper quit stops the resumed app');
+  assert.equal(q.writes(), 0);
+  assert.equal(q.lines.includes('stale helper'), false);
+  assert.equal(voice.close(q.stop.closing()), 'hide');
+  assert.equal(voice.setLive(false), true, 'the waiting close still works');
+  q.stop.beforeQuit(q.event);
+  await q.done;
+  assert.equal(q.marks.by, 'person', 'only the failed update was vetoed');
 });
 
-test('the native update-quit signal permits a successful install to quit normally', async () => {
+test('native installs can close windows first; failure before quit restores the voice hold', async () => {
   const fake = fakeUpdater();
   const updates = new DesktopUpdates(updatesHarness({ updater: fake.updater }).deps);
   await updates.service.check();
   await updates.service.install(false);
-  updates.markUpdateQuit();
-  assert.equal(updates.blockFailedUpdateQuit(), false);
+  const q = stopHarness(tmp, { updates });
+  q.stop.beforeUpdate();
+  assert.equal(q.stop.closing(), true);
+  fake.emit('error', new Error('installer failed'));
+  q.stop.beforeQuit(q.event);
+  assert.equal(q.stop.closing(), false);
+  assert.equal(q.writes(), 0);
   updates.dispose();
 });
 
@@ -185,60 +180,71 @@ test('a refused draft flush aborts before anything stops; a cancelled automatic 
 });
 
 
-test('hard quit is armed only after safe shutdown and never keeps a normal quit alive', () => {
-  const order: string[] = [];
-  const timers: Array<() => void> = [];
-  const timer = (fn: () => void, delay: number) => {
-    assert.equal(delay, 10_000);
-    assert.equal(delay, QUIT_MS);
-    timers.push(fn);
-    return { unref: () => order.push('unref') };
-  };
-  const log = (line: string) => order.push(line);
-  const exit = () => order.push('exit');
-  armQuitWatchdog(false, log, exit, timer);
-  assert.equal(timers.length, 0);
-  armQuitWatchdog(true, log, exit, timer);
-  assert.equal(timers.length, 1);
-  assert.deepEqual(order, ['unref']);
-  timers[0]!();
-  assert.deepEqual(order, ['unref', 'drained quit did not end the app; forcing exit', 'exit']);
+test('repeated quits have one mark, drain, helper and deadline; the final quit goes through', async () => {
+  const dir = path.join(tmp, 'person');
+  const q = stopHarness(dir);
+  q.stop.beforeQuit(q.event);
+  q.stop.requestStop('system');
+  q.stop.beforeQuit(q.event);
+  assert.deepEqual(readRunState(dir), { state: 'quit', by: 'person', at: 1 });
+  await q.done;
+  assert.equal(q.writes(), 1);
+  assert.deepEqual(q.calls, ['defer', 'commit', 'disable-gpu-process-crash-limit', 'defer', 'drafts', 'quit', 'stop', 'helper', 'power', 'tray', 'due:person', 'finished']);
+  assert.deepEqual(q.timers.map(t => t.ms), [10_000]);
+  q.timers[0].fn();
+  assert.equal(q.calls.at(-1), 'exit');
 });
 
-test('before-quit attests precisely a confirmed update drain, before native teardown', async () => {
-  const run = async (drained: boolean, blocked = false) => {
-    const order: string[] = [];
-    const ready = 'runtime stopped; update quitting: current-attempt';
-    let finish!: () => void;
-    const done = new Promise<void>(resolve => { finish = resolve; });
-    const beforeQuit = beforeDesktopQuit({
-      blockFailedUpdateQuit: () => blocked,
-      begin: () => { order.push('begin'); },
-      cleanup: [],
-      commitDrainedQuit: () => drained,
-      quitReadyLine: () => ready,
-      actions: () => ({
-        flushDrafts: async () => false,
-        disposeUpdates: () => undefined,
-        stopRuntime: async () => { order.push('stop'); },
-        releasePower: () => order.push('power'),
-        destroyTray: () => undefined,
-      }),
-      armDueStart: async () => undefined,
-      appendSwitch: name => order.push(`switch ${name}`),
-      quit: () => { order.push('quit'); finish(); },
-      exit: () => { throw new Error('normal test quit did not end'); },
-      setTimer: () => ({ unref() {} }),
-      log: { line: line => order.push(line), lineNow: line => order.push(line), close: () => undefined },
+test('one deadline limits the child, never a race that finishes while the child still drains', async () => {
+  const child = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<number>();
+  const q = stopHarness(tmp, {
+    bye: async () => { q.at(15_000); return { sleeper: true }; },
+    stopRuntime: ms => { entered.resolve(ms); return child.promise; },
+  });
+  q.stop.requestStop();
+  assert.equal(await entered.promise, 5000);
+  q.at(20_001);
+  q.stop.beforeQuit(q.event);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(q.timers.length, 0);
+  assert.ok(!q.calls.includes('finished'));
+  child.resolve();
+  await q.done;
+  assert.deepEqual(q.calls.slice(-4), ['helper', 'power', 'tray', 'finished']);
+  assert.deepEqual(q.timers.map(t => t.ms), [1], 'no fresh 10 seconds after the deadline');
+});
+
+test('failure does not skip cleanup or authorize hard exit or a wake helper', async () => {
+  for (const failed of ['drafts', 'runtime']) {
+    const q = stopHarness(tmp, {
+      cleanup: [() => { throw new Error('cleanup'); }],
+      flushDrafts: async () => failed !== 'drafts',
+      bye: async () => ({ sleeper: failed === 'runtime' }),
+      stopRuntime: async () => { if (failed === 'runtime') throw new Error('runtime'); },
     });
-    beforeQuit({ preventDefault: () => order.push('defer') });
-    if (!blocked) await done;
-    return { order, ready };
-  };
-  const update = await run(true);
-  assert.deepEqual(update.order, ['defer', 'switch disable-gpu-process-crash-limit', 'begin', 'quitting', update.ready, 'power', 'quit']);
-  const undrained = await run(false);
-  assert.deepEqual(undrained.order, ['defer', 'switch disable-gpu-process-crash-limit', 'begin', 'quitting', 'stop', 'power', 'quit']);
-  const cancelled = await run(true, true);
-  assert.deepEqual(cancelled.order, ['defer', 'update quit cancelled: installer did not start']);
+    q.stop.requestStop();
+    await q.done;
+    assert.ok(q.lines.some(line => line.includes('cleanup')));
+    assert.equal(q.timers.length, 0);
+    assert.ok(!q.calls.includes('helper'));
+    assert.deepEqual(q.calls.slice(-4), ['power', 'tray', 'due:person', 'finished']);
+  }
+});
+
+test('a drained update attests only its own attempt synchronously and never drains twice', async () => {
+  for (const native of [true, false]) {
+    const q = stopHarness(tmp, { updates: { draining: true, commitQuit() {} } });
+    if (native) { q.stop.beforeUpdate(); q.stop.beforeQuit(q.event); }
+    else q.stop.requestStop('update', 'current attempt');
+    q.stop.requestStop('update', 'late attempt');
+    assert.equal(q.lines.includes('current attempt'), !native);
+    assert.ok(!q.lines.includes('late attempt'));
+    assert.equal(q.marks.by, 'update');
+    await q.done;
+    assert.equal(q.writes(), 1);
+    assert.ok(!q.calls.includes('drafts') && !q.calls.includes('stop') && !q.calls.includes('helper'));
+    assert.deepEqual(q.calls.slice(-4), ['power', 'tray', 'due:update', 'finished']);
+    assert.deepEqual(q.timers.map(t => t.ms), [10_000]);
+  }
 });

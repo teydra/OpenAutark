@@ -6,13 +6,12 @@
 // Owner 19.11.2026: load() makes the page without showing the window (the floating bubble's call runs in it), and while
 // the page's voice is live (setVoiceLive) its background throttling is off, so a call or dictation goes on hidden;
 // onPageGone tells the bubble that a call held by the page ended with it (window closed, renderer gone). Closing the
-// window while voice is live only hides it, and the close happens once the voice ends (window-voice.ts); letGo() is
-// the quit's and the system's (sign-out, shutdown): from then on a close closes.
+// window while voice is live only hides it, and the close happens once the voice ends (window-voice.ts), unless the app is quitting.
 // 08.12.2026: without a bubble (noBubble: Wayland) that close minimizes, and coming back to the window drops it.
 // Owns: one BrowserWindow at a time and its event wiring. Never: decides whether closing quits
 // the app (desktop.ts does), grants permissions (session-guards.ts), talks RPC.
 
-import { BrowserWindow, nativeTheme, powerMonitor, screen, shell } from 'electron';
+import { BrowserWindow, nativeTheme, screen, shell } from 'electron';
 import { IPC } from '../shared/api/desktop.ts';
 import type { TitleBarLayout } from '../shared/api/desktop.ts';
 import type { AppPaths } from './app-paths.ts';
@@ -37,6 +36,7 @@ export interface MainWindowDeps {
   renderer: RendererLink;
   state: WindowState;
   saveState(state: WindowState): void;
+  closing(): boolean;
   onClosed(): void;
   onFocus(): void;
   log(line: string): void;
@@ -61,7 +61,6 @@ export class MainWindow {
     this.state = deps.state;
     nativeTheme.themeSource = this.state.theme ?? 'system';
     nativeTheme.on('updated', () => this.recolor());
-    powerMonitor.on('shutdown', () => this.voice.letGo()); // the system ends: a close during a call never holds it up
   }
 
   get browserWindow(): BrowserWindow | null {
@@ -103,9 +102,6 @@ export class MainWindow {
     try { this.browserWindow?.webContents.setBackgroundThrottling(!on); } catch { /* window closing */ }
     if (this.voice.setLive(on)) this.browserWindow?.close(); // the close the person asked for while voice was live
   }
-
-  /** A quit is under way (desktop.ts before-quit, an update's quit): a close closes, even while voice is live. */
-  letGo(): void { this.voice.letGo(); }
 
   /** `listener` runs whenever the page is gone – the window closed or its renderer died (a call it held ended with it). */
   onPageGone(listener: () => void): void {
@@ -210,12 +206,9 @@ export class MainWindow {
     window.on('focus', () => deps.onFocus());
     window.on('resize', () => this.scheduleSave());
     window.on('move', () => this.scheduleSave());
-    // Windows sign-out/shutdown: the session's end lets go before the windows close (never blocked by the voice hold)
-    window.on('query-session-end', () => this.voice.letGo());
-    window.on('session-end', () => this.voice.letGo());
     window.on('close', event => {
       this.saveNow();
-      const keep = this.voice.close();
+      const keep = this.voice.close(deps.closing());
       if (keep === 'close') return;
       event.preventDefault(); // voice is live: the page goes on hidden
       if (keep === 'hide') { window.hide(); return; }

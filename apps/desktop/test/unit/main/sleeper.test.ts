@@ -1,5 +1,5 @@
 // Sicher-Runde 19.11.2026 (D2): when main starts the wake helper (src/main/sleeper.ts) and where the quit says goodbye
-// (src/main/shutdown.ts quitSteps): the goodbye before the runtime stops, the helper after it – only after the person's
+// (src/main/shutdown.ts desktopStop, tested in lifecycle.test.ts): the goodbye before the runtime stops, the helper after it – only after the person's
 // own quit with the runtime's yes; at a launcher start that stays quit while the helper's file is there; the helper is the
 // app's own executable as Node with its script and the app's start arguments.
 // Owns: these assertions only. Never: spawns a process or touches the person's data.
@@ -8,8 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
-import { quitSteps } from '../../../src/main/shutdown.ts';
-import { quitWake, sleeperAtLaunch, sleeperAtQuit, sleeperScript, startSleeper, wakeHelperExe, WAKE_FILE } from '../../../src/main/sleeper.ts';
+import { sleeperAtLaunch, sleeperAtQuit, sleeperScript, startSleeper, wakeHelperExe, WAKE_FILE } from '../../../src/main/sleeper.ts';
 
 test('the helper after a quit: only the person\'s, only when the runtime wrote its file', () => {
   assert.equal(sleeperAtQuit('person', { sleeper: true }), true);
@@ -25,24 +24,6 @@ test('the helper at a launcher start: one that stays quit because the person had
   assert.equal(sleeperAtLaunch({ start: true, reason: 'signin' }, 'task', true), false, 'the app itself starts');
   assert.equal(sleeperAtLaunch({ start: false, reason: 'capped' }, 'task', true), false);
   assert.equal(sleeperAtLaunch({ start: false, reason: 'quit' }, 'person', true), false);
-});
-
-test('the quit order: drafts, updates, goodbye, runtime, then the helper (when the goodbye said so), power, tray', async () => {
-  const order: string[] = [];
-  const base = {
-    drained: false, flushDrafts: () => order.push('drafts'), disposeUpdates: () => order.push('updates'), stopRuntime: () => order.push('runtime'),
-    releasePower: () => order.push('power'), destroyTray: () => order.push('tray'), startSleeper: () => order.push('helper'),
-  };
-  const steps = quitSteps({ ...base, by: 'person', bye: async () => { order.push('bye'); return { sleeper: true }; } });
-  assert.deepEqual(steps.map((step) => step.name), ['drafts', 'updates', 'bye', 'runtime', 'wake helper', 'power', 'tray']);
-  for (const step of steps) await step.run();
-  assert.deepEqual(order, ['drafts', 'updates', 'bye', 'runtime', 'helper', 'power', 'tray']);
-  order.length = 0;
-  for (const step of quitSteps({ ...base, by: 'person', bye: async () => ({ sleeper: false }) })) await step.run();
-  assert.ok(!order.includes('helper'), 'no file, no helper');
-  assert.deepEqual(quitSteps({ ...base, drained: true }).map((step) => step.name), ['updates', 'power', 'tray'], 'an update drained already');
-  assert.deepEqual(quitSteps({ drained: false, flushDrafts: () => 0, disposeUpdates: () => 0, stopRuntime: () => 0, releasePower: () => 0, destroyTray: () => 0 }).map((step) => step.name),
-    ['drafts', 'updates', 'runtime', 'power', 'tray'], 'without the new actions: as before');
 });
 
 test('the helper: the app\'s own executable as Node, its unpacked script, the wake file, the app\'s start arguments', () => {
@@ -107,14 +88,4 @@ test('the slim native helper (0.3.22): Windows only, unpacked beside the broker,
   calls[3].child.emit('error', new Error('x'));
   assert.equal(calls.length, 4);
   assert.equal(startSleeper({ exe: 'C:\\Autark.exe', script, helper, dataDir, args: [], spawn, exists: () => false }), false, 'no wake file');
-});
-
-test('quitWake: the goodbye names why (the session ending, else the quit) and the helper starts with the app\'s data', async () => {
-  const asked: unknown[] = [];
-  const call = async (method: 'devices.bye', params: { reason: string }) => { asked.push([method, params.reason]); return { sleeper: true }; };
-  const start = { exe: 'Autark.exe', script: undefined, dataDir: 'D', args: [] };
-  assert.deepEqual(await quitWake({ by: 'person', call, start }).bye(), { sleeper: true });
-  await quitWake({ by: 'system', call, start }).bye();
-  assert.deepEqual(asked, [['devices.bye', 'quit'], ['devices.bye', 'session-end']]);
-  assert.equal(quitWake({ by: 'person', call, start }).startSleeper(), false, 'a build without the helper');
 });

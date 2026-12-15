@@ -42,7 +42,7 @@ import { reportPowerSource } from './power-source.ts';
 import { desktopBroker } from './broker-consent.ts'; // B-080; 02.12.2026: Autark's own consent dialog (main 8ae34b27)
 import { storedBrokerVersions } from './broker-setup.ts';
 import { armDueStart } from './launcher-windows.ts';
-import { RunStateMarks, installLockTime, quitBy } from './launcher.ts';
+import { RunStateMarks, installLockTime } from './launcher.ts';
 import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught error is a main.log line, never Electron's dialog
 import { wireRepair } from './repair-wiring.ts';
 import { openMainLog } from './main-log.ts';
@@ -52,10 +52,10 @@ import { RuntimeHost } from './runtime-host.ts';
 import type { RuntimeChild } from './runtime-host.ts';
 import { personTokenOf, RuntimeLink, runtimeEnv } from './runtime-link.ts';
 import { MediaArm } from './security.ts';
-import { sessionEnded, watchSessionEnd } from './session-end.ts';
+import { watchSessionEnd } from './session-end.ts';
 import { guardAllContents, installSessionGuards } from './session-guards.ts';
 import { SettingsView, changedPreferences } from './settings-view.ts';
-import { beforeDesktopQuit } from './shutdown.ts'; import { quitWake, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
+import { desktopStop } from './shutdown.ts'; import { startSleeper, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
 import { applyWaker } from './waker.ts'; // 0.3.19: the broker's waker registration
 import { AppTray } from './tray.ts';
 import { DesktopUpdates, inactiveUpdater, loadUpdater, settleAfterStart, siblingUpdates, updateFromElsewhere } from './updates-wiring.ts';
@@ -141,7 +141,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     get name() { return title(); }, // read at each tooltip update: a company's label follows its profile
     platform,
     onOpen: () => appWindow?.show(),
-    onQuit: () => app.quit(),
+    onQuit: () => stop.requestStop(),
     onStopWork: () => { void workStop.stop(); },
     onResumeWork: () => { void workStop.resume(); }, onBubble: show => { floatBar?.bar.setHidden(!show); }, // 19.11.2026: Show/Hide bubble
   });
@@ -230,10 +230,10 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     openCompany: companies ? args => openCompany(args, { dir: companies.dir, current: company, spawn: spawnApp, show: () => appWindow?.show() }) : undefined,
     // 16.11.2026: taking a company off this PC (company-remove.ts); this one quits after the answer where it goes itself
     removeCompany: companies ? args => removeCompany(args, {
-      companies, current: company, now: Date.now, visible: () => appWindow?.browserWindow?.isVisible() ?? false, spawn: spawnApp, quit: () => app.quit(),
+      companies, current: company, now: Date.now, visible: () => appWindow?.browserWindow?.isVisible() ?? false, spawn: spawnApp, quit: () => stop.requestStop(),
       call: (dir, id) => callCompany(dir, 'companies.remove', { id }), sweep: () => { void sweepCompanies(); },
     }) : undefined,
-    ...wireRepair(paths.data, company, options.testData, () => !!updates?.draining),
+    ...wireRepair(paths.data, company, options.testData, () => !!updates?.draining || !!runMarks.by, () => stop.requestStop()),
     update: () => updateFromElsewhere(updates, line => log.line(line)), // 19.11.2026: app.update / system.update {device}
     // B-080: app.install / system.install – a build installed the way an update installs (updates-wiring.ts installFile)
     install: async installer => {
@@ -272,12 +272,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
 
   // ---------------------------------------------------------------- updates
-  let updateQuitLine: string | undefined;
-  const quitForHelper = (launch: { quitReadyLine?: string }): void => {
-    // before-quit runs inside app.quit(). Do not leave the attempt attached to a later ordinary quit.
-    updateQuitLine = launch.quitReadyLine;
-    try { app.quit(); } finally { updateQuitLine = undefined; }
-  };
+  const quitForHelper = (launch?: { quitReadyLine?: string }) => stop.requestStop('update', launch?.quitReadyLine);
   let updater = inactiveUpdater();
   let updaterLoaded = false;
   if (app.isPackaged && !testMode) { // F25: every company has its updater (one install for all; the helper starts the one that pressed Update again)
@@ -336,6 +331,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const mainWindow = new MainWindow({
     paths,
     title: title(),
+    closing: () => stop.closing(),
     platform, noBubble: wayland, // no pill would show a call: a close while voice is live minimizes
     devTools: !app.isPackaged,
     renderer,
@@ -406,28 +402,24 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- power events
   powerMonitor.on('suspend', () => link.power('suspend')); powerMonitor.on('resume', () => { link.power('resume'); desktopUpdates.resumed(); });
   powerMonitor.on('lock-screen', () => link.power('lock')); powerMonitor.on('unlock-screen', () => link.power('unlock'));
-  // B-044: the system ends the session (also with the window closed to the tray) – not an unexpected close.
-  watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, sessionEnded(runMarks, log, () => link.rpc.call('devices.bye', { reason: 'session-end' })), line => log.line(line)); // B-080 wave 3: and one main.log line at once
 
   // ---------------------------------------------------------------- graceful quit
-  app.on('before-quit', beforeDesktopQuit({
-    blockFailedUpdateQuit: () => desktopUpdates.blockFailedUpdateQuit(),
-    begin: () => { mainWindow.letGo(); runMarks.quit(quitBy(desktopUpdates.draining, installLockTime(), Date.now())); },
-    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { floatBar?.close(); bubbleLock?.dispose(); }, () => hidden.dispose(), () => workspaceBrowser?.dispose()], // the bubble goes before its lock
-    commitDrainedQuit: () => desktopUpdates.commitDrainedQuit(),
-    quitReadyLine: () => updateQuitLine,
-    actions: () => ({
-      flushDrafts: () => renderer.prepareRestart(3000),
-      disposeUpdates: () => desktopUpdates.dispose(),
-      stopRuntime: () => link.stop('quit'),
-      releasePower: () => { stopPowerSource(); return host.releaseAll(); }, destroyTray: () => tray.destroy(),
-      ...quitWake({ by: runMarks.by, call: (method, params) => link.rpc.call(method, params), start: { exe: process.execPath, script: sleeperScript(path.dirname(paths.runtime)), helper: wakeHelperExe(paths.root, platform), dataDir: paths.data, args: companyArgs(company), log: line => log.line(line) } }),
-    }),
-    armDueStart: () => armDueStart(settings.preferences().openAtLogin, runMarks.by, launcher), // B-044: next-due.json is settled once the runtime stops
-    appendSwitch: name => app.commandLine.appendSwitch(name), quit: () => app.quit(), exit: () => app.exit(0), log, // appendSwitch: shutdown.ts QUIT_SWITCHES
-  }));
-
-  nativeUpdater.on('before-quit-for-update', () => { desktopUpdates.markUpdateQuit(); mainWindow.letGo(); }); // an update closes windows first
+  const stop = desktopStop({
+    marks: runMarks, updates: desktopUpdates, installLockTime, log,
+    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { floatBar?.close(); bubbleLock?.dispose(); }, () => hidden.dispose(), () => workspaceBrowser?.dispose()],
+    flushDrafts: ms => renderer.prepareRestart(ms),
+    bye: (reason, ms) => link.rpc.call('devices.bye', { reason }, ms),
+    stopRuntime: ms => runtimeHost.stop('quit', ms),
+    startSleeper: () => startSleeper(waker),
+    releasePower: () => { stopPowerSource(); host.releaseAll(); },
+    destroyTray: () => tray.destroy(),
+    armDueStart: (by, ms) => armDueStart(settings.preferences().openAtLogin, by, launcher, ms),
+    appendSwitch: name => app.commandLine.appendSwitch(name),
+    quit: () => app.quit(), exit: () => app.exit(0),
+  });
+  app.on('before-quit', stop.beforeQuit);
+  nativeUpdater.on('before-quit-for-update', stop.beforeUpdate);
+  watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, () => stop.requestStop('system'), line => log.line(line));
 
   let floatBar: ReturnType<typeof startFloatBar> | null = null; let bubbleLock: BubbleLock | null = null; // one per person on this PC: the first ready company that gets the lock (bubble-owner.ts; never a test profile: its global shortcut, one window); after the main page (background: at once); a later owner's page hears it through IPC.bubbleState
   function startFloat(): void { // no lock address (not Windows, Linux or macOS) or a macOS file system without locks: the first company alone as before (bubble-owner.ts)
