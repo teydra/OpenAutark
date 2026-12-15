@@ -122,16 +122,19 @@ test('one-to-one Profile: avatar and name, desktop and 412px, Team, and group de
   const teamProfile = page.locator('.agent-view .profile');
   await teamProfile.getByText(preview, { exact: true }).waitFor();
   const count = (await rpc.call('chats.list')).length;
-  await teamProfile.getByRole('button', { name: 'Message', exact: true }).click();
+  // The profile lists every chat the agent is in (no Message button); a row opens that chat.
+  const chatRows = teamProfile.getByRole('region', { name: 'Chats' }).getByRole('button');
+  await chatRows.filter({ hasText: 'Review group' }).waitFor();
+  await chatRows.filter({ hasNotText: 'Review group' }).click();
   await name.waitFor();
   assert.equal(await page.evaluate(() => location.hash), `#/chat/${direct}`);
   assert.equal((await rpc.call('chats.list')).length, count);
 
   await go(`#/team/${manager.id}`);
   await page.waitForFunction(() => document.querySelector('.agent-view .profile-name')?.value === 'Konrad');
-  await teamProfile.getByRole('button', { name: 'Message', exact: true }).click();
-  await name.getByText('Konrad').waitFor();
-  assert.equal((await rpc.call('chats.list')).length, count + 1, 'first open, not hire, creates the direct row');
+  await chatRows.filter({ hasText: 'Review group' }).waitFor();
+  assert.equal(await teamProfile.getByRole('button', { name: 'Start a direct chat', exact: true }).count(), 0, 'a member with chats lists them, no new 1:1 offered');
+  assert.equal((await rpc.call('chats.list')).length, count, 'opening a profile creates no chat');
   await go('#/team/person/human');
   const self = page.locator('.person-view .profile');
   await self.getByRole('textbox', { name: 'Name', exact: true }).waitFor();

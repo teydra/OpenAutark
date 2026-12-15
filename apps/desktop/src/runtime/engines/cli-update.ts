@@ -1,6 +1,7 @@
 // Keep enabled local plan CLIs current; check versions before and after to relist only on a change.
 // Use each CLI's updater, except global npm Gemini and Codex (a running codex.exe locks itself on Windows).
 // Never install a missing CLI here or update a copy managed by another app. Skip active sessions and retry.
+// Owns: the periodic plan-CLI update check. Never: installs a missing CLI or touches another app's copy.
 
 import { realpath } from 'node:fs/promises';
 import { ACP_PROVIDERS, acpProvider, type AcpPlanProvider } from './acp/providers.ts';
