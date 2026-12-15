@@ -30,6 +30,7 @@ import { Icon } from '../../lib/ui.tsx';
 import { conversationAvailable, stopVoice } from '../composer/voice.ts';
 import { CallCard } from './CallCard.tsx';
 import { answerRing, joinCall, startCall } from './call-start.ts';
+import { takeRing } from '../../calls/accepted-call.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { CallSheet } from '../../calls/CallSheet.tsx';
 import { joinRoomPath } from '../../calls/join-room.ts';
@@ -49,9 +50,17 @@ export function callable(chat: ConversationSummary): boolean {
   return !iosStoreTextOnly() && !chat.settings.system && conversationAvailable();
 }
 
-/** B-081: takes the call `callId` on this device – answers a ring; `join`: joins a running one beside its devices. Call from the tap. */
+// A join is not an answer: only a ring has to be held quiet while the microphone opens.
 export function answerCall(conversationId: string, callId: string, join = false): Promise<void> {
-  return (join ? joinCall(conversationId, callId) : answerRing(conversationId, callId)).catch((error: unknown) => toastError(error, join ? 'Call not joined' : 'Call not taken'));
+  if (join) return joinCall(conversationId, callId).catch((error: unknown) => toastError(error, 'Call not joined'));
+  return takeRing(callId, () => answerIncoming(conversationId, callId));
+}
+
+/** The tap and a confirmed Android Accept both come here. False gives a failed answer back for another tap. */
+export async function answerIncoming(conversationId: string, callId: string): Promise<boolean> {
+  if (demo || talking(conversationId)) return true;
+  await answerRing(conversationId, callId).catch((error: unknown) => toastError(error, 'Call not taken'));
+  return talking(conversationId);
 }
 
 /** Join a running room beside its members, or start its first leg. */

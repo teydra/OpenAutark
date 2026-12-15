@@ -12,6 +12,7 @@
 // Owns: that check, its two waits, the app's move and the set of taken rings. Never: starts audio (calls/CallPill.tsx takeAnswer does) or keeps the answer.
 
 import { signal, type ReadonlySignal } from '@preact/signals';
+import { RING_MS } from '../../shared/model/call.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 
 /** How long the app's port and its answer may take (a cold start hands the port at page load). */
@@ -74,34 +75,30 @@ export function stillRinging(callId: string, calls: ReadonlySignal<readonly Ring
   });
 }
 
-/** Rings the page is answering (the Android app's Accept): the PC lists them as ringing until the voice stands. */
-const takenRings = signal<ReadonlySet<string>>(new Set());
+// Hold a ring through the whole tap (including the Android check). Keep a success only for the lifetime
+// of a ring, so a late calls.live cannot make it ring again. Prune at the next tap, without another timer.
+const taken = signal<ReadonlyMap<string, number>>(new Map());
 
-/** The page is answering this ring already: it shows no card, line or tone for it. */
-export function isTaken(callId: string): boolean {
-  return takenRings.value.has(callId);
+export function isTaken(callId: string, now: number): boolean {
+  return (taken.value.get(callId) ?? 0) > now;
 }
 
-function setTaken(callId: string, on: boolean): void {
-  const next = new Set(takenRings.peek());
-  if (on) next.add(callId); else next.delete(callId);
-  takenRings.value = next;
+export async function takeRing(callId: string, act: () => Promise<boolean>): Promise<void> {
+  const now = Date.now();
+  const next = new Map([...taken.peek()].filter(([, until]) => until > now));
+  if (next.has(callId)) return;
+  taken.value = next.set(callId, Infinity);
+  let done = false;
+  try {
+    done = await act();
+  } finally {
+    const current = new Map(taken.peek());
+    if (done) current.set(callId, Date.now() + RING_MS); else current.delete(callId);
+    taken.value = current;
+  }
 }
 
-/** Both: the app accepted this call, and it still rings. The ring counts as taken while this asks and stays taken on a yes. */
+/** A bare address, an old app or another phone's accept never opens audio. */
 export async function mayAnswer(callId: string, calls: ReadonlySignal<readonly RingFacts[]>, waits: { app?: number; ring?: number } = {}): Promise<boolean> {
-  setTaken(callId, true);
-  const yes = await appAccepted(callId, waits.app) && await stillRinging(callId, calls, waits.ring);
-  if (!yes) setTaken(callId, false); // a bare address, or another phone's accept: its ring card shows as before
-  return yes;
-}
-
-/**
- * Answers a taken ring (CallPill.tsx takeAnswer, after mayAnswer said yes). When the answer did not get this page into the
- * call – a refused microphone, a voice that would not open (answerCall says why in its own line) – the ring is given
- * back, so its card shows again and one tap tries again while it still rings (review of #598, 11.12.2026).
- */
-export async function answerTaken(callId: string, answer: () => Promise<void>, inCall: () => boolean): Promise<void> {
-  await answer().catch(() => undefined);
-  if (!inCall()) setTaken(callId, false);
+  return await appAccepted(callId, waits.app) && stillRinging(callId, calls, waits.ring);
 }

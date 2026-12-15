@@ -21,7 +21,7 @@ import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
 import { todayEngines } from './call-sheet-model.ts';
-import type { RingingCall } from './calls-page-model.ts';
+import type { LiveCall } from '../../shared/model/call.ts';
 import { DEMO_STATES, fakeLive, fakeRecent, fakeRing, FAKE_ENGINES, type DemoState } from './fake-live.ts';
 
 // ------------------------------------------------------------------ the demo (dev and tests)
@@ -156,9 +156,9 @@ export function watchLive(): void {
 }
 
 /** The rings to show (calls.live; the demo's ring when it has one). */
-export const rings = computed<RingingCall[]>(() => {
+export const rings = computed<readonly LiveCall[]>(() => {
   if (demo?.ring) return [fakeRing(demo.chat, Date.now(), demo.ring)];
-  return liveCalls.value as RingingCall[];
+  return liveCalls.value;
 });
 
 /** Recent calls (calls.recent). `note`: why there are none to show – an older PC, or the runtime's own error. */

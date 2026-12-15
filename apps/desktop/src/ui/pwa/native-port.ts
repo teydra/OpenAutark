@@ -33,7 +33,7 @@
 // flap), app → page call.pc {pc, on} (on: the page rides that PC now; false: the app gave up); 'status' says callPc:true
 // (calls/accepted-call.ts).
 // FILES 08.12.2026: 'status' says saveMax (bytes) – the most one 'download' may bring (pwa/phone-download.ts appSaveMax).
-// CALLS: app → page call.native {ids} (replayed) – the rings the app shows itself (chat/call/call-notices.ts pageRings).
+// CALLS: app → page call.native {ids} (replayed) – the rings the app shows itself (chat/call/call-notices.ts ringingHere).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface

@@ -19,14 +19,14 @@ import { conversationMap, isMobile, shownConversationId } from '../lib/store.ts'
 import { isRoom, openMeeting } from '../meeting/open-meeting.ts';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { Icon } from '../lib/ui.tsx';
-import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
+import { answerIncoming, hangUp, talking } from '../chat/call/CallHeader.tsx';
 import { answerRequest, navigate, type AnswerRequest } from '../lib/router.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { realtimeChat } from '../chat/call/realtime-call.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { watchShare } from '../chat/call/share-link.ts';
 import { demo, demoHere, inCallOpen, liveStates, rings, watchLive } from './call-live-store.ts';
-import { answerTaken, mayAnswer } from './accepted-call.ts';
+import { takeRing, mayAnswer } from './accepted-call.ts';
 import { InCall, useNow } from './InCall.tsx';
 import { pillLine } from './in-call-model.ts';
 
@@ -88,10 +88,10 @@ export function CallLayer() {
 export function takeAnswer(ask: AnswerRequest): void {
   navigate({ view: 'chat', id: ask.conversationId }, { replace: true });
   if (!ask.autoAudio) return;
-  void mayAnswer(ask.callId, rings).then((yes) => {
-    if (!yes || talking(ask.conversationId)) return;
-    if (demo) { document.documentElement.dataset.demoAnswer = JSON.stringify(ask); return; }
-    void answerTaken(ask.callId, () => answerCall(ask.conversationId, ask.callId), () => talking(ask.conversationId));
+  void takeRing(ask.callId, async () => {
+    if (!await mayAnswer(ask.callId, rings)) return false;
+    if (demo) document.documentElement.dataset.demoAnswer = JSON.stringify(ask);
+    return answerIncoming(ask.conversationId, ask.callId);
   });
 }
 
