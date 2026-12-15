@@ -1,6 +1,6 @@
 /* An agent's Activity page (team/AgentActivity.tsx): a "now" line, two areas (Steps | Context) and the log – per turn a muted
    system line (time, its mark, what started it and how it ended), then its step lines; the newest turn first.
-   Owns: the Activity page's layout. */
+   Owns: the Activity page's layout. Never: the profile rows (profile.css). */
 .activity-now { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; padding: 0 4px; font-size: calc(14px * var(--ui-text, 1)); }
 .activity-tabs { display: flex; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--line); }
 .activity-tab { padding: 8px 12px; border-bottom: 2px solid transparent; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
