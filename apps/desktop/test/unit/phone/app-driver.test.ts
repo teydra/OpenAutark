@@ -361,6 +361,18 @@ test('drivers: say goes to the app phone even while ADB has a ready phone; an AD
   assert.deepEqual(adbCalls, ['say 192.168.1.20:5555']);
 });
 
+test('the bubble line and the tapped button count an emoji once, like the Android choices', async () => {
+  const { phones, requests, reply } = rig();
+  const line = 'a'.repeat(118) + '😀!';
+  const label = 'b'.repeat(39) + '😀';
+  const asked = phones.say(undefined, line, [label]);
+  await tick();
+  reply('dev_phone0000001', requests[0].id, { result: { answer: label } });
+  const result = await asked;
+  assert.deepEqual(requests[0].args, { text: line, ask: true, buttons: [label] });
+  assert.equal(result.answer, label);
+});
+
 // Owner 19.11.2026: my own buttons in the bubble, and the bubble goes when my run is over.
 test('say with buttons sends my labels (folded, distinct, at most 8) with ask for older apps, and brings back the tapped one', async () => {
   const { phones, requests, reply } = rig();
