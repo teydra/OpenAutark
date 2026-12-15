@@ -75,14 +75,14 @@ export class RuntimeHost<P> {
   private crashes = 0;
   private child: RuntimeChild | null = null;
   private up = false;
-  private stopping = false;
+  /** What follows the child's exit: run → a crash, start again after the backoff; restart → start at once; stop → nothing. */
+  private target: 'run' | 'restart' | 'stop' = 'run';
   private startedAt = 0;
   private bootTimer: unknown = null;
   private restartTimer: unknown = null;
   private queued: Array<{ message: MainToRuntime; transfer?: P[] }> = [];
   private readonly sticky = new Map<string, MainToRuntime>(); // last value per main-produced event, and the power source
   private draining?: PromiseWithResolvers<void>;
-  private restartWanted = false; // the coming exit reports 'restarting' and start() follows
   private restarting: Promise<void> | null = null;
   private bootMisses = 0; // starts in a row that were killed for missing the ready wait
 
@@ -100,8 +100,8 @@ export class RuntimeHost<P> {
    */
   start(): void {
     if (this.child) return;
-    if (this.stopping) this.crashes = 0;
-    this.stopping = false;
+    if (this.target !== 'run') this.crashes = 0;
+    this.target = 'run';
     this.spawn();
   }
 
@@ -110,7 +110,7 @@ export class RuntimeHost<P> {
    * (a renderer or main's RpcClient). Null when the runtime is not running right now.
    */
   connect(client: ConnectMessage['client']): P | null {
-    if (!this.child || this.stopping) return null;
+    if (!this.child || this.target !== 'run') return null;
     const { port1, port2 } = this.deps.createChannel();
     this.post({ type: 'connect', client }, [port2]);
     return port1;
@@ -120,12 +120,13 @@ export class RuntimeHost<P> {
   send(message: MainToRuntime): void {
     if (message.type === 'event') this.sticky.set(message.event, message);
     if (message.type === 'power' && (message.event === 'ac' || message.event === 'battery')) this.sticky.set('power-source', message);
-    if (this.child && !this.stopping) this.post(message);
+    if (this.child && this.target === 'run') this.post(message);
   }
 
   /** Asks the runtime to drain and exit; kills it after the stop timeout. Ends a restart under way. */
   stop(reason: 'quit' | 'update' = 'quit', budgetMs?: number): Promise<void> {
-    this.restartWanted = false;
+    if (this.target === 'stop') return this.draining?.promise ?? Promise.resolve();
+    this.target = 'stop';
     return this.drain(reason, budgetMs);
   }
 
@@ -136,26 +137,22 @@ export class RuntimeHost<P> {
    */
   restart(): Promise<void> {
     if (this.restarting) return this.restarting;
-    if (this.stopping || this.deps.quitting?.()) return this.draining?.promise ?? Promise.resolve();
+    if (this.target === 'stop' || this.deps.quitting?.()) return this.draining?.promise ?? Promise.resolve();
     const run = (async () => {
-      this.restartWanted = true;
-      if (this.child) await this.drain('quit');
-      else this.clear('restartTimer'); // a crash backoff was pending: start now instead
-      if (!this.restartWanted) return;
-      this.restartWanted = false;
-      this.start();
+      this.target = 'restart';
+      await this.drain('quit'); // no child: a crash backoff was pending, start now instead
+      if (this.target === 'restart') this.start();
     })();
     this.restarting = run.finally(() => { this.restarting = null; });
     return this.restarting;
   }
 
   private async drain(reason: 'quit' | 'update', budgetMs = this.deps.stopTimeoutMs ?? 8000): Promise<void> {
-    if (this.stopping) return this.draining?.promise;
-    this.stopping = true;
+    if (this.draining) return this.draining.promise;
     this.clear('bootTimer');
     this.clear('restartTimer');
     const child = this.child;
-    if (!child) { this.deps.onStatus({ state: 'stopped' }); return; }
+    if (!child) { if (this.target === 'stop') this.deps.onStatus({ state: 'stopped' }); return; }
     const exited = this.draining = Promise.withResolvers<void>();
     try { child.postMessage({ type: 'shutdown', reason }); } catch { /* channel already gone */ }
     const timer = this.timers.set(() => { try { child.kill(); } catch { /* gone */ } }, budgetMs);
@@ -191,13 +188,18 @@ export class RuntimeHost<P> {
     child.on('exit', code => this.exited(child, code));
     // The token travels in a message, never in env (env is inherited by the runtime's children).
     child.postMessage({ type: 'init', token: deps.token, ...(deps.personToken ? { personToken: deps.personToken } : {}), protocol: HOST_BRIDGE_PROTOCOL, app: deps.app });
+    this.awaitReady(child, (deps.bootTimeoutMs ?? BOOT_TIMEOUT_MS) * (1 + Math.min(this.bootMisses, 2)), 'runtime did not become ready in time; restarting');
+  }
+
+  /** The one wait for `ready`, bound to this child: a timer of an old child never kills its successor. Only a plain slow boot lengthens the next wait. */
+  private awaitReady(child: RuntimeChild, ms: number, why: string, slowBoot = true): void {
+    this.clear('bootTimer');
     this.bootTimer = this.timer(() => {
-      if (this.child === child && !this.up) {
-        this.bootMisses++;
-        deps.logLine?.('runtime did not become ready in time; restarting');
-        child.kill();
-      }
-    }, (deps.bootTimeoutMs ?? BOOT_TIMEOUT_MS) * (1 + Math.min(this.bootMisses, 2)));
+      if (this.child !== child || this.up) return;
+      if (slowBoot) this.bootMisses++;
+      this.deps.logLine?.(why);
+      child.kill();
+    }, ms);
   }
 
   private receive(child: RuntimeChild, raw: unknown): void {
@@ -205,7 +207,7 @@ export class RuntimeHost<P> {
     const message = parseRuntimeMessage(raw);
     if (!message) return;
     if (message.type === 'ready') {
-      if (this.stopping) return;
+      if (this.target !== 'run') return;
       if (message.token !== this.deps.token || message.protocol !== HOST_BRIDGE_PROTOCOL) {
         this.deps.logLine?.('runtime handshake failed (token or protocol mismatch)');
         child.kill();
@@ -248,13 +250,7 @@ export class RuntimeHost<P> {
     }
     // runtime.booting: only while this child boots; the wait is re-armed once with the restore timeout.
     if (child !== this.child || this.up || this.bootTimer === null) return;
-    this.clear('bootTimer');
-    this.bootTimer = this.timer(() => {
-      if (this.child === child && !this.up) {
-        this.deps.logLine?.('runtime did not finish applying the restore in time; restarting');
-        child.kill();
-      }
-    }, this.deps.restoreBootMs ?? RESTORE_BOOT_MS);
+    this.awaitReady(child, this.deps.restoreBootMs ?? RESTORE_BOOT_MS, 'runtime did not finish applying the restore in time; restarting', false);
   }
 
   private exited(child: RuntimeChild, code: number): void {
@@ -265,7 +261,7 @@ export class RuntimeHost<P> {
     this.clear('bootTimer');
     this.draining?.resolve();
     this.draining = undefined;
-    if (this.stopping) { this.deps.onStatus(this.restartWanted ? { state: 'restarting', inMs: 0 } : { state: 'stopped' }); return; }
+    if (this.target !== 'run') { this.deps.onStatus(this.target === 'restart' ? { state: 'restarting', inMs: 0 } : { state: 'stopped' }); return; }
     this.deps.logLine?.(`runtime exited with code ${code}`);
     this.scheduleRestart();
   }
@@ -277,7 +273,7 @@ export class RuntimeHost<P> {
     this.deps.onStatus({ state: 'restarting', inMs: delay });
     this.restartTimer = this.timer(() => {
       this.restartTimer = null;
-      if (!this.stopping && !this.child) this.spawn();
+      if (this.target === 'run' && !this.child) this.spawn();
     }, delay);
   }
 
