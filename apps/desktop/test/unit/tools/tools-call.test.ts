@@ -126,6 +126,13 @@ test('Codex in browser mode finds shell.exec by name and by "secret env", and ru
   assert.ok(!textOf(out).includes('pw-imap-0042-secret') && textOf(out).includes(`value secret://${key.id}`), 'what comes back has it masked');
 });
 
+test('tools.find resolves several names once, in order, within the limit and with the same availability checks', BOUNDED, async () => {
+  const { registry, base } = rig();
+  const result = textOf(await registry.call('tools.find', { query: 'notes__jot notes.jot, chat.read phone.say files.write', limit: 3 }, base, 'batch'));
+  assert.match(result, /^notes\.jot – .*\nArguments: .*\nI run it with tools\.call .*\nchat\.read – .*\nArguments: .*\nIt is in my list: .*\nphone\.say needs a linked phone/);
+  assert.doesNotMatch(result, /files\.write|Asks the person/);
+});
+
 test('tools.find: best fit first, direct tools marked, full schema for a name, families when nothing fits; every tool that can work here', BOUNDED, async () => {
   const { registry, base } = rig();
   const remind = textOf(await registry.call('tools.find', { query: 'remind me tomorrow to call the bank' }, base, 'f1'));

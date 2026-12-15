@@ -2,8 +2,8 @@
 // kinds of tools they reach (moreToolsSection).
 // tools.find answers which tools fit a job, best first, out of every tool that can work here (the registry's specsFor; a
 // tool that cannot work here answers why: cannotWork). Its first answer carries what a call needs: the best hit's whole
-// description and schema, the schema of every other small hit (else its compact arguments); a full tool name answers that
-// tool. Ranking: the name's parts, a short keyword index per tool family, the description's words.
+// description and schema, the schema of every other small hit (else its compact arguments); exact names get their schemas in order.
+// Ranking: the name's parts, a short keyword index per tool family, the description's words.
 // tools.call runs one of those tools: the registry unwraps it (registry.ts callThrough) and runs the target under its own
 // name and this call's id, so validation, journal and result are a direct call's. Its `company` runs the target in another
 // company on this PC (placement.ts placeCompany; companies.list is registered with these two).
@@ -254,14 +254,14 @@ export function moreToolsSection(usable: readonly ToolSpec[], direct: ReadonlySe
   const more = usable.filter((spec) => !direct.has(spec.name) && !META_TOOLS.includes(spec.name) && !appTool(spec.name) && !(nativeSearch && spec.name === 'web.search'));
   if (!more.length) return '';
   const kinds = [...new Set(more.map((spec) => spec.name.split('.')[0]))].sort();
-  return [MORE_TOOLS_HEADER, `Beyond the tools I hold, tools.find finds one for a job by its words and tools.call runs it. Kinds here: ${kinds.join(', ')}.`, howToCall(engine)].join('\n');
+  return [MORE_TOOLS_HEADER, `tools.find finds one by job or gives schemas by name. Know name and args? Skip to tools.call. Kinds here: ${kinds.join(', ')}.`, howToCall(engine)].join('\n');
 }
 const find = defineTool<{ query: string; limit?: number }>({
   name: FIND_TOOL,
-  description: "Gives a tool's full arguments by its name, or finds tools for a job.",
+  description: 'Finds tools by job or gives full arguments for exact names.',
   inputSchema: {
     type: 'object',
-    properties: { query: { type: 'string', minLength: 1, maxLength: 300, description: 'A tool name, or the job in words.' }, limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT } },
+    properties: { query: { type: 'string', minLength: 1, maxLength: 300, description: 'Job or tool names separated by spaces.' }, limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT } },
     required: ['query'], additionalProperties: false,
   },
   category: 'read',
@@ -271,22 +271,23 @@ const find = defineTool<{ query: string; limit?: number }>({
     const mode = modeOf(ctx);
     const usable = usableSpecs(ctx, mode);
     if (!mode || !usable) return failure('My tools cannot be listed right now.');
-    const named = normalizeName(args.query);
-    const meta = META_TOOLS.includes(named) ? ctx.services.tools.get(named) : undefined; // always mine, and out of `usable`
-    const exact = meta ?? usable.find((spec) => spec.name === named);
-    if (!exact && registered(ctx, named)) return text(cannotWork(named, ctx.services.tools.get(named)));
-    const direct = () => directNames(ctx, mode);
-    if (exact) {
-      return text([`${exact.name} – ${exact.description}`, `Arguments: ${JSON.stringify(exact.inputSchema)}`,
-        direct().has(exact.name) ? 'It is in my list: I call it directly.' : `I run it with tools.call {"name": "${exact.name}", "args": {…}}.`].join('\n'));
+    const direct = directNames(ctx, mode);
+    // Exact names share one lookup; mixed prose or an unknown name still gets ranked suggestions.
+    const names = [...new Set(args.query.trim().split(/[\s,]+/).map(normalizeName))];
+    if (names.every((name) => registered(ctx, name) || usable.some((spec) => spec.name === name))) {
+      return text(names.slice(0, args.limit ?? DEFAULT_LIMIT).map((name) => {
+        const exact = META_TOOLS.includes(name) ? ctx.services.tools.get(name) : usable.find((spec) => spec.name === name);
+        if (!exact) return cannotWork(name, ctx.services.tools.get(name));
+        return [`${name} – ${exact.description}`, `Arguments: ${JSON.stringify(exact.inputSchema)}`,
+          direct.has(name) ? 'It is in my list: I call it directly.' : `I run it with tools.call {"name": "${name}", "args": {…}}.`].join('\n');
+      }).join('\n'));
     }
     const found = rankTools(usable, args.query, args.limit ?? DEFAULT_LIMIT);
     const mail = mailHint(args.query, usable);
     const phone = phoneHint(args.query, usable);
     if (!found.length) return text([`Nothing fits "${clip(args.query, 80)}". I can use these here: ${families(usable)}. Ask with other words or a tool name.`, mail, phone].filter(Boolean).join('\n'));
-    const listed = direct();
     const lines = found.map((spec, index) => {
-      const head = `- ${spec.name}${listed.has(spec.name) ? ' (in my list)' : ''}:`;
+      const head = `- ${spec.name}${direct.has(spec.name) ? ' (in my list)' : ''}:`;
       const schema = JSON.stringify(spec.inputSchema);
       if (index === 0) return `${head} ${spec.description}\n  Arguments: ${schema}`;
       return `${head} ${purpose(spec.description)} Arguments: ${schema.length <= SMALL_SCHEMA ? schema : `${compactArgs(spec.inputSchema)} (* = required; its name as query gives the schema)`}`;
@@ -297,7 +298,7 @@ const find = defineTool<{ query: string; limit?: number }>({
 
 const call = defineTool<{ name: string; args?: Record<string, unknown>; company?: string }>({
   name: CALL_TOOL,
-  description: 'Runs a tool tools.find found, just as a direct call.',
+  description: 'Runs a known tool without a lookup.',
   inputSchema: {
     type: 'object',
     properties: {
