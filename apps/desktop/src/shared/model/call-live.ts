@@ -378,10 +378,6 @@ export interface RecentCall {
 // ------------------------------------------------------------------ settings (Settings.calls, shared/model/system.ts)
 
 export interface CallSettings {
-  /** Per device id: how it may ring. Unset: phones 'sound', PCs 'sound' by day. */
-  devices?: Record<string, 'sound' | 'display' | 'never'>;
-  /** At night (notifications.quietHours, else 22:00–07:00): everything display only, or phones may ring for urgent calls. */
-  ringNight: 'display' | 'phone-sound';
   /** Unset: STOP_WORDS of every language (defaultCallWords). */
   stopWords?: string[];
   resumeWords?: string[];
@@ -391,7 +387,7 @@ export interface CallSettings {
   floor?: Partial<FloorSettings>; // turn-taking between agents (call-floor.ts); absent = FLOOR_SETTINGS_DEFAULT
   phone?: PhoneAnswerSettings; // 3.1.161: the AI answers the person's phone calls (phone-answer.ts); this PC's own
 }
-export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
+export const CALL_SETTINGS_DEFAULT: CallSettings = { audioPort: false };
 /** "stop" counts at the start of an utterance, "stop" and phrases as a clause of their own, the rest when nothing else is said (stop-detector.ts). */
 export const STOP_WORDS: Record<string, string[]> = {
   de: ['stop', 'stopp', 'halt', 'warte', 'abbrechen', 'hör auf', 'mach das nicht', 'nicht machen'],

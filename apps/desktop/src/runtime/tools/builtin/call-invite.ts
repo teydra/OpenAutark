@@ -44,7 +44,7 @@ const invite = defineTool<{ callId?: string; agents?: string[]; people?: string[
       people: { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 5, description: "People to ring into the call: 'human' (the person) or a colleague of the call's chat, by id or name." },
       why: { type: 'string', minLength: 1, maxLength: WHY_MAX, description: 'Said in the call and shown beside the new face.' },
       devices: { anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 8 }], description: "For the person: 'auto' or device ids, names or numbers (devices.list)." },
-      alert: { type: 'string', enum: ['sound', 'display'], description: 'For people: sound (default) or display only. At night it is display only.' },
+      alert: { type: 'string', enum: ['sound', 'display'], description: 'For people: sound (default) or display only.' },
     },
     required: ['why'], additionalProperties: false,
   },
@@ -93,7 +93,7 @@ const invite = defineTool<{ callId?: string; agents?: string[]; people?: string[
         if (call.people.some((person) => person.id === HUMAN_ID && person.state === 'in')) { result.refused.push({ name: wanted, why: 'already in the call' }); continue; }
         if (!rings) { result.refused.push({ name: wanted, why: 'calls are not available in this runtime' }); continue; }
         const rung = await ringPerson(ctx.services, rings, {
-          conversationId: call.conversationId, agentId: me, why, devices: Array.isArray(args.devices) && args.devices.length ? args.devices : 'auto', alert: args.alert === 'display' ? 'display' : 'sound', urgent: false,
+          conversationId: call.conversationId, agentId: me, why, devices: Array.isArray(args.devices) && args.devices.length ? args.devices : 'auto', alert: args.alert === 'display' ? 'display' : 'sound',
         });
         if (rung.state === 'refused') result.refused.push({ name: wanted, why: rung.note });
         else result.ringing.push({ person: HUMAN_ID, devices: rung.ringing.map((one) => one.name) });

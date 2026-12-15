@@ -8,7 +8,7 @@
 //     "Listening: Cleo, Dan +8", one knocking agent, the engine badge and its details; Stop shows the banner, Continue ends
 //     it; the stopped and quiet-voice states; ▾ makes it the pill, which stays on other screens and opens it again;
 //   * an agent's ring with sound and display only; the Calls page with the running call and a missed one; the Calls tab
-//     in the phone's tab bar (reorderable); Settings → Calls;
+//     in the phone's tab bar (reorderable); Settings → Models;
 //   * screenshots light and dark, phone and PC width; no renderer errors.
 // Run: npm run test:ui (needs a fresh build). SCREENSHOTS=<dir> keeps the shots.
 
@@ -26,7 +26,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → Calls', { timeout: 300_000 }, async (t) => {
+test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → Models', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-calls-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -387,13 +387,14 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
     }
   }
 
-  // ---------------------------------------------------------------- Settings → Calls
+  // ---------------------------------------------------------------- Settings → Models
   await demo(null);
   for (const [width, height, kind] of [[...PC, 'pc'], [...PHONE, 'phone']]) {
     await size(width, height);
-    await go('#/settings/calls', '.settings-content[data-section="calls"]');
-    const section = page.locator('.settings-content[data-section="calls"]');
-    for (const words of ['Voice for calls', 'Ringing', 'At night', 'Stop words', 'Audio Port']) assert.match(await section.textContent(), new RegExp(words));
+    await go('#/settings/models', '.settings-content[data-section="models"]');
+    const section = page.locator('.settings-content[data-section="models"]');
+    assert.match(await section.textContent(), /Voice for calls/);
+    assert.doesNotMatch(await section.textContent(), /At night|Stop words|Ringing/);
     await shot(`${kind}-settings-calls`);
   }
 

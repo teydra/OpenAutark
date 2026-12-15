@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateCalls } from '../../../../src/runtime/settings/call-keys.ts';
 
-const calls = { ringNight: 'display' as const, audioPort: false };
+const calls = { audioPort: false };
 const bad = (path: string): never => { throw new Error(path); };
 
 test('calls.floor takes mode on or off and nothing else', () => {

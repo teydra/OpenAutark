@@ -1,7 +1,7 @@
 // Electron window check of the one switch "Live voice with my ChatGPT plan" (Account.planVoice, calls rebuilt P4b). It stands
-// in Settings › Calls only (ui/settings/CallsSection.tsx), one per ChatGPT plan login – not on the account rows any more:
+// in Settings › Models only (ui/settings/CallVoice.tsx), one per ChatGPT plan login – not on the account rows any more:
 //   * the first run's AI card and Settings › Models show the plan rows without it;
-//   * Settings › Calls: a Codex plan has its row with the switch and its one line (voice limit, unofficial); a Claude plan has
+//   * Settings › Models: a Codex plan has its row with the switch and its one line (voice limit, unofficial); a Claude plan has
 //     none; a tap asks accounts.update {planVoice: true} and the row shows it on; a second tap turns it off again;
 //   * a Codex plan added later (its account event, as after "Add another account" or the Codex plan button): its row
 //     comes with the switch, off, and the first keeps its choice.
@@ -64,7 +64,7 @@ const FAKE = `(() => {
   };
 })();`;
 
-test('"Live voice with my ChatGPT plan": one switch per ChatGPT plan in Settings › Calls, also on a plan added later; none on the account rows', { timeout: 300_000 }, async (t) => {
+test('"Live voice with my ChatGPT plan": one switch per ChatGPT plan in Settings › Models, also on a plan added later; none on the account rows', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-plan-voice-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -108,17 +108,17 @@ test('"Live voice with my ChatGPT plan": one switch per ChatGPT plan in Settings
   const ai = page.locator('.first-run-card[data-card="first-run-ai"]');
   await ai.waitFor({ timeout: 15_000 });
   await ai.locator('.account-row.provider-codex').first().waitFor({ timeout: 15_000 });
-  assert.equal(await ai.getByRole('switch', { name: /Live voice/ }).count(), 0, 'the voice switch lives in Settings › Calls, not on the setup card');
+  assert.equal(await ai.getByRole('switch', { name: /Live voice/ }).count(), 0, 'the voice switch lives in Settings › Models, not on the setup card');
 
   // 2. Settings › Models: the plan rows carry no voice switch either.
   await page.evaluate(() => { location.hash = '#/settings/models'; });
   const models = page.locator('#settings-models');
   await models.locator('.account-row.provider-codex').first().waitFor({ timeout: 15_000 });
-  assert.equal(await models.getByRole('switch', { name: /Live voice/ }).count(), 0, 'the voice switch lives in Settings › Calls, not on the account row');
+  assert.equal(await models.locator('.account-row').getByRole('switch', { name: /Live voice/ }).count(), 0, 'the voice switch lives in Settings › Models, not on the account row');
 
-  // 3. Settings › Calls: the Codex plan's switch, off until the person turns it on (the fake account carries no planVoice).
-  await page.evaluate(() => { location.hash = '#/settings/calls'; });
-  const calling = page.locator('.settings-content[data-section="calls"]');
+  // 3. Settings › Models: the Codex plan's switch, off until the person turns it on (the fake account carries no planVoice).
+  await page.evaluate(() => { location.hash = '#/settings/models'; });
+  const calling = page.locator('.settings-content[data-section="models"]');
   await calling.waitFor({ timeout: 15_000 });
   const rowOf = (label) => calling.locator('.set-row', { has: switchOf(page, label) });
   await switchOf(calling, 'Codex').waitFor({ timeout: 10_000 });

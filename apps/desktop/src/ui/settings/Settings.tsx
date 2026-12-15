@@ -23,7 +23,7 @@ import { DayGroup } from './calendar-day.tsx';
 import { CalendarsGroup } from './calendar-sources.tsx';
 import { Group } from './controls.tsx';
 import { DevicesGroup } from './DevicesGroup.tsx';
-import { CallsSection } from './CallsSection.tsx';
+import { CallVoice, AudioPortGroup } from './CallVoice.tsx';
 import { FeedbackPage } from './FeedbackPage.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
 import { ModelSetup } from './ModelSetup.tsx';
@@ -42,8 +42,7 @@ const KIND_ORDER: readonly ProviderGroup[] = ['api', 'local'];
 
 /**
  * The providers (the plans on this PC, then the connected API keys and local servers), the voice and, last, the speech
- * models on this PC (so a removed one moves nothing below it). Which model each use takes is chosen by the app; the AI
- * changes it in settings.json. A session without accounts.detect (a phone) sees only the voice and the speech models.
+ * models on this PC (so a removed one moves nothing below it). The voice for calls has its own model choice here. A session without accounts.detect (a phone) sees only the voice and the speech models.
  */
 function ModelsPage() {
   const providers = can('accounts.detect');
@@ -61,6 +60,7 @@ function ModelsPage() {
         <ReadingVoiceRow />
         <LearnedWordsRow />
       </Group>
+      <CallVoice />
       <SpeechModelRows />
     </>
   );
@@ -84,9 +84,8 @@ const CONTENT: Readonly<Record<SettingsPage, ComponentType>> = {
   calendar: CalendarPage,
   secrets: SecretsPage,
   security: SecurityPage,
-  apps: AppsPage,
+  apps: () => <><AppsPage />{can('calls.audioPort') && <AudioPortGroup />}</>,
   skills: SkillsPage,
-  calls: CallsSection,
   devices: DevicesGroup,
   feedback: FeedbackPage,
   about: AboutPage,

@@ -26,7 +26,7 @@ async function token(s: RuntimeServices, rotate = false): Promise<string> {
     if (known) { try { const value = await s.secrets.use(AUDIO_PORT_SECRET, SYSTEM_ID, '127.0.0.1'); if (value) return value; } catch { /* make a new one */ } }
   }
   const value = randomBytes(24).toString('base64url');
-  await s.secrets.save({ id: AUDIO_PORT_SECRET, label: 'Autark Audio Port token', kind: 'token', value, description: 'Lets apps on this PC send and hear call audio on the Audio Port (ws://127.0.0.1…/calls/audio). Settings › Calls shows it; rotate it there.', route: 'autark' });
+  await s.secrets.save({ id: AUDIO_PORT_SECRET, label: 'Autark Audio Port token', kind: 'token', value, description: 'Lets apps on this PC send and hear call audio on the Audio Port (ws://127.0.0.1…/calls/audio). Settings › Apps shows it; rotate it there.', route: 'autark' });
   return value;
 }
 

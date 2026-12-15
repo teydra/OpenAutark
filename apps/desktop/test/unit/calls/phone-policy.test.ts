@@ -52,7 +52,7 @@ test('admission: off by default, then hours, the chosen agent only, provider, vo
 });
 
 const valid: PhoneAnswerSettings = { answer: true, agentId: 'agent-1', hours: { from: '08:00', to: '18:00' }, language: 'de', provider: 'twilio', receivingNumber: '+12025550100', accountSid: `AC${'0'.repeat(32)}`, authTokenRef: 'secret://twilio-auth', publicUrl: 'https://phone.example.org', routeId: 'R'.repeat(22), port: 41_000 };
-const check = (phone: unknown) => { try { validateCalls({ ringNight: 'display', audioPort: false, phone } as CallSettings, (path, expected) => { throw new Error(`${path}: ${expected}`); }); return 'ok'; } catch (error) { return (error as Error).message.split(':')[0]; } };
+const check = (phone: unknown) => { try { validateCalls({ audioPort: false, phone } as CallSettings, (path, expected) => { throw new Error(`${path}: ${expected}`); }); return 'ok'; } catch (error) { return (error as Error).message.split(':')[0]; } };
 
 test('calls.phone is checked strictly; hours merge and clear; it never travels to another PC', () => {
   assert.equal(check(valid), 'ok');
@@ -60,12 +60,12 @@ test('calls.phone is checked strictly; hours merge and clear; it never travels t
   for (const [key, value] of Object.entries({ answer: 'yes', receivingNumber: '0664123', accountSid: 'AC123', authTokenRef: 'plain-token-value', publicUrl: 'http://x.example', routeId: 'short', port: 80, language: 'fr', provider: 'sip', hours: { from: '08:00', to: '08:00' }, token: 'x' })) {
     assert.equal(check({ ...valid, [key]: value }), `calls.phone.${key}`, key);
   }
-  const merged = deepMerge<{ calls: CallSettings }>({ calls: { ringNight: 'display', audioPort: false, phone: valid } }, { calls: { phone: { hours: null, answer: false } } });
+  const merged = deepMerge<{ calls: CallSettings }>({ calls: { audioPort: false, phone: valid } }, { calls: { phone: { hours: null, answer: false } } });
   assert.equal(merged.calls.phone?.hours, undefined);
   assert.equal(merged.calls.phone?.answer, false);
   assert.equal(merged.calls.phone?.receivingNumber, valid.receivingNumber);
   assert.equal(travels('calls.phone'), false);
-  assert.equal(travels('calls.ringNight'), true);
+  assert.equal(travels('calls.stopWords'), true);
 });
 
 test('carrier codes: GSM no-answer with timer, busy, unreachable, each with check and erase as tel: links', () => {
@@ -82,7 +82,7 @@ test('carrier codes: GSM no-answer with timer, busy, unreachable, each with chec
 });
 
 function fakeServices(initial: PhoneAnswerSettings = {}) {
-  let settings: { calls: CallSettings } = { calls: { ringNight: 'display', audioPort: false, phone: initial } };
+  let settings: { calls: CallSettings } = { calls: { audioPort: false, phone: initial } };
   const updates: unknown[] = [];
   return {
     updates,

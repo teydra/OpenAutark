@@ -51,10 +51,10 @@ export function pairOf(a: string, b: string): [string, string] {
 }
 
 /** The default 1:1 of `a` and `b` (archived too; a visible one first, should there be more); undefined when none. */
-export function findDirect(s: Pick<RuntimeServices, 'db'>, a: string, b: string): string | undefined {
+export function findDirect(s: Pick<RuntimeServices, 'db'>, a: string, b: string, pairOnly = false): string | undefined {
   const [low, high] = pairOf(a, b);
   return s.db.get<{ id: string }>(
-    `SELECT c.id FROM conversations c WHERE json_extract(c.settings, '$.direct') = 1 AND ${BOTH}
+    `SELECT c.id FROM conversations c WHERE json_extract(c.settings, '$.direct') = 1 AND ${BOTH}${pairOnly ? ` AND ${COUNT} = 2` : ''}
        AND ((json_extract(c.settings, '$.directPair[0]') = ? AND json_extract(c.settings, '$.directPair[1]') = ?)
          OR (json_extract(c.settings, '$.directPair') IS NULL AND ${COUNT} = 2))
      ORDER BY c.archived_at IS NOT NULL, ${NEWEST} LIMIT 1`,
@@ -85,16 +85,17 @@ function checkMember(s: DirectDeps, id: string): void {
 
 /**
  * The default 1:1 of `a` and `b` (found, adopted or created – see the header); returns its id.
+ * `pairOnly`: skip legacy direct chats with an extra member (e.g. for a private call).
  * `createdBy` (default `a`): who starts a new one (its 'owner' member when human, its lead when an agent).
  */
-export function findOrCreateDirect(s: DirectDeps, a: string, b: string, opts: { createdBy?: string } = {}): string {
+export function findOrCreateDirect(s: DirectDeps, a: string, b: string, opts: { createdBy?: string; pairOnly?: boolean } = {}): string {
   if (a === b) throw new WorkforceError('bad_request', 'Choose someone else.');
   checkMember(s, a);
   checkMember(s, b);
   const by = opts.createdBy ?? a;
   const mark = { direct: true, directPair: pairOf(a, b) };
   return s.db.tx(() => {
-    const found = findDirect(s, a, b);
+    const found = findDirect(s, a, b, opts.pairOnly);
     if (found) return found;
     const adopted = findAdoptable(s, a, b);
     if (adopted) {
