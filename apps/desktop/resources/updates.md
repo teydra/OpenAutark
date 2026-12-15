@@ -5,6 +5,13 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.60
+- An agent's profile lists its chats, and its open system prompt shows every text that acts on it.
+- No model picker in chats: the agent's model decides. The AI's prompt has short hints on when a model or effort change is worth it.
+- Calls: an AI can call you (or one of your devices) with a reason, in a private 1:1. The Calls tab in Settings is gone; realtime voice is under Models, Audio Port under Apps.
+- Fresh model data: intelligence and cost scores per effort, and connected AI command-line tools are checked for updates every 2 hours.
+- Parts of a split can tell their main agent at once when they finish. Nothing from an older version has to be repaired.
+
 ## 0.3.59
 - First setup: "Public library" is ticked by default. Your own choice stays as it is.
 - First setup and Settings › Security say plainly that the AI works worse in Secure mode, because it has to stop and wait for you.
