@@ -1,11 +1,10 @@
-// The two folded parts of an agent's page (rebuild order 12.12.; CEO 15.12.): "System prompt" – closed, its first sentences; open,
+// The folded "System prompt" of an agent's page (rebuild order 12.12.): closed, its first sentences; open,
 // every text that acts on the agent (the team's standard, the company's lines, its own SYSTEM.md, language, HUMAN.md and the
-// Trust AI agreements), each edited in place where it may be – and "Context" – the raw context, exactly as it goes to the model, read when opened.
-// Owns: these two folds. Never: decides which texts may be changed (the runtime does).
+// Trust AI agreements), each edited in place where it may be. The raw context lives on the Activity page (AgentActivity.tsx).
+// Owns: this fold. Never: decides which texts may be changed (the runtime does).
 
 import { useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import type { ContextPart } from '../../shared/api/methods.ts';
 import type { PromptView, TextBlock } from '../../shared/api/methods-texts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { MAX_SYSTEM_MD } from '../../shared/model/agent-core.ts';
@@ -96,30 +95,3 @@ function Texts({ agentId, editable }: { agentId: string; editable: boolean }) {
   );
 }
 
-export function RawContext({ agentId }: { agentId: string }) {
-  if (!can('agents.context')) return null;
-  return <Fold title="Context">{() => <ContextParts agentId={agentId} />}</Fold>;
-}
-
-function ContextParts({ agentId }: { agentId: string }) {
-  const [parts, setParts] = useState<ContextPart[]>();
-  useLoad(() => {
-    void rpc.call('agents.context', { id: agentId }).then((result) => setParts(result.parts), (error) => toastError(error, 'Could not read the context'));
-  }, [agentId]);
-  if (!parts) return <Spinner />;
-  if (!parts.length) return <p class="profile-preview">Nothing recorded on this PC yet.</p>;
-  return (
-    <>
-      {parts.map((part) => (
-        <div key={part.title} class="profile-text">
-          <h3>
-            <span>{part.title}{part.cut && ' (end only)'}</span>
-            <button type="button" class="text-button" onClick={() => { void navigator.clipboard.writeText(part.text); }}>Copy</button>
-          </h3>
-          <small class="profile-file">{part.file}</small>
-          <pre class="profile-raw">{part.text}</pre>
-        </div>
-      ))}
-    </>
-  );
-}

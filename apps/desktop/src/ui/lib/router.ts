@@ -1,6 +1,6 @@
 // Hash router for the single shell. Views:
 //   #/tasks[/<taskId>][?date=<YYYY-MM-DD>][&owner=<agentId>] (the default) · #/chats · #/chat/<id> · #/calls (the Calls page)
-//   · #/team[/<agentId>] · #/team/<agentId>/work · #/team/<agentId>/prompt · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
+//   · #/team[/<agentId>] · #/team/<agentId>/activity · #/team/<agentId>/split/<splitId> · #/team/person/<personId>
 //   · #/team/person/new (F13: Add person – a page, person ids are 'per_…')
 //   · #/settings[/<page>]  (a split's page under its agent; a Settings page, or an older name mapped to the page that
 //     holds those rows, see settingsPage)
@@ -28,7 +28,7 @@ export type Route =
   | { view: 'meeting'; chat: string; messages?: true }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
-  | { view: 'team'; agentId?: string; personId?: string; splitId?: string }
+  | { view: 'team'; agentId?: string; personId?: string; splitId?: string; activity?: true }
   | { view: 'settings'; section?: string };
 
 export type RouteView = Route['view'];
@@ -89,6 +89,7 @@ export function parseRoute(hash: string): Route {
     case 'team':
       if (parts[1] === 'person') return parts[2] && parts[2] !== 'new' ? { view: 'team', personId: parts[2] } : teamDirectory();
       if (parts[1] && parts[2] === 'split' && parts[3]) return { view: 'team', agentId: parts[1], splitId: parts[3] }; // B-057
+      if (parts[1] && (parts[2] === 'activity' || parts[2] === 'work')) return { view: 'team', agentId: parts[1], activity: true }; // 'work': the old bookmark
       return parts[1] ? { view: 'team', agentId: parts[1] } : teamDirectory();
     case 'settings': return settingsRoute(parts[1]);
     default: return { view: 'tasks' };
@@ -106,6 +107,7 @@ export function formatRoute(route: Route): string {
     case 'team':
       if (route.personId) return `#/team/person/${enc(route.personId)}`;
       if (route.agentId && route.splitId) return `#/team/${enc(route.agentId)}/split/${enc(route.splitId)}`;
+      if (route.agentId && route.activity) return `#/team/${enc(route.agentId)}/activity`;
       return route.agentId ? `#/team/${enc(route.agentId)}` : formatRoute(teamDirectory());
     case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
     case 'calls': return route.chat ? `#/calls/${enc(route.chat)}` : '#/calls';
@@ -241,8 +243,8 @@ export const go = {
   agent: (agentId: string) => navigate({ view: 'team', agentId }),
   /** B-057: a split's page under its agent. */
   split: (agentId: string, splitId: string) => navigate({ view: 'team', agentId, splitId }),
-  /** What an agent does: its page. */
-  work: (agentId: string) => navigate({ view: 'team', agentId }),
+  /** What an agent does: its Activity page (its steps, newest first, and the context it is sent). */
+  work: (agentId: string) => navigate({ view: 'team', agentId, activity: true }),
   /** A person's page in Team (F-52 people: 'per_…'). */
   person: (personId: string) => navigate({ view: 'team', personId }),
   settings: (section?: string) => navigate(section ? { view: 'settings', section } : { view: 'settings' }),

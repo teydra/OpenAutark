@@ -1,0 +1,29 @@
+/* An agent's Activity page (team/AgentActivity.tsx): a "now" line, two areas (Steps | Context) and the log – per turn a muted
+   system line (time, its mark, what started it and how it ended), then its step lines; the newest turn first. */
+.activity-now { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; padding: 0 4px; font-size: calc(14px * var(--ui-text, 1)); }
+.activity-tabs { display: flex; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--line); }
+.activity-tab { padding: 8px 12px; border-bottom: 2px solid transparent; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
+.activity-tab[aria-selected="true"] { border-bottom-color: var(--text); color: var(--text); }
+.activity-actions { display: flex; gap: 8px; margin: 8px 0 14px; }
+.activity-context > .muted { margin: 0; font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; }
+.activity-context .profile-text h3 { display: flex; align-items: center; gap: 12px; }
+.activity-context .profile-text h3 > span { flex: 1 1 auto; }
+.activity-context .profile-raw { max-height: 70vh; overflow: auto; }
+
+.log-list { margin: 0; padding: 0; list-style: none; }
+.log-earlier { margin: 6px 0 0; }
+.log-day { margin: 14px 0 2px; padding: 0 4px; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-weight: 600; }
+.log-list > .log-day:first-child { margin-top: 0; }
+.log-turn { padding-bottom: 6px; }
+.log-system { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.log-system > .button { flex: none; height: 24px; min-height: 24px; padding: 0 8px; }
+.log-time { flex: none; width: 40px; font-size: calc(11px * var(--ui-text, 1)); }
+.log-mark { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--secondary); }
+.log-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--secondary); }
+.log-dot.done { background: var(--success); }
+.log-dot.failed { background: var(--danger); }
+.log-dot.unknown { background: var(--warn); }
+.log-system-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-route { margin: 0 4px 2px 76px; font-size: calc(11px * var(--ui-text, 1)); }
+.log-steps.run-items { margin: 0 0 0 59px; }
+.log-error.run-error { margin-left: 76px; }

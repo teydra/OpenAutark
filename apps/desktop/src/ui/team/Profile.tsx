@@ -1,5 +1,5 @@
 // One profile body for an agent's page, a person's page and the side of a 1:1 chat: who it is, then – for an agent – its
-// model, its system prompt and its raw context, and whom it reports to. Everything is edited where it stands.
+// model, its system prompt, its Activity page and whom it reports to. Everything is edited where it stands.
 // Owns: the profile's layout. Never: chooses a chat scope or key.
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
@@ -23,7 +23,7 @@ import { withSelf } from '../lib/self-identity.ts';
 import { directReachable, openDirect } from '../chat/direct.ts';
 import { MessageSearch } from '../chat/details/MessageSearch.tsx';
 import { switchRequest } from './agent-model.ts';
-import { RawContext, SystemPrompt } from './AgentTexts.tsx';
+import { SystemPrompt } from './AgentTexts.tsx';
 import { Inline } from './Inline.tsx';
 import { Portrait } from './Portrait.tsx';
 import { managerOf, managerOptions } from './people-model.ts';
@@ -86,7 +86,9 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
           {agent && <>
             <Model agent={agent} editable={editable && can('models.setPolicy')} />
             <SystemPrompt key={agent.id} agent={agent} editable={editable} />
-            <RawContext key={`context-${agent.id}`} agentId={agent.id} />
+            <button type="button" class="profile-row profile-divider" onClick={() => go.work(agent.id)}>
+              <span>Activity</span><Icon name="caret-right" size={14} class="profile-end" />
+            </button>
             <Team agent={agent} editable={editable} />
           </>}
           {props.children}
