@@ -48,6 +48,8 @@ export interface Inline {
   run: <T>(step: () => Promise<T>, done?: string) => Promise<T | undefined>;
   asking: Ask | null; error: string | null; done: string | null; busy: boolean;
   cancel: () => void;
+  /** Sets the done text from inside a step, when it depends on the result. */
+  say: (text: string) => void;
 }
 
 export function useInline(): Inline {
@@ -61,7 +63,7 @@ export function useInline(): Inline {
     catch (cause) { setError(errorText(cause)); return undefined; }
     finally { setBusy(false); setAsking(null); }
   }, []);
-  return { ask: (question) => { setError(null); setDone(null); setAsking(question); }, run, asking, error, done, busy, cancel: () => setAsking(null) };
+  return { ask: (question) => { setError(null); setDone(null); setAsking(question); }, run, asking, error, done, busy, cancel: () => setAsking(null), say: setDone };
 }
 
 function inlineHint(inline: Inline): ComponentChildren {

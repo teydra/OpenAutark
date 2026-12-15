@@ -1,6 +1,6 @@
 // Settings › About: the version with the real update state and its one action (shell/update-control.ts) – updates download
 // by themselves –, the data folder and settings.json (Open: the pane's file tab, a right click the system's own app –
-// most things are set there, best by asking the AI), Back up and Restore (a backup folder → confirm → system.restore;
+// most things are set there, best by asking the AI), Back up and Restore (a backup folder → the row asks → system.restore;
 // Restart now applies it; afterwards its hint says what that start did), and the chat export. The owner's phone has the
 // same rows; it has no updater of its own, so a waiting update's line says what the PC does with it. When this start's
 // install did not land, that line is the hint beside the button.
@@ -9,7 +9,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { RestoreStatus } from '../../shared/model/restore.ts';
 import type { UpdateState } from '../../shared/model/system.ts';
-import { confirm } from '../lib/dialog.tsx';
 import { fileSize, time } from '../lib/format.ts';
 import { bridge } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -17,7 +16,7 @@ import { can } from '../lib/session.ts';
 import { conversations, systemInfo, updateState } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { aboutUpdateAction, autoDownloadApplies, installingText } from '../shell/update-control.ts';
-import { act, Group, Row, useAsync, useBusy } from './controls.tsx';
+import { act, Group, Row, useAsync, useBusy, useInline } from './controls.tsx';
 import { lastRestoreText } from './feedback-text.ts';
 import { openInData, openInTab, openPathHere } from './open-file.ts';
 
@@ -64,7 +63,7 @@ function BackupRows() {
   const [folder, setFolder] = useState('');
   const [status, setStatus] = useState<RestoreStatus | null>(null);
   const [backingUp, runBackup] = useBusy();
-  const [restoring, runRestore] = useBusy();
+  const restoring = useInline(); // the Restore row: its question, Restart now and an error in the row
   const pickFolder = bridge?.files.pickFolder;
   const loadStatus = () => rpc.call('system.restoreStatus').then(setStatus, () => undefined);
   useEffect(() => { void loadStatus(); return rpc.onOpen(() => { void loadStatus(); }); }, []);
@@ -80,10 +79,9 @@ function BackupRows() {
     const dir = pickFolder && await act(() => pickFolder('restore'), 'Could not choose a folder');
     if (dir) setFolder(dir);
   };
-  const restore = async () => {
+  const restore = () => {
     const target = folder.trim();
-    if (!target || !(await confirm({ title: 'Restore from backup?', body: 'All current data is replaced at the next start. A copy of it stays in the data folder.', confirmLabel: 'Restore', danger: true }))) return;
-    if (await runRestore(() => rpc.call('system.restore', { path: target }))) await loadStatus();
+    if (target) restoring.ask({ title: 'Restore from backup?', body: 'All current data is replaced at the next start. A copy of it stays in the data folder.', yes: 'Restore', run: async () => { await rpc.call('system.restore', { path: target }); await loadStatus(); } });
   };
   const staged = status?.staged;
   return (
@@ -93,16 +91,16 @@ function BackupRows() {
         {pickFolder && <Button variant="ghost" class="small" disabled={backingUp} onClick={() => void backUpTo()}>Back up to…</Button>}
         <Button variant="ghost" class="small" busy={backingUp} onClick={() => void backUp()}>Back up</Button>
       </Row>
-      <Row label="Restore" reserve hint={staged ? `Ready: ${staged.path}` : status?.last ? lastRestoreText(status.last) : 'On another PC, sign in again and enter secrets again – they stay bound to this one'}>
+      <Row label="Restore" reserve inline={restoring} hint={staged ? `Ready: ${staged.path}` : status?.last ? lastRestoreText(status.last) : 'On another PC, sign in again and enter secrets again – they stay bound to this one'}>
         {staged
-          ? <Button variant="primary" class="small" disabled={!status?.canRestart} onClick={() => void act(() => rpc.call('system.restartRuntime'), 'Could not restart')}>Restart now</Button>
+          ? <Button variant="primary" class="small" busy={restoring.busy} disabled={!status?.canRestart} onClick={() => void restoring.run(() => rpc.call('system.restartRuntime'))}>Restart now</Button>
           : (
             <>
               <input class="set-input" type="text" aria-label="Backup folder" placeholder={pickFolder ? 'Backup folder' : 'Backup folder on your PC'} value={folder} spellcheck={false}
                 onInput={(event) => setFolder((event.currentTarget as HTMLInputElement).value)}
-                onKeyDown={(event) => { if (event.key === 'Enter') void restore(); }} />
+                onKeyDown={(event) => { if (event.key === 'Enter') restore(); }} />
               {pickFolder && <Button variant="ghost" class="small" onClick={() => void choose()}>Choose…</Button>}
-              <Button variant="ghost" class="small" busy={restoring} disabled={!folder.trim()} onClick={() => void restore()}>Restore</Button>
+              <Button variant="ghost" class="small" busy={restoring.busy} disabled={!folder.trim()} onClick={restore}>Restore</Button>
             </>
           )}
       </Row>

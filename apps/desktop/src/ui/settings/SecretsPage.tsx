@@ -3,20 +3,20 @@
 // without a stored value ("Value missing"). Owner 04.11.2026 (no pop-up): above the list one fixed slot (SecretRows.tsx) –
 // Name | Value rows, a pasted .env split into rows, a chosen or dropped file (a browser's or password manager's export, a
 // .env, a JSON) – where 'Login, card or fields…' and a row's Edit open SecretForm in place of the rows; the route follows
-// from the entry, and the AI and the files can name another. Delete asks first. Agents add their own (secrets.save) and
+// from the entry, and the AI and the files can name another. Delete asks first, in its row (16.12.2026: no dialog). Agents add their own (secrets.save) and
 // the chat's Plus › Secret too. A secret the app keeps for itself (createdBy SYSTEM_ID) is not listed. Secure owner devices may also edit/remove; export is separate.
 // Owner 04.11.2026 (select, export, see the email): on the PC a box in each row's label selects it – all are selected
 // until deselected (secret-catalog.ts) – and the group's head holds All, None, the count, Export (one CSV file, its path
-// in a toast) and Delete (asks once); a login shows its username where a value would be, a card its last digits.
+// in one row above the list) and Delete (asks once, in that row); a login shows its username where a value would be, a card its last digits.
 // Owns: the list UI. Never: displays or logs a value.
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { pushToast, toastError } from '../lib/toasts.ts';
-import { Button, confirm } from '../lib/ui.tsx';
-import { act, Group, Row, useAsync, useLive } from './controls.tsx';
+import { Button } from '../lib/ui.tsx';
+import { Group, Row, useAsync, useInline, useLive } from './controls.tsx';
 import { secretGroupList, secretList } from './settings-lists.ts';
 import type { SecretTarget } from './SecretForm.tsx';
 import {
@@ -35,13 +35,36 @@ function targetOf(entry: CatalogEntry, secrets: readonly SecretInfo[]): SecretTa
   return { type: 'missing', file: entry.file };
 }
 
+/** One entry: its masked value, Edit, and Delete, which asks in the row (useInline). */
+function EntryRow(props: {
+  entry: CatalogEntry; label: ComponentChildren; hint: string | undefined; secrets: readonly SecretInfo[]; canDelete: boolean; onEdit: () => void; onDeleted: () => void;
+}) {
+  const { entry, hint } = props;
+  const inline = useInline();
+  const remove = () => inline.ask({
+    title: `Delete ${entry.name}?`, yes: 'Delete',
+    body: usedByApp(entry) ? 'The app itself works with it (an account, a bridge or a calendar) – that stops until a new one is saved.'
+      : entry.type === 'missing' ? 'Its file is deleted.' : entry.type === 'group' ? deleteGroupText(fieldsOf(entry.group, props.secrets).length) : 'Agents using it lose access.',
+    run: async () => { await rpc.call(entry.type === 'group' ? 'secrets.deleteGroup' : 'secrets.delete', { id: entry.id }); props.onDeleted(); },
+  });
+  return (
+    <Row class="secret-entry" label={props.label} hint={entryLine(entry)} reserve inline={inline}>
+      <div class="set-inline">
+        {entry.type !== 'missing' && <span class="masked" title={hint} aria-label={hint ? undefined : 'Hidden value'}>{hint ?? MASK}</span>}
+        {props.canDelete && can(entry.type === 'group' ? 'secrets.saveGroup' : 'secrets.save') && <button type="button" class="button ghost small" aria-label={`Edit ${entry.name}`} onClick={props.onEdit}>Edit</button>}
+        {props.canDelete && <button type="button" class="button ghost small danger" aria-label={`Delete ${entry.name}`} onClick={remove}>Delete</button>}
+      </div>
+    </Row>
+  );
+}
+
 export function SecretsPage() {
   const list = useLive(secretList); // the lists the settings search reads too (settings-lists.ts): read again on 'secrets.changed'
   const groups = useLive(secretGroupList);
   const folder = useAsync(async () => (can('secrets.folder') ? rpc.call('secrets.folder') : { missing: [], notices: [] }), []);
   const [editing, setEditing] = useState<CatalogEntry | 'new' | undefined>(undefined);
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(() => new Set());
-  const [busy, setBusy] = useState<'' | 'export' | 'delete'>('');
+  const bulk = useInline(); // Export and Delete of the selection: their question, error or result in one row above the list
   const reload = () => { void list.reload(); void groups.reload(); void folder.reload(); };
   useEffect(() => rpc.on('secrets.changed', () => void folder.reload()), [folder.reload]);
   const secrets = list.data ?? [];
@@ -54,40 +77,36 @@ export function SecretsPage() {
   const selectable = canDelete || canExport;
   const selected = selectedEntries(entries, deselected);
   const exportable = exportIds(selected);
-  const remove = async (entry: CatalogEntry) => {
-    const body = usedByApp(entry) ? 'The app itself works with it (an account, a bridge or a calendar) – that stops until a new one is saved.'
-      : entry.type === 'missing' ? 'Its file is deleted.' : entry.type === 'group' ? deleteGroupText(fieldsOf(entry.group, secrets).length) : 'Agents using it lose access.';
-    if (!(await confirm({ title: `Delete ${entry.name}?`, body, confirmLabel: 'Delete', danger: true }))) return;
-    await act(async () => { await rpc.call(entry.type === 'group' ? 'secrets.deleteGroup' : 'secrets.delete', { id: entry.id }); reload(); }, 'Could not delete');
+  const exportSelected = () => {
+    if (bulk.busy || !exportable.length) return;
+    void bulk.run(async () => {
+      const note = exportNote(await rpc.call('secrets.export', { ids: exportable }));
+      bulk.say(`${note.title}: ${note.body}`);
+    });
   };
-  const exportSelected = async () => {
-    if (busy || !exportable.length) return;
-    setBusy('export');
-    try {
-      const result = await act(() => rpc.call('secrets.export', { ids: exportable }), 'Could not export');
-      if (result) pushToast(exportNote(result), 15_000);
-    } finally { setBusy(''); }
-  };
-  const removeSelected = async () => {
-    if (busy || !selected.length) return;
-    if (!(await confirm({ ...deleteQuestion(selected.length), confirmLabel: 'Delete', danger: true }))) return;
-    setBusy('delete');
-    try {
-      const { deleted, failure } = await deleteEntries(selected, (method, id) => rpc.call(method, { id }), errorText);
-      if (failure) toastError(new Error(failure), `${deleted} deleted – the others could not be deleted`);
-    } finally { setBusy(''); reload(); }
+  const removeSelected = () => {
+    if (bulk.busy || !selected.length) return;
+    bulk.ask({
+      ...deleteQuestion(selected.length), yes: 'Delete',
+      run: async () => {
+        const { deleted, failure } = await deleteEntries(selected, (method, id) => rpc.call(method, { id }), errorText);
+        reload();
+        if (failure) throw new Error(`${deleted} deleted – the others could not be deleted: ${failure}`);
+      },
+    });
   };
   const actions = selectable && (
     <>
       <button type="button" class="button ghost small" disabled={!entries.length} onClick={() => setDeselected(new Set())}>All</button>
       <button type="button" class="button ghost small" disabled={!entries.length} onClick={() => setDeselected(noneSelected(entries))}>None</button>
       <span class="secret-selected">{selected.length} selected</span>
-      {canExport && <Button variant="ghost" class="small" busy={busy === 'export'} disabled={!exportable.length || busy !== ''} onClick={() => void exportSelected()}>Export</Button>}
-      {canDelete && <Button variant="ghost" class="small danger" busy={busy === 'delete'} disabled={!selected.length || busy !== ''} onClick={() => void removeSelected()}>Delete</Button>}
+      {canExport && <Button variant="ghost" class="small" disabled={!exportable.length || bulk.busy} onClick={exportSelected}>Export</Button>}
+      {canDelete && <Button variant="ghost" class="small danger" disabled={!selected.length || bulk.busy} onClick={removeSelected}>Delete</Button>}
     </>
   );
   const catalog = (
     <>
+      {(bulk.asking || bulk.error || bulk.done || bulk.busy) && <Row label={`${selected.length} selected`} inline={bulk} reserve={2} />}
       {list.error && <Row label="Unavailable" hint={list.error} />}
       {!ready && <Row class="secret-entry" label="" reserve />}
       {ready && !entries.length && !list.error && <Row label="No secrets stored" reserve />}
@@ -108,13 +127,7 @@ export function SecretsPage() {
               {notices.has(entry.route) && <span class="secret-route-notice">{notices.get(entry.route)}</span>}
             </div>
             : null,
-          <Row key={entry.id} class="secret-entry" label={label} hint={entryLine(entry)} reserve>
-            <div class="set-inline">
-              {entry.type !== 'missing' && <span class="masked" title={hint} aria-label={hint ? undefined : 'Hidden value'}>{hint ?? MASK}</span>}
-              {canDelete && can(entry.type === 'group' ? 'secrets.saveGroup' : 'secrets.save') && <button type="button" class="button ghost small" aria-label={`Edit ${entry.name}`} onClick={() => setEditing(entry)}>Edit</button>}
-              {canDelete && <button type="button" class="button ghost small danger" aria-label={`Delete ${entry.name}`} onClick={() => void remove(entry)}>Delete</button>}
-            </div>
-          </Row>,
+          <EntryRow key={entry.id} entry={entry} label={label} hint={hint} secrets={secrets} canDelete={canDelete} onEdit={() => setEditing(entry)} onDeleted={reload} />,
         ];
       })}
     </>
