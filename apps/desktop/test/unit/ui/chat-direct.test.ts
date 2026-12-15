@@ -48,7 +48,7 @@ test('slash: /important and /silent set the next message\'s level, or send their
   const levels: MessageLevel[] = [];
   const sent: Array<{ body: string; level?: MessageLevel }> = [];
   const ctx = {
-    chat: { id: 'ch_1' } as ConversationSummary, openSchedule: () => undefined, openModelMenu: () => undefined,
+    chat: { id: 'ch_1' } as ConversationSummary, openSchedule: () => undefined,
     setLevel: (level: MessageLevel) => { levels.push(level); },
     send: async (body: string, options?: { level?: MessageLevel }) => { sent.push({ body, level: options?.level }); return true; },
   };

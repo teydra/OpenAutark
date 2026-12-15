@@ -256,8 +256,6 @@ test('PWA on a phone-sized browser: the own token, the task lists, chat, badge, 
   await page.keyboard.press('Escape');
   await plus.waitFor({ state: 'detached' });
 
-  await page.locator('.composer-actions .model-chip').tap();
-  await page.getByRole('menu', { name: 'Model' }).waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.composer-actions .permission-chip').count(), 0, 'no permission chip');
   await delay(800); // answers of calls the tour started

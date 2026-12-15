@@ -36,7 +36,7 @@ async function enter(conversationId: string): Promise<void> {
   const command = parseSlash(draft.peek().text);
   assert.ok(command, 'a level command');
   const clear = await runSlash(command, {
-    chat: { id: conversationId } as ConversationSummary, openModelMenu: () => undefined,
+    chat: { id: conversationId } as ConversationSummary,
     setLevel: (level) => updateDraft(conversationId, { level }),
     send: (body, options) => send(conversationId, body, options?.level ?? draft.peek().level),
   });

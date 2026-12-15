@@ -312,9 +312,6 @@ test('splits: step line, live block, sidebar rows, split page, worktree merge an
     await openBar();
     await partLine.scrollIntoViewIfNeeded();
     await noProblems(`live bar ${name}`);
-    // The chip's words are whole ("Auto" is short, a model's name longer): never cut to nothing beside the live bar.
-    const chipWords = await page.locator('.composer .model-chip .chip-label').evaluate((el) => ({ text: el.textContent.trim(), width: el.clientWidth, needs: el.scrollWidth }));
-    assert.ok(chipWords.text && chipWords.width > 0 && chipWords.needs <= chipWords.width + 1, `the model chip keeps room for its words at ${name} (${JSON.stringify(chipWords)})`);
     await shot(`splits-19-chat-live-${name}-light`);
     await theme('dark');
     await shot(`splits-20-chat-live-${name}-dark`);

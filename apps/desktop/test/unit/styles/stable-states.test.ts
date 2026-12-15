@@ -125,7 +125,7 @@ test("lines and cells that come with a result are reserved: the dialog message, 
   assert.equal(declarations('chat.css', '.chat-head-text')['grid-template-columns'], 'minmax(0, 1fr)', 'a long chat name ends in an ellipsis');
   // one fixed avatar cell: the chat name starts at the same x in a 1:1 and a group
   assert.equal(declarations('chat.css', '.chat-head-avatar').width, '36px');
-  // the composer's action row: the model chip keeps one width whatever it shows, so a pick moves nothing
+  // the agent's model chip (profile) keeps one width whatever it shows, so a pick moves nothing
   assert.equal(declarations('composer.css', '.model-chip').width, '148px');
   const ui = path.resolve(STYLES, '..');
   const chat = readFileSync(path.join(ui, 'chat', 'ChatHeader.tsx'), 'utf8');

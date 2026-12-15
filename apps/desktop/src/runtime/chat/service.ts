@@ -4,8 +4,8 @@
 // outputs stored first, then C2's auto-unarchive) live in chat/lifecycle.ts – an archived chat
 // is only out of the default list (includeHidden lists it); @mention candidates (the human
 // under the profile name, "CEO", "Human" and "You") in chat/mentions.ts; creating a chat in
-// chat/create.ts, member changes in chat/members-change.ts and the model choice and tag in
-// chat/sticky-model.ts. C2: a rename
+// chat/create.ts, member changes in chat/members-change.ts and the settings cleaner in
+// chat/clean-settings.ts. C2: a rename
 // records who named the chat (settings.namedBy) and an explicit lead change posts one
 // 'lead_changed' line. C6: a reply names a message of the same chat only (another chat's is
 // dropped); the person's text reply to an agent's message addresses that agent when they @mention
@@ -15,8 +15,7 @@
 // (chat/reclaim.ts; files/cleanup.ts removes only what nothing else uses), and the start-up
 // reconcile also runs the clean-up's orphan reconcile. B-047 D4 (publishing): a run's answer is
 // posted at the end of the chat (chat/publish-message.ts: quiet unless it @mentions the person, B-050 K4 its level);
-// an agent's <chat> block posts carry their run's runId (agents/chat-out.ts). B-050: a human text message carries the addressed agent's
-// model choice as meta.modelHint (chat/sticky-model.ts, K6; 26.11.2026: a pick applies to one message – stamped on it, then off the chat), and the default 1:1 (settings.direct,
+// an agent's <chat> block posts carry their run's runId (agents/chat-out.ts). B-050: a chat carries no model choice (15.12.2026: the agent's own model, or the AI's own pick, decides), and the default 1:1 (settings.direct,
 // chat/direct.ts) never takes a title from its first message (K2). A draft change never does: the
 // composer clears its draft right before messages.send, so a file leaving the draft may be on
 // its way into a message (an upload taken out of the composer stays in the media library).
@@ -36,13 +35,13 @@
 // text into other tables (tasks reference messages by id) and never removes a file itself.
 
 import { isDefaultRoom, roomSettings } from './default-room.ts';
-import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { deriveTitle, findMentions } from '../../shared/text/chat-names.ts';
 import { matchesQuery, snippet } from '../../shared/text/normalize.ts';
 import type { ChatService, RunInitiatorEvidence, RuntimeServices, WakeInitiatorEvidence } from '../contracts.ts';
 import type {
-  Conversation, ConversationSettings, ConversationSummary, Member, Message, MessageMeta, SendMessageInput, StatusLine,
+  Conversation, ConversationSettings, ConversationSummary, Member, Message, StatusLine,
 } from '../../shared/model/chat.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
 import { ConversationRepo } from './conversation-repo.ts';
@@ -62,7 +61,7 @@ import { agentBody, postAgentMessage, quietUnlessPerson, type AnswerFinal } from
 import { completeWrittenPaths } from './written-paths.ts';
 import { canReclaim, chatFileIds, messageFileIds, queueReclaim } from './reclaim.ts';
 import { unmarked, withSpeech } from './speech-meta.ts';
-import { addressedAgents, applyStickyModel, cleanSettings, modelTag, withoutChoice } from './sticky-model.ts';
+import { cleanSettings } from './clean-settings.ts';
 import { buildSummaries, isHidden } from './summary.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
@@ -217,7 +216,6 @@ export class ChatServiceImpl implements ChatService {
     if (replyTo) message.replyTo = replyTo.id;
     if (input.taskId) message.taskId = input.taskId;
     if (input.runId) message.runId = input.runId;
-    let resetChip = false;
     const snapshot = this.s.db.tx(() => {
       // Human posting into a room without them joins it (owner override, never hidden from the owner);
       // F-52: a person of the organisation never joins a chat by posting (people/rpc-chats.ts messages.send checks membership).
@@ -229,23 +227,12 @@ export class ChatServiceImpl implements ChatService {
       if (authorKind === 'human' && !memberIds.has(input.authorId) && !conversation.settings.direct && !heardThroughPort(message.meta)) {
         this.convs.upsertMember({ conversationId: conversation.id, memberId: input.authorId, kind: 'human', role: 'member', readSeq: conversation.lastSeq, joinedAt: now });
       }
-      let chose = authorKind === 'human' && applyStickyModel(conversation, message, input, members); // a person's choice only
-      if (authorKind === 'human' && message.kind === 'text') { // K6: the addressed agent's choice as the message's tag (Auto: none)
-        const { modelHint: _sent, ...meta } = message.meta;
-        const addressed = addressedAgents(message, members);
-        const tag = modelTag(conversation.settings, addressed[0]);
-        message.meta = tag ? { ...meta, modelHint: tag } : meta;
-        // 26.11.2026 (owner): the pick applies to this one message – it stands on the line now and the chat is back on Auto
-        const taken = withoutChoice(conversation.settings, addressed);
-        if (taken.changed) { conversation.settings = taken.settings; conversation.updatedAt = message.createdAt; chose = true; resetChip = true; }
-      }
       message.seq = this.convs.nextSeq(conversation.id, now, { quiet: message.silent }); // a silent line moves no row in the list
       const inserted = this.msgs.insert(message);
       // A human who writes has read the chat; an agent has only "seen" its own line when it
       // was caught up before (its cursor is otherwise advanced by the turn integration).
       if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq);
       else this.convs.advanceReadIfCaughtUp(conversation.id, input.authorId, message.seq);
-      if (chose) this.convs.update(conversation);
       if (!conversation.titleNamed && !conversation.settings.direct && authorKind === 'human' && message.kind === 'text' && !message.meta.call && input.deliver !== false && !this.hadHumanText(conversation.id, message.seq)) {
         const title = deriveTitle(message.body);
         if (title) { conversation.title = title; conversation.updatedAt = now; this.convs.update(conversation); }
@@ -257,7 +244,6 @@ export class ChatServiceImpl implements ChatService {
       }
     });
     publish(this.core(), message, 'message.created', { deliver: input.deliver !== false, evidence: snapshot });
-    if (resetChip) this.emitConversation(conversation.id); // the composer's chip reads the chat's settings: it shows Auto again
     if (authorKind === 'human' && message.meta.via !== 'schedule') this.s.usage?.touch(); // 25.11.2026: a line of the person is "in use" for the hourly count (runtime/usage)
     return message;
   }

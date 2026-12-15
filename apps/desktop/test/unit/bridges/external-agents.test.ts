@@ -99,7 +99,7 @@ test('the external scope reaches exactly six methods, and those only for its own
   const sent = await client.call<Message>('messages.send', { conversationId: s.chat.id, body: 'Report attached', attachments: [{ fileId: upload.id }] });
   assert.deepEqual([sent.authorId, sent.authorKind, sent.priority, sent.attachments[0].fileId], [memberId, 'external', 'normal', upload.id]);
   const listed = await client.call<Message[]>('messages.list', { conversationId: s.chat.id });
-  assert.ok(listed.every((m) => m.runId === undefined && Object.keys(m.meta).every((key) => key === 'status' || key === 'modelHint'))); // B-050 K6: the model tag reaches external agents
+  assert.ok(listed.every((m) => m.runId === undefined && Object.keys(m.meta).every((key) => key === 'status')));
   const done = s.f.chats.postAgentMessage(s.chat.id, 'ag_ada', 'run_ada', { body: 'Done.' });
   const ids = async () => (await client.call<Message[]>('messages.list', { conversationId: s.chat.id })).map((m) => m.id);
   assert.equal((await ids()).includes(done.id), true);

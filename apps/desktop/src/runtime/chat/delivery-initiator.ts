@@ -9,7 +9,7 @@ export function plainInitiatorMessage(message: Message, memberId: string): boole
     && message.kind === 'text' && message.state === 'final' && message.editedAt === undefined
     && !message.silent && message.priority === 'normal' && !message.attachments.length
     && !message.taskId && !message.runId && !message.replyTo
-    && Object.keys(message.meta).every(key => key === 'marks' || key === 'modelHint');
+    && Object.keys(message.meta).every(key => key === 'marks');
 }
 
 export function verifyWakeInitiator(

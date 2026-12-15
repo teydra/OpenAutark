@@ -1,4 +1,4 @@
-// Slash commands typed into the composer: /task /model /important /silent /todo (/important and
+// Slash commands typed into the composer: /task /important /silent /todo (/important and
 // /silent set the level of the next message, or send their text at that level). Parsing is pure; execution calls the same RPCs as the menus. A command whose RPC this
 // connection may not call (session.can) is neither offered nor parsed – the text then goes to the
 // chat as written. The menus' level entries (sendMenuItems: the Plus menu and the Send button's right-click menu) do
@@ -17,7 +17,6 @@ import { newId } from '../../../shared/ids.ts';
 import type { ConversationSummary, MessageLevel } from '../../../shared/model/chat.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
-import { errorText } from '../../lib/rpc.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import type { MenuItem } from '../../lib/ui.tsx';
 import { receiverName } from '../receiver-name.ts';
@@ -50,7 +49,6 @@ export interface SlashCommand {
 
 export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'task', hint: 'Create a task', needs: ['tasks.addLine'] },
-  { name: 'model', hint: 'Choose model', needs: ['chats.update'] },
   { name: 'important', hint: 'Mark as important', needs: ['messages.send'] },
   { name: 'silent', hint: 'Send without notifying', needs: ['messages.send'] },
   { name: 'todo', hint: 'Add to your tasks', needs: ['tasks.addLine'] },
@@ -87,7 +85,6 @@ export async function createTaskFromText(chat: Pick<ConversationSummary, 'id' | 
 
 export interface SlashContext {
   chat: ConversationSummary;
-  openModelMenu: () => void;
   setLevel: (level: MessageLevel) => void;
   /** Sends the whole draft (files, secrets, reply – composer/send.ts) with `body` as its text; true when sent. */
   send: (body: string, options?: { level?: MessageLevel }) => Promise<boolean>;
@@ -100,9 +97,6 @@ export async function runSlash(command: { name: string; arg: string }, ctx: Slas
   switch (command.name) {
     case 'task':
       return arg ? createTaskFromText(chat, arg) : false;
-    case 'model':
-      ctx.openModelMenu();
-      return true;
     case 'important':
     case 'silent':
       if (!arg) { ctx.setLevel(command.name); return true; }

@@ -2,9 +2,7 @@
 // max(control.lastSeq, control.steeredSeq)), rendered briefly and handed to engine.steer().
 // Each line has the delta's form (13.11.2026: its label names chat and author – context/render.ts lineLabel) –
 // "[ch_… \"Title\" · Name · HH:MM #57] (important) text", a quiet one "… · Name (quiet) · …"
-// (B-050 K5, shared/model/chat.ts messageLevel), a text message about a task ending with " [task <id>]", a person's
-// line naming their model suggestion in its label ("· picked … for this message" or "· earlier suggested …", F22: render.ts
-// suggestionTag; it is a new line) – stamped in the person's
+// (B-050 K5, shared/model/chat.ts messageLevel), a text message about a task ending with " [task <id>]" – stamped in the person's
 // zone and named by context/render.ts authorName (the person by the profile name, "(agent)" on an
 // org member called like the person, "(external agent)" / "(external contact)" for 'ext:'
 // members, C8) – and its body is neutralized like the delta's: no body line can start with a
@@ -62,7 +60,7 @@ export const NEW_LINES = 'New lines while I work:';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { renderContext } from '../context/delta.ts';
 import { viaNote } from '../context/via-note.ts';
-import { suggestionTag, agentBody, attachmentLines, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
+import { agentBody, attachmentLines, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { isRecording } from '../context/attachments.ts';
 import { steeredClosingLine } from './closing-line.ts'; // 09.12.2026, task 3.4.46
@@ -108,7 +106,7 @@ function render(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, 
   const reply = replyLine(ctx, message, byId);
   const secrets = secretLines(ctx.services, ctx.agentId, message.meta?.secrets).join('\n');
   const files = message.attachments.length ? attachmentLines(ctx, message.attachments, undefined, false).lines.join('\n') : ''; // B-080: each file with its place
-  return `${lineLabel(ctx, message, true, suggestionTag(ctx, message))} ${reply ? `${reply} ` : ''}${flag}${body}${task}${ultraNote(message)}${via}${secrets ? `\n${secrets}` : ''}${files ? `\n${files}` : ''}${state ? `\n${state}` : ''}`;
+  return `${lineLabel(ctx, message)} ${reply ? `${reply} ` : ''}${flag}${body}${task}${ultraNote(message)}${via}${secrets ? `\n${secrets}` : ''}${files ? `\n${files}` : ''}${state ? `\n${state}` : ''}`;
 }
 
 /** Where a fold's earlier lines start (after `after`) and the running turn whose own lines among them are left out. */

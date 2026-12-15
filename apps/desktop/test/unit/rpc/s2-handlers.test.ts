@@ -323,7 +323,7 @@ test('DEV2: the permissions tier needs a secure transport; a secure owner device
   await rejectsCode(call('spend.list', undefined, FULL_LAN), 'forbidden');
 });
 
-test('B-083 models.setPolicy: an agent\'s start model names who set it; an unchanged pin keeps its origin, a chat choice and Auto carry none', async () => {
+test('B-083 models.setPolicy: an agent\'s start model names who set it; an unchanged pin keeps its origin, Auto carries none', async () => {
   const { call, named, agent, profile } = setup();
   const AGENT = 'ag_01jab3k9z7mx2c4q';
   const stored = () => named('policies.set').at(-1)?.slice(1);
@@ -336,8 +336,6 @@ test('B-083 models.setPolicy: an agent\'s start model names who set it; an uncha
   assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Alex', at: 1_000 } }, 'a new one names the person');
   await call('models.setPolicy', { agentId: AGENT, policy: {} });
   assert.deepEqual(stored()?.[1], {}, 'Auto: no start model, no origin');
-  await call('models.setPolicy', { agentId: AGENT, conversationId: 'cv_01jab3k9z7mx2c4q', policy: { pin: 'codex:gpt-6.1-sol' } });
-  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol' }, 'a chat choice is no start model');
   profile.name = '  ';
   agent.modelPolicy = undefined;
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' } });
@@ -356,7 +354,6 @@ test('B-083 models.setPolicy: an agent\'s start model names who set it; an uncha
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' } });
   assert.equal(named('policies.set').at(-1)?.[3], undefined, '"From next context": no options');
   await rejectsCode(call('models.setPolicy', { policy: { effort: 'high' }, now: true }), 'bad_request');
-  await rejectsCode(call('models.setPolicy', { agentId: AGENT, conversationId: 'cv_01jab3k9z7mx2c4q', policy: { pin: 'codex:gpt-6.1-sol' }, now: true }), 'bad_request');
 });
 
 test('every phone reads usage and models with a refresh and sets an agent\'s policy; phone access over a secure transport', async () => {

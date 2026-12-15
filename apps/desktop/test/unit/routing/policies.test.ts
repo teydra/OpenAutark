@@ -1,10 +1,10 @@
-// Model policies: set and read back for the global, agent and chat+agent scopes, validation (B-083: pinBy),
-// the chat suggestion (B-083: modelHints, temperature) and the PolicyApi factory.
+// Model policies: set and read back for the global and agent scopes (no chat scope since 15.12.2026), validation (B-083: pinBy)
+// and the PolicyApi factory.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, setup } from '../models/harness.ts';
-import { chatChoice, cleanPolicy, createPolicyApi, defaultPolicy, effectivePolicy, setPolicy } from '../../../src/runtime/routing/policies.ts';
+import { cleanPolicy, createPolicyApi, defaultPolicy, effectivePolicy, setPolicy } from '../../../src/runtime/routing/policies.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
 const isBadRequest = (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request';
@@ -62,41 +62,16 @@ test('B-083: cleanPolicy keeps who set the start model (pinBy), clipped; a malfo
   assert.deepEqual(defaultPolicy(h.services), { effort: 'low' }, 'no pinBy at the global scope');
 });
 
-test('B-083: the chat suggestion – modelHints over an older models entry, effort and temperature; auto = none', () => {
-  const h = setup();
-  h.addChat('ch_1', ['ag_1'], { modelHints: { ag_1: 'x:hint' }, models: { ag_1: 'x:old' }, efforts: { ag_1: 'high' }, temperatures: { ag_1: 0.3 } });
-  assert.deepEqual(chatChoice(h.services, 'ch_1', 'ag_1'), { pin: 'x:hint', effort: 'high', temperature: 0.3 });
-  h.addChat('ch_2', ['ag_1'], { models: { ag_1: 'x:old' }, efforts: { ag_1: 'auto' }, temperatures: { ag_1: 0 } });
-  assert.deepEqual(chatChoice(h.services, 'ch_2', 'ag_1'), { pin: 'x:old', effort: undefined, temperature: 0 }, "a stored 'auto' effort is none, not medium");
-  h.addChat('ch_3', ['ag_1'], { modelHints: { ag_1: 'auto' }, temperatures: { ag_1: -1 } });
-  assert.deepEqual(chatChoice(h.services, 'ch_3', 'ag_1'), { pin: undefined, effort: undefined });
-  // 13.11.2026: information for the AI, never a route – the router's policy holds only my own start model
-  assert.deepEqual(effectivePolicy(h.services, agent('ag_1', { modelPolicy: { pin: 'x:own' } })).pin, 'x:own');
-});
-
-test('chat + agent scope stores only the composer choice and keeps other agents', () => {
+test('the PolicyApi sets an agent\'s policy and refuses a chat scope; a chat carries no model choice', () => {
   const h = setup();
   h.agents.set('ag_1', agent('ag_1'));
-  h.agents.set('ag_2', agent('ag_2'));
-  h.addChat('ch_1', ['ag_1', 'ag_2'], { models: { ag_2: 'codex:gpt-6.1-sol' }, efforts: { ag_2: 'high' }, mode: 'video' });
-  setPolicy(h.services, { agentId: 'ag_1', conversationId: 'ch_1' }, { pin: 'claude:claude-opus-5-5', effort: 'max', ceilingTier: 'small' });
-  const settings = h.conversations.get('ch_1')!.settings;
-  assert.deepEqual(settings.models, { ag_2: 'codex:gpt-6.1-sol', ag_1: 'claude:claude-opus-5-5' });
-  assert.deepEqual(settings.efforts, { ag_2: 'high', ag_1: 'max' });
-  assert.equal(settings.mode, 'video');
-  assert.deepEqual(chatChoice(h.services, 'ch_1', 'ag_1'), { pin: 'claude:claude-opus-5-5', effort: 'max' });
-
-  setPolicy(h.services, { agentId: 'ag_1', conversationId: 'ch_1' }, { pin: 'auto' });
-  assert.deepEqual(h.conversations.get('ch_1')!.settings.models, { ag_2: 'codex:gpt-6.1-sol' });
-  assert.deepEqual(h.conversations.get('ch_1')!.settings.efforts, { ag_2: 'high' });
-  assert.deepEqual(chatChoice(h.services, 'ch_1', 'ag_1'), { pin: undefined, effort: undefined });
-
-  // A group needs the agent named; a 1:1 chat resolves its only agent.
-  assert.throws(() => setPolicy(h.services, { conversationId: 'ch_1' }, { effort: 'low' }), isBadRequest);
-  h.addChat('ch_2', ['ag_1']);
+  h.addChat('ch_1', ['ag_1']);
   const api = createPolicyApi(() => h.services);
-  api.set({ conversationId: 'ch_2' }, { effort: 'low' });
-  assert.deepEqual(chatChoice(h.services, 'ch_2', 'ag_1'), { pin: undefined, effort: 'low' });
+  api.set({ agentId: 'ag_1' }, { pin: 'claude:claude-opus-5-5' });
+  assert.equal(h.agents.get('ag_1')!.modelPolicy?.pin, 'claude:claude-opus-5-5');
+  assert.deepEqual(Object.keys(h.conversations.get('ch_1')!.settings).filter((key) => /model|effort|temperature/i.test(key)), []);
+  // a chat never changes what runs: the agent's own model does
+  assert.equal(effectivePolicy(h.services, h.agents.get('ag_1')!).pin, 'claude:claude-opus-5-5');
 });
 
 test('effective policy: the agent pin (the default model is the Work use); exclusions add up', () => {
