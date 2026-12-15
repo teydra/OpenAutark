@@ -344,9 +344,9 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const modelName = shortModelName((await rpc.call('models.list')).find((model) => model.id === modelId).name);
   await page.waitForFunction((text) => document.querySelector('[data-card="first-run-about"] .first-run-status')?.textContent === text, `Your Manager answers with ${modelName}.`, { timeout: 30_000 });
   const start = about.getByRole('button', { name: 'Start' });
-  const company = about.getByLabel('Company (optional)', { exact: true });
-  assert.equal(await company.evaluate((input) => input.required), false, 'the company is optional');
-  assert.equal(await start.isEnabled(), true, 'Start waits for nothing the person has to type');
+  const company = about.getByLabel('Company name', { exact: true });
+  assert.equal(await company.evaluate((input) => input.required), true, 'the company is required');
+  assert.equal(await start.isEnabled(), false, 'Start needs a name and a company');
   // Name and company only: typing moves nothing.
   await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => {
     await about.getByRole('textbox', { name: 'Your name', exact: true }).fill('Test Person');

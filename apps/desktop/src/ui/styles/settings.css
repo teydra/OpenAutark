@@ -301,3 +301,9 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 /* Settings › Secrets: an input recording's log (SecretForm InputRecordingLog). */
 .secret-input-log { display: grid; gap: 6px; }
 .secret-input-entries { margin: 0; padding-left: 18px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); max-height: 160px; overflow: auto; }
+
+.profile-pair { display: flex; flex: none; gap: 3px; }
+.profile-pair .avatar, .local-profile .company-pic, .first-run-card .company-pic { flex: none; width: 26px; height: 26px; font-size: calc(12px * var(--ui-text, 1)); }
+.local-profile { display: grid; gap: 16px; }
+.local-profile label { gap: 6px; }
+.local-profile .dialog-text { margin: 0; }

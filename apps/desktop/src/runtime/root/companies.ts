@@ -24,7 +24,7 @@ import { ROOT_SETTINGS } from './layout.ts';
 type CompanyApp = Pick<AppInfo, 'dataDir' | 'companies'>;
 
 /** The profile section of a company's settings.json (none when the file is missing or unreadable). */
-function profileOf(dir: string): Record<string, unknown> | undefined {
+export function profileOf(dir: string): Record<string, unknown> | undefined {
   try {
     const profile = parseText(readFileSync(path.join(dir, ROOT_SETTINGS), 'utf8')).data?.profile;
     return profile && typeof profile === 'object' && !Array.isArray(profile) ? profile as Record<string, unknown> : undefined;

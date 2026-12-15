@@ -1,0 +1,82 @@
+// Owns: editing a local profile and choosing one for a new company.
+import { useState } from 'preact/hooks';
+import type { CompanyEntry, LocalProfile } from '../../shared/model/companies.ts';
+import { rpc } from '../lib/rpc.ts';
+import { Dialog, DialogActions } from '../lib/dialog.tsx';
+import { pickFiles } from '../lib/field/pick-files.ts';
+import { toastError } from '../lib/toasts.ts';
+import { paletteIndex } from '../lib/ui.tsx';
+import { companyList } from '../settings/settings-lists.ts';
+
+export const profileLine = (account: LocalProfile) => account.name + ' · @' + account.username;
+
+export function Badge({ name, photo, square, size }: { name: string; photo?: string; square?: boolean; size?: number }) {
+  return <span class={`avatar company-pic${square ? ' agent' : ''}`} style={size ? { width: size, height: size, fontSize: Math.round(size * .36) } : undefined} data-color={paletteIndex(name)} aria-hidden="true">
+    {photo ? <img src={photo} alt="" /> : <span>{Array.from(name.trim())[0]?.toUpperCase() || '?'}</span>}
+  </span>;
+}
+
+/** Only a small square thumbnail stays in the profile, never a path or the original's metadata. */
+export function Photo({ name, photo, change }: { name: string; photo?: string; change: (value?: string) => void }) {
+  async function pick() {
+    try {
+      const [file] = await pickFiles({ accept: 'image/*' });
+      if (!file) return;
+      const image = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 120;
+      const side = Math.min(image.width, image.height);
+      canvas.getContext('2d')!.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 120, 120);
+      image.close();
+      change(canvas.toDataURL('image/jpeg', 0.85));
+    } catch (error) { toastError(error, 'Could not open photo'); }
+  }
+  return <div class="set-inline"><Badge name={name} photo={photo} />
+    <button class="button secondary small" type="button" onClick={() => void pick()}>{photo ? 'Change photo' : 'Add photo'}</button>
+    {photo && <button class="button ghost small" type="button" onClick={() => change()}>Remove</button>}
+  </div>;
+}
+
+export function ProfileForm({ entries, create, close }: { entries: CompanyEntry[]; create: boolean; close: () => void }) {
+  const own = entries.find((entry) => entry.current)?.profile;
+  const profiles = new Map(entries.flatMap(({ profile }) => profile?.name ? [[profile.id, profile] as const] : []));
+  const [selected, select] = useState(create && own?.name ? own.id : '');
+  const [name, rename] = useState(create ? '' : own?.name ?? '');
+  const [photo, change] = useState(create ? undefined : own?.photo);
+  const [company, setCompany] = useState('');
+  const [failure, setFailure] = useState('');
+  const [busy, setBusy] = useState(false);
+  const existing = profiles.get(selected);
+  const ready = (!create || company.trim()) && (existing || name.trim());
+  const save = async () => {
+    if (!ready || busy) return;
+    setBusy(true);
+    try {
+      if (create) await rpc.call('profiles.createCompany', { company, ...(existing ? { profileId: existing.id } : { name, photo }) });
+      else await rpc.call('profiles.save', { name, photo: photo ?? null });
+      companyList.reload();
+      close();
+    } catch (error) { setFailure(error instanceof Error ? error.message : 'Could not save. Try again.'); setBusy(false); }
+  };
+  return <Dialog open onClose={close} title={create ? 'New company' : 'My profile'} width={420}>
+    <form id="local-profile" class="local-profile" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      {create && <>
+        <label class="first-run-field">Company name<input class="input" required maxLength={200} autoFocus value={company} onInput={(e) => setCompany(e.currentTarget.value)} /></label>
+        <label class="first-run-field">Profile<select class="input" value={selected} onChange={(e) => select(e.currentTarget.value)}>
+          {Array.from(profiles.values()).map((account) => <option key={account.id} value={account.id}>{profileLine(account)}</option>)}
+          <option value="">Create a new profile</option>
+        </select></label>
+      </>}
+      {existing ? <p class="dialog-text">Use this profile’s calendar and plan sign-ins on this PC.</p> : <>
+        <label class="first-run-field">Your name<input class="input" required maxLength={120} value={name} onInput={(e) => rename(e.currentTarget.value)} /></label>
+        <Photo name={name} photo={photo} change={change} />
+        <p class="dialog-text">Saved on this PC. This photo appears in the company switcher. Your team photo is separate.</p>
+      </>}
+      <p role="alert" hidden={!failure}>{failure}</p>
+      <DialogActions>
+        <button type="button" class="button secondary" onClick={close}>Cancel</button>
+        <button form="local-profile" type="submit" class="button primary" disabled={!ready || busy}>{create ? 'Create company' : 'Save'}</button>
+      </DialogActions>
+    </form>
+  </Dialog>;
+}

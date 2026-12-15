@@ -21,6 +21,7 @@ test('backup copies the data folder (not logins, logs, chats or old backups) and
     writeFileSync(path.join(f.paths.data, 'agents', 'ag_x', 'SYSTEM.md'), '# X\n');
     writeFileSync(path.join(f.paths.data, 'theme.css'), ':root { --accent: red; }\n');
     writeFileSync(path.join(f.paths.data, 'settings.json'), '{ "profile": { "name": "Ada" } }\n');
+    writeFileSync(path.join(f.paths.data, '.local-profile.json'), '{"id":"legacy"}');
     mkdirSync(path.join(f.paths.data, 'custom'), { recursive: true });
     mkdirSync(path.join(f.paths.data, 'chats'), { recursive: true });
     writeFileSync(path.join(f.paths.accounts, 'login.json'), '{}');
@@ -37,7 +38,7 @@ test('backup copies the data folder (not logins, logs, chats or old backups) and
     const copied = path.join(withMemory.path, 'memory', ...note.id.split(':'));
     assert.match(readFileSync(copied, 'utf8'), /title: Office[\s\S]*Berlin/, 'the memory tree is in the backup');
     assert.equal(statSync(copied).mtimeMs, statSync(path.join(f.paths.data, 'memory', ...note.id.split(':'))).mtimeMs, 'with its file times');
-    for (const left of ['accounts', 'logs', 'chats', 'backups', 'tmp', 'custom', 'next-due.json.tmp']) assert.ok(!entries.includes(left), `${left} is not copied`);
+    for (const left of ['.local-profile.json', 'accounts', 'logs', 'chats', 'backups', 'tmp', 'custom', 'next-due.json.tmp']) assert.ok(!entries.includes(left), `${left} is not copied`);
     assert.equal(JSON.parse(readFileSync(path.join(result.path, 'manifest.json'), 'utf8')).format, 'workforce-backup');
     assert.ok(result.bytes > 0);
   } finally { f.cleanup(); }

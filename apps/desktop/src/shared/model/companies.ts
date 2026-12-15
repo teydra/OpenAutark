@@ -25,6 +25,8 @@ const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 
 /** The folder beside the companies that holds this PC's plan logins, shared by all of them (runtime/root/companies.ts loginsFolder): never a company. */
 export const LOGINS_FOLDER = 'logins';
+/** The choice of an account is local to this PC and must never arrive via a restore. */
+export const LOCAL_PROFILE_FILE = '.local-profile.json';
 
 export function isCompanyId(value: unknown): value is string {
   return typeof value === 'string' && COMPANY_ID.test(value) && !DEVICE_NAME.test(value) && value !== LOGINS_FOLDER;
@@ -58,8 +60,17 @@ export function isCompanyStart(value: unknown): value is CompanyStart {
   return value === 'new' || value === 'join';
 }
 
-/** One company on this PC; `id` null = the first one (the app's own data folder); `current` = the one asked. */
+/** A local account, never sent to another device. */
+export interface LocalProfile {
+  id: string;
+  name: string;
+  username: string;
+  photo?: string;
+}
+
 export interface CompanyEntry {
+  /** Only the local desktop receives personal profiles. */
+  profile?: LocalProfile;
   id: string | null;
   label: string;
   /** 16.11.2026: its folder (folderOf) – tells two companies of the same name apart. */
@@ -161,6 +172,8 @@ declare module '../api/methods.ts' {
      * the current one with its role and linked PCs. 16.11.2026: `facts` – each other company says whether it runs, and a
      * running one its own role and linked PCs (asked from it over loopback).
      */
+    'profiles.save': { params: { name: string; photo?: string | null }; result: LocalProfile };
+    'profiles.createCompany': { params: { company: string; profileId?: string; name?: string; photo?: string }; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
     /**
      * 16.11.2026: takes a company off this PC – id from companies.list, null = the first one. It stops, its start at

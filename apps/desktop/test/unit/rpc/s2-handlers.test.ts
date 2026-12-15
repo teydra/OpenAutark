@@ -33,10 +33,11 @@ function setup() {
   const db = memoryDb();
   const data = tempDir('wf-s2-');
   const agent: { id: string; name: string; mode: string; modelPolicy?: Record<string, unknown> } = { id: 'ag_01jab3k9z7mx2c4q', name: 'Manager', mode: 'manager' };
-  const profile = { name: 'Alex' };
+  const profile = { name: 'Alex', company: 'Studio' };
   const services = {
     db,
     paths: { data: data.dir },
+    host: { app: { companies: { first: data.dir, dir: data.dir } } },
     clock: { now: () => 1_000 },
     settings: { get: () => ({ profile }) },
     accounts: {
@@ -289,10 +290,13 @@ test('pwa: pushSubscribe binds the caller scope, enable validates', async () => 
 });
 
 test('app: no feedback report relay, onboarding, import, voice', async () => {
-  const { call, named } = setup();
+  const { call, named, profile } = setup();
   await rejectsCode(call('feedback.create' as never, { text: 'x' }), 'not_found'); // gone (Einfach-Runde 29.11.2026): each device writes its own row
 
   assert.deepEqual(await call('onboarding.reset'), { ok: true });
+  profile.company = '  ';
+  await rejectsCode(call('onboarding.start'), 'bad_request');
+  profile.company = 'Studio';
   assert.deepEqual(await call('onboarding.start'), { conversationId: 'cv_1' }); // B-044: the app's start text in the Manager's chat
   await rejectsCode(call('onboarding.start', { chat: 'x' }), 'bad_request');
 

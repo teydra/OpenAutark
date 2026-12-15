@@ -38,11 +38,10 @@ test('B-085 / 15.12.2026: the choice, then two cards in order – AI, About you;
 
 const aboutCard = () => readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AboutCard.tsx'), 'utf8');
 
-test('About you: Start never waits for something to type – the company is optional (10.12.2026: grey with no reason)', () => {
+test('About you: name and company must both be present', () => {
   const about = aboutCard();
-  assert.match(about, /const canStart = busy === null;/);
-  assert.match(about, /Company <span class="first-run-access-note">\(optional\)<\/span>/);
-  assert.doesNotMatch(about, /<input[^>]*\srequired\b/);
+  assert.ok(about.includes('const canStart = busy === null && !!name.trim() && !!company.trim();'));
+  assert.ok(about.includes('id="first-run-company" required'));
 });
 
 test('About you: no language field – the app is English only (CEO 14.12.2026)', () => {
