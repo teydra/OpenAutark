@@ -165,6 +165,10 @@ export interface CompanyToolCall {
   from?: string;
 }
 
+/** Pick a profile before opening either a named company or the join screen. */
+export type ProfileCompanyInput = ({ company: string; start?: never } | { start: 'join'; company?: never })
+  & { profileId?: string; name?: string; photo?: string };
+
 declare module '../api/methods.ts' {
   interface Methods {
     /**
@@ -173,7 +177,7 @@ declare module '../api/methods.ts' {
      * running one its own role and linked PCs (asked from it over loopback).
      */
     'profiles.save': { params: { name: string; photo?: string | null }; result: LocalProfile };
-    'profiles.createCompany': { params: { company: string; profileId?: string; name?: string; photo?: string }; result: { ok: true; id: string | null } };
+    'profiles.createCompany': { params: ProfileCompanyInput; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
     /**
      * 16.11.2026: takes a company off this PC – id from companies.list, null = the first one. It stops, its start at

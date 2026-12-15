@@ -53,12 +53,12 @@ export function register(table: HandlerTable): void {
     return saved;
   });
   table.add('profiles.createCompany', { agent: 'person', secure: true, params: {
-    type: 'object', properties: { company: { type: 'string', maxLength: 200 }, profileId: { type: 'string', maxLength: 36 }, name: { type: 'string', maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } }, required: ['company'], additionalProperties: false,
+    type: 'object', properties: { start: { type: 'string', enum: ['join'] }, company: { type: 'string', maxLength: 200 }, profileId: { type: 'string', maxLength: 36 }, name: { type: 'string', maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } }, additionalProperties: false,
   } }, (params, ctx) => {
     const { host } = ctx.services;
     if (!desktop(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
     const id = createForProfile(host.app, profileEntries(host.app, listCompanies(host.app)), params);
-    return host.openCompany({ id });
+    return host.openCompany(params.start === 'join' ? { id, create: true, start: 'join' } : { id });
   });
   table.add('companies.list', { agent: 'open', secure: true, params: {
     type: 'object',

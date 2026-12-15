@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
+import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { listCompanies } from '../../../src/runtime/root/companies.ts';
 import { createForProfile, followProfile, localProfile, profileEntries, profileLogins, saveProfile } from '../../../src/runtime/root/profiles.ts';
 import { personalCalendar } from '../../../src/runtime/calendar/personal.ts';
@@ -95,4 +96,37 @@ test('personal calendar shows only visible events of the same local person, read
   const list = personalCalendar(app, { events: [], tasks: [], staleSources: [], tz: 'UTC' }, 0, 7);
   assert.deepEqual(list.events.map((event) => event.title), ['Personal', 'Local']);
   assert(list.events.every((event) => event.readOnly && event.notes?.includes('Company 2') && event.sourceId === 'local'));
+});
+
+test('Connect binds the chosen local profile before join starts, without a company name or a live profile swap', async () => {
+  const { app, other, entries } = fixture('join');
+  const join = createHandlerTable().get('profiles.createCompany')!;
+  const opened: string[] = [];
+  const host = { app, async openCompany({ id, create, start }: { id: string; create: boolean; start: string }) {
+    assert.equal(create, true);
+    assert.equal(start, 'join');
+    const target = other(id);
+    const stop = followProfile(target, (name, company) => {
+      assert.equal(company, undefined);
+      opened.push(name);
+    }, assert.fail);
+    stop();
+    return { ok: true, id };
+  } };
+  const submit = async (input: unknown, desktop = true) => join.handler(input as never, {
+    scope: { kind: 'owner', person: true, desktop }, services: { host },
+  } as never) as Promise<{ id: string }>;
+  const profileId = localProfile(app)!.id;
+  await assert.rejects(submit({ start: 'join', profileId }, false));
+  await assert.rejects(submit({ start: 'join', profileId: 'absent' }));
+  await assert.rejects(submit({ start: 'join', name: '' }));
+  await assert.rejects(submit({ start: 'join', company: 'Mistake', profileId }));
+  await assert.rejects(submit({ profileId }));
+  assert.equal(entries().length, 4);
+  const old = await submit({ start: 'join', profileId });
+  const fresh = await submit({ start: 'join', name: 'Jamie' });
+  assert.deepEqual(opened, ['Alex Lane', 'Jamie']);
+  assert.equal(profileLogins(other(old.id)), profileLogins(app));
+  assert.notEqual(profileLogins(other(fresh.id)), profileLogins(app));
+  assert.equal(localProfile(app)!.id, profileId);
 });

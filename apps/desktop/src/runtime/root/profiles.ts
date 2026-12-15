@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, watchFile, unwatchFil
 import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { LOCAL_PROFILE_FILE, nextCompanyId, type CompanyEntry, type LocalProfile } from '../../shared/model/companies.ts';
+import { LOCAL_PROFILE_FILE, nextCompanyId, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
 import { companyFolder, loginsFolder, profileOf } from './companies.ts';
 import { ROOT_SETTINGS } from './layout.ts';
 import { writeAtomic } from './text-doc.ts';
@@ -82,10 +82,12 @@ export function saveProfile(app: App, name: string, photo?: string | null): Loca
 }
 
 /** Reserve a new folder and choose the plan home before the new runtime starts. */
-export function createForProfile(app: App, entries: CompanyEntry[], input: { company: string; profileId?: string; name?: string; photo?: string }): string {
+export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput): string {
   const dir = app.companies?.dir;
-  const company = input.company.trim();
-  if (!dir || !company || company.length > 200 || /[\u0000-\u001f]/.test(company)) throw new WorkforceError('bad_request', 'Enter a company name.');
+  const company = input.company?.trim();
+  if (!dir || (input.start === 'join' ? input.company !== undefined : !company || company.length > 200 || /[\u0000-\u001f]/.test(company))) {
+    throw new WorkforceError('bad_request', 'Only a new company needs a name.');
+  }
   const selected = input.profileId ? entries.find((entry) => entry.profile?.id === input.profileId)?.profile : undefined;
   if (input.profileId && !selected) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
   const account = selected ?? save(dir, randomUUID(), input.name ?? '', input.photo);
