@@ -58,13 +58,13 @@ export function SkillsPage() {
       )}
       <Group title="Skills" id="settings-skills" hint={skills.length ? `${skills.length} skills` : undefined}
         actions={<>{can('skills.save') && !adding && <button type="button" class="button ghost small" onClick={() => setAdding(true)}>New skill</button>}{open && <button type="button" class="button ghost small" onClick={() => void openInTab('skills', 'workspace')}>Open folder</button>}</>}>
+        {selected && <SkillView key={selected.id} skill={selected} onClose={() => setSelected(undefined)} />}
         <InlineForm open={adding} onClose={() => setAdding(false)} title="New skill"><NewSkillForm onClose={() => setAdding(false)} onCreated={() => void list.reload()} /></InlineForm>
         {list.error && <Row label="Unavailable" hint={list.error} reserve />}
         {list.loading && !list.data && !list.error && <Row label={<Note>Loading…</Note>} reserve />}
         {skills.map((skill) => <SkillRow key={skill.path} skill={skill} open={open} onView={viewer && skill.id ? () => setSelected(skill) : undefined} deletable={deletable(skill)} onDeleted={() => void list.reload()} />)}
       </Group>
       {can('modes.list') && <ModesGroup />}
-      {selected && <SkillView key={selected.id} skill={selected} onClose={() => setSelected(undefined)} />}
     </>
   );
 }
