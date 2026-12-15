@@ -55,6 +55,7 @@ export const IPC = {
   bubbleHandle: 'bubble:handle', // renderer → main (send): BubbleHandleStep – pull, move, drop, press (main reads the pointer itself)
   bubbleStateGet: 'bubble:state-get', // renderer → main (invoke): BubbleHandleState
   bubbleState: 'bubble:state', // main → renderer: BubbleHandleState – the bubble came out or was hidden
+  bubbleHome: 'bubble:home', // renderer → main (send): BubbleHome | null – the icon's middle in the page (15.12.2026: the dot snaps onto it)
   // 01.12.2026: the desktop broker (Windows) – Settings shows whether it is set up and starts the asked setup
   brokerGet: 'broker:get', // renderer → main (invoke): BrokerStatus (a missing broker is checked again, read-only)
   brokerSetUp: 'broker:set-up', // renderer → main (invoke): Autark's dialog, then Windows' prompt; BrokerStatus
@@ -73,6 +74,12 @@ export interface BrokerStatus {
 
 /** The rail icon's gesture steps (coordinates are never sent: main takes the pointer's place from the screen). */
 export type BubbleHandleStep = 'pull' | 'move' | 'drop' | 'park' | 'press';
+export interface BubbleHome { x: number; y: number }
+/** A BubbleHome read from the wire, or null (anything else). */
+export function bubbleHomeOf(value: unknown): BubbleHome | null {
+  const at = value as BubbleHome | null;
+  return at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: at.x, y: at.y } : null;
+}
 /** What the rail icon needs: this PC has the floating bubble (first company only), and whether it is out on the screen. */
 export interface BubbleHandleState { available: boolean; out: boolean; wayland?: boolean /* no bubble on this session (Settings says so) */ }
 /** The global shortcut that opens or closes the floating bubble (Electron accelerator syntax; main registers it, the window lists it). */
@@ -159,6 +166,8 @@ export interface WorkforceDesktopApi {
   bubbleHandle?(step: BubbleHandleStep): void;
   bubbleState?(): Promise<BubbleHandleState>;
   onBubbleState?(listener: (state: BubbleHandleState) => void): () => void;
+  /** Where the bubble icon's middle is in the page (CSS px), or null when it is gone: the floating dot snaps onto it. */
+  bubbleHome?(at: BubbleHome | null): void;
   /** The desktop broker on this PC; setUp() shows Autark's dialog first and never asks Windows without its Yes. */
   broker?: {
     state(): Promise<BrokerStatus>;

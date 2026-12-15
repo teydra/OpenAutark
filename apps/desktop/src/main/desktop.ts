@@ -395,7 +395,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     clipboardWrite: text => clipboard.writeText(text),
     openExternal: url => shell.openExternal(url),
     titleBarLayout: layout => mainWindow.setTitleBarLayout(layout),
-    voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => floatBar?.bar.handle(step), bubbleState: () => ({ available: !!floatBar, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }), // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
+    voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => floatBar?.bar.handle(step), bubbleHome: at => { bubbleHomeAt = at; }, bubbleState: () => ({ available: !!floatBar, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }), // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
     broker, log: line => log.line(line),
   }));
 
@@ -421,6 +421,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   nativeUpdater.on('before-quit-for-update', stop.beforeUpdate);
   watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, () => stop.requestStop('system'), line => log.line(line));
 
+  let bubbleHomeAt: { x: number; y: number } | null = null; // 15.12.2026: the rail icon's middle in the page (IPC.bubbleHome)
   let floatBar: ReturnType<typeof startFloatBar> | null = null; let bubbleLock: BubbleLock | null = null; // one per person on this PC: the first ready company that gets the lock (bubble-owner.ts; never a test profile: its global shortcut, one window); after the main page (background: at once); a later owner's page hears it through IPC.bubbleState
   function startFloat(): void { // no lock address (not Windows, Linux or macOS) or a macOS file system without locks: the first company alone as before (bubble-owner.ts)
     if (testMode || bubbleLock || wayland) return; // Wayland: no bubble, no Ctrl+Alt+N, no tray entry (bubble-owner.ts runsOnWayland)
@@ -428,7 +429,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     if (!address) { if (!company) openFloat(); return; }
     bubbleLock = holdBubbleLock({ address, onOwn: openFloat, onUnsupported: () => { if (!company) openFloat(); }, log: line => log.line(line) });
   }
-  function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage, Menu }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, log: line => log.line(line) }); } if (options.background) startFloat();
+  function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, home: () => mainWindow.pageToScreen(bubbleHomeAt), log: line => log.line(line) }); } if (options.background) startFloat();
   // ---------------------------------------------------------------- go
   runtimeHost.start();
   tray.create();

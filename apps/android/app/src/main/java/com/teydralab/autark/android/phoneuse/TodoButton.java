@@ -1080,7 +1080,7 @@ final class TodoButton {
         try { windows.addView(bin, binAt); } catch (RuntimeException error) { bin = null; }
     }
 
-    /** The finger over the ✕: it turns red and a little bigger (in place – nothing else moves). */
+    /** The finger over the ✕: it turns red, same size (CEO 15.12.2026: nothing grows while dragged). */
     private void nearBin(float fingerX, float fingerY) {
         if (bin == null) return;
         int[] screen = screen();
@@ -1089,8 +1089,6 @@ final class TodoButton {
         if (near == overBin) return;
         overBin = near;
         ((GradientDrawable) bin.getBackground()).setColor(near ? RED : BG);
-        bin.setScaleX(near ? 1.2f : 1f);
-        bin.setScaleY(near ? 1.2f : 1f);
     }
 
     private void removeBin() {

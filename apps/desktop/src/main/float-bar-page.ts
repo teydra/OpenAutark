@@ -10,7 +10,7 @@
 // the owner's + → × of feedback FCMWNSOZ 20.11.2026, this panel has no +) and Send takes its words along.
 // Owner 18.11.2026: holding the dot (HOLD_MS without moving) is the quick task – the screen at the hold's start, the
 // words while held, sent at the release (act 'hold' then 'quick'); without a microphone the hold opens the panel.
-// Owner 19.11.2026: a right-click anywhere asks main for the menu (act 'menu': Open Autark, Hide bubble); while the app's
+// CEO 15.12.2026: no pop-up menu – a right-click does nothing; the dot's × puts it away (act 'hide'). While the app's
 // page holds a call the dot is the call pill – a live mark and who, Open (the app at that chat) and End (act 'hangup') –
 // and a folded tab shows the call by its colour.
 // Owns: the look and the input of the button. Never: talks to anything but its own /act, keeps text or audio after a
@@ -51,6 +51,8 @@ svg.mark { width: 22px; height: 22px; stroke: none; }
 #dot.done { background: rgba(46,160,90,.92); }
 #dot.rec { background: rgba(200,40,40,.92); box-shadow: 0 0 0 3px rgba(255,90,90,.45); }
 #dot.busy { opacity: .6; }
+#hide { position: absolute; top: 0; right: 0; width: 16px; height: 16px; border-radius: 50%; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; line-height: 16px; text-align: center; cursor: pointer; opacity: 0; transition: opacity .12s; }
+#dot:hover #hide { opacity: 1; }
 #tab { position: fixed; inset: 0; border-radius: 6px; background: rgba(28,28,32,.75); border: 1px solid rgba(255,255,255,.18); cursor: pointer; touch-action: none; }
 #tab.live { background: rgba(46,160,90,.92); }
 #pill { position: fixed; inset: 0; border-radius: 22px; background: rgba(24,24,28,.95); border: 1px solid rgba(70,200,120,.6); display: flex; align-items: center; gap: 2px; padding: 0 6px 0 12px; }
@@ -226,12 +228,14 @@ async function post(call) {
 document.addEventListener('DOMContentLoaded', () => {
   for (const b of document.querySelectorAll('[data-icon]')) b.innerHTML = icon(b.dataset.icon);
   draggable($('dot'), () => act({ act: 'open' }), { down: holdDown, up: holdUp });
+  $('hide').addEventListener('pointerdown', (e) => e.stopPropagation()); // the × is no drag
+  $('hide').onclick = (e) => { e.stopPropagation(); act({ act: 'hide' }); };
   draggable($('grip'), () => { cancelTake(); act({ act: 'close' }); });
   $('tab').addEventListener('click', () => act({ act: 'unfold' }));
   draggable($('who'), () => act({ act: 'app' }));
   $('app').onclick = (e) => { e.stopPropagation(); act({ act: 'app' }); };
   $('end').onclick = (e) => { e.stopPropagation(); act({ act: 'hangup' }); };
-  document.addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.target !== $('text')) act({ act: 'menu' }); });
+  document.addEventListener('contextmenu', (e) => { if (e.target !== $('text')) e.preventDefault(); }); // no pop-up menu: the × and the panel
   $('shot').onclick = () => act({ act: 'shot' });
   $('mic').onclick = micToggle;
   $('call').onclick = () => post(true);
@@ -248,7 +252,7 @@ document.addEventListener('DOMContentLoaded', () => {
 `;
 
 const BODY = `
-<div id="dot" role="button" aria-label="To-do: tap to open, hold to talk and send, drag to move" title="To-do · tap: open · hold: talk and send · drag: move · right-click: hide (Ctrl+Alt+N)">${MARK}</div>
+<div id="dot" role="button" aria-label="To-do: tap to open, hold to talk and send, drag to move" title="To-do · tap: open · hold: talk and send · drag: move · ×, or drop it on its icon in the app: put away (Ctrl+Alt+N)">${MARK}<span id="hide" role="button" aria-label="Put the bubble away" title="Put away (Ctrl+Alt+N brings it back)">×</span></div>
 <div id="tab" role="button" aria-label="Show the to-do button" title="To-do" hidden></div>
 <div id="pill" hidden>
   <div id="who" role="button" aria-label="Open the call in the app"><i class="pulse"></i><span id="name"></span></div>

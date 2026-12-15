@@ -110,6 +110,15 @@ export class MainWindow {
     this.browserWindow?.close();
   }
 
+  /** 15.12.2026: a point of the page (CSS px) on the screen (DIP), or null while the window is not on screen. */
+  pageToScreen(at: { x: number; y: number } | null): { x: number; y: number } | null {
+    const window = this.browserWindow;
+    if (!at || !window || !window.isVisible() || window.isMinimized()) return null;
+    const content = window.getContentBounds();
+    const zoom = window.webContents.getZoomFactor() || 1;
+    return { x: content.x + at.x * zoom, y: content.y + at.y * zoom };
+  }
+
   /** Applies the appearance preference (native controls, background; the UI styles itself). */
   applyTheme(theme: ThemePreference): void {
     if (nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;

@@ -4,13 +4,13 @@
 // session of its own ('wf-float'): wf-file://float/ serves the page and /act the actions; every other request is
 // cancelled; the only permission is the microphone (audio only) for dictation. No preload, no node, no devtools, no
 // popups, no navigation. The dot and the tab show without taking focus; the panel takes the keyboard.
-// startFloatBar is desktop.ts's one call (the screen, the capture, the place file float-bar.json). Owner 19.11.2026: a
-// right-click (the page's 'menu') pops a native menu at the pointer; a hidden bubble is a hidden window.
+// startFloatBar is desktop.ts's one call (the screen, the capture, the place file float-bar.json). A hidden bubble is a
+// hidden window. 15.12.2026: no native pop-up menu any more – the dot's × hides it, the panel does the rest.
 // Owns: the window, its session and the shortcut. Never: imports electron values (desktop.ts injects them) or decides
 // anything about the post.
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import type { BrowserWindow, BrowserWindowConstructorOptions, MenuItemConstructorOptions, NativeImage, Session } from 'electron';
+import type { BrowserWindow, BrowserWindowConstructorOptions, NativeImage, Session } from 'electron';
 import { IPC, type NavigateRequest } from '../shared/api/desktop.ts';
 import type { Capture } from './capture.ts';
 import { FLOAT_KEYS, FloatBar, type FloatAction, type FloatDeps, type FloatPlace, type FloatWindow } from './float-bar.ts';
@@ -26,10 +26,9 @@ export interface FloatElectron {
   fromPartition(partition: string, options: { cache: boolean }): Session;
   screen: { getDisplayNearestPoint(point: { x: number; y: number }): { workArea: Rect }; getCursorScreenPoint(): { x: number; y: number } };
   globalShortcut: { register(accelerator: string, callback: () => void): boolean; unregister(accelerator: string): void };
-  Menu: { buildFromTemplate(template: MenuItemConstructorOptions[]): { popup(options: { window: BrowserWindow }): void } };
 }
 
-const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'hear', 'unhear', 'send', 'hold', 'quick', 'menu', 'hide', 'app', 'hangup']);
+const ACTS = new Set(['view', 'open', 'close', 'fold', 'unfold', 'shot', 'drop', 'move', 'moved', 'text', 'hear', 'unhear', 'send', 'hold', 'quick', 'hide', 'app', 'hangup']);
 
 /** The page's JSON as an action, or null (anything else is refused). */
 export function readAction(value: unknown): FloatAction | null {
@@ -98,10 +97,6 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps): { close(
       if (!win.isDestroyed()) win.hide();
     },
     redraw: () => { if (!win.isDestroyed() && loaded) render(); },
-    menu: (items) => {
-      if (win.isDestroyed()) return;
-      electron.Menu.buildFromTemplate(items.map((item) => ({ label: item.label, click: () => item.run() }))).popup({ window: win });
-    },
   };
   const bar = new FloatBar(deps, window);
 
@@ -156,19 +151,19 @@ export function startFloatBar(
     screen: { getDisplayNearestPoint(point: { x: number; y: number }): DisplayAt; getCursorScreenPoint(): { x: number; y: number }; getPrimaryDisplay(): DisplayAt };
     globalShortcut: FloatElectron['globalShortcut'];
     nativeImage: { createFromBuffer(buffer: Buffer): NativeImage };
-    Menu: FloatElectron['Menu'];
   },
   deps: {
     rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot' | 'indexOf'>; file: string; log(line: string): void;
     window: { show(): void; load(): void; onPageGone(listener: () => void): void };
     renderer: { send(channel: string, ...args: unknown[]): void; sendWhenLoaded(channel: string, ...args: unknown[]): void };
     tray: { setBubble(shown: boolean | null): void };
+    home?: FloatDeps['home']; // 15.12.2026: the rail icon's middle on the screen – the dot snaps onto it
   },
 ): { close(): void; bar: FloatBar } {
   const { window, renderer } = deps;
   const { screen } = electron;
-  const { BrowserWindow, globalShortcut, Menu } = electron;
-  const opened = openFloatBar({ BrowserWindow, fromPartition: (name, options) => electron.session.fromPartition(name, options), screen, globalShortcut, Menu }, {
+  const { BrowserWindow, globalShortcut } = electron;
+  const opened = openFloatBar({ BrowserWindow, fromPartition: (name, options) => electron.session.fromPartition(name, options), screen, globalShortcut }, {
     rpc: deps.rpc,
     shot: async (point) => {
       const near = screen.getDisplayNearestPoint({ x: Math.round(point.x), y: Math.round(point.y) }).id;
@@ -183,6 +178,7 @@ export function startFloatBar(
     endCall: (conversationId) => renderer.sendWhenLoaded(IPC.bubbleEnd, conversationId), // after a navigate still queued for a loading page
     shownChanged: (shown) => { deps.tray.setBubble(shown); renderer.send(IPC.bubbleState, { available: true, out: shown }); }, // and the rail icon (0.3.20)
     primaryArea: () => screen.getPrimaryDisplay().workArea,
+    home: deps.home,
     log: deps.log,
   });
   window.onPageGone(() => opened.bar.pageGone()); // the window closed or its renderer died: the call it held is over

@@ -40,3 +40,12 @@ test('the PC sidebar icon and the phone page icon draw the same mark on the same
   const token = /--bubble-handle-bg: ([^;]+);/.exec(read('src/ui/styles/tokens.css'))?.[1];
   assert.equal(token, BUBBLE_BG);
 });
+
+// "wenn man das Logo runterzieht … wirklich von der Größe her gleich": nothing of the bubble grows while dragged.
+test('nothing grows while dragged: the phone keeps the dot and its ✕ at their size; the PC icon snaps with the shared radius', () => {
+  const java = read('../android/app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java');
+  assert.doesNotMatch(java, /setScale[XY]\(/, 'no view of the phone bubble is scaled');
+  const handle = read('src/ui/shell/DesktopBubbleHandle.tsx');
+  assert.match(handle, /<= HOME_SNAP/);
+  assert.doesNotMatch(handle, /SNAP_RADIUS/);
+});
