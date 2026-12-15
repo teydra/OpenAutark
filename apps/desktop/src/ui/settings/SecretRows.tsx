@@ -20,7 +20,6 @@ import { pickFiles } from '../lib/field/pick-files.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Button, Icon } from '../lib/ui.tsx';
-import { BrowserImportPanel } from './BrowserImportPanel.tsx';
 import { BandFoot, SecretForm, type SecretTarget } from './SecretForm.tsx';
 import { BAND_HINT, exportMenu, importLine, pastedRows, readyRows, withEmptyRow, type KvRow } from './secret-groups.ts';
 
@@ -72,10 +71,8 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
   const [line, setLine] = useState<Line | undefined>(undefined);
   const [busy, setBusy] = useState<'' | 'add' | 'import'>('');
   const [over, setOver] = useState(false);
-  const [finding, setFinding] = useState(false); // 09.12.2026: the "Import from browsers" panel in the band's slot
   const bandRef = useRef<HTMLDivElement>(null); // the band, not the drop zone: that holds the whole catalog and is taller than the view
   const canImport = can('secrets.import');
-  const canFind = can('secrets.browserImport') && can('secrets.browserSources');
   useEffect(() => { if (props.form) bandRef.current?.scrollIntoView({ block: 'nearest' }); }, [props.form?.key]);
   const { ready, blocked } = readyRows(rows, true);
 
@@ -125,16 +122,14 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
       onDragOver={(event) => { if (carriesFiles(event)) { event.preventDefault(); setOver(true); } }}
       onDragLeave={(event) => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) setOver(false); }}
       onDrop={(event) => { if (!carriesFiles(event)) return; event.preventDefault(); setOver(false); importFiles([...(event.dataTransfer?.files ?? [])]); }}>
-      <div ref={bandRef} class="secret-band" role="group" aria-label="Add secrets" {...(canImport && !props.form && !finding ? sources : {})}>
+      <div ref={bandRef} class="secret-band" role="group" aria-label="Add secrets" {...(canImport && !props.form ? sources : {})}>
         {props.form
           ? <SecretForm key={props.form.key} target={props.form.target} onCancel={() => props.onForm(false)} onDone={() => { props.onForm(false); props.onSaved(); }} />
-          : finding ? <BrowserImportPanel onCancel={() => setFinding(false)} onImported={props.onSaved} />
           : (
             <>
               <div class="secret-band-body"><NameValueRows rows={rows} onChange={(next) => { setRows(next); setLine(undefined); }} onEnter={add} /></div>
               <BandFoot line={line?.text ?? BAND_HINT} tone={line?.tone ?? 'muted'}>
                 <Button variant="primary" class="small" busy={busy === 'add'} disabled={!ready.length || busy !== ''} onClick={add}>Add</Button>
-                {canFind && <button type="button" class="button secondary small" onClick={() => setFinding(true)}>Import from browsers</button>}
                 {canImport && (
                   <button type="button" class="button secondary small" onClick={pick}>Choose file…</button>
                 )}

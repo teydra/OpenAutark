@@ -9,7 +9,7 @@ import type { HostServicesDeps } from './host-services.ts';
 import { FRESH_FLAG, stageFreshStart, stageBringBack } from './old-profile.ts';
 import { keyringStillClosed } from './linux-keyring.ts';
 
-export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairBringBack' | 'repairDownloads' | 'userFolders' | 'repairRelaunch' | 'keyringStillClosed'> {
+export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairBringBack' | 'repairDownloads' | 'repairRelaunch' | 'keyringStillClosed'> {
   let planned = false;
   const assertFree = () => { if (planned || updating()) throw new WorkforceError('conflict', 'Autark is already restarting.'); };
   const relaunch = (extra: string[]) => {
@@ -31,9 +31,6 @@ export function wireRepair(dataDir: string, company: string | null, testData: st
   return {
     ...(process.platform === 'linux' ? { keyringStillClosed: () => keyringStillClosed() } : {}),
     repairDownloads: () => testData ? path.resolve(`${testData}-downloads`) : app.getPath('downloads'),
-    userFolders: () => testData
-      ? { downloads: path.resolve(`${testData}-downloads`), documents: path.resolve(`${testData}-documents`), desktop: path.resolve(`${testData}-desktop`) }
-      : { downloads: app.getPath('downloads'), documents: app.getPath('documents'), desktop: app.getPath('desktop'), more: (['music', 'pictures', 'videos', 'home'] as const).map(name => app.getPath(name)) },
     repairFresh: schema => {
       assertFree();
       try {

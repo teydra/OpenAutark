@@ -68,8 +68,6 @@ export interface HostOps {
   /** Repair only: main answers, then quits and opens this company again. */
   'repair.relaunch': { args: Record<string, never>; result: { ok: true } };
   'repair.downloads': { args: Record<string, never>; result: { path: string } };
-  /** The person's own Downloads, Documents and Desktop as the OS names them (redirected to OneDrive, localized), `more`: their Music, Pictures, Videos and home folder – where a browser's password export may land (secrets/browser-export-guided.ts). */
-  'user.folders': { args: Record<string, never>; result: { downloads: string; documents: string; desktop: string; more?: string[] } };
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
   /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
@@ -167,7 +165,6 @@ export const HOST_OPS: readonly HostOp[] = [
   'storage.ready', 'encrypt', 'decrypt', 'notify', 'openExternal', 'openPath', 'screenshot', 'displays', 'idleSeconds',
   'keepAwake', 'releaseAwake', 'setBadge', 'window.show',
   'repair.fresh', 'repair.bringBack', 'repair.relaunch', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
-  'user.folders',
   'media.analyze', // MM4
   'sideBrowser', // B-055
   'media.audio', 'media.image', // B-058
