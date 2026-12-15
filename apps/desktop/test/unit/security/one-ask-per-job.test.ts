@@ -109,8 +109,8 @@ test('S11 now: one ask to look, one to operate, none for the adb command – and
   const h = setup();
   const { asks, results } = await replay(h, tools(false), S11);
   assert.deepEqual(asks, [
-    'Ich möchte für diese Aufgabe auf dein Handy schauen – nur lesen, in deinen Apps tippe ich nichts an.',
-    'Clara möchte in Einstellungen tippen und wischen.',
+    'I want to look at your phone for this job – only read, I tap nothing in your apps.',
+    'Clara wants to tap and swipe in Einstellungen.',
   ]);
   assert.match(results[2], /adb from the shell is off for agents/);
   assert.ok(!results[2].includes('permission'), 'no ask, no "waited for permission" note on a refused rule');

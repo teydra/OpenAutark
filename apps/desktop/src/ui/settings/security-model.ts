@@ -44,7 +44,7 @@ export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) =>
 /** The Security page's two-line explanation of the mode in force (the row's reserved hint). */
 export const MODE_TEXT: Readonly<Record<SecurityMode, string>> = {
   trust: 'The team works everywhere and decides itself, guided by the agreements below. A switch set to Ask waits for you.',
-  secure: `The team works freely in its own folders. For everything set to Ask, the app asks you first. ${SECURE_WEAKER}`,
+  secure: 'The app asks you first for everything set to Ask, so the AI works noticeably worse.', // ≤ 120: two lines at phone width
 };
 
 /** One line under each switch: what it covers. */
