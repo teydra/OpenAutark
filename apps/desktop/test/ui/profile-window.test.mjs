@@ -113,7 +113,7 @@ test('one-to-one chat: avatar opens the agent page, the whole header opens the s
   await size(412, 915);
   await page.locator('.mobile-shell').waitFor();
   await shot('phone-0-chat-header');
-  await head.click({ position: { x: 300, y: 4 } });
+  await head.click({ position: { x: 100, y: 4 } });
   await page.locator('.chat-panel.sheet .chat-details').waitFor();
   await assertDetails();
   await shot('phone-2-chat-pane');
