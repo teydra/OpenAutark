@@ -22,7 +22,7 @@ import { toTask } from '../../shared/model/from-row.ts';
 type Row = Record<string, unknown>;
 
 /** Rows of the app itself, or of a source the person shows (alias `e`). */
-const SHOWN = `(e.source_id = '${LOCAL_SOURCE_ID}' OR e.source_id IN (SELECT id FROM calendar_sources WHERE visible = 1))`;
+export const SHOWN = `(e.source_id = '${LOCAL_SOURCE_ID}' OR e.source_id IN (SELECT id FROM calendar_sources WHERE visible = 1))`;
 const MIN = 60_000;
 /** A to-do row is at most this long, so a window looks this far back for one that reaches into it. */
 const LONGEST_MS = 24 * 60 * MIN;

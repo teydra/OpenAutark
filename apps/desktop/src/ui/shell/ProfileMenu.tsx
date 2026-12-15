@@ -17,6 +17,7 @@
 // Owns: the bubble and menu. Never: edits the profile itself (the AI or Settings does), opens or switches a company
 // itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
 
+import { Badge, profileLine, ProfileForm } from './LocalProfile.tsx';
 import { useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CompanyEntry, CompanyStart } from '../../shared/model/companies.ts';
@@ -56,8 +57,8 @@ function openCompany(params: { id: string | null } | { create: true; start: Comp
 }
 
 /** The company menu's "+" (B-078): each one starts a new company folder; its first run opens that way (`--start=`). */
-const ADD_ITEMS: MenuItem[] = [
-  { label: 'New company', description: 'Your own, with its own first run', onSelect: () => openCompany({ create: true, start: 'new' }) },
+const addItems = (create: () => void): MenuItem[] => [
+  { label: 'New company', description: 'Use a profile or create one', onSelect: create },
   { label: 'Connect to an existing company', description: 'Enter a code – its Company ID, or your My ID', onSelect: () => openCompany({ create: true, start: 'join' }) },
   { label: 'Import a company', description: 'An export from Autark, as a new company here', onSelect: () => { void importCompany(); } }, // 16.11.2026
 ];
@@ -66,10 +67,12 @@ const ADD_ITEMS: MenuItem[] = [
 function companySections(list: CompanyEntry[], more: (company: CompanyEntry) => void): MenuSection[] {
   if (!list.length) return [];
   return [{ items: list.map((company) => {
-    const line = companyDetail(company, list);
+    const account = company.profile;
+    const line = account?.name ? profileLine(account) : companyDetail(company, list);
     return {
       label: companyMenuName(company.label, company.folder),
       ...(line ? { description: line } : {}),
+      lead: <span class="profile-pair"><Badge name={company.label} square />{account && <Badge name={account.name} photo={account.photo} />}</span>,
       checked: company.current,
       onSelect: () => { if (!company.current) openCompany({ id: company.id }); },
       more: { label: `More for ${companyMenuName(company.label, company.folder)}`, onSelect: () => more(company) },
@@ -114,6 +117,8 @@ function phoneSections(list: PhoneCompany[]): MenuSection[] {
 export function ProfileButton(props: { size?: number; placement?: 'right-end' | 'bottom-end' }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [form, showForm] = useState<'new' | 'edit'>();
+  const ADD_ITEMS = addItems(() => showForm('new'));
   const [adding, setAdding] = useState(false);
   const [acting, setActing] = useState<CompanyEntry | null>(null); // the company whose ⋯ menu is open
   const [deleting, setDeleting] = useState<CompanyEntry | null>(null);
@@ -141,6 +146,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         <span class="profile-name">{name}</span>
         {headCompany && <span class="profile-company">{headCompany}</span>}
       </button>
+      {desktopCompany?.profile && <button class="button ghost small" onClick={() => { setOpen(false); showForm('edit'); }}>Edit profile</button>}
       {canAdd && <IconButton icon="plus" label="Add a company" class="profile-add" onClick={() => { setOpen(false); setAdding(true); }} />}
     </div>
   );
@@ -154,7 +160,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         open={open}
         onClose={() => setOpen(false)}
         placement={props.placement ?? 'right-end'}
-        width={256}
+        width={320}
         class="profile-menu"
         label="Profile"
         header={
@@ -168,6 +174,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting, false)}</span></div>}
         sections={acting ? [{ items: companyMenu(acting, { only: companies.value.length < 2, canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action, setDeleting) })) }] : []} />
+      {form && <ProfileForm create={form === 'new'} entries={companies.value} close={() => showForm(undefined)} />}
       <DeleteDialog entry={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); loadCompanies(); }} />
       <Menu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement ?? 'right-end'} width={280} class="profile-menu" label="Add a company" sections={[{ items: ADD_ITEMS }]} />
     </>

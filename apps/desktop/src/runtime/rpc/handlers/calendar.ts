@@ -6,6 +6,7 @@
 // Owns: parameter checks and scope rules. Never: calendar rules (runtime/calendar/*), or a source's address or
 // token in an answer or an error.
 
+import { personalCalendar } from '../../calendar/personal.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-calendar.ts'; // the method shapes (module augmentation)
@@ -67,7 +68,8 @@ export function register(table: HandlerTable): void {
     const from = num(o, 'from', { min: 0 });
     const to = num(o, 'to', { min: 0 });
     if (to <= from || to - from > MAX_LIST_RANGE_MS) bad('to', 'a time after from (at most 62 days later)');
-    return calendarOf(ctx).list(personOf(ctx)?.id ?? HUMAN_ID, from, to);
+    const list = calendarOf(ctx).list(personOf(ctx)?.id ?? HUMAN_ID, from, to);
+    return ctx.scope.kind === 'owner' && ctx.scope.desktop ? personalCalendar(ctx.services.host.app, list, from, to) : list;
   });
 
   table.add('calendar.add', { agent: 'open', person: 'member', params: {

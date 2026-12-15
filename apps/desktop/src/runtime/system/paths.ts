@@ -74,6 +74,6 @@ export function ensurePaths(paths: Paths): Paths {
 }
 
 /** Path of the SQLite database inside the data dir. */
-export function databasePath(paths: Paths): string {
+export function databasePath(paths: Pick<Paths, 'data'>): string {
   return path.join(paths.data, 'workforce.db');
 }

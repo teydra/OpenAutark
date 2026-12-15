@@ -7,6 +7,7 @@
 // voice.pullLocal (a download) is the owner's and – B-084 (D6) – the owner's phone's on a secure transport ('settings' + secure).
 // Never: implements onboarding/voice behaviour (extras do), or uploads anything.
 
+import { WorkforceError } from '../../../shared/errors.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
@@ -61,6 +62,10 @@ export function register(table: HandlerTable): void {
     properties: {},
     additionalProperties: false,
   } }, (params, ctx) => {
+    if (ctx.services.host.app.companies) {
+      const { name, company } = ctx.services.settings.get().profile;
+      if (!name.trim() || !company.trim()) throw new WorkforceError('bad_request', 'Enter your name and company name.');
+    }
     return ctx.extras.onboarding.start();
   });
 

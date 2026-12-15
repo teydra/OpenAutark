@@ -28,7 +28,7 @@ test('the companies come from companies.list, only in the desktop window', () =>
 test('one section: the companies (the current one ticked), then Settings; B-078: the "+" beside the company name adds one three ways', () => {
   assert.match(source, /checked: company\.current/);
   assert.match(source, /if \(!company\.current\) openCompany\(\{ id: company\.id \}\)/, 'picking the current one does nothing');
-  assert.match(source, /\{ label: 'New company', [^\n]*openCompany\(\{ create: true, start: 'new' \}\) \}/);
+  assert.match(source, /\{ label: 'New company', [^\n]*onSelect: create \}/);
   assert.match(source, /\{ label: 'Connect to an existing company', description: 'Enter a code – its Company ID, or your My ID', onSelect: \(\) => openCompany\(\{ create: true, start: 'join' \}\) \}/, 'P5: one way, the code typed decides');
   assert.doesNotMatch(source, /PC as yours|Connect with an ID/, 'the words of before are gone');
   assert.match(source, /\{ label: 'Import a company', [^\n]*importCompany\(\)/);

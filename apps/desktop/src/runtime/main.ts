@@ -32,7 +32,7 @@ import { startOldData } from './old-data/consent.ts';
 import { startStar } from './github/star.ts';
 import { startFirstAnswer } from './onboarding/first-answer.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
-import { loginsFolder } from './root/companies.ts';
+import { followProfile, profileLogins } from './root/profiles.ts';
 import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
@@ -76,10 +76,10 @@ export interface Runtime {
 
 export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const startedAt = Date.now();
-  // The plans' homes: this PC's one logins folder beside its companies, shared by all of them (16.11.2026).
-  const paths = createPaths({ data: options.dataDir, resources: options.resourcesDir, workspace: options.workspaceDir, accounts: loginsFolder(options.host.app) });
+  let paths;
   {
-    using startup = startupOwnership(paths.data);
+    using startup = startupOwnership(options.dataDir);
+    paths = createPaths({ data: options.dataDir, resources: options.resourcesDir, workspace: options.workspaceDir, accounts: profileLogins(options.host.app) });
     ensurePaths(paths);
   }
   const log = new FileLogger({ dir: paths.logs, clock: systemClock, console: options.consoleLog ?? false });
@@ -99,6 +99,11 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   let port = 0;
   const core = await createCore({ host: options.host, paths, log, version: options.version, fakeEngine: options.fakeEngine, launchToken: options.launchToken, baseUrl: () => `http://127.0.0.1:${port}` });
   const s = core.services;
+  const offProfile = followProfile(options.host.app, (name, company) => {
+    const current = s.settings.get().profile;
+    const initial = company && !current.company ? { company } : {};
+    if (current.name !== name || initial.company) s.settings.update({ profile: { name, ...initial } });
+  }, () => log.warn('Could not read the local profile'));
   const network = createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer });
 
   // Linked PCs share chats, tasks, agents, settings, files and secrets (devices/sync) – idle while no PC is linked. Its
@@ -202,6 +207,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     attach: (connection, scope = { kind: 'owner' }) => network.rpc.attach(connection, scope),
     shutdown: (reason) => (closing ??= (async () => {
       log.info('runtime stopping', { reason });
+      offProfile();
       powerOff();
       offCliUpdate();
       s.texts?.stop();

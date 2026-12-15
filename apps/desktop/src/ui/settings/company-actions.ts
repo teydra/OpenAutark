@@ -30,7 +30,7 @@ export interface CompanyRow { action: CompanyAction; label: string; description?
  */
 export function companyMenu(entry: CompanyEntry, options: { only: boolean; canExport: boolean }): CompanyRow[] {
   const rows: CompanyRow[] = entry.current ? [
-    { action: 'profile', label: 'Profile', description: 'Your name, photo and the company name' },
+    { action: 'profile', label: 'Company', description: 'Company name and settings' },
     { action: 'devices', label: 'Devices', description: 'This PC, linked PCs and phones' },
     { action: 'models', label: 'Models & sign-ins', description: 'The plans and keys the agents use' },
   ] : [];

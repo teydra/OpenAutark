@@ -59,7 +59,16 @@ export function isCompanyStart(value: unknown): value is CompanyStart {
 }
 
 /** One company on this PC; `id` null = the first one (the app's own data folder); `current` = the one asked. */
+export interface LocalProfile {
+  id: string;
+  name: string;
+  username: string;
+  photo?: string;
+}
+
 export interface CompanyEntry {
+  /** Only the local desktop receives personal profiles. */
+  profile?: LocalProfile;
   id: string | null;
   label: string;
   /** 16.11.2026: its folder (folderOf) – tells two companies of the same name apart. */
@@ -161,6 +170,8 @@ declare module '../api/methods.ts' {
      * the current one with its role and linked PCs. 16.11.2026: `facts` – each other company says whether it runs, and a
      * running one its own role and linked PCs (asked from it over loopback).
      */
+    'profiles.save': { params: { name: string; photo?: string | null }; result: LocalProfile };
+    'profiles.createCompany': { params: { company: string; profileId?: string; name?: string; photo?: string }; result: { ok: true; id: string | null } };
     'companies.list': { params: { facts?: boolean } | void; result: { companies: CompanyEntry[] } };
     /**
      * 16.11.2026: takes a company off this PC – id from companies.list, null = the first one. It stops, its start at
