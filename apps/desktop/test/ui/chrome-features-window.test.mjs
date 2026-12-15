@@ -256,8 +256,14 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
   });
   assert.ok(colour[2] > 150 && colour[0] < 90, `the picture is the page, not an empty one: ${colour}`);
   assert.equal(await page.getByRole('button', { name: 'Add to message' }).isDisabled(), true, 'no region yet');
-  const box = await frame.boundingBox();
-  const picture = await frame.locator('img').boundingBox();
+  // The panel opens with a short scale animation: frame and picture are measured together until they agree (at most 3 s),
+  // not at two moments of it.
+  let box, picture;
+  for (const until = Date.now() + 3000; ; await page.waitForTimeout(100)) {
+    [box, picture] = await page.evaluate(() => [document.querySelector('.region-frame'), document.querySelector('.region-frame img')]
+      .map((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return { x, y, width, height }; }));
+    if ((Math.abs(box.width - picture.width) <= 1 && Math.abs(box.height - picture.height) <= 1) || Date.now() > until) break;
+  }
   assert.ok(Math.abs(box.width - picture.width) <= 1 && Math.abs(box.height - picture.height) <= 1, `the frame is the picture, so the rectangle lies where it was dragged (${JSON.stringify({ box, picture })})`);
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);
   await page.mouse.down();
