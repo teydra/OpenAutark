@@ -1,5 +1,6 @@
 // Owns: ring delivery and invitations. Never: saving user rules.
 // Deliver a direct ring to a user's devices, or invite people into an existing call.
+import { quiet } from '../call-row.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { RING_MS, ringBody } from '../../../shared/model/call.ts';
 import type { CallLiveState, ChatCallResult, RingAlert } from '../../../shared/model/call-live.ts';
@@ -26,8 +27,6 @@ export interface RingPersonRequest {
   volume?: number;
   vibrate?: boolean;
 }
-
-const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
 /** The world as RingPolicy reads it (tests pass their own targets). */
 export async function ringWorld(services: RuntimeServices, rings: Rings, targets?: RingTarget[]): Promise<RingWorld> {

@@ -4,6 +4,7 @@
 // Gate's input is ~1k tokens and its answer comes in about a second.
 // Owns: the card and its text. Never: who is in the call (the hub) or the decision (gate.ts).
 
+import { quiet } from '../call-row.ts';
 import type { CallLiveState, RosterCard } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 
@@ -14,7 +15,6 @@ const NOW_CHARS = 60;
 const QUEST_CHARS = 40;
 const QUESTS = 3;
 
-const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 const flat = (text: string, max: number) => {
   const one = text.replace(/\s+/g, ' ').trim();
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;

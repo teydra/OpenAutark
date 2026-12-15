@@ -40,7 +40,7 @@ import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
 import { otherPerson, sendRingReply } from './call-peer.ts';
-import { thisPc, writeCallRow } from './call-row.ts';
+import { quiet, thisPc, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 
 export { RING_MS };
@@ -79,7 +79,6 @@ export interface RingsDeps {
 
 interface Entry { rowId: string; conversationId: string; record: CallRecord; timer?: unknown }
 
-const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 /** How a ring ends for the agent that rang – the turn it wakes with says it in one clear word, so it writes instead or tries later (never a ring that goes on). */
 export const missedNote = (about: string) => `Not answered: nobody picked up my call about "${about}" within ${RING_MS / 1000} s, and it stopped ringing. I write what I wanted in this chat, or call again later when it still matters.`;
 export const declinedNote = (about: string, device?: string) => `Declined: the person declined my call about "${about}" on ${device ?? 'a device'}. I write what I wanted in this chat, or call again later when it still matters.`;

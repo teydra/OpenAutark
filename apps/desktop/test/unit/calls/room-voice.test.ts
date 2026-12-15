@@ -10,8 +10,8 @@ import type { LiveVoiceConfig, LiveVoiceEngine, LiveVoiceSession } from '../../.
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
-import { chatAgents, joinVoiceAgent, realtimeAgent } from '../../../src/runtime/calls/realtime/setup.ts';
-import { systemLead } from '../../../src/runtime/calls/live/calls-chat.ts';
+import { joinVoiceAgent, realtimeAgent } from '../../../src/runtime/calls/realtime/setup.ts';
+import { chatAgents, systemLead } from '../../../src/runtime/calls/live/calls-chat.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { voiceAgentOf } from '../../../src/runtime/calls/voice/voice-setup.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
@@ -69,13 +69,13 @@ test('the lead joins the room as a member when its voice starts – before the v
   const { h, room, services, log } = setup();
   const lines: string[] = [];
   const opened: LiveVoiceSession = { transport: 'webrtc', interrupt() {}, inform() {}, tell() {}, redirect() {}, setQuiet() {}, close() {} } as unknown as LiveVoiceSession;
-  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async (config) => { lines.push(`${chatAgents(services, room.id).join(',')}|${config.history?.length ?? 0}`); return { session: opened, answer: ANSWER }; } });
+  const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async (config) => { lines.push(`${chatAgents(services, room.id).map((agent) => agent.id).join(',')}|${config.history?.length ?? 0}`); return { session: opened, answer: ANSWER }; } });
   h.chats.send({ conversationId: room.id, authorId: HUMAN_ID, authorKind: 'human', body: 'the room\'s line' } as never);
   assert.deepEqual(chatAgents(services, room.id), []);
   const voice = new VoiceCalls({ services: () => services, log, fetch: (async () => ({ status: 500, headers: { get: () => null }, text: async () => '' })) as never, connect: fakeConnect().connect, engine });
   const device = { key: 'pc-1', name: 'PC' };
   await voice.connect(log.start(room.id, device), device.key, OFFER);
-  assert.deepEqual(chatAgents(services, room.id), ['ag_boss']); // the lead is a member now, through the one path a room's call uses
+  assert.deepEqual(chatAgents(services, room.id).map((agent) => agent.id), ['ag_boss']); // the lead is a member now, through the one path a room's call uses
   assert.equal(lines[0].startsWith('ag_boss|'), true); // already a member when the engine opens with the history
   voice.stop();
 });

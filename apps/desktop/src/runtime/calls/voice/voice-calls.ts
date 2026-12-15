@@ -133,7 +133,7 @@ export class VoiceCalls {
     const earlier = this.voice(callId, key);
     if (mouth) { if (earlier) this.endVoice(earlier, undefined, false, true); } else this.end(callId); // a new leg (a reconnect, a take-over) replaces the old sessions
     const conversationId = running.conversationId;
-    const agentId = mouth?.agentId ?? voiceAgentOf(this.s, conversationId);
+    const agentId = mouth?.agentId ?? voiceAgentOf(this.s, conversationId, this.deps.log.record(conversationId, callId)?.ring?.by);
     const order = mouth ? mouthOrder(this.candidates(), this.voices(callId)) : tryOrder(this.candidates(), ['webrtc']);
     const main = mouth ? this.voice(callId) : undefined;
     const shared = main && liveVoice(main.config?.voice, main.engine === 'codex-live' ? 'codex' : 'public');
@@ -193,7 +193,7 @@ export class VoiceCalls {
     const candidate = this.candidates().find((one) => one.offer.id === 'talker');
     if (!candidate) return;
     let agentId = '';
-    try { agentId = voiceAgentOf(this.s, conversationId); } catch { /* a group: the talker names its speakers itself */ }
+    try { agentId = voiceAgentOf(this.s, conversationId, this.deps.log.record(conversationId, callId)?.ring?.by); } catch { /* a group: the talker names its speakers itself */ }
     const held: Held = { callId, conversationId, key: SHARED_VOICE, leg: 'device', source: 'person-mic', agentId, engine: 'talker', model: 'talker', ...FRESH(), own: true };
     const config: LiveVoiceConfig = { engine: 'talker', model: 'talker', instructions: '', context: '', history: [], tools: false };
     void this.begin(held, candidate, config, {}, { callId, conversationId }).catch((error: unknown) => { try { this.s.log.warn('call talker voice not attached', { callId, error: String(error) }); } catch { /* no log */ } });

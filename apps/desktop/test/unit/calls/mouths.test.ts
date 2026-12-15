@@ -337,7 +337,7 @@ async function realMeeting(t: TestContext) {
   const control: Array<Record<string, unknown>> = [];
   s.bus.on('calls.voiceControl' as never, ((data: { event: Record<string, unknown> }) => { control.push(data.event); }) as never);
   const sockets = fakeConnect();
-  const log = { running: () => [{ callId: 'call_1', conversationId: s.call }], holder: () => 'pc', who: () => 'pc', onEnd: () => () => {}, onStart: () => () => {} };
+  const log = { record: () => undefined, running: () => [{ callId: 'call_1', conversationId: s.call }], holder: () => 'pc', who: () => 'pc', onEnd: () => () => {}, onStart: () => () => {} };
   const fetch = async () => ({ status: 200, headers: { get: (name: string) => (name === 'location' ? '/v1/realtime/calls/rtc_test' : null) }, text: async () => 'v=0 answer' });
   const voice = new VoiceCalls({ services: () => s.services, log: log as never, fetch: fetch as never, connect: sockets.connect, timers: s.timers, hub: () => s.hub });
   t.after(() => voice.stop());

@@ -11,7 +11,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { MOUTH, OUTPUT_CUT, SHARED_VOICE,VOICE_ENDED, VOICE_RENEW,type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceMouth } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { CallLog, callRowId, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { STOPPED_RULE } from '../../../src/runtime/calls/live/stop.ts';
 import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
@@ -248,6 +248,21 @@ test('F3: a mouth\'s device hears every end it did not ask for; a cut is the sha
   v.log.end(callId); // the call's end closes all of them
   assert.ok(v.opened[0].session.said.includes('close') && v.opened[3].session.said.includes('close'));
   assert.deepEqual(v.control, [{ type: MOUTH, agentId: 'ag_ben', open: false }]);
+});
+
+test('the shared WebRTC voice answers as the agent who rang, even when someone else leads the chat', async () => {
+  const v = voices();
+  v.h.org.require('ag_ava').voice = { name: 'cedar' };
+  v.h.org.require('ag_ben').voice = { name: 'verse' };
+  const id = v.log.start(v.chat.id, DEVICE);
+  const s = v.h.services as unknown as RuntimeServices;
+  const now = s.clock.now();
+  assert.ok(writeCallRow(s, callRowId(s, v.chat.id, id)!, (row) => ({
+    ...row, ring: { by: 'ag_ben', why: 'Review', until: now + 30_000, answeredAt: now },
+  })));
+  await v.voice.connect(id, DEVICE.key, 'v=0 offer');
+  assert.equal(v.opened[0].voice, 'verse');
+  v.voice.stop();
 });
 
 test('a configured second voice cannot sound like the shared voice on the ChatGPT plan', async () => {

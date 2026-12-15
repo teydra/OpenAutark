@@ -3,14 +3,14 @@
 // voice. Split out of voice-calls.ts (its size limit) with voice-held.ts and voice-renew.ts.
 // Owns: these steps. Never: a session's life (voice-calls.ts) or the engines' order (engine-choice.ts).
 
-import { WorkforceError } from '../../../shared/errors.ts';
+import { quiet } from '../call-row.ts';
 import type { AudioSource, CallLiveHub, CallVoiceState, LiveVoiceConfig, LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
 import { holdOf } from '../../accounts/plan-hold.ts';
 import { profileZone, stampText } from '../../context/time.ts';
-import { agentNote, colleagueName, joinVoiceAgent, otherAgents, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary, voiceAgent } from '../realtime/setup.ts';
+import { agentNote, colleagueName, joinVoiceAgent, otherAgents, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary } from '../realtime/setup.ts';
 import { personSource } from '../live/stop-detector.ts';
 import { briefText, sectionSizes } from '../live/voice-context.ts';
 import { TRANSPORT, engineCandidates, type EngineCandidate } from './engine-choice.ts';
@@ -21,13 +21,11 @@ import type { Held } from './voice-held.ts';
 
 /** Every engine for a call now, in Auto's order; `held`: every voice session running (they count for their login). */
 export function candidatesNow(s: RuntimeServices, held: Held[]): EngineCandidate[] {
-  const settings = (() => { try { return s.settings.get(); } catch { return undefined; } })();
+  const settings = quiet(() => s.settings.get(), undefined);
   const now = s.clock.now();
-  let accounts: ReturnType<RuntimeServices['accounts']['list']> = [];
-  try { accounts = s.accounts.list(); } catch { accounts = []; }
+  const accounts = quiet(() => s.accounts.list(), []);
   const socket = realtimeChoice(s);
-  let socketLocked = false;
-  if (!socket) { try { socketLocked = realtimeRefusal(s).message.startsWith('Paid use is off'); } catch { socketLocked = false; } }
+  const socketLocked = !socket && quiet(() => realtimeRefusal(s).message.startsWith('Paid use is off'), false);
   return engineCandidates({
     accounts, realtime: settings?.voice?.realtime ?? 'off', pick: settings?.voice?.engine, socket, socketLocked,
     mayBill: (account) => withinPlan(s.settings, [account], now).length > 0,
@@ -37,11 +35,8 @@ export function candidatesNow(s: RuntimeServices, held: Held[]): EngineCandidate
 }
 
 /** The agent whose voice speaks in a chat's call. */
-export function voiceAgentOf(s: RuntimeServices, conversationId: string): string {
-  try { return realtimeAgent(s, conversationId); } catch { /* a chat with several agents: one voice speaks for all */ }
-  const agentId = voiceAgent(s, conversationId);
-  if (!agentId) throw new WorkforceError('unavailable', 'No agent in this chat can speak in a call.');
-  return agentId;
+export function voiceAgentOf(s: RuntimeServices, conversationId: string, caller?: string): string {
+  return realtimeAgent(s, conversationId, caller, 'No agent in this chat can speak in a call.');
 }
 
 /**
