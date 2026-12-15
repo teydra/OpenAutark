@@ -1,10 +1,8 @@
 // Electron window check of Settings › Models (the model setup – settings/ModelSetup.tsx) for an installed Codex CLI
 // whose sign-in the scan could not tell (runtime accounts/detect.ts loginUnknown: its status command did not answer in
 // time) – "Installed · sign-in unknown" with "Check again", which scans again (force) and then shows what the status
-// command said ("Not signed in" with a Sign in button on the row). The plans
-// Claude Code, Codex and Google Antigravity always keep their rows, and so do Grok Build and Kimi Code, whose row installs them
-// (others only when found), and "Check again" moves no neighbour
-// (expectStable, test/ui/lib/stable.mjs).
+// command said ("Not signed in": the row goes, the Codex tile signs in). Every provider is one tile (15.12.2026);
+// "Check again" moves no tile (expectStable, test/ui/lib/stable.mjs).
 // The demo engine never scans this PC (accounts/adoption.ts demo: an empty report), so the window
 // cannot reach that state honestly: the scan's answer is replaced in the page – an init script
 // rewrites the accounts.detect responses on the runtime MessagePort (before the app captures the
@@ -86,17 +84,15 @@ test('Settings › Models: "Installed · sign-in unknown" with "Check again"', {
 
   const group = page.locator('#settings-models');
   await group.waitFor({ timeout: 15_000 });
-  const codex = group.locator('.cli-row', { has: page.locator('.set-row-label', { hasText: /^Codex$/ }) });
+  const codex = group.locator('.model-setup-plans .detected-row', { has: page.locator('.set-row-label', { hasText: /^Codex$/ }) });
   await codex.locator('.set-row-hint', { hasText: /^Installed · sign-in unknown$/ }).waitFor({ timeout: 15_000 });
   const again = codex.getByRole('button', { name: 'Check again' });
   await again.waitFor({ timeout: 5_000 });
-  assert.deepEqual(await group.locator('.cli-row .set-row-label').allTextContents(), ['Claude Code', 'Codex', 'Google Antigravity', 'Grok Build', 'Kimi Code'], 'the three plans with a button and the two that install from their row always keep their rows; other CLIs not found have none');
-  const grok = group.locator('.cli-row', { hasText: 'Grok Build' });
-  await grok.locator('.set-row-hint', { hasText: /^Not installed · for SuperGrok or X Premium\+$/ }).waitFor({ timeout: 5_000 });
-  assert.equal(await grok.getByRole('button', { name: 'Install', exact: true }).count(), 1, 'its row installs it: it has no button below');
-  await group.locator('.cli-row', { hasText: 'Claude Code' }).locator('.set-row-hint', { hasText: /^Not installed$/ }).waitFor({ timeout: 5_000 });
+  // 15.12.2026: every provider is one tile; a program not found has no row of its own
+  const tiles = group.locator('.model-setup-tiles');
+  for (const label of ['Claude Code', 'Codex', 'Google Antigravity', 'Grok Build', 'Kimi Code', 'API key', 'Local server']) assert.equal(await tiles.getByRole('button', { name: label }).count(), 1, label);
+  assert.equal(await group.locator('.detected-row').count(), 1, 'only the program whose sign-in is unknown has a row');
   assert.equal(await codex.getByRole('button', { name: 'Sign in' }).count(), 0, 'no sign-in offered while it is unknown');
-  for (const label of ['Claude plan', 'ChatGPT plan', 'Google plan', 'API key', 'Local server']) assert.equal(await group.locator('.model-setup-buttons').getByRole('button', { name: label, exact: true }).count(), 1, label);
   assert.ok((await page.evaluate(() => window.__wfDetect.length)) >= 1, 'the window asked the runtime');
   await codex.scrollIntoViewIfNeeded();
   await shot('detect-01-unknown-light');
@@ -114,18 +110,17 @@ test('Settings › Models: "Installed · sign-in unknown" with "Check again"', {
   await size(1280, 820);
   await page.waitForTimeout(400);
 
-  // "Check again": a forced scan; the status command answered this time – and no row moves.
-  await expectStable(page, ['#settings-models .cli-row:nth-of-type(1)', '#settings-models .cli-row:nth-of-type(2)', '#settings-models .model-setup-buttons'], async () => {
+  // "Check again": a forced scan; the status command answered this time ("Not signed in": its tile signs in) – the tiles stay put.
+  await expectStable(page, ['#settings-models .model-setup-tiles'], async () => {
     await codex.getByRole('button', { name: 'Check again' }).click();
-    await codex.locator('.set-row-hint', { hasText: /^Not signed in$/ }).waitFor({ timeout: 15_000 });
+    await codex.waitFor({ state: 'detached', timeout: 15_000 });
   });
   assert.deepEqual(await page.evaluate(() => window.__wfDetect.at(-1)), { force: true }, '"Check again" scans again');
-  assert.equal(await codex.getByRole('button', { name: 'Check again' }).count(), 0);
-  assert.equal(await codex.getByRole('button', { name: 'Sign in' }).count(), 1, 'the signed-out row offers Sign in');
   await shot('detect-05-answered-light');
-  await codex.getByRole('button', { name: 'Sign in' }).click();
-  await group.locator('.model-setup-plan[aria-busy="true"]').filter({ hasText: 'ChatGPT plan' }).waitFor({ timeout: 5_000 });
-  assert.equal(await group.locator('.model-setup-plan[aria-busy="true"]').count(), 1, 'row sign-in runs the shared Codex plan flow');
+  await tiles.locator('.tile-codex').click();
+  await group.locator('.model-setup-tile[aria-busy="true"]').first().waitFor({ timeout: 5_000 });
+  assert.equal(await group.locator('.model-setup-tile[aria-busy="true"]').count(), 1, 'the Codex tile runs the shared Codex plan flow');
+  assert.equal(await tiles.locator('.tile-codex').getAttribute('aria-busy'), 'true');
 
   t.diagnostic(`screenshots: ${shots}`);
   const relevant = errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text));

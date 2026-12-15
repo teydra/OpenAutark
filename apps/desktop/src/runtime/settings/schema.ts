@@ -411,7 +411,7 @@ function propertiesOf(defs: readonly KeyDef[], pc: PcDefaults): Plain {
 const PROVIDER_ENTRY_SCHEMA: Plain = {
   type: 'object', additionalProperties: false, description: `An API connection; its id matches ${PROVIDER_ID.source}.`,
   properties: {
-    name: { type: 'string' }, protocol: { enum: PROVIDER_PROTOCOLS }, url: { type: 'string' }, key: { type: 'string', pattern: KEY_HANDLE.source },
+    name: { type: 'string' }, protocol: { enum: PROVIDER_PROTOCOLS }, url: { type: 'string' }, key: { type: 'string', pattern: KEY_HANDLE.source }, planAccountId: { type: 'string' },
     models: { type: 'array', items: { oneOf: [{ type: 'string' }, { type: 'object', required: ['id'], additionalProperties: false, properties: { id: { type: 'string' }, name: { type: 'string' }, uses: { type: 'array', items: { enum: MODEL_USES } } } }] } },
   },
 };

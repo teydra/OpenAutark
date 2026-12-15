@@ -185,6 +185,8 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.ok(!(await items(gemini)).includes('Sign out'), 'no Sign out where Autark cannot sign the login out');
 
   // ---- (3) the extra-usage switch: off without a line; its cost once on; none where the provider has none
+  // (15.12.2026: it and Share sit in the row's closed Details)
+  await claude.locator('.account-details > summary').click();
   const extra = claude.locator('.account-extra');
   assert.equal((await extra.locator('.account-switch').textContent())?.trim(), 'When the plan runs out: continue with paid extra usage');
   assert.equal(await extra.locator('[role="switch"]').getAttribute('aria-checked'), 'false', 'off by default');
@@ -238,7 +240,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.equal(await codex.locator('.account-limit').count(), 0, 'no bars before a first reading – an empty bar would read as used up');
   assert.equal((await codex.locator('.account-limit-pending').textContent())?.trim(), 'Limits show once they have been read.');
   assert.equal(await claude.locator('.account-limit').count(), 2, 'a plan with a reading keeps both bars');
-  assert.match((await claude.locator('.account-hint').textContent()) ?? '', /^Max plan/, 'the plan tier as the person knows it');
+  assert.match((await claude.locator('.account-tier').textContent())?.trim() ?? '', /^Max plan/, 'the plan tier as the person knows it');
   await shot('06-used-1280-light');
 
   // ---- Remove: from the menu, one confirm that names the company's other PCs

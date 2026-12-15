@@ -174,10 +174,12 @@ export function register(table: HandlerTable): void {
       baseUrl: { type: ['string', 'null'] },
       envVar: { type: ['string', 'null'] },
       detected: { type: ['boolean', 'null'] },
+      planAccountId: { type: ['string', 'null'], maxLength: 80 },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
+    const planAccountId = optText(o, 'planAccountId', { max: 80 });
     // PR5: `envVar` names a key variable of the one table (its value never travels), `detected` = "Add again".
     const envVar = optOneOf(o, 'envVar', ENV_KEY_NAMES);
     const detected = optBool(o, 'detected');
@@ -189,6 +191,7 @@ export function register(table: HandlerTable): void {
       baseUrl: baseUrlOf(o),
       ...(envVar ? { envVar } : {}),
       ...(detected ? { detected } : {}),
+      ...(planAccountId ? { planAccountId } : {}),
     }, { away: ctx.scope.kind === 'device', ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
   });
   table.add('accounts.update', { agent: 'accounts', secure: true, params: {

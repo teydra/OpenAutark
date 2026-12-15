@@ -393,7 +393,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
     await size(width, height);
     await go('#/settings/models', '.settings-content[data-section="models"]');
     const section = page.locator('.settings-content[data-section="models"]');
-    assert.match(await section.textContent(), /Voice for calls/);
+    assert.equal(await section.locator('#settings-calling').count(), 1, 'the one engine selector: Calling');
     assert.doesNotMatch(await section.textContent(), /At night|Stop words|Ringing/);
     await shot(`${kind}-settings-calls`);
   }

@@ -11,7 +11,7 @@
 //   * the plan flow on fake runtime answers in the renderer (the demo runtime never installs or signs in for real:
 //     the runtime port answers accounts.detect with both CLIs missing and holds accounts.install / add until
 //     the test releases them): ChatGPT plan runs install → "Finish signing in in your browser…" → "Open sign-in page"
-//     in its reserved cell → the account event → "ChatGPT account signed in"; clicking again adds another account;
+//     in its reserved cell → the account event → "ChatGPT account signed in";
 //     no accounts.try or accounts.login call is sent, even with an existing account. A failed
 //     Claude Code install says why in the same line; busy shows on the pressed button only; nothing moves; the flow
 //     survives the remount across the phone layout; Continue is disabled while no model can answer (no Skip);
@@ -173,21 +173,16 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // rows without moving anything.
   const ai = page.locator('.first-run-card[data-card="first-run-ai"]');
   await ai.waitFor({ timeout: 15_000 });
-  const frame = ['.first-run-card', '.first-run-card .model-setup-buttons', '.first-run-card .model-setup-status', '.first-run-actions'];
+  const frame = ['.first-run-card', '.first-run-card .model-setup-tiles', '.first-run-card .model-setup-status', '.first-run-actions'];
   await expectStable(page, frame, async () => {
-    await page.waitForFunction(() => [...document.querySelectorAll('.first-run-card .cli-row .set-row-hint')].every((hint) => hint.textContent !== 'Looking…'), undefined, { timeout: 60_000 });
+    await ai.locator('.model-setup-tiles').waitFor({ timeout: 60_000 });
+    await page.waitForTimeout(1_500); // the scan's answer is in
   });
-  // 09.12.2026 (Sara): a plan row is titled as its button; the program's name is the grey hint
-  for (const label of ['Claude plan', 'ChatGPT plan']) assert.equal(await ai.locator('.cli-row .set-row-label', { hasText: label }).count(), 1, label);
-  const buttons = ai.locator('.model-setup-buttons');
-  for (const label of ['API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label, exact: true }).count(), 1, label);
-  // 10.12.2026 (Sara): each plan once – its Sign in is on its row, no second button below
-  const planRow = (label) => ai.locator('.cli-row', { has: page.locator('.set-row-label', { hasText: label }) });
-  for (const label of ['Claude plan', 'ChatGPT plan', 'Google plan']) {
-    assert.equal(await planRow(label).getByRole('button', { name: 'Sign in', exact: true }).count(), 1, `${label}: Sign in on its row`);
-    assert.equal(await buttons.getByRole('button', { name: label, exact: true }).count(), 0, `${label} is listed once`);
-  }
-  assert.equal(await buttons.locator('.first-run-link.inert').count(), 1, 'the link cell is reserved before any sign-in');
+  // 15.12.2026: one grid of nine tiles, each provider once – a plan named as the person knows it (09.12.2026, Sara)
+  const buttons = ai.locator('.model-setup-tiles');
+  for (const label of ['Claude plan', 'ChatGPT plan', 'Google plan', 'API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label }).count(), 1, label);
+  assert.equal(await ai.locator('.cli-row').count(), 0, 'no program rows besides the tiles');
+  assert.equal(await ai.locator('.model-setup-flow .first-run-link.inert').count(), 1, 'the link cell is reserved before any sign-in');
   const continueButton = ai.getByRole('button', { name: 'Continue' });
   await ai.locator('.first-run-actions button.primary:enabled').waitFor({ timeout: 10_000 }); // the demo model answers
   await shot('first-run-01-ai-light');
@@ -196,8 +191,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await page.emulateMedia({ colorScheme: 'light' });
 
   // API key opens its form inline under the buttons; the buttons stay where they are; a second press closes it.
-  const apiKey = buttons.getByRole('button', { name: 'API key', exact: true });
-  const buttonFrame = ['.first-run-card .model-setup-buttons', '.first-run-card .model-setup-plan', '.first-run-card .model-setup-status'];
+  const apiKey = buttons.getByRole('button', { name: 'API key' });
+  const buttonFrame = ['.first-run-card .model-setup-tiles', '.first-run-card .model-setup-status'];
   await expectStable(page, buttonFrame, async () => { await apiKey.click(); await page.waitForTimeout(200); });
   assert.equal(await apiKey.getAttribute('aria-pressed'), 'true');
   await shot('first-run-03-api-key-form');
@@ -238,12 +233,12 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const waitHeld = (method) => page.waitForFunction((m) => Boolean(window.__planFake.held[m]), method, { timeout: 10_000 });
   const status = ai.locator('.model-setup-status');
   const waitStatus = (pattern) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('.first-run-card .model-setup-status')?.textContent ?? ''), pattern.source, { timeout: 10_000 });
-  const plansFrame = [...frame, '.first-run-card .model-setup-plan', '.first-run-card .model-setup-buttons .first-run-link', '.first-run-actions button.primary'];
-  const codex = planRow('ChatGPT plan').locator('button.model-setup-plan');
-  const claude = planRow('Claude plan').locator('button.model-setup-plan');
+  const plansFrame = [...frame, '.first-run-card .model-setup-flow .first-run-link', '.first-run-actions button.primary'];
+  const codex = ai.locator('button.model-setup-tile.tile-codex');
+  const claude = ai.locator('button.model-setup-tile.tile-claude');
   await expectStable(page, plansFrame, async () => { await codex.click(); await waitStatus(/^Installing the ChatGPT connection… \(1–2 min\)$/); });
   assert.equal(await codex.getAttribute('aria-busy'), 'true', 'busy on the pressed button');
-  assert.equal(await claude.getAttribute('aria-busy'), null, 'and on that one only');
+  assert.equal(await claude.getAttribute('aria-busy'), 'false', 'and on that one only');
   await shot('first-run-04a-plan-installing');
   await waitHeld('accounts.install');
   await expectStable(page, plansFrame, async () => { await release('accounts.install', { result: { ok: true } }); await waitHeld('accounts.add'); await waitStatus(/^Finish signing in in your browser…$/); });
@@ -277,7 +272,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await pushEvent('account.upserted', { ...fakeAccount, state: 'ok' });
   await waitStatus(/^ChatGPT account signed in$/);
   await ai.locator('.account-row.plan.provider-codex .account-limits').waitFor({ timeout: 5_000 });
-  assert.equal(await ai.locator('.cli-row', { hasText: 'Codex' }).count(), 0, 'the Codex CLI row gave way to the account row');
+  assert.equal(await ai.locator('.model-setup-plans .account-row.provider-codex').count(), 1, 'the Codex login stands under My plans');
   assert.ok(await ai.locator('.model-setup-status.ok').isVisible(), 'the success line is green');
   await page.waitForFunction((count) => window.__planFake.calls.filter((method) => method === 'accounts.detect').length > count, scansBefore, { timeout: 10_000 }); // the finished flow scanned again
   await ai.locator('.first-run-actions button.primary:enabled').waitFor({ timeout: 10_000 }); // a model can answer again
@@ -472,8 +467,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await page.waitForFunction(() => location.hash === '#/settings/models', undefined, { timeout: 5_000 });
   const modelsGroup = page.locator('#settings-models');
   await modelsGroup.waitFor({ timeout: 10_000 });
-  for (const label of ['Claude plan', 'ChatGPT plan', 'API key', 'Local server']) {
-    assert.equal(await modelsGroup.locator('.model-setup-buttons').getByRole('button', { name: label, exact: true }).count(), 1, `Settings › Models: ${label}`);
+  for (const label of ['Claude Code', 'Codex', 'API key', 'Local server']) {
+    assert.equal(await modelsGroup.locator('.model-setup-tiles').getByRole('button', { name: label }).count(), 1, `Settings › Models: ${label}`);
   }
   await shot('first-run-11-settings-models');
   await page.evaluate(([list, all]) => { for (const account of list) window.__planFake.event('account.upserted', account); window.__planFake.event('models.updated', all); }, [demoAccounts, demoModels]);

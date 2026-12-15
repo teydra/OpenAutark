@@ -1,9 +1,8 @@
-// The three plan buttons of the model setup (settings/ModelSetup.tsx: the first run and Settings › Models) –
-// "Claude plan", "Codex plan" and "Google plan" – each adding an account through plan-setup.ts (install if needed, sign in). The flow
+// The plan sign-in of the model setup's Claude, Codex and Antigravity tiles (settings/ModelSetup.tsx: the first run and
+// Settings › Models), each adding an account through plan-setup.ts (install if needed, sign in). The flow
 // and its line live in a module signal, not in the component, so a remount (the window crossing the phone layout)
 // keeps a sign-in the person is finishing in the browser; a finished flow asks the mounted setup to scan again.
-// 10.12.2026: the first run shows each as "Sign in" on the plan's own row (PlanSignIn), Settings as the buttons.
-// Owns: wiring the flow to the runtime, the accounts and refused-sign-in signals, timers and the window's focus, and the buttons.
+// Owns: wiring the flow to the runtime, the accounts and refused-sign-in signals, timers and the window's focus, and Start again.
 // Never: the flow's steps or texts (plan-setup.ts) or settings writes.
 
 import { useEffect, useRef } from 'preact/hooks';
@@ -12,7 +11,7 @@ import { rpc } from '../lib/rpc.ts';
 import { accounts, forgetSignInFailure, signInFailures } from '../lib/store.ts';
 import { openExternal } from '../lib/platform.ts';
 import { Button } from '../lib/ui.tsx';
-import { PLAN_LABELS, PLAN_PROVIDERS, startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider } from './plan-setup.ts';
+import { startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider } from './plan-setup.ts';
 import { planFlow } from './plan-status.ts';
 
 const PLAN_RPC: PlanEnv['rpc'] = {
@@ -76,27 +75,6 @@ export function usePlanRescan(onFinished: () => void, report: () => DetectionRep
     setupReport = ownReport;
     return () => { if (rescan === own) rescan = null; if (setupReport === ownReport) setupReport = () => null; };
   }, []);
-}
-
-/** "Claude plan", "Codex plan" and "Google plan"; busy on the running one only. */
-export function PlanButtons(props: { report: () => DetectionReport | null; disabled?: boolean }) {
-  const { running } = planFlow.value;
-  return (
-    <>
-      {PLAN_PROVIDERS.map((provider) => (
-        <Button key={provider} variant="secondary" class="small model-setup-plan" busy={running === provider} disabled={props.disabled}
-          onClick={() => startPlan(provider, props.report)}>{PLAN_LABELS[provider]}</Button>
-      ))}
-    </>
-  );
-}
-
-/** A plan's "Sign in" on its own row (the first run): the same flow as its button, busy while that flow runs. */
-export function PlanSignIn(props: { provider: PlanProvider; disabled?: boolean }) {
-  return (
-    <Button variant="secondary" class="small model-setup-plan" busy={planFlow.value.running === props.provider} disabled={props.disabled}
-      onClick={() => signInPlan(props.provider)}>Sign in</Button>
-  );
 }
 
 /** "Start again" under a sign-in whose wait ran out: the same plan's flow once more. */

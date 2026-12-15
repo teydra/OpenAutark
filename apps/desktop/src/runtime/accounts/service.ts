@@ -43,6 +43,7 @@ import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
 import { DismissedLogins, dismissalKeys, serverKey, whoseKey } from './dismissed.ts';
 import { ProviderFile } from './provider-file.ts';
+import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
 import { Adoption, CLI_PROVIDERS } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
 import { CliHomes, defaultLogin, loginDir, loginFiles, signedOut, whoIn, whoseLogin } from './cli-homes.ts';
@@ -230,11 +231,15 @@ export class AccountServiceImpl implements AccountServiceContract {
       if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.ensure(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
       return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true);
     }
+    const plan = input.planAccountId ? this.repo.get(input.planAccountId) : undefined;
+    // 15.12.2026: a key shown under one plan login – checked before its key reaches the vault; display only, no routing.
+    if (input.planAccountId && (plan?.auth !== 'cli' || !this.file || input.envVar !== undefined || !input.apiKey)) throw new WorkforceError('bad_request', 'A key can only stand under a plan login of this PC.');
+    if (plan && !keyFitsPlan(plan.provider, { provider, baseUrl: input.baseUrl?.trim() || undefined })) throw new WorkforceError('bad_request', `This key is not for the ${PROVIDER_NAMES[plan.provider]} plan.`);
     const connected = await connection({ ...input, label }, { env: this.env(), secrets: this.deps.secrets, as: options.as });
     const found = connected.auth === 'env' ? same.find((a) => a.auth === 'env' && a.envVar === connected.envVar) : undefined;
     if (found) return found; // one account per environment variable
     if (connected.auth === 'local' && connected.baseUrl) this.dismissed.delete(serverKey(provider, connected.baseUrl)); // added by hand again
-    if (this.file && connected.auth !== 'env' && !input.demoEngine) return this.file.add({ provider, label }, connected);
+    if (this.file && connected.auth !== 'env' && !input.demoEngine) return this.file.add({ provider, label, planAccountId: plan?.id }, connected);
     const account = this.save(this.blank(provider, { ...connected, label, ...(input.demoEngine ? { detected: true } : {}) }));
     void this.monitor.checkNow(account.id); // in the monitor's serial queue
     return account;

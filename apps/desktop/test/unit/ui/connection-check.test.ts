@@ -79,7 +79,7 @@ test('"Enter again" opens the form with what the connection had, and never sends
 
 test("the first run's card lists these connections, with both ways out on a failed one", () => {
   assert.match(source('onboarding/AiCard.tsx'), /<ModelSetup connections \/>/);
-  assert.match(source('settings/ModelSetup.tsx'), /props\.connections && accounts\.value\.filter\(.*\n.*<ConnectionRow /);
+  assert.match(source('settings/ModelSetup.tsx'), /props\.connections\s*\n?\s*\? <ConnectionRow /);
   const row = source('settings/ConnectionRow.tsx');
   assert.match(row, /label="Enter again"/);
   assert.match(row, /label="Remove"/);

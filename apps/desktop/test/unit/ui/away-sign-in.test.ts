@@ -129,6 +129,6 @@ test('the sheet: one button per plan, the texts the contract names, the result h
   assert.match(sheet, /<DialogActions message=/, 'the error sits in the reserved message line – nothing shifts');
   assert.match(read('ui/settings/ModelSetup.tsx'), /<SignInSheet \/>/);
   assert.match(read('ui/settings/ModelSetup.tsx'), /signInStarted\(added\.id, added\.provider, added\)/);
-  assert.match(read('ui/settings/AccountRow.tsx'), /signInStarted\(added\.id, added\.provider, added\)/);
+  assert.doesNotMatch(read('ui/settings/AccountRow.tsx'), /signInStarted/, 'another login of a plan is its tile in ModelSetup, not a row menu item');
   assert.match(read('ui/settings/account-actions.ts'), /signInStarted\(id, provider, result\)/);
 });

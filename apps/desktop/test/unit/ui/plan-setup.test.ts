@@ -306,14 +306,13 @@ test('Google plan: a second click names the sign-in this PC already has', async 
   assert.equal(h.views.at(-1)!.text, GOOGLE_ALREADY);
 });
 
-test('the model setup retains the plan buttons and the reserved sign-in link cell', () => {
+test('the model setup keeps one tile per provider and the reserved sign-in link cell', () => {
   const ui = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui');
   const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');
   assert.deepEqual(PLAN_LABELS, { claude: 'Claude plan', codex: 'ChatGPT plan', antigravity: 'Google plan' });
-  const actions = read('onboarding/plan-actions.tsx');
-  assert.ok(actions.includes('busy={running === provider}'), 'busy on the pressed button only');
+  assert.doesNotMatch(read('onboarding/plan-actions.tsx'), /PlanButtons|PlanSignIn/, 'the tiles replaced the plan buttons');
   const setup = read('settings/ModelSetup.tsx');
-  for (const part of ['<PlanButtons ', '>API key<', '>Local server<', '<SignInLink url=']) assert.ok(setup.includes(part), part);
+  for (const part of ['class="model-setup-tiles"', "'API key'", "'Local server'", 'aria-busy={working}', '<SignInLink url=']) assert.ok(setup.includes(part), part);
   assert.doesNotMatch(setup, /Add a connection|Best connected model/);
   const link = read('onboarding/sign-in-link.tsx');
   assert.ok(link.includes('class={`first-run-link inert${extra}`} aria-hidden="true">{OPEN_SIGN_IN}'), 'the placeholder holds the same text');
