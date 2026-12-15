@@ -16,7 +16,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Effort, ModelCaps, ModelInfo } from '../../shared/model/providers.ts';
-import { normalizeEffort, normalizeEfforts } from './efforts.ts';
+import { EFFORT_ORDER, normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { compareVersions, familyOf } from './family.ts';
 import { baseOf } from './aa-names.ts';
 
@@ -50,12 +50,21 @@ export function relCostOfPrices(inputPerM: number, outputPerM: number): number {
   return Math.round(Math.max(0, Math.min(1, blended / FULL_PRICE_PER_M)) * 1000) / 1000;
 }
 
+export interface AaDetail {
+  byEffort?: ModelInfo['aaByEffort'];
+  costByEffort?: ModelInfo['aaCostByEffort'];
+  taskCost?: number;
+  inputPerM?: number;
+  outputPerM?: number;
+}
+
 export interface PriorsData {
   version: string;
   categories: Record<string, string>;
   models: PriorEntry[];
   /** 08.12.2026 (model ratings feed): Artificial Analysis' intelligence index per model base (aa-names.ts baseOf) – the best effort variant – for every model AA rates; only the daily feed carries it. Beside our smarts, never replacing them. */
   aaIndex?: Record<string, number>;
+  aaDetails?: Record<string, AaDetail>;
 }
 
 /** Task categories the router knows (mode files use exactly these strings). */
@@ -154,6 +163,10 @@ export class Priors {
     return table[baseOf(bare)];
   }
 
+  aaDetailOf(model: string): AaDetail | undefined {
+    return this.data.aaDetails?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
+  }
+
   /** First entry whose pattern matches the provider model id (or `provider:model`). */
   forModel(model: string, id?: string): PriorEntry | undefined {
     const value = model.toLowerCase();
@@ -197,10 +210,30 @@ export class Priors {
     for (const [base, index] of Object.entries(table)) {
       if (/^[a-z0-9]{1,80}$/.test(base) && typeof index === 'number' && Number.isFinite(index) && index > 0 && index <= 100) aaIndex[base] = Math.round(index * 10) / 10;
     }
+    const aaDetails: Record<string, AaDetail> = Object.create(null);
+    for (const [base, detail] of Object.entries(raw.aaDetails ?? {})) {
+      if (!/^[a-z0-9]{1,80}$/.test(base) || !detail || typeof detail !== 'object') continue;
+      const clean: AaDetail = {};
+      const taskCost = price(detail.taskCost);
+      if (taskCost !== undefined) clean.taskCost = taskCost;
+      for (const effort of EFFORT_ORDER) {
+        const cost = price(detail.costByEffort?.[effort]);
+        if (cost !== undefined) (clean.costByEffort ??= {})[effort] = cost;
+        const score = detail.byEffort?.[effort];
+        if (typeof score === 'number' && score > 0 && score <= 100) (clean.byEffort ??= {})[effort] = Math.round(score * 10) / 10;
+      }
+      const input = price(detail.inputPerM), output = price(detail.outputPerM);
+      if (input !== undefined && output !== undefined) {
+        clean.inputPerM = input;
+        clean.outputPerM = output;
+      }
+      if (Object.keys(clean).length) aaDetails[base] = clean;
+    }
     return new Priors({
       version: typeof raw.version === 'string' ? raw.version : 'unknown',
       categories: raw.categories && typeof raw.categories === 'object' ? raw.categories as Record<string, string> : {},
       models,
+      ...(Object.keys(aaDetails).length ? { aaDetails } : {}),
       ...(Object.keys(aaIndex).length ? { aaIndex } : {}),
     });
   }

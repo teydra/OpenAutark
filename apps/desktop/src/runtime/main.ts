@@ -180,7 +180,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.
   void core.refreshDetection().then(() => { core.accountMonitor.activity(); return core.catalog.refresh({ startup: true }); }).catch((error) => log.warn('initial catalog refresh failed', { error: String(error) }));
 
-  // Claude Code and Codex learn new models with new versions: each updates shortly after start and every 6 h, then the catalog lists again.
+  // Plan CLIs learn new models with new versions: each checks shortly after start and every 2 h, then the catalog lists again.
   const offCliUpdate = keepClisCurrent({
     supervisor: core.supervisor, finder: core.finder, log, demo: options.fakeEngine, cwd: paths.temp,
     // A plan row that came from the company this PC's person works for (employee PC) is no use of the person's own CLI here: that

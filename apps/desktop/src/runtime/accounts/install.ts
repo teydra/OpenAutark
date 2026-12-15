@@ -34,7 +34,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { pwshDir } from '../engines/wf-shim.ts';
 
 /** npm's newest release, by name: an install and an update are the same command. */
-const NPM_PACKAGES = { codex: '@openai/codex@latest', 'gemini-cli': '@google/gemini-cli@latest', 'grok-cli': '@xai-official/grok@latest' } as const;
+export const NPM_PACKAGES = { codex: '@openai/codex@latest', 'gemini-cli': '@google/gemini-cli@latest', 'grok-cli': '@xai-official/grok@latest' } as const;
 export const INSTALL_FAILED: Readonly<Record<InstallableCli, string>> = {
   claude: 'Could not install Claude Code. Check your connection and try again.',
   codex: 'Could not install Codex. Check your connection and try again.',
@@ -93,11 +93,12 @@ export function kimiInstaller(platform: NodeJS.Platform, env?: NodeJS.ProcessEnv
 }
 
 /** `npm install -g <package>@latest` (Codex's and Grok Build's fallback install, Codex's npm update; Gemini CLI's only route); npm.cmd cannot be spawned without a shell – all arguments are constants, so cmd /c is safe. */
-export function npmInstaller(npm: Executable, platform: NodeJS.Platform, env?: NodeJS.ProcessEnv, pkg: string = NPM_PACKAGES.codex): InstallRoute {
+export function npmInstaller(npm: Executable, platform: NodeJS.Platform, env?: NodeJS.ProcessEnv, pkg: string = NPM_PACKAGES.codex, checkOnly = false): InstallRoute {
+  const args = checkOnly ? ['view', pkg, 'version'] : ['install', '-g', pkg];
   if (platform === 'win32' && npm.path.toLowerCase().endsWith('.cmd') && npm.command === npm.path) {
-    return { command: 'cmd.exe', env, args: ['/d', '/s', '/c', 'npm', 'install', '-g', pkg] };
+    return { command: 'cmd.exe', env, args: ['/d', '/s', '/c', 'npm', ...args] };
   }
-  return { command: npm.command, env, args: [...npm.prefixArgs, 'install', '-g', pkg] };
+  return { command: npm.command, env, args: [...npm.prefixArgs, ...args] };
 }
 
 /** Installs the CLI unless the finder already sees it; true when it was installed now. Throws INSTALL_FAILED when every route failed. */
