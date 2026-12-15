@@ -95,6 +95,8 @@ test('runtime.restart: a quit during the restart wins – nothing is started aga
   h.ready(h.children[0]);
   const restarting = h.host.restart();
   const quitting = h.host.stop('quit');
+  assert.equal(h.children[0].types().filter(t => t === 'shutdown').length, 1, 'join the pending shutdown');
+  assert.equal(h.timers.size, 1, 'one kill deadline');
   h.children[0].exit(0);
   await Promise.all([restarting, quitting]);
   assert.equal(h.children.length, 1);
@@ -110,6 +112,20 @@ test('runtime.restart: a quit during the restart wins – nothing is started aga
   assert.equal(c.children.length, 2);
   for (const { fn } of [...c.timers.values()]) fn(); // a leftover timer would fork a third process
   assert.equal(c.children.length, 2);
+});
+
+test('a late runtime restart cannot undo a quit, even while booting', async () => {
+  const h = harness();
+  h.host.start();
+  const child = h.children[0];
+  const stopped = h.host.stop('quit');
+  h.ask(child, 1, 'runtime.restart');
+  assert.deepEqual([...h.timers.values()].map(t => t.ms), [8000], 'only the stop timer remains');
+  child.exit();
+  await stopped;
+  await tick();
+  assert.equal(h.children.length, 1);
+  assert.equal(h.statuses.at(-1)?.state, 'stopped');
 });
 
 test('runtime.booting: a start that applies a restore gets the longer wait for ready, once', () => {

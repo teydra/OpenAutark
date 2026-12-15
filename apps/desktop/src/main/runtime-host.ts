@@ -80,7 +80,7 @@ export class RuntimeHost<P> {
   private restartTimer: unknown = null;
   private queued: Array<{ message: MainToRuntime; transfer?: P[] }> = [];
   private readonly sticky = new Map<string, MainToRuntime>(); // last value per main-produced event, and the power source
-  private exitWaiters: Array<() => void> = [];
+  private draining?: PromiseWithResolvers<void>;
   /** A restart is under way: the coming exit reports 'restarting' and start() follows. */
   private restartWanted = false;
   private restarting: Promise<void> | null = null;
@@ -138,6 +138,7 @@ export class RuntimeHost<P> {
    */
   restart(): Promise<void> {
     if (this.restarting) return this.restarting;
+    if (this.stopping) return this.draining?.promise ?? Promise.resolve();
     const run = (async () => {
       this.restartWanted = true;
       if (this.child) await this.drain('quit');
@@ -151,14 +152,16 @@ export class RuntimeHost<P> {
   }
 
   private async drain(reason: 'quit' | 'update'): Promise<void> {
+    if (this.stopping) return this.draining?.promise;
     this.stopping = true;
+    this.clear('bootTimer');
     this.clear('restartTimer');
     const child = this.child;
     if (!child) { this.deps.onStatus({ state: 'stopped' }); return; }
-    const exited = new Promise<void>(resolve => this.exitWaiters.push(resolve));
+    const exited = this.draining = Promise.withResolvers<void>();
     try { child.postMessage({ type: 'shutdown', reason }); } catch { /* channel already gone */ }
     const timer = this.timers.set(() => { try { child.kill(); } catch { /* gone */ } }, this.deps.stopTimeoutMs ?? 8000);
-    await exited;
+    await exited.promise;
     this.timers.clear(timer);
   }
 
@@ -203,6 +206,7 @@ export class RuntimeHost<P> {
     const message = parseRuntimeMessage(raw);
     if (!message) return;
     if (message.type === 'ready') {
+      if (this.stopping) return;
       if (message.token !== this.deps.token || message.protocol !== HOST_BRIDGE_PROTOCOL) {
         this.deps.logLine?.('runtime handshake failed (token or protocol mismatch)');
         child.kill();
@@ -260,9 +264,8 @@ export class RuntimeHost<P> {
     this.up = false;
     this.queued = [];
     this.clear('bootTimer');
-    const waiters = this.exitWaiters;
-    this.exitWaiters = [];
-    for (const wake of waiters) wake();
+    this.draining?.resolve();
+    this.draining = undefined;
     if (this.stopping) { this.deps.onStatus(this.restartWanted ? { state: 'restarting', inMs: 0 } : { state: 'stopped' }); return; }
     this.deps.logLine?.(`runtime exited with code ${code}`);
     this.scheduleRestart();
