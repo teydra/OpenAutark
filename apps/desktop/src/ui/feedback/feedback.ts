@@ -13,6 +13,7 @@ import { consumeNative, hasNativePort, onNative, requestNativeShot } from '../pw
 
 declare const __FEEDBACK_RECEIVER__: FeedbackTarget | null | undefined;
 declare const __APP_VERSION__: string | undefined;
+declare const __AUTARK_IOS_STORE_BUNDLE__: boolean | undefined;
 
 const RETRY_MS = 60_000;
 const DRAFT_KEY = 'feedback-draft';
@@ -21,6 +22,9 @@ const SIDE_MAX = 1600;
 
 const target = (): FeedbackTarget | null => (typeof __FEEDBACK_RECEIVER__ === 'object' && __FEEDBACK_RECEIVER__) || null;
 export const canSendFeedback = (): boolean => !iosStoreTextOnly() && target() !== null;
+// The App Store build carries no sender: with the flag set at build time esbuild drops sendFeedback and its Firebase host
+// (apps/ios/Tools/verify-store-ui.sh fails the upload if one is left).
+const send = typeof __AUTARK_IOS_STORE_BUNDLE__ !== 'undefined' && __AUTARK_IOS_STORE_BUNDLE__ ? null : sendFeedback;
 
 /** A report on its way. The field names are those of the outbox before 14.12.2026, so what it still holds goes too. */
 export interface Unsent { clientId: string; at: number; text: string; image?: string; images?: string[]; client: string; error?: string }
@@ -61,10 +65,10 @@ export function flush(run: typeof fetch = fetch): Promise<void> {
       again = false;
       for (const entry of await box.list()) {
         const to = target();
-        if (!to || iosStoreTextOnly()) break;
+        if (!to || !send || iosStoreTextOnly()) break;
         const image = entry.image ?? entry.images?.[0];
         try {
-          await sendFeedback(to, {
+          await send(to, {
             id: entry.clientId, at: entry.at, text: entry.text, device: entry.client,
             ...(image && image.length <= IMAGE_MAX ? { image } : {}),
             appVersion: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev',
