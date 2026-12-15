@@ -1,7 +1,7 @@
 // The composer's Plus menu and the Send button's right-click menu (owner 04.11.2026: "warum sind die eigentlich fast immer
-// ausgeblendet und ausgegraut?"): no entry is greyed out. With nothing to send, "Send as important" / "Send silently" set
-// the draft's level like /important and /silent (a second pick sets it back, the tick shows it); with a draft they send
-// at that level; in schedule mode they read "Schedule …". Task is always there – an empty field gets "/task ".
+// ausgeblendet und ausgegraut?"): no entry is greyed out. With nothing to send, "Send as important" sets
+// the draft's level like /important (a second pick sets it back, the tick shows it); with a draft it sends
+// at that level. There is no silent entry (owner 15.12.2026). Task is always there – an empty field gets "/task ".
 // F23 (16.11.2026): Photos & videos, Take photo (a phone's camera app), Record audio and Record video (composer/RecordBar.tsx).
 // Owns: these assertions only. Never: renders or calls a runtime.
 
@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { MessageLevel } from '../../../src/shared/model/chat.ts';
+import type { SendLevel } from '../../../src/ui/chat/composer/draft.ts';
 import { sendMenuItems, type SendActions } from '../../../src/ui/chat/composer/slash.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 
@@ -20,32 +20,29 @@ const read = (file: string) => readFileSync(path.join(UI, file), 'utf8');
 session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
 
 /** The menu for a draft at `level`; `content`: there is something to send. Records what a pick did. */
-function menu(level: MessageLevel, content: boolean) {
+function menu(level: SendLevel, content: boolean) {
   const done: string[] = [];
   const actions: SendActions = {
     level, setLevel: (next) => done.push(`level ${next}`),
-    ...(content ? { sendAs: (next: MessageLevel) => done.push(`send ${next}`) } : {}),
+    ...(content ? { sendAs: (next: SendLevel) => done.push(`send ${next}`) } : {}),
   };
   const items = sendMenuItems(actions);
   const pick = (label: RegExp) => { items.find((item) => label.test(item.label))!.onSelect(); return done; };
   return { items, pick };
 }
 
-test('with nothing to send no entry is greyed out: the levels set the draft, a second pick sets it back', () => {
+test('with nothing to send the entry is not greyed out: it sets the draft\'s level, a second pick sets it back', () => {
   const empty = menu('normal', false);
-  assert.deepEqual(empty.items.map((item) => item.label), ['Send as important', 'Send silently']);
+  assert.deepEqual(empty.items.map((item) => item.label), ['Send as important'], 'no silent entry');
   assert.ok(empty.items.every((item) => !item.disabled), 'nothing disabled');
   assert.deepEqual(empty.pick(/important/), ['level important']);
-  assert.deepEqual(menu('normal', false).pick(/silently/), ['level silent']);
   const important = menu('important', false);
-  assert.deepEqual(important.items.map((item) => Boolean(item.checked)), [true, false], 'the tick shows the draft\'s level');
+  assert.deepEqual(important.items.map((item) => Boolean(item.checked)), [true], 'the tick shows the draft\'s level');
   assert.deepEqual(important.pick(/important/), ['level normal'], 'a second pick: back to normal');
-  assert.deepEqual(menu('important', false).pick(/silently/), ['level silent']);
 });
 
-test('with a draft the levels send at once', () => {
+test('with a draft the entry sends at once', () => {
   assert.deepEqual(menu('normal', true).pick(/important/), ['send important']);
-  assert.deepEqual(menu('important', true).pick(/silently/), ['send silent']);
 });
 
 test('the Plus menu greys nothing out: Task is always there and fills "/task " into an empty field', () => {
@@ -56,7 +53,7 @@ test('the Plus menu greys nothing out: Task is always there and fills "/task " i
   const composer = read('chat/Composer.tsx');
   assert.doesNotMatch(composer, /canMakeTask/);
   assert.match(composer, /if \(!body\) composerFill\.value = \{ conversationId: chat\.id, text: '\/task ' \}/);
-  assert.match(composer, /level, setLevel: \(next: MessageLevel\) => updateDraft\(chat\.id, \{ level: next \}\)/);
+  assert.match(composer, /level, setLevel: \(next: SendLevel\) => updateDraft\(chat\.id, \{ level: next \}\)/);
 });
 
 test('Plus › Secret is the composer\'s secret mode above the text, no dialog', () => {

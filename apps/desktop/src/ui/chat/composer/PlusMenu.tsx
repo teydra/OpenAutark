@@ -2,7 +2,7 @@
 // (task_zz5dc291: the Android app reads its clipboard at the tap – pwa/clip-picture.ts), Record audio and Record
 // video (F23: composer/RecordBar.tsx above the field; a phone's video is the camera app's), Secret (the composer's
 // secret mode, settings/SecretRows.tsx), Task (turns the draft into a task; an empty field gets "/task " to write it),
-// and how the draft goes out – "Send as important", "Send silently" (the Send button's right-click menu has the same two,
+// and how the draft goes out – "Send as important" (the Send button's right-click menu has the same one,
 // slash.ts sendMenuItems). Owner 04.11.2026: no entry is ever greyed out.
 // While a take records or is transcribed the + turns into an × that cancels it (PlusCancel.tsx, feedback FCMWNSOZ
 // 20.11.2026) – one click, the menu stays closed.

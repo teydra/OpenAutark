@@ -7,8 +7,8 @@
 // the agent splits itself when it pays, owner 08.11.).
 // 04.12.2026 (A2): one composer, no variant – a task's room gets this whole composer with its frame and "+" menu; "+ › Task" there
 // makes a part of the task (composer/slash.ts). Only the first caret differs: a task's room never takes it from its view.
-// How a message goes out: /important, /silent, or the Plus menu's and the Send button's right-click menu's "Send as important",
-// "Send silently" (with nothing to send yet: the draft's level). Plus › Secret opens the secret mode (settings/SecretRows.tsx
+// How a message goes out: /important, or the Plus menu's and the Send button's right-click menu's "Send as important"
+// (with nothing to send yet: the draft's level). Plus › Secret opens the secret mode (settings/SecretRows.tsx
 // ChatSecretBar above the text: each row becomes a chip).
 // A reply shows its quote chip above the field (X or Esc cancels it) and goes out as `replyTo`.
 // A one-shot fill ("/task ") goes only into an empty composer – it never overwrites the person's draft.
@@ -24,7 +24,7 @@
 // Owns: input handling and when to send (the send itself: composer/send.ts). Never: message rendering or chat settings UI.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { ConversationSummary, MessageLevel } from '../../shared/model/chat.ts';
+import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { Icon, IconButton } from '../lib/ui.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { composerPlaceholder } from '../lib/chat-naming.ts';
@@ -38,7 +38,7 @@ import { SecretAttachments } from './SecretAttachments.tsx';
 import { ChatSecretBar } from '../settings/SecretRows.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { isTaskRoom } from './threads.ts';
-import { draftFor, flushDraft, setReply, updateDraft } from './composer/draft.ts';
+import { draftFor, flushDraft, setReply, updateDraft, type SendLevel } from './composer/draft.ts';
 import { sendDraft } from './composer/send.ts';
 import { addPending, isTranscribing, removePending } from './pending-sends.ts';
 import { joinPieces } from '../lib/take-pieces.ts';
@@ -168,10 +168,10 @@ export function Composer(props: { chat: ConversationSummary }) {
   };
 
   // The whole draft goes out – files, secrets, reply – also at another level (composer/send.ts).
-  const sendAs = (body: string, sentLevel: MessageLevel, id?: string) => sendDraft({ conversationId: chat.id, body, level: sentLevel, mentions: (sent) => mentionsIn(sent, chat), ...(id ? { id } : {}) });
+  const sendAs = (body: string, sentLevel: SendLevel, id?: string) => sendDraft({ conversationId: chat.id, body, level: sentLevel, mentions: (sent) => mentionsIn(sent, chat), ...(id ? { id } : {}) });
 
-  /** `sentLevel`: the Plus menu's "Send as important" / "Send silently" (no slash command then). */
-  const send = async (sentLevel?: MessageLevel) => {
+  /** `sentLevel`: the Plus menu's "Send as important" (no slash command then). */
+  const send = async (sentLevel?: SendLevel) => {
     if (preparingSend.current || record.held) return; // never sends without the take
     preparingSend.current = true;
     setSending(true); // also while a dictation is transcribed first (a second tap sends nothing twice)
@@ -190,7 +190,7 @@ export function Composer(props: { chat: ConversationSummary }) {
       setSending(false);
       fieldRef.current?.focus();
     };
-    const dispatch = (body: string, level: MessageLevel) => {
+    const dispatch = (body: string, level: SendLevel) => {
       // sendDraft shows its line and clears the composer synchronously (the chat outbox holds the line). The next draft
       // can send now; this request's eventual completion must not unlock a newer preparation.
       const pending = sendAs(body, level, early);
@@ -253,8 +253,8 @@ export function Composer(props: { chat: ConversationSummary }) {
 
   const controls = composerControls({ hasContent, dictating: isDictating, transcribing: transcribingHere });
   const sendActions = {
-    sendAs: controls.primary === 'send' ? (sentLevel: MessageLevel) => void send(sentLevel) : undefined,
-    level, setLevel: (next: MessageLevel) => updateDraft(chat.id, { level: next }),
+    sendAs: controls.primary === 'send' ? (sentLevel: SendLevel) => void send(sentLevel) : undefined,
+    level, setLevel: (next: SendLevel) => updateDraft(chat.id, { level: next }),
   };
   const sendMenu = useContextMenu(() => [{ items: sendMenuItems(sendActions) }]);
   const primary = <button type="button" class="send-button" aria-label="Send" {...sendMenu}

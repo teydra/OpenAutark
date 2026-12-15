@@ -109,8 +109,8 @@ test('marksFor: only the spans inside the sent text, moved to its start; a dicta
   assert.deepEqual(marksFor(text, mixed, 'hello Kodex'), { dictated: [{ start: 6, end: 11 }] });
   const slash = '/important call Kodex';
   assert.deepEqual(words('call Kodex', marksFor(slash, { uncertain: [unsure(slash, 'Kodex')] }, 'call Kodex')), ['Kodex']);
-  const short = '/silent t ';
-  assert.deepEqual(marksFor(short, { uncertain: [{ start: 8, end: 9, pct: 50, alts: [] }] }, 't'), { uncertain: [{ start: 0, end: 1, pct: 50, alts: [] }] },
+  const short = '/important t ';
+  assert.deepEqual(marksFor(short, { uncertain: [{ start: 11, end: 12, pct: 50, alts: [] }] }, 't'),{ uncertain: [{ start: 0, end: 1, pct: 50, alts: [] }] },
     'the body is the end of the text, not the first equal letters in the command');
   assert.equal(marksFor(text, undefined, 'hello'), undefined);
   assert.equal(marksFor(text, marks, 'other'), undefined);

@@ -1,5 +1,5 @@
-// Sending the composer's draft (split from Composer.tsx): Send, and /important or /silent with text
-// (composer/slash.ts) and the Plus menu's levels send the whole draft – the text (or the command's text), its
+// Sending the composer's draft (split from Composer.tsx): Send, /important with text
+// (composer/slash.ts) and the Plus menu's "Send as important" send the whole draft –the text (or the command's text), its
 // files (a held dictation piece too), secret handles, how it was dictated (SM8) and its hidden marks (B-082 `marks`, only
 // when it has some) and the message it replies to – at one level.
 // B-083 (owner 08.11.: "Die soll es einfach selbst erkennen"): no Ultra hint any more – the agent splits itself when it pays.
@@ -9,14 +9,12 @@
 // composer never waits on the network for it.
 // Einfach-Runde 29.11.2026: the draft becomes the outbox entry – the same object (`...saved`) with the id, the time and what
 // goes out added; no second copy of its fields is made.
-// The composer sends `silent: true` only for a silent message, never `silent: false`.
 // 16.11.2026: a key in the text is stored by the runtime before the message (runtime/secrets/text-capture.ts); the
 // message comes back with its handle, and one notice in the status line says so (message-keys.ts noteSavedKeys).
 // Owns: turning the draft into one outbox line. Never: parses commands (slash.ts), delivers, or renders.
 
 import { newId } from '../../../shared/ids.ts';
-import type { MessageLevel } from '../../../shared/model/chat.ts';
-import { clearDraft, draftFor, emptyDraft } from './draft.ts';
+import { clearDraft, draftFor, emptyDraft, type SendLevel } from './draft.ts';
 import { takeDraftSpeech } from './draft-speech.ts';
 import { marksFor } from './draft-marks.ts';
 import { queueLine } from '../pending-sends.ts';
@@ -25,7 +23,7 @@ export interface DraftSend {
   conversationId: string;
   /** The text to send: the draft's, or a level command's text. */
   body: string;
-  level: MessageLevel;
+  level: SendLevel;
   /** The agents the sent text @mentions (composer/target.ts mentionsIn). */
   mentions: (body: string) => string[];
   /** The message id of a line already shown while dictating (Composer.tsx). */

@@ -1,5 +1,5 @@
-// Per-chat composer drafts: text + attachments + the message level (B-050 K4: normal, important or
-// silent – in memory only, back to normal once sent), kept across navigation and
+// Per-chat composer drafts: text + attachments + the message level (B-050 K4: normal or
+// important – in memory only, back to normal once sent), kept across navigation and
 // persisted through ui.saveDraft (debounced 600 ms; flushed on chat switch/unload). Einfach-Runde 29.11.2026: a save the PC
 // has not answered is an entry of the page's outbox ('draft:<chat>', one per chat, the latest – lib/outbox.ts): it goes again after every
 // (re)connect with the draft as it is then (an attached take the runtime's blob clean-up waits for must reach the drafts
@@ -33,13 +33,16 @@ export interface SavedDrafts {
   draftFiles?: Record<string, Attachment[]>;
 }
 
+/** The levels a person can send at; silent is the agents' and the system's only. */
+export type SendLevel = Exclude<MessageLevel, 'silent'>;
+
 export interface Draft {
   /** Vault references only, persisted with the draft and kept across chat navigation. */
   secrets?: string[];
   text: string;
   attachments: Attachment[];
-  /** How loud the next message is (/important, /silent). */
-  level: MessageLevel;
+  /** How loud the next message is (/important). */
+  level: SendLevel;
   /** C6: the id of the message this draft answers (sent as `replyTo`). */
   replyTo?: string;
   /** B-082: unsure places and dictated parts of `text` as spans – in memory only, never saved. */

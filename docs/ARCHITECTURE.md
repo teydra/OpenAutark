@@ -409,10 +409,11 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   paid turn. Every human member (owner and people of the organisation, not the author) is notified by one rule
   (`delivery.ts` notifyHumans: the owner through the notification service, a person as a `person.notice` that
   `pwa/person-push.ts` sends to their devices). An @mention reaches exactly that member, from a quiet line too.
-* **Levels**: the person sends normal, important (`/important`) or silent (`/silent`; a silent line wakes nobody it
-  does not @mention – `chat/quiet-pickup.ts` lets the agent pick a person's quiet line up when idle). Agents write
-  `<chat>` blocks (§4.1 "Output only where addressed"); an agent's quiet line is nobody's to pick up. There is no
-  `chat.send` and no status line of an agent any more.
+* **Levels**: in the app the person sends normal or important (`/important`), never silent. A silent line (an
+  agent's, the system's, or a person's from `wf send --silent`) wakes nobody it does not @mention –
+  `chat/quiet-pickup.ts` lets the agent pick a person's quiet line up when idle. Agents write `<chat>` blocks (§4.1
+  "Output only where addressed"); an agent's quiet line is nobody's to pick up. There is no `chat.send` and no status
+  line of an agent any more.
 * **One id for a line on its way** (Schlank 26.11.2026): a Send puts the line into the page's chat outbox first
   (`ui/chat/pending-sends.ts` over the page's one outbox `ui/lib/outbox.ts`, IndexedDB – the feedback outbox and the
   held dictation pieces use it too) under a message id the page makes; the line is a normal `Message` of the chat's own list
