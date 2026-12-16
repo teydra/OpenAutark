@@ -35,7 +35,7 @@ const finishedAt = (task: Pick<Task, 'completedAt' | 'updatedAt'>): number => ta
 function place(into: Map<string, TaskView>, task: Task | TaskView, own: boolean): void {
   const known = into.get(task.id);
   if (!known || task.rev > known.rev || (own && task.rev === known.rev)) {
-    into.set(task.id, { conversationTitle: '', running: false, ...known, ...task, steps: [], progress: { done: 0, total: 0 } });
+    into.set(task.id, { conversationTitle: known?.conversationTitle ?? '', running: known?.running ?? false, ...task, steps: [], progress: { done: 0, total: 0 } }); // what a newer copy lacks was cleared
   }
   for (const step of (task as Partial<TaskView>).steps ?? []) place(into, step, false);
 }
