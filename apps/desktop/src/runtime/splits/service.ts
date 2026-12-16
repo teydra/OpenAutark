@@ -344,6 +344,8 @@ export class SplitServiceImpl implements SplitService {
     const { bus } = this.core.deps;
     const offs = [
       bus.on('work.state', (state) => { if (state.stopped) this.stopLive({}, WORK_STOPPED); }),
+      // A resumed task's queued parts start. Deferred: the spend check announces the task once before it pauses it.
+      bus.on('task.upserted', () => queueMicrotask(() => this.pump())),
       bus.on('agent.upserted', (agent) => {
         if (agent.archivedAt !== undefined) {
           this.stopLive({ agentId: agent.id }, `Stopped: ${agent.name} was archived.`);
