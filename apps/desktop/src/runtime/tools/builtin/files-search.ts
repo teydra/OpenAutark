@@ -49,7 +49,7 @@ export function nameMatcher(query: string): (name: string) => boolean {
   return (name) => pattern.test(name);
 }
 
-/** Up to LINES_PER_FILE lines of a text file that contain `needle` (lower case) and how many more there are; undefined: not text or no hit. */
+/** Up to `limit` lines of a text file that contain `needle` (lower case) and how many more there are; undefined: not text or no hit. */
 async function contentHits(file: string, needle: string, limit = LINES_PER_FILE): Promise<{ hits: Array<{ line: number; text: string }>; more: number } | undefined> {
   const info = await stat(file).catch(() => undefined);
   if (!info?.isFile() || info.size > CONTENT_BYTES) return undefined;
@@ -169,11 +169,11 @@ export async function walk(ctx: ToolContext, roots: readonly Root[], query: stri
         }
         if (!entry.isFile()) continue;
         if (!content) { if (matches(entry.name, false, full)) found.hits.push(show(full)); continue; }
-        const result = await contentHits(full, needle).catch(() => undefined);
+        const result = await contentHits(full, needle, Math.min(LINES_PER_FILE, max - found.hits.length)).catch(() => undefined);
         if (!result) continue;
         const name = show(full);
         for (const hit of result.hits) found.hits.push(`${name}:${hit.line}: ${redact(ctx, hit.text)}`);
-        if (result.more) found.hits.push(`${name}: +${result.more} more matching line${result.more === 1 ? '' : 's'} in this file (search that file with path, or read it with files.read fromLine)`);
+        if (result.more) found.hits[found.hits.length - 1] += `\n${name}: +${result.more} more matching line${result.more === 1 ? '' : 's'} in this file (search that file with path, or read it with files.read fromLine)`; // not a hit of its own: the limit and the header count matches
       }
     }
   }
@@ -195,7 +195,7 @@ function render(ctx: ToolContext, roots: readonly Root[], found: Found, args: Se
   const workspace = path.resolve(ctx.services.paths.workspace);
   const where = roots.map((root) => shown(workspace, root.dir)).map((name) => (name === '.' ? 'the workspace' : name)).join(' and ');
   const head = found.hits.length
-    ? `${found.hits.length} hit${found.hits.length === 1 ? '' : 's'} for "${args.query}" ${args.content ? 'inside files' : 'in names'} below ${where}:`
+    ? `${found.hits.length} hit${found.hits.length === 1 ? '' : 's'} shown for "${args.query}" ${args.content ? 'inside files' : 'in names'} below ${where}:`
     : `No ${args.content ? 'file contains' : 'name matches'} "${args.query}" below ${where}.`;
   const tail = (found.stopped ? `Stopped after ${found.stopped} – name a narrower path or query for more.` : `Looked at ${found.entries} entries.`)
     + (args.content ? ' Only text files up to 1 MB are searched inside.' : ''); // B-049 F8: the bound the description no longer names

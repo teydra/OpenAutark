@@ -44,7 +44,7 @@ test('without a path: the workspace first, then the home folder – app data, de
   try {
     const { error, lines } = await w.run({ query: 'alpha' });
     assert.equal(error, false, lines.join('\n'));
-    assert.equal(lines[0], `4 hits for "alpha" in names below the workspace and ${w.home}:`);
+    assert.equal(lines[0], `4 hits shown for "alpha" in names below the workspace and ${w.home}:`);
     assert.equal(lines[1], 'notes/plan-alpha.md', 'the workspace first, relative');
     assert.deepEqual(lines.slice(2, 5).sort(), [
       path.join(w.home, 'Documents', 'Projekt Alpha', 'alpha-brief.md'),
@@ -61,7 +61,7 @@ test('without a path, inside files: the home is searched too, but not its OneDri
   const w = world({ workspaceInHome: false });
   try {
     const { lines } = await w.run({ query: 'alpha target', content: true });
-    assert.equal(lines[0], `2 hits for "alpha target" inside files below the workspace and ${w.home}:`);
+    assert.equal(lines[0], `2 hits shown for "alpha target" inside files below the workspace and ${w.home}:`);
     assert.equal(lines[1], 'notes/plan-alpha.md:1: Alpha target in the workspace');
     assert.equal(lines[2], `${path.join(w.home, 'Documents', 'Projekt Alpha', 'alpha-brief.md')}:2: The Alpha target: three clients`);
     assert.ok(!lines.join('\n').includes('OneDrive'));
@@ -76,7 +76,7 @@ test('a path keeps the search there: the workspace alone names the home as the w
     assert.equal(only.lines[0], 'No name matches "brief" below the workspace.');
     assert.equal(only.lines.at(-1), `That was only the workspace. This whole PC is mine to search – e.g. path "${w.home}".`);
     const docs = await w.run({ query: 'alpha', path: path.join(w.home, 'Documents') });
-    assert.equal(docs.lines[0], `2 hits for "alpha" in names below ${path.join(w.home, 'Documents')}:`);
+    assert.equal(docs.lines[0], `2 hits shown for "alpha" in names below ${path.join(w.home, 'Documents')}:`);
     const home = (await w.run({ query: 'alpha', path: w.home })).lines.join('\n');
     assert.ok(home.includes('alpha-brief.md') && home.includes('notes/plan-alpha.md'), home);
     assert.ok(!home.includes('alpha-cache') && !home.includes('alpha-lib'), home);
@@ -86,6 +86,26 @@ test('a path keeps the search there: the workspace alone names the home as the w
     assert.match(appData.lines.join('\n'), /alpha-cache\.txt/, 'named as path, app data is searched');
     const file = await w.run({ query: 'clients', path: path.join(w.home, 'Documents', 'Projekt Alpha', 'alpha-brief.md') });
     assert.match(file.lines[0], /^1 line of .*alpha-brief\.md contain "clients":$/);
+  } finally { w.cleanup(); }
+});
+
+test('inside a folder the hit limit holds within and across files, and only shown matches are counted', async () => {
+  const w = world();
+  try {
+    const logs = path.join(w.workspace, 'logs');
+    mkdirSync(logs);
+    writeFileSync(path.join(logs, 'a.log'), 'warn\n'.repeat(20));
+    const one = (await w.run({ query: 'warn', path: 'logs', content: true, limit: 2 })).lines;
+    assert.equal(one[0], '2 hits shown for "warn" inside files below logs:', one.join('\n'));
+    assert.deepEqual(one.slice(1, 3), ['logs/a.log:1: warn', 'logs/a.log:2: warn']);
+    assert.match(one[3], /^logs\/a\.log: \+18 more matching lines /);
+    assert.equal(one.length, 5, one.join('\n'));
+    writeFileSync(path.join(logs, 'a.log'), 'warn\nwarn\n');
+    writeFileSync(path.join(logs, 'b.log'), 'warn\n'.repeat(5));
+    const two = (await w.run({ query: 'warn', path: 'logs', content: true, limit: 3 })).lines;
+    assert.equal(two[0], '3 hits shown for "warn" inside files below logs:', two.join('\n'));
+    assert.deepEqual(two.slice(1, 4), ['logs/a.log:1: warn', 'logs/a.log:2: warn', 'logs/b.log:1: warn']);
+    assert.match(two[4], /^logs\/b\.log: \+4 more matching lines /);
   } finally { w.cleanup(); }
 });
 
