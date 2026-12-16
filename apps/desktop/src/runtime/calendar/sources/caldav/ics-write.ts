@@ -88,9 +88,13 @@ function scope(text: string): { before: string[]; event: Scoped[]; after: string
 
 const join = (lines: readonly string[]) => `${lines.map(foldLine).join('\r\n')}\r\n`;
 
-/** Whether the entry is (part of) a series: an RRULE, RDATE or RECURRENCE-ID on a VEVENT. */
+/** Whether the entry is (part of) a series: an RRULE, RDATE or RECURRENCE-ID on a VEVENT (a VTIMEZONE has rules of its own). */
 export function isSeries(text: string): boolean {
-  return unfold(text).some((line) => /^(?:RRULE|RDATE|RECURRENCE-ID)[;:]/i.test(line));
+  let inEvent = false;
+  return unfold(text).some((line) => {
+    if (/^(?:BEGIN|END):VEVENT\s*$/i.test(line)) inEvent = /^BEGIN/i.test(line);
+    return inEvent && /^(?:RRULE|RDATE|RECURRENCE-ID)[;:]/i.test(line);
+  });
 }
 
 /** What `rewriteEvent` changes: an undefined field stays as it is; '' clears a text; the times change together (startAt and endAt). */
