@@ -32,8 +32,8 @@
    "minApp": "0.3.57"
   },
   "prompts/standard.md": {
-   "v": 58,
-   "sha256": "c4a298b60ef1d28e98a08cbfb171fc646e8521aaaa5ff0ef9e53830094c23dca",
+   "v": 59,
+   "sha256": "c52153e371c8f9418e03fd7e3798a7b2d1a7990831c43ccc0218183e68184994",
    "minApp": "0.3.60"
   },
   "security/secure/accounts.md": {
@@ -252,9 +252,9 @@
    "minApp": "0.3.57"
   },
   "skills/head-of-staff/SKILL.md": {
-   "v": 4,
-   "sha256": "b2fc2955925c35dd7eed05363521c9f940d2f39ead76c66d846232d51b2fb93e",
-   "minApp": "0.3.57"
+   "v": 5,
+   "sha256": "f50ba4ef3ff87062241a8aaa7db82b87b5115f9a7bfde83d8e33c3c4c2c7175e",
+   "minApp": "0.3.61-dev.1"
   },
   "skills/human-minimal-handoff/SKILL.md": {
    "v": 2,
