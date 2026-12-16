@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.61
+- Phone: when a smaller copy of a video plays, one short line explains why and how to get the full video. Where available, "Save to phone" saves the full file and says "Saved to Downloads" on Android. The player's broken "Download" option is gone. Nothing from an older version has to be repaired.
+
 ## 0.3.60
 - An agent's profile lists its chats, and its open system prompt shows every text that acts on it.
 - No model picker in chats: the agent's model decides. The AI's prompt has short hints on when a model or effort change is worth it.
