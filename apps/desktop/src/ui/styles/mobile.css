@@ -54,6 +54,11 @@
   .mobile-shell > .mobile-top .frame-header-cell { width: 36px; }
   .mobile-shell > .mobile-top .frame-header-cell.slot > .profile-button { width: 36px; height: 36px; padding: 3px; }
   .mobile-shell > .mobile-top:has(.frame-header-search) .frame-header-end > .frame-header-cell:not([data-cell=search], [data-cell=profile]) { display: none; }
+  /* S9 16.12.2026 ("Setti…", "Gen…": 58 px for the title): the title takes its padding's room, a smaller size and a
+     second line before it is cut – "Settings", "General", "Feedback" stay whole on one line, "Skills & memory" on two */
+  .mobile-shell .frame-header.zone-phone .frame-header-title { height: auto; grid-template-rows: auto; padding-right: 0; }
+  .mobile-shell .frame-header.zone-phone .frame-header-line { padding-left: 4px; }
+  .mobile-shell .frame-header.zone-phone .frame-header-text { font-size: calc(16px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 }
 /* the status line: in the flow between the top row (a pushed screen's own row too) and the body – it takes its own
    height, pushes the body down and covers nothing; its text wraps instead of being cut (owner 28.11.2026, Juri's run) */

@@ -24,7 +24,7 @@ import type { MenuItem, MenuSection } from '../lib/ui.tsx';
 import { avatarInitials } from '../../shared/text/avatar-looks.ts';
 import { isMobile, settings } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
-import { comboLabel } from '../lib/hotkeys.ts';
+import { shortcutHint } from '../lib/hotkeys.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -41,8 +41,8 @@ import { QuotaRail } from './QuotaRail.tsx';
 /** The command palette's Feedback: a screenshot, then the feedback page. */
 export { openFeedback };
 
-const ITEMS: MenuItem[] = [
-  { label: 'Settings', hint: comboLabel('mod+,'), onSelect: () => go.settings() },
+const items = (): MenuItem[] => [ // read when shown: isMobile is set after this module loads
+  { label: 'Settings', hint: shortcutHint('mod+,'), onSelect: () => go.settings() },
 ];
 
 /** The companies on this PC (Settings' list too, settings-lists.ts), kept between openings: the menu opens at its full height. */
@@ -107,7 +107,7 @@ function phoneSections(list: PhoneCompany[]): MenuSection[] {
     checked: company.current,
     onSelect: () => { if (!company.current) switchCompany(company.id); },
   }));
-  return [{ items: [...rows, ADD_COMPANY] }, { items: ITEMS }];
+  return [{ items: [...rows, ADD_COMPANY] }, { items: items() }];
 }
 
 export function ProfileButton(props: { size?: number; placement?: 'right-end' | 'bottom-end' }) {
@@ -165,7 +165,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
             {isMobile.value && <div class="profile-quota"><QuotaRail /></div>}
           </>
         }
-        sections={phone ? phoneSections(phoneCompanies.value) : [...companySections(companies.value, setActing), { items: ITEMS }]}
+        sections={phone ? phoneSections(phoneCompanies.value) : [...companySections(companies.value, setActing), { items: items() }]}
       />
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting, false)}</span></div>}

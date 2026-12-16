@@ -5,7 +5,7 @@
 // Owns: one keydown listener and the shortcut registry. Never: handles keys inside inputs
 // unless the combo uses mod (plain letters always belong to the focused field).
 
-import { os } from './platform.ts';
+import { isMobile, os, platform } from './platform.ts';
 
 type Handler = (event: KeyboardEvent) => void;
 /** What the shortcuts list says; `shown` false leaves it out where the key does nothing. */
@@ -59,3 +59,6 @@ export function comboLabel(combo: string, mac = os === 'mac'): string {
     return part.length === 1 ? part.toUpperCase() : part;
   }).join(mac ? '' : '+');
 }
+
+/** A menu's shortcut label, only where there is a keyboard: a phone shows none (S9, 16.12.2026: "Ctrl+," beside Settings). */
+export const shortcutHint = (combo: string): string | undefined => platform === 'desktop' || !isMobile.value ? comboLabel(combo) : undefined;

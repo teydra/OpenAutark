@@ -33,7 +33,7 @@ import type { PaletteActionId } from './gates.ts';
 import { openFeedback } from './ProfileMenu.tsx';
 import { toggleSidebar } from './WindowBar.tsx';
 import { resumeAllWork, stopAllWork, watchWorkStop, workStop } from './work-stop.ts';
-import { comboLabel } from '../lib/hotkeys.ts';
+import { shortcutHint } from '../lib/hotkeys.ts';
 import type { CallScope } from '../../shared/model/call-live.ts';
 import { toastError } from '../lib/toasts.ts';
 import { startScoped } from '../calls/call-live-store.ts';
@@ -80,7 +80,7 @@ function buildEntries(): Entry[] {
   const agentEntries: Entry[] = agents.value
     .filter((agent) => !agent.archivedAt)
     .map((agent) => ({ id: `g:${agent.id}`, group: 'Agents', label: agent.name, hint: agent.role, icon: 'user', run: () => go.agent(agent.id) }));
-  const settingsEntry: Entry = { id: 's:settings', group: 'Settings', label: 'Settings', hint: comboLabel('mod+,'), icon: 'gear-six', run: () => go.settings() };
+  const settingsEntry: Entry = { id: 's:settings', group: 'Settings', label: 'Settings', hint: shortcutHint('mod+,'), icon: 'gear-six', run: () => go.settings() };
   const pages: Entry[] = visibleSections(can).map((section) => ({ id: `s:${section.id}`, group: 'Settings', label: section.title, hint: 'Settings', icon: section.icon, run: () => go.settings(section.id) }));
   return [...actions, ...callEntries(), ...chats, ...agentEntries, settingsEntry, ...pages];
 }
