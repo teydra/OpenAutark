@@ -97,7 +97,7 @@ export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agent
     const file = home ? services.agentCore!.homes!.instructionsIn(home).find((item) => item.route === value) : undefined;
     return file ? paged(`${externalMarker({ kind: 'project', folder: 'my home project' })}\n\n${file.text}`, page) : gone();
   }
-  if (prefix === 'note' || /\.md$/i.test(id)) return paged(noteText(services, tree, agentId, prefix === 'note' ? value : id), page);
+  if (prefix === 'note' || (prefix !== 'skill' && /\.md$/i.test(id))) return paged(noteText(services, tree, agentId, prefix === 'note' ? value : id), page);
   const name = prefix === 'skill' ? value : id;
   const skill = services.skills.get(name, agentId) ?? gone();
   const opened = paged(skill.body, page);
