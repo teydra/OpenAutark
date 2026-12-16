@@ -36,6 +36,7 @@ public final class PhoneRoutesTest {
         todoRoutes();
         dueNotices();
         noticeCounts();
+        noticeReplies();
         System.out.println(assertions + " phone route, notice and badge assertions passed.");
     }
 
@@ -84,6 +85,14 @@ public final class PhoneRoutesTest {
         check(PhoneRoutes.noticeCount("chat:old", 0) == 2); // a notice from a build before counting represented one message
         check(PhoneRoutes.noticeCount("chat:many", Integer.MAX_VALUE) == Integer.MAX_VALUE);
         check(PhoneRoutes.noticeCount("task:t1", Integer.MAX_VALUE) == 1);
+    }
+
+    /** Round 19c: a chat's notice has a Reply field for its own chat; a to-do's, the due notice and an id a route cannot carry have none. */
+    private static void noticeReplies() {
+        check("abc".equals(PhoneRoutes.replyChat(PhoneRoutes.tag(null, "abc", null))), "a chat's notice answers its chat");
+        check(PhoneRoutes.replyChat(PhoneRoutes.tag(null, "abc", "t1")) == null, "a to-do's notice has its buttons, no Reply");
+        check(PhoneRoutes.replyChat("due") == null && PhoneRoutes.replyChat("notice") == null && PhoneRoutes.replyChat(null) == null, "no chat, no Reply");
+        check(PhoneRoutes.replyChat("chat:a'b") == null && PhoneRoutes.replyChat("chat:") == null, "an id a route cannot carry: no Reply");
     }
 
     private static void check(boolean value) { assertions++; if (!value) throw new AssertionError("Unexpected result " + assertions); }

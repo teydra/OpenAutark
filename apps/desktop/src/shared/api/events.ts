@@ -110,6 +110,8 @@ export interface EventMap {
     buttons?: string[];
     /** Only for PC windows ('pc') or only for phones ('phone'; a phone's copy held while the person is at the PC, notify/service.ts); absent: all. */
     to?: 'pc' | 'phone';
+    /** The chat (`conversationId`) or to-do (`taskId`) was read or handled elsewhere: the phone's app closes its notice (runtime/pwa/read-clear.ts). */
+    clear?: boolean;
   };
   /** MP7: agents' computer use on this PC (at most one per second) and the person's Stop/Resume (topic: system). */
   'computer.activity': ComputerActivityState;

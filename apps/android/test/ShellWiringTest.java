@@ -109,6 +109,13 @@ public final class ShellWiringTest {
         String build = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "build.ps1")), StandardCharsets.UTF_8);
         check(gradle.contains("assets.srcDir('build/generated/ui')") && build.contains("@('scripts/build.mjs', '--only', 'ui')") && build.contains("'app/build/generated/ui'")
                 && build.contains("(Join-Path $uiAssets 'ui')") && build.contains("'assets/ui/index.html'"), "build.ps1 bundles the interface as assets/ui and a release checks its index.html");
+        // Round 19c: read or done elsewhere closes the notice here (the PC's 'notify' with clear); a chat's notice has a Reply field.
+        String notices = source("AppNotices.java"), reply = source("NoticeReply.java");
+        check(notices.contains("Boolean.TRUE.equals(data.get(\"clear\"))") && notices.contains("cancel(context, PhoneRoutes.tag(null, Json.str(data, \"conversationId\"), Json.str(data, \"taskId\")));"), "a clear cancels that chat's or to-do's notice");
+        check(notices.indexOf("data.get(\"clear\")") < notices.indexOf("PhoneRoutes.forNotice("), "a clear never shows a notice");
+        check(notices.contains("builder.addAction(NoticeReply.action(app, chat, tag));") && manifest.contains("<receiver android:name=\".NoticeReply\" android:exported=\"false\" />"), "a chat's notice carries the Reply action, its receiver is private");
+        check(reply.contains("addRemoteInput(") && reply.contains("FLAG_MUTABLE") && reply.contains("link.call(\"messages.send\", Json.map(\"conversationId\", conversationId, \"body\", text.toString(), \"clientId\"")
+                && reply.contains("AppNotices.cancel(app, tag)"), "the typed text goes as a chat line over the link; the notice goes once the PC took it");
         System.out.println(assertions + " shell wiring assertions passed.");
     }
 

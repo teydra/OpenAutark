@@ -32,8 +32,8 @@
    "minApp": "0.3.57"
   },
   "prompts/standard.md": {
-   "v": 60,
-   "sha256": "2f796180905dc277dd03b6ba6ebafcf9a9082773c4210200fa70a7650c2dcbf0",
+   "v": 61,
+   "sha256": "2ffe3376514dac3e2a06e80339eff276c803f581237ac56c9b41905968b405d5",
    "minApp": "0.3.60"
   },
   "security/secure/accounts.md": {

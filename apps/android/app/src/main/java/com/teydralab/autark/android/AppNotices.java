@@ -5,7 +5,8 @@
 // app clears them. Each bundled chat carries its number of messages for the launcher's icon badge; a task is one
 // outstanding notice. A notice with its own tag and closeAfterMs (the PC's due notice, "3 to-dos due", built once by the
 // runtime) replaces the one under that tag and goes by itself. A one-tap ask (the PC's `buttons`, up to three) shows them as
-// its actions; a tap answers the to-do without opening the app (NoticeAnswer). Asks once for the notification permission on Android 13+. Also the look every notification of the
+// its actions; a tap answers the to-do without opening the app (NoticeAnswer). A chat's notice has a Reply field (NoticeReply).
+// A 'notify' with `clear` (read or done elsewhere, runtime/pwa/read-clear.ts) takes that chat's or to-do's notice away. Asks once for the notification permission on Android 13+. Also the look every notification of the
 // app shares (branded: the Autark mark res/drawable/ic_stat_autark, which Android tints for light and dark bars, and the
 // Autark orange in the shade). A ring ('notify' of kind 'call') is CallNotice's. Never: shows anything while the app is
 // open, or a route that is not one of the phone UI's places.
@@ -54,6 +55,10 @@ public final class AppNotices {
     /** One 'notify' event's data ({kind, title, body, conversationId?, taskId?, toast?, route?, tag?, closeAfterMs?}) from the PC. */
     public static void event(Context context, Map<String, Object> data) {
         if ("call".equals(Json.str(data, "kind"))) { CallNotice.show(context, data); return; }
+        if (Boolean.TRUE.equals(data.get("clear"))) { // read or handled elsewhere (runtime/pwa/read-clear.ts): its notice goes
+            cancel(context, PhoneRoutes.tag(null, Json.str(data, "conversationId"), Json.str(data, "taskId")));
+            return;
+        }
         String route = PhoneRoutes.forNotice(Json.str(data, "kind"), data.get("toast"), Json.str(data, "conversationId"), Json.str(data, "route"));
         if (route == null) return;
         String tag = PhoneRoutes.tag(Json.str(data, "tag"), Json.str(data, "conversationId"), Json.str(data, "taskId"));
@@ -86,6 +91,8 @@ public final class AppNotices {
         for (int i = 0; taskId != null && i < buttons.size() && i < 3; i++) {
             if (buttons.get(i) instanceof String label) builder.addAction(new Notification.Action.Builder(null, label, NoticeAnswer.tap(app, taskId, label, tag)).build());
         }
+        String chat = PhoneRoutes.replyChat(tag); // a chat's notice: a Reply field that sends the line without opening the app
+        if (chat != null) builder.addAction(NoticeReply.action(app, chat, tag));
         try { manager.notify(tag, ID, builder.build()); } catch (RuntimeException error) { /* notifications not allowed */ }
     }
 
