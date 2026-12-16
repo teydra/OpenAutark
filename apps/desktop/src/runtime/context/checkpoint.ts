@@ -1,7 +1,7 @@
 // checkpoint(): the portable Handoff a split part starts from (splits/fork.ts) – goal, what is verified (done pieces,
-// plan lines with ✓, evidence), what is open, the next concrete step, artefacts (evidence refs, attachments and file
+// evidence), what is open, the next concrete step, artefacts (evidence refs, attachments and file
 // blocks of recent messages) and the known facts of the task.
-// Owns: deriving those fields from the task row, its plan, facts and result, and the last messages.
+// Owns: deriving those fields from the task row, its facts and result, and the last messages.
 // Never: copies whole conversations or reasoning, or marks anything verified that the task row does not record as done.
 
 import path from 'node:path';
@@ -76,11 +76,6 @@ export function buildCheckpoint(services: RuntimeServices, input: { agentId: str
     if (piece.status === 'done') verified.push(`Piece done: ${excerpt(piece.title, 160)}${piece.result?.summary ? ` – ${excerpt(piece.result.summary, 160)}` : ''}`);
     else if (piece.status !== 'dropped') open.push(`Piece: ${excerpt(piece.title, 160)}${piece.status !== 'open' ? ` (${piece.status})` : ''}`);
   }
-  const plan = task.ledger?.plan ?? [];
-  for (const line of plan) {
-    if (line.startsWith('✓')) verified.push(`Plan done: ${excerpt(line.replace(/^✓\s*/, ''), 160)}`);
-    else open.push(`Plan: ${excerpt(line, 160)}`);
-  }
   if (task.result) {
     verified.push(`Result (${task.result.verification.replace(/_/g, ' ')}): ${excerpt(task.result.summary, 300)}`);
     for (const item of task.result.evidence.slice(0, 8)) verified.push(`Evidence – ${item.kind}: ${excerpt(item.label, 160)}${item.ref ? ` (${item.ref})` : ''}`);
@@ -91,11 +86,9 @@ export function buildCheckpoint(services: RuntimeServices, input: { agentId: str
   if (human && human.createdAt >= task.createdAt) open.push(`Latest request in the chat: ${excerpt(human.body, 300)}`);
 
   const ledger = task.ledger ?? {};
-  const firstOpenLine = plan.find((line) => !line.startsWith('✓'));
   let next: string;
   if (done) next = task.status === 'done' ? 'Report the result and set up follow-ups.' : 'Nothing – the task was dropped.';
   else if (task.waitingOn) next = `Check whether this is resolved: ${excerpt(task.waitingOn.why, 160)}.`;
-  else if (firstOpenLine) next = excerpt(firstOpenLine, 200);
   else next = task.doneWhen ? 'Finish the work, check the done-condition and finish the task with evidence.' : 'Do the work and finish the task with evidence.';
 
   const constraints: string[] = [];

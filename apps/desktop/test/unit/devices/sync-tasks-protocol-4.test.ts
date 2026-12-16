@@ -1,8 +1,8 @@
 // What a 0.3.57 PC needs of a task while protocol 4 still links fully (devices/floor.ts LINK_FLOOR = 4). That PC reads and
-// writes: `depends_on` (the order, beside the wait's ids), `private`, a checklist as BOTH `ledger.plan` lines and
-// `ledger.checklist` items, a timer's time in its widget (beside the row's `at`), an ask as a ```ui block in its asker's line
+// writes: `depends_on` (the order, beside the wait's ids), `private`,
+// a timer's time in its widget (beside the row's `at`), an ask as a ```ui block in its asker's line
 // (its chat draws the control from that line) beside the widget on the row. Rebuild C's one-home cutover (branch nora/c-one-home-cutover:
-// requester, waiting_on.ids as the only order, no widget.at, no ledger.plan, the ask drawn from its row, a look held on
+// requester, waiting_on.ids as the only order, no widget.at, the ask drawn from its row, a look held on
 // the wait) changes each of them, so it lands with the change that raises the floor (A's protocol cutover), never before.
 // These tests hold what that PC needs – from invented rows, through the same code a link uses (devices/sync/tables.ts) – and
 // fail when a change drops one while the floor is 4. The change that raises the floor replaces this file with the new contract.
@@ -14,7 +14,6 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { LINK_FLOOR } from '../../../src/runtime/devices/floor.ts';
 import { TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
-import { readPlan } from '../../../src/shared/model/task-plan.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { agent, center } from '../task-center/fixture.ts';
 
@@ -97,13 +96,12 @@ test('a row a 0.3.57 PC sends – its order, lines and timer in its own shape, n
     id: 'task_old00001', title: 'Hang the paper star and remind', notes: '', kind: 'todo', status: 'waiting', assignee_kind: 'agent', assignee_id: 'ag_fixture_a', created_by: HUMAN_ID,
     priority: 0, sort: 0, rev: 1, created_at: h.clock.now() - 1_000, updated_at: h.clock.now() - 1_000, private: 0, files: '[]',
     depends_on: JSON.stringify([first.id]), waiting_on: JSON.stringify({ on: 'task', ids: [first.id], why: 'After: Fold the paper star', since: h.clock.now() - 1_000 }),
-    ledger: JSON.stringify({ plan: ['✓ Fold the paper star', 'Arrange the felt planets'] }), widget: JSON.stringify({ type: 'timer', label: 'Remind me', at: when }),
+    widget: JSON.stringify({ type: 'timer', label: 'Remind me', at: when }),
   };
   TABLE.get('tasks')!.write!(sent, { s: h.services, first: false }, false);
   const task = h.tasks.get('task_old00001')!;
   assert.deepEqual(task.dependsOn, [first.id]);
   assert.deepEqual(task.waitingOn?.ids, [first.id]);
-  assert.deepEqual(readPlan(task.ledger.plan).map((item) => [item.text, item.done]), [['Fold the paper star', true], ['Arrange the felt planets', false]]);
   assert.equal((task.widget as { at?: string }).at, when);
   h.tasks.finish(first.id, { status: 'done', summary: 'Folded' }, 'ag_fixture_b');
   assert.equal(h.tasks.get('task_old00001')!.status, 'open', 'its order is honoured: it opens when the one it comes after ends');

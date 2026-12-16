@@ -38,6 +38,7 @@ import { sql as creditOwner } from './migrations/137-credit-owner.ts';
 import { sql as syncUnitsLogical } from './migrations/138-sync-units-logical.ts';
 import { sql as splitNotify } from './migrations/143-split-notify.ts';
 import { sql as pendingDeliveries } from './migrations/144-pending-deliveries.ts';
+import { sql as taskPlanGone } from './migrations/145-task-plan-gone.ts';
 import { sql as feed } from './migrations/142-feed.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
 import { sql as runInitiatorSource } from './migrations/140-run-initiator-source.ts';
@@ -106,6 +107,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 142, name: 'feed', sql: feed }, // the sync is one change list per device (devices/sync/feed.ts)
   { version: 143, name: 'split-notify', sql: splitNotify },
   { version: 144, name: 'pending-deliveries', sql: pendingDeliveries },
+  { version: 145, name: 'task-plan-gone', sql: taskPlanGone },
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

@@ -26,7 +26,7 @@ import { repeatText } from '../../shared/model/repeat.ts';
 import { giverOf, namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
-import { checklistSuffix, taskAge, renderTask } from './task-text.ts';
+import { taskAge, renderTask } from './task-text.ts';
 
 export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'settings'> & Partial<Pick<RuntimeServices, 'chats' | 'people' | 'db'>>;
 
@@ -129,8 +129,6 @@ function nextOfPerson(open: Task[], zone: string, now: number): string {
 export function questLine(quest: TaskView, me: string, names: NoteNames, now: number, nextNote?: NextNote, showAge = true): string {
   const open = quest.steps.filter((todo) => !isFinished(todo.status));
   const parts = [excerpt(quest.title, 100), quest.id];
-  const checklist = checklistSuffix(quest);
-  if (checklist) parts.push(checklist.slice(3));
   const owner = ownerOf(quest);
   if (owner !== me) parts.push(`${names.nameOf(owner)}'s`);
   else { const from = fromWords(quest, me, names); if (from) parts.push(from.slice(3)); } // a quest given to me says from whom (A4)
@@ -183,7 +181,7 @@ export function myQuestsSection(s: QuestDeps, agentId: string, zone: string, sho
   if (other.length) {
     lines.push('Other:');
     for (const task of other.slice(0, OTHER_MAX)) {
-      lines.push(`- ${task.id} · ${todoState(task, names, now)} · ${excerpt(task.title, 100)}${fromWords(task, agentId, names)}${showAge ? ` · ${taskAge(task, zone, now)}` : ''}${checklistSuffix(task)}`);
+      lines.push(`- ${task.id} · ${todoState(task, names, now)} · ${excerpt(task.title, 100)}${fromWords(task, agentId, names)}${showAge ? ` · ${taskAge(task, zone, now)}` : ''}`);
     }
     if (other.length > OTHER_MAX) lines.push(`(+${other.length - OTHER_MAX} more – tasks.list)`);
   }
@@ -226,7 +224,7 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
   const head = `${excerpt(quest.title, 120)} · ${quest.id}${owner === readerId ? '' : ` · ${names.nameOf(owner)}'s`}`;
   if (!isQuest(quest)) {
     const news = threadSince(s, [quest.id], new Map([[quest.id, quest.title]]), readerId, names, now);
-    return [`${head} · ${todoState(quest, names, now)}${checklistSuffix(quest)}`, `Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news];
+    return [`${head} · ${todoState(quest, names, now)}`, `Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news];
   }
   const lines = [`${head} – done when ${quest.doneWhen?.trim().replace(/\.+$/, '') || 'not set yet'}.`]; // "…abgegeben." ends once (real run 20.11.)
   if (quest.id !== task.id) { // a to-do's turn keeps its quest's words and decisions (round 15)
@@ -237,7 +235,7 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
   const todos = quest.steps;
   const byOwner = new Map<string, Task[]>();
   for (const todo of todos) if (!isFinished(todo.status)) byOwner.set(ownerOf(todo), [...(byOwner.get(ownerOf(todo)) ?? []), todo]);
-  const todoLine = (todo: Task) => `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${todoState(todo, names, now)}${showAge ? ` · ${taskAge(todo, zone, now)}` : ''}${checklistSuffix(todo)}`;
+  const todoLine = (todo: Task) => `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${todoState(todo, names, now)}${showAge ? ` · ${taskAge(todo, zone, now)}` : ''}`;
   const personOpen = byOwner.get(HUMAN_ID) ?? [];
   lines.push(`Person: ${personOpen.length} open`, ...personOpen.map(todoLine));
   const mine = byOwner.get(readerId) ?? [];

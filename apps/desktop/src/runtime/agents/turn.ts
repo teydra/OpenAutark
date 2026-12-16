@@ -116,7 +116,6 @@ export function mergeAttempts(first: AttemptResult, second: AttemptResult): Atte
     lastUsage: second.lastUsage ?? second.usage,
     toolCalls: first.toolCalls + second.toolCalls,
     tools: [...(first.tools ?? []), ...(second.tools ?? [])],
-    plan: second.plan?.length ? second.plan : first.plan,
     usage: {
       inputTokens: first.usage.inputTokens + second.usage.inputTokens, outputTokens: first.usage.outputTokens + second.usage.outputTokens,
       ...addCache(first.usage, second.usage),

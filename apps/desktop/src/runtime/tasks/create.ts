@@ -89,7 +89,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
     id: syncedId(s.db, 'task', now, input.createdBy), kind, title: input.title.trim(), notes: input.notes ?? '',
     status: 'open', assigneeKind, createdBy: input.createdBy, priority: input.priority ?? 0,
     ledger: {
-      movedAt: now, ...(input.repeat || armed?.repeat ? { repeat: input.repeat ?? armed!.repeat } : {}), ...(input.watch ? { watch: input.watch } : {}), ...(input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),
+      movedAt: now, ...(input.repeat || armed?.repeat ? { repeat: input.repeat ?? armed!.repeat } : {}), ...(input.watch ? { watch: input.watch } : {}),
       ...(team && options.team?.trim() ? { team: options.team.trim() } : {}),
       ...(options.askedIn ? { askedIn: options.askedIn } : {}),
       ...(options.askedFor ? { askedFor: options.askedFor } : {}),

@@ -118,7 +118,6 @@ test('walk-through B (§2.9): a bigger job to the manager, split into parts – 
   // 2: Max plans and makes three parts in the task's room.
   const max = await h.turn('ag_max', task.id);
   assert.equal(max.plan.conversationId, task.id);
-  await h.run(max.ctx, 'tasks.update', { plan: [{ text: 'Certificate', done: false }, { text: 'Sign', done: false }, { text: 'Test on a clean VM', done: false }] });
   const pick = await h.run(max.ctx, 'tasks.add', { title: 'Pick and buy the certificate', for: 'person', notes: 'Windows warns on every unsigned installer; I buy the certificate you pick and sign with it.', ask: { type: 'choice', question: 'Which certificate?', options: ['A: Sectigo OV', 'B: DigiCert EV'] } });
   const sign = await h.run(max.ctx, 'tasks.add', { title: 'Sign the build', for: 'ag_ida', doneWhen: 'The Windows build is signed with the new certificate.', after: [pick.taskId] });
   const test = await h.run(max.ctx, 'tasks.add', { title: 'Test the installer on a clean VM', for: 'ag_tom2', doneWhen: 'The signed installer runs on a clean Windows 11 VM.', after: [sign.taskId] });

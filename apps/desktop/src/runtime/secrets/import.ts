@@ -270,7 +270,6 @@ export function startReview(services: RuntimeServices, result: SecretImportResul
   const origin = { source: 'secrets-import', label: `Import from ${result.format}` };
   const task = services.tasks.create({
     title: `Sort the ${total} imported ${total === 1 ? 'entry' : 'entries'}`, notes: reviewBrief(result, check), origin,
-    plan: ['Name and describe every imported entry', 'Sort out differing duplicates', ...(check ? ['Check the logins the team will use'] : []), 'Report the result'],
     assigneeKind: 'agent', assigneeId: manager.id, createdBy: SYSTEM_ID,
   });
   services.wakes.wake({ agentId: manager.id, reason: 'task', taskId: task.id, coalesceKey: `task:${task.id}`, origin });

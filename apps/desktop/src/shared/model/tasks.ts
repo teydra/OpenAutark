@@ -82,9 +82,8 @@ export interface TaskChange {
 
 /** What a task keeps across turns and owners (the ledger column: one JSON container, read as it is by older PCs too). */
 export interface TaskLedger {
-  plan?: string[]; // the checklist: one line a point, "✓ " before a done one (shared/model/task-plan.ts)
   facts?: string[]; // lines learned or decided, kept for whoever works on it next
-  movedAt?: number; // its last real move: a status change, a new plan or fact, a give, a finished to-do
+  movedAt?: number; // its last real move: a status change, a new fact, a give, a finished to-do
   doneCount?: number; // how often the person ticked off a repeating to-do (its author hears only the first)
   askDetail?: string; // a permission ask: the exact step behind "Details" – its title is the plain sentence (shared/text/permission-words.ts)
   askedIn?: string; // a permission ask: the chat or task room it was asked from – the answer arrives there, so answering opens it (ui/tasks/jump.ts)
@@ -183,7 +182,6 @@ export interface CreateTaskInput {
   kind?: TaskKind; // default 'todo'
   title: string;
   notes?: string;
-  plan?: string[];
   waitingOn?: Omit<TaskWait, 'since'>; // runtime only: create directly in a wait
   repeat?: string; // a repeat word (shared/model/repeat.ts); needs `at`
   watch?: TaskWatch; // runtime only: what wakes its agent at each change

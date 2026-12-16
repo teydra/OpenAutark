@@ -174,10 +174,6 @@ export interface AttemptResult {
   toolCalls: number;
   /** What ran (our tools with their category, engine-native by name) – the progress signal. */
   tools?: ToolUse[];
-  /** The engine's latest plan ('plan' events), for ledger.plan. */
-  plan?: string[];
-  /** How many steps of that plan are done. */
-  planDone?: number;
   /** inputTokens: all input; the cached part beside it as the engine's result reported it (CacheTokens). */
   usage: { inputTokens: number; outputTokens: number; costUsd?: number; contextTokens?: number } & CacheTokens;
   /** After a failover (mergeAttempts) `usage` sums both attempts (run, budget); this is the final

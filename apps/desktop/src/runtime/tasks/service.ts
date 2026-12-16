@@ -3,7 +3,7 @@
 // of their own and never live in a chat (rebuild tasks P2, 30.11.2026): a task's work happens in its own room (tasks/thread.ts),
 // where it came from is its origin. Four stored states: open,
 // waiting, done, dropped; "working" is a live run on it (TaskView.running). Writes: create (tasks/create.ts), update
-// (fields, its time, its quest, a wait set or ended, the plan and facts), give (tasks/give.ts), finish (done or dropped,
+// (fields, its time, its quest, a wait set or ended, facts), give (tasks/give.ts), finish (done or dropped,
 // with a result – a quest's end ends its open to-dos, tasks/quests.ts), pause / resume (the person's Stop), remove.
 // Nothing plans a look: who hears of a change hears it at once (tasks/lifecycle.ts), and an agent's own "look again
 // later" is a reminder (schedules). Human widget flows live in tasks/human.ts; owner moves (archived agents, pause) in
@@ -40,7 +40,6 @@ import { dropThread, threadEvent } from './thread.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import { setTaskRoute } from '../agents/next-route.ts';
 import '../contracts/people.ts';
-import { MAX_ITEMS } from '../../shared/model/task-plan.ts';
 import { nameOf } from './names.ts';
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
@@ -51,10 +50,10 @@ export type WaitInput = Omit<TaskWait, 'since'>;
 
 /**
  * What update() takes: the fields, its time (`at`/`minutes`, null clears), its quest (`parentId`, null takes it out), its
- * kind, a wait (status 'waiting' + waitingOn) or its end (status 'open'), the plan and a fact.
+ * kind, a wait (status 'waiting' + waitingOn) or its end (status 'open') and a fact.
  */
 export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'sort' | 'widget' | 'dependsOn' | 'status' | 'private' | 'kind'>>
-  & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; plan?: string[]; fact?: string; facts?: string[] }
+  & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; fact?: string; facts?: string[] }
   & { repeat?: string | null; watch?: TaskWatch | null }; // runtime callers: how it repeats and what it watches (null ends it)
 
 /** What finish() takes. */
@@ -153,8 +152,8 @@ export class TaskServiceImpl implements TaskService {
 
   /**
    * Changes fields; status 'waiting' with waitingOn sets (or refreshes) a wait, status 'open' ends it (a pause too) – and
-   * a person's 'open' on finished work reopens it (a to-do of a closed quest only with its quest). `plan` replaces the
-   * plan, `fact` adds one line; both count as a move. A timer widget's time is the to-do's `at`.
+   * a person's 'open' on finished work reopens it (a to-do of a closed quest only with its quest). `fact` adds one
+   * line and counts as a move. A timer widget's time is the to-do's `at`.
    */
   update(id: string, patch: TaskPatch, by: string, rev?: number): TaskView {
     const current = this.require(id);
@@ -180,10 +179,6 @@ export class TaskServiceImpl implements TaskService {
       if (draft.private === false) delete draft.private;
       if (patch.parentId !== undefined) { if (patch.parentId === null) delete draft.parentId; else draft.parentId = patch.parentId; }
       let moved = draft.notes !== current.notes || draft.title !== current.title || draft.doneWhen !== current.doneWhen;
-      if (patch.plan !== undefined) {
-        draft.ledger = { ...draft.ledger, plan: patch.plan.map((line) => line.trim()).filter(Boolean).slice(0, MAX_ITEMS) };
-        moved = true;
-      }
       if (patch.fact?.trim()) {
         const fact = patch.fact.trim();
         draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []).filter((item) => item !== fact), fact].slice(-20) };
