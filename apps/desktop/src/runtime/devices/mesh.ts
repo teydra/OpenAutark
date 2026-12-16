@@ -241,6 +241,17 @@ export class DeviceMesh implements DeviceService {
     this.retry(deviceId, 'linked');
   }
 
+  /**
+   * A linked PC came online at the meeting server: the smaller id (or either side while the two never linked) dials now,
+   * the larger id one backoff step behind – the smaller id's link usually comes first and its attach ends that timer.
+   */
+  cameOnline(deviceId: string, everLinked: boolean): void {
+    if (this.closed || this.online(deviceId)) return;
+    if (!everLinked || this.deps.identity.deviceId < deviceId) { this.redial(deviceId); return; }
+    this.retries.cancel(deviceId);
+    this.retry(deviceId, 'closed');
+  }
+
   close(): void { this.closed = true; this.retries.clear(); for (const link of this.links.values()) link.peer.stop(); this.links.clear(); }
 
   // ---------------------------------------------------------------- connections
