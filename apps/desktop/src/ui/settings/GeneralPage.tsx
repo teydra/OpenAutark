@@ -41,6 +41,12 @@ import { paceChoices } from './pace-options.ts';
 import { COUNT_HINT, COUNT_LABEL } from './usage-count.ts';
 
 const START_HINT = 'Opens the app when the PC starts and keeps agents working in the background';
+/** 16.12.2026: "Wake this PC for scheduled work" says what stands in its way – the start task, or Windows' wake timers. */
+function wakeHint(openAtLogin: boolean, timers: { ac: boolean; battery: boolean } | undefined, start: string): string {
+  if (!openAtLogin) return `Needs "${start}" – it sets the wake-up time`;
+  if (timers && !timers.ac) return 'Windows does not allow wake timers here: Power Options › Change advanced settings › Sleep › Allow wake timers';
+  return `Wakes the PC from sleep when work with a time is due${timers && !timers.battery ? ' – not on battery (Windows power plan)' : ''}`;
+}
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
 
 export function GeneralPage() {
@@ -118,6 +124,11 @@ export function GeneralPage() {
         {(bridge || remote) && (
           <Row label="Keep this PC awake" hint={onPc('Stays awake on mains power; on battery only for active turns or queued night work. The screen may turn off.')}>
             <Toggle label="Keep this PC awake" checked={prefs.keepPcAwake} onChange={(keepPcAwake) => void setPrefs({ keepPcAwake })} />
+          </Row>
+        )}
+        {(bridge || remote) && pcOs === 'windows' && installed && (
+          <Row label="Wake this PC for scheduled work" hint={onPc(wakeHint(prefs.openAtLogin, systemInfo.value?.wakeTimers, start))}>
+            <Toggle label="Wake this PC for scheduled work" checked={prefs.wakeForWork !== false} onChange={(wakeForWork) => void setPrefs({ wakeForWork })} />
           </Row>
         )}
         {(bridge || remote) && (
