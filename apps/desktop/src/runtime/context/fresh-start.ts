@@ -1,5 +1,5 @@
-// What a turn without a session reads before what is new: the handover the agent wrote when it compacted (else its latest
-// answers that stayed in its run log), its context items as it folded them (context/items.ts) – newest kept when they are
+// What a turn without a session reads before what is new: the handover the agent wrote when it compacted, its latest
+// answers that stayed in its run log (since that handover), its context items as it folded them (context/items.ts) – newest kept when they are
 // too many – and a few older lines the words of this turn find in its chats. The system prompt, the live sections – the
 // person's words among them, word for word (context/orders.ts) – and the task come with the turn as always.
 // Owns: that text. Never: advances a cursor, or fails a turn (a part that cannot be read is left out).
@@ -25,7 +25,7 @@ export interface FreshStart {
   thread: string;
   /** What this turn is about: the words the history is searched for. */
   focus?: string;
-  /** The agent's latest answers kept in its run log, when there is no handover. */
+  /** The agent's latest answers kept in its run log; beside a handover only those written after it. */
   answers?: string;
   /** The chat whose lines after `after` are new in this turn: they stand below as new, never also as older hits. */
   unseen?: { conversationId: string; after: number };
@@ -37,7 +37,8 @@ export function freshStart(services: RuntimeServices, input: FreshStart): string
   const all = contextItems(services, input.agentId, input.thread); // never throws: an unreadable part is left out
   const earlier = itemLines(services, input, fold, all);
   const parts = [
-    fold?.handover ? `My handover:\n${fold.handover}` : input.answers,
+    fold?.handover && `My handover:\n${fold.handover}`,
+    input.answers,
     earlier.text && `My earlier context, oldest first (each starts with its id; originals: context.restore):\n${earlier.text}`,
     hitLines(services, input, earlier.shown),
   ].filter((part): part is string => Boolean(part));

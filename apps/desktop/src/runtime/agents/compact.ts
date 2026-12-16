@@ -71,6 +71,8 @@ export interface Fold {
   at: number;
   applied?: number;
   handover?: string;
+  /** When the handover was written: later changes of the fold leave it. */
+  handoverAt?: number;
   /** Items older than this time are out, except those in keep. */
   before?: number;
   keep: string[];
@@ -124,7 +126,7 @@ export function applyFold(db: Db, agentId: string, thread: string, change: FoldC
   for (const { id, text } of change.rewrite ?? []) if (known(id)) rewritten.push([id, text.slice(0, REWRITE_CHARS)]);
   const text = handover || old?.handover;
   const fold: Fold = {
-    at: now, ...(old?.applied !== undefined ? { applied: old.applied } : {}), ...(text ? { handover: text } : {}), ...(before !== undefined ? { before } : {}),
+    at: now, ...(old?.applied !== undefined ? { applied: old.applied } : {}), ...(text ? { handover: text } : {}), handoverAt: handover ? now : old?.handoverAt, ...(before !== undefined ? { before } : {}),
     keep, hidden: lastOf([...(old?.hidden ?? []), ...tied, ...hide]), rewritten: Object.fromEntries(rewritten.slice(-LIST)),
   };
   new KvRepo(db).set(NS, keyOf(agentId, thread), fold, now);

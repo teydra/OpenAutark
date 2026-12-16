@@ -256,7 +256,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const record = prefix ?? (session ? undefined : freshStart(services, {
     agentId: plan.agent.id, thread: plan.thread, focus: plan.focus,
     ...(plan.conversationId ? { unseen: { conversationId: plan.conversationId, after: plan.memberCursor } } : {}),
-    ...(fold?.handover ? {} : { answers: answersRecap(services, recapScope(plan), request.runId, timezone) }),
+    // Beside a handover only the answers written after it (a fold without handoverAt: after its cut-off, never older).
+    answers: answersRecap(services, recapScope(plan), request.runId, timezone, fold?.handover ? fold.handoverAt ?? fold.before : undefined),
   }));
   if (record) lines.unshift(PROJECTION.history, record, PROJECTION.fresh);
   const input: RoutedTurn['input'] = [{ type: 'text', text: [...lines, ...(closing ? [closing] : [])].join('\n\n') }];
