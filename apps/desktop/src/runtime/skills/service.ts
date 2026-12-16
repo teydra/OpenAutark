@@ -175,6 +175,7 @@ export class SkillLibrary implements SkillService {
     const entry = this.visible().get(name);
     if (!entry) throw new WorkforceError('not_found', `Skill '${name}' not found.`);
     if (entry.readOnly) throw new WorkforceError('bad_request', `Skill '${name}' is built in or imported from another tool's folder; change a copy in <workspace>/skills instead.`);
+    this.refuseOtherSkill(entry.info.path, name);
     rmSync(entry.info.path, { recursive: true, force: true });
     this.cache = undefined;
   }
@@ -236,7 +237,7 @@ export class SkillLibrary implements SkillService {
     return this.list(agent.id).filter(info => (info.source !== 'agent' || chain.has(info.ownerAgentId ?? '')) && !(info.main && info.ownerAgentId === agent.id));
   }
 
-  /** The destination's SKILL.md as it stands now – not the cached list – decides: another skill's file is never written over. */
+  /** The destination's SKILL.md as it stands now – not the cached list – decides: another skill's file is never written over or deleted. */
   private refuseOtherSkill(dir: string, name: string): void {
     const file = path.join(dir, 'SKILL.md');
     if (!existsSync(file)) return;
@@ -244,7 +245,7 @@ export class SkillLibrary implements SkillService {
     const held = declaredName(parseFrontMatter(readFileSync(file, 'utf8')).data, folder);
     if (held === name) return;
     this.cache = undefined;
-    throw new WorkforceError('conflict', `The folder '${folder}' holds the skill '${held}'. Nothing was replaced – choose another name.`);
+    throw new WorkforceError('conflict', `The folder '${folder}' holds the skill '${held}', so it was left as it is.`);
   }
 
   private reread(name: string, viewerId?: string): SkillInfo {

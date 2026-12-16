@@ -61,3 +61,13 @@ test('C: a blank update is refused and the instructions stay; a heading alone (S
   assert.equal(f.skills.get('taxes')?.body, 'Important');
   assert.match(f.read(path.join(info.path, 'SKILL.md')), /\nImportant\n$/);
 });
+
+test('B, on delete: removing by a title the cached list still shows leaves the renamed skill alone', t => {
+  const f = fixture(t);
+  f.put('ledger', '---\nname: ledger\n---\n\nOriginal');
+  f.skills.list();
+  const changed = '---\nname: payroll\n---\n\nPayroll process';
+  const file = f.put('ledger', changed);
+  assert.throws(() => f.skills.remove('ledger'), conflict);
+  assert.equal(f.read(file), changed);
+});
