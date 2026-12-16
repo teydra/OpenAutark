@@ -138,6 +138,14 @@ export class CalendarRepo {
     ).map(toEvent);
   }
 
+  /** Every person's shown timed appointments starting at or after `from` (never an agent's or the company's), soonest first. */
+  personalFrom(from: number): CalendarEvent[] {
+    return this.db.all<Row>(
+      `SELECT e.* FROM calendar_events e WHERE (e.owner_id = ? OR e.owner_id LIKE 'per!_%' ESCAPE '!') AND e.kind = 'event' AND e.all_day = 0
+         AND e.start_at >= ? AND ${SHOWN} ORDER BY e.start_at LIMIT 100`, [HUMAN_ID, from],
+    ).map(toEvent);
+  }
+
   /** The member's shown rows overlapping [from, to) – events and to-do rows – by start. */
   inRange(ownerId: string, from: number, to: number): CalendarEvent[] {
     const events = this.eventsInRange(ownerId, from, to);
