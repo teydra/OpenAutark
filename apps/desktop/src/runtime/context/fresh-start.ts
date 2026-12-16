@@ -1,7 +1,8 @@
 // What a turn without a session reads before what is new: the handover the agent wrote when it compacted, its latest
-// answers that stayed in its run log (since that handover), its context items as it folded them (context/items.ts) – newest kept when they are
-// too many – and a few older lines the words of this turn find in its chats. The system prompt, the live sections – the
-// person's words among them, word for word (context/orders.ts) – and the task come with the turn as always.
+// answers that stayed in its run log (since that handover), its context items as it folded them (context/items.ts) – newest
+// kept when they are too many – and a few older lines the words of this turn find in its chats (never one a newer line
+// replaced). The system prompt, the live sections – the person's words among them, word for word (context/orders.ts) – and
+// the task come with the turn as always.
 // Owns: that text. Never: advances a cursor, or fails a turn (a part that cannot be read is left out).
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -10,6 +11,7 @@ import { readFold, type Fold } from '../agents/compact.ts';
 import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
 import { contextItems, itemText, type ContextItem } from './items.ts';
+import { replacedLines } from './orders.ts';
 
 /** The most the items take together, and one of them. */
 export const ITEMS_CHARS = 40_000;
@@ -84,8 +86,9 @@ function hitLines(services: RuntimeServices, input: FreshStart, shown: Set<strin
   const words = input.focus?.trim().slice(0, 500);
   if (!words) return undefined;
   try {
+    const replaced = replacedLines(services, input.agentId);
     const hits = services.chats.search(words, { memberId: input.agentId, limit: 40, ranked: true }).map((hit) => hit.message)
-      .filter((message: Message) => !shown.has(message.id) && !(message.conversationId === input.unseen?.conversationId && message.seq > input.unseen.after)).slice(0, HITS);
+      .filter((message: Message) => !shown.has(message.id) && !replaced.has(message.id) && !(message.conversationId === input.unseen?.conversationId && message.seq > input.unseen.after)).slice(0, HITS);
     if (!hits.length) return undefined;
     const rendered = renderMessages(renderContext(services, input.agentId), hits, { images: false }).lines;
     return `Older lines that may belong to this (chat.search finds more):\n${rendered.map((line) => clip(line, HIT_CHARS)).join('\n')}`;
