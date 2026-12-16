@@ -19,6 +19,7 @@ import type { ActionCategory, ToolSpec } from '../tools/types.ts';
 import { CODE_EXEC, CODE_WAIT } from '../engines/code-mode.ts'; // B-080: the script wrapper is no work in itself
 import type { SessionBinding } from './sessions.ts';
 import type { Held } from './volatile-delta.ts';
+import type { AttemptCost } from '../models/pricing.ts';
 
 /** One tool call of a turn: our tools with their category, engine-native ones by name. */
 export interface ToolUse {
@@ -179,6 +180,9 @@ export interface AttemptResult {
   /** After a failover (mergeAttempts) `usage` sums both attempts (run, budget); this is the final
    *  attempt's own usage – the model outcome's cost, like `ms`, is per attempt. */
   lastUsage?: AttemptResult['usage'];
+  /** The final attempt's price and, after mergeAttempts, the earlier attempts' – each fixed as it ended (turn-cost.ts). */
+  cost?: AttemptCost;
+  earlier?: AttemptCost[];
   /** Package C: the running total the engine reported for the session this attempt ended on (finishTurn keeps it with that session's binding). */
   costTotal?: { ref: string; usd: number };
   ms: number;

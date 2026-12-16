@@ -4,7 +4,7 @@
 // The attempt loop: retryWhy is the one list of reasons to try again – a session that cannot continue (renewed once, before any
 // tool), a declined model (one other model), a model gone for the account, a usage limit, an unavailable account. Each retry's
 // input carries one restart line (restart-note.ts); every failed account or model stays out of the next route (B-083); the
-// account learns what each attempt said about it (accounts/failure.ts); mergeAttempts books every attempt's tools, tokens and cost.
+// account learns what each attempt said about it (accounts/failure.ts); mergeAttempts keeps every attempt's tools, tokens and price.
 // A turn that cannot start ends as a failed run (failBeforeEngine); an account outage is no failure – the run is cut, nothing
 // goes to the chat and the wake goes back (TurnOutcome.wait, dispatch-runs.ts).
 // Owns: the order of a turn's steps and the attempt loop.
@@ -22,6 +22,7 @@ import { canFailover, liveRoute, runAttempt, sendsTemperature } from './turn-att
 import { effectsKnown } from '../context/recent-actions.ts';
 import { accountOutage, errorOutcome, finishTurn, isMember, saveRepairNotes, takeRepairNotes, waitAfter } from './turn-finish.ts';
 import { ChatOutbox, chatBlocks } from './chat-out.ts';
+import { priceAttempt } from './turn-cost.ts';
 import { noteSeen } from './pre-send.ts';
 import { SessionStore } from './sessions.ts';
 import { accountFailure, failureWhy, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
@@ -105,15 +106,19 @@ export function refusedInWords(attempt: AttemptResult): AttemptResult | undefine
  * The turn after a session renewal or a failover: the second attempt's result, text, session, context size and time,
  * plus what both did – their tools (progress, approach line), the latest plan, tokens and cost
  * (the run and the agent's budget book both; each attempt's cost is already its own share, attempt-cost.ts). `lastUsage`
- * keeps the second attempt's own usage for its model's outcome (the first attempt's end says nothing about a model).
+ * keeps the second attempt's own usage, `cost` stays its price (the first attempt's end says nothing about a model) and
+ * `earlier` collects the prices of the attempts before it that used something.
  */
 export function mergeAttempts(first: AttemptResult, second: AttemptResult): AttemptResult {
   const paid = first.usage.costUsd !== undefined || second.usage.costUsd !== undefined;
+  const spent = first.lastUsage ?? first.usage; // `first`'s own final attempt
+  const used = spent.inputTokens || spent.outputTokens || spent.costUsd !== undefined;
   return {
     ...second,
     // B-049 F6: a compaction in the first attempt (the guard continues the same session) still counts.
     result: first.result.compacted && !second.result.compacted ? { ...second.result, compacted: true } : second.result,
     lastUsage: second.lastUsage ?? second.usage,
+    earlier: [...(first.earlier ?? []), ...(first.cost && used ? [first.cost] : [])],
     toolCalls: first.toolCalls + second.toolCalls,
     tools: [...(first.tools ?? []), ...(second.tools ?? [])],
     usage: {
@@ -205,8 +210,9 @@ export class TurnExecutor {
     });
     // ★2 (agents/declined.ts): `words` is the attempt as it stood when it only refused in words – it stands when no other model may take the turn.
     let words: AttemptResult | undefined;
-    const take = (raw: AttemptResult, before?: AttemptResult): AttemptResult => { // the ended attempt's tokens and cost stay the run's
-      const merged = before ? mergeAttempts(before, raw) : raw;
+    const take = (raw: AttemptResult, before?: AttemptResult): AttemptResult => { // the ended attempt's tokens and price stay the run's
+      const priced = { ...raw, cost: priceAttempt(services, turn, raw.usage, request.runId) }; // now: on what `turn` ran it
+      const merged = before ? mergeAttempts(before, priced) : priced;
       const refused = refusedInWords(raw);
       words = refused ? merged : undefined;
       return refused ? { ...merged, result: refused.result } : merged;
