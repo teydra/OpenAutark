@@ -16,9 +16,9 @@
 // page an `accounts.add`/`accounts.login` hands back (never logged here). B-091: from a device both start an "away"
 // sign-in the person finishes on the phone (`code`/`paste`; nothing opens on the PC) and accounts.loginCode hands the
 // code the Claude page showed to that sign-in (never logged or echoed).
-// B-083: models.setPolicy for one agent (no chat) stores who set its start model – a changed pin `pinBy` = the person's
-// name (the profile name; devices are the owner's) and the time, an unchanged pin keeps its origin, no pin or 'auto'
-// none; a `pinBy` the caller sends (the stored policy sent back with one field edited) is ignored. accounts.update takes `credits` (an
+// B-083: models.setPolicy for one agent (no chat): an unchanged pin keeps its origin (`pinBy`), no pin or 'auto' none; a
+// `pinBy` the caller sends is ignored. 16.12.2026: a changed pin is asked of the agent in the person's name (the profile
+// name; devices are the owner's) with their `text` – agents/model-ask.ts – and stays the agent's own until it switches. accounts.update takes `credits` (an
 // API key holding a plan's monthly credits; the account service refuses it where no plan credits exist) and `extraUsage`.
 // 17.11.2026 (Konrad task_bgykyzcx): what makes a plan login usable or lets a plan spend – accounts.useFound, accounts.declineFound,
 // accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` (whether the team gets the plan too) – is the person's click:
@@ -38,6 +38,7 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
+import { askModel } from '../../agents/model-ask.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
@@ -112,15 +113,17 @@ function policyScope(o: Obj): { agentId?: string } {
 }
 
 /**
- * B-083: an agent's start model with its origin – a changed pin names the person now ("Alex set it on my page";
- * cleanPolicy caps the name), an unchanged one keeps its own.
+ * B-083: an agent's start model keeps its origin. 16.12.2026: a changed pin is no command – the stored policy keeps the
+ * agent's own model and the person's pick goes to the agent as an ask (agents/model-ask.ts); it decides itself.
  */
-function withOrigin(ctx: HandlerContext, agentId: string, policy: ModelPolicy): ModelPolicy {
+function withOrigin(ctx: HandlerContext, agentId: string, policy: ModelPolicy, text?: string): ModelPolicy {
   const agent = policy.pin && policy.pin !== 'auto' ? ctx.services.org.get(agentId) : undefined;
   if (!agent) return policy; // no pin ('auto' is none), or no such agent (the store refuses it)
   const before = agent.modelPolicy;
-  if (before?.pin === policy.pin) return before.pinBy ? { ...policy, pinBy: before.pinBy } : policy;
-  return { ...policy, pinBy: { name: personName(ctx.services, HUMAN_ID) ?? 'the person', at: ctx.services.clock.now() } };
+  const { pin: _pin, pinBy: _by, ...rest } = policy;
+  const kept: ModelPolicy = { ...rest, ...(before?.pin ? { pin: before.pin } : {}), ...(before?.pinBy ? { pinBy: before.pinBy } : {}) };
+  if (before?.pin !== policy.pin) askModel(ctx.services, agentId, { modelId: policy.pin!, by: personName(ctx.services, HUMAN_ID) ?? 'the person', ...(text ? { text } : {}) });
+  return kept;
 }
 
 /**
@@ -359,19 +362,20 @@ export function register(table: HandlerTable): void {
   }); // the same keys settings.update's Models section writes
   table.add('models.setPolicy', { agent: 'setup', params: {
     type: 'object',
-    description: '`now` (agent scope): the new start model also runs the agent\'s next turn at once – it reads its whole conversation again on it; else it applies from its next context.',
+    description: 'An agent\'s new start model (a pin) is asked of the agent, with `text`; it decides itself. `now` is read and ignored (older clients).',
     properties: {
       agentId: { type: ['string', 'null'] },
       policy: { type: ['object', 'null'] },
       now: { type: ['boolean', 'null'] },
+      text: { type: ['string', 'null'], maxLength: 2000 },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
     const scope = policyScope(o);
     const policy = policyOf(obj(o, 'policy'));
-    const now = optBool(o, 'now') === true;
-    if (now && !scope.agentId) bad('now', 'only with an agent\'s start model');
+    optBool(o, 'now');
+    const said = optText(o, 'text', { max: 2000 });
     // The global cost mode and default model are Settings.routing.costMode / routing.work (policies.ts): the same rule as
     // settings.update's routing section (B-084: the owner's phone with 'settings' on a secure transport may, every other
     // device not). An agent's choice stays 'manage'.
@@ -380,9 +384,7 @@ export function register(table: HandlerTable): void {
     if (global && (policy.costMode || policy.pin) && ctx.scope.kind !== 'owner' && !securePhone) {
       throw new WorkforceError('forbidden', 'The model choice for all agents can only be changed on the PC.', { details: { key: policy.costMode ? 'costMode' : 'pin' } });
     }
-    const stored = scope.agentId ? withOrigin(ctx, scope.agentId, policy) : policy;
-    if (now) ctx.extras.policies.set(scope, stored, { now: true });
-    else ctx.extras.policies.set(scope, stored);
+    ctx.extras.policies.set(scope, scope.agentId ? withOrigin(ctx, scope.agentId, policy, said) : policy);
     return { ok: true };
   });
   table.add('routing.preview', { agent: 'open', params: {

@@ -35,6 +35,8 @@
 // B-083: the route a turn runs on carries its temperature (turnRoute: the agent's own request over the person's suggestion),
 // so its prompt's "## Now", its activity row (with whether the engine sends it), its switch lines – "<Agent> → <model> ·
 // <effort> · temperature T – <why>", a change of my own temperature alone too – and its finished row all say the same.
+// 16.12.2026 (agents/model-ask.ts): an engine that does not come up – before its start or in the failover – takes the model the
+// person asked for without asking the agent; a turn begun after the ask that ends well answered it.
 // Never: runs two turns on one lane (the dispatcher guarantees that), retries a turn whose tool
 // effects are unknown, keeps a session that cannot continue, or swallows a failure silently
 // (run error; a failed message where the turn streams one or fails before the engine).
@@ -60,6 +62,7 @@ import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { clockText, profileZone } from '../context/time.ts';
 import { postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
 import { takeNextRoute } from './next-route.ts';
+import { applyAsk, dropAsk } from './model-ask.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
 import { addCache, declinedError, isDeclined } from '../engines/shared.ts';
 import { hadTo, type AttemptResult, type RoutedTurn, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
@@ -179,25 +182,32 @@ export class TurnExecutor {
     services.usage?.touch(); // 25.11.2026: an agent's turn here is "in use" for the hourly count (runtime/usage)
     const repairNotes = takeRepairNotes(services, plan.agent.id, plan.thread);
 
+    const startedAt = services.clock.now();
     let turn: RoutedTurn;
-    try {
-      let route: RouteDecision;
+    for (;;) {
       try {
-        route = await services.router.route(routeRequest(plan));
+        let route: RouteDecision;
+        try {
+          route = await services.router.route(routeRequest(plan));
+        } catch (error) {
+          // Images are a preference, not a requirement: without a model that can read them the
+          // turn runs on the text and the agent is told. Failing instead would block the chat –
+          // a failed turn keeps the image message unread, so every later turn would need vision.
+          if (!plan.needsVision || !visionUnavailable(error)) throw error;
+          plan = withoutImages(plan);
+          route = await services.router.route(routeRequest(plan));
+          services.runs.item(request.runId, { kind: 'note', data: { imagesHidden: true }, effectStatus: 'none' });
+        }
+        turn = await buildTurn(services, plan, request, turnRoute(plan, route), repairNotes);
+        break;
       } catch (error) {
-        // Images are a preference, not a requirement: without a model that can read them the
-        // turn runs on the text and the agent is told. Failing instead would block the chat –
-        // a failed turn keeps the image message unread, so every later turn would need vision.
-        if (!plan.needsVision || !visionUnavailable(error)) throw error;
-        plan = withoutImages(plan);
-        route = await services.router.route(routeRequest(plan));
-        services.runs.item(request.runId, { kind: 'note', data: { imagesHidden: true }, effectStatus: 'none' });
+        // 16.12.2026: the engine cannot start – a model the person asked for is taken without asking (once: applyAsk drops it)
+        const asked: TurnPlan['agent'] | undefined = plan.split ? undefined : applyAsk(services, plan.agent, toErrorData(error).message);
+        if (asked) { plan = { ...plan, agent: asked }; continue; }
+        // No engine ran, so nothing read these notes (the standard's among them): they wait for my next turn.
+        saveRepairNotes(services, plan.agent.id, plan.thread, repairNotes);
+        return this.failBeforeEngine(services, plan, request, toErrorData(error));
       }
-      turn = await buildTurn(services, plan, request, turnRoute(plan, route), repairNotes);
-    } catch (error) {
-      // No engine ran, so nothing read these notes (the standard's among them): they wait for my next turn.
-      saveRepairNotes(services, plan.agent.id, plan.thread, repairNotes);
-      return this.failBeforeEngine(services, plan, request, toErrorData(error));
     }
     bindTurn(request, turn);
     this.announceSwitch(services, plan, request.runId, turn);
@@ -261,6 +271,9 @@ export class TurnExecutor {
       const limited = accountFailure(attempt.result) === 'limit';
       const switchedOff = attempt.result.error?.details?.switchedOff === true; // 25.11.2026: the person switched the plan off while the turn ran on it
       const reason = failureWhy(attempt.result.error) || (limited ? 'Usage limit reached.' : 'The model was unavailable.'); // #620: with the provider's own words when it refused the request
+      // 16.12.2026: the engine did not come up – a model the person asked for is the one to go on with (agents/model-ask.ts)
+      const asked: TurnPlan['agent'] | undefined = declined || plan.split ? undefined : applyAsk(services, plan.agent, reason);
+      if (asked) plan = { ...plan, agent: asked };
       try {
         const alternative = turnRoute(plan, declined ? await this.otherModel(services, plan, failed.model, failedAccounts) : await services.router.route(routeRequest(plan, [...failedAccounts])));
         if (failedAccounts.includes(alternative.accountId)) break; // routing has no other account
@@ -305,6 +318,7 @@ export class TurnExecutor {
     await out.done();
     unseen();
     const outcome = finishTurn(services, plan, turn, request, attempt, out);
+    if (attempt.result.stop === 'done' && !plan.split) dropAsk(services, plan.agent.id, startedAt); // a turn that read the ask answered it
     // A declined turn stops for good (turn-wakes.ts); with no chat or task to say it in, the person gets a notice.
     if (isDeclined(attempt.result.error)) {
       outcome.declined = true;

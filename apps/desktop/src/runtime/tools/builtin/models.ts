@@ -15,6 +15,7 @@ import { modelList } from '../../routing/model-list.ts';
 import { effectivePolicy } from '../../routing/policies.ts';
 import { routeOrder } from '../../routing/pins.ts';
 import { catalogModel, setNextRoute, setTaskRoute, type NextRoute } from '../../agents/next-route.ts';
+import { dropAsk } from '../../agents/model-ask.ts';
 import { TEMPERATURE_FACT, takesTemperature } from '../../engines/http/temperature.ts'; // the fact lives beside its rule
 import { roomOf } from '../../tasks/thread.ts';
 import { clip, defineTool, internal } from './util.ts';
@@ -115,6 +116,7 @@ const setModel = defineTool<SetArgs>({
       }
     }
     const changed = next.pin !== policy.pin || next.account !== policy.account;
+    if (wanted && !ctx.split) dropAsk(ctx.services, ctx.agent.id); // a person's ask (agents/model-ask.ts) is answered
     if (changed && !ctx.split) ctx.services.org.update(ctx.agent.id, { modelPolicy: next }, { by: ctx.agent.id, runId: ctx.runId, reason: args.reason ? clip(args.reason, 300) : 'my own choice of model' });
 
     // the effort and temperature are the task's when one is named, else my next turn's

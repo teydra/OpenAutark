@@ -121,7 +121,7 @@ function Model(props: { agent: Agent; editable: boolean }) {
     ...models.value.filter((model) => model.id === pin || (model.available && isChatModel(model))).map((model) => ({ value: model.id, label: model.name })),
   ];
   const save = (model: string) => {
-    void rpc.call('models.setPolicy', switchRequest(agent.id, agent.modelPolicy, model, 'next')).catch((error) => toastError(error, 'Could not save the model'));
+    void rpc.call('models.setPolicy', switchRequest(agent.id, agent.modelPolicy, model)).catch((error) => toastError(error, 'Could not save the model'));
   };
   return (
     <div class="profile-row profile-divider profile-field">
