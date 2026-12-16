@@ -255,6 +255,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const fold = session ? undefined : readFold(services.db, plan.agent.id, plan.thread);
   const record = prefix ?? (session ? undefined : freshStart(services, {
     agentId: plan.agent.id, thread: plan.thread, focus: plan.focus,
+    ...(plan.conversationId ? { unseen: { conversationId: plan.conversationId, after: plan.memberCursor } } : {}),
     ...(fold?.handover ? {} : { answers: answersRecap(services, recapScope(plan), request.runId, timezone) }),
   }));
   if (record) lines.unshift(PROJECTION.history, record, PROJECTION.fresh);

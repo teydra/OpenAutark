@@ -27,6 +27,8 @@ export interface FreshStart {
   focus?: string;
   /** The agent's latest answers kept in its run log, when there is no handover. */
   answers?: string;
+  /** The chat whose lines after `after` are new in this turn: they stand below as new, never also as older hits. */
+  unseen?: { conversationId: string; after: number };
 }
 
 export function freshStart(services: RuntimeServices, input: FreshStart): string | undefined {
@@ -82,7 +84,7 @@ function hitLines(services: RuntimeServices, input: FreshStart, shown: Set<strin
   if (!words) return undefined;
   try {
     const hits = services.chats.search(words, { memberId: input.agentId, limit: 40, ranked: true }).map((hit) => hit.message)
-      .filter((message: Message) => !shown.has(message.id)).slice(0, HITS);
+      .filter((message: Message) => !shown.has(message.id) && !(message.conversationId === input.unseen?.conversationId && message.seq > input.unseen.after)).slice(0, HITS);
     if (!hits.length) return undefined;
     const rendered = renderMessages(renderContext(services, input.agentId), hits, { images: false }).lines;
     return `Older lines that may belong to this (chat.search finds more):\n${rendered.map((line) => clip(line, HIT_CHARS)).join('\n')}`;
