@@ -395,7 +395,7 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   // 3.4.26: a permission ask already names its agent ("Paula: Ich möchte …") – the app as its giver would only stand in front
   const ask = by === SYSTEM_ID && task.origin?.source === 'security';
   const buttons = noticeButtons(task.widget); // a one-tap ask is answered from the notice itself
-  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}) }); // a Markdown link is its words in a push
+  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}), ...(ask || task.priority > 0 ? { urgent: true } : {}) }); // a Markdown link is its words in a push
 }
 
 type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;

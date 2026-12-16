@@ -20,6 +20,8 @@ import type { Message } from '../../shared/model/chat.ts';
 import { displayZone } from './time.ts';
 import { humanLabel, liveVoiceLine, renderMessages, type RenderContext } from './render.ts';
 import type { AttachmentTexts } from './attachments.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
+import { openAsksNote } from './open-asks.ts';
 
 export const DELTA_LIMIT = 60;
 /** How far back chat lines reach, counted from the newest one. */
@@ -99,6 +101,9 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   // shows it again with the text (a native session would otherwise never receive it).
   if (freshLines.pendingSeq !== undefined) lastSeq = Math.min(lastSeq, freshLines.pendingSeq - 1);
   const newLines = skippedNote ? [skippedNote, ...freshLines.lines] : freshLines.lines;
+  // a person's new line may answer an open question of mine here without being a reply to it (context/open-asks.ts)
+  const asks = visible.some((message) => isHumanActor(message.authorId)) ? openAsksNote(services, agent.id, conversationId) : '';
+  if (asks) newLines.push(asks);
 
   return { text: budget(newLines, TOTAL_CHARS).join('\n'), images: freshLines.images, lastSeq };
 }

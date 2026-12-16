@@ -41,7 +41,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { newId } from '../../shared/ids.ts';
 import { KvRepo } from '../store/kv.ts';
 import { currentCaller } from '../rpc/caller.ts';
-import { Approvals, WAIT_MS, type StoredRequest } from './approvals.ts';
+import { Approvals, GRANT_MS, WAIT_MS, type StoredRequest } from './approvals.ts';
 import { closedText, decide, opened, ownFolders, placeOf, realPath, securityFolder, tempFolders, appName, type Places } from './policy.ts';
 import { heldEarlierText, waitedText } from './wait-notes.ts';
 import type { FileScope, GateRequest, GateResult, SecurityService } from './gate-types.ts';
@@ -173,7 +173,8 @@ export class Security implements SecurityService {
     const offRuns = s.bus.on('run.upserted', (run) => {
       if (!run?.id || !RUN_ENDED.has(run.status)) return;
       this.toldSecure.delete(run.id);
-      try { this.endAsks(this.approvals().endRun(run.id)); } catch (error) { s.log.warn('ended run\'s security requests not closed', { runId: run.id, error: String(error) }); }
+      // 16.12.2026 (partly reverses 10.12.2026): a request a late yes can still use stays for the morning
+      try { this.endAsks(this.approvals().endRun(run.id, allowsLateGrant)); } catch (error) { s.log.warn('ended run\'s security requests not closed', { runId: run.id, error: String(error) }); }
     });
     return () => { offSettings(); offRuns(); };
   }
@@ -183,7 +184,8 @@ export class Security implements SecurityService {
       if (!runId) return false;
       try { const status = this.services().runs?.get(runId)?.status; return status === 'running' || status === 'queued'; } catch { return false; }
     };
-    const ended = this.approvals().drop((request) => !live(request.runId));
+    const now = this.services().clock.now();
+    const ended = this.approvals().drop((request) => !live(request.runId) && (!allowsLateGrant(request) || now - request.at > GRANT_MS));
     this.endAsks(ended);
     return ended.length;
   }

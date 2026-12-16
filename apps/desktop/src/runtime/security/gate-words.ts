@@ -41,9 +41,16 @@ export function declinedText(summary: string, name: string, secureReason?: strin
 }
 
 /**
- * The call gave up waiting. The request stays only while this turn runs (an answer meanwhile wakes me and the step goes
- * through); when my turn ends it ends too (10.12.2026: old asks no longer wait under "Needs you" for a job that is over).
+ * The call gave up waiting. A job-kind request stays only while this turn runs (10.12.2026: old asks no longer wait under
+ * "Needs you" for a job that is over); any other stays after it (16.12.2026, approvals.ts header): a tap in the morning wakes
+ * me and the same step goes through.
  */
 export function waitingText(request: StoredRequest, name: string, pc: string, secureReason?: string): string {
-  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet. The request stays in ${name}'s to-dos while I keep working in this turn – if they tap "${answerWords(request, 'once')}" meanwhile, I'm woken and the same step goes through – and it ends with my turn. This step did not run and I never report it as done. I work on what is open; if my answer still needs this step, it says in one plain line what I could not do and that I do it when ${name} says yes (the app then asks once more).`;
+  const once = answerWords(request, 'once');
+  const stays = !request.job && !request.noLateGrant;
+  const after = stays
+    ? `The request stays in ${name}'s to-dos, also after my turn – when they tap "${once}", I'm woken and the same step goes through.`
+    : `The request stays in ${name}'s to-dos while I keep working in this turn – if they tap "${once}" meanwhile, I'm woken and the same step goes through – and it ends with my turn.`;
+  const line = stays ? `that it goes on once ${name} taps "${once}" in their to-dos` : `that I do it when ${name} says yes (the app then asks once more)`;
+  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet. ${after} This step did not run and I never report it as done. I work on what is open; if my answer still needs this step, it says in one plain line what I could not do and ${line}.`;
 }

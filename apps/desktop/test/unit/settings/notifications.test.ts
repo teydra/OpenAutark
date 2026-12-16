@@ -55,11 +55,11 @@ test('pushFor, enabled and sound settings decide replies and finished work; to-d
   assert.deepEqual(pushed.map((entry) => entry.title), ['a', 'b', 'd', 'e'], 'an old "off" never silences what needs the person');
 });
 
-test('quiet hours in the profile timezone suppress replies and finished work (also across midnight), never a to-do', () => {
+test('quiet hours in the profile timezone suppress replies and finished work (also across midnight), never an urgent to-do', () => {
   const { service, settings, pushed, time } = setup();
   settings.update({ notifications: { quietHours: { from: '10:30', to: '12:00' }, pushFor: ['todo', 'done'] } }); // now 11:00 Berlin
   service.notify({ kind: 'done', title: 'quiet', body: '' });
-  service.notify({ kind: 'todo', title: 'needs you', body: '', taskId: 'task_q' });
+  service.notify({ kind: 'todo', title: 'needs you', body: '', taskId: 'task_q', urgent: true });
   assert.deepEqual(pushed.map((entry) => entry.title), ['needs you']);
   time.advance(60 * 60 * 1000); // 12:00 Berlin → outside
   service.notify({ kind: 'done', title: 'loud', body: '' });
@@ -68,6 +68,26 @@ test('quiet hours in the profile timezone suppress replies and finished work (al
   assert.equal(inQuietHours(at, 'Europe/Berlin', { from: '22:00', to: '07:00' }), true);
   assert.equal(inQuietHours(at, 'UTC', { from: '23:00', to: '07:00' }), false);
   assert.equal(inQuietHours(at, 'Europe/Berlin', { from: '07:00', to: '07:00' }), false);
+});
+
+test('in quiet hours a to-do that can wait is held and comes as ONE notice when they end; urgent ones and blockers go at once (16.12.2026, changes B-078)', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { service, settings, pushed, time, of } = setup();
+  settings.update({ notifications: { quietHours: { from: '10:30', to: '12:00' } } }); // now 11:00 Berlin
+  service.notify({ kind: 'todo', title: 'Ada: pick a logo', body: '', taskId: 'task_1' });
+  service.notify({ kind: 'todo', title: 'Ada: pick a logo', body: 'again', taskId: 'task_1' });
+  service.notify({ kind: 'todo', title: 'Bo: read the draft', body: '', taskId: 'task_2' });
+  service.notify({ kind: 'todo', title: 'Approve the payment', body: '', taskId: 'task_3', urgent: true });
+  service.notify({ kind: 'blocker', title: 'stuck', body: '' });
+  assert.deepEqual(pushed.map((entry) => entry.title), ['Approve the payment', 'stuck'], 'nothing that can wait rings at night');
+  assert.equal(of('notify').length, 2, 'nor reaches the phones over the bus');
+  t.mock.timers.tick(5 * 60_000);
+  assert.equal(pushed.length, 2, 'still quiet: still held');
+  time.advance(60 * 60 * 1000); // 12:00 Berlin
+  t.mock.timers.tick(5 * 60_000);
+  assert.deepEqual(pushed.slice(2).map((entry) => [entry.title, (entry as { body?: string }).body]), [['2 things need you', 'Ada: pick a logo · Bo: read the draft']]);
+  t.mock.timers.tick(10 * 60_000);
+  assert.equal(pushed.length, 3, 'once');
 });
 
 test('extra channels receive allowed pushes, can be removed, and failures are isolated', async () => {

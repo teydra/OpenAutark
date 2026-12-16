@@ -1,7 +1,8 @@
 // NotificationService: the single path for "the human should know".
 // Every notification goes on the bus ('notify' with a `toast` flag: whether the in-window toast
 // should show). OS pushes (host.notify) and extra channels (web push, registered later via
-// addChannel): to-dos, blockers and important messages always (B-078, D17 – Settings only has the sound switch; an
+// addChannel): to-dos (in quiet hours only urgent ones; the rest wait and come as one notice when they end, 16.12.2026),
+// blockers and important messages always (B-078, D17 – Settings only has the sound switch; an
 // old settings.json with them off cannot silence them); replies and finished work when Settings.notifications allow
 // it: enabled, kind listed in pushFor, outside quiet hours (evaluated in the profile timezone). 'info' never pushes.
 // With a sound by default (main plays one per burst: main/host-services.ts).
@@ -48,7 +49,11 @@ export const PHONE_HOLD_MS = 2 * 60_000;
 /** A notification as it pushes: its id (the same on every PC and phone it reaches), sound and tag. */
 export type Pushed = Parameters<NotificationChannel>[0];
 
-/** B-078 (D17): these push whatever enabled, pushFor or quiet hours say (Settings shows no switch for them any more). */
+/** How often held to-dos look whether quiet hours have ended. */
+export const HELD_CHECK_MS = 5 * 60_000;
+
+/** B-078 (D17): these push whatever enabled or pushFor say (Settings shows no switch for them any more); since 16.12.2026 a
+ *  to-do that is not urgent waits out quiet hours (notify above) – it still arrives, only in the morning. */
 const ALWAYS: ReadonlySet<string> = new Set(['todo', 'blocker', 'important']);
 
 /** Same tag within this window is not pushed twice (bursts of status changes). */
@@ -72,6 +77,9 @@ export class Notifications implements NotificationService {
   private readonly deps: NotifyDeps;
   private readonly channels = new Set<NotificationChannel>();
   private readonly recent = new Map<string, number>();
+  /** To-dos that came in quiet hours and can wait (not urgent): they go as one notice when quiet hours end. */
+  private held: NotificationInput[] = [];
+  private releaseTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(deps: NotifyDeps) {
     this.deps = deps;
@@ -85,6 +93,11 @@ export class Notifications implements NotificationService {
   notify(input: NotificationInput): void {
     // an ask is one notice, its to-do's with the buttons: its line in the room right after adds none (and would replace it on the phone)
     if (input.kind === 'reply' && this.deps.clock.now() - (this.recent.get(`todo:${input.taskId}`) ?? -Infinity) < DEDUPE_MS) return;
+    // 16.12.2026 (changes B-078): a to-do that can wait waits out quiet hours and comes with the others as one notice then
+    const waits = input.kind === 'todo' && !input.urgent && !input.tag;
+    const quiet = (waits || this.held.length > 0) && this.quiet();
+    if (quiet && waits) { this.hold(input); return; }
+    if (!quiet) this.releaseHeld(); // the first notice after quiet hours brings the held ones along, before the check would
     const clean: NotificationInput = {
       ...input,
       title: input.title.slice(0, 120),
@@ -103,6 +116,28 @@ export class Notifications implements NotificationService {
       if (!here) { phones(); return; }
       setTimeout(() => { if (!clean.conversationId || unread?.(clean.conversationId) !== false) phones(); }, PHONE_HOLD_MS).unref?.();
     });
+  }
+
+  private quiet(): boolean {
+    const settings = this.deps.settings.get();
+    return inQuietHours(this.deps.clock.now(), settings.profile.timezone, settings.notifications.quietHours);
+  }
+
+  /** A held to-do (one per task); a check every few minutes sends them once quiet hours end. */
+  private hold(input: NotificationInput): void {
+    this.held = [...this.held.filter((note) => !input.taskId || note.taskId !== input.taskId), input].slice(-50);
+    this.releaseTimer ??= setInterval(() => { if (!this.quiet()) this.releaseHeld(); }, HELD_CHECK_MS);
+    this.releaseTimer.unref?.();
+  }
+
+  /** The held to-dos as one notice: the one itself, or "3 things need you" with their titles. */
+  private releaseHeld(): void {
+    if (this.releaseTimer) { clearInterval(this.releaseTimer); this.releaseTimer = undefined; }
+    const held = this.held;
+    if (!held.length) return;
+    this.held = [];
+    this.notify(held.length === 1 ? { ...held[0], urgent: true }
+      : { kind: 'todo', title: `${held.length} things need you`, body: held.map((note) => note.title).join(' · '), route: '#/tasks', urgent: true });
   }
 
   /** This PC's own notice when the filters let it push; the push the phones get, or undefined. */
