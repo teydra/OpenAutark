@@ -26,6 +26,8 @@
 // PHONE AUDIO 28.11.2026: page → app {t:'phoneAudio', on?}, app → page {t:'phoneAudio', on, available, title, text}
 // (replayed); a dictation take's mixed source: page → app mix.start {id}, mix.stop {id}; app → page mix.started, mix.pcm,
 // mix.failed, mix.alone, mix.lost, each with the take's id (lib/phone-audio.ts).
+// HOTWORD 16.12.2026: page → app {t:'hotword', on?}, app → page {t:'hotword', on, available, title, text} (replayed) –
+// the phone's "Listen for 'Hey Autark'" switch (lib/hotword.ts); an older app never answers and the row stays hidden.
 // UPDATE: app → page update.idle {id}; page → app update.idle {id, ready}, a fresh readiness reply before a silent update.
 // CLIP 01.12.2026: page → app clip {id} (the clipboard's picture, read at a tap), app → page clip {id, name, mime, data} or
 // {id, problem}; 'status' says clip:true (pwa/clip-picture.ts).
@@ -49,7 +51,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'usage', 'link.state', 'phoneAudio', 'call.native', 'bubble.state']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'usage', 'link.state', 'phoneAudio', 'hotword', 'call.native', 'bubble.state']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {

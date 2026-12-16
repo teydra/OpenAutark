@@ -29,6 +29,9 @@
 // the Accept tap has the app on screen) makes the service a phone call at once: types phoneCall and microphone, its notice "Call
 // running" with End (which also ends the session and Telecom's connection), until the page's voice is over; a type Android refuses
 // (phoneCall without a Telecom call, microphone from the background) goes first-refused-first and the plainer ones stay.
+// 16.12.2026 (task 2.1.29, "Hey Autark"): while this phone's switch is on (phoneuse/Hotword) the service is also of type microphone
+// – set while the app is in front – and, with no voice live, its notice is "Listening for “Hey Autark”" with Off; no wake lock (the
+// listener runs only with the screen on). holdsMicrophone stays the page's voice alone.
 // Never: connects, reads or sends anything, records itself, makes a projection, or posts its plain notice again while nothing changed.
 package com.teydralab.autark.android;
 
@@ -59,6 +62,7 @@ public final class KeepAlive extends Service {
     private static final String LINE = "Running in the background · tap to hide this notice";
     private static final String END = "com.teydralab.autark.android.VOICE_END";
     private static final String LIVE = "live";
+    private static final String HOTWORD_OFF = "com.teydralab.autark.android.HOTWORD_OFF";
     /** The wake lock lets go by itself after this long, should the page's 'off' never come. */
     private static final long HOLD_MAX_MS = 4 * 60 * 60_000L;
     private static volatile boolean running;
@@ -72,6 +76,9 @@ public final class KeepAlive extends Service {
     private static Runnable phoneEnd;
     /** A call accepted from a ring runs (CallSession, calls rebuild P3): the service is also of type phoneCall, and a call. */
     private static boolean nativeCall;
+    /** "Hey Autark" listens (phoneuse/Hotword): the microphone type, and its own notice while no voice is live. */
+    private static boolean hotword;
+    private boolean listening;
     private boolean live;
     private String kind;
     /** The foreground type includes the microphone (the page's voice and the bubble's call). */
@@ -112,7 +119,13 @@ public final class KeepAlive extends Service {
     }
 
     /** The running foreground holds the microphone: the page's voice goes on behind other apps (main thread). */
-    public static boolean holdsMicrophone() { return service != null && service.micHeld; }
+    public static boolean holdsMicrophone() { return service != null && service.micHeld && service.live; }
+
+    /** "Hey Autark" is on and may listen, or not (main thread; on: from the app in front). */
+    public static void hotword(Context context, boolean on) {
+        hotword = on;
+        follow(context);
+    }
 
     /** The page's voice went live or ended (main thread); kind 'call' takes the audio focus, any other is a recording. */
     static void voice(Context context, boolean on, String kind) {
@@ -148,7 +161,7 @@ public final class KeepAlive extends Service {
     private static void follow(Context context) {
         KeepAlive created = service;
         if (created != null) { created.apply(); return; }
-        if (!pageVoice && !nativeCall) return;
+        if (!pageVoice && !nativeCall && !hotword) return;
         Context app = context.getApplicationContext();
         try { app.startService(new Intent(app, KeepAlive.class).putExtra(LIVE, true)); }
         catch (RuntimeException refused) { /* not allowed from here: the voice runs as long as the app (or the bubble) stays */ }
@@ -167,6 +180,7 @@ public final class KeepAlive extends Service {
             if (!running) stopSelf();
             return START_NOT_STICKY;
         }
+        if (intent != null && HOTWORD_OFF.equals(intent.getAction())) { com.teydralab.autark.android.phoneuse.Hotword.off(this); return START_NOT_STICKY; }
         if (intent != null && intent.hasExtra(LIVE)) apply(); // what is wanted now – an 'off' that came meanwhile included
         else if (!running) foreground(); // already in the foreground: its notice is not posted again
         // A killed process starts fresh from the launcher; the service then comes back with the connection.
@@ -177,6 +191,7 @@ public final class KeepAlive extends Service {
         hold(false);
         live = false;
         mic = false;
+        listening = false;
         micHeld = false;
         projection = false;
         projecting = false;
@@ -195,31 +210,34 @@ public final class KeepAlive extends Service {
         String what = pageVoice ? pageKind : nativeCall ? "call" : on ? "dictation" : null;
         boolean project = phoneEnd != null;
         boolean phone = nativeCall;
-        if (on == live && Objects.equals(what, kind) && on == mic && project == projection && phone == phoneCallWanted) return;
+        boolean listen = hotword && !on;
+        boolean voiceSame = on == live && Objects.equals(what, kind) && project == projection && phone == phoneCallWanted;
+        if (voiceSame && (on || hotword) == mic && listen == listening) return;
         if (on && !live) since = System.currentTimeMillis();
         live = on;
         kind = what;
-        mic = on;
+        mic = on || hotword;
+        listening = listen;
         projection = project;
         phoneCallWanted = phone;
-        hold(on);
+        if (!voiceSame) hold(on); // the switch alone changes neither the wake lock nor a call's audio
         foreground();
     }
 
     /** Into the foreground with the notice and types of now; a refused mediaProjection or microphone type keeps the plainer ones. */
     private void foreground() {
-        Notification notice = live ? voiceNotice() : notification(this);
+        Notification notice = live || listening ? voiceNotice() : notification(this);
         projecting = false;
         phoneCall = false;
         micHeld = false;
         if (Build.VERSION.SDK_INT < 34) {
-            try { startForeground(ID, notice); running = true; micHeld = live && mic; projecting = projection; phoneCall = phoneCallWanted; } // below 14: the manifest's types, microphone, mediaProjection and phoneCall included
+            try { startForeground(ID, notice); running = true; micHeld = mic; projecting = projection; phoneCall = phoneCallWanted; } // below 14: the manifest's types, microphone, mediaProjection and phoneCall included
             catch (RuntimeException refused) { if (!running) stopSelf(); }
             return;
         }
         // Android 14+ refuses mediaProjection without the person's yes just before, the microphone type without the microphone
         // permission or from the background, phoneCall without a Telecom call it belongs to: each refused type goes, in this order.
-        boolean project = projection, call = phoneCallWanted, microphone = live && mic;
+        boolean project = projection, call = phoneCallWanted, microphone = mic;
         while (true) {
             try {
                 startForeground(ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING | (microphone ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0)
@@ -303,7 +321,10 @@ public final class KeepAlive extends Service {
         }
         Intent app = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent open = PendingIntent.getActivity(this, ID + 1, app, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent end = PendingIntent.getService(this, ID + 2, new Intent(this, KeepAlive.class).setAction(END), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent end = PendingIntent.getService(this, ID + 2, new Intent(this, KeepAlive.class).setAction(live ? END : HOTWORD_OFF), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        if (!live) return AppNotices.branded(new Notification.Builder(this, VOICE_CHANNEL)).setContentTitle("Listening for \u201cHey Autark\u201d")
+                .setContentIntent(open).setOngoing(true).setShowWhen(false).setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_SERVICE)
+                .setOnlyAlertOnce(true).addAction(new Notification.Action.Builder(null, "Off", end).build()).build();
         String title = call ? ("Call running") : ("Recording");
         Notification.Builder builder = AppNotices.branded(new Notification.Builder(this, VOICE_CHANNEL)).setContentTitle(title);
         if (call) builder.setContentText(CallVoiceNote.TEXT); // Konrad 27.11.2026: the call's voice is machine-generated, said for as long as the call runs
