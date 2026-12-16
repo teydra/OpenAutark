@@ -137,7 +137,6 @@
 .meeting-faces > * + * { margin-left: -6px; }
 
 /* a computer's main zone while no meeting is open there: one line and the one action */
-.meetings-empty > .calls-empty > p { margin-bottom: 8px; }
 
 /* Join and "In meeting": the green's own ink, so the word stays readable on the light green of the dark theme */
 .meeting-card > .calls-pill, .meeting-bar { color: var(--call-main-ink); }

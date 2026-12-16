@@ -19,6 +19,7 @@ import { RpcError, errorText } from '../lib/rpc-error.ts';
 import { bridge } from '../lib/platform.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
+import { startCall } from '../chat/call/call-start.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
 import { todayEngines } from './call-sheet-model.ts';
 import type { LiveCall } from '../../shared/model/call.ts';
@@ -114,7 +115,6 @@ function olderPc(what: string): string {
 let watching = false;
 /** Set once calls.state answered "unknown method": this PC's runtime is older than the live states. */
 let noLiveState = false;
-const asked = new Set<string>();
 
 /** The chat topics that carry the live state of these running calls (the event 'calls.state' is sent on its chat's topic). */
 export function callTopics(calls: ReadonlyArray<{ conversationId: string; state: string }>): Topic[] {
@@ -131,6 +131,7 @@ export function watchLive(): void {
   watching = true;
   rpc.on('calls.state', putLive);
   const held = new Set<Topic>();
+  const asked = new Map<string, symbol>();
   effect(() => {
     const wanted = new Set(callTopics(liveCalls.value));
     const gone = [...held].filter((topic) => !wanted.has(topic));
@@ -144,11 +145,16 @@ export function watchLive(): void {
     const running = liveCalls.value.filter((call) => call.state === 'running');
     const ids = new Set(running.map((call) => call.callId));
     for (const state of states.peek().values()) if (!ids.has(state.callId)) dropLive(state.callId);
-    for (const call of running) {
-      if (noLiveState || asked.has(call.callId)) continue;
-      asked.add(call.callId);
-      void rpc.call('calls.state', { callId: call.callId }).then(putLive).catch((error: unknown) => {
-        asked.delete(call.callId);
+    for (const id of asked.keys()) if (!ids.has(id)) asked.delete(id);
+    for (const id of ids) {
+      if (noLiveState || asked.has(id)) continue;
+      const request = Symbol();
+      asked.set(id, request);
+      void rpc.call('calls.state', { callId: id }).then((state) => {
+        if (asked.get(id) === request) putLive(state); // ignore late replies after the call left the list
+      }).catch((error: unknown) => {
+        if (asked.get(id) !== request) return;
+        asked.delete(id);
         if (oldRuntime(error)) noLiveState = true;
       });
     }
@@ -204,10 +210,6 @@ export function pickEngine(id: VoiceEngineId | null): void {
 
 // ------------------------------------------------------------------ actions
 
-/** How this device starts talking in a chat's call – the chat header's start (chat/call/CallHeader.tsx registers it). */
-let talkIn: (conversationId: string, callId?: string) => Promise<void> = async () => { throw new Error('Calls are not ready yet.'); };
-export function setTalkIn(start: typeof talkIn): void { talkIn = start; }
-
 /**
  * The sheet's main button: a call of this chat starts as today (this device talks in it); a pick or a whole-system call
  * opens first (calls.start with its scope – the runtime picks its chat, the standing "Calls" chat for the whole system),
@@ -219,7 +221,7 @@ export async function startScoped(params: { conversationId: string; scope?: Call
     document.documentElement.dataset.demoCallStart = JSON.stringify(params);
     return params.conversationId;
   }
-  if (!params.scope) { await talkIn(params.conversationId); return params.conversationId; }
+  if (!params.scope) { await startCall(params.conversationId); return params.conversationId; }
   const opened = await rpc.call('calls.start', params).catch((error: unknown) => {
     // an older PC refuses `scope` as a bad parameter: say what to do instead of the bare refusal
     if (error instanceof RpcError && error.code === 'bad_request') throw new Error(olderPc('calls to picked agents or everyone'));
@@ -227,7 +229,7 @@ export async function startScoped(params: { conversationId: string; scope?: Call
   });
   if (opened.live) putLive(opened.live);
   const home = opened.live?.conversationId ?? params.conversationId;
-  await talkIn(home, opened.callId);
+  await startCall(home, opened.callId);
   return home;
 }
 

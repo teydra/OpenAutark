@@ -35,7 +35,7 @@ import { micMeter, playMeter, ringScale, speakerOf } from './levels.ts';
 import { callMuted, setCallMuted } from './mute.ts';
 import { realtimeChat } from './realtime-call.ts';
 import { callLinkLost } from './call-link.ts';
-import { liveInChat } from '../../calls/call-live-store.ts';
+import { useNow } from '../../calls/InCall.tsx';
 import { CANNOT_SPEAK, cannotSpeak } from '../composer/device-speech.ts';
 import { speechPulls } from '../../settings/speech-models.ts';
 import { voiceLoadingLine } from '../../settings/speech-models-text.ts';
@@ -76,14 +76,10 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
   const { chat } = props;
   const card = useRef<HTMLElement>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow();
   const [playing, setPlaying] = useState(false);
   const realtime = realtimeChat.value === chat.id;
   useLayoutEffect(() => { setHost(chatColumnOf(props.anchor.current)); }, []);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
   const lost = callLinkLost.value; // the link is down: the PC's state of this call is unknown – no phase, no clock, no moving ring
   useLevels(card, realtime && !lost, setPlaying);
   const voice = voiceSessions.value.find((session) => session.conversationId === chat.id);
@@ -97,9 +93,7 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
   }, [realtime, agentSpeaks, host]);
   const call = runningCall(messagesFor(chat.id).value, now);
   const devices = call ? callDevices(call) : [];
-  const live = liveInChat(chat.id); // Calls rebuilt: the call's live state, when the runtime sends one
   if (!host) return null;
-  if (live) return null; // The global call bar owns live call UI on every device.
 
   const agentId = call?.ring?.by ?? call?.agents?.[0];
   const name = (agentId && knownAgentMap.value.get(agentId)?.name) || chatTitle(chat);
@@ -107,7 +101,7 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
   const people = call && new Set(devices.map((device) => device.person ?? '')).size > 1 ? callDeviceNames(call) : ''; // Team-Call: who is in
   const muted = callMuted.value; // B-082 gates the voice conversation's capture too (composer/conversation-audio.ts)
 
-  const cardView = createPortal(
+  return createPortal(
     <section ref={card} class={`call-card phase-${phase}${realtime ? ' metered' : ''}`} aria-label={`Call with ${name}`}>
       <span class="call-face">{agentId ? <AgentAvatar agentId={agentId} size={FACE} /> : <ChatFace chat={chat} size={FACE} />}</span>
       <span class="call-who">
@@ -127,5 +121,4 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
     </section>,
     host,
   );
-  return <>{cardView}</>;
 }

@@ -120,3 +120,12 @@ test('Meetings: the rooms the person may come into – not groups, not agents-on
   assert.deepEqual(roomList(list, { query: '', title: (one) => one.id }).map((one) => one.id), ['ch_default', 'ch_mine', 'ch_room']);
   assert.deepEqual(roomList(list, { query: 'MINE', title: (one) => one.id }).map((one) => one.id), ['ch_mine']);
 });
+
+test('one Join for a running meeting; its history returns after it ends', () => {
+  const room = chat('room', ['ava'], { settings: { room: true } });
+  const call: RecentCall = { callId: 'live', conversationId: room.id, title: 'Room', startedAt: NOW - HOUR, state: 'running', agents: [] };
+  const list = (last: RecentCall, rooms: ListChat[]) => callSections([last], () => room, NOW, { title, seenAt: 0, rooms });
+  assert.deepEqual(list(call, [room]), []);
+  assert.equal(list(call, [])[0].entries[0].state, 'running', 'no card shown: keep the row');
+  assert.equal(list({ ...call, endedAt: NOW, state: 'ended' }, [room])[0].entries[0].state, 'ended');
+});
