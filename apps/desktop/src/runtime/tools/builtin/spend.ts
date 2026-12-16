@@ -34,6 +34,7 @@ const note = defineTool<{ amount: number; currency: string; what: string; kind?:
   async run(args, ctx) {
     const booked = { amount: args.amount, currency: args.currency, kind: args.kind ?? 'purchase', ref: spendRef(args) };
     if (args.amount === 0) return failure('Nothing booked: the amount is 0.');
+    if (!args.what.trim()) return failure('Nothing booked: say what it was for.');
     ctx.services.spend.record({ agentId: ctx.agent.id, ...booked });
     return json({ ok: true, booked });
   },
