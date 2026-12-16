@@ -70,6 +70,11 @@ comes as chat text: I ask with a `ui` form's `secret` field, or they type it in 
             "smtp": {"host": "smtp.provider.de", "port": 587, "tls": "starttls"}}
 }}
 ```
+Gmail and Outlook / Microsoft 365 can sign in with the account instead: the person clicks "Sign in with Google" or
+"Sign in with Microsoft" in Settings › Apps › Add email, which writes `"signIn": "google"` (or `"microsoft"`) with the
+sign-in's handle as `password`. I leave those two fields as they are; when such a sign-in is refused, the person signs in
+there again with the same address.
+
 A mailbox's do-not-contact list (`"contactStopFile"`) I write relative to the workspace, e.g. `communication/campaign-dnc.json`:
 mail.json syncs to the person's other PCs, and a relative path is read from each PC's own workspace, where one PC's absolute path
 breaks the others. So the list sits at that path on every PC that sends (a shared folder, or a copy kept the same); where it is

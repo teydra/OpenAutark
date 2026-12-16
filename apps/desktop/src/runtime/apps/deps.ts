@@ -11,6 +11,7 @@ import type { RootWatcher } from '../root/watcher.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import type { ToolDef } from '../tools/types.ts';
 import type { NewMailInfo } from './connections.ts';
+import type { MailSignIn } from './mail/sign-in.ts';
 import type { AppKv, AppOAuth, McpConnectOptions, McpConnection, McpTarget } from './types.ts';
 
 /** What the service needs of RuntimeServices (the real ones fit; tests pass fakes). */
@@ -52,4 +53,6 @@ export interface AppsDeps {
   mailAutoconfig?: (address: string) => Promise<MailAutoconfig | undefined>;
   /** New mail in an enabled, connected mailbox (index.ts: mail-wake.ts wakes its agent). */
   onNewMail?: (appId: string, info: NewMailInfo) => void;
+  /** A signed-in mailbox's access token (mail/sign-in.ts; absent: password mailboxes only). */
+  mailSignIn?: Pick<MailSignIn, 'access'>;
 }

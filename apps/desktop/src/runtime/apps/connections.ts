@@ -13,7 +13,7 @@
 import type { Logger } from '../contracts.ts';
 import { LoginSeries } from './mail/login-series.ts';
 import { contactStopPath } from './mail/contact-stop.ts';
-import type { MailServer } from '../../shared/model/apps.ts';
+import type { MailServer, MailSignInKind } from '../../shared/model/apps.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import {
   McpTransportError, ReconnectNeeded,
@@ -38,6 +38,8 @@ export interface ConnectionDeps {
   /** A mailbox's servers: its entry's, else looked up from the address. */
   identity?(connector: Connector, servers: { imap: MailServer; smtp: MailServer; user?: string }): string | undefined;
   mailServers(connector: Connector): Promise<{ imap: MailServer; smtp: MailServer; user?: string }>;
+  /** An access token of a mailbox's account sign-in (vault entry `secretId`; mail/sign-in.ts). */
+  mailToken?(kind: MailSignInKind, secretId: string, fresh?: boolean): Promise<string>;
   oauth: Pick<AppOAuth, 'authHeaders'>;
   /** The current entry (a changed entry gets a fresh connection from the service). */
   connector(appId: string): Connector | undefined;
@@ -265,9 +267,16 @@ export class AppConnections {
       assertCurrent,
       kind: 'mail', contactStopFile: mail.contactStopFile === undefined ? undefined : contactStopPath(mail.contactStopFile, this.d.workspace), address: mail.address, imap: { ...servers.imap }, smtp: { ...servers.smtp },
       series: this.loginSeries(connector),
-      login: async () => {
+      login: async (fresh) => {
         assertCurrent();
         const current = mail;
+        if (current.signIn) {
+          const secretId = /^secret:\/\/(.+)$/.exec(current.password.trim())?.[1];
+          if (!secretId || !this.d.mailToken) throw new ReconnectNeeded(`${connector.name} needs its account sign-in – sign in again (Settings › Apps › Add email).`);
+          const token = await this.d.mailToken(current.signIn, secretId, fresh);
+          assertCurrent();
+          return { user: current.user ?? current.address, password: token, bearer: true };
+        }
         let password: string;
         try { password = await this.d.resolve(current.password, servers.imap.host); } catch {
           throw new ReconnectNeeded(`The password of ${connector.name} is missing – put it into mail.json.`);

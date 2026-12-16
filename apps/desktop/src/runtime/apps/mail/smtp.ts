@@ -1,5 +1,5 @@
 // B-053 track D: sending one message over SMTP submission (RFC 6409) – implicit TLS (465) or STARTTLS (587), EHLO,
-// AUTH PLAIN or LOGIN, MAIL FROM / RCPT TO (each recipient judged), DATA with dot-stuffing, QUIT. Multi-line replies.
+// AUTH PLAIN or LOGIN (XOAUTH2 with an account sign-in token), MAIL FROM / RCPT TO (each recipient judged), DATA with dot-stuffing, QUIT. Multi-line replies.
 // A reply code becomes a user-safe sentence (the server's own text is never passed on); a refused login throws
 // ReconnectNeeded; a failure after the message bytes went out is McpTransportError(sent: true) – it may have gone.
 // Owns: one submission dialogue per call. Never: logs a command (AUTH carries the password) or the message.
@@ -7,7 +7,7 @@
 import type * as net from 'node:net';
 import type { MailServer } from '../../../shared/model/apps.ts';
 import { McpTransportError, ReconnectNeeded } from '../types.ts';
-import { LOGIN_REFUSED } from './imap.ts';
+import { LOGIN_REFUSED, SIGN_IN_REFUSED, xoauth2 } from './imap.ts';
 import { ByteReader, openSocket, socketError, upgradeSocket, writeAll, type MailSockets } from './socket.ts';
 
 export const SMTP_TIMEOUT_MS = 60_000;
@@ -87,7 +87,8 @@ function ehloName(socket: net.Socket): string {
 export async function sendMail(input: {
   assertCurrent?: () => void;
   server: MailServer;
-  login: { user: string; password: string };
+  /** `bearer`: `password` is an account sign-in token (AUTH XOAUTH2). */
+  login: { user: string; password: string; bearer?: boolean };
   from: string;
   to: string[];
   raw: Buffer;
@@ -117,9 +118,13 @@ export async function sendMail(input: {
     }
     input.assertCurrent?.();
     const auth = ehlo.lines.find((l) => /^AUTH[ =]/i.test(l))?.toUpperCase().split(/[ =]/).slice(1) ?? [];
-    const { user, password } = input.login;
+    const { user, password, bearer } = input.login;
     let authed: SmtpReply;
-    if (auth.includes('PLAIN') || !auth.includes('LOGIN')) {
+    if (bearer) {
+      authed = await s.send(`AUTH XOAUTH2 ${xoauth2(user, password)}`);
+      if (authed.code === 334) authed = await s.send(''); // the error challenge (RFC 7628 3.2.3), then 535
+      if (authed.code === 535 || authed.code === 534 || authed.code === 530) throw new ReconnectNeeded(SIGN_IN_REFUSED);
+    } else if (auth.includes('PLAIN') || !auth.includes('LOGIN')) {
       authed = await s.send(`AUTH PLAIN ${b64(`\u0000${user}\u0000${password}`)}`);
     } else {
       authed = await s.send('AUTH LOGIN');

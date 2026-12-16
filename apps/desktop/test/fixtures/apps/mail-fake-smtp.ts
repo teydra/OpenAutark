@@ -1,5 +1,5 @@
 // B-053 track D test fixture: an in-process SMTP submission server on 127.0.0.1:0 (node:net, plain TCP – STARTTLS
-// is a no-op upgrade through the tests' TLS seam). EHLO with multi-line capabilities, AUTH PLAIN / LOGIN, MAIL,
+// is a no-op upgrade through the tests' TLS seam). EHLO with multi-line capabilities, AUTH PLAIN / LOGIN / XOAUTH2, MAIL,
 // RCPT (an address with "reject" gets 550), DATA up to the lone ".", RSET, QUIT. Keeps the dialogue (AUTH hidden),
 // the raw DATA bytes as sent (still dot-stuffed) and the message after un-stuffing.
 // Owns: that fake. Never: listens on anything but 127.0.0.1.
@@ -7,11 +7,14 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
 
-export interface FakeSmtpOptions { user?: string; password?: string; auth?: string[]; starttls?: boolean; dataReply?: string }
+/** `token`: the one access token AUTH XOAUTH2 accepts (default 'good-token'); a wrong one gets 334 <error json>, then 535. */
+export interface FakeSmtpOptions { user?: string; password?: string; token?: string; auth?: string[]; starttls?: boolean; dataReply?: string }
 export interface FakeMail { from: string; to: string[]; wire: string; message: string }
 
 export class FakeSmtp {
   readonly dialogue: string[] = [];
+  /** The bearer tokens AUTH XOAUTH2 brought, in order. */
+  readonly bearers: string[] = [];
   readonly mails: FakeMail[] = [];
   readonly opts: FakeSmtpOptions;
   port = 0;
@@ -42,7 +45,7 @@ export class FakeSmtp {
     say('220 fake.smtp ESMTP ready');
     let buf = '';
     let data: string | undefined;
-    let login: 'user' | 'pass' | undefined;
+    let login: 'user' | 'pass' | 'oauth' | undefined;
     let user = '';
     let from = '';
     let to: string[] = [];
@@ -68,6 +71,7 @@ export class FakeSmtp {
         const line = buf.slice(0, at);
         buf = buf.slice(at + 2);
         if (login === 'user') { user = Buffer.from(line, 'base64').toString('utf8'); login = 'pass'; this.dialogue.push('<user>'); say('334 UGFzc3dvcmQ6'); continue; }
+        if (login === 'oauth') { login = undefined; this.dialogue.push(`<empty:${line === ''}>`); say('535 5.7.8 Username and Password not accepted'); continue; }
         if (login === 'pass') { login = undefined; this.dialogue.push('<password>'); say(authOk(user, Buffer.from(line, 'base64').toString('utf8')) ? '235 2.7.0 ok' : '535 5.7.8 bad credentials'); continue; }
         const verb = line.split(' ')[0].toUpperCase();
         this.dialogue.push(verb === 'AUTH' ? `AUTH ${line.split(' ')[1]} <hidden>` : line);
@@ -78,6 +82,11 @@ export class FakeSmtp {
         else if (verb === 'AUTH' && /^AUTH PLAIN /i.test(line)) {
           const [, u, p] = Buffer.from(line.slice(11), 'base64').toString('utf8').split('\u0000');
           say(authOk(u, p) ? '235 2.7.0 ok' : '535 5.7.8 bad credentials');
+        } else if (verb === 'AUTH' && /^AUTH XOAUTH2 /i.test(line)) {
+          const m = /^user=([^\u0001]*)\u0001auth=Bearer ([^\u0001]*)\u0001\u0001$/.exec(Buffer.from(line.slice(13), 'base64').toString('utf8'));
+          if (m) this.bearers.push(m[2]);
+          if (m && m[1] === (this.opts.user ?? 'me@example.com') && m[2] === (this.opts.token ?? 'good-token')) say('235 2.7.0 Accepted');
+          else { login = 'oauth'; say(`334 ${Buffer.from('{"status":"400","schemes":"Bearer","scope":"https://mail.google.com/"}').toString('base64')}`); }
         } else if (verb === 'AUTH' && /^AUTH LOGIN$/i.test(line)) { login = 'user'; say('334 VXNlcm5hbWU6'); }
         else if (verb === 'MAIL') { from = /<([^>]*)>/.exec(line)?.[1] ?? ''; to = []; say('250 2.1.0 ok'); }
         else if (verb === 'RCPT') {
