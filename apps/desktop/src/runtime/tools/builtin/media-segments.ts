@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { MediaInfo, MediaRegion } from '../../../shared/model/media.ts';
-import { mediaRef, parseSpan, parseTimecode, spanText } from '../../../shared/text/media-ref.ts';
+import { mediaRef, parseSpan, parseTimecode, regionPixels, spanText } from '../../../shared/text/media-ref.ts';
 import { folderOfScope, MEMORY_ENTRY } from '../../knowledge/memory-tree.ts';
 import { writeAtomic } from '../../root/text-doc.ts';
 import { FILE_ID_PROPERTY, failure, json } from '../types.ts';
@@ -37,7 +37,7 @@ export function partsIn(note: string): MarkedPart[] {
 /** One part as a line of the note; a region in fractions of the picture. */
 export function partLine(part: Pick<MarkedPart, 'startMs' | 'endMs' | 'region' | 'text'>): string {
   const r = part.region;
-  const box = r ? `[${[r.x, r.y, r.width, r.height].map((value) => Number(value.toFixed(4))).join(',')}] ` : '';
+  const box = r ? `[${[r.x, r.y, r.width, r.height].map((value) => Number(value.toFixed(6))).join(',')}] ` : '';
   const span = part.startMs !== undefined && part.endMs !== undefined ? `${spanText(part.startMs, part.endMs)} ` : '';
   return `- ${span}${box}${part.text.replace(/\s+/g, ' ').trim()}`;
 }
@@ -54,8 +54,7 @@ function partView(part: MarkedPart, n: number, info: Pick<MediaInfo, 'fileId' | 
   if (part.region) {
     out.region = part.region;
     if (info.width && info.height) {
-      const r = part.region;
-      const box = { x: Math.round(r.x * info.width), y: Math.round(r.y * info.height), width: Math.max(1, Math.round(r.width * info.width)), height: Math.max(1, Math.round(r.height * info.height)) };
+      const box = regionPixels(part.region, { width: info.width, height: info.height });
       out.regionPx = box;
       after.push(`-vf crop=${box.width}:${box.height}:${box.x}:${box.y}`);
     }

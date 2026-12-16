@@ -1,5 +1,5 @@
 // Mark a region: the rules of a drawn rectangle. It is kept in fractions of the picture (0–1), so it survives any shown
-// size; a slip (smaller than MIN_REGION on either side) is no region; the cut is whole pixels inside the picture.
+// size; a slip (smaller than MIN_REGION on either side) is no region (its pixels: shared/text/media-ref.ts).
 // Owns: these rules. Never: the DOM or a picture itself (RegionDialog.tsx).
 
 export interface RegionPoint { x: number; y: number }
@@ -23,11 +23,4 @@ export function regionBox(from: RegionPoint, to: RegionPoint): RegionBox {
 /** True for a rectangle worth keeping. */
 export function isRegion(box: RegionBox): boolean {
   return box.width >= MIN_REGION && box.height >= MIN_REGION;
-}
-
-/** The rectangle in the picture's own pixels (at least one, never past its edge). */
-export function regionPixels(box: RegionBox, size: { width: number; height: number }): RegionBox {
-  const x = Math.min(size.width - 1, Math.floor(box.x * size.width));
-  const y = Math.min(size.height - 1, Math.floor(box.y * size.height));
-  return { x, y, width: Math.max(1, Math.min(size.width - x, Math.round(box.width * size.width))), height: Math.max(1, Math.min(size.height - y, Math.round(box.height * size.height))) };
 }
