@@ -264,3 +264,9 @@ test('500 to-dos that already rang do not hide an older one that has not', () =>
   watcher.ring();
   assert.equal(h.tasks.get(old.id)!.ledger.ringedAt, old.at, 'the oldest due to-do rang');
 });
+
+test('a repeat keeps the seconds of its time', () => {
+  const at = Date.parse('2026-12-14T10:00:30.250Z');
+  for (const [word, days] of [['daily', 1], ['weekdays', 1], ['weekly', 7], ['2d', 2]] as const) assert.equal(nextRepeat(word, at, at, 'UTC'), at + days * 24 * H, word);
+  assert.equal(nextRepeat('monthly', at, at, 'UTC'), Date.parse('2027-01-14T10:00:30.250Z'));
+});
