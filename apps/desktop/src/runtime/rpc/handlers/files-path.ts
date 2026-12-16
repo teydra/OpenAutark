@@ -24,7 +24,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { selfId } from '../../devices/sync/home.ts';
 import { remotePathsOf, type PathCaller, type PathOp } from '../../devices/sync/paths.ts';
 import { isPersonScope } from '../../security/rpc-guard.ts';
-import { nearPaths } from '../../files/near-paths.ts';
+import { isFolder, nearPaths } from '../../files/near-paths.ts';
 import { checkNetHost, confirmHost } from '../../files/net-hosts.ts';
 import { writeAtomic } from '../../root/text-doc.ts';
 import { bad, input, onlyKeys, optId, optText, text } from '../params.ts';
@@ -82,12 +82,6 @@ async function readAt(target: string, since: string | undefined): Promise<PathRe
   try { bytes = await readFile(target); } catch (error) { throw failure(error, 'reading', target); }
   const content = textOf(bytes);
   return content === undefined ? { ...facts, state: 'binary' } : { ...facts, state: 'text', text: content };
-}
-
-async function isFolder(target: string, entry: Dirent): Promise<boolean> {
-  if (entry.isDirectory()) return true;
-  if (!entry.isSymbolicLink()) return false;
-  try { return (await stat(target)).isDirectory(); } catch { return false; } // a broken link lists as a file
 }
 
 async function writeAt(o: Obj): Promise<PathWritten> {

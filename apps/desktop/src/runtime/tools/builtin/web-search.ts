@@ -42,8 +42,8 @@ const PROVIDER_NAMES: Record<ProviderKind | 'duckduckgo' | 'bing', string> = { b
 /** The search page named when every source failed (web.fetch or browser.open reads it). */
 export const searchPage = (query: string): string => `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'", '#x27': "'" };
-function decodeEntities(value: string): string {
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+export function decodeEntities(value: string): string {
   return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
     if (code[0] === '#') {
       const point = code[1]?.toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);

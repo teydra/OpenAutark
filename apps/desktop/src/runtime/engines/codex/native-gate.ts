@@ -15,6 +15,7 @@ import type { AskAbout } from '../../../shared/text/permission-words.ts';
 import type { GateResult, SecurityService } from '../../security/service.ts';
 import { isRecord } from '../shared.ts';
 import type { EngineEvent } from '../types.ts';
+import { stable } from '../../security/policy.ts';
 
 /** How an engine reaches the service: built after the engines, so it is looked up at each turn (undefined: Trust mode as today). */
 export type SecurityLookup = () => SecurityService | undefined;
@@ -50,12 +51,6 @@ export function effectOf(args: unknown): unknown {
 /** Same CLI, same tool, same effect → same fingerprint (an answer "once" lets one later identical step through). Keys sorted. */
 export function nativeFingerprint(engine: string, tool: string, effect: unknown): string {
   return `${engine}:${tool}:${createHash('sha256').update(stable(effect)).digest('hex').slice(0, 32)}`;
-}
-
-function stable(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
-  if (value && typeof value === 'object') return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stable((value as Record<string, unknown>)[key])}`).join(',')}}`;
-  return JSON.stringify(value) ?? 'null';
 }
 
 /** One native step of an agent's turn. */

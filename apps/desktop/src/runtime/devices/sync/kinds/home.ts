@@ -29,6 +29,7 @@ import { Folders, type Folder } from './home-folder.ts';
 import { complete, firstVv, seenOf, stateOf, type Entry, type FileState, type Take } from './home-take.ts';
 import { registerHome } from './homes.ts';
 import type { Changed, Ctx, Kind, State } from './kind.ts';
+import { keyedQueue } from '../../../../shared/serial.ts';
 
 const HOME = ROOTS.home;
 const NS = 'sync.home';
@@ -101,14 +102,7 @@ export function homeKind(s: RuntimeServices, numbers: Numbers, options: HomeOpti
   };
 
   // One job after the other per folder.
-  const queues = new Map<string, Promise<unknown>>();
-  const run = <T>(key: string, job: () => Promise<T>): Promise<T> => {
-    const next = (queues.get(key) ?? Promise.resolve()).then(job);
-    const tail = next.catch(() => undefined);
-    queues.set(key, tail);
-    void tail.then(() => { if (queues.get(key) === tail) queues.delete(key); });
-    return next;
-  };
+  const run = keyedQueue();
 
   /** What another agent with the same home project holds of `rel` with that content (agents sharing a folder share its disk). */
   const siblingOf = (folder: Folder): ((rel: string, sha: string) => FileState | undefined) => {

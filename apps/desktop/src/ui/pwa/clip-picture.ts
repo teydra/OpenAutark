@@ -6,7 +6,7 @@
 // problem} with problem 'empty' | 'type' | 'size' | 'unreadable'. The composer attaches the File like a photo.
 // Owns: the request, its answer and the line for each problem. Never: reads a clipboard itself or uploads.
 
-import { nativeCan, onNative, sendNative } from './native-port.ts';
+import { askNative, nativeCan } from './native-port.ts';
 import { isAndroidApp } from './native.ts';
 import { pastedPicture } from './keyboard-paste.ts';
 
@@ -33,24 +33,9 @@ let next = 0;
 /** The picture on the phone's clipboard as a File, or the line why there is none. */
 export function requestClipPicture(waitMs: number = CLIP_WAIT_MS): Promise<File | string> {
   const id = `clip${++next}`;
-  return new Promise((resolve) => {
-    let done = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let off: () => void = () => undefined;
-    const finish = (value: File | string) => {
-      if (done) return;
-      done = true;
-      if (timer !== undefined) clearTimeout(timer);
-      off();
-      resolve(value);
-    };
-    off = onNative('clip', (msg) => {
-      if (msg.id !== id) return;
-      const problem = typeof msg.problem === 'string' && msg.problem in CLIP_PROBLEMS ? msg.problem as ClipProblem : undefined;
-      if (problem) { finish(CLIP_PROBLEMS[problem]); return; }
-      finish(pastedPicture(msg) ?? CLIP_PROBLEMS.unreadable);
-    });
-    timer = setTimeout(() => finish(CLIP_PROBLEMS.unreadable), waitMs);
-    if (!sendNative({ t: 'clip', id })) finish(CLIP_PROBLEMS.unreadable);
+  return askNative<File | string>('clip', { t: 'clip', id }, waitMs, CLIP_PROBLEMS.unreadable, (msg) => {
+    if (msg.id !== id) return undefined;
+    const problem = typeof msg.problem === 'string' && msg.problem in CLIP_PROBLEMS ? msg.problem as ClipProblem : undefined;
+    return problem ? CLIP_PROBLEMS[problem] : pastedPicture(msg) ?? CLIP_PROBLEMS.unreadable;
   });
 }

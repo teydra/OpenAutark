@@ -12,6 +12,15 @@ const FILE_ID = /^[a-f0-9]{64}$/;
 /** The longest span or position accepted anywhere (48 h, the media analyzer's limit). */
 export const MAX_MEDIA_MS = 48 * 3_600_000;
 
+/** "0:42", "12:00", "1:02:09" – a length in whole seconds, rounded down like a player clock. */
+export function durationClock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
+}
+
 /** "0:03.2", "12:00.0", "1:02:03.4" – tenths of a second. */
 export function timecode(ms: number): string {
   const tenths = Math.max(0, Math.round(ms / 100));

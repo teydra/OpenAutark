@@ -29,7 +29,7 @@ const relFmt = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
 
 const DAY = 86_400_000;
 
-function startOfDay(ms: number): number {
+export function startOfDay(ms: number): number {
   const date = new Date(ms);
   date.setHours(0, 0, 0, 0);
   return date.getTime();
