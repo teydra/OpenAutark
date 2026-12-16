@@ -8,6 +8,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { MAIN_THREAD, threadKey } from '../../shared/model/origin.ts';
+import { splitThread } from '../../shared/model/splits.ts';
+import { scopeRuns } from './recent-actions.ts';
 import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
 import { cutText, deviceOf } from '../tools/outputs.ts';
@@ -62,7 +64,9 @@ function callItems(rows: RunItem[]): ContextItem[] {
 
 function runItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {
   const own = (run: Run) => threadKey(run.splitId ? { split: run.splitId } : {}) === thread;
-  return services.runs.list(agentId, RUNS).filter(own).flatMap((run) => callItems(services.runs.items(run.id)));
+  // The newest RUNS of this thread alone (research 47): other threads' runs never push its results out.
+  const splitId = thread === MAIN_THREAD ? undefined : thread.slice(splitThread('').length);
+  return scopeRuns(services, { agentId, splitId }, RUNS).filter(own).flatMap((run) => callItems(services.runs.items(run.id)));
 }
 
 /** The lines the agent has read (and its own) in its newest chats, the newest `perChat` of each. */
@@ -90,7 +94,8 @@ export function contextItems(services: RuntimeServices, agentId: string, thread:
   const newest = [...read(() => messageItems(services, agentId, thread)), ...read(() => runItems(services, agentId, thread))]
     .sort((a, b) => a.at - b.at).slice(-MAX_ITEMS);
   // What the agent asked to keep stays, however much came after it.
-  const keep = new Set(readFold(services.db, agentId, thread)?.keep);
+  const fold = readFold(services.db, agentId, thread);
+  const keep = new Set(fold?.keep);
   const have = new Set(newest.map((item) => item.id));
   const older = read(() => [...keep].filter((id) => !have.has(id)).flatMap((id) => itemById(services, agentId, id) ?? []));
   const items = [...older, ...newest].sort((a, b) => a.at - b.at);
@@ -101,7 +106,8 @@ export function contextItems(services: RuntimeServices, agentId: string, thread:
     if (!call) continue;
     const output = `[same call again below – restore: ${id}]`;
     if (!keep.has(id) && seen.has(`${call.name} ${call.args}`) && call.output.length > output.length) items[i] = { ...items[i], call: { ...call, output } };
-    seen.add(`${call.name} ${call.args}`);
+    // Only an output that will be read there counts: not one still to come, hidden or rewritten.
+    if (call.output && !fold?.hidden.includes(id) && fold?.rewritten[id] === undefined) seen.add(`${call.name} ${call.args}`);
   }
   return items;
 }
