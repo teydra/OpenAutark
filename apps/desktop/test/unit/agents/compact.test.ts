@@ -10,6 +10,7 @@ import path from 'node:path';
 import { applyFold, compactNudge, foldPending, HANDOVER_CHECK, HARD_TOKENS, hardLimit, HOW_TO_COMPACT, idle, markApplied, MIN_HANDOVER_CHARS, readFold, tooBig } from '../../../src/runtime/agents/compact.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
+import { finalizeOutput } from '../../../src/runtime/tools/outputs.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
 import { contextItems, originalItem } from '../../../src/runtime/context/items.ts';
@@ -233,4 +234,69 @@ test('five compactions in a row: the person\'s latest lines stay word for word, 
     assert.doesNotMatch(text, /Konrad reply/, 'the agent\u2019s own lines go with the handover');
   }
   assert.equal(fresh().split('ENDE3').length, 2, 'each line once');
+});
+// What the agent chose stays in reach (16.12.2026): the three gaps a long run opened.
+
+/** The call's answer as the model reads it: through the registry's last step (tools/outputs.ts finalizeOutput). */
+async function read(services: RuntimeServices, name: string, args: Record<string, unknown>): Promise<string> {
+  const tool = compactTools.find((candidate) => candidate.name === name)!;
+  const output = await tool.run(args, { services, agent: { id: AGENT } } as unknown as ToolContext);
+  const files = { put: async () => ({ id: 'blob_cut' }), path: () => 'blob_cut' } as unknown as RuntimeServices['files'];
+  return ((await finalizeOutput(output, { secrets: services.secrets, files }, name)).output.content[0] as { text: string }).text;
+}
+
+/** `count` later calls with long outputs, in a run of their own. */
+function later(h: ReturnType<typeof setup>, run: string, count: number): void {
+  h.services.runs.start({ id: run, agentId: AGENT, trigger: 'manual' });
+  for (let i = 0; i < count; i++) {
+    h.clock.advance(1_000);
+    h.services.runs.item(run, { kind: 'tool_call', name: 'later', data: { callId: `${run}_${i}`, args: `{"n":"${run}_${i}"}` } });
+    h.services.runs.item(run, { kind: 'tool_result', name: 'later', data: { callId: `${run}_${i}`, output: 'a long line of output, '.repeat(80) } });
+  }
+}
+
+test('a kept item stays in the fresh start, however much came after it', async () => {
+  const h = setup();
+  const a = h.items()[0].id;
+  await read(h.services, 'compact', { keep: [a] });
+  later(h, 'run_long', 35);
+  assert.ok(h.fresh().includes(`${a} alpha {"q":"alpha"} → output of alpha`), 'past the character budget');
+  assert.ok(h.fresh().length < 45_000, 'still bounded');
+  // Past the item window too: 300 newer items, 60 newer runs.
+  later(h, 'run_many', 305);
+  for (let i = 0; i < 60; i++) { h.clock.advance(1_000); h.services.runs.start({ id: `run_n${i}`, agentId: AGENT, trigger: 'manual' }); }
+  assert.ok(h.fresh().includes('output of alpha'), 'past the item window');
+});
+
+test('a kept call keeps its own output when the same call ran again', () => {
+  const h = setup();
+  const call = (callId: string, output: string) => {
+    h.services.runs.item('run_1', { kind: 'tool_call', name: 'check', data: { callId, args: '{}' } });
+    const { id } = h.services.runs.item('run_1', { kind: 'tool_result', name: 'check', data: { callId, output } });
+    h.clock.advance(60_000);
+    return id;
+  };
+  const first = call('k1', `first: ${'all red, '.repeat(20)}`);
+  call('k2', `second: ${'all green, '.repeat(20)}`);
+  h.fold({ keep: [first] });
+  assert.ok(h.fresh().includes('first: all red'), h.fresh());
+});
+
+test('compact without arguments reaches the model with every listed item', async () => {
+  const h = setup();
+  later(h, 'run_long', 205);
+  const text = await read(h.services, 'compact', {});
+  assert.equal(text.match(/ tokens · /g)?.length, 200, `${text.length} chars`);
+});
+
+test('context.restore reaches the model as originalItem gives it, not cut a second time', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'restore-'));
+  const h = setup();
+  writeFileSync(path.join(dir, 'blob_big'), Array.from({ length: 2000 }, (_, i) => `line ${i + 1} of the log`).join('\n'));
+  h.services.runs.item('run_1', { kind: 'tool_call', name: 'shell.exec', data: { callId: 'big', args: '{"command":"log"}' } });
+  const id = h.services.runs.item('run_1', { kind: 'tool_result', name: 'shell.exec', data: { callId: 'big', blobIds: ['blob_big'], output: 'cut' } }).id;
+  const services = { ...h.services, files: { path: (blob: string) => path.join(dir, blob) } } as unknown as RuntimeServices;
+  const original = originalItem(services, AGENT, id)!;
+  assert.ok(original.length > 24_000, `${original.length} chars`);
+  assert.equal(await read(services, 'context.restore', { id }), original);
 });

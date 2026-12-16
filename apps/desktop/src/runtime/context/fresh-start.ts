@@ -51,22 +51,24 @@ function itemLine(services: RuntimeServices, agentId: string, fold: Fold | undef
   return text.length <= ITEM_CHARS ? `${item.id} ${text}` : `${item.id} ${clip(text, ITEM_CHARS)} ${marker(item.id, 'shortened')}`;
 }
 
-/** The items as folded, the newest that fit; `shown` – the ids a search need not bring again. */
+/** The items as folded, the kept and the newest that fit; `shown` – the ids a search need not bring again. */
 function itemLines(services: RuntimeServices, input: FreshStart, fold: Fold | undefined, all: ContextItem[]): { text: string; shown: Set<string> } {
   const shown = new Set<string>();
   try {
     const visible = all.filter((item) => fold?.before === undefined || item.at >= fold.before || fold.keep.includes(item.id));
-    const out: string[] = [];
+    // The budget goes to what I asked to keep first, then to the newest.
+    const keep = new Set(fold?.keep);
+    const ranked = visible.toReversed().sort((a, b) => Number(keep.has(b.id)) - Number(keep.has(a.id)));
+    const lines = new Map<string, string>();
     let used = 0;
-    let first = visible.length;
-    while (first > 0) {
-      const line = itemLine(services, input.agentId, fold, visible[first - 1]);
-      if (used + line.length > ITEMS_CHARS) break;
-      used += line.length;
-      out.unshift(line);
-      shown.add(visible[--first].id);
+    for (const item of ranked) {
+      const line = itemLine(services, input.agentId, fold, item);
+      if ((used += line.length) > ITEMS_CHARS) break;
+      lines.set(item.id, line);
+      shown.add(item.id);
     }
-    const older = first + (all.length - visible.length);
+    const out = visible.flatMap((item) => lines.get(item.id) ?? []);
+    const older = all.length - out.length;
     if (older) out.unshift(`[${older} older items compacted – restore: chat.search, or context.restore by id]`);
     return { text: out.join('\n'), shown };
   } catch (error) {
