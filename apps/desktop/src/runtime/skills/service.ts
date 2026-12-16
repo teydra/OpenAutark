@@ -22,7 +22,7 @@
 // demand), treats a skill text as a permission, or writes into builtin/imported folders.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, type Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Clock, Logger, Paths, SkillImportInput, SkillSaveInput, SkillService } from '../contracts.ts';
@@ -142,7 +142,8 @@ export class SkillLibrary implements SkillService {
     const kept = existing ? derivedFromFile(existing.file) : []; // B-085: a re-save keeps where the skill came from
     const derived = input.derivedFrom ? mergeDerived(kept, input.derivedFrom.map(oneLine).filter(Boolean)) : kept;
     const mainFile = skillText(name, description, input.body, chosen ?? existing?.info.modes ?? [], existing?.info.always === true,
-      imported ? [skillLink(imported.url), ...derived.filter(item => item !== skillLink(imported.url))].slice(0, 20) : derived);
+      imported ? [skillLink(imported.url), ...derived.filter(item => item !== skillLink(imported.url))].slice(0, 20) : derived,
+      inPlace && existsSync(existing.file) ? readFileSync(existing.file, 'utf8') : '');
     if (imported) storeLinkedSkill(dir, mainFile, imported.documents, Boolean(previousLink));
     else {
       mkdirSync(dir, { recursive: true });
@@ -285,19 +286,20 @@ export class SkillLibrary implements SkillService {
     return roots;
   }
 
-  /** Every skill copy, root order. Cheap signature: every SKILL.md path + mtime. Re-checked at most every CACHE_MS. */
+  /** Every skill copy, root order. Cheap signature: every SKILL.md path + revision. Re-checked at most every CACHE_MS. */
   private entries(): Entry[] {
     const now = this.options.clock.now();
     if (this.cache && now - this.cache.at < CACHE_MS) return this.cache.entries;
-    const files: Array<{ root: Root; file: string; folder: string; mtime: number }> = [];
+    const files: Array<{ root: Root; file: string; folder: string; mtime: number; rev: string }> = [];
     for (const root of this.roots()) {
       for (const folder of safeReaddir(root.dir)) {
         const file = path.join(root.dir, folder, 'SKILL.md');
-        const mtime = safeMtime(file);
-        if (mtime !== undefined) files.push({ root, file, folder, mtime });
+        const stat = safeStat(file);
+        // A copy can keep mtime and size; the change time (ctime) moves with every write.
+        if (stat) files.push({ root, file, folder, mtime: stat.mtimeMs, rev: `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}` });
       }
     }
-    const signature = files.map(entry => `${entry.file}@${entry.mtime}`).join('|');
+    const signature = files.map(entry => `${entry.file}@${entry.rev}`).join('|');
     if (this.cache && this.cache.signature === signature) {
       this.cache.at = now;
       return this.cache.entries;
@@ -305,7 +307,7 @@ export class SkillLibrary implements SkillService {
     const entries: Entry[] = [];
     const names = new Map<Root, Set<string>>();
     const builtin = new Set<string>(); // the feed's copy of a built-in skill comes first and stands for the shipped one
-    for (const { root, file, folder, mtime } of files) {
+    for (const { root, file, folder, mtime, rev } of files) {
       try {
         const { data, body } = parseFrontMatter(readFileSync(file, 'utf8'));
         const name = typeof data.name === 'string' && data.name.trim() ? data.name.trim() : folder;
@@ -319,7 +321,7 @@ export class SkillLibrary implements SkillService {
         const description = given || fallbackDescription(body); // B-078: a hand-written SKILL.md without one is still found
         const info: SkillInfo = {
           id: skillId(file), readOnly: root.readOnly, name, description, source: root.source, ownerAgentId: root.ownerAgentId,
-          path: path.dirname(file), modes: skillModes(data), updatedAt: Math.round(mtime),
+          path: path.dirname(file), modes: skillModes(data), updatedAt: Math.round(mtime), rev,
         };
         if (root.main) info.main = true;
         if (skillAlways(data)) info.always = true;
@@ -342,8 +344,8 @@ function safeReaddir(dir: string): string[] {
   }
 }
 
-function safeMtime(file: string): number | undefined {
-  try { return statSync(file).mtimeMs; } catch { return undefined; }
+function safeStat(file: string): Stats | undefined {
+  try { return statSync(file); } catch { return undefined; }
 }
 
 /** The derived-from items of a SKILL.md ([] when it has none or cannot be read). */

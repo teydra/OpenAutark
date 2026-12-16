@@ -157,7 +157,7 @@ export class Searcher {
     for (const info of skills.every?.() ?? skills.list(agentId)) {
       const id = `skill:${info.path}`;
       docs.push({
-        id, kind: 'skill', version: String(info.updatedAt),
+        id, kind: 'skill', version: info.rev ?? String(info.updatedAt),
         text: () => {
           let body = '';
           try { body = readFileSync(path.join(info.path, 'SKILL.md'), 'utf8'); } catch { /* its name and description still count */ }
