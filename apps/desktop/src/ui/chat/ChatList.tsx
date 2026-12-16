@@ -34,7 +34,6 @@ import { DESTINATIONS } from '../lib/vocab.ts';
 import { activeConversationId, agentMap, agentName, agents, conversationMap, conversations } from '../lib/store.ts';
 import { draftText } from './composer/draft.ts';
 import { chatTitle } from '../lib/chat-face.tsx';
-import { rpc } from '../lib/rpc.ts';
 import { go, navigate } from '../lib/router.ts';
 import { directReachable, openDirect } from './direct.ts';
 import { findAgents, teamLine } from './people-search.ts';
@@ -43,14 +42,13 @@ import { runsIn } from '../lib/working.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { listTime } from '../lib/format.ts';
 import { listSection, type ListSection } from './archive.ts';
+import { useFindInChat } from './details/find-in-chat.ts';
 import { ChatRow, previewText } from './ChatRow.tsx';
 import { nestChats, orderChats, type ChatNode } from './list-order.ts';
 import { hitSnippet } from './search-snippet.ts';
 import { isTaskRoom } from './threads.ts';
 
 const order = (list: ConversationSummary[]): ConversationSummary[] => orderChats(list, chatTitle);
-
-type Hit = { message: Message; conversationTitle: string; snippet: string };
 
 /** Who wrote a hit, as the chat shows it. */
 function hitAuthor(message: Message): string {
@@ -157,19 +155,11 @@ function Folded(props: { label: string; storageKey: string; class: string; chats
 
 export function ChatList() {
   const query = search.value.query;
-  const [hits, setHits] = useState<Hit[]>([]);
   useEffect(() => () => { search.value = { open: false, query: '' }; }, []); // a list shown again starts without a search
   const activeId = activeConversationId.value;
   const q = query.trim().toLowerCase();
 
-  // Message-text search (debounced, only for 3+ characters).
-  useEffect(() => {
-    if (q.length < 3) { setHits([]); return; }
-    const timer = setTimeout(() => {
-      rpc.call('chats.search', { text: q, limit: 20 }).then((result) => setHits(result)).catch(() => setHits([]));
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [q]);
+  const { hits } = useFindInChat(q, 3); // message text, from 3 characters
 
   // the draft as its field holds it (composer/draft.ts – the one place a draft lives); the open chat's own field shows it
   const all = conversations.value.map((chat) => ({ ...chat, draft: (chat.id !== activeId && draftText(chat.id)) || undefined }));
@@ -206,7 +196,7 @@ export function ChatList() {
           })}
         </div>
       )}
-      {hits.length > 0 && (
+      {hits && hits.length > 0 && (
         <div class="search-hits">
           <div class="menu-title">Messages</div>
           {hits.map((hit) => {
