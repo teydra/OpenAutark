@@ -148,10 +148,11 @@ test('the first run: nine tiles, a plan named as the person knows it, no row per
   assert.deepEqual(card.rows(), [], 'a plan program that is not there has no row of its own – its tile is the one way in');
 });
 
-test('a plan tile starts that plan\'s flow: install first, busy on that tile only', async () => {
+test('a plan tile starts that plan\'s flow: add installs the missing program, busy on that tile only', async () => {
   const card = await setup({ connections: true });
   card.tile('ChatGPT plan').click();
-  await until(() => JSON.stringify(card.calls).includes('["accounts.install","codex"]'), 'the Codex flow installs first');
+  await until(() => JSON.stringify(card.calls).includes('["accounts.add","codex"]'), 'the Codex flow adds (add installs first)');
+  assert.ok(!JSON.stringify(card.calls).includes('accounts.install'), 'no separate install call');
   await until(() => card.tile('ChatGPT plan').attributes['aria-busy'] === 'true', 'the pressed tile is busy');
   assert.deepEqual(card.tiles().filter((one) => one.attributes['aria-busy'] === 'true').length, 1, 'busy on that tile only');
 });

@@ -39,7 +39,6 @@ function harness(options: { accounts?: Account[]; report?: DetectionReport | nul
   let waits = 0;
   const record = <T>(name: string, arg: unknown, answer: () => Promise<T>) => { calls.push([name, arg]); return answer(); };
   const rpc: PlanRpc = {
-    install: (provider) => record('install', provider, () => options.rpc?.install?.(provider) ?? Promise.resolve({ ok: true })),
     add: (provider) => record<Awaited<ReturnType<PlanRpc['add']>>>('add', provider, () => options.rpc?.add?.(provider) ?? Promise.resolve({ ...account('acc_new', provider, { state: 'needs_login' }), signInUrl: SIGN_IN_URL })),
     recheck: () => record('recheck', undefined, () => Promise.resolve({})),
     login: (id) => record('login', id, () => Promise.resolve({ started: true, url: RENEWED_URL })),
@@ -52,13 +51,15 @@ function harness(options: { accounts?: Account[]; report?: DetectionReport | nul
   return { accounts, calls, views, focus, failures, waits: () => waits, env };
 }
 
-test('ChatGPT plan installs a missing CLI, adds a sign-in and finishes on the signed-in event without an answer test', async () => {
-  const h = harness({ report: missing('codex') });
+test('ChatGPT plan with a missing CLI: one add call installs and signs in (no separate install), the line says Installing until add answers', async () => {
+  let answer: (() => void) | undefined;
+  const h = harness({ report: missing('codex'), rpc: { add: (provider) => new Promise((resolve) => { answer = () => resolve({ ...account('acc_new', provider, { state: 'needs_login' }), signInUrl: SIGN_IN_URL }); }) } });
   const flow = startPlanSetup('codex', h.env);
-  assert.equal(h.views[0].text, 'Installing the ChatGPT connection… (1–2 min)');
-  assert.equal(h.views[0].step, 'install');
+  assert.deepEqual(h.calls, [['add', 'codex']], 'the runtime\'s add is the one install path');
+  assert.deepEqual([h.views.length, h.views[0].step, h.views[0].text], [1, 'install', 'Installing the ChatGPT connection… (1–2 min)'], 'progress while add installs');
+  answer!();
   await until(() => h.views.some((view) => view.url), 'the sign-in page came back');
-  assert.deepEqual(h.calls, [['install', 'codex'], ['add', 'codex']]);
+  assert.deepEqual(h.calls, [['add', 'codex']]);
   const waiting = h.views.at(-1)!;
   assert.deepEqual([waiting.step, waiting.text, waiting.url], ['sign-in', SIGN_IN_TEXT, SIGN_IN_URL]);
   assert.equal(h.waits(), 1);
@@ -70,7 +71,7 @@ test('ChatGPT plan installs a missing CLI, adds a sign-in and finishes on the si
   assert.equal(h.views.at(-1)!.step, 'sign-in', 'unrelated account changes leave the flow waiting');
   h.accounts.value = [account('acc_new', 'codex')];
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
-  assert.deepEqual(h.calls, [['install', 'codex'], ['add', 'codex'], ['recheck', undefined]]);
+  assert.deepEqual(h.calls, [['add', 'codex'], ['recheck', undefined]]);
   const done = h.views.at(-1)!;
   assert.deepEqual([done.step, done.text, done.tone, done.url], ['done', 'ChatGPT account signed in', 'ok', undefined]);
   assert.equal(h.focus.size, 0);
@@ -225,11 +226,11 @@ test('a late sign-in clears only its own expired error, and retrying clears it i
   }
 });
 
-test('install failure shows its error and adds nothing; Claude uses its own installer name', async () => {
-  const h = harness({ report: missing('codex'), rpc: { install: async () => { throw new Error('Could not install Codex. Check your connection and try again.'); } } });
+test('install failure: add\'s own install error reaches the line; Claude uses its own installer name', async () => {
+  const h = harness({ report: missing('codex'), rpc: { add: async () => { throw new Error('Could not install Codex. Check your connection and try again.'); } } });
   assert.deepEqual(await startPlanSetup('codex', h.env).done, { ok: false, reason: 'install', message: 'Could not install Codex. Check your connection and try again.' });
-  assert.deepEqual(h.calls, [['install', 'codex']]);
-  assert.equal(h.views.at(-1)!.tone, 'error');
+  assert.deepEqual(h.calls, [['add', 'codex']]);
+  assert.deepEqual([h.views.at(-1)!.step, h.views.at(-1)!.tone], ['install', 'error']);
   const claude = harness({ report: missing('claude'), rpc: { add: async () => account('acc_new', 'claude') } });
   await startPlanSetup('claude', claude.env).done;
   assert.equal(claude.views[0].text, 'Installing the Claude connection… (1–2 min)');
@@ -246,14 +247,14 @@ test('cancel while waiting stops the flow and shows nothing more', async () => {
   assert.equal(h.focus.size, 0);
 });
 
-test('cancelling during installation stops before adding the account', async () => {
-  let installedDone: (() => void) | undefined;
-  const h = harness({ report: missing('codex'), rpc: { install: () => new Promise<void>((resolve) => { installedDone = resolve; }) } });
+test('cancelling during installation shows nothing more and waits for no sign-in', async () => {
+  let addDone: (() => void) | undefined;
+  const h = harness({ report: missing('codex'), rpc: { add: (provider) => new Promise((resolve) => { addDone = () => resolve(account('acc_new', provider, { state: 'needs_login' })); }) } });
   const flow = startPlanSetup('codex', h.env);
   flow.cancel();
-  installedDone!();
+  addDone!();
   assert.deepEqual(await flow.done, { ok: false, reason: 'cancelled', message: '' });
-  assert.deepEqual(h.calls, [['install', 'codex']]);
+  assert.deepEqual([h.calls, h.views.length, h.waits()], [[['add', 'codex']], 1, 0]);
 });
 
 test('a removed sign-in ends the wait', async () => {
@@ -283,10 +284,10 @@ test('AF-024: a refused sign-in ends the flow with its reason, also one that arr
   assert.equal(h.focus.size, 0);
 });
 
-test('AF-024: an install or a sign-in start that never answers ends in a clear error', async () => {
+test('AF-024: an install or a sign-in start that never answers ends in a clear error; a missing program gets one combined deadline', async () => {
   const never = () => new Promise<never>(() => {});
   for (const [rpc, report, ms, text] of [
-    [{ install: never }, missing('antigravity'), INSTALL_WAIT_MS, installTooLong('antigravity')],
+    [{ add: never }, missing('antigravity'), INSTALL_WAIT_MS + START_WAIT_MS, installTooLong('antigravity')],
     [{ add: never }, installed('antigravity'), START_WAIT_MS, startTooLong('antigravity')],
   ] as const) {
     const h = harness({ report, rpc });

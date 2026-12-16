@@ -1,11 +1,11 @@
 // The model setup's three plan buttons (plan-actions.tsx) each add an account and start its official sign-in.
-// Install a missing CLI first, then accounts.add creates a separate sign-in profile – or signs in to the one of this plan
+// accounts.add installs a missing CLI first (the one install path) and creates a separate sign-in profile – or signs in to the one of this plan
 // that never signed in, so "Start again" leaves no second entry (runtime/accounts/cli-homes.ts). Accounts that signed in
 // stay as they are. Wait for this account's sign-in through events and a re-check on window focus (no timer of its own, no
 // polling), then report that it signed in. No model turn is sent, even when another account already works.
 // "Google plan" is Google Antigravity (personal Google accounts), which keeps one sign-in per PC: a second click names
 // the one that works. AF-024 (Autark-Plus #24): a refused sign-in ends the flow with the agent's reason, and the install
-// and the sign-in start each have a deadline, so a runtime call that never answers never leaves "Installing…" standing.
+// and the sign-in start share one deadline, so a runtime call that never answers never leaves "Installing…" standing.
 // A newer flow cancels the running one: it stops at its next step and shows nothing. A sign-in started from the phone
 // opens its sheet (settings/away-sign-in.ts). The runtime is the sign-in's only clock (Vera 08.12.2026): it stops a
 // sign-in after 5 minutes (15 from the phone) and says so through account.sign_in_failed, which ends this wait with its
@@ -29,7 +29,7 @@ export const GOOGLE_ALREADY = 'Already signed in – Antigravity keeps one Googl
 export const SIGN_IN_TEXT = 'Finish signing in in your browser…';
 /** Sara's first-setup test 07.12.2026: Anthropic's page asks to "Authorize" Claude Code, a name the person never chose. */
 export const signInText = (provider: PlanProvider): string => provider === 'claude' ? `${SIGN_IN_TEXT} Claude asks you to "Authorize" – click it, then come back here.` : SIGN_IN_TEXT;
-/** AF-024 (Autark-Plus #24): step 1's deadline – the runtime's 5-minute install stop (install.ts) plus a margin. */
+/** AF-024 (Autark-Plus #24): the install's share of add's deadline – the runtime's 5-minute install stop (install.ts) plus a margin. */
 export const INSTALL_WAIT_MS = 6 * 60_000;
 /** … and the sign-in start's, above the runtime's own start budget (a slow CLI: 30 s `--help` + 90 s initialize). */
 export const START_WAIT_MS = 3 * 60_000;
@@ -59,7 +59,7 @@ export type PlanResult =
 
 /** The runtime calls the flow makes (plan-actions.tsx wires them to rpc.call). */
 export interface PlanRpc {
-  install(provider: PlanProvider): Promise<unknown>;
+  /** Installs a missing program first (runtime/accounts/service.ts add), then starts the sign-in. */
   add(provider: PlanProvider): Promise<Account & { signInUrl?: string } & AwaySignIn>;
   /** accounts.detect: the runtime checks the open sign-ins again (events bring the change). */
   recheck(): Promise<unknown>;
@@ -71,7 +71,7 @@ export interface PlanEnv {
   rpc: PlanRpc;
   /** The accounts as the runtime's events keep them (lib/store.ts accounts). */
   accounts: { peek(): readonly Account[]; subscribe(fn: (value: readonly Account[]) => void): () => void };
-  /** The latest PC scan (null: none yet – step 1 is left to the runtime's add). */
+  /** The latest PC scan: a missing program makes the line say "Installing…" while add installs it (null: none yet). */
   report: () => DetectionReport | null;
   /** Calls `fire` whenever the window gets focus again; returns the stop. */
   focus: (fire: () => void) => () => void;
@@ -158,19 +158,23 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     if (done) unheard(); else stops.push(unheard);
   });
 
-  /** Add an account and wait only for its sign-in, regardless of any existing accounts. */
-  const signIn = async (): Promise<Account | PlanResult> => {
+  /**
+   * Add an account and wait only for its sign-in, regardless of any existing accounts. `missing`: the scan found no program –
+   * add installs it first (runtime/accounts/service.ts), so the line says so and the deadline covers both.
+   */
+  const signIn = async (missing: boolean): Promise<Account | PlanResult> => {
     let account: Account;
     let url: string | undefined;
     let away: AwaySignIn = {};
-    show({ step: 'sign-in', text: signInText(provider) });
+    const step: PlanStep = missing ? 'install' : 'sign-in';
+    show({ step, text: missing ? installText(provider) : signInText(provider) });
     const known = env.failures?.peek() ?? {}; // a refusal may arrive before add answers
     try {
-      const { signInUrl, code, paste, ...rest } = await within(env.rpc.add(provider), START_WAIT_MS, startTooLong(provider));
+      const { signInUrl, code, paste, ...rest } = await within(env.rpc.add(provider), missing ? INSTALL_WAIT_MS + START_WAIT_MS : START_WAIT_MS, missing ? installTooLong(provider) : startTooLong(provider));
       account = rest;
       url = signInUrl;
       away = { code, paste };
-    } catch (error) { return cancelled ? CANCELLED : fail('sign-in', 'sign-in', messageOf(error, 'Could not start the sign-in – try again.')); }
+    } catch (error) { return cancelled ? CANCELLED : fail(step, missing ? 'install' : 'sign-in', messageOf(error, missing ? `Could not install ${CLI[provider]}.` : 'Could not start the sign-in – try again.')); }
     if (cancelled) return CANCELLED;
     // the same entry as a stopped attempt: its old reason goes (a new one that already arrived stays)
     if (known[account.id] && env.failures?.peek()[account.id] === known[account.id]) env.forget?.(account.id);
@@ -191,15 +195,9 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   const isEnd = (value: Account | PlanResult): value is PlanResult => 'ok' in value;
 
   const run = async (): Promise<PlanResult> => {
-    // 1. the program
-    if (cliMissing(env.report(), provider)) {
-      show({ step: 'install', text: installText(provider) });
-      try { await within(env.rpc.install(provider), INSTALL_WAIT_MS, installTooLong(provider)); } catch (error) { return cancelled ? CANCELLED : fail('install', 'install', messageOf(error, `Could not install ${CLI[provider]}.`)); }
-      if (cancelled) return CANCELLED;
-    }
     // the Google plan that already works on this PC: the add answers with it again
     const had = provider === 'antigravity' ? env.accounts.peek().find((entry) => entry.provider === provider && isPlanSignedIn(entry))?.id : undefined;
-    const account = await signIn();
+    const account = await signIn(cliMissing(env.report(), provider));
     if (cancelled) return CANCELLED;
     if (isEnd(account)) return account;
     show({ step: 'done', text: account.id === had ? GOOGLE_ALREADY : SIGNED_IN[provider], tone: 'ok' });

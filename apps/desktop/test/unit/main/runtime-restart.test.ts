@@ -185,6 +185,57 @@ test('runtime.booting: a start that applies a restore gets the longer wait for r
   assert.equal(slow.children[0].killed, true);
 });
 
+test('one restart target: a quit in the same tick as the restarted child\'s exit ends stopped, nothing starts', async () => {
+  const h = harness();
+  h.host.start();
+  h.ready(h.children[0]);
+  const restarting = h.host.restart();
+  h.children[0].exit(0); // the restart's drain ends …
+  const quitting = h.host.stop('quit'); // … and the quit comes before the restart goes on
+  await Promise.all([restarting, quitting]);
+  await tick();
+  assert.equal(h.children.length, 1, 'a quit overrides the requested restart');
+  assert.equal(h.statuses.at(-1)?.state, 'stopped', 'the last word is stopped, not restarting');
+
+  // A stopped runtime stays stopped: a second stop and a restart change nothing.
+  const s = harness();
+  s.host.start();
+  s.ready(s.children[0]);
+  const first = s.host.stop('quit');
+  s.children[0].exit(0);
+  await first;
+  await s.host.stop('quit');
+  await s.host.restart();
+  await tick();
+  assert.equal(s.children.length, 1);
+  assert.deepEqual(s.statuses.map(status => status.state), ['starting', 'up', 'stopped']);
+});
+
+test('one boot deadline per child: a stale timer never kills the successor, a restore miss does not lengthen the next wait', () => {
+  for (const restore of [false, true]) {
+    const h = harness();
+    h.host.start();
+    const old = h.children[0];
+    if (restore) h.ask(old, 1, 'runtime.booting', { reason: 'restore' });
+    const [stale] = [...h.timers.values()];
+    old.exit(1); // crash before ready
+    for (const { fn } of [...h.timers.values()]) fn(); // the backoff starts the successor
+    assert.equal(h.children.length, 2);
+    stale.fn();
+    assert.equal(h.children[1].killed, false, restore ? 'restore wait' : 'normal wait');
+  }
+
+  const h = harness();
+  h.host.start();
+  h.ask(h.children[0], 1, 'runtime.booting', { reason: 'restore' });
+  for (const { fn } of [...h.timers.values()]) fn(); // the restore wait runs out
+  assert.equal(h.children[0].killed, true);
+  h.children[0].exit(1);
+  for (const { fn } of [...h.timers.values()]) fn(); // the backoff starts the next child
+  assert.equal(h.children.length, 2);
+  assert.equal([...h.timers.values()].at(-1)!.ms, BOOT_TIMEOUT_MS, 'a restore miss is not a slow boot');
+});
+
 test('host services refuse the runtime.* ops (RuntimeHost answers them)', async () => {
   const services = new HostServices({} as HostServicesDeps);
   for (const op of ['runtime.restart', 'runtime.booting'] as const) {

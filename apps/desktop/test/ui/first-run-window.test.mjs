@@ -240,9 +240,9 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await codex.getAttribute('aria-busy'), 'true', 'busy on the pressed button');
   assert.equal(await claude.getAttribute('aria-busy'), 'false', 'and on that one only');
   await shot('first-run-04a-plan-installing');
-  await waitHeld('accounts.install');
-  await expectStable(page, plansFrame, async () => { await release('accounts.install', { result: { ok: true } }); await waitHeld('accounts.add'); await waitStatus(/^Finish signing in in your browser…$/); });
+  await waitHeld('accounts.add'); // add installs the missing program itself: no separate install call
   assert.equal(await ai.locator('button.first-run-link').count(), 0, 'no page yet: the inert placeholder holds the cell');
+  assert.equal(await page.evaluate(() => window.__planFake.calls.includes('accounts.install')), false, 'one install path: accounts.add');
   const fakeAccount = { id: 'acc_fake_codex', provider: 'codex', label: 'Codex', auth: 'cli', state: 'needs_login', priority: 0, enabled: true, detected: false, createdAt: Date.now() };
   await expectStable(page, plansFrame, async () => {
     await release('accounts.add', { result: { ...fakeAccount, signInUrl: 'https://auth.openai.com/oauth/authorize?test=1' } });
@@ -295,10 +295,10 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.deepEqual(await page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try' || method === 'accounts.login')), [], 'the sign-in sent no model turn');
   // Claude plan: a failed install says why in the same line, red; nothing moves.
   await expectStable(page, plansFrame, async () => { await claude.click(); await waitStatus(/^Installing the Claude connection… \(1–2 min\)$/); });
-  await waitHeld('accounts.install');
+  await waitHeld('accounts.add');
   const scansFailed = await detects();
   await expectStable(page, plansFrame, async () => {
-    await release('accounts.install', { error: { code: 'unavailable', message: 'Could not install Claude Code. Check your connection and try again.' } });
+    await release('accounts.add', { error: { code: 'unavailable', message: 'Could not install Claude Code. Check your connection and try again.' } });
     await waitStatus(/^Could not install Claude Code\. Check your connection and try again\.$/);
   });
   assert.ok(await ai.locator('.model-setup-status.error').isVisible(), 'the reason is red');
