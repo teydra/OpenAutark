@@ -56,7 +56,7 @@ export function skillText(name: string, description: string, body: string, modes
   const head = [`name: ${name}`, `description: ${JSON.stringify(description)}`];
   if (derivedFrom.length) head.push(`derived-from: ${JSON.stringify(derivedFrom)}`);
   if (modes.length || always) head.push('metadata:');
-  if (modes.length) head.push(`  modes: [${modes.join(', ')}]`);
+  if (modes.length) head.push(`  modes: ${JSON.stringify(modes)}`); // quoted: the key 007 is not the number 7
   if (always) head.push('  always: true');
   return `---\n${head.join('\n')}\n---\n\n${body.trim()}\n`;
 }
