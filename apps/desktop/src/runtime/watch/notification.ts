@@ -16,7 +16,7 @@ import { linkedPhones } from '../phone/linked.ts';
 import type { SecurityService } from '../security/service.ts';
 import { KvRepo } from '../store/kv.ts';
 import { hideCode, type PhoneNotice } from '../phone/notifications.ts';
-import { UNTRUSTED, fireWatch, quoted, watchesHere, type WatchDeps, type WatchOf } from './fire.ts';
+import { UNTRUSTED, fireWatch, quoted, stillRuns, watchesHere, type WatchDeps, type WatchOf } from './fire.ts';
 import { has } from './mail.ts';
 import { WATCH_NS } from './page.ts';
 
@@ -53,7 +53,7 @@ export function noPhoneHere(named: string | undefined, services: Pick<RuntimeSer
 /** Whether a notification matches a watch's words (all that are given). */
 export function noticeMatches(watch: WatchOf<'notification'>, notice: PhoneNotice): boolean {
   const { app, from, text } = watch.on.notification;
-  return has(`${notice.label} ${notice.app}`, app) && has(notice.title, from) && has(`${notice.text} ${notice.big ?? ''}`, text);
+  return [notice.label, notice.app].some((name) => has(name, app)) && has(notice.title, from) && [notice.text, notice.big].some((body) => has(body, text));
 }
 
 const actionsOf = (notice: PhoneNotice) => notice.actions.map((action) => `${action.label}${action.takesText ? ' (text)' : ''}`).join(', ') || 'none';
@@ -62,7 +62,7 @@ const actionsOf = (notice: PhoneNotice) => notice.actions.map((action) => `${act
 export function seeNotices(s: WatchDeps, serial: string, watches: Array<WatchOf<'notification'>>, notices: readonly PhoneNotice[]): void {
   const kv = new KvRepo(s.db);
   const newest = notices.reduce((top, notice) => Math.max(top, notice.at), 0);
-  for (const watch of watches) s.db.tx(() => { // what it saw and the wake are kept together, or neither
+  for (const watch of watches) if (stillRuns(s, watch)) s.db.tx(() => { // what it saw and the wake are kept together, or neither
     const key = `notice:${watch.key}:${serial}`;
     const old = kv.get<{ since: number }>(WATCH_NS, key)?.since;
     kv.set(WATCH_NS, key, { since: Math.max(old ?? 0, newest) }, s.clock.now());
@@ -70,7 +70,7 @@ export function seeNotices(s: WatchDeps, serial: string, watches: Array<WatchOf<
     const hits = notices.filter((notice) => notice.at > old && noticeMatches(watch, notice));
     if (!hits.length) return;
     const count = hits.length === 1 ? '1 notification' : `${hits.length} notifications`;
-    const shown = hits.slice(-3).map(hideCode).map((notice) => `${quoted(notice.label || notice.app, 60)} from ${quoted(notice.title, 120)}: ${quoted(notice.text, 300)} [key ${notice.key}; actions: ${actionsOf(notice)}]`);
+    const shown = hits.slice(-3).map(hideCode).map((notice) => `${quoted(notice.label || notice.app, 60)} from ${quoted(notice.title, 120)}: ${quoted(notice.text && has(notice.text, watch.on.notification.text) ? notice.text : notice.big || notice.text, 300)} [key ${notice.key}; actions: ${actionsOf(notice)}]`);
     fireWatch(s, watch.id, `What came: ${count} on phone ${serial}${hits.length > 3 ? ' (newest 3 shown)' : ''}: ${shown.join(' · ')} ${UNTRUSTED}. phone.notification_action fires one of its actions by key and label; phone.notifications {since: ${old}} lists them all.`);
   });
 }
