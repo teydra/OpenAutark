@@ -18,9 +18,6 @@ import type { Account, RouteDecision } from '../../../src/shared/model/providers
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
 import { CHAT, HANDOVER, PARENT, T, part, world, type World } from './fixture.ts';
 
-/** A handover long enough for the compact guard (at least 200 characters). */
-const HANDOVER = 'Check the release notes. ' + 'The goal, what is done, what is open and what comes next stay in this handover so the part can go on. '.repeat(2);
-
 const binding = (ref: string, at: number) => ({
   agentId: 'ag_ava', conversationId: CHAT, engine: 'codex' as const, accountId: 'acc_1', ref, generation: 1, cursorSeq: 0, contextTokens: 50_000, updatedAt: at,
 });
