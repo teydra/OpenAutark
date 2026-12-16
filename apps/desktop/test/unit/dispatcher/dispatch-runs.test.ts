@@ -9,12 +9,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { abortTurn, RunningTurns, type RunEntry } from '../../../src/runtime/agents/dispatch-runs.ts';
+import { abortTurn, runEntry, RunningTurns, type RunEntry } from '../../../src/runtime/agents/dispatch-runs.ts';
 import { groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
 import type { LiveStatus } from '../../../src/runtime/agents/dispatch-live.ts';
 import type { TurnOutcome, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
 import type { RuntimeServices, Wake } from '../../../src/runtime/contracts.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
+import type { SplitTurn } from '../../../src/shared/model/splits.ts';
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -207,6 +208,39 @@ test('a released turn is settled once at its release; its late crash changes not
   assert.deepEqual(r.settled, atRelease);
   assert.deepEqual(r.settled.filter(line => /^(done|release):/.test(line)), ['done:wk_1']);
   assert.equal(r.runs.get(entry.runId), 'interrupted');
+});
+
+test('a late success after the release changes nothing: the cut turn\'s wakes went back once, its closed run stays closed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let succeed!: (outcome: TurnOutcome) => void;
+  const r = settleRig(() => new Promise(resolve => { succeed = resolve; }));
+  r.turns.start(r.services, tom, groupWakes([wake('wk_1', { conversationId: 'cv_a', attempts: 1 })])[0]!);
+  const entry = r.turns.get('ag_tom')!;
+  await flush();
+  abortTurn(entry, 'Interrupted by urgent work.', 'urgent');
+  t.mock.timers.tick(50);
+  assert.equal(r.turns.size, 0, 'released: the lane is free');
+  succeed({ runId: entry.runId, status: 'done' });
+  await entry.finished;
+  assert.deepEqual(r.settled.filter(line => /^(done|release):/.test(line)), ['release:wk_1']);
+  assert.equal(r.runs.get(entry.runId), 'interrupted');
+});
+
+const SPLIT = { splitId: 'sp_1', groupId: 'sg_1', idx: 1, of: 2, title: 'Part one', parentRunId: 'run_parent', parentThread: 'cv_a', context: 'brief', firstTurn: true } as SplitTurn;
+
+test('a split lane settles no wakes however it ends – done, a self-healing failure, Stop, crash: its parent turn owns them', async () => {
+  for (const end of ['done', 'wait', 'stop', 'crash'] as const) {
+    const r = settleRig(request => end === 'crash' ? Promise.reject(new Error('boom'))
+      : end === 'stop' ? untilAbort(request, { status: 'interrupted' })
+      : Promise.resolve({ runId: request.runId, status: end === 'done' ? 'done' : 'failed', ...(end === 'wait' ? { wait: { note: 'limit' } } : {}) }));
+    const entry = runEntry({ runId: `run_${end}`, agentId: tom.id, lane: `${tom.id}#sp_1`, reason: 'split', split: SPLIT, wakeIds: [], attempts: 1, startedAt: 1_000 });
+    r.turns.launch(r.services, entry, { runId: entry.runId, agentId: tom.id, reason: 'split', split: SPLIT, notes: [] });
+    await flush();
+    if (end === 'stop') abortTurn(entry, 'The turn was stopped.', 'human');
+    await entry.finished;
+    assert.deepEqual(r.settled.filter(line => /^(done|release):/.test(line)), [], end);
+    assert.equal(r.turns.size, 0, `${end}: the lane is free`);
+  }
 });
 
 test('abort kinds: the first decides, a Stop after an urgent cut is a stop, shutdown does not undo Stop', () => {

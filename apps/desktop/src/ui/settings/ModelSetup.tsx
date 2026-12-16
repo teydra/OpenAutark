@@ -32,7 +32,7 @@ import { ActionButton, Row, useBusy } from './controls.tsx';
 import type { FormKind } from './endpoint.ts';
 import { foundText } from './extra-usage.ts';
 import { SignInSheet } from './SignInSheet.tsx';
-import { cliRowView, groupAccounts, needsSignIn, PC_CLIS, planTitle, providerGroup, stateLabel } from './providers.ts';
+import { detectedView, groupAccounts, needsSignIn, PC_CLIS, planTitle, providerGroup, stateLabel } from './providers.ts';
 
 type Cli = DetectionReport['clis'][number];
 type Tile = Cli['provider'] | FormKind;
@@ -40,7 +40,6 @@ type Tile = Cli['provider'] | FormKind;
 type Editor = { kind: FormKind; plan?: KeyPlan; again?: FormStart };
 
 const isPlan = (provider: string): provider is PlanProvider => (PLAN_PROVIDERS as readonly string[]).includes(provider);
-const KIND_ORDER = ['api', 'local'];
 const COPILOT_MISSING = 'Install Copilot CLI on this PC, then check again.';
 
 /**
@@ -144,7 +143,8 @@ export function ModelSetup(props: { connections?: boolean }) {
     const parent = shown.get(settings.value?.providers?.[key.id]?.planAccountId ?? '');
     return parent && keyFitsPlan(parent.provider, key) ? parent : undefined;
   };
-  const keyGroups = groupAccounts(keys).sort((a, b) => KIND_ORDER.indexOf(providerGroup(a.provider)) - KIND_ORDER.indexOf(providerGroup(b.provider)));
+  const local = (group: { provider: ProviderId }) => Number(providerGroup(group.provider) === 'local');
+  const keyGroups = groupAccounts(keys).sort((a, b) => local(a) - local(b)); // keys first, then servers
   const keyRow = (key: Account) => props.connections
     ? <ConnectionRow key={key.id} account={key} onAgain={(again) => setEditor({ kind: again.kind, again })} />
     : <AccountRow key={key.id} account={key} running={running[key.id]} siblings={keyGroups.find((group) => group.accounts.includes(key))?.accounts ?? [key]} />;
@@ -169,8 +169,8 @@ export function ModelSetup(props: { connections?: boolean }) {
       form(account.id),
     ]);
     const offered = found.some((entry) => entry.provider === provider);
-    const view = !list.length && !offered && scanned && cli ? cliRowView(cli, all) : undefined;
-    const detected = view?.action === 'add-again' || view?.action === 'check' ? (
+    const view = !list.length && !offered && scanned && cli ? detectedView(cli) : undefined;
+    const detected = view ? (
       <Row key={`detected ${provider}`} class="detected-row" label={view.name} hint={view.hint}>
         <ActionButton label={view.action === 'add-again' ? 'Add again' : 'Check again'} busy={busy && pending === provider}
           onClick={() => view.action === 'add-again' ? addCli(provider, true) : void scan(true)} />
