@@ -32,8 +32,8 @@
    "minApp": "0.3.57"
   },
   "prompts/standard.md": {
-   "v": 56,
-   "sha256": "2ccbd7c07ad7035bcd1ff97f56e50dfb3b907e87dfb0141ff2cf0370ba9cb411",
+   "v": 57,
+   "sha256": "2e72780a6f8d00004e6fedf57ada86635e80e81cd1cd60c42567e52b75dae860",
    "minApp": "0.3.60"
   },
   "security/secure/accounts.md": {
@@ -307,9 +307,9 @@
    "minApp": "0.3.27"
   },
   "skills/phone-access/SKILL.md": {
-   "v": 17,
-   "sha256": "51d619e8bc12dd02f1241f95a5e227450c8e446c778c3e4716b578aa40d13af2",
-   "minApp": "0.3.57"
+   "v": 18,
+   "sha256": "d595d2c9c4b8de63e6c016eefcd9a51eb34a8ceac4d0fe0c63678ad7570ab0b7",
+   "minApp": "0.3.61-dev.1"
   },
   "skills/phone-adb/SKILL.md": {
    "v": 6,
