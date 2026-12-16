@@ -144,7 +144,7 @@ export class SkillLibrary implements SkillService {
     const kept = existing ? derivedFromFile(existing.file) : []; // B-085: a re-save keeps where the skill came from
     const derived = input.derivedFrom ? mergeDerived(kept, input.derivedFrom.map(oneLine).filter(Boolean)) : kept;
     const mainFile = skillText(name, description, input.body, chosen ?? existing?.info.modes ?? [], existing?.info.always === true,
-      imported ? [skillLink(imported.url), ...derived.filter(item => item !== skillLink(imported.url))].slice(0, 20) : derived);
+      imported ? [skillLink(imported.url), ...derived.filter(item => item !== skillLink(imported.url))] : derived);
     if (imported) storeLinkedSkill(dir, mainFile, imported.documents, Boolean(previousLink));
     else {
       mkdirSync(dir, { recursive: true });
