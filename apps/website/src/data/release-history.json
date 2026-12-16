@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.60",
-    "version": "0.3.60",
-    "date": "2026-12-15",
-    "title": "Version 0.3.60",
-    "summary": "<p>Autark 0.3.60 – profiles that list their chats, no model picker in chats, and calls from your AI.</p><p>Changed</p><ul><li>An agent's profile lists its chats, and its open system prompt shows every text that acts on it.</li><li>No model picker in chats: the agent's model decides. The AI gets short hints on when a model or effort change is worth it.</li><li>Calls: an AI can call you (or one of your devices) with a reason, in a private 1:1. The Calls tab in Settings is gone; realtime voice is under Models, Audio Port under Apps.</li><li>Fresh model data: intelligence and cost scores per effort. Connected AI command-line tools are checked for updates every 2 hours.</li><li>Parts of a split can tell their main agent at once when they finish.</li></ul>",
+    "tag": "v0.3.61",
+    "version": "0.3.61",
+    "date": "2026-12-16",
+    "title": "Version 0.3.61",
+    "summary": "<p>Autark 0.3.61 – steadier links between your PCs and phone, joining by account, and agents that finish what they start.</p><p>Fixed</p><ul><li>Links between PCs no longer stop retrying: a failed connection attempt of any kind always schedules the next one. Before, some errors stopped all retries until the PC woke, was unlocked or changed network.</li><li>A PC that reconnected by itself is no longer shown as offline, and the next reconnect is no longer delayed. This delay grew the longer the app ran.</li><li>Switching back to the app on your phone during a file upload no longer drops the connection or reloads the page.</li><li>Coming back to the app and pulling down to refresh no longer opens two connections at once, which on a slow network kept either from finishing.</li><li>A run you stop stays stopped, also after a crash or a power cut, and quitting the app ends every running step.</li><li>Agents can list the apps on Android 10 phones again (the list came back empty).</li></ul><p>New</p><ul><li>Joining a company: pick your account with one click. Nobody types a name on either side. Each PC chooses a local profile before a company opens.</li><li>Agents finish their work: a task that ends with nothing set to wake it gets one reminder to finish, wait or close, and a task pauses after 20 automatic turns or 3 turns without progress until you write in it.</li><li>Answer from the notification: short choices and yes/no questions have buttons on your phone's notification. A question can carry a deadline; if you don't answer, the recommended option counts and the agent tells you.</li><li>Model choice: when you pick another model for an agent, the agent gets your request and switches itself. Only if its engine is down does Autark switch for it. When a message failed because the model was too small, your pick applies at once.</li><li>Activity page: an agent's steps, newest first, and what it sent to its model.</li><li>\"Hey Autark\" on Android (Settings › General, off by default): the wake word opens dictation in the bubble, recognised on the phone.</li><li>Long commands can run in the background; the agent is woken when they end.</li><li>Phone videos: a short line explains smaller copies, and \"Save to phone\" saves the full file.</li></ul><p>Changed</p><ul><li>No phone notifications while you are using your PC; if the chat is still unread two minutes later, it comes to the phone.</li><li>A person's or agent's page lists only the chats you share with them.</li><li>The bubble looks and works the same on PC and phone, snaps onto its sidebar icon and has no right-click menu.</li><li>Calls: one path for ringing and voices; answered calls follow your speaking speed, and a second speaker keeps their own voice.</li><li>Settings › Models is one page with nine provider tiles. Questions and errors in Settings show in the row instead of a pop-up.</li><li>People can no longer send silently.</li><li>Compaction keeps your latest messages word for word and refuses a handover that is too short.</li><li>Simpler code: unused connection methods, timers and an old phone update server removed.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.60-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.61-mac-universal-notarized.dmg · 305 MB",
         "href": "/get/mac"
       },
       {
@@ -37,6 +37,49 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.61",
+      "link": "https://openautark.com/changelog/#v0.3.61",
+      "published": "2026-12-16T05:17:46Z",
+      "description": "Autark 0.3.61: steadier links between your PCs and phone, joining by account, and agents that finish what they start. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-16",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.60",
+    "version": "0.3.60",
+    "date": "2026-12-15",
+    "title": "Version 0.3.60",
+    "summary": "<p>Autark 0.3.60 – profiles that list their chats, no model picker in chats, and calls from your AI.</p><p>Changed</p><ul><li>An agent's profile lists its chats, and its open system prompt shows every text that acts on it.</li><li>No model picker in chats: the agent's model decides. The AI gets short hints on when a model or effort change is worth it.</li><li>Calls: an AI can call you (or one of your devices) with a reason, in a private 1:1. The Calls tab in Settings is gone; realtime voice is under Models, Audio Port under Apps.</li><li>Fresh model data: intelligence and cost scores per effort. Connected AI command-line tools are checked for updates every 2 hours.</li><li>Parts of a split can tell their main agent at once when they finish.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.60-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
