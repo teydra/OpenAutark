@@ -137,6 +137,39 @@ test('pinned = the pinned folders the agent reads; a note written again stays wh
   assert.deepEqual(store.pinned('ag_a').map((item) => item.title), ['Name', 'By hand', 'Mine'], 'putting a file there is all it takes');
 });
 
+test('a topic folder\'s note does not take over the pinned note of its place that has the same title', (t) => {
+  const { store } = world(t);
+  const rule = 'company/pinned/shipping.md';
+  store.pin(store.memoryWrite({ title: 'Shipping', text: 'Default' }).path, true);
+  const client = store.memoryWrite({ folder: 'company/clients', title: 'Shipping', text: 'Client only' });
+  assert.deepEqual(client, { path: 'company/clients/shipping-2.md', outcome: 'created' });
+  assert.equal(store.memoryRead(rule)!.text, 'Default');
+  assert.equal(store.memoryWrite({ folder: 'company/clients', title: 'Shipping', text: 'Client, by air', pinned: true }).path, client.path, 'asking for a pin takes it over no more');
+  assert.equal(store.memoryWrite({ title: 'Shipping', text: 'Default 2' }).path, rule, 'the place itself still updates its pin');
+  store.memoryForget(rule);
+  assert.equal(store.memoryWrite({ folder: 'company/clients', title: 'Shipping', text: 'Client, by sea' }).path, client.path, 'the freed name makes no second note');
+
+  const hours = store.pin(store.memoryWrite({ folder: 'company/clients', title: 'Hours', text: '9-5' }).path, true).id.replaceAll(':', '/');
+  assert.equal(store.memoryWrite({ folder: 'company/clients', title: 'Hours', text: '8-4' }).path, hours, 'its own folder finds its pin');
+  assert.equal(store.memoryWrite({ folder: 'company/suppliers', title: 'Hours', text: '10-6' }).path, 'company/suppliers/hours-2.md', 'another folder does not');
+});
+
+test('titles with one file name: a rewrite finds its note under a higher number after the lower one is gone', (t) => {
+  const { store, root } = world(t);
+  const first = store.memoryWrite({ title: 'C++', text: 'A' }).path;
+  const second = store.memoryWrite({ title: 'C#', text: 'B' }).path;
+  assert.deepEqual([first, second], ['company/c.md', 'company/c-2.md']);
+  store.memoryForget(first);
+  assert.deepEqual(store.memoryWrite({ title: 'C#', text: 'C' }), { path: second, outcome: 'updated', replaced: 'B' });
+  assert.deepEqual(store.memoryFiles('company'), [second]);
+  store.pin(second, true);
+  assert.equal(store.memoryWrite({ title: 'C#', text: 'D' }).path, 'company/pinned/c-2.md', 'in pinned/ too');
+  assert.equal(store.memoryWrite({ title: 'C++', text: 'E' }).path, first, 'another title takes the free name');
+
+  writeFileSync(path.join(root, 'company', 'Notes.md'), '---\ntitle: Other\n---\nKept\n');
+  assert.equal(store.memoryWrite({ title: 'Notes', text: 'x' }).path, 'company/notes-2.md', 'a name in another case is taken');
+});
+
 test('without a root the tree lies next to the database file', (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-memory-db-'));
   const db = new Db(path.join(dir, 'workforce.db'));

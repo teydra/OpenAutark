@@ -272,18 +272,25 @@ export class MemoryTree {
     if (moved.kind === 'ok') this.writes?.wrote(target, moved.text);
   }
 
-  /** The file `title` belongs to in `folder`: the one holding it there or in the place's pinned/, else the next name free in both. */
+  /** The file `title` belongs to in `folder`: the one holding it there or in the place's pinned/, else the first name free in both. */
   slot(folder: string, title: string): string {
     const key = foldText(title);
     const base = slugOf(title);
-    for (let index = 1; index < 1000; index++) {
-      const rel = [folder, `${base}${index === 1 ? '' : `-${index}`}.md`].filter(Boolean).join('/');
-      const both = [rel, withPinned(rel, true)];
-      const held = both.find((at) => { const entry = this.read(at); return entry && foldText(entry.title) === key; });
+    const at = (n: number) => [folder, `${base}${n === 1 ? '' : `-${n}`}.md`].filter(Boolean).join('/');
+    const name = new RegExp(`^${base}(?:-([2-9]|[1-9]\\d+))?\\.md$`, 'i'); // any case: Windows sees one file
+    const taken = new Set([folder, path.posix.dirname(withPinned(at(1), true))]
+      .flatMap((dir) => this.entries(dir)).flatMap((entry) => { const found = name.exec(entry.name); return found ? [Number(found[1] ?? 1)] : []; }));
+    for (const rel of [...taken].sort((a, b) => a - b).map(at)) {
+      // A topic folder shares the place's pinned/ with others: a note there is this folder's only if it says it came from it.
+      const held = [rel, withPinned(rel, true)].find((found) => {
+        const entry = this.read(found);
+        return entry && foldText(entry.title) === key && (found === rel || withPinned(found, false) === rel || entry.extra?.folder === folder);
+      });
       if (held) return held;
-      if (!both.some((at) => this.exists(at))) return rel;
     }
-    throw new WorkforceError('conflict', 'Too many memory files with this title in this folder.');
+    let free = 1;
+    while (taken.has(free)) free++;
+    return at(free);
   }
 
   /** The entry files below `folders` (relative; '' = everything), newest first; subfolders included, capped at `max`. */
