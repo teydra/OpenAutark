@@ -147,19 +147,19 @@
    "minApp": "0.3.48"
   },
   "skills/answer-my-phone/SKILL.md": {
-   "v": 1,
-   "sha256": "d22828e04b2958d9ec045dd3b3c2b7e761e30bc5ab7c5736fc8c65edf1f70a6e",
-   "minApp": "0.3.48"
+   "v": 2,
+   "sha256": "46c83d7f6ae31168386203fbadf6158a1c347646e74632e42264c0e797136c94",
+   "minApp": "0.3.60"
   },
   "skills/answer-my-phone/forwarding.md": {
-   "v": 1,
-   "sha256": "882284ffb6c53e2a4139bad8b57d4394bbc6f405b2f208389180375901013e0a",
-   "minApp": "0.3.48"
+   "v": 2,
+   "sha256": "693940e8708c732fd1c3844ba80794093452d5d3fbe155a89c89306886efb540",
+   "minApp": "0.3.60"
   },
   "skills/answer-my-phone/twilio.md": {
-   "v": 1,
-   "sha256": "cb89affa45ffd15f9d907f237cd77c9a9b227f0af3a45a2667557a3345ca50fe",
-   "minApp": "0.3.48"
+   "v": 2,
+   "sha256": "9a6606bb622091557211259d9bd15022bfa02c0b92b0ceec9c495d91a05b4990",
+   "minApp": "0.3.60"
   },
   "skills/app-data-model/SKILL.md": {
    "v": 2,
