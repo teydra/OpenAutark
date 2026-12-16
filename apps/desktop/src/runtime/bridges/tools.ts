@@ -50,6 +50,7 @@ export function telegramTools(host: TelegramToolHost): ToolDef[] {
       const handle = HANDLE.exec(args.botToken.trim())?.[1];
       let externalChatId = args.externalChatId?.trim();
       let owner: string | undefined;
+      if (externalChatId === '') return failure('externalChatId is blank. Give the Telegram chat id, or leave it out.');
       if (!externalChatId) {
         let updates: TgUpdate[];
         try {
