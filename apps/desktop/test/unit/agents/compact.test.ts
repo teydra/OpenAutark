@@ -78,6 +78,20 @@ test('hideBefore keeps what is named; a handover replaces everything before it',
   assert.match(text, /\[3 older items compacted/);
 });
 
+test('hideBefore cuts inside one millisecond too; what is kept stays', () => {
+  const h = setup();
+  for (const name of ['one', 'two', 'three', 'four']) {
+    h.services.runs.item('run_1', { kind: 'tool_call', name, data: { callId: name, args: '{}' } });
+    h.services.runs.item('run_1', { kind: 'tool_result', name, data: { callId: name, output: `tied ${name}` } });
+  }
+  const [one, , three] = h.items().filter((item) => item.call?.output.startsWith('tied')).map((item) => item.id);
+  h.fold({ keep: [one] });
+  h.fold({ hideBefore: three });
+  const text = h.fresh();
+  assert.deepEqual(text.match(/tied \w+/g), ['tied one', 'tied three', 'tied four']);
+  assert.match(originalItem(h.services, AGENT, h.items()[4].id) ?? '', /tied two/, 'the original stays readable');
+});
+
 test('a fold starts one session fresh; the nudge comes before the hard limit', () => {
   const h = setup();
   assert.equal(foldPending(readFold(h.db, AGENT, MAIN_THREAD)), false);
