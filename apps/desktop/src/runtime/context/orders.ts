@@ -4,20 +4,24 @@
 // chat, until I take it out (compact done) or mark a newer line of theirs as replacing it (compact replaced). No handover,
 // hide, engine compaction or restart touches it: each new session reads the lines back from the chat store, and a resumed
 // one already holds them (agents/volatile-delta.ts ONCE). Compaction loses how-to-work and must-not lines most (arxiv
-// 2610.31778). Bounded by the newest lines of my newest chats (items.ts readLines) and ORDERS_CHARS.
+// 2610.31778). Read from every chat of mine, however old or busy (a standing order must not fall out of a window of my
+// newest chats); bounded only by the newest OPEN lines and ORDERS_CHARS.
 // Owns: which lines, their rendering and kv 'orders' (per agent: the ids taken out, which replaced which). Never: a copy of a line.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import type { Row } from '../db/database.ts';
+import { toMessage } from '../../shared/model/from-row.ts';
 import { KvRepo } from '../store/kv.ts';
 import { renderContext } from './delta.ts';
 import { lineLabel } from './render.ts';
-import { itemText, readLines } from './items.ts';
+import { itemText } from './items.ts';
 
 /** What the person's lines take word for word together, and one of them; the rest come as one line each with its id. */
 export const ORDERS_CHARS = 24_000;
 const LINE_CHARS = 8_000;
-const LINES_PER_CHAT = 300;
+/** The most open lines read at once – far more than the section shows; only the count of the oldest depends on it. */
+const OPEN_LINES = 2_000;
 const REFS = 30;
 const LIST = 1_000;
 const NS = 'orders';
@@ -29,11 +33,22 @@ export interface OrdersChange { done?: string[]; replaced?: Array<{ id: string; 
 const isPersons = (message: Message) => message.authorKind === 'human' && (message.kind === 'text' || message.kind === 'answer');
 const settled = (s: RuntimeServices, agentId: string): Settled => new KvRepo(s.db).get<Settled>(NS, agentId) ?? { done: [], replaced: {} };
 
+/** The person's lines I have read in the chats I am in, not taken out or replaced, newest first. */
+function openLines(s: RuntimeServices, agentId: string, out: string[]): Message[] {
+  return s.db.all<Row>(
+    `SELECT x.* FROM members m JOIN messages x ON x.conversation_id = m.conversation_id AND x.seq <= m.read_seq
+     WHERE m.member_id = ? AND m.left_at IS NULL AND x.author_kind = 'human' AND x.kind IN ('text', 'answer') AND x.state <> 'streaming'
+       AND x.id NOT IN (SELECT value FROM json_each(?))
+     ORDER BY x.created_at DESC LIMIT ?`,
+    [agentId, JSON.stringify(out), OPEN_LINES],
+  ).map(toMessage);
+}
+
 export function ordersSection(s: RuntimeServices, agentId: string): string {
   const { done, replaced } = settled(s, agentId);
   const replaces = new Map<string, string[]>();
   for (const [old, by] of Object.entries(replaced)) replaces.set(by, [...(replaces.get(by) ?? []), old]);
-  const lines = readLines(s, agentId, LINES_PER_CHAT).filter((m) => isPersons(m) && !done.includes(m.id) && !replaced[m.id]).sort((a, b) => b.createdAt - a.createdAt);
+  const lines = openLines(s, agentId, [...done, ...Object.keys(replaced)]);
   if (!lines.length) return '';
   const ctx = renderContext(s, agentId);
   const whole: string[] = [];
