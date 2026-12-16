@@ -50,3 +50,9 @@ test('an agent\'s profile lists every open chat it is in – 1:1s and groups, ne
   assert.deepEqual(chatsWith([direct, gone, task, left, other, group], 'felix').map((chat) => chat.id), ['group', 'direct']);
   assert.deepEqual(chatsWith([other], 'felix'), []);
 });
+
+test('a profile lists only the chats the viewer shares with the member – not its chats with others', () => {
+  const theirs = { ...base, id: 'theirs', members: [felix, member('konrad'), member('p_lea', 'human')] };
+  const iLeft = { ...base, id: 'i-left', members: [{ ...me, leftAt: 4 }, felix] };
+  assert.deepEqual(chatsWith([theirs, iLeft, base], 'felix').map((chat) => chat.id), ['direct']);
+});

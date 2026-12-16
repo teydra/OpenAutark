@@ -18,9 +18,13 @@ export function profilePartner(chat: Pick<Chat, 'members' | 'task' | 'settings' 
   }
 }
 
-/** Every open chat a member is in (1:1s and groups, not task threads), the most recent first. */
+/**
+ * The open chats the viewer ('human' – the owner, or a person in their own view) and a member are both in (1:1s and
+ * groups, not task threads), the most recent first. CEO 16.12.2026: "nur die Chats, wo man gemeinsam drin ist".
+ */
 export function chatsWith<C extends Chat>(chats: readonly C[], memberId: string): C[] {
-  return chats.filter((chat) => !chat.archivedAt && !chat.task && chat.members.some((member) => member.memberId === memberId && !member.leftAt)).sort(byActivity);
+  const inChat = (chat: C, id: string) => chat.members.some((member) => member.memberId === id && !member.leftAt);
+  return chats.filter((chat) => !chat.archivedAt && !chat.task && inChat(chat, memberId) && inChat(chat, HUMAN_ID)).sort(byActivity);
 }
 
 /** The first three sentences of a text, its Markdown headings and rules left out. */

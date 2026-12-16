@@ -72,7 +72,7 @@ export function Profile(props: { member: Member; children?: ComponentChildren })
   );
 }
 
-/** Every chat this member is in – a click opens it; with none yet, one row opens the default 1:1 (the runtime makes it). */
+/** The chats this member and I are both in – a click opens it; with none yet, one row opens the default 1:1 (the runtime makes it). */
 function Chats({ memberId, canStart }: { memberId: string; canStart: boolean }) {
   const chats = chatsWith(conversations.value, memberId);
   const start = !chats.length && canStart && directReachable();
