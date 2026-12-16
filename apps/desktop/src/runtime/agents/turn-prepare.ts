@@ -33,7 +33,7 @@ import type { RouteDecision } from '../../shared/model/providers.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import type { Engine } from '../engines/types.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import type { DeltaInput, DeltaResult } from '../context/delta.ts';
+import { DELTA_LIMIT, type DeltaInput, type DeltaResult } from '../context/delta.ts';
 import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '../context/recent-actions.ts';
 import { isRestartNote } from './restart-note.ts';
@@ -114,7 +114,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const room = conversationId ? services.chats.members(conversationId) : [];
   const member = room.find((item) => item.memberId === agent.id && !item.leftAt);
   const memberCursor = member?.readSeq ?? 0;
-  const unseen = conversationId ? services.chats.messages(conversationId, { afterSeq: memberCursor, limit: 40 }) : [];
+  const unseen = conversationId ? services.chats.messages(conversationId, { limit: DELTA_LIMIT }).filter((message) => message.seq > memberCursor) : []; // delta()'s window: the newest lines
   const lastInput = unseen.filter(message => message.authorKind === 'human' && message.kind !== 'status').at(-1);
   // KI-Runde 17.11.2026 (decision 8.3): a turn is a call turn only while that call still runs; the lines of an ended call
   // read as said in a call that has ended (context/speech-notes.ts) and the turn posts only what it addresses.
