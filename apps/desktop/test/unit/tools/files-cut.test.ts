@@ -56,38 +56,47 @@ test('a cut output names the stored text and the files.read call that goes on af
   const shown = textOf(output);
   assert.equal(blobIds.length, 1);
   assert.ok(shown.length < 7_000);
-  const note = /\[output truncated: (\d+) chars, the first (\d+) shown; all (\d+) lines are stored – files\.read path: ("[^"]+"), device: 3, fromLine: (\d+)\]$/.exec(shown);
+  const note = /\[output truncated: (\d+) chars, \d+ left out here between the first (\d+) and the last \d+; all (\d+) lines are stored – files\.read path: ("[^"]+"), device: 3, fromLine: (\d+), or context\.restore of this call\] …\n/.exec(shown);
   assert.ok(note, shown.slice(-300));
   const [, total, head, lines, stored, from] = note!;
+  const tail = shown.slice(shown.indexOf('] …\n') + 4);
+  assert.ok(long.endsWith(`\n${tail}`) && tail.length > 1_000, 'the tail shows whole lines up to the end');
   assert.deepEqual([Number(total), Number(lines)], [long.length, 600]);
   assert.ok(shown.startsWith(long.slice(0, Number(head))) && long[Number(head)] === '\n', 'the head ends at a whole line');
   const rest = textOf(await tool('files.read').run({ path: JSON.parse(stored), fromLine: Number(from) } as never, ctx()) as ToolOutput);
   assert.ok(rest.startsWith(`line ${from} `), 'the named call opens what comes next');
 });
 
-test('a short first line and one line far past the cap: the first 6,000 characters show and the note reads on from the line that holds the cut', async () => {
+test('a short first line and one line far past the cap: the first 4,000 and last 2,000 characters show and the note reads on from the line that holds the cut', async () => {
   const long = `Status: 200\n${'y'.repeat(100_000)}`;
   const { output } = await finalizeOutput({ content: [{ type: 'text', text: long }] }, { secrets, files: store() }, 'shell.exec');
   const shown = textOf(output);
-  const note = /\[output truncated: (\d+) chars, the first (\d+) shown; all (\d+) lines are stored – files\.read path: "[^"]+", fromLine: (\d+)\]$/.exec(shown); // no number here yet: no device part
+  const note = /\[output truncated: (\d+) chars, (\d+) left out here between the first (\d+) and the last (\d+); all (\d+) lines are stored – files\.read path: "[^"]+", fromLine: (\d+), or context\.restore of this call\] …\n/.exec(shown); // no number here yet: no device part
   assert.ok(note, shown.slice(-300));
-  assert.equal(Number(note![2]), 6_000, 'not just "Status: 200"');
-  assert.ok(shown.startsWith(long.slice(0, 6_000)));
-  assert.equal(Number(note![3]), 2);
-  assert.equal(Number(note![4]), 2, 'line 2 holds the cut – it is the one to read on from');
+  assert.deepEqual(note!.slice(1, 5).map(Number), [long.length, long.length - 6_000, 4_000, 2_000], 'not just "Status: 200"');
+  assert.ok(shown.startsWith(long.slice(0, 4_000)) && shown.endsWith(long.slice(-2_000)));
+  assert.equal(Number(note![5]), 2);
+  assert.equal(Number(note![6]), 2, 'line 2 holds the cut – it is the one to read on from');
 
   const lines = numbered(600);
   const whole = textOf((await finalizeOutput({ content: [{ type: 'text', text: lines }] }, { secrets, files: store() }, 'shell.exec')).output);
-  const head = Number(/the first (\d+) shown/.exec(whole)?.[1]);
+  const head = Number(/the first (\d+) and/.exec(whole)?.[1]);
   assert.equal(lines[head], '\n', 'ordinary lines: the head ends at a whole line');
-  assert.equal(Number(/fromLine: (\d+)\]$/.exec(whole)?.[1]), lines.slice(0, head).split('\n').length + 1, 'and the next line is named');
+  assert.equal(Number(/fromLine: (\d+), or context/.exec(whole)?.[1]), lines.slice(0, head).split('\n').length + 1, 'and the next line is named');
+});
+
+test('a long output that fails at its end: the exit code and the error at the end reach the model', async () => {
+  const log = `${numbered(600)}\nError: build failed in step 7\nexit code: 2`;
+  const shown = textOf((await finalizeOutput({ content: [{ type: 'text', text: log }] }, { secrets, files: store() }, 'shell.exec')).output);
+  assert.ok(shown.length < 7_000, 'still cut');
+  assert.ok(shown.endsWith('Error: build failed in step 7\nexit code: 2'), shown.slice(-300));
 });
 
 test('a cut output without a stored copy says how much was cut and names no way', async () => {
   const failing = { put: async () => { throw new Error('disk full'); }, path: () => '' } as unknown as FileStore;
   const { output } = await finalizeOutput({ content: [{ type: 'text', text: numbered(600) }] }, { secrets, files: failing }, 'shell.exec');
   const shown = textOf(output);
-  assert.match(shown, /\[output truncated: \d+ chars, the first \d+ shown; no stored copy of the rest\]$/);
+  assert.match(shown, /\[output truncated: \d+ chars, \d+ left out here between the first \d+ and the last \d+; no stored copy of the rest\] …\n/);
   assert.ok(!/files\.read/.test(shown));
 });
 

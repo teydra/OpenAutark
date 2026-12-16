@@ -177,8 +177,8 @@ test('context.restore: a long output comes back with its head and the stored fil
   for (let i = 0; i < 510; i++) { h.clock.advance(1_000); runs.start({ id: `run_n${i}`, agentId: AGENT, trigger: 'manual' }); }
   const text = originalItem(services, AGENT, id) ?? '';
   assert.match(text, /^shell\.exec \{"command":"build"\} → line 1 of a long build log/);
-  assert.doesNotMatch(text, /SENTINEL-END/, 'the head only');
-  const note = /files\.read path: ("[^"]+"), fromLine: (\d+)\]$/.exec(text);
+  assert.match(text, /\nSENTINEL-END$/, 'the tail shows too');
+  const note = /files\.read path: ("[^"]+"), fromLine: (\d+), or context\.restore of this call\] …\n/.exec(text);
   assert.ok(note, `the shortened form names where the rest is: ${text.slice(-200)}`);
   const rest = readFileSync(JSON.parse(note[1]) as string, 'utf8').split('\n').slice(Number(note[2]) - 1);
   assert.equal(rest[0], `line ${Number(note[2])} of a long build log`, 'reading on starts at the first line not shown');
