@@ -24,6 +24,8 @@ import { memoryDb, recordingBus } from '../store/helpers.ts';
 export const T = Date.UTC(2026, 9, 29, 9, 0, 0);
 export const CHAT = 'ch_launch';
 export const PARENT = 'run_parent';
+/** The parent's fold before a fork: a handover long enough to be taken (MIN_HANDOVER_CHARS). */
+export const HANDOVER = `Check the release notes. ${'Open: the notes of each part, then the tag. '.repeat(5)}`;
 const MODELS = [
   { id: 'codex:gpt-6.1-sol', model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', available: true },
   { id: 'claude:claude-opus-5-5', model: 'claude-opus-5-5', name: 'Claude Opus 5.5', available: false },

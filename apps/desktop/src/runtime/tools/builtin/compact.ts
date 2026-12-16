@@ -7,13 +7,14 @@ import { text } from '../types.ts';
 import { threadKey } from '../../../shared/model/origin.ts';
 import { applyFold, HANDOVER_CHARS, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
 import { contextItems, itemText, originalItem } from '../../context/items.ts';
+import { settleOrders, type OrdersChange } from '../../context/orders.ts';
 import { defineTool, internal } from './util.ts';
 
 const LISTED = 200;
 const ID = { type: 'string', minLength: 1, maxLength: 80 };
 const IDS = { type: 'array', maxItems: 200, items: { type: 'string', minLength: 1, maxLength: 170 } };
 
-const compact = defineTool<FoldChange>({
+const compact = defineTool<FoldChange & OrdersChange>({
   name: 'compact',
   description: 'Makes my context small to save tokens. Call it without arguments to get how, with my items and their ids.',
   inputSchema: {
@@ -27,6 +28,8 @@ const compact = defineTool<FoldChange>({
         type: 'array', maxItems: 50, description: 'My short text in an item\'s place.',
         items: { type: 'object', properties: { id: ID, text: { type: 'string', minLength: 1, maxLength: REWRITE_CHARS } }, required: ['id', 'text'], additionalProperties: false },
       },
+      done: { ...IDS, description: 'The person\'s lines that are finished.' },
+      replaced: { type: 'array', maxItems: 50, description: 'A newer line of the person replaces an older one.', items: { type: 'object', properties: { id: ID, by: ID }, required: ['id', 'by'], additionalProperties: false } },
     },
     additionalProperties: false,
   },
@@ -45,8 +48,11 @@ const compact = defineTool<FoldChange>({
         });
       return text(`${HOW_TO_COMPACT}\n\nMy context items, oldest first:\n${rows.join('\n') || '(none yet)'}`);
     }
-    const { unknown } = applyFold(ctx.services.db, ctx.agent.id, thread, args, items, ctx.services.clock.now());
-    return text(`Done. My next turn starts fresh with these changes; I finish this one as usual.${unknown.length ? ` No item of mine: ${unknown.join(', ')}.` : ''}`);
+    const { done, replaced, ...change } = args;
+    const unknown = settleOrders(ctx.services, ctx.agent.id, { done, replaced });
+    const folds = Object.keys(change).length > 0;
+    if (folds) unknown.push(...applyFold(ctx.services.db, ctx.agent.id, thread, change, items, ctx.services.clock.now()).unknown);
+    return text(`Done.${folds ? ' My next turn starts fresh with these changes; I finish this one as usual.' : ''}${unknown.length ? ` No item or line of the person of mine: ${unknown.join(', ')}.` : ''}`);
   },
 });
 

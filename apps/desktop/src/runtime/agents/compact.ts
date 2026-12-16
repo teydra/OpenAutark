@@ -50,10 +50,12 @@ Then call compact again with what should change, any of:
   ## Done and decided – with why
   ## Open – next step first
   ## Exact – the paths, ids, commands and values I need again
-  A page is enough. The person's latest words stay word for word by themselves.
+  A page is enough. The person's words stay word for word by themselves (## The person's words to me).
 - hideBefore: an item id – everything older goes, except the ids in keep.
 - hide: ids, or ranges "id..id", that I no longer need.
 - rewrite: [{id, text}] – my short text in a long item's place (a long user message or tool output): every value that matters kept.
+- done: ids of the person's lines that are finished – they leave "The person's words to me".
+- replaced: [{id, by}] – a newer line of the person (by) replaces an older one (id); the newer one says so.
 My next turn starts fresh with these changes. Nothing is lost: context.restore {id} reads any original, chat.search finds older lines.`;
 
 export interface Fold {

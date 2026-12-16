@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { applyFold, compactNudge, foldPending, HARD_TOKENS, hardLimit, markApplied, MIN_HANDOVER_CHARS, readFold, tooBig } from '../../../src/runtime/agents/compact.ts';
 import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
 import { contextItems, originalItem } from '../../../src/runtime/context/items.ts';
+import { ordersSection } from '../../../src/runtime/context/orders.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
@@ -102,10 +103,11 @@ test('five compactions in a row: the person\'s latest lines stay word for word, 
   h.org.add(agent('ag_kon', 'Konrad'));
   const chat = h.chats.create({ agentIds: ['ag_kon'], createdBy: HUMAN_ID });
   const items = () => contextItems(h.services, 'ag_kon', MAIN_THREAD);
-  const fresh = () => freshStart(h.services, { agentId: 'ag_kon', thread: MAIN_THREAD }) ?? '';
+  // What a new session reads: the live section of the person's words (context/orders.ts) and the look-back.
+  const fresh = () => `${freshStart(h.services, { agentId: 'ag_kon', thread: MAIN_THREAD }) ?? ''}\n\n${ordersSection(h.services, 'ag_kon')}`;
   const said: string[] = [];
   for (let round = 1; round <= 5; round++) {
-    // Round 3's line is long: the items clip it, the person's part brings it whole.
+    // Round 3's line is long: the items clip it, the person's section brings it whole.
     const body = round === 3 ? `Round 3: ${'bitte alles ganz simpel bauen, '.repeat(80)}ENDE3` : `Round ${round}: mach das selbstfertig, Wort ${round}.`;
     said.push(body);
     const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body });
