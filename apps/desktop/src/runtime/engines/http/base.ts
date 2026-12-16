@@ -24,7 +24,7 @@ import type { ToolOutput } from '../../tools/types.ts';
 import { ToolNames, addCache, safeCall, outputText, isRecord } from '../shared.ts';
 import { localRuntime } from '../provider-outage.ts';
 import { streamFetch } from './stream-fetch.ts';
-import { HttpEngineError, LOCAL_PROVIDERS, MAX_TOOL_ITERATIONS, endpointFor, noAnswer, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
+import { HttpEngineError, LOCAL_PROVIDERS, endpointFor, noAnswer, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
 
 /** 11.12.2026 (follow-up to #596): the account service refused the stored key itself (a card or payment entry, accounts/connect.ts vaultReader) – no request was made. */
 const isCardKeyRefusal = (error: unknown): error is WorkforceError => error instanceof WorkforceError && error.details?.keyRefused === true;
@@ -234,7 +234,8 @@ export abstract class HttpEngine implements Engine {
       if (convo.addUserText && !input.outputSchema) this.steering.set(input.runId, []); // helper decisions are never steered
       let paused = false; // the provider paused the turn: resume it unchanged
       const carried: Array<() => void> = []; // steered lines in the conversation that no request has answered yet
-      for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration++) {
+      // 16.12.2026: no cap of its own – the one tool-call fuse (agents/stall-watch.ts TOOL_CALL_FUSE) aborts the signal, a budget_exceeded never retried by itself.
+      for (;;) {
         input.signal.throwIfAborted();
         if (!paused) this.takeSteered(input.runId, convo, carried);
         const step = await convo.step(key, safeEmit);
@@ -266,7 +267,6 @@ export abstract class HttpEngine implements Engine {
         }
         convo.addResults(results);
       }
-      return { text: redact(texts.join('\n\n'), key).trim(), stop: 'error', usage: usage.result(), error: { code: 'internal', message: 'The model used too many tool calls in one turn.' } };
     } catch (error) {
       // A cut-off or refused answer was still billed: keep its tokens (and a reported cost) in the turn's usage.
       if (error instanceof HttpEngineError && error.usage) usage.add(error.usage as StepUsage);

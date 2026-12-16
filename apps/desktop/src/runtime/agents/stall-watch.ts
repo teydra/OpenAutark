@@ -44,7 +44,7 @@ export const STALL_MESSAGE = 'The engine stopped responding.';
 /** The error text of a turn cut because its account was switched off (no "sign in" or "api key" in it: accounts/failure.ts reads those as a sign-out). */
 export const SWITCHED_OFF_MESSAGE = 'The account was switched off.';
 /** 16.12.2026 (research round 10 item 2, after the Agents SDK's MaxTurnsExceeded): most tool calls in one attempt – a last-resort
- *  fuse, far above a long honest turn; the HTTP engines stop earlier on their own (engines/http/common.ts MAX_TOOL_ITERATIONS). */
+ *  fuse, far above a long honest turn; the one limit for every engine (the HTTP engines have no cap of their own). */
 export const TOOL_CALL_FUSE = 400;
 export const fuseLine = (calls: number): string =>
   `Stopped after ${calls} tool calls in one turn as a safeguard – it is not finished. Everything so far is kept; Retry continues from here.`;

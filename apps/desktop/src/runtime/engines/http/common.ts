@@ -302,5 +302,3 @@ export function turnError(error: unknown, signal: AbortSignal): { stop: 'error' 
   const data = error instanceof HttpEngineError ? error.data : error instanceof WorkforceError ? error.toData() : ERR.failed();
   return { stop: data.code === 'rate_limited' ? 'limit' : data.code === 'cancelled' ? 'interrupted' : 'error', error: data };
 }
-
-export const MAX_TOOL_ITERATIONS = 40;

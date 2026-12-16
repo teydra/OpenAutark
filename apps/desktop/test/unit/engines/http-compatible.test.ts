@@ -179,17 +179,19 @@ test('compatible: abort while streaming → interrupted; lost connection → una
   for (const res of open) res.destroy();
 });
 
-test('compatible: the tool loop is bounded (40 rounds) and reports an error instead of looping forever', async (t) => {
+test('compatible: the tool loop has no cap of its own – it runs past 40 rounds and ends with its signal (the turn\'s one fuse, agents/turn-fuse-http.test.ts)', async (t) => {
   const { server, engine, acc } = await setup((_req, res, index) => sendSse(res, [
     chunk({ tool_calls: [{ index: 0, id: `call_${index}`, type: 'function', function: { name: 'tasks__create', arguments: '{}' } }] }, 'tool_calls'), '[DONE]',
   ]));
   t.after(() => server.close());
-  const { input, toolCalls } = turnInput({ account: acc });
+  const stop = new AbortController();
+  const { input, toolCalls } = turnInput({ account: acc, signal: stop.signal });
+  const callTool = input.callTool;
+  input.callTool = async (...args: unknown[]) => { if (toolCalls.length + 1 >= 60) stop.abort(); return callTool(...args); };
   const result = await engine.run(input);
-  assert.equal(result.stop, 'error');
-  assert.equal(result.error?.message, 'The model used too many tool calls in one turn.');
-  assert.equal(server.requests.length, 40);
-  assert.equal(toolCalls.length, 40);
+  assert.equal(result.stop, 'interrupted');
+  assert.equal(toolCalls.length, 60);
+  assert.equal(server.requests.length, 60);
 });
 
 test('compatible: listModels sorts ids, drops ids containing the key; checkAccount maps 401 to key_refused', async (t) => {
