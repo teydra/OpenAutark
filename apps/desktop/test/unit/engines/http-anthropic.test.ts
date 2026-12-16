@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AnthropicEngine, anthropicProfile } from '../../../src/runtime/engines/http/anthropic.ts';
+import { CONTINUE_CUT } from '../../../src/runtime/engines/http/base.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve, type Route } from './http-fixture.ts';
 
@@ -106,6 +107,17 @@ test('anthropic: pause_turn re-sends the conversation without new user content; 
   ] }] });
 });
 
+test('anthropic: an answer cut off at max_tokens is asked once to go on and the continuation joins it', async (t) => {
+  const { server, engine, acc } = await setup((_req, res, index) => sendSse(res, index === 0 ? textMessage('Half an ans', 'max_tokens', 30, 100) : textMessage('wer.', 'end_turn', 40, 2)));
+  t.after(() => server.close());
+  const result = await engine.run(turnInput({ account: acc, model: 'claude-opus-5-5' }).input);
+  assert.deepEqual([result.stop, result.text], ['done', 'Half an answer.']);
+  assert.deepEqual(result.usage, { inputTokens: 70, outputTokens: 102, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  const second = server.hits('/v1/messages')[1];
+  assert.deepEqual(second.body.messages.slice(1).map((m: any) => m.role), ['assistant', 'user']);
+  assert.deepEqual(second.body.messages[2].content, [{ type: 'text', text: CONTINUE_CUT }]);
+});
+
 test('anthropic: refusal, cut-off (usage kept), overloaded and rate-limit error events, HTTP 429/529', async (t) => {
   let mode = 'refusal';
   const { server, engine, acc } = await setup((_req, res) => {
@@ -122,9 +134,10 @@ test('anthropic: refusal, cut-off (usage kept), overloaded and rate-limit error 
   assert.deepEqual([refused.stop, refused.error?.code, refused.error?.details?.declined], ['error', 'unavailable', true]);
   assert.deepEqual(refused.usage, { inputTokens: 50, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 });
   mode = 'max_tokens';
-  const cut = await run();
+  const cut = await run(); // cut twice: the one continuation was cut off too
   assert.equal(cut.error?.message, 'The model response was cut off.');
-  assert.deepEqual(cut.usage, { inputTokens: 30, outputTokens: 64_000, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  assert.equal(cut.text, 'Long ansLong ans');
+  assert.deepEqual(cut.usage, { inputTokens: 60, outputTokens: 128_000, cacheReadTokens: 0, cacheWriteTokens: 0 });
   mode = 'overloaded';
   assert.equal((await run()).error?.code, 'unavailable');
   mode = 'ratelimit';

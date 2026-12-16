@@ -167,7 +167,7 @@ export class AnthropicEngine extends HttpEngine {
         // Server paused a long turn: continue by re-sending (no new user content needed).
         return { text, calls: [], done: false, continue: true, usage };
       }
-      if (stopReason === 'max_tokens' && !calls.length) throw new HttpEngineError({ code: 'internal', message: 'The model response was cut off.' }, usage);
+      if (stopReason === 'max_tokens' && !calls.length) return { text, calls: [], done: false, cut: true, usage }; // base.ts asks once to go on
       return { text, calls, done: stopReason !== 'tool_use', usage, structured: input.outputSchema ? tryJson(text.trim()) : undefined };
     };
 

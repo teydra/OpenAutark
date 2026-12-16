@@ -64,8 +64,12 @@ export interface LoopStep {
   usage?: StepUsage;
   done: boolean; // no tool calls → final
   continue?: boolean; // provider paused the turn: send again without new input
+  cut?: boolean; // the answer hit the output limit (no tool calls): the loop asks once to go on
   structured?: unknown;
 }
+
+/** 16.12.2026: an answer cut off at the output limit gets one request to go on; a second cut fails the turn. */
+export const CONTINUE_CUT = 'Your answer was cut off at the output limit. Continue exactly where it stopped, without repeating anything.';
 
 /** Tokens of one request (the cached part of the input beside them, when reported); `costUsd` = the provider's own price of it (PR9), when it reports one. */
 export interface StepUsage extends CacheTokens { inputTokens: number; outputTokens: number; costUsd?: number }
@@ -233,6 +237,7 @@ export abstract class HttpEngine implements Engine {
       const convo = await this.startConversation(input, names, base);
       if (convo.addUserText && !input.outputSchema) this.steering.set(input.runId, []); // helper decisions are never steered
       let paused = false; // the provider paused the turn: resume it unchanged
+      let wasCut = false; // the last answer was cut off and is being continued
       const carried: Array<() => void> = []; // steered lines in the conversation that no request has answered yet
       // 16.12.2026: no cap of its own – the one tool-call fuse (agents/stall-watch.ts TOOL_CALL_FUSE) aborts the signal, a budget_exceeded never retried by itself.
       for (;;) {
@@ -241,7 +246,15 @@ export abstract class HttpEngine implements Engine {
         const step = await convo.step(key, safeEmit);
         for (const taken of carried.splice(0)) taken();
         usage.add(step.usage);
-        if (step.text) texts.push(step.text);
+        if (step.text && wasCut && texts.length) texts[texts.length - 1] += step.text; // the continuation joins the cut words
+        else if (step.text) texts.push(step.text);
+        if (step.cut) {
+          if (wasCut || input.outputSchema || !convo.addUserText) throw new HttpEngineError({ code: 'internal', message: 'The model response was cut off.' });
+          wasCut = paused = true;
+          convo.addUserText(CONTINUE_CUT);
+          continue;
+        }
+        wasCut = false;
         paused = step.continue === true;
         if (step.continue) continue;
         if (step.done || !step.calls.length) {
