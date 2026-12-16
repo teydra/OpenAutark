@@ -37,8 +37,8 @@
 import { isDefaultRoom, roomSettings } from './default-room.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { deriveTitle, findMentions } from '../../shared/text/chat-names.ts';
-import { matchesQuery, snippet } from '../../shared/text/normalize.ts';
+import { deriveTitle, excerpt, findMentions } from '../../shared/text/chat-names.ts';
+import { matchesQuery } from '../../shared/text/normalize.ts';
 import type { ChatService, RunInitiatorEvidence, RuntimeServices, WakeInitiatorEvidence } from '../contracts.ts';
 import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, StatusLine,
@@ -309,7 +309,7 @@ export class ChatServiceImpl implements ChatService {
   search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean } = {}): Array<{ message: Message; snippet: string }> {
     // Agent tool and RPC searches supply a member. People and owner searches keep their existing query.
     const ranked = options.ranked === true || ('memberId' in options && this.s.settings?.get().chat?.rankedSearch === true);
-    return this.msgs.search(text, options, ranked).map(message => ({ message, snippet: snippet(message.body, text) }));
+    return this.msgs.search(text, options, ranked).map(message => ({ message, snippet: excerpt(message.body, 200, text) }));
   }
 
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined {

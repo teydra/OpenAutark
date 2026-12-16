@@ -129,3 +129,40 @@ test('the tagger writes tagged ranges of a chat once; a hit on one opens the lin
   assert.equal(hit.id, `note:chats:${h.chat.id}:000001-000030.md`);
   assert.match(knowledge.open('ag_tom', hit.id).text, /The hut was booked[\s\S]*#30 Person: line 30 about the trip/);
 });
+
+const FAR = 'padding '.repeat(50);
+
+test('a note hit shows the word that matched in its body; a title-only match keeps the description', async (t) => {
+  const { knowledge } = world(t);
+  knowledge.memoryWrite({ folder: 'company', title: 'Manual', description: 'Overview', text: `${FAR}installieren` });
+  assert.match((await knowledge.search('Installation', 5, by))[0].line, /installieren/);
+  assert.equal((await knowledge.search('Manual', 5, by))[0].line, 'Overview');
+});
+
+test('a preview keeps the word in view after many ß, typed as Mueller or Müller', async (t) => {
+  const { h, knowledge } = world(t);
+  const body = `${'Straße '.repeat(200)}Kai Müller wartet ${FAR}`;
+  knowledge.memoryWrite({ folder: 'company', title: 'Visit', description: 'Front desk', text: body });
+  h.chats.send({ conversationId: h.chat.id, body, authorId: HUMAN_ID });
+  for (const query of ['Mueller', 'Müller']) {
+    const hits = await knowledge.search(query, 5, by);
+    assert.deepEqual(hits.map((hit) => hit.kind).sort(), ['chat', 'note']);
+    for (const hit of hits) {
+      assert.match(hit.line, /Kai Müller wartet/, `${query} ${hit.kind}`);
+      assert.ok(hit.line.length <= 200);
+    }
+    assert.match(h.chats.search(query)[0].snippet, /Kai Müller wartet/, `${query} chat search`);
+  }
+});
+
+test('chat lines and earlier answers: past a glue word, after a very long word, by the stem', async (t) => {
+  const { h, knowledge, now } = world(t);
+  h.chats.send({ conversationId: h.chat.id, body: `die Sache: ${'x'.repeat(400)} Frau Köhler will ${FAR}tapezieren`, authorId: HUMAN_ID });
+  h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at, ended_at) VALUES ('run_t', 'ag_tom', 'chat', 'done', ?, ?)`, [now, now]);
+  h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('ri_t', 'run_t', 1, 'note', 'Answer', ?, ?)`, [JSON.stringify({ text: `die ${FAR}Frau Köhler kommt.` }), now]);
+  const hits = await knowledge.search('die Koehler', 5, by);
+  assert.deepEqual(hits.map((hit) => hit.kind).sort(), ['chat', 'turn']);
+  for (const hit of hits) assert.match(hit.line, /Frau Köhler/, hit.kind);
+  assert.match(h.chats.search('Koehler')[0].snippet, /Frau Köhler/, 'right after a very long word');
+  assert.match(h.chats.search('Tapezierung')[0].snippet, /tapezieren/, 'by the stem');
+});

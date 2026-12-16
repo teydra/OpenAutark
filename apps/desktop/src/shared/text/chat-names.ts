@@ -3,7 +3,7 @@
 // Owns: pure string rules shared by runtime (stored previews/titles) and UI (rendering).
 // Never: imports outside src/shared; never invents names (falls back to member names only).
 
-import { foldText } from './normalize.ts';
+import { foldText, matchAt } from './normalize.ts';
 import { specFor, type UiBlock } from '../blocks/catalog.ts';
 import { parseAppInfo, parseUiFence } from '../blocks/parse.ts';
 
@@ -12,9 +12,13 @@ export function cut(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, Math.max(1, max - 1)).trimEnd()}…` : text;
 }
 
-/** Collapses whitespace and cuts to `max` characters (with an ellipsis when cut). */
-export function excerpt(text: string, max = 80): string {
-  return cut(text.replace(/\s+/g, ' ').trim(), max);
+/** Collapses whitespace and cuts to `max` characters (with an ellipsis when cut); a search preview starts shortly before `query`'s word. */
+export function excerpt(text: string, max = 80, query = ''): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const at = query ? matchAt(flat, query) : -1;
+  if (at <= 40) return cut(flat, max); // two preview lines still show the word
+  const space = flat.indexOf(' ', at - 40);
+  return cut(`…${flat.slice(space >= 0 && space < at ? space + 1 : at - 40)}`, max);
 }
 
 const word = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.replace(/\s+/g, ' ').trim() : undefined);
