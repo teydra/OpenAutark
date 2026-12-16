@@ -9,7 +9,7 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { validateBlock } from '../../../shared/blocks/validate.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
-import { TASK_KINDS, TODO_REPEATS, type CreateTaskInput, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
+import { TASK_KINDS, type CreateTaskInput, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
 import type { TaskPatch } from '../../tasks/service.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';

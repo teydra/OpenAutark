@@ -7,7 +7,7 @@ import '../../../shared/api/methods-voice-retry.ts'; // the method shape (module
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { dictationOf } from '../../media/dictation.ts';
-import { id, input, notFound, onlyKeys } from '../params.ts';
+import { id, input, notFound } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 

@@ -3,7 +3,7 @@
 
 import '../../../shared/api/methods-pages.ts';
 import { listPages, pageHtml } from '../../root/pages.ts';
-import { input, onlyKeys, text } from '../params.ts';
+import { input, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 export function register(table: HandlerTable): void {

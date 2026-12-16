@@ -7,7 +7,7 @@
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { MediaFilter, MediaKind, MediaPatch } from '../../../shared/model/media.ts';
-import { bad, fileId, input, onlyKeys, optId, optIds, optNum, optOneOf, optStrings, optText } from '../params.ts';
+import { bad, fileId, input, optId, optIds, optNum, optOneOf, optStrings, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 const MEDIA_KINDS: readonly MediaKind[] = ['image', 'audio', 'video', 'document', 'other'];

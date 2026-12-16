@@ -44,7 +44,7 @@ function setup(options: { runs?: Map<string, Run> } = {}) {
     await new Promise<void>((resolve) => gates.push(resolve)); // held until released
     return [];
   });
-  table.add('agents.org', { agent: 'open', params: { type: 'object' } }, () => { throw new Error('boom with secret sk-123'); });
+  table.add('agents.list', { agent: 'open', params: { type: 'object' } }, () => { throw new Error('boom with secret sk-123'); });
   table.add('agents.templates', { agent: 'open', params: { type: 'object' } }, () => { throw new WorkforceError('conflict', 'Busy.'); });
   table.add('todos.list', { agent: 'open', params: { type: 'object' } }, () => []);
   const server = new RpcServer({ services: () => services, extras: () => fakeExtras(), table, log: nullLogger });
@@ -64,7 +64,7 @@ test('request/response, JSON text frames and error mapping', async () => {
   await settle(); await settle();
   assert.ok(replies.some((frame) => (frame as { id: number }).id === 99 && 'result' in (frame as object)));
 
-  const internal = await client.request('agents.org');
+  const internal = await client.request('agents.list');
   assert.deepEqual(internal.error, { code: 'internal', message: 'Something went wrong. It was logged.' });
   const conflict = await client.request('agents.templates');
   assert.equal(conflict.error?.code, 'conflict');
@@ -236,7 +236,7 @@ test('call() runs methods in-process with scope checks and WorkforceErrors', asy
   const { server } = setup();
   assert.equal(((await server.call('system.info', undefined, OWNER)) as { version: string }).version, '0.2.0');
   await assert.rejects(server.call('system.resources', undefined, PHONE), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
-  await assert.rejects(server.call('agents.org', undefined, OWNER), (error: unknown) => error instanceof WorkforceError && error.code === 'internal');
+  await assert.rejects(server.call('agents.list', undefined, OWNER), (error: unknown) => error instanceof WorkforceError && error.code === 'internal');
 });
 
 test('portConnection adapts Electron-style message ports', async () => {

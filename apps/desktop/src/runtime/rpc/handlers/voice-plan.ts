@@ -22,7 +22,7 @@ import { DevicesRepo } from '../../devices/repo.ts';
 import { systemEnvironment } from '../../settings/defaults.ts';
 import { serviceLanguage } from '../../voice/local/service.ts';
 import { phoneLogin } from '../../voice/plan-transcribe.ts';
-import { bad, input, num, onlyKeys, optText, text } from '../params.ts';
+import { bad, input, num, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
 /** How far the phone's `at` may lie from this PC's clock. */

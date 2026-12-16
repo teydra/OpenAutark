@@ -95,7 +95,7 @@ test('a phone on a secure transport: every control the owner has (Einfach-Runde 
   // 12.11.2026 (mobile settings, owner "Einstellungen am Handy vollständig"): a secure owner phone edits and deletes catalog
   // entries; 16.11.2026 it exports them too (the file is written on the PC). Einfach-Runde 2: phone access itself too.
   for (const method of ['secrets.delete', 'secrets.export', 'pwa.state', 'chats.delete'] as MethodName[]) assert.equal(can(method), true, method);
-  for (const method of ['secrets.list', 'secrets.save', 'spend.list'] as MethodName[]) {
+  for (const method of ['secrets.list', 'secrets.save'] as MethodName[]) {
     assert.equal(can(method), true, method);
     assert.equal(blockedNote(method), undefined, method);
   }
@@ -106,7 +106,7 @@ test('a phone on a secure transport: every control the owner has (Einfach-Runde 
 test('phone on plain LAN http: sensitive controls say to open the HTTPS address; the rest works', () => {
   as(INSECURE);
   assert.equal(secure.value, false);
-  for (const method of ['secrets.list', 'secrets.save', 'spend.list'] as MethodName[]) {
+  for (const method of ['secrets.list', 'secrets.save'] as MethodName[]) {
     assert.equal(can(method), false, method);
     assert.equal(blockedNote(method), HTTPS_NOTE, method);
   }

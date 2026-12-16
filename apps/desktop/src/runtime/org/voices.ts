@@ -1,5 +1,5 @@
 // The voices this company's calls can speak, each with who has it now (3.4.24). One list for the app's RPC
-// agents.voices (rpc/handlers/org-voice.ts) and the agents' tool of the same name (tools/builtin/agents.ts).
+// agents.voices (rpc/handlers/org.ts) and the agents' tool of the same name (tools/builtin/agents.ts).
 // Owns: that list. Never: sets a voice (agents.update does).
 
 import { offeredVoices, voiceOn } from '../../shared/model/voice-catalog.ts';

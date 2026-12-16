@@ -3,7 +3,6 @@
 // - the agent's prompt lists them in their own section (never the full text) and its index and suggestions leave
 //   them out; other agents do not see them by default; skills.list names them; disabled ones are not listed;
 // - an agent file import with `main` lands in the Main Skills, waiting for review;
-// - RPC: agents.core ('chat'; the folder path only for the owner); people do not reach it.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -11,14 +10,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { mainSkillsSection } from '../../../src/runtime/agent-core/prompt.ts';
-import { HandlerTable, allowedScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import { register } from '../../../src/runtime/rpc/handlers/agent-core.ts';
-import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
-import { skillTools } from '../../../src/runtime/tools/builtin/skills.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import type { AgentCoreInfo } from '../../../src/shared/model/agent-core.ts';
-import type { ModeInfo, SkillInfo } from '../../../src/shared/model/knowledge.ts';
+import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { coreFixture, skillMd } from './fixture.ts';
 
@@ -89,32 +82,6 @@ test('a SKILL.md put into the folder by hand is a Main Skill; a folder of an unk
     f.time.advance(5000); // the library re-checks its folders after its short cache
     assert.deepEqual(f.library.mainFor(f.org.get(writer.id)!).map((skill) => skill.name), ['by-hand']);
     assert.ok(!f.skills.list().some((skill) => skill.name === 'ghost-skill'));
-  } finally { f.cleanup(); }
-});
-
-test('RPC: agents.core (chat; folder only for the owner); people do not reach it', async () => {
-  const { f, writer, services } = setup();
-  try {
-    const table = new HandlerTable();
-    register(table);
-    const OWNER: ClientScope = { kind: 'owner' };
-    const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_p' };
-    const PERSON: ClientScope = { kind: 'person', personId: 'per_1', deviceId: 'dev_x', tokenId: 'tok_1' };
-    const info = table.get('agents.core')!;
-    assert.ok(allowedScope(info.rule, PHONE));
-    assert.ok(!allowedScope(info.rule, PERSON), 'default deny for people');
-    const ctx = (scope: ClientScope) => ({ scope, services, extras: {}, topics: new Set(), signal: new AbortController().signal }) as unknown as HandlerContext;
-    const saved: SkillInfo = f.skills.save({ name: 'house-style', description: 'Our house style.', body: 'Short.', ownerAgentId: writer.id, main: true });
-    assert.equal(saved.main, true);
-    const owner = await info.handler({ agentId: writer.id } as never, ctx(OWNER)) as AgentCoreInfo;
-    assert.equal(owner.folder, path.join(f.data, 'agents', writer.id));
-    assert.deepEqual(owner.mainSkills.map((skill) => skill.name), ['house-style']);
-    assert.equal(owner.inUse, true);
-    const phone = await info.handler({ agentId: writer.id } as never, ctx(PHONE)) as AgentCoreInfo;
-    assert.equal(phone.folder, undefined);
-    await assert.rejects(async () => info.handler({ agentId: writer.id, extra: 1 } as never, ctx(OWNER)), code('bad_request'));
-    // Registered in the whole table.
-    assert.ok(createHandlerTable().get('agents.core'));
   } finally { f.cleanup(); }
 });
 

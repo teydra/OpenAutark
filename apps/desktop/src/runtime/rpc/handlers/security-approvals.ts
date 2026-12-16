@@ -6,7 +6,7 @@
 // Owns: param checks and scope rules. Never: decides or applies an answer (security/service.ts).
 
 import type { ApprovalAnswer } from '../../../shared/model/security-settings.ts';
-import { id, input, oneOf, onlyKeys } from '../params.ts';
+import { id, input, oneOf } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import { windowApps } from '../../security/apps.ts';
 import { answerAs } from '../../security/rpc-guard.ts';
