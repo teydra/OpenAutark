@@ -240,6 +240,7 @@ public final class BubbleTyping extends Activity {
     }
 
     EditText editor() {
+        // Android 10 and older give no keyboard insets: TodoButton.watchKeyboard sees the keyboard go however it closes.
         EditText input = new EditText(this);
         input.setSaveEnabled(false);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);

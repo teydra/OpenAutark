@@ -5,13 +5,11 @@
 // Owns: this group and that form. Never: edits a mode's text or a built-in mode.
 
 import { useState } from 'preact/hooks';
-import { DialogActions } from '../lib/dialog.tsx';
-import { errorText, rpc } from '../lib/rpc.ts';
+import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { Button } from '../lib/ui.tsx';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { openFileTab } from '../workspace/file-tabs.ts';
-import { Group, Row, useAsync, useBusy, useInline } from './controls.tsx';
+import { FormFoot, Group, Row, useAsync, useInline, useSubmit } from './controls.tsx';
 import { joined, openInTab } from './open-file.ts';
 
 /** A skill's name as its folder takes it: lower-case letters, digits and hyphens (pure). */
@@ -23,20 +21,16 @@ const valueOf = (event: Event) => (event.currentTarget as HTMLInputElement).valu
 export function NewSkillForm(props: { onClose: () => void; onCreated: () => void }) {
   const [name, setName] = useState('');
   const [about, setAbout] = useState('');
-  const [error, setError] = useState('');
-  const [busy, run] = useBusy();
+  const form = useSubmit();
   const folder = skillFolderName(name);
   const blocked = !folder ? 'Enter a name' : !about.trim() ? 'Say what it is for and when to read it' : '';
-  const save = () => void run(async () => {
-    setError('');
-    try {
-      // skills.save writes over a skill of this name; asked fresh, the AI may have added one since the page opened
-      if ((await rpc.call('skills.list', { every: true })).some((skill) => skill.name === folder)) { setError(`A skill named ${folder} exists already. Another name keeps it as it is.`); return; }
-      const skill = await rpc.call('skills.save', { name: folder, description: about.trim(), body: `# ${name.trim()}\n` });
-      openFileTab(joined(skill.path, 'SKILL.md'));
-      props.onCreated();
-      props.onClose();
-    } catch (failure) { setError(errorText(failure)); }
+  const save = () => void form.submit(async () => {
+    // skills.save writes over a skill of this name; asked fresh, the AI may have added one since the page opened
+    if ((await rpc.call('skills.list', { every: true })).some((skill) => skill.name === folder)) throw new Error(`A skill named ${folder} exists already. Another name keeps it as it is.`);
+    const skill = await rpc.call('skills.save', { name: folder, description: about.trim(), body: `# ${name.trim()}\n` });
+    openFileTab(joined(skill.path, 'SKILL.md'));
+    props.onCreated();
+    props.onClose();
   });
   return (
     <>
@@ -44,10 +38,7 @@ export function NewSkillForm(props: { onClose: () => void; onCreated: () => void
       <input id="skill-name" class="input" maxLength={64} autocomplete="off" value={name} onInput={(event) => setName(valueOf(event))} />
       <label class="field-label" for="skill-about">What it is for and when to read it</label>
       <input id="skill-about" class="input" maxLength={1024} autocomplete="off" value={about} onInput={(event) => setAbout(valueOf(event))} />
-      <DialogActions message={error || blocked} tone={error ? 'error' : 'muted'}>
-        <Button variant="secondary" onClick={props.onClose}>Cancel</Button>
-        <Button variant="primary" busy={busy} disabled={Boolean(blocked)} onClick={save}>Create</Button>
-      </DialogActions>
+      <FormFoot form={form} label="Create" onSubmit={save} onCancel={props.onClose} note={blocked} disabled={Boolean(blocked)} />
     </>
   );
 }

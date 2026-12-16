@@ -4,9 +4,16 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFold, compactNudge, foldPending, HARD_TOKENS, hardLimit, markApplied, MIN_HANDOVER_CHARS, readFold, tooBig } from '../../../src/runtime/agents/compact.ts';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { applyFold, compactNudge, foldPending, HANDOVER_CHECK, HARD_TOKENS, hardLimit, HOW_TO_COMPACT, idle, markApplied, MIN_HANDOVER_CHARS, readFold, tooBig } from '../../../src/runtime/agents/compact.ts';
+import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
+import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
 import { contextItems, originalItem } from '../../../src/runtime/context/items.ts';
+import { ordersSection } from '../../../src/runtime/context/orders.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
@@ -97,15 +104,98 @@ test('a near-empty handover is refused and the history stays; an empty one chang
   assert.match(h.fresh(), /output of gamma/);
 });
 
+const compactTool = compactTools.find((tool) => tool.name === 'compact')!;
+const toolText = async (services: RuntimeServices, args: Record<string, unknown>) =>
+  ((await compactTool.run(args, { services, agent: { id: AGENT } } as unknown as ToolContext)).content[0] as { text: string }).text;
+
+test('a handover keeps what the next turn must do: the guidance asks for it and the answer says what to check', async () => {
+  const h = setup();
+  // Research 16.12.2026: compaction loses process rules and prohibitions most; the next action and its check must survive.
+  for (const words of ['## Rules', 'must not do', 'the next step I can take now and how I check it', 'the real blocker and what wakes me']) {
+    assert.ok(HOW_TO_COMPACT.includes(words), `how to compact: ${words}`);
+  }
+  const handover = (compactTool.inputSchema as { properties: { handover: { description: string } } }).properties.handover.description;
+  assert.match(handover, /next step and how I check it, real blockers and the rules I am under/);
+  assert.ok((await toolText(h.services, { handover: HANDOVER })).includes(HANDOVER_CHECK), 'a written handover gets the hint');
+  assert.ok(!(await toolText(h.services, { hide: [h.items()[0].id] })).includes(HANDOVER_CHECK), 'no handover, no hint');
+});
+
+test('the item list says when older items are not listed', async () => {
+  const h = setup();
+  for (let i = 0; i < 205; i++) {
+    h.services.runs.item('run_1', { kind: 'tool_call', name: 'more', data: { callId: `m${i}`, args: '{}' } });
+    h.services.runs.item('run_1', { kind: 'tool_result', name: 'more', data: { callId: `m${i}`, output: 'x' } });
+  }
+  assert.match(await toolText(h.services, {}), /\(8 older items not listed; hideBefore the first id below takes them out too\)/);
+});
+
+test('a call made again with the same arguments: the older copy names its original, the newest keeps its output', () => {
+  const h = setup();
+  const long = (n: number) => `status ${n}: ${'all green, '.repeat(20)}`;
+  for (const [i, args] of [[1, '{"q":"status"}'], [2, '{"q":"other"}'], [3, '{"q":"status"}']] as const) {
+    h.services.runs.item('run_1', { kind: 'tool_call', name: 'check', data: { callId: `s${i}`, args } });
+    h.services.runs.item('run_1', { kind: 'tool_result', name: 'check', data: { callId: `s${i}`, output: long(i) } });
+    h.clock.advance(60_000);
+  }
+  const [older, other, newest] = h.items().filter((item) => item.call?.name === 'check');
+  assert.equal(older.call?.output, `[same call again below – restore: ${older.id}]`);
+  assert.equal(other.call?.output, long(2), 'other arguments: kept');
+  assert.equal(newest.call?.output, long(3));
+  assert.match(originalItem(h.services, AGENT, older.id) ?? '', /status 1: all green/, 'the original comes back');
+  assert.doesNotMatch(h.fresh(), /status 1:/);
+});
+
+test('compact without arguments starts with the context size', async () => {
+  const h = setup();
+  assert.doesNotMatch(await toolText(h.services, {}), /^Context:/, 'no session yet: no size');
+  new SessionStore(h.db).save({ agentId: AGENT, conversationId: MAIN_THREAD, engine: 'claude', ref: 's1', generation: 1, cursorSeq: 0, contextTokens: 62_000, updatedAt: h.clock.now() });
+  assert.match(await toolText(h.services, {}), /^Context: ~62k of 80k tokens/);
+});
+
+test('an idle session with a grown context starts fresh; a small or recent one is kept', () => {
+  const hour = 3_600_000;
+  assert.equal(idle(hour + 1, 60_000), true);
+  assert.equal(idle(hour + 1, 30_000), false, 'small: resuming costs little');
+  assert.equal(idle(hour - 1, 60_000), false, 'the cache is still warm');
+  assert.equal(idle(hour + 1, undefined), false);
+});
+
+test('context.restore: a long output comes back with its head and the stored file to read on in, however old its run', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'restore-'));
+  const h = setup();
+  const runs = new Journal({
+    db: h.db, bus: recordingBus().bus, clock: h.clock,
+    keepOutput: async (text) => { writeFileSync(path.join(dir, 'blob_1'), text); return 'blob_1'; },
+  });
+  const services = { ...h.services, runs, files: { path: (id: string) => path.join(dir, id) } } as unknown as RuntimeServices;
+  const long = `${Array.from({ length: 3000 }, (_, i) => `line ${i + 1} of a long build log`).join('\n')}\nSENTINEL-END`;
+  runs.start({ id: 'run_old', agentId: AGENT, trigger: 'manual' });
+  runs.item('run_old', { kind: 'tool_call', name: 'shell.exec', data: { callId: 'c1', args: '{"command":"build"}' } });
+  const id = runs.item('run_old', { kind: 'tool_result', name: 'shell.exec', data: { callId: 'c1', output: long } }).id;
+  await runs.settled();
+  // 510 newer runs: an old id stays restorable (a handover keeps restore ids for weeks).
+  for (let i = 0; i < 510; i++) { h.clock.advance(1_000); runs.start({ id: `run_n${i}`, agentId: AGENT, trigger: 'manual' }); }
+  const text = originalItem(services, AGENT, id) ?? '';
+  assert.match(text, /^shell\.exec \{"command":"build"\} → line 1 of a long build log/);
+  assert.doesNotMatch(text, /SENTINEL-END/, 'the head only');
+  const note = /files\.read path: ("[^"]+"), fromLine: (\d+)\]$/.exec(text);
+  assert.ok(note, `the shortened form names where the rest is: ${text.slice(-200)}`);
+  const rest = readFileSync(JSON.parse(note[1]) as string, 'utf8').split('\n').slice(Number(note[2]) - 1);
+  assert.equal(rest[0], `line ${Number(note[2])} of a long build log`, 'reading on starts at the first line not shown');
+  assert.equal(rest.at(-1), 'SENTINEL-END', 'nothing is lost');
+  assert.equal(originalItem(services, 'ag_other', id), undefined, 'another agent’s call is not mine to restore');
+});
+
 test('five compactions in a row: the person\'s latest lines stay word for word, the agent\'s own do not', () => {
   const h = harness({ runs: { list: () => [], items: () => [] } as unknown as RunJournal });
   h.org.add(agent('ag_kon', 'Konrad'));
   const chat = h.chats.create({ agentIds: ['ag_kon'], createdBy: HUMAN_ID });
   const items = () => contextItems(h.services, 'ag_kon', MAIN_THREAD);
-  const fresh = () => freshStart(h.services, { agentId: 'ag_kon', thread: MAIN_THREAD }) ?? '';
+  // What a new session reads: the live section of the person's words (context/orders.ts) and the look-back.
+  const fresh = () => `${freshStart(h.services, { agentId: 'ag_kon', thread: MAIN_THREAD }) ?? ''}\n\n${ordersSection(h.services, 'ag_kon')}`;
   const said: string[] = [];
   for (let round = 1; round <= 5; round++) {
-    // Round 3's line is long: the items clip it, the person's part brings it whole.
+    // Round 3's line is long: the items clip it, the person's section brings it whole.
     const body = round === 3 ? `Round 3: ${'bitte alles ganz simpel bauen, '.repeat(80)}ENDE3` : `Round ${round}: mach das selbstfertig, Wort ${round}.`;
     said.push(body);
     const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body });

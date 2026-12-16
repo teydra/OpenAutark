@@ -42,16 +42,16 @@ test('one section: the companies (the current one ticked), then Settings; B-078:
   assert.match(source, /<Menu anchor=\{ref\.current\} open=\{adding\}[^\n]*sections=\{\[\{ items: ADD_ITEMS \}\]\}/);
   assert.match(source, /rpc\.call\('companies\.open', params\)\.catch\(\(error: unknown\) => toastError\(error, 'Could not open the company'\)\)/);
   assert.match(source, /if \(!list\.length\) return \[\];/, 'no list (a test profile): no section');
-  assert.match(source, / : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: ITEMS \}\]\}/, 'Settings stays last');
-  assert.match(source, /const ITEMS: MenuItem\[\] = \[\n  \{ label: 'Settings', hint: comboLabel\('mod\+,'\), onSelect: \(\) => go\.settings\(\) \},\n\];/);
+  assert.match(source, / : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: items\(\) \}\]\}/, 'Settings stays last');
+  assert.match(source, /const items = \(\): MenuItem\[\] => \[[^\n]*\n  \{ label: 'Settings', hint: shortcutHint\('mod\+,'\), onSelect: \(\) => go\.settings\(\) \},\n\];/);
   assert.doesNotMatch(source, /Forget this phone'/, 'B-084: Forget moved to Settings › Devices');
   assert.doesNotMatch(source, /forgetThisPhone/);
 });
 
 test('B-084 the phone sheet inside the Android app and the native iPhone app: photo, name, one status line, the paired companies, Add a company, Settings', () => {
   assert.match(source, /const phone = inNativeApp\(\);/, 'the page is the app\'s own: no path for an app without the port');
-  assert.match(source, /sections=\{phone \? phoneSections\(phoneCompanies\.value\) : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: ITEMS \}\]\}/, 'the desktop path is unchanged');
-  assert.match(source, /return \[\{ items: \[\.\.\.rows, ADD_COMPANY\] \}, \{ items: ITEMS \}\];/, 'companies, Add a company, then Settings');
+  assert.match(source, /sections=\{phone \? phoneSections\(phoneCompanies\.value\) : \[\.\.\.companySections\(companies\.value, setActing\), \{ items: items\(\) \}\]\}/, 'the desktop path is unchanged');
+  assert.match(source, /return \[\{ items: \[\.\.\.rows, ADD_COMPANY\] \}, \{ items: items\(\) \}\];/, 'companies, Add a company, then Settings');
   assert.match(source, /lead: <CompanyPic company=\{company\} \/>/, 'each company with its picture');
   assert.match(source, /checked: company\.current,\n\s*onSelect: \(\) => \{ if \(!company\.current\) switchCompany\(company\.id\); \}/, 'the current one ticked; a pick lets the app switch');
   assert.match(source, /\{avatar \? <img src=\{avatar\} alt="" \/> : <span>\{avatarInitials\(companyMenuName\(name\)\)\}<\/span>\}/, 'the card photo, else initials');

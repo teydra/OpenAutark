@@ -1,16 +1,14 @@
 // B-087 the link fixes of devices/mesh.ts: a dial never reaches this PC itself (its own addresses are left out; one that
-// still leads here is no refusal), a link that closes soon after a trigger found it live gets one retry on the larger
-// id too (it no longer waits for the other PC's backoff after a sleep), at 4 s – the smaller id's own 1 s dial comes
-// first and ends it, so both PCs never dial at once – while an old trigger arms nothing, a PC that is off stays
-// 'offline' while it is redialed, and the smaller id's link survives only one dial of the other PC in the race window –
-// a second one replaces it (live 09.11. 11:29: 20 dials closed in 10 s while nothing synced), and only a kept link is
-// reported as connected. The rig is mesh-nodes.ts.
+// still leads here is no refusal), a closed link is retried by the larger id too (16.12.2026: after every close, not only
+// after a trigger), one step behind – the smaller id's own 1 s dial comes first and ends it, so both PCs rarely dial at
+// once – a PC that is off stays 'offline' while it is redialed, and the smaller id's link survives only one dial of the
+// other PC in the race window – a second one replaces it (live 09.11. 11:29: 20 dials closed in 10 s while nothing
+// synced), and only a kept link is reported as connected. The rig is mesh-nodes.ts.
 // Owns: these assertions only. Never: real sockets or timers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
-import { TRIGGER_MS } from '../../../src/runtime/devices/mesh-retry.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
 import { silentLog } from './fakes.ts';
 import { idOf, linkedBoth, linkedPair, nodes, settle, statusOf } from './mesh-nodes.ts';
@@ -40,7 +38,7 @@ test('B-087 an address that still leads to this PC (not in its own list yet) is 
   assert.ok(linkedBoth(low, high));
 });
 
-test('B-087 a link a trigger found live gets one retry on the larger id too when it closes – the other PC may sit in its 30 s backoff', async () => {
+test('B-087 a trigger leaves a live link alone; when it closes the larger id retries too – the other PC may sit in its 30 s backoff', async () => {
   const { low, high } = await linkedPair({ connectOnPair: false });
   low.mesh.start();
   await settle();
@@ -50,33 +48,31 @@ test('B-087 a link a trigger found live gets one retry on the larger id too when
   low.silence!(); // the link turns out dead (the keepalive's cut, or a reset answering the ping after the wake)
   await settle();
   assert.equal(high.timers.count(), 1, 'one retry on the larger id too');
-  assert.deepEqual([low.timers.delays.at(-1), high.timers.delays.at(-1)], [1_000, 4_000], 'after the smaller id\'s own first step');
+  assert.deepEqual([low.timers.delays.at(-1), high.timers.delays.at(-1)], [1_000, 2_000], 'one step behind the smaller id\'s own first step');
   high.timers.fire(); // the smaller id did not dial (it sits in its backoff)
   await settle();
   assert.ok(linkedBoth(low, high));
   assert.equal(low.timers.count() + high.timers.count(), 0, 'the new link ended the smaller id\'s pending retry');
 
-  high.silence!(); // that new link closes with no trigger since: only the smaller id retries, as before
+  high.silence!(); // that new link closes, no trigger since: both retry all the same (16.12.2026)
   await settle();
-  assert.deepEqual([low.timers.count(), high.timers.count()], [1, 0]);
+  assert.deepEqual([low.timers.count(), high.timers.count()], [1, 1]);
 });
 
-test('B-087 after a close both PCs see, the smaller id\'s 1 s dial comes first and ends the larger id\'s one retry: one dial, no link swap', async () => {
+test('B-087 after a close both PCs see, the smaller id\'s 1 s dial comes first and ends the larger id\'s retry: one dial, no link swap', async () => {
   const lines: Array<{ message: string; data?: Record<string, unknown> }> = [];
   const log: Logger = { ...silentLog, info: (message: string, data?: Record<string, unknown>) => { lines.push({ message, data }); } };
   const { low, high } = await linkedPair({ connectOnPair: false, log });
   low.mesh.start();
   await settle();
-  high.mesh.reconnect(); // a wake on the larger id finds the link live
-  await settle();
-  low.silence!(); // then the link closes on both ends at once (a router reset, the keepalive's cut)
+  low.silence!(); // the link closes on both ends at once (a router reset, the keepalive's cut)
   await settle();
   const before = lines.length;
   for (const node of [low, high]) node.timers.fire(1_000); // the 1 s step comes on both PCs
   await settle();
   assert.ok(linkedBoth(low, high));
   assert.deepEqual(low.accepted, [], 'the larger id did not dial as well');
-  assert.equal(high.timers.count(), 0, 'the smaller id\'s link ended its one retry');
+  assert.equal(high.timers.count(), 0, 'the smaller id\'s link ended its retry');
   assert.deepEqual(lines.slice(before).filter((line) => line.message === 'peer link closed'), [], 'no link swapped');
 });
 
@@ -86,15 +82,13 @@ test('B-087 a slow dial of the smaller id that opens after the other PC linked d
   const { low, high } = await linkedPair({ connectOnPair: false, log });
   low.mesh.start();
   await settle();
-  high.mesh.reconnect(); // a wake on the larger id finds the link live
-  await settle();
   low.silence!(); // the link closes on both ends
   await settle();
   let release!: () => void;
   low.hold = new Promise((resolve) => { release = resolve; }); // the smaller id's dial hangs (its direct addresses time out)
   low.timers.fire(1_000);
   await settle();
-  high.timers.fire(); // the larger id's one retry at 4 s links first
+  high.timers.fire(); // the larger id's retry at 2 s links first
   await settle();
   assert.ok(linkedBoth(low, high));
   const before = lines.length;
@@ -103,18 +97,6 @@ test('B-087 a slow dial of the smaller id that opens after the other PC linked d
   await settle();
   assert.ok(linkedBoth(low, high), 'the link the other PC dialed stays');
   assert.deepEqual(lines.slice(before).filter((line) => line.message === 'peer link closed' || line.message === 'peer dialed'), [], 'no second handshake, no swap');
-});
-
-test('B-087 an old trigger arms nothing: a link closing long after the wake is retried by the smaller id alone', async () => {
-  const { low, high } = await linkedPair({ connectOnPair: false });
-  low.mesh.start();
-  await settle();
-  high.mesh.reconnect(); // an unlock in the morning finds the link live
-  await settle();
-  high.clock.advance(TRIGGER_MS); // the link outlived the close a wake leads to
-  low.silence!(); // an unrelated close later that day
-  await settle();
-  assert.deepEqual([low.timers.count(), high.timers.count()], [1, 0]);
 });
 
 test('B-087 a PC that is off stays offline while it is redialed: no connecting/offline flip and no event per retry', async () => {

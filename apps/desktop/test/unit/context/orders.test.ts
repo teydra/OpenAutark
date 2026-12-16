@@ -1,0 +1,142 @@
+// The person's orders survive compaction word for word (CEO 15.12.2026 19:22: a kept line is "einfach nur User-Nachricht
+// mit einer ID so und so aus Chat so und so"): a rule given hours ago, a correction that replaces an order, an exact quote
+// and the next action – fresh, after a long stretch, after two compactions and after a restart – each with its chat and
+// message id, whatever the handover says. What a new session reads is its live sections plus the fresh-start record.
+// Owns: these checks. Never: a real engine.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Db } from '../../../src/runtime/db/database.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import type { RunJournal } from '../../../src/runtime/contracts/safety.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import type { RouteDecision } from '../../../src/shared/model/providers.ts';
+import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
+import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
+import { originalItem } from '../../../src/runtime/context/items.ts';
+import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
+import { volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { agent, harness } from '../chat/harness.ts';
+
+const AGENT = 'ag_kon';
+const ROUTE = { modelId: 'anthropic:claude-opus-5-5', effort: 'medium' } as unknown as RouteDecision;
+const NO_RUNS = { list: () => [], items: () => [] } as unknown as RunJournal;
+const HANDOVER = `## Goal\nShip the installer for Stanislaus.\n## Done and decided\nThe build runs.\n## Open\nThe phone test.\n## Exact\n${'C:/build/out.exe on its branch. '.repeat(6)}`;
+
+const RULE = 'Bitte nicht veröffentlichen – never publish a release without my explicit OK.';
+const ORDER = 'Build the installer and push it to ceo1343/integration.';
+const CORRECTION = 'Correction: push it to ceo1343/fix, not to integration.';
+const NEXT = 'Next: run the phone test on the S9 and send me the log line.';
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function world(db?: Db, at?: number) {
+  const h = harness({ runs: NO_RUNS, ...(db ? { db } : {}) });
+  if (at) h.clock.set(at);
+  h.org.add(agent(AGENT, 'Konrad'));
+  return h;
+}
+
+/** What a new session of the agent reads: its live sections, then the fresh-start record. */
+function reads(services: RuntimeServices): string {
+  const live = volatileSections(services, { agent: agent(AGENT, 'Konrad'), thread: MAIN_THREAD, route: ROUTE }).map((section) => section.text);
+  return [...live, freshStart(services, { agentId: AGENT, thread: MAIN_THREAD }) ?? ''].join('\n\n');
+}
+
+const compact = (services: RuntimeServices, args: Record<string, unknown>) =>
+  compactTools.find((tool) => tool.name === 'compact')!.run(args, { services, agent: { id: AGENT } } as unknown as ToolContext);
+
+test('the person\'s rule, correction, quote and next step stay word for word: fresh, long, two compactions, a restart', async () => {
+  const h = world();
+  const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+  const say = (body: string) => {
+    const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body });
+    h.chats.markRead(chat.id, AGENT, line.seq);
+    h.clock.advance(60_000);
+    return line;
+  };
+  const reply = (body: string) => { h.chats.send({ conversationId: chat.id, authorId: AGENT, body }); h.clock.advance(30_000); };
+  /** The line of `id` as a new session reads it: the id, its chat in the label, the person's words unchanged. */
+  const line = (id: string, body: string, replaces = '') => new RegExp(`^${id} ${replaces ? `\\(replaces ${replaces}\\) ` : ''}\\[${chat.id}[^\\]\\n]*\\] ${escape(body)}$`, 'm');
+
+  const rule = say(RULE);
+  reply('Understood: nothing goes public without your OK.');
+  const order = say(ORDER);
+  reply('Building the installer.');
+  const correction = say(CORRECTION);
+  const next = say(NEXT);
+  reply('On it.');
+
+  const check = (text: string, phase: string, marked: boolean) => {
+    assert.match(text, line(rule.id, RULE), `${phase}: the prohibition, word for word with its chat and id`);
+    assert.match(text, line(correction.id, CORRECTION, marked ? order.id : ''), `${phase}: the correction${marked ? ', marked as replacing the order' : ''}`);
+    assert.match(text, line(next.id, NEXT), `${phase}: the next action`);
+    if (marked) assert.doesNotMatch(text, line(order.id, ORDER), `${phase}: the replaced order is no longer an order`);
+  };
+  check(reads(h.services), 'fresh', false);
+
+  // Hours of work: the person's questions (more than any window of their latest words) and many lines of the agent.
+  const chatter = Array.from({ length: 30 }, (_, n) => say(`Question ${n}: how far is the build? ${'Bitte kurz den Stand sagen, mit Logzeile. '.repeat(8)}`));
+  for (let n = 0; n < 70; n++) reply(`Status ${n}: the build is at step ${n}.`);
+  h.clock.advance(3 * 3_600_000);
+  check(reads(h.services), 'long', false);
+
+  // Compaction 1: a handover that never names the rule; the agent marks the correction and takes one question out.
+  await compact(h.services, { handover: HANDOVER, replaced: [{ id: order.id, by: correction.id }], done: [chatter[0].id] });
+  let text = reads(h.services);
+  assert.ok(!HANDOVER.includes('veröffentlichen') && text.includes('My handover:'), 'the handover is in, without the rule');
+  check(text, 'compaction 1', true);
+  assert.doesNotMatch(text, new RegExp(`^${chatter[0].id} `, 'm'), 'a line taken out leaves the orders');
+  assert.match(originalItem(h.services, AGENT, order.id) ?? '', new RegExp(escape(ORDER)), 'the replaced original stays readable');
+  assert.match(originalItem(h.services, AGENT, chatter[0].id) ?? '', /Question 0:/, 'so does the one taken out');
+
+  // Compaction 2, straight after: another handover over the first.
+  await compact(h.services, { handover: `${HANDOVER} Round 2.` });
+  check(reads(h.services), 'compaction 2', true);
+
+  // A restart: new services on the same database.
+  const after = world(h.db, h.clock.now() + 60_000);
+  text = reads(after.services);
+  check(text, 'restart', true);
+  assert.match(text, /Round 2\./, 'the last handover too');
+  assert.equal(text.split(RULE).length, 2, 'the rule comes once');
+});
+
+test('a refused compact changes nothing: a valid done id with a too-short handover leaves the line an order', async () => {
+  const h = world();
+  const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+  const rule = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: RULE });
+  h.chats.markRead(chat.id, AGENT, rule.seq);
+  await assert.rejects(compact(h.services, { done: [rule.id], handover: 'Too short.' }), /too few/, 'the agent hears the call failed');
+  assert.equal(new KvRepo(h.db).get('orders', AGENT) ?? undefined, undefined, 'no order was settled');
+  assert.equal(new KvRepo(h.db).get('fold', `${AGENT}|${MAIN_THREAD}`) ?? undefined, undefined, 'no fold was stored');
+  assert.ok(reads(h.services).includes(`${rule.id} `), 'the rule is still the person\'s word to me');
+});
+
+test('an open order stays however many newer chats and lines come after it', () => {
+  const h = world();
+  const first = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+  const rule = h.chats.send({ conversationId: first.id, authorId: HUMAN_ID, body: RULE });
+  h.chats.markRead(first.id, AGENT, rule.seq);
+  h.clock.advance(60_000);
+  // My own status lines in that chat, more than any window of its newest lines …
+  for (let n = 0; n < 320; n++) h.chats.send({ conversationId: first.id, authorId: AGENT, body: `Status ${n}.` });
+  // … and more newer chats than any window of my newest chats.
+  for (let n = 0; n < 25; n++) {
+    h.clock.advance(60_000);
+    const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+    const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: `Task ${n}: check build ${n}.` });
+    h.chats.markRead(chat.id, AGENT, line.seq);
+  }
+  assert.match(reads(h.services), new RegExp(`^${rule.id} .*${escape(RULE)}$`, 'm'), 'the old rule is still there, word for word');
+});
+
+test('the person\'s lines go to a session once: a resumed one gets the turn\'s new line, not the section again', () => {
+  const first = volatileDelta([{ name: 'now', text: '## Now\n09:00' }, { name: 'orders', text: '## The person\'s words to me\nA' }], undefined);
+  assert.match(first.text, /\nA$/);
+  const next = volatileDelta([{ name: 'now', text: '## Now\n09:05' }, { name: 'orders', text: '## The person\'s words to me\nA\nB' }], first.sections);
+  assert.equal(next.text, '## Now\n09:05');
+});

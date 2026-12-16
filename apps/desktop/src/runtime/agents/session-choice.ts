@@ -1,6 +1,6 @@
 // Turn phase 1, the session part: the native session this turn resumes, or none – then the turn starts fresh from the
 // system prompt, the task and a short look back (context/fresh-start.ts). A session starts fresh when the agent compacted,
-// when it grew past the hard limit (agents/compact.ts), or when its standing text or mode changed (engines replay the
+// when it grew past the hard limit or sat idle with a grown context (agents/compact.ts), or when its standing text or mode changed (engines replay the
 // prompt a session started with). A split's first turn may start as a fork of its parent's session (split-turn.ts).
 // Owns: chooseSession and renewSession. Never: builds the prompt or the input, or starts the engine.
 
@@ -10,11 +10,11 @@ import type { Engine } from '../engines/types.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import type { TurnPlan, TurnRequest } from './turn-types.ts';
 import { LEGACY_SESSION, resumable } from '../engines/managed-session.ts';
-import { foldPending, readFold, tooBig } from './compact.ts';
+import { foldPending, idle, readFold, tooBig } from './compact.ts';
 import { seedSplit, type SeedContext } from './split-turn.ts'; // B-057
 
 /** Drops the session binding and notes why. 'folder': bound to another working folder (Codex). */
-export async function renewSession(services: RuntimeServices, plan: TurnPlan, engine: EngineId, runId: string, reason: 'compact' | 'context' | 'prompt' | 'overflow' | 'folder', details: Record<string, unknown> = {}): Promise<void> {
+export async function renewSession(services: RuntimeServices, plan: TurnPlan, engine: EngineId, runId: string, reason: 'compact' | 'context' | 'idle' | 'prompt' | 'overflow' | 'folder', details: Record<string, unknown> = {}): Promise<void> {
   new SessionStore(services.db).remove(plan.agent.id, plan.thread, engine);
   const data = reason === 'folder' ? { fresh: reason, ...details } : { sessionRenewed: reason };
   services.runs.item(runId, { kind: 'note', data, effectStatus: 'none' });
@@ -46,6 +46,7 @@ export async function chooseSession(services: RuntimeServices, plan: TurnPlan, r
   if (session) {
     const why = foldPending(readFold(services.db, plan.agent.id, plan.thread)) ? 'compact'
       : tooBig(session.contextTokens, contextWindow) ? 'context'
+      : idle(services.clock.now() - session.updatedAt, session.contextTokens) ? 'idle'
       : session.promptKey && session.promptKey !== key ? 'prompt' : undefined;
     if (!why) return { session, contextWindow };
     await renewSession(services, plan, engine.id, request.runId, why);

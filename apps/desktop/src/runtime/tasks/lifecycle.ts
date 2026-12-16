@@ -28,7 +28,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { isFinished, isPaused, type Task, ownerOf } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, ownerOf, proofOf, stateWord } from '../../shared/model/tasks.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { stopRuns } from './owners.ts';
@@ -119,7 +119,10 @@ export class TaskLifecycle {
     if (!answeredTodo(task) && !withdrawnAsk(task, by)) {
       const done = task.status === 'done';
       const ended = closing ? ` · ${closing} open to-do${closing === 1 ? '' : 's'} ended` : '';
-      this.t.line(task, { type: done ? 'task_done' : 'note', text: `${done ? 'Done' : 'Dropped'}: ${excerpt(task.title, 60)}${ended}`, details: { taskId: task.id, status: task.status, verification: task.result?.verification } }, by);
+      // one line with its proof (16.12.2026): how it ended, what came out, the check that says so (ui/chat/MessageItem.tsx links it)
+      const proof = proofOf(task.result);
+      const short = excerpt((done && task.result?.summary.split('\n')[0]) || task.title, 80);
+      this.t.line(task, { type: done ? 'task_done' : 'note', text: `${stateWord(task)} · ${short}${ended}`, details: { taskId: task.id, status: task.status, verification: task.result?.verification, ...(proof ? { proof: { label: proof.label, ref: proof.ref } } : {}) } }, by);
     }
     s.wakes.cancelTask(task.id, ['retry', 'review', 'task']);
     stopRuns(this.t, task, by);
@@ -150,7 +153,7 @@ export class TaskLifecycle {
       if (giver === by || giver === owner || giver === SYSTEM_ID || giver === alreadyTold) return;
       if (answeredTodo(task) && giver === task.createdBy) return; // the asker reads the person's own line
       if (isHumanActor(giver)) {
-        tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${task.status === 'done' ? 'Done' : 'Dropped'}: ${excerpt(task.title, 80)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
+        tell(this.t.s, isPersonId(giver) ? giver : HUMAN_ID, { kind: 'done', title: `${stateWord(task)}: ${excerpt(task.title, 80)}`, body: excerpt(task.result?.summary ?? '', 160), taskId: task.id });
         return;
       }
       const handedTo = index === 0 ? owner : chain[index - 1]; // nearest first: each gave it to the one before it in this list

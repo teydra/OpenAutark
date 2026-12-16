@@ -29,6 +29,7 @@ import { prepareWidget, settleRing } from './timers.ts';
 import { dayZone } from '../day/clock.ts';
 import { createTask, type CreateOptions } from './create.ts';
 import { taskViews } from './views.ts';
+import { RunCostRepo } from '../store/run-cost.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { applyDepends, checkDepends } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
@@ -257,10 +258,12 @@ export class TaskServiceImpl implements TaskService {
     const named = input.status === 'dropped' && by !== before.assigneeId && by !== HUMAN_ID && by !== SYSTEM_ID;
     const summary = named ? `Dropped by ${nameOf(this.s, by)}: ${input.summary.trim()}` : input.summary.trim();
     const now = this.s.clock.now();
+    const checks = (input.evidence ?? []).filter((item) => item.passed !== undefined);
+    const verified = input.status === 'done' && checks.some((item) => item.kind === 'check' && item.ref) && checks.every((item) => item.passed);
     const task = this.mutate(id, draft => {
       draft.status = input.status;
       draft.result = {
-        summary, evidence: input.evidence ?? [], verification: human ? 'reported_by_human' : 'claimed_by_agent',
+        summary, evidence: input.evidence ?? [], verification: human ? 'reported_by_human' : verified ? 'verified' : 'claimed_by_agent',
         ...(input.alsoHandled?.length ? { alsoHandled: input.alsoHandled } : {}), ...(input.followUps?.length ? { followUps: input.followUps } : {}),
         ...(input.answer !== undefined ? { answer: input.answer } : {}), ...(input.quiet ? { quiet: true as const } : {}),
       };
@@ -355,9 +358,10 @@ export class TaskServiceImpl implements TaskService {
   /** True while any agent runs a turn in this chat. */
   chatRunning(conversationId: string): boolean { return this.activity.working(conversationId).length > 0; }
 
-  /** To-dos, progress, chat title and whether a turn runs on it (tasks/views.ts). */
+  /** To-dos, progress, chat title, whether a turn runs on it and what it used so far (tasks/views.ts). */
   views(tasks: Task[]): TaskView[] {
-    return taskViews(this.repo, (conversationId?: string) => conversationId ? chatTitleFor(this.s, conversationId, HUMAN_ID) : '', id => this.activity.running(id), tasks);
+    return taskViews(this.repo, (conversationId?: string) => conversationId ? chatTitleFor(this.s, conversationId, HUMAN_ID) : '', id => this.activity.running(id), tasks,
+      ids => new RunCostRepo(this.s.db).taskSpent(ids));
   }
 
   /** Quiet event line about a task in its room (tasks/thread.ts) – every task; a to-do of a quest's in the quest's (P4). */

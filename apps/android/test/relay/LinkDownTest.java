@@ -10,6 +10,7 @@
 // choice of the page's channel are one step – the page's state call is held mid-report, B's takeover waits behind it or the report
 // ends first, never B's "up" followed by A's late "down"); (7) stop() while ensureLink() is still running stays silent when it then fails.
 // And one move the page is told of (21.1.69): (8) a ring rung on PC B is answered there – pageTo(B) moves the page from A.
+// (9) The meeting server unreachable round after round: the direct channel's probe and watchdog still run, a half-open one ends.
 // Never: a network test against the real meeting server, or a claim about how Android's sockets end (a phone does that).
 package com.teydralab.autark.android.relay;
 
@@ -29,7 +30,7 @@ public final class LinkDownTest {
     private static int assertions;
 
     /** A pipe that answers the hello with the vector's welcome; `drop()` is the network ending it under the channel. */
-    private static final class TestPipe implements Pipe {
+    private static class TestPipe implements Pipe {
         final String welcome;
         Pipe.Listener listener;
         volatile boolean closed;
@@ -41,6 +42,18 @@ public final class LinkDownTest {
         @Override public void sendBinary(byte[] data) {}
         @Override public void close() { closed = true; }
         void drop() { closed = true; listener.closed(); }
+    }
+
+    /** A socket straight to the PC: counts the loop's probes and watchdog checks. `halfOpen`: the PC is gone without a word – the
+     *  next check or probe ends it, as DirectPipe's do (65 s without a frame, or no answer to a ping within 2 s). */
+    private static final class DirectTestPipe extends TestPipe {
+        final AtomicInteger probes = new AtomicInteger();
+        final AtomicInteger checks = new AtomicInteger();
+        volatile boolean halfOpen;
+        DirectTestPipe(String welcome) { super(welcome); }
+        @Override public boolean direct() { return true; }
+        @Override public void probe() { probes.incrementAndGet(); if (halfOpen && !closed) drop(); }
+        @Override public void checkAlive() { checks.incrementAndGet(); if (halfOpen && !closed) drop(); }
     }
 
     private static final class TestPage implements PageLink.Page {
@@ -79,8 +92,9 @@ public final class LinkDownTest {
         }
 
         /** A real channel to PC A; `announce`: its end reaches the connection through its listener, as openChannel wires it. */
-        PeerChannel channelA(boolean announce) throws Exception {
-            TestPipe pipe = new TestPipe(Json.str(h, "welcome"));
+        PeerChannel channelA(boolean announce) throws Exception { return channelA(announce, new TestPipe(Json.str(h, "welcome"))); }
+
+        PeerChannel channelA(boolean announce, TestPipe pipe) throws Exception {
             pipes.add(pipe);
             PeerChannel[] holder = new PeerChannel[1];
             long openedAt = System.currentTimeMillis();
@@ -121,7 +135,39 @@ public final class LinkDownTest {
         lateEndOfAIsNotBsDown(handshake);
         stopDuringEnsureLinkStaysSilentWhenItFails(handshake);
         thePageMovesToThePcThatRang(handshake);
+        directChannelIsWatchedWhileTheServerIsUnreachable(handshake);
         System.out.println(assertions + " link-down assertions passed.");
+    }
+
+    /**
+     * (9) 16.12.2026: the meeting server stays unreachable (ensureLink() fails every round) while the page rides a direct channel.
+     * The loop still probes that channel when asked and runs its watchdog every round; a half-open one (the PC gone without a word)
+     * ends and the page hears it is down. Before, both sat behind ensureLink(): the dead channel was never checked and kept the page.
+     */
+    private static void directChannelIsWatchedWhileTheServerIsUnreachable(Map<String, Object> h) throws Exception {
+        try (FakeWs server = new FakeWs(FakeWs.Mode.REFUSE)) {
+            Rig rig = new Rig(h, server.url());
+            rig.connection.front(true); // the FRONT pace: a round every 0.5 … 2 s
+            DirectTestPipe pipe = new DirectTestPipe(Json.str(h, "welcome"));
+            PeerChannel a = rig.channelA(true, pipe);
+            rig.connection.settleNow();
+            check(rig.page.last().equals("true:PC A") && a.direct(), "the page rides PC A directly: " + rig.page.states);
+            rig.connection.start(0, "gate", new UiFiles(path -> null));
+            try {
+                for (int i = 0; i < 100 && (server.accepted.get() < 2 || pipe.checks.get() == 0); i++) Thread.sleep(50);
+                check(server.accepted.get() >= 2, "the meeting server refuses round after round: " + server.accepted.get());
+                check(pipe.checks.get() > 0, "the direct channel's watchdog runs though ensureLink() fails (rounds: " + server.accepted.get() + ")");
+                rig.connection.probe();
+                for (int i = 0; i < 100 && pipe.probes.get() == 0; i++) Thread.sleep(50);
+                check(pipe.probes.get() > 0, "a probe asked for reaches the direct channel though the meeting server is unreachable");
+                check(rig.down.get() == 0 && rig.page.last().equals("true:PC A"), "a live direct channel keeps the page meanwhile: " + rig.page.states);
+                pipe.halfOpen = true;
+                for (int i = 0; i < 100 && rig.down.get() == 0; i++) Thread.sleep(50);
+                check(rig.down.get() == 1 && rig.page.last().equals("false:null"), "the half-open direct channel ended and the page hears it is down (reports: " + rig.down.get() + "): " + rig.page.states);
+            } finally {
+                rig.connection.stop();
+            }
+        }
     }
 
     /** (1) + (5): the channel's end tells the page's side now – on the caller's thread, with no loop running – and only once. */

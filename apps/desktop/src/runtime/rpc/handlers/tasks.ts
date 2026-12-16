@@ -9,31 +9,31 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { validateBlock } from '../../../shared/blocks/validate.ts';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
-import { TASK_KINDS, type CreateTaskInput, type Task, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
-import type { TaskPatch } from '../../tasks/service.ts';
+import { TASK_KINDS, type TaskFilter, type TaskStatus, type TaskView } from '../../../shared/model/tasks.ts';
+import { FIELD_SCHEMA, NEW_FIELDS, newTaskFields, taskFields, type TaskField } from '../../tasks/fields.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import type { JsonSchema } from '../../tools/types.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer, removeTodo } from '../../tasks/decline.ts';
+import { undoTask } from '../../files/undo.ts';
 
-import { bad, capJson, id, input, notFound, num, onlyKeys, optBool, optId, optIds, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
+import { bad, capJson, id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { Obj } from '../params.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
 
 const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
 const ASSIGNEES = ['team', 'agent', 'human'] as const;
-const PRIORITIES = [0, 1, 2] as const;
-const MAX_NOTES = 50_000;
-const PATCH_KEYS = ['title', 'notes', 'at', 'minutes', 'priority', 'doneWhen', 'dependsOn', 'sort', 'plan', 'status', 'private', 'parentId', 'kind'] as const;
-const MAX_MINUTES = 24 * 60;
 
 function taskOrThrow(services: RuntimeServices, taskId: string): TaskView {
   return services.tasks.get(taskId) ?? notFound('Task', { taskId });
 }
 
-function priorityOf(o: Obj): Task['priority'] | undefined {
-  const value = optNum(o, 'priority', { min: 0, max: 2 });
-  return value === undefined ? undefined : PRIORITIES[value];
-}
+/** Task fields as these methods publish them (tasks/fields.ts): null is "not given", on a change "clear". */
+const nullable = (keys: readonly TaskField[]) => Object.fromEntries(keys.map((key) => {
+  const schema: JsonSchema = FIELD_SCHEMA[key];
+  return [key, { ...schema, type: [schema.type, 'null'], ...(Array.isArray(schema.enum) ? { enum: [...schema.enum, null] } : {}) }];
+}));
+const NULL_ID = { type: ['string', 'null'], maxLength: 128 };
 
 function widgetOf(o: Obj): UiBlock | undefined {
   if (o.widget === undefined || o.widget === null) return undefined;
@@ -42,9 +42,10 @@ function widgetOf(o: Obj): UiBlock | undefined {
   return result.block;
 }
 
-function filterOf(params: unknown): TaskFilter {
+/** tasks.list's filter; a person's variant (people/rpc-tasks.ts) takes fewer `keys`. */
+export function filterOf(params: unknown, keys = ['conversationId', 'kind', 'status', 'assigneeKind', 'assigneeId', 'spaceId', 'search', 'includeSteps', 'limit', 'completedSince', 'givenBy']): TaskFilter {
   const o = input(params);
-  onlyKeys(o, ['conversationId', 'kind', 'status', 'assigneeKind', 'assigneeId', 'spaceId', 'search', 'includeSteps', 'limit', 'completedSince', 'givenBy']);
+  onlyKeys(o, keys);
   const status = optStrings(o, 'status', { maxItems: STATUSES.length, max: 20 });
   if (status?.some((value) => !(STATUSES as readonly string[]).includes(value))) bad('status', `statuses from ${STATUSES.join(', ')}`);
   return {
@@ -53,46 +54,6 @@ function filterOf(params: unknown): TaskFilter {
     includeSteps: optBool(o, 'includeSteps'), limit: optNum(o, 'limit', { min: 1, max: 1000 }),
     completedSince: optNum(o, 'completedSince', { min: 0 }), givenBy: optText(o, 'givenBy', { max: 120 }),
   };
-}
-
-function createInput(params: unknown): { input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'>; to: string } {
-  const o = input(params);
-  onlyKeys(o, ['conversationId', 'kind', 'title', 'notes', 'plan', 'to', 'at', 'minutes', 'priority', 'doneWhen', 'dependsOn', 'parentId', 'widget', 'clientId', 'private']);
-  return {
-    to: optText(o, 'to', { max: 120 }) ?? 'me',
-    input: {
-      conversationId: optId(o, 'conversationId'), title: text(o, 'title', { max: 300 }), notes: optText(o, 'notes', { max: MAX_NOTES, allowEmpty: true, multiline: true }),
-      kind: optOneOf(o, 'kind', TASK_KINDS), plan: optStrings(o, 'plan', { maxItems: 20, max: 300 }), at: optNum(o, 'at', { min: 0 }),
-      minutes: optNum(o, 'minutes', { min: 1, max: MAX_MINUTES }), priority: priorityOf(o), private: optBool(o, 'private'),
-      doneWhen: optText(o, 'doneWhen', { max: 2000, multiline: true }), parentId: optId(o, 'parentId'), widget: widgetOf(o),
-      clientId: optText(o, 'clientId', { max: 100 }), dependsOn: optIds(o, 'dependsOn', 50),
-    },
-  };
-}
-
-/** Patch for tasks.update: null clears optional fields (JSON has no undefined) – `at`/`minutes` the time, `parentId` the quest. */
-function patchOf(value: unknown): TaskPatch {
-  const o = input(value);
-  onlyKeys(o, PATCH_KEYS, 'patch');
-  const patch: TaskPatch = {};
-  if ('title' in o) patch.title = text(o, 'title', { max: 300 });
-  if ('notes' in o) patch.notes = optText(o, 'notes', { max: MAX_NOTES, allowEmpty: true, multiline: true }) ?? '';
-  if ('at' in o) patch.at = optNum(o, 'at', { min: 0 }) ?? null;
-  if ('minutes' in o) patch.minutes = optNum(o, 'minutes', { min: 1, max: MAX_MINUTES }) ?? null;
-  if ('parentId' in o) patch.parentId = optId(o, 'parentId') ?? null;
-  if ('kind' in o) patch.kind = optOneOf(o, 'kind', TASK_KINDS);
-  if ('private' in o) patch.private = optBool(o, 'private') === true;
-  if ('priority' in o) patch.priority = priorityOf(o) ?? 0;
-  if ('doneWhen' in o) patch.doneWhen = optText(o, 'doneWhen', { max: 2000, multiline: true });
-  if ('dependsOn' in o) patch.dependsOn = optIds(o, 'dependsOn', 50) ?? [];
-  if ('sort' in o) patch.sort = optNum(o, 'sort', { integer: false, min: -1e15, max: 1e15 });
-  if ('plan' in o) patch.plan = optStrings(o, 'plan', { maxItems: 20, max: 300 }) ?? [];
-  if ('status' in o) patch.status = optOneOf(o, 'status', ['open'] as const);
-  for (const key of Object.keys(patch) as Array<keyof TaskPatch>) {
-    // Keys the service must not clear stay out when null was sent for them.
-    if (patch[key] === undefined && (key === 'sort' || key === 'title' || key === 'status' || key === 'kind')) delete patch[key];
-  }
-  return patch;
 }
 
 /** The person ends a task: a to-do with a widget done is answered (secret form fields stored first); everything else ends as reported. */
@@ -141,36 +102,27 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: '`to`: an agent id, \'human\', a colleague\'s per_… id, \'team\' (Autark picks one owner now) or \'me\' (default). No conversationId = a chat-free task.',
     properties: {
-      kind: { type: ['string', 'null'] },
-      notes: { type: ['string', 'null'] },
-      private: { type: ['boolean', 'null'] },
-      plan: { type: ['array', 'null'] },
-      at: { type: ['number', 'null'] },
-      parentId: { type: ['string', 'null'] },
-      conversationId: { type: ['string', 'null'] },
-      title: { type: ['string', 'null'] },
-      waitingOn: { type: ['object', 'null'] },
-      givenIn: { type: ['string', 'null'] },
-      minutes: { type: ['number', 'null'] },
-      priority: { type: ['number', 'null'] },
-      doneWhen: { type: ['string', 'null'] },
-      dependsOn: { type: ['array', 'null'] },
-      widget: { type: ['object', 'null'] },
-      clientId: { type: ['string', 'null'] },
-      to: { type: ['string', 'null'] },
+      ...nullable(NEW_FIELDS), conversationId: NULL_ID, widget: { type: ['object', 'null'] },
+      clientId: { type: ['string', 'null'], maxLength: 100 }, to: { type: ['string', 'null'], maxLength: 120 },
     },
+    additionalProperties: false,
   } }, (params, ctx) => {
-    const { input: fields, to } = createInput(params);
-    return ctx.services.tasks.createTo({ ...fields, createdBy: HUMAN_ID }, to);
+    const o = input(params);
+    return ctx.services.tasks.createTo({
+      ...newTaskFields(o), conversationId: optId(o, 'conversationId'), widget: widgetOf(o), clientId: optText(o, 'clientId', { max: 100 }), createdBy: HUMAN_ID,
+    }, optText(o, 'to', { max: 120 }) ?? 'me');
   });
   table.add('tasks.update', { agent: 'open', params: {
     type: 'object',
     description: '`status` \'open\': resume a paused task or reopen a finished one (a to-do of a closed quest only with its quest); `at`/`minutes` its time and `parentId` its quest (null clears).',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 }, rev: { type: ['integer', 'null'], minimum: 0 }, patch: {} },
+    properties: {
+      id: NULL_ID, rev: { type: ['integer', 'null'], minimum: 0 },
+      patch: { type: 'object', properties: nullable(Object.keys(FIELD_SCHEMA) as TaskField[]), additionalProperties: false },
+    },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return ctx.services.tasks.update(taskOrThrow(ctx.services, id(o)).id, patchOf(o.patch), HUMAN_ID, optNum(o, 'rev', { min: 0 }));
+    return ctx.services.tasks.update(taskOrThrow(ctx.services, id(o)).id, taskFields(input(o.patch)), HUMAN_ID, optNum(o, 'rev', { min: 0 }));
   });
   table.add('tasks.give', { agent: 'open', params: {
     type: 'object',
@@ -200,6 +152,9 @@ export function register(table: HandlerTable): void {
     ctx.services.tasks.remove(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
     return { ok: true };
   });
+  // 16.12.2026: "Undo file changes" – the files a task overwrote through files.write, back as before it (files/undo.ts)
+  table.add('tasks.undoFiles', { agent: 'open', params: { type: 'object', properties: { id: NULL_ID } } }, (params, ctx) =>
+    undoTask(ctx.services.paths.data, taskOrThrow(ctx.services, id(input(params))).id));
 
   // ---------------------------------------------------------------- human to-dos
   table.add('todos.list', { agent: 'open', params: {

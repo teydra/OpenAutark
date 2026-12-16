@@ -14,17 +14,13 @@ export function queueDelivery(db: Db, id: string, scopedAt?: number): void {
 }
 
 /** A company line on a member's PC is a backlog candidate until the whole batch (including read marks) lands.
- * Admit only the newest unanswered human line. A crash before admission repeats this check, not a scan of all chats.
- * Read just ids from the last page, never 50 complete messages per arriving line. */
+ * Admit it only while no agent has read it and no visible text line follows it. A crash before admission repeats this check. */
 export function deliveryMessage(s: Pick<RuntimeServices, 'db' | 'chats'>, id: string, scoped: boolean): Message | undefined {
   if (scoped) {
     const admitted = s.db.run(`UPDATE pending_deliveries SET scoped=0 WHERE message_id=? AND scoped=1 AND EXISTS (
       SELECT 1 FROM messages m WHERE m.id=pending_deliveries.message_id
         AND (SELECT MAX(read_seq) FROM members WHERE conversation_id=m.conversation_id AND kind='agent' AND left_at IS NULL) < m.seq
-        AND m.id = (
-          SELECT id FROM (SELECT id, kind, silent, state, seq FROM messages WHERE conversation_id=m.conversation_id ORDER BY seq DESC LIMIT 50)
-          WHERE kind='text' AND silent=0 AND state!='streaming' ORDER BY seq DESC LIMIT 1
-        )
+        AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=m.conversation_id AND n.seq>m.seq AND n.kind='text' AND n.silent=0 AND n.state!='streaming')
     )`, [id]);
     if (!admitted.changes) {
       s.db.run('DELETE FROM pending_deliveries WHERE message_id=? AND scoped=1', [id]);

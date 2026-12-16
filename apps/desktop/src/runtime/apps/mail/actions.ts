@@ -6,7 +6,7 @@
 // a call of a run a mail started (AUTO_REPLY_ARG) sends with "Auto-Submitted: auto-replied", so other auto-responders stay silent.
 // Owns: the tool behaviour. Never: returns an attachment's bytes, a header value of the login, or a password.
 
-import type { McpCallResult, MailTarget } from '../types.ts';
+import { ReconnectNeeded, type McpCallResult, type MailTarget } from '../types.ts';
 import { astring, flagsOf, parseEnvelope, searchDate, str, type ImapArg, type ImapValue } from './imap-parse.ts';
 import { MailError, messageId, type Folder, type Mailbox, type MessageRef } from './mailbox.ts';
 import { buildMessage, quoteOriginal, replyRecipients, replySubject, replyThreading } from './mime-build.ts';
@@ -179,7 +179,12 @@ async function deliver(ctx: MailContext, raw: Buffer, recipients: MailAddress[],
     const login = await ctx.target.login();
     assertAllowed();
     // Re-read stops at SMTP's existing checkpoints too, especially before DATA and after its 354 reply.
-    result = await sendMail({ assertCurrent: assertAllowed, server: ctx.target.smtp, login, from: ctx.target.address, to: envelope, raw, sockets: ctx.sockets, timeoutMs: ctx.timeoutMs });
+    const send = (with_: typeof login) => sendMail({ assertCurrent: assertAllowed, server: ctx.target.smtp, login: with_, from: ctx.target.address, to: envelope, raw, sockets: ctx.sockets, timeoutMs: ctx.timeoutMs });
+    // A refused sign-in token is fetched fresh once (nothing was sent before AUTH).
+    result = await send(login).catch(async (error: unknown) => {
+      if (!login.bearer || !(error instanceof ReconnectNeeded)) throw error;
+      return send(await ctx.target.login(true));
+    });
   } catch (error) {
     // SMTP's generic socket wrapper must not hide a policy refusal as a retryable connection failure.
     if (guardFailure !== undefined) throw guardFailure;

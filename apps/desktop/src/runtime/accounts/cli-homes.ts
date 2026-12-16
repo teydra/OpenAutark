@@ -220,20 +220,26 @@ export class CliHomes {
 
   constructor(deps: CliHomeDeps) { this.deps = deps; }
 
+  /** One add at a time picks or makes its entry: a second click while the first one waits (its install, its home) finds that entry. */
+  private picking: Promise<unknown> = Promise.resolve();
+
   /** Its own home, then its sign-in – or the sign-in of the entry that never signed in (`chosenLabel` renames it); `signInUrl`: the page the sign-in printed. */
   async add(provider: ProviderId, chosenLabel: string | undefined, label: string, away = false): Promise<Account & { signInUrl?: string } & AwaySignIn> {
-    const pending = this.unfinished(provider);
-    let account: Account;
-    if (pending) account = this.deps.save({ ...pending, label: chosenLabel ?? pending.label });
-    else {
-      account = this.deps.blank(provider, { auth: 'cli', label, state: 'needs_login' });
-      account.home = this.homeFor(provider, account.id);
-      await this.mkdir(account.home);
-      this.deps.save(account);
-    }
+    const picked = this.picking.then(() => this.entry(provider, chosenLabel, label));
+    this.picking = picked.catch(() => undefined);
+    const account = await picked;
     const { url, code, paste } = await this.deps.login(account.id, away);
     const added = this.deps.require(account.id);
     return url ? { ...added, signInUrl: url, ...(code ? { code } : {}), ...(paste ? { paste } : {}) } : added;
+  }
+
+  private async entry(provider: ProviderId, chosenLabel: string | undefined, label: string): Promise<Account> {
+    const pending = this.unfinished(provider);
+    if (pending) return this.deps.save({ ...pending, label: chosenLabel ?? pending.label });
+    const account = this.deps.blank(provider, { auth: 'cli', label, state: 'needs_login' });
+    account.home = this.homeFor(provider, account.id);
+    await this.mkdir(account.home);
+    return this.deps.save(account);
   }
 
   /**

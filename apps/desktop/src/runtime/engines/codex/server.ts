@@ -26,7 +26,7 @@ import { SERVER_CONFIG, WORKSPACE_FEATURES } from './isolation.ts';
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import { loginFiles } from '../../accounts/cli-homes.ts';
-import { idleShutdown, str } from '../shared.ts';
+import { idleShutdown, letGo, str } from '../shared.ts';
 import type { IdleStop } from '../../../shared/flow/lazy.ts';
 import { pwshDir, withTools } from '../wf-shim.ts';
 import { ENV_KEY_PROVIDERS } from '../../../shared/model/providers.ts';
@@ -215,8 +215,7 @@ export class CodexServer {
     if (!client || !lease) return;
     this.client = undefined;
     this.lease = undefined;
-    try { lease.child.stdin?.end(); } catch { /* gone */ }
-    void lease.releaseAfter(READING_GRACE_MS);
+    void letGo(lease, READING_GRACE_MS);
   }
 
   /** This server's shells are 5.1 while a PowerShell 7 is there now. */

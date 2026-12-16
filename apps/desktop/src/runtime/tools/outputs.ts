@@ -46,18 +46,23 @@ const HEAD_CHARS = 6_000;
  * half; a text of longer lines is cut at HEAD_CHARS (a short first line followed by one huge line would else show almost nothing),
  * and the line that holds the cut is the one to read on from.
  */
-function headOf(value: string): { head: string; nextLine: number } {
-  const end = value.lastIndexOf('\n', HEAD_CHARS);
-  if (end >= HEAD_CHARS / 2) {
+export function headOf(value: string, max = HEAD_CHARS): { head: string; nextLine: number } {
+  const end = value.lastIndexOf('\n', max);
+  if (end >= max / 2) {
     const head = value.slice(0, end);
     return { head, nextLine: head.split('\n').length + 1 };
   }
-  const head = value.slice(0, HEAD_CHARS);
+  const head = value.slice(0, max);
   return { head, nextLine: head.split('\n').length };
 }
 
-/** The note under a cut output: how much was shown and, with a stored copy, the call that reads on. */
-function cutNote(value: string, head: string, nextLine: number, stored?: string, here = ''): string {
+/** `, device: N` – the PC that holds a stored copy (identity-sync P4: PCs by number); '' when unknown. */
+export function deviceOf(numbers?: Pick<Numbers, 'self'>): string {
+  try { const device = numbers?.self()?.device; return device === undefined ? '' : `, device: ${device}`; } catch { return ''; }
+}
+
+/** The note under a cut output (here and context.restore, context/items.ts): how much was shown and, with a stored copy, the call that reads on. */
+export function cutNote(value: string, head: string, nextLine: number, stored?: string, here = ''): string {
   const shown = `output truncated: ${value.length} chars, the first ${head.length} shown`;
   if (!stored) return `\n… [${shown}; no stored copy of the rest]`;
   const lines = value.split('\n').length;
@@ -68,8 +73,7 @@ export const JOURNAL_CHARS = 2_000;
 
 export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> }, name: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
   const blobIds: string[] = [];
-  const device = (() => { try { return deps.numbers?.self()?.device; } catch { return undefined; } })();
-  const here = device === undefined ? '' : `, device: ${device}`; // the copy lies on this PC (identity-sync P4: PCs by number)
+  const here = deviceOf(deps.numbers); // the copy lies on this PC
   const content: ToolOutput['content'] = [];
   for (const part of output.content ?? []) {
     if (part.type !== 'text') { content.push(part); continue; }

@@ -65,15 +65,15 @@ test('after pairing both PCs are online without any call, and nothing stays sche
   assert.deepEqual(seen.filter((status, i) => status !== seen[i - 1]).slice(-2), ['connecting', 'online']);
 });
 
-test('a dropped link: only the lower id retries, once, with backoff – then it reconnects', async () => {
+test('a dropped link: both ids retry, once each, with backoff – the higher one step behind – then it reconnects', async () => {
   const { low, high } = await linkedPair();
   (await low.mesh.connect(idOf(high))).channel.close();
   await settle();
   assert.equal(linkedBoth(low, high), false);
   assert.equal(statusOf(high, low), 'offline');
   assert.equal(low.timers.count(), 1, 'exactly one retry on the lower id');
-  assert.equal(high.timers.count(), 0, 'the higher id waits (no polling)');
-  assert.equal(low.timers.delays.at(-1), 1_000);
+  assert.equal(high.timers.count(), 1, 'and one on the higher id (16.12.2026: it no longer only waits)');
+  assert.deepEqual([low.timers.delays.at(-1), high.timers.delays.at(-1)], [1_000, 2_000], 'the higher id one step behind');
 
   high.down = true;
   low.timers.fire();
@@ -119,12 +119,14 @@ test('revoke stops: the revoking PC never retries, the revoked one is refused', 
   const { low, high } = await linkedPair();
   low.mesh.revoke(idOf(high));
   await settle();
-  assert.equal(low.timers.count() + high.timers.count(), 0);
+  assert.equal(low.timers.count(), 0, 'the revoking PC never retries');
+  assert.equal(high.timers.count(), 1, 'the revoked one cannot know yet: one retry after the close');
   assert.ok(low.mesh.list().every((item) => item.id !== idOf(high))); // revoked devices are hidden
   low.mesh.reconnect(); // a resume on the revoking PC does not dial it again
   await assert.rejects(high.mesh.call(idOf(low), 'ping', {}), /Laptop is not reachable|Tower is not reachable/);
   await settle();
   assert.equal(linkedBoth(low, high), false);
+  assert.equal(high.timers.count(), 0, 'its refused dial ended the retry');
 
   const other = await linkedPair();
   other.high.mesh.revoke(idOf(other.low));
@@ -177,7 +179,7 @@ test('B-087 a trigger leaves a live link to the keepalive: a stalled PC keeps it
   await settle();
   assert.equal(statusOf(high, low), 'offline');
   assert.equal(statusOf(low, high), 'online', 'the dialing side has not noticed');
-  assert.equal(high.timers.count(), 0, 'the higher id does not retry');
+  assert.equal(high.timers.count(), 1, 'the higher id saw the close and redials it (16.12.2026; mesh-redial.test.ts lets it fire)');
   low.mesh.reconnect(); // host resume: the link still looks live
   await settle();
   assert.equal(low.timers.count(), 0);
@@ -376,7 +378,7 @@ test('B-080: a call can bound how long its answer may take once sent (devices.li
 
 test('a redial the other PC gave up behind its welcome (this one stalled) keeps no dead link: the retry goes on', async () => {
   const { low, high } = await linkedPair();
-  (low.silence ?? high.silence)!(); // the link dies; only the smaller id redials
+  (low.silence ?? high.silence)!(); // the link dies; both redial, the smaller id first
   await settle();
   high.givesUp = true; // its handshake time ran out before this PC, stalled, read the welcome
   low.timers.fire();

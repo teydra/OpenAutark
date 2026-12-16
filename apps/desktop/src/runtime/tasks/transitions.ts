@@ -22,6 +22,7 @@ import { giverOf, nameOf } from './names.ts';
 const EVIDENCE_CAP = 8;
 
 function verificationLabel(result: TaskResult | undefined): string {
+  if (result?.evidence.some((item) => item.passed === false)) return 'a check failed';
   switch (result?.verification) {
     case 'verified': return 'verified';
     case 'reported_by_human': return 'reported by the person';
@@ -35,7 +36,7 @@ export function endNote(task: Task, asked: boolean): string[] {
   if (task.doneWhen) lines.push(`${asked ? 'I had asked' : 'Done when'}: ${excerpt(task.doneWhen, 200)}`);
   if (task.result?.summary) lines.push(`${task.status === 'dropped' ? 'Why' : 'Result'}: ${excerpt(task.result.summary, 1200)}`);
   const evidence = (task.result?.evidence ?? []).slice(0, EVIDENCE_CAP);
-  if (evidence.length) lines.push(`Evidence:\n${evidence.map((item) => `- ${excerpt(item.label, 160)}${item.ref ? `: ${excerpt(item.ref, 300)}` : ''}`).join('\n')}`);
+  if (evidence.length) lines.push(`Evidence:\n${evidence.map((item) => `- ${item.passed === false ? 'FAILED: ' : ''}${excerpt(item.label, 160)}${item.ref ? `: ${excerpt(item.ref, 300)}` : ''}`).join('\n')}`);
   return lines;
 }
 

@@ -119,9 +119,9 @@ test('B-080: the Windows shell line – off Windows none; the PowerShell 5.1 sen
     writeFileSync(path.join(programs, 'PowerShell', '7', 'pwsh.exe'), '');
     const pwsh = windowsShellLine('win32', { ProgramFiles: programs });
     assert.ok(pwsh.startsWith('Shells here: Python runs in UTF-8') && !pwsh.includes('PowerShell 5.1'), pwsh);
-    assert.ok(pwsh.endsWith(' My shell is PowerShell 7: text piped into programs and written by Set-Content stays UTF-8.'), pwsh);
+    assert.ok(pwsh.endsWith(' My shell is PowerShell 7: text piped into programs and written by Set-Content stays UTF-8; a step that needs the one before follows &&, as after ; an earlier failure still ends as exit 0.'), pwsh);
     assert.ok(!pwsh.includes('inner double quotes') && !pwsh.includes('shell.exec'), 'B-080 wave 3: no 5.1 quoting fact, no shell.exec where the turn does not offer it');
-    assert.ok(windowsShellLine('win32', { ProgramFiles: programs }, true).endsWith(' My shell and shell.exec are PowerShell 7: text piped into programs and written by Set-Content stays UTF-8.'));
+    assert.ok(windowsShellLine('win32', { ProgramFiles: programs }, true).endsWith(' My shell and shell.exec are PowerShell 7: text piped into programs and written by Set-Content stays UTF-8; a step that needs the one before follows &&, as after ; an earlier failure still ends as exit 0.'));
   }
   const f = setup({ tools: [] });
   const mac = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: route() }, undefined, { platform: 'darwin', version: '', release: '24.1.0', hostname: 'mac' });
@@ -141,7 +141,7 @@ test('B-080 wave 3: the engines\' per-user PowerShell 7 counts – the line stat
   mkdirSync(user, { recursive: true });
   writeFileSync(path.join(user, 'pwsh.exe'), '');
   const line = windowsShellLine('win32', env, true);
-  assert.ok(line.endsWith(' My shell and shell.exec are PowerShell 7: text piped into programs and written by Set-Content stays UTF-8.'), line);
+  assert.ok(line.endsWith(' My shell and shell.exec are PowerShell 7: text piped into programs and written by Set-Content stays UTF-8; a step that needs the one before follows &&, as after ; an earlier failure still ends as exit 0.'), line);
   assert.ok(!line.includes('5.1') && !line.includes('$OutputEncoding') && !line.includes('inner double quotes'), line);
   assert.doesNotMatch(line, /\b(you|must|never|only if|allowed)\b/i, 'first person, facts');
 });

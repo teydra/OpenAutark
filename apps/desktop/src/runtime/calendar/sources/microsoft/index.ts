@@ -12,7 +12,7 @@
 import { WorkforceError } from '../../../../shared/errors.ts';
 import type { CalendarEvent, MeetingInput, MeetingReply } from '../../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from '../apply.ts';
-import { builtInClients } from '../built-in-clients.ts';
+import { builtInClients, configuredClientId } from '../built-in-clients.ts';
 import { AccountConsent, AccountTokens, ReconnectNeeded, type OAuthClient, type OAuthPreset } from '../oauth-account.ts';
 import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from '../provider.ts';
 import type { SourceRecord, SourceState } from '../repo.ts';
@@ -54,11 +54,7 @@ export class MicrosoftCalendar implements SignInProvider {
   }
 
   /** The configured client id (the person's own app: settings, then the environment; else Autark's built-in one). */
-  clientId(): string | undefined {
-    let fromSettings: string | undefined;
-    try { fromSettings = this.d.s.settings.get().calendar?.microsoftClientId?.trim() || undefined; } catch { /* no settings: the environment only */ }
-    return fromSettings ?? (this.d.env.WORKFORCE_MICROSOFT_CLIENT_ID?.trim() || undefined) ?? builtInClients(this.d.env).microsoftClientId;
-  }
+  clientId(): string | undefined { return configuredClientId('microsoft', { settings: this.d.s.settings, env: this.d.env }); }
 
   /** A public client: the id only, never a secret. */
   private client(clientId = this.clientId()): OAuthClient {

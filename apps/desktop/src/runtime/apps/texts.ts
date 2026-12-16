@@ -23,6 +23,7 @@ export function signInText(connector: Connector): string {
 export function mailRefusedText(connector: Connector, reason: string, tries?: number): string {
   const why = reason.replace(/[.\s]+$/, '') || 'The mailbox refused the login';
   const times = tries && tries > 1 ? ` (tried ${tries} times)` : '';
+  if (connector.mail?.signIn) return `${why}${times}. Sign the mailbox in again (Settings › Apps › Add email, same address); apps.reconnect {"id":"${connector.id}"} then logs in again.`;
   return `${why}${times}. Check address, "user" and "password" in mail.json (usually an app password); apps.reconnect {"id":"${connector.id}"} logs in again.`;
 }
 

@@ -151,6 +151,8 @@ export interface Methods {
   /** Ends a task: done (default; a to-do with a widget is answered) or dropped. */
   'tasks.finish': { params: { id: string; status?: 'done' | 'dropped'; answer?: unknown; note?: string; clientId?: string }; result: TaskView };
   'tasks.delete': { params: { id: string }; result: { ok: true } };
+  /** Puts back the files the task overwrote through files.write (kept 7 days); one line per file. */
+  'tasks.undoFiles': { params: { id: string }; result: { ok: boolean; text: string } };
   /** Human to-dos: open tasks assigned to the human, across all chats. */
   'todos.list': { params: { limit?: number } | void; result: TaskView[] };
   /** F03: snooze a to-do (by id or its chat block) for `minutes` or until a time (epoch ms). */

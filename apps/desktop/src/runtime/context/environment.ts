@@ -132,7 +132,7 @@ export function windowsShellLine(platform: NodeJS.Platform, env: NodeJS.ProcessE
   const python = 'Shells here: Python runs in UTF-8 (PYTHONUTF8=1) and finds the person\'s packages (tzdata …); `python -I` leaves both out, so my own scripts run as plain python and with -I I add -X utf8.';
   const bash = bashSentence(posix);
   const tail = bash ? ` ${bash}` : '';
-  if (pwshDir(env)) return `${python} My shell${shell ? ' and shell.exec are' : ' is'} PowerShell 7: text piped into programs and written by Set-Content stays UTF-8.${tail}`;
+  if (pwshDir(env)) return `${python} My shell${shell ? ' and shell.exec are' : ' is'} PowerShell 7: text piped into programs and written by Set-Content stays UTF-8; a step that needs the one before follows &&, as after ; an earlier failure still ends as exit 0.${tail}`;
   return `${python} PowerShell is Windows PowerShell 5.1: Get-Content and Set-Content read and write ANSI unless I pass -Encoding utf8, and text piped into a program arrives as ASCII (ä becomes ?) unless $OutputEncoding is UTF-8 – ${shell ? 'shell.exec sets it; ' : ''}in my engine's own PowerShell a command that pipes such text starts with $OutputEncoding=[Text.UTF8Encoding]::new($false). Windows PowerShell 5.1 hands a program its arguments without their inner double quotes, so code with quotes reaches python or node whole from a file.${tail}`;
 }
 

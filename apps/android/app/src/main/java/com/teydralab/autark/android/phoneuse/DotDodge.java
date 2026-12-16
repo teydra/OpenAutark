@@ -1,9 +1,10 @@
-// Owns: when the resting to-do dot steps aside (task_k8nekw1z; S9 check 27.11.2026: in the open Autark app the dot sat on
-// the Tasks input "Add anything") – while the app is in front and the dot only rests, it lies at the side edge as the slim
-// tab (the place the person moved it to stays stored; nothing is written), and it is back at once when the app goes, the
-// person touches the dot or the tab, or anything wakes it: a drag, a hold, a call, a shot, a send, the panel, the AI at work
-// or its question. Pure Java, so a host test pins it; TodoButton draws it.
-// Never: stores a place, writes a preference, or docks a dot the person already made a tab or one that is doing something.
+// Owns: when the resting to-do button hides (task_k8nekw1z; S9 check 27.11.2026: in the open Autark app the dot sat on
+// the Tasks input "Add anything"; S9 16.12.2026: the side tab that replaced it lay over the profile sheet and Settings'
+// scrollbar) – while the app is in front and the dot or tab only rests, it is hidden (the app's header icon is its home and
+// pulls it out; the place the person moved it to stays stored; nothing is written), and it is back at once when the app
+// goes, the person pulls it out, or anything wakes it: a drag, a hold, a call, a shot, a send, the AI at work or its
+// question. Pure Java, so a host test pins it; TodoButton hides it.
+// Never: stores a place, writes a preference, or hides a button that is doing something.
 package com.teydralab.autark.android.phoneuse;
 
 final class DotDodge {
@@ -16,14 +17,13 @@ final class DotDodge {
     private DotDodge() {}
 
     /**
-     * Whether the dot lies at the side now.
+     * Whether the button is hidden now.
      * @param appFront      the Autark app (its main screen) is in front
-     * @param atRest        the button shows as the dot (or as the dodged tab) – not the panel, not a stored tab
-     * @param storedTab     the person made it a tab themselves (it is a tab anyway)
+     * @param atRest        the button shows as the dot or the tab (or is hidden already) – not the panel
      * @param engaged       something goes on at the dot: a drag, a hold, a call, a shot, a send, the AI at work or its question
-     * @param touched       the person touched the dodged tab in this visit of the app: the dot stays where they put it
+     * @param touched       the person pulled it out in this visit of the app: it stays where they put it
      */
-    static boolean docks(boolean appFront, boolean atRest, boolean storedTab, boolean engaged, boolean touched) {
-        return appFront && atRest && !storedTab && !engaged && !touched;
+    static boolean docks(boolean appFront, boolean atRest, boolean engaged, boolean touched) {
+        return appFront && atRest && !engaged && !touched;
     }
 }

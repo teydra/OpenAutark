@@ -12,7 +12,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { SecretFileEntry, SecretGroup, SecretGroupKind, SecretInfo, SecretInputLog } from '../../shared/model/security.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
-import { Select, useBusy, type Option } from './controls.tsx';
+import { Select, useBusy, useSubmit, type Option } from './controls.tsx';
 import {
   addField, CVC_HINT, draftFields, FIELD_KINDS, fieldLabel, groupBlocked, groupPayload, masked, TOTP_HINT, type FieldDraft, type GroupDraft,
 } from './secret-groups.ts';
@@ -133,28 +133,24 @@ export function SecretForm(props: { target?: SecretTarget; onDone: () => void; o
   const [value, setValue] = useState('');
   const [fields, setFields] = useState<FieldDraft[]>(() => (isGroupKind(kind) ? draftFields(kind, group?.fields) : []));
   const [removed, setRemoved] = useState<string[]>([]);
-  const [error, setError] = useState<string | undefined>(undefined);
-  const [busy, run] = useBusy();
+  const form = useSubmit();
   const choosesType = !single && !group;
   const grouped = !single && isGroupKind(kind);
   const setKind = (next: NewKind) => { setKindNow(next); setFields(isGroupKind(next) ? draftFields(next) : []); };
   const draft: GroupDraft = { kind: grouped ? kind : 'other', label, description: purpose, fields, removed };
   const blocked = grouped ? groupBlocked(draft, Boolean(group))
     : !label.trim() ? 'Enter a name to save' : !single && !value ? 'Enter the value to save' : '';
-  const submit = () => void run(async () => {
-    setError(undefined);
-    try {
-      if (grouped) {
-        const id = group?.group.id ?? file?.id;
-        await rpc.call('secrets.saveGroup', groupPayload(draft, id ? { id, stored: Boolean(group), ...(file ? { route: file.route } : {}) } : undefined));
-      } else {
-        const id = single?.id ?? file?.id;
-        await rpc.call('secrets.save', {
-          ...(id ? { id } : {}), label: label.trim(), kind: kind as SecretInfo['kind'], description: purpose.trim(), ...(value ? { value } : {}), ...(file ? { route: file.route } : {}),
-        });
-      }
-      props.onDone();
-    } catch (failure) { setError(errorText(failure)); }
+  const submit = () => void form.submit(async () => {
+    if (grouped) {
+      const id = group?.group.id ?? file?.id;
+      await rpc.call('secrets.saveGroup', groupPayload(draft, id ? { id, stored: Boolean(group), ...(file ? { route: file.route } : {}) } : undefined));
+    } else {
+      const id = single?.id ?? file?.id;
+      await rpc.call('secrets.save', {
+        ...(id ? { id } : {}), label: label.trim(), kind: kind as SecretInfo['kind'], description: purpose.trim(), ...(value ? { value } : {}), ...(file ? { route: file.route } : {}),
+      });
+    }
+    props.onDone();
   });
   return (
     <>
@@ -180,8 +176,8 @@ export function SecretForm(props: { target?: SecretTarget; onDone: () => void; o
             </>
           )}
       </div>
-      <BandFoot line={error ?? (blocked || 'Stored encrypted; agents use it by its handle')} tone={error ? 'error' : 'muted'}>
-        <Button variant="primary" class="small" busy={busy} disabled={Boolean(blocked)} onClick={submit}>Save</Button>
+      <BandFoot line={form.error || blocked || 'Stored encrypted; agents use it by its handle'} tone={form.error ? 'error' : 'muted'}>
+        <Button variant="primary" class="small" busy={form.busy} disabled={Boolean(blocked)} onClick={submit}>Save</Button>
         <Button variant="secondary" class="small" onClick={props.onCancel}>Cancel</Button>
       </BandFoot>
     </>

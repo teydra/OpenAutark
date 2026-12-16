@@ -199,11 +199,13 @@ final class TodoButton {
     private boolean onHome;
     /** A manual screenshot is on its way. */
     private boolean shooting;
-    /** DotDodge: the app is in front; the resting dot lies at the side as the tab now (stored place untouched); the person
-     *  touched that tab, so the dot stays out until the app has been left. */
+    /** DotDodge: the app is in front; the resting dot or tab is hidden now (stored place untouched); the person pulled it
+     *  out with the header icon, so it stays out until the app has been left. */
     private boolean appFront;
     private boolean dodging;
     private boolean dodgeTouched;
+    /** The last pull found the bubble parked (✕ or the icon): its way back in parks it again (goBack). */
+    private boolean pulledParked;
     private final Runnable dodgeStep = this::settleDodge;
 
     private FrameLayout root;
@@ -294,6 +296,11 @@ final class TodoButton {
     /** The panel's y before the keyboard moved it up (-1: not moved); whether the person types in it now (BubbleTyping). */
     private int yBeforeKeyboard = -1;
     private boolean typing;
+    /** watchKeyboard (Android 10 and older): the keyboard showed since typing began; looks without it so far. */
+    private boolean keyboardSeen;
+    private int keyboardLooks;
+    private static final int KEYBOARD_LOOK_MS = 250, KEYBOARD_LOOKS = 12;
+    private final Runnable keyboardWatch = this::watchKeyboard;
     /** When the screen stays on (ScreenAwake); the window asks again every CHECK_MS while it does. */
     private final ScreenAwake awake = new ScreenAwake();
     private final Runnable awakeCheck = this::keepAwake;
@@ -623,9 +630,9 @@ final class TodoButton {
         if (on) main.postDelayed(awakeCheck, ScreenAwake.CHECK_MS);
     }
 
-    // ------------------------------------------------------------------ the dot steps aside in the open app (DotDodge)
+    // ------------------------------------------------------------------ the button hides in the open app (DotDodge)
 
-    /** MainActivity came to the front (the dot goes to the side at once) or left it (the dot returns after DotDodge.LEAVE_MS). Any thread. */
+    /** MainActivity came to the front (the resting button hides at once) or left it (the dot returns after DotDodge.LEAVE_MS). Any thread. */
     void appFront(boolean front) {
         main.post(() -> {
             appFront = front;
@@ -642,21 +649,16 @@ final class TodoButton {
                 || DotCall.PHONE.active() || dotCheck.getVisibility() == View.VISIBLE || service.agentShows();
     }
 
-    /** Puts the dot to the side or back as DotDodge says; while the app is in front it looks again every POLL_MS. */
+    /** Hides the resting dot or tab, or brings it back, as DotDodge says; while the app is in front it looks again every POLL_MS. */
     private void settleDodge() {
         main.removeCallbacks(dodgeStep);
         if (root == null || params == null || closed) return;
-        boolean atRest = dodging || look == Look.DOT;
-        boolean want = DotDodge.docks(appFront, atRest, place.getBoolean("tab", false), engaged(), dodgeTouched);
-        if (want && !dodging) { dodging = true; show(Look.TAB); }
-        else if (!want && dodging) show(Look.DOT); // show() ends the dodge
+        boolean want = DotDodge.docks(appFront, dodging || look != Look.PANEL, engaged(), dodgeTouched);
+        if (want == dodging) { if (appFront) main.postDelayed(dodgeStep, DotDodge.POLL_MS); return; }
+        dodging = want; // show() hides the window while dodging
+        show(want || place.getBoolean("tab", false) ? Look.TAB : Look.DOT);
+        BubblePull.changed(service); // the header icon shows the bubble in or out
         if (appFront) main.postDelayed(dodgeStep, DotDodge.POLL_MS);
-    }
-
-    /** The tab's side: the person's own tab's, else (the dodge) the side the dot's stored place is nearer to. */
-    private boolean tabLeft(int[] screen) {
-        if (dodging) return TodoPlace.left(place.getInt("x", screen[0] - dp(DOT_DP) - dp(8)), dp(DOT_DP), screen[0]);
-        return place.getBoolean("left", false);
     }
 
     /** A window laid out in screen coordinates: the status bar, the navigation bar and a cutout move nothing. */
@@ -704,7 +706,7 @@ final class TodoButton {
             BubbleTyping.end(host);
             wakeTake = false;
         }
-        root.setVisibility(next == Look.PANEL ? View.GONE : View.VISIBLE);
+        root.setVisibility(next == Look.PANEL || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE); // the dodge: hidden in the open app
         refreshLanguage(); // the speech language may have changed on the PC since the link began (due again after SpeechLang.STALE_MS)
         if (next != Look.TAB) dodging = false; // only the dodge itself calls show(TAB) with dodging set
         dot.setVisibility(next == Look.DOT ? View.VISIBLE : View.GONE);
@@ -715,7 +717,7 @@ final class TodoButton {
         if (next == Look.PANEL) refreshHead(); // task_244tjyzf: update the separate call target
         int[] screen = screen();
         if (next == Look.TAB) {
-            boolean left = tabLeft(screen);
+            boolean left = place.getBoolean("left", false); // the person's own tab's side
             params.x = TodoPlace.sideX(left, dp(TAB_W_DP), screen[0]);
             View bar = tabBar;
             if (bar != null) { // the strip at the screen's edge of its touch area
@@ -892,7 +894,20 @@ final class TodoButton {
         typingEnded();
     }
 
+    /** Android 10 and older give the panel no keyboard insets: while the person types, the window list says when the
+     *  keyboard went – by Back or by its own close key alike (S9 16.12.2026: after the close key the panel stayed up).
+     *  A keyboard never seen within KEYBOARD_LOOKS looks ends the watch. */
+    private void watchKeyboard() {
+        main.removeCallbacks(keyboardWatch);
+        if (Build.VERSION.SDK_INT >= 30 || !typing || look != Look.PANEL) return;
+        if (service.keyboardVisible()) keyboardSeen = true;
+        else if (keyboardSeen) { typingEnded(); return; }
+        else if (++keyboardLooks >= KEYBOARD_LOOKS) return;
+        main.postDelayed(keyboardWatch, KEYBOARD_LOOK_MS);
+    }
+
     private void typingEnded() {
+        main.removeCallbacks(keyboardWatch);
         typing = false;
         if (params != null && yBeforeKeyboard >= 0) { params.y = yBeforeKeyboard; yBeforeKeyboard = -1; update(); }
     }
@@ -1048,7 +1063,6 @@ final class TodoButton {
         tabBar = bar;
         view.setContentDescription("Show Autark to-do");
         view.setOnClickListener((v) -> {
-            if (dodging) { dodgeTouched = true; show(Look.DOT); return; } // the app's dodge: the dot comes back and stays this visit, nothing stored
             place.edit().putBoolean("tab", false).apply();
             show(Look.DOT);
         });
@@ -1125,16 +1139,26 @@ final class TodoButton {
     // ------------------------------------------------------------------ the app's pull (BubblePull)
 
     /** Whether the button is on the screen now (the app's header icon shows it quietly then). */
-    boolean out() { return root != null; }
+    boolean out() { return root != null && !dodging; }
 
     /** The app's pull: the dot comes out with its middle under the finger (screen px; x < 0: at its last place). */
     void comeOut(int x, int y) {
-        dodgeTouched = true; // pulled out of the open app on purpose: it stays under the finger, not at the side
+        dodgeTouched = true; // pulled out of the open app on purpose: it stays under the finger, not hidden
+        pulledParked = place.getBoolean(HIDDEN, false);
         SharedPreferences.Editor edit = place.edit().putBoolean(HIDDEN, false).putBoolean("tab", false);
         if (x >= 0) edit.putInt("x", x - dp(DOT_DP) / 2).putInt("y", y - dp(DOT_DP) / 2);
         edit.apply();
         sync();
+        settleDodge(); // hidden in the open app: out now
         if (root == null) Toast.makeText(service, UseLink.UNLINKED, Toast.LENGTH_SHORT).show();
+    }
+
+    /** The header icon tapped while the bubble is out: it goes back to where the pull found it – parked if it was parked,
+     *  else hidden in the open app again (and at its place once the app is left). */
+    void goBack() {
+        dodgeTouched = false;
+        if (pulledParked) park(); else settleDodge();
+        pulledParked = false;
     }
 
     /** The finger moves on (screen px): the dot follows; `keep` stores the place (the drop). */
@@ -1356,7 +1380,7 @@ final class TodoButton {
         box.setCornerRadius(dp(8));
         field.setBackground(box);
         if (Build.VERSION.SDK_INT < 30) {
-            field.setOnClickListener(v -> { typing = true; keepAboveKeyboard(); });
+            field.setOnClickListener(v -> { typing = true; keepAboveKeyboard(); keyboardSeen = false; keyboardLooks = 0; watchKeyboard(); });
         }
         field.setText(draft);
         // A disabled editor may still receive an outstanding IME edit. Reject replacements,
@@ -2962,7 +2986,7 @@ final class TodoButton {
         dotCheck.setText(!on ? "✓" : callInitial != null ? callInitial : DotCall.initial(null));
         dotCheck.setVisibility(on ? View.VISIBLE : View.GONE);
         dotMark.setVisibility(on ? View.GONE : View.VISIBLE);
-        settleDodge(); // in the open app the dot comes out of the side for the call
+        settleDodge(); // in the open app the dot comes out for the call
     }
 
     /** The dot's tap during the call: the person's, never the AI's. */

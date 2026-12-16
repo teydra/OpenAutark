@@ -108,7 +108,7 @@ test('update install drains in order and only then starts the installer', async 
   await updates.service.install(false);
   assert.ok(installed);
   assert.deepEqual(h.order, ['drafts', 'pause', 'stop', 'install']);
-  assert.equal(updates.draining, true, 'quit after the installer must not drain again');
+  assert.equal(updates.phase, 'drained', 'quit after the installer must not drain again');
   updates.dispose();
 });
 
@@ -118,10 +118,10 @@ test('an asynchronous installer error restarts the actual drained runtime wiring
   const updates = new DesktopUpdates(h.deps);
   await updates.service.check();
   await updates.service.install(false);
-  assert.equal(updates.draining, true);
+  assert.equal(updates.phase, 'drained');
   fake.emit('error', Object.assign(new Error('installer refused'), { code: 'EACCES' }));
   assert.deepEqual(h.order, ['drafts', 'pause', 'stop', 'start']);
-  assert.equal(updates.draining, false);
+  assert.equal(updates.phase, 'active');
   assert.equal(updates.state().status, 'downloaded');
   assert.equal(updates.state().failure, 'restart');
   const q = stopHarness(tmp, { updates });
@@ -175,7 +175,7 @@ test('a refused draft flush aborts before anything stops; a cancelled automatic 
   await auto.service.install(true);
   assert.deepEqual(h.order, ['drafts', 'pause', 'stop', 'start']);
   assert.equal(auto.state().status, 'downloaded');
-  assert.equal(auto.draining, false);
+  assert.equal(auto.phase, 'active');
   auto.dispose();
 });
 
@@ -234,7 +234,7 @@ test('failure does not skip cleanup or authorize hard exit or a wake helper', as
 
 test('a drained update attests only its own attempt synchronously and never drains twice', async () => {
   for (const native of [true, false]) {
-    const q = stopHarness(tmp, { updates: { draining: true, commitQuit() {} } });
+    const q = stopHarness(tmp, { updates: { phase: 'drained', commitQuit() {} } });
     if (native) { q.stop.beforeUpdate(); q.stop.beforeQuit(q.event); }
     else q.stop.requestStop('update', 'current attempt');
     q.stop.requestStop('update', 'late attempt');
@@ -247,4 +247,27 @@ test('a drained update attests only its own attempt synchronously and never drai
     assert.deepEqual(q.calls.slice(-4), ['power', 'tray', 'due:update', 'finished']);
     assert.deepEqual(q.timers.map(t => t.ms), [10_000]);
   }
+});
+
+test('one update phase: active → paused → drained → committed; one drain, no rollback after the commit', async () => {
+  const fake = fakeUpdater();
+  const seen: string[] = [];
+  const h = updatesHarness({ updater: fake.updater });
+  const updates = new DesktopUpdates({ ...h.deps, runtime: { ...h.deps.runtime, stop: async () => { seen.push(updates.phase); h.order.push('stop'); } } });
+  assert.equal(updates.phase, 'active');
+  await updates.service.check();
+  await updates.service.install(false);
+  assert.deepEqual(seen, ['paused'], 'the runtime stops while paused');
+  assert.equal(updates.phase, 'drained');
+  const q = stopHarness(path.join(tmp, 'phase'), { updates });
+  q.stop.requestStop('update', 'helper ready');
+  assert.equal(updates.phase, 'committed');
+  q.stop.beforeUpdate(); // the native quit that follows is consumed by the running stop, not a second one
+  q.stop.beforeQuit(q.event);
+  fake.emit('error', new Error('late installer error'));
+  await q.done;
+  assert.equal(q.marks.by, 'update');
+  assert.deepEqual(h.order, ['drafts', 'pause', 'stop'], 'drained once; no resume, no second drain');
+  assert.ok(!q.calls.includes('drafts') && !q.calls.includes('stop'), 'the quit did not drain again');
+  assert.equal(q.writes(), 1);
 });

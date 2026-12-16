@@ -68,7 +68,7 @@ test('"Enter a code" is only where no company exists yet: the first run\'s Conne
   assert.match(code('onboarding/ChoiceCard.tsx'), /title="Connect to an existing company"/);
   assert.match(code('onboarding/FirstRun.tsx'), /if \(start === 'join' && /);
   const rows = code('settings/connect-rows.tsx');
-  assert.match(rows, /await rpc\.call\('remote\.connect', \{ code: code\.digits, \.\.\.\(name \? \{ name \} : \{\}\) \}\);/, 'the checked 9 digits, my profile name as the name I propose');
+  assert.match(rows, /await rpc\.call\('remote\.connect', \{ code: code\.digits!?, \.\.\.\(name \? \{ name \} : \{\}\) \}\);/, 'the checked 9 digits, my profile name as the name I propose');
   assert.match(rows, /disabled=\{!code\.digits\}/, 'Join only with a whole code');
   assert.match(rows, /rpc\.call\('remote\.confirm'\)/);
   assert.match(rows, /rpc\.call\('remote\.cancel'\)/);

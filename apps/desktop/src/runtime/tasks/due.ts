@@ -6,6 +6,8 @@
 //  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
 //    at once; a task that only waited for its time ('outside') opens.
 // Either way the row is stamped first (ledger.ringedAt, "handled up to"): never twice, never lost.
+// 16.12.2026: a time that passed while the PC slept or Autark was closed, handled LATE_MS or more after it, leaves a fact on the
+// task ("Ran 2 h late: the PC was asleep.") – the agent's wake says it too – so a late run is never silent.
 // Owns: those two. Never: calls a model or wakes a paused task.
 
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -27,6 +29,8 @@ import type { TaskServiceImpl } from './service.ts';
 export const SETTLE_MS = 60_000;
 /** A time that is reached but could not be handled is tried again after this. */
 const RETRY_MS = 60_000;
+/** A time handled this much after it, because the PC was away, ran late (and says so). */
+export const LATE_MS = 5 * 60_000;
 
 export type DueDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
   & Partial<Pick<RuntimeServices, 'log' | 'notifications' | 'people' | 'devices' | 'paths'>>;
@@ -35,6 +39,7 @@ export class TaskTimes implements ClockSource {
   private readonly s: DueDeps;
   private readonly notices = new DueNotices();
   private backAt: number | undefined;
+  private awayWhy = 'Autark was not running';
 
   constructor(deps: DueDeps) { this.s = deps; }
 
@@ -50,7 +55,14 @@ export class TaskTimes implements ClockSource {
 
   private get t(): TaskServiceImpl { return this.s.tasks as unknown as TaskServiceImpl; }
 
-  resumed(now: number): void { this.backAt = now; }
+  resumed(now: number): void { this.backAt = now; this.awayWhy = 'the PC was asleep'; }
+
+  /** The fact for a time handled late because this PC was away, as a list of none or one. */
+  private late(at: number, now: number): string[] {
+    if (this.backAt === undefined || at >= this.backAt || now - at < LATE_MS) return [];
+    const minutes = Math.round((now - at) / 60_000);
+    return [`Ran ${minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`} late: ${this.awayWhy}.`];
+  }
 
   next(now: number): number | undefined {
     const moments: number[] = [];
@@ -108,7 +120,8 @@ export class TaskTimes implements ClockSource {
     // in its room says so (tasks/human.ts answer) and its asker is woken as for any answer; the person can still change it.
     const auto = deadlineAnswer(task.widget);
     if (auto && Date.parse(String(task.widget!.deadline)) <= at) { this.t.answer({ taskId: task.id, answer: auto, by: SYSTEM_ID }); return; }
-    this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, at) }; }));
+    const late = this.late(at, this.s.clock.now());
+    this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, at), ...(late.length ? { facts: [...(draft.ledger.facts ?? []), ...late].slice(-20) } : {}) }; }));
     const item = { who: ownerOf(task)!, title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id };
     if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id });
     else rings.push(item);
@@ -120,14 +133,15 @@ export class TaskTimes implements ClockSource {
     const next = repeat ? nextRepeat(repeat, task.at!, now, zone) : undefined;
     const opens = task.status === 'waiting' && task.waitingOn?.on === 'outside';
     const again = repeat && next !== undefined
-      ? ` It repeats ${repeatText(repeat)} (next: ${dueText(next, zone, now)}): I do this round and leave it open; tasks.update {repeat: ""} or dropping it ends it.` : '';
+      ? ` It repeats ${repeatText(repeat)} (next: ${dueText(next, zone, now)}): I do this round and leave it open; tasks.update {repeat: ""} or dropping it ends it. Nothing new: I post nothing – its history keeps that I ran.` : '';
+    const late = this.late(task.at!, now);
     const saved = this.s.db.tx(() => {
       const row = this.t.mutate(task.id, (draft) => {
-        draft.ledger = { ...draft.ledger, ringedAt: now, movedAt: now };
+        draft.ledger = { ...draft.ledger, ringedAt: now, movedAt: now, ...(late.length ? { facts: [...(draft.ledger.facts ?? []), ...late].slice(-20) } : {}) };
         if (next !== undefined) draft.at = next;
         if (opens) { draft.status = 'open'; delete draft.waitingOn; }
       });
-      tell(this.s, ownerOf(task)!, { reason: 'schedule', taskId: task.id, key: `at:${task.id}`, note: `It is time for "${excerpt(task.title, 80)}" (${task.id}).${again}` });
+      tell(this.s, ownerOf(task)!, { reason: 'schedule', taskId: task.id, key: `at:${task.id}`, note: `It is time for "${excerpt(task.title, 80)}" (${task.id}).${late.map((line) => ` ${line}`).join('')}${again}` });
       return row;
     });
     this.t.emit(saved);

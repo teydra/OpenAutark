@@ -64,8 +64,8 @@ test('a closed quest ends its open to-dos quietly ("Quest closed: why") in one l
   }
   assert.equal(h.tasks.get(done.id)!.status, 'done', 'a done one stays done');
   assert.equal(h.notified.filter((note) => note.taskId === open.id || note.taskId === person.id).length, 1, 'nobody is notified for the ended to-dos (the one notice is the person\'s new to-do)');
-  const lines = h.chats.messages(h.quest.id).filter((message) => message.kind === 'status' && /Windows signing/.test(message.body ?? '')); // the quest's own thread (tasks/thread.ts)
-  assert.equal(lines.filter((line) => /Done: Windows signing · 2 open to-dos ended/.test(line.body ?? '')).length, 1, 'one line for the quest');
+  const lines = h.chats.messages(h.quest.id).filter((message) => message.kind === 'status' && /open to-dos ended/.test(message.body ?? '')); // the quest's own thread (tasks/thread.ts)
+  assert.deepEqual(lines.map((line) => line.body), ['Done · Signing works now · 2 open to-dos ended'], 'one line for the quest');
   assert.equal(h.code(() => h.tasks.update(person.id, { status: 'open' }, HUMAN_ID)), 'conflict');
   h.tasks.update(h.quest.id, { status: 'open' }, HUMAN_ID);
   assert.equal(h.tasks.update(person.id, { status: 'open' }, HUMAN_ID).status, 'open', 'with its quest open again');

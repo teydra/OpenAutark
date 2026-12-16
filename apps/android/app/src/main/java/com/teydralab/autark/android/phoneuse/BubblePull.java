@@ -1,7 +1,7 @@
 // Owns: the way back to the hidden to-do bubble (owner 19.11.2026: "dass man die dann noch ganz schnell wieder anbekommt"
 // – the round icon left of the title in the app's top row, ui/pwa/bubble-handle.tsx): the page's pull, its moves and its
 // drop (NativePort, screen px) bring the bubble out under the finger and let it follow (TodoButton.comeOut / follow);
-// while the bubble is out a pull does nothing (one bubble). Phone use off (the service not running, the disclosure not
+// while the bubble is out a pull does nothing (one bubble) and a tap on the icon puts it back in (back). Phone use off (the service not running, the disclosure not
 // agreed): the pull opens the way to turn it on (UseDisclosure, which goes on to Android's Accessibility settings –
 // agreed before, straight there with a toast that says what to switch; never a silent jump); a
 // build without phone use offers its phone-use build (PhoneUseUpgrade). The page hears the state – whether this build
@@ -73,6 +73,14 @@ public final class BubblePull {
         UseService service = UseService.current();
         TodoButton todo = service == null ? null : service.todo();
         if (todo != null) todo.park();
+    }
+
+    /** The icon tapped while the bubble is out (S9 16.12.2026: a second tap did nothing): it goes back in – the icon is its one switch. Main thread. */
+    public static void back() {
+        pulling = false;
+        UseService service = UseService.current();
+        TodoButton todo = service == null ? null : service.todo();
+        if (todo != null && todo.out()) todo.goBack();
     }
 
     /** Where the app's header icon sits (its middle, screen px; x < 0: not shown). The page says it when the icon appears, moves or goes. Main thread. */

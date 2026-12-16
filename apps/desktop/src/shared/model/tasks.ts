@@ -41,6 +41,20 @@ export interface Evidence {
   kind: 'file' | 'link' | 'tool' | 'check' | 'note' | 'screenshot';
   label: string;
   ref?: string; // file id, url, run item id …
+  passed?: boolean; // a check: whether it passed on exactly this build or target
+}
+
+/** The evidence a result's one line links: a failed check first, else a passed one, else the first with something to open. */
+export function proofOf(result: { evidence: Evidence[] } | undefined): Evidence | undefined {
+  const evidence = result?.evidence ?? [];
+  return evidence.find((item) => item.passed === false) ?? evidence.find((item) => item.passed && item.ref) ?? evidence.find((item) => item.ref);
+}
+
+/** How a finished task reads: 'Verified' only when something passed for it and nothing failed. */
+export function stateWord(task: { status: string; result?: { evidence: Evidence[]; verification: Verification } }): string {
+  if (task.status !== 'done') return 'Dropped';
+  if (task.result?.evidence.some((item) => item.passed === false)) return 'Check failed';
+  return task.result?.verification === 'verified' ? 'Verified' : 'Done';
 }
 
 export interface TaskResult {
@@ -137,7 +151,12 @@ export interface TaskView extends Task {
   progress: { done: number; total: number };
   conversationTitle: string; // the chat of its message as the viewer names it; '' for every task that points to none
   running: boolean; // a turn runs on it right now ("Working")
+  /** What its own turns and its split parts' turns used so far (store/run-cost.ts taskSpent); absent: nothing priced yet. */
+  spent?: Spent;
 }
+
+/** Used so far in USD: `usd` every turn at its price (a plan turn at list price), `charged` the real money of it. */
+export interface Spent { usd: number; charged: number }
 
 export interface TaskFilter {
   conversationId?: string;

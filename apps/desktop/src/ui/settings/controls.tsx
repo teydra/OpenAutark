@@ -1,5 +1,5 @@
 // Settings building blocks: groups, functional rows (label left, control right; `menu` is the row's right-click
-// menu, lib/context-menu.tsx), switch, select, segmented choice, a row action that keeps its box while it runs and
+// menu, lib/context-menu.tsx), switch, select, segmented choice, a form's one submit path (useSubmit, FormFoot), a row action that keeps its box while it runs and
 // a small async-data hook (useAsync – loaded again after every reconnect, lib/use-load.ts, so a settings view never stays
 // stale). A hint that arrives later reserves its line (`reserve`), so nothing moves.
 // Owns: the visual grammar of the settings page (also reused by the agent view). Never: talks RPC itself.
@@ -7,6 +7,7 @@
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { useContextMenu } from '../lib/context-menu.tsx';
+import { DialogActions } from '../lib/dialog.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
 import { errorText } from '../lib/rpc.ts';
 import { Select as ListSelect } from '../lib/select.tsx';
@@ -129,6 +130,36 @@ export function InlineForm(props: { open: boolean; onClose: () => void; title?: 
       {props.title && <h4 class="set-form-title">{props.title}</h4>}
       {props.children}
     </div>
+  );
+}
+
+/**
+ * A form's one submit path: `busy` while its step runs – a second submit meanwhile does nothing –, the step's failure
+ * (what it threw) as `error` until the next submit or `clear`. What a form empties after it went through, or always (a
+ * password), its step empties itself.
+ */
+export interface Submit { busy: boolean; error: string; submit: (step: () => Promise<unknown>) => Promise<void>; clear: () => void }
+
+export function useSubmit(): Submit {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const running = useRef(false);
+  const submit = useCallback(async (step: () => Promise<unknown>) => {
+    if (running.current) return;
+    running.current = true; setBusy(true); setError('');
+    try { await step(); } catch (cause) { setError(errorText(cause)); } finally { running.current = false; setBusy(false); }
+  }, []);
+  return { busy, error, submit, clear: () => setError('') };
+}
+
+/** The foot of a useSubmit form: its error, else `note` (`warn`: in the error tone), beside `children`, Cancel and the submit button. */
+export function FormFoot(props: { form: Submit; label: string; onSubmit: () => void; onCancel: () => void; note?: string; warn?: boolean; disabled?: boolean; children?: ComponentChildren }) {
+  return (
+    <DialogActions message={props.form.error || props.note} tone={props.form.error || props.warn ? 'error' : 'muted'}>
+      {props.children}
+      <Button variant="secondary" onClick={props.onCancel}>Cancel</Button>
+      <Button variant="primary" busy={props.form.busy} disabled={props.disabled} onClick={props.onSubmit}>{props.label}</Button>
+    </DialogActions>
   );
 }
 

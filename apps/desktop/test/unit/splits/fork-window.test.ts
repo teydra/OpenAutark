@@ -11,10 +11,7 @@ import type { Engine } from '../../../src/runtime/engines/types.ts';
 import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
 import type { Account, RouteDecision } from '../../../src/shared/model/providers.ts';
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
-import { CHAT, PARENT, T, world } from './fixture.ts';
-
-/** A handover long enough for the compact guard (at least 200 characters). */
-const HANDOVER = 'Check the release notes. ' + 'The goal, what is done, what is open and what comes next stay in this handover so the part can go on. '.repeat(2);
+import { CHAT, HANDOVER, PARENT, T, world } from './fixture.ts';
 
 const LIMIT = "native: the parent session exceeds the worker model's limit";
 

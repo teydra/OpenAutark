@@ -183,6 +183,7 @@ export class ClaudeStreamParser {
           this.signatures.clear();
           const u = isRecord(event.message.usage) ? event.message.usage : undefined;
           if (u) s.contextTokens = (num(u.input_tokens) ?? 0) + (num(u.cache_read_input_tokens) ?? 0) + (num(u.cache_creation_input_tokens) ?? 0);
+          if (u) this.emit({ type: 'usage', inputTokens: 0, outputTokens: 0, contextTokens: s.contextTokens, modelCalls: s.modelCalls }); // the size now, for the in-turn nudge (agents/turn-attempt.ts)
         }
         break;
       }

@@ -40,7 +40,7 @@ import { applyLauncher, launcherDeps } from './launcher-tasks.ts';
 import { reportPowerSource } from './power-source.ts';
 import { desktopBroker } from './broker-consent.ts'; // B-080; 02.12.2026: Autark's own consent dialog (main 8ae34b27)
 import { storedBrokerVersions } from './broker-setup.ts';
-import { armDueStart } from './launcher-windows.ts';
+import { dueFollower } from './launcher-windows.ts';
 import { RunStateMarks, installLockTime } from './launcher.ts';
 import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught error is a main.log line, never Electron's dialog
 import { wireRepair } from './repair-wiring.ts';
@@ -232,7 +232,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       companies, current: company, now: Date.now, visible: () => appWindow?.browserWindow?.isVisible() ?? false, spawn: spawnApp, quit: () => stop.requestStop(),
       call: (dir, id) => callCompany(dir, 'companies.remove', { id }), sweep: () => { void sweepCompanies(); },
     }) : undefined,
-    ...wireRepair(paths.data, company, options.testData, () => !!updates?.draining || !!runMarks.by, () => stop.requestStop()),
+    ...wireRepair(paths.data, company, options.testData, () => (updates?.phase ?? 'active') !== 'active', () => stop.requestStop()),
     update: () => updateFromElsewhere(updates, line => log.line(line)), // 19.11.2026: app.update / system.update {device}
     // B-080: app.install / system.install – a build installed the way an update installs (updates-wiring.ts installFile)
     install: async installer => {
@@ -312,7 +312,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   if (link.isUp) updatesHearRuntime(); // it came up while the updater loaded
 
   // ---------------------------------------------------------------- settings reactions
-  const launcher = launcherDeps(app, { platform, testMode, name: productName, company, dataDir: paths.data, log: line => log.line(line) });
+  const launcher = launcherDeps(app, { platform, testMode, name: productName, company, dataDir: paths.data, wake: () => settings.current?.preferences.wakeForWork !== false, log: line => log.line(line) }), task = dueFollower(() => settings.preferences().openAtLogin, launcher); // 16.12.2026 "Wake this PC for scheduled work"
   // B-080: the desktop broker – checked at a start with a window, set up only after "Set up now" (broker-setup.ts); F03: report
   const broker = desktopBroker({ platform, packaged: app.isPackaged, testMode, background: options.background, root: paths.root, exe: process.execPath, localAppData: process.env.LOCALAPPDATA, versions: () => storedBrokerVersions(process.env), window: () => appWindow, dialog, log: line => log.line(line), report: setup => link.event('broker.setup', setup), changed: status => renderer.send(IPC.brokerState, status) });
   const waker = { platform, packaged: app.isPackaged, testMode, localAppData: process.env.LOCALAPPDATA, exe: process.execPath, script: sleeperScript(path.dirname(paths.runtime)), helper: wakeHelperExe(paths.root, platform), dataDir: paths.data, args: companyArgs(company), log: (line: string) => log.line(line) };
@@ -321,7 +321,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     const changed = changedPreferences(next, previous), prefs = settings.preferences();
     if (next.profile?.company !== previous?.profile?.company || next.profile?.name !== previous?.profile?.name) { retitle(); void companyMenus?.refresh(); }
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
-    if (changed.includes('openAtLogin')) void applyLauncher(prefs.openAtLogin, launcher); // B-044: "Keep agents running"
+    if (changed.includes('openAtLogin') || next.preferences.wakeForWork !== previous?.preferences.wakeForWork) { void task.write(() => applyLauncher(prefs.openAtLogin, launcher)); task.arm(); } // B-044 "Keep agents running"; wake
     const wakeHelper = next.devices?.wakeHelper !== false; // 0.3.19: "Wake while closed" – the broker's waker registration (waker.ts)
     if (!previous || wakeHelper !== (previous.devices?.wakeHelper !== false)) void applyWaker(wakeHelper, waker);
   });
@@ -412,7 +412,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     startSleeper: () => startSleeper(waker),
     releasePower: () => { stopPowerSource(); host.releaseAll(); },
     destroyTray: () => tray.destroy(),
-    armDueStart: (by, ms) => armDueStart(settings.preferences().openAtLogin, by, launcher, ms),
+    armDueStart: (by, ms) => task.quit(by, ms),
     appendSwitch: name => app.commandLine.appendSwitch(name),
     quit: () => app.quit(), exit: () => app.exit(0),
   });

@@ -41,6 +41,7 @@ import { toastError } from '../lib/toasts.ts';
 import { messageSide } from '../team/people-model.ts';
 import { MessageBody } from '../blocks/MessageBody.tsx';
 import { TaskChip } from '../tasks/TaskChip.tsx';
+import { Inline } from '../blocks/markdown.tsx';
 import { openTask } from '../tasks/jump.ts';
 import { AttachmentList } from './Attachments.tsx';
 import { SecretAttachments } from './SecretAttachments.tsx';
@@ -239,8 +240,11 @@ function StatusLineRow(props: { message: Message; text: string }) {
   // In a task's own thread – the line is about the task whose id its chat has – an agent's change line names who made it (the line carries no "(by …)" of its own then).
   const who = message.meta.status?.details?.taskId === message.conversationId && message.authorKind === 'agent' ? agentName(message.authorId) : '';
   const parts = <><span>{who ? `${who} · ${props.text}` : props.text}</span><time class="tabular">{time(message.createdAt)}</time></>;
-  if (!taskId) return <div class={kind} data-message-id={message.id}>{parts}</div>;
-  return <button type="button" class={`${kind} open`} data-message-id={message.id} title="Open the task" onClick={() => openTask(taskId)}>{parts}</button>;
+  const row = !taskId ? <div class={kind} data-message-id={message.id}>{parts}</div>
+    : <button type="button" class={`${kind} open`} data-message-id={message.id} title="Open the task" onClick={() => openTask(taskId)}>{parts}</button>;
+  const proof = message.meta.status?.details?.proof as { label: string; ref?: string } | undefined; // a finished task's line (runtime/tasks/lifecycle.ts)
+  if (!proof?.ref) return row;
+  return <div class="status-proof">{row}<Inline text={`[${proof.label.replace(/[[\]]/g, '')}](<${proof.ref}>)`} /></div>;
 }
 
 /** Consecutive status lines: earlier lines fold in place. C6: notices for agents are left out. */

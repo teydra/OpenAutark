@@ -25,7 +25,7 @@ import { displayTitle, excerpt } from '../../shared/text/chat-names.ts';
 import { answerOf } from '../splits/results.ts';
 
 /** Sections a part's turn leaves out: its origin's own work. */
-export const SPLIT_SKIP: ReadonlySet<string> = new Set(['quests', 'related']);
+export const SPLIT_SKIP: ReadonlySet<string> = new Set(['quests', 'related', 'orders']);
 
 /** B-083: older messages only (the composer's Ultra cell went – the agent sees for itself when parts help). */
 export const ULTRA_NOTE = '(the person thought splitting could help)';

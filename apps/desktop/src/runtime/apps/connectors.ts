@@ -4,7 +4,8 @@
 //              – the map Claude Code and Cursor use; "disabled": true turns one off;
 //              "tools": {"<MCP tool name>": {"cost": {"usdPerCall": 0.05}}} prices a tool (tool-price.ts).
 //   mail.json  {"mailboxes": {"<name>": {"address": "me@x.com", "password": "secret://<id>", "agent": "<agent id or name>",
-//              "user"?, "imap"?: {"host", "port", "tls": "implicit"|"starttls"}, "smtp"?: {…}, "disabled"?: true}}}
+//              "user"?, "imap"?: {"host", "port", "tls": "implicit"|"starttls"}, "smtp"?: {…}, "disabled"?: true,
+//              "signIn"?: "google"|"microsoft" – then "password" is the handle of the account sign-in (XOAUTH2)}}}
 // Any value may hold secret://<id> handles of the secrets catalog (resolved only when it connects; a plain value works
 // too). status.json is written by the runtime: each connector's state, tool count, error and open sign-in page.
 // Einfach-Runde 2 point 10: mcp.json and mail.json are open files (root/open-file.ts) – a file an edit broke (an extra
@@ -152,9 +153,11 @@ export function readConnectors(from: string | ConnectorFiles): { connectors: Con
     if (!address || !address.includes('@') || !password) { problems.push(`${MAIL_FILE}: "${name}" needs "address" and "password".`); continue; }
     const imap = server(raw.imap);
     const smtp = server(raw.smtp);
+    const signIn = raw.signIn === 'google' || raw.signIn === 'microsoft' ? raw.signIn : undefined;
+    if (raw.signIn !== undefined && !signIn) problems.push(`${MAIL_FILE}: "${name}": "signIn" must be "google" or "microsoft".`);
     connectors.push({
       id: freeId(name, taken), name, transport: 'mail', enabled: raw.disabled !== true && raw.enabled !== false, fingerprint: fingerprint(raw),
-      mail: { address, password, ...(raw.contactStopFile !== undefined ? { contactStopFile: typeof raw.contactStopFile === 'string' ? raw.contactStopFile : '' } : {}), ...(text(raw.user) ? { user: text(raw.user) } : {}), ...(imap ? { imap } : {}), ...(smtp ? { smtp } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}) },
+      mail: { address, password, ...(signIn ? { signIn } : {}), ...(raw.contactStopFile !== undefined ? { contactStopFile: typeof raw.contactStopFile === 'string' ? raw.contactStopFile : '' } : {}), ...(text(raw.user) ? { user: text(raw.user) } : {}), ...(imap ? { imap } : {}), ...(smtp ? { smtp } : {}), ...(text(raw.agent) ? { agent: text(raw.agent) } : {}) },
     });
   }
   return { connectors, problems };

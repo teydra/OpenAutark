@@ -109,7 +109,7 @@ public final class UseService extends AccessibilityService {
     /** The Autark app's main screen is in front (MainActivity tells; the main thread): read when the to-do button appears. */
     private static volatile boolean appFront;
 
-    /** MainActivity came to the front or left it: the resting to-do dot steps aside in the open app and returns after it (DotDodge). */
+    /** MainActivity came to the front or left it: the resting to-do button is hidden in the open app and returns after it (DotDodge). */
     public static void appFront(boolean front) {
         appFront = front;
         UseService service = current;
@@ -651,7 +651,8 @@ public final class UseService extends AccessibilityService {
         } catch (RuntimeException unavailable) { return null; }
     }
 
-    private boolean keyboardVisible() {
+    /** A keyboard window is on the screen (also TodoButton's watch on Android 10 and older, which give no keyboard insets). */
+    boolean keyboardVisible() {
         for (AccessibilityWindowInfo window : getWindows()) {
             if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true;
         }

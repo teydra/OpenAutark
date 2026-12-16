@@ -35,6 +35,10 @@ export function tooBig(contextTokens: number | undefined, contextWindow: number 
   return (contextTokens ?? 0) > hardLimit(contextWindow);
 }
 
+/** After an hour of quiet the engine's prompt cache is cold (research 16.12.2026): a grown session would go out again
+ *  uncached, so it starts fresh. */
+export const idle = (quietMs: number, contextTokens: number | undefined): boolean => quietMs > 3_600_000 && (contextTokens ?? 0) > NUDGE_TOKENS;
+
 /** The system's request to compact, for a session that has grown; undefined while it is small. */
 export function compactNudge(contextTokens: number | undefined, contextWindow: number | undefined): string | undefined {
   const tokens = contextTokens ?? 0;
@@ -46,15 +50,21 @@ export function compactNudge(contextTokens: number | undefined, contextWindow: n
 export const HOW_TO_COMPACT = `First save what stays true beyond this work – a fact, a wish of the person, a way that worked – with memory.write; a handover is only for this work.
 Then call compact again with what should change, any of:
 - handover: a note to myself that replaces everything before now, under these headings:
-  ## Goal – what and for whom
+  ## Goal – what and for whom, and how its result is checked
+  ## Rules – the limits and ways of working I am under, word for word: what I must and must not do
   ## Done and decided – with why
-  ## Open – next step first
+  ## Open – the next step I can take now and how I check it; else the real blocker and what wakes me
   ## Exact – the paths, ids, commands and values I need again
-  A page is enough. The person's latest words stay word for word by themselves.
+  A page is enough. The person's words stay word for word by themselves (## The person's words to me).
 - hideBefore: an item id – everything older goes, except the ids in keep.
 - hide: ids, or ranges "id..id", that I no longer need.
 - rewrite: [{id, text}] – my short text in a long item's place (a long user message or tool output): every value that matters kept.
+- done: ids of the person's lines that are finished – they leave "The person's words to me".
+- replaced: [{id, by}] – a newer line of the person (by) replaces an older one (id); the newer one says so.
 My next turn starts fresh with these changes. Nothing is lost: context.restore {id} reads any original, chat.search finds older lines.`;
+
+/** What the tool answers after it took a handover: a hint, no check (research 16.12.2026: rules and next steps get lost most). */
+export const HANDOVER_CHECK = 'Before I go on: does my handover name the next step and how I check it, any real blocker, and the rules I am under? If not, I compact again with a better one.';
 
 export interface Fold {
   /** When it last changed; a turn starts fresh until a session has taken it (applied). */
@@ -95,7 +105,7 @@ export function applyFold(db: Db, agentId: string, thread: string, change: FoldC
   let keep = old?.keep ?? [];
   const handover = change.handover?.trim().slice(0, HANDOVER_CHARS);
   if (handover && handover.length < MIN_HANDOVER_CHARS) {
-    throw new WorkforceError('bad_request', `A handover replaces my whole history, so ${handover.length} characters are too few (at least ${MIN_HANDOVER_CHARS}): nothing changed. Write it under the four headings (compact without arguments shows them).`);
+    throw new WorkforceError('bad_request', `A handover replaces my whole history, so ${handover.length} characters are too few (at least ${MIN_HANDOVER_CHARS}): nothing changed. Write it under the headings (compact without arguments shows them).`);
   }
   if (handover) { before = now; keep = []; }
   if (change.hideBefore && known(change.hideBefore)) before = Math.max(before ?? 0, items[index.get(change.hideBefore)!].at);

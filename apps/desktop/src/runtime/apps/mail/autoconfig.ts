@@ -1,8 +1,7 @@
 // B-053 track D: finding a mailbox's IMAP and SMTP servers from its address – shipped presets (Gmail, iCloud, Yahoo,
-// GMX, web.de, Fastmail, Proton Bridge), an honest "not yet" for Outlook.com / Microsoft 365 (password logins over
-// IMAP are switched off there; only Microsoft's own sign-in works), then Mozilla's ISPDB
-// (autoconfig.thunderbird.net), the domain's own autoconfig file, and last the domain's MX host (Google Workspace,
-// Microsoft 365, or the ISPDB entry of the MX provider). Only encrypted servers with a password login are taken.
+// GMX, web.de, Fastmail, Proton Bridge, Outlook.com / Microsoft 365 – there only the account sign-in works,
+// mail/sign-in.ts), then Mozilla's ISPDB (autoconfig.thunderbird.net), the domain's own autoconfig file, and last the
+// domain's MX host (Google Workspace, Microsoft 365, or the ISPDB entry of the MX provider). Only encrypted servers are taken.
 // Owns: these lookups (fetched XML is untrusted: only host names, ports and socket types are read). Never: sends the
 // address itself anywhere – only its domain is looked up.
 
@@ -13,12 +12,12 @@ export interface MailConfig { imap: MailServer; smtp: MailServer; note?: string;
 export type MailConfigResult = MailConfig | { unsupported: string };
 export type MxResolver = (domain: string) => Promise<Array<{ exchange: string; priority: number }>>;
 
-export const MICROSOFT_UNSUPPORTED = 'Outlook and Microsoft 365 allow mail access only through Microsoft sign-in, which is not built yet.';
 const APP_PASSWORD = 'Use an app password, not the account password.';
 
 const imap = (host: string, port = 993, tls: MailServer['tls'] = 'implicit'): MailServer => ({ host, port, tls });
 
-const GMAIL: MailConfig = { imap: imap('imap.gmail.com'), smtp: imap('smtp.gmail.com', 465), note: 'Gmail needs an app password: turn on 2-Step Verification, then create one under Google Account › Security › App passwords.' };
+const GMAIL: MailConfig = { imap: imap('imap.gmail.com'), smtp: imap('smtp.gmail.com', 465), note: 'Sign in with Google – or use an app password (2-Step Verification, then Google Account › Security › App passwords).' };
+const MICROSOFT_MAIL: MailConfig = { imap: imap('outlook.office365.com'), smtp: imap('smtp.office365.com', 587, 'starttls'), note: 'Outlook and Microsoft 365 need Sign in with Microsoft.' };
 const PRESETS: Array<{ domains: string[]; config: MailConfig }> = [
   { domains: ['gmail.com', 'googlemail.com'], config: GMAIL },
   { domains: ['icloud.com', 'me.com', 'mac.com'], config: { imap: imap('imap.mail.me.com'), smtp: imap('smtp.mail.me.com', 587, 'starttls'), note: 'iCloud needs an app-specific password (Apple Account › Sign-In and Security › App-Specific Passwords).' } },
@@ -40,7 +39,7 @@ export function domainOf(address: string): string | undefined {
 }
 
 export function presetFor(domain: string): MailConfigResult | undefined {
-  if (MICROSOFT.test(domain)) return { unsupported: MICROSOFT_UNSUPPORTED };
+  if (MICROSOFT.test(domain)) return MICROSOFT_MAIL;
   return PRESETS.find((p) => p.domains.includes(domain))?.config;
 }
 
@@ -131,7 +130,7 @@ export async function mailAutoconfig(address: string, fetchFn: typeof fetch = (i
   } catch { mx = undefined; }
   if (mx) {
     if (/(^|\.)(google\.com|googlemail\.com)$/.test(mx)) return { ...GMAIL, note: `${GMAIL.note} (Google Workspace)` };
-    if (/(^|\.)(outlook\.com|office365\.us|microsoft\.com)$/.test(mx)) return { unsupported: MICROSOFT_UNSUPPORTED };
+    if (/(^|\.)(outlook\.com|office365\.us|microsoft\.com)$/.test(mx)) return MICROSOFT_MAIL;
     const preset = presetByMx(mx);
     if (preset) return { ...preset, note: preset.note ?? APP_PASSWORD };
     const provider = baseDomain(mx);

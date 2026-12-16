@@ -300,6 +300,8 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .status-group { display: flex; flex-direction: column; margin: 0 0 12px; }
 .status-group > .status-line { margin-top: 0; margin-bottom: 0; } /* a burst's toggle keeps its -2 px, so its caret sits where a call's does */
 .status-line.nested { margin: 0; padding-left: 19px; }
+.status-proof { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: calc(12px * var(--ui-text, 1)); }
+.status-proof > span { flex: none; }
 
 /* ---------------------------------------------------------------- attachments */
 .attachments { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }

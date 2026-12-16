@@ -13,7 +13,7 @@ export function stopHarness(dir: string, overrides: Partial<Parameters<typeof de
   const event = { preventDefault: () => { calls.push('defer'); } };
   const stop = desktopStop({
     marks, now: () => time, installLockTime: () => undefined,
-    updates: { draining: false, commitQuit() { calls.push('commit'); } },
+    updates: { phase: 'active', commitQuit() { calls.push('commit'); } },
     appendSwitch: name => calls.push(name), cleanup: [],
     flushDrafts: async () => { calls.push('drafts'); return true; },
     bye: async reason => { calls.push(reason); return { sleeper: true }; },

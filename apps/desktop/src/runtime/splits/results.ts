@@ -25,7 +25,8 @@ import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { ASKED, PAST_WINDOW, SPLIT_LIMITS, type Split, type SplitGroup, type SplitGroupView } from '../../shared/model/splits.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { ANSWER_ITEM } from '../agents/publishing.ts';
-import { runsBySplit } from './views.ts';
+import { runsBySplit, spentOf } from './views.ts';
+import { spentText } from '../../shared/text/run-cost.ts';
 import { WAIT_TEXT } from './holds.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
 
@@ -266,12 +267,13 @@ function partHead(group: SplitGroup, split: Split, found: PartRun | undefined, w
   return `### #${split.idx} ${split.title} – ${statusText(split)}${ranText(split, found)}${askedText(split, found)}${start}${branch ? `\n${branch}` : ''}`;
 }
 
-function groupHead(group: SplitGroup, splits: readonly Split[]): string {
+function groupHead(runs: RunJournal, group: SplitGroup, splits: readonly Split[]): string {
   const counts = new Map<string, number>();
   for (const split of splits) counts.set(split.status, (counts.get(split.status) ?? 0) + 1);
   const order = ['done', 'failed', 'stopped', 'skipped', 'running', 'queued', 'pending'];
   const list = order.filter((status) => counts.get(status)).map((status) => `${counts.get(status)} ${status}`).join(', ');
-  return `## ${group.goal} – ${plural(splits.length, 'part')}: ${list} (group ${group.id})`;
+  const spent = spentOf([...runsBySplit(runs, splits.map((split) => split.id)).values()].flat()); // 16.12.2026: what the parts cost
+  return `## ${group.goal} – ${plural(splits.length, 'part')}: ${list}${spent ? ` · ${spentText(spent)}` : ''} (group ${group.id})`;
 }
 
 const pointerOf = (group: SplitGroup, split: Split) => `the whole result: agents.split_results {"groupId":"${group.id}","idx":${split.idx}}`;
@@ -302,7 +304,7 @@ export function resultsBlock(runs: RunJournal, groups: ReadonlyArray<{ group: Sp
   limit: number = SPLIT_LIMITS.resultChars, digest?: (split: Split) => Did | undefined): string {
   const results = partResults(runs, groups.flatMap((entry) => entry.shown ?? entry.splits));
   const sections: Section[] = groups.map(({ group, splits, shown }) => ({
-    head: groupHead(group, splits),
+    head: groupHead(runs, group, splits),
     parts: (shown ?? splits).map((split) => {
       const found = results.get(split.id);
       const head = `${partHead(group, split, found)}\n${askedLine(split)}`;
@@ -320,7 +322,7 @@ export function fullResults(runs: RunJournal, group: SplitGroup, splits: readonl
     const found = results.get(split.id);
     return `${partHead(group, split, found)}\n${askedLine(split)}\n${found?.answer ?? NO_TEXT}`;
   });
-  return [groupHead(group, splits), ...parts].join('\n');
+  return [groupHead(runs, group, splits), ...parts].join('\n');
 }
 
 /** A worker's input notes (S5): its part, and the results of the parts it builds on (bounded like the parent's block). */

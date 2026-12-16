@@ -2,7 +2,7 @@
 // tasks.list with an id, context/quest-text.ts adds the quest as it stands): its id and state (open, waiting on whom
 // since when, paused, done, dropped), the person's time – work among agents has none (VERGESSEN.md finding 1) –, the chat
 // it was started from (its origin – rebuild tasks P2: never where it lives) or an ask's chat, who gave it, done-when, its wait, notes (whole – bounded where they are written), files with
-// their place, the plan with ✓, facts and the result. The goal chain for the checkpoint. Times in the live part's one
+// their place, what it used so far (16.12.2026), the plan with ✓, facts and the result. The goal chain for the checkpoint. Times in the live part's one
 // absolute form (time.ts dueText; a day without a time by its day – todoWhen).
 // Owns: that rendering and its caps; the walk up the parents (bounded, cycle-safe).
 // Never: claims verification the task row does not record, counts turns, or prints a time on agent work.
@@ -18,6 +18,7 @@ import { dueText, todoWhen } from './time.ts';
 import { attachmentLines } from './render.ts';
 import { namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { originChat } from '../../shared/model/origin.ts';
+import { spentText } from '../../shared/text/run-cost.ts';
 
 const MAX_FACTS = 8;
 
@@ -84,6 +85,7 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   else if (from) head.push(`started from chat ${from}`);
   const lines = [heading, head.join(' · '), `Title: ${task.title}`, `Owner: ${names.nameOf(ownerOf(task))}`];
   lines.push(taskAge(task, zone, now));
+  if (task.spent) lines.push(`Used so far: ${spentText(task.spent)} (its turns and its parts')`); // 16.12.2026: what this work costs
   const giver = giverOf(task);
   if (giver !== task.assigneeId && giver !== ownerOf(task)) lines.push(`Given by: ${names.nameOf(giver)}`);
   if (task.doneWhen || !isFinished(task.status)) lines.push(`Done when: ${task.doneWhen || 'not set yet.'}`);

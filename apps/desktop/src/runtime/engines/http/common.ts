@@ -17,6 +17,7 @@ import type { Account } from '../../../shared/model/providers.ts';
 import { ERR, tryJson } from '../shared.ts';
 import { limitFromText } from '../quota-wait.ts';
 import { contextError, type LocalServer } from './context-error.ts';
+import { SseParser } from '../../apps/client/sse.ts';
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -264,44 +265,25 @@ export async function readJson(response: Response, max = MAX_JSON): Promise<unkn
 }
 
 /**
- * Server-sent events: yields `{event, data}` with `data` parsed as JSON (or the raw string for
- * `[DONE]`). Each event is capped at 1 MiB; the whole stream at `maxTotal`.
+ * Server-sent events through the one parser (apps/client/sse.ts): yields `{event, data}` with `data` parsed as JSON
+ * (or the raw string for `[DONE]`). Each event is capped at 1 MiB; the whole stream at `maxTotal`.
  */
-export async function* readSse(response: Response, maxTotal = 32 * MAX_JSON): AsyncGenerator<{ event?: string; data: unknown }> {
+export async function* readSse(response: Response, maxTotal = 32 * MAX_JSON): AsyncGenerator<{ event: string; data: unknown }> {
   if (!response.body) return;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  let buffer = '';
+  const parser = new SseParser(MAX_JSON);
+  const tooLarge = () => new HttpEngineError(ERR.failed('The model response is too large.'));
   let total = 0;
-  let carriage = false; // the last chunk ended in CR: it may pair with an LF at the start of the next one
   try {
     for (;;) {
       const { done, value } = await readChunk(reader);
-      if (done && !carriage) break;
-      let text: string = carriage ? '\r' : '';
-      if (!done) {
-        total += value.byteLength;
-        if (total > maxTotal) throw new HttpEngineError(ERR.failed('The model response is too large.'));
-        text += decoder.decode(value, { stream: true });
-      }
-      carriage = !done && text.endsWith('\r');
-      buffer += (carriage ? text.slice(0, -1) : text).replace(/\r\n?/g, '\n'); // CRLF, CR and LF all end a line
-      if (buffer.length > MAX_JSON && buffer.indexOf('\n\n') < 0) throw new HttpEngineError(ERR.failed('The model response is too large.'));
-      let split: number;
-      while ((split = buffer.indexOf('\n\n')) >= 0) {
-        const block = buffer.slice(0, split);
-        buffer = buffer.slice(split + 2);
-        let event: string | undefined;
-        const data: string[] = [];
-        for (const line of block.split('\n')) {
-          if (line.startsWith('event:')) event = line.slice(6).trim();
-          else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
-        }
-        if (!data.length) continue;
-        const payload = data.join('\n');
-        if (payload === '[DONE]') { yield { event, data: payload }; continue; }
-        let parsed: unknown;
-        try { parsed = JSON.parse(payload); } catch { throw new HttpEngineError(ERR.failed('The provider returned an invalid response.')); }
+      if (!done && (total += value.byteLength) > maxTotal) throw tooLarge();
+      const events = done ? parser.end() : parser.push(decoder.decode(value, { stream: true }));
+      if (parser.dropped) throw tooLarge();
+      for (const { event, data } of events) {
+        let parsed: unknown = data;
+        if (data !== '[DONE]') try { parsed = JSON.parse(data); } catch { throw new HttpEngineError(ERR.failed('The provider returned an invalid response.')); }
         yield { event, data: parsed };
       }
       if (done) break;

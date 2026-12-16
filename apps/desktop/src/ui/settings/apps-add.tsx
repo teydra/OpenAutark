@@ -15,7 +15,6 @@
 import { useState } from 'preact/hooks';
 import { newId } from '../../shared/ids.ts';
 import type { ConnectedApp } from '../../shared/model/apps.ts';
-import { DialogActions } from '../lib/dialog.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, isOwner } from '../lib/session.ts';
@@ -27,7 +26,7 @@ import { startGitHubSignIn } from './apps-github.tsx';
 const onPc = (): boolean => can('files.writePath');
 import { Button } from '../lib/ui.tsx';
 import { setUpWithAi } from '../team/set-up-with-ai.ts';
-import { ActionButton, Group, InlineForm, Row, Segmented, useBusy } from './controls.tsx';
+import { ActionButton, FormFoot, Group, InlineForm, Row, Segmented, useBusy, useSubmit } from './controls.tsx';
 import { APP_CATALOG, searchCatalog, type CatalogEntry } from '../../shared/model/apps-catalog.ts';
 import { catalogConnected } from './apps-catalog.ts';
 import {
@@ -60,29 +59,20 @@ function TokenForm(props: { target: TokenTarget; onClose: () => void }) {
   const name = target.kind === 'catalog' ? target.entry.name : target.app.name;
   const hint = target.kind === 'catalog' ? target.entry.tokenHint : APP_CATALOG.find((entry) => catalogConnected(entry, [target.app.address]))?.tokenHint;
   const [token, setToken] = useState('');
-  const [error, setError] = useState('');
-  const [busy, run] = useBusy();
-  const save = () => void run(async () => {
-    setError('');
-    if (!can('secrets.save')) { setError('Saving a token requires Settings › Secrets access.'); return; }
-    try {
-      if (target.kind === 'catalog') await addMcp(name, { url: target.entry.url, headers: { Authorization: `Bearer ${token.trim()}` } }); // addServers stores it after the file checked out
-      else {
-        const secretId = await storeToken(name, token.trim());
-        await rpc.call('apps.setToken', { id: target.app.id, name: target.app.name, transport: 'http', secretId });
-      }
-      props.onClose();
-    } catch (failure) { setError(errorText(failure)); }
+  const form = useSubmit();
+  const save = () => void form.submit(async () => {
+    if (!can('secrets.save')) throw new Error('Saving a token requires Settings › Secrets access.');
+    if (target.kind === 'catalog') await addMcp(name, { url: target.entry.url, headers: { Authorization: `Bearer ${token.trim()}` } }); // addServers stores it after the file checked out
+    else await rpc.call('apps.setToken', { id: target.app.id, name: target.app.name, transport: 'http', secretId: await storeToken(name, token.trim()) });
+    props.onClose();
   });
   return (
     <>
       <label class="field-label" for="apps-token">{hint?.label ?? 'Token'}</label>
       <input id="apps-token" class="input" type="password" autocomplete="off" spellcheck={false} value={token} onInput={(event) => setToken(valueOf(event))} />
-      <DialogActions message={error || 'Goes into Secrets; the file holds only its handle'} tone={error ? 'error' : 'muted'}>
+      <FormFoot form={form} label="Connect" onSubmit={save} onCancel={props.onClose} note="Goes into Secrets; the file holds only its handle" disabled={!token.trim() || !can('secrets.save')}>
         {hint && <Button variant="ghost" onClick={() => openExternal(hint.createUrl)}>Create one</Button>}
-        <Button variant="secondary" onClick={props.onClose}>Cancel</Button>
-        <Button variant="primary" busy={busy} disabled={!token.trim() || !can('secrets.save')} onClick={save}>Connect</Button>
-      </DialogActions>
+      </FormFoot>
     </>
   );
 }
@@ -125,25 +115,20 @@ function ServerForm(props: { onClose: () => void }) {
   const [name, setName] = useState('');
   const [token, setToken] = useState('');
   const [rows, setRows] = useState<KvRow[]>(() => [freshRow()]);
-  const [error, setError] = useState('');
-  const [busy, run] = useBusy();
+  const form = useSubmit();
   const target = address.trim();
   const { values, blocked: rowsBlocked } = namedValues(kind, rows);
   const needsSecret = Boolean(token.trim()) || rows.some((row) => holdsSecret(row.name, row.value, kind === 'url') || hasSecretReference(row.value));
   const blocked = !onPc() && kind === 'command' ? 'Local command servers can only be added on the PC; they execute host processes.'
     : !target ? (kind === 'url' ? 'Enter the MCP address the server names for AI tools' : 'Enter the command that starts the server')
     : kind === 'url' && !/^https?:\/\/\S+$/i.test(target) ? 'Enter an address that starts with https:// (or http:// on your network)' : (kind === 'url' && addressBlock(target)) || rowsBlocked || (needsSecret && !can('secrets.save') ? 'Saving secret values requires Settings › Secrets access' : '');
-  const save = () => void run(async () => {
-    if (blocked) return;
-    setError('');
-    try {
-      const { command, args } = splitCommand(target);
-      const label = name.trim() || (kind === 'url' ? nameFromAddress(target) : nameFromAddress(command, args));
-      const headers = { ...values, ...(token.trim() ? { Authorization: `Bearer ${token.trim()}` } : {}) };
-      const extra = (field: string, map: Record<string, string>) => (Object.keys(map).length ? { [field]: map } : {});
-      await addMcp(label, kind === 'url' ? { url: target, ...extra('headers', headers) } : { command, args, ...extra('env', values) });
-      props.onClose();
-    } catch (failure) { setError(errorText(failure)); }
+  const save = () => !blocked && void form.submit(async () => {
+    const { command, args } = splitCommand(target);
+    const label = name.trim() || (kind === 'url' ? nameFromAddress(target) : nameFromAddress(command, args));
+    const headers = { ...values, ...(token.trim() ? { Authorization: `Bearer ${token.trim()}` } : {}) };
+    const extra = (field: string, map: Record<string, string>) => (Object.keys(map).length ? { [field]: map } : {});
+    await addMcp(label, kind === 'url' ? { url: target, ...extra('headers', headers) } : { command, args, ...extra('env', values) });
+    props.onClose();
   });
   return (
     <>
@@ -158,40 +143,29 @@ function ServerForm(props: { onClose: () => void }) {
       <div class="secret-band-body apps-rows">
         <NameValueRows rows={rows} onChange={setRows} onEnter={save} masked={(row) => holdsSecret(row.name, row.value, kind === 'url')} />
       </div>
-      <DialogActions message={error || blocked || addLine(kind === 'url' ? target : '', 'Keys and tokens go into Secrets; other values stay in the file')} tone={error ? 'error' : 'muted'}>
-        <Button variant="secondary" onClick={props.onClose}>Cancel</Button>
-        <Button variant="primary" busy={busy} disabled={Boolean(blocked)} onClick={save}>Connect</Button>
-      </DialogActions>
+      <FormFoot form={form} label="Connect" onSubmit={save} onCancel={props.onClose} disabled={Boolean(blocked)}
+        note={blocked || addLine(kind === 'url' ? target : '', 'Keys and tokens go into Secrets; other values stay in the file')} />
     </>
   );
 }
 
 function PasteForm(props: { onClose: () => void }) {
   const [text, setText] = useState('');
-  const [error, setError] = useState('');
-  const [busy, run] = useBusy();
+  const form = useSubmit();
   const { servers, error: invalid } = pastedServers(text);
   const localCommandsBlocked = !onPc() && servers.some((server) => typeof server.entry.command === 'string');
   const needsSecrets = servers.some((server) => secretSpots(server.entry).length > 0 || entryUsesSecretReference(server.entry));
   const blocked = localCommandsBlocked ? 'Pasted local commands can only be added on the PC; they execute host processes.'
     : needsSecrets && !can('secrets.save') ? 'Saving pasted keys requires Settings › Secrets access' : pasteBlock(servers);
-  const save = () => void run(async () => {
-    setError('');
-    try {
-      await addServers(servers);
-      props.onClose();
-    } catch (failure) { setError(errorText(failure)); }
-  });
+  const save = () => void form.submit(async () => { await addServers(servers); props.onClose(); });
   return (
     <>
       <label class="field-label" for="apps-paste">The JSON with "mcpServers", or one server</label>
       <textarea id="apps-paste" class="set-textarea mono apps-paste" spellcheck={false} autocomplete="off"
         placeholder={'{\n  "mcpServers": {\n    "files": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:/Docs"] }\n  }\n}'}
-        value={text} onInput={(event) => { setText((event.currentTarget as HTMLTextAreaElement).value); setError(''); }} />
-      <DialogActions message={error || invalid || blocked || pasteLine(servers)} tone={error || (invalid && text.trim()) || blocked ? 'error' : 'muted'}>
-        <Button variant="secondary" onClick={props.onClose}>Cancel</Button>
-        <Button variant="primary" busy={busy} disabled={Boolean(invalid || blocked)} onClick={save}>Add</Button>
-      </DialogActions>
+        value={text} onInput={(event) => { setText((event.currentTarget as HTMLTextAreaElement).value); form.clear(); }} />
+      <FormFoot form={form} label="Add" onSubmit={save} onCancel={props.onClose} disabled={Boolean(invalid || blocked)}
+        note={invalid || blocked || pasteLine(servers)} warn={Boolean((invalid && text.trim()) || blocked)} />
     </>
   );
 }
@@ -200,8 +174,7 @@ const NO_MAIL: MailFields = { address: '', password: '', imapHost: '', imapPort:
 
 function MailForm(props: { onClose: () => void }) {
   const [fields, setFields] = useState(NO_MAIL);
-  const [error, setError] = useState('');
-  const [busy, run] = useBusy();
+  const form = useSubmit();
   const { blocked, entry } = mailEntry(fields);
   const input = (key: keyof MailFields, id: string, label: string, more: { type?: string; placeholder?: string } = {}) => (
     <>
@@ -209,29 +182,36 @@ function MailForm(props: { onClose: () => void }) {
       <input id={id} class="input" autocomplete="off" spellcheck={false} {...more} value={fields[key]} onInput={(event) => setFields({ ...fields, [key]: valueOf(event) })} />
     </>
   );
-  const save = () => void run(async () => {
-    setError('');
-    try {
-      const address = fields.address.trim();
-      const password = `secret://${await storeKey(address, 'password', fields.password, `Password of the mailbox ${address} (Settings › Apps).`)}`;
-      await editConnectors('mail.json', (text) => withEntry('mail.json', text, address, { ...entry, password }));
-      props.onClose();
-    } catch (failure) { setError(errorText(failure)); }
+  const save = () => void form.submit(async () => {
+    const address = fields.address.trim();
+    const password = `secret://${await storeKey(address, 'password', fields.password, `Password of the mailbox ${address} (Settings › Apps).`)}`;
+    await editConnectors('mail.json', (text) => withEntry('mail.json', text, address, { ...entry, password }));
+    props.onClose();
+  });
+  // Gmail and Outlook / Microsoft 365: the account sign-in in the browser instead of a password (XOAUTH2).
+  const signedIn = mailEntry({ ...fields, password: '-' });
+  const signIn = (kind: 'google' | 'microsoft') => void form.submit(async () => {
+    const address = fields.address.trim();
+    const { secretId } = await rpc.call('apps.mailSignIn', { kind, address });
+    await editConnectors('mail.json', (text) => withEntry('mail.json', text, address, { ...signedIn.entry, signIn: kind, password: `secret://${secretId}` }));
+    props.onClose();
   });
   return (
     <>
       {input('address', 'apps-mail-address', 'Email address', { placeholder: 'name@example.com' })}
-      {input('password', 'apps-mail-password', 'Password (Gmail, iCloud and Yahoo need an app password)', { type: 'password' })}
+      <div class="apps-mail-signin">
+        <span class="muted">Gmail or Outlook: sign in with the account –</span>
+        <Button variant="secondary" busy={form.busy} disabled={Boolean(signedIn.blocked)} onClick={() => signIn('google')}>Sign in with Google</Button>
+        <Button variant="secondary" busy={form.busy} disabled={Boolean(signedIn.blocked)} onClick={() => signIn('microsoft')}>Sign in with Microsoft</Button>
+      </div>
+      {input('password', 'apps-mail-password', 'Or a password (iCloud, Yahoo and Gmail need an app password)', { type: 'password' })}
       <div class="apps-mail-servers">
         <div>{input('imapHost', 'apps-mail-imap', 'IMAP server (optional)', { placeholder: 'found from the address' })}</div>
         <div>{input('imapPort', 'apps-mail-imap-port', 'Port', { placeholder: '993' })}</div>
         <div>{input('smtpHost', 'apps-mail-smtp', 'SMTP server (optional)', { placeholder: 'found from the address' })}</div>
         <div>{input('smtpPort', 'apps-mail-smtp-port', 'Port', { placeholder: '465' })}</div>
       </div>
-      <DialogActions message={error || blocked} tone={error ? 'error' : 'muted'}>
-        <Button variant="secondary" onClick={props.onClose}>Cancel</Button>
-        <Button variant="primary" busy={busy} disabled={Boolean(blocked)} onClick={save}>Connect</Button>
-      </DialogActions>
+      <FormFoot form={form} label="Connect" onSubmit={save} onCancel={props.onClose} note={blocked} disabled={Boolean(blocked)} />
     </>
   );
 }

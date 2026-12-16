@@ -29,7 +29,7 @@ const PINNED = s('pinned', '## Pinned memory (notes that always apply; I check t
 test('volatileDelta: a new session gets every section', () => {
   const all = volatileDelta([NOW_1, PERMS, CHAT], undefined);
   assert.equal(all.text, [NOW_1, PERMS, CHAT].map((part) => part.text).join('\n\n'));
-  assert.deepEqual(Object.keys(all.sections), ['now', 'permissions', 'chat']);
+  assert.deepEqual(Object.keys(all.sections), ['now', 'permissions', 'chat', 'orders'], 'the person\'s words count as held from the start (ONCE)');
   assert.equal(sectionTitle(PINNED), 'Pinned memory');
   assert.equal(sectionTitle(s('x', 'no header')), 'no header');
 });
@@ -42,7 +42,7 @@ test('volatileDelta: resumed – only changed sections in full, one line for the
   const changed = volatileDelta([NOW_2, changedPerms, CHAT, PINNED], unchanged.sections);
   assert.equal(changed.text, [changedPerms.text, PINNED.text, 'No longer current: Current task.'].join('\n\n'));
   assert.ok(!changed.text.includes('Standard: internal'), 'the old permissions are not repeated');
-  assert.deepEqual(Object.keys(changed.sections), ['now', 'permissions', 'chat', 'pinned']);
+  assert.deepEqual(Object.keys(changed.sections), ['now', 'permissions', 'chat', 'pinned', 'orders']);
   const again = volatileDelta([NOW_2, changedPerms, CHAT, PINNED], changed.sections);
   assert.equal(again.text, '', 'nothing changed: nothing to send');
 });
@@ -56,7 +56,7 @@ test('volatileDelta: a section whose builder threw keeps its last record – not
   assert.equal(back.text, '', 'back as it was: nothing to send');
   const fresh = volatileDelta([NOW_1, { name: 'pinned', text: '', failed: true }], undefined);
   assert.equal(fresh.text, NOW_1.text, 'a new session gets no empty failed section');
-  assert.deepEqual(Object.keys(fresh.sections), ['now']);
+  assert.deepEqual(Object.keys(fresh.sections), ['now', 'orders']);
 });
 
 test('sentTo / recordSent: per agent, chat and engine, bound to the session ref', () => {

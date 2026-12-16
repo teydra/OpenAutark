@@ -11,7 +11,7 @@ export const SESSION_END_LINE = 'the system ends the session (restart, shutdown 
 
 interface DesktopStop extends TimerHooks {
   marks: Pick<RunStateMarks, 'by' | 'quit'>;
-  updates: Pick<DesktopUpdates, 'draining' | 'commitQuit'>;
+  updates: Pick<DesktopUpdates, 'phase' | 'commitQuit'>;
   installLockTime(): number | undefined;
   now?(): number;
   cleanup: readonly (() => void)[];
@@ -41,7 +41,7 @@ export function desktopStop(deps: DesktopStop) {
   function requestStop(source: 'person' | 'system' | 'update' = 'person', readyLine?: string): void {
     if (marks.by) return;
     // A failed installer may already have queued a quit. A resumed app must stay live.
-    const drained = updates.draining;
+    const drained = updates.phase === 'drained';
     if (source === 'update' && !drained) {
       log.line('update quit cancelled: installer did not start');
       return;
@@ -94,7 +94,7 @@ export function desktopStop(deps: DesktopStop) {
     // Native installs may close the window before before-quit. Never latch a
     // release on the window itself: an installer failure cancels it immediately.
     beforeUpdate() { nativeUpdate = true; },
-    closing: () => !!marks.by || (nativeUpdate && updates.draining),
+    closing: () => !!marks.by || (nativeUpdate && updates.phase === 'drained'),
     beforeQuit(event: { preventDefault(): void }) {
       if (finished) return;
       event.preventDefault();

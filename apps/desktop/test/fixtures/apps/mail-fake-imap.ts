@@ -1,6 +1,6 @@
 // B-053 track D test fixture: an in-process IMAP server on 127.0.0.1:0 (node:net, plain TCP – the tests pass a TLS
 // seam that returns plain sockets). Enough of RFC 3501 for the client: greeting with or without capabilities,
-// STARTTLS (a no-op upgrade), LOGIN, AUTHENTICATE PLAIN (SASL-IR or continuation), LIST with special-use
+// STARTTLS (a no-op upgrade), LOGIN, AUTHENTICATE PLAIN / XOAUTH2 (SASL-IR or continuation), LIST with special-use
 // attributes, SELECT/EXAMINE, UID SEARCH (ALL FROM TO SUBJECT TEXT X-GM-RAW SEEN UNSEEN FLAGGED UNFLAGGED SINCE
 // BEFORE CHARSET), UID FETCH (ENVELOPE with the subject as a literal, FLAGS, INTERNALDATE, RFC822.SIZE, BODY[]
 // partial), FETCH by sequence, UID STORE, UID MOVE / COPY / EXPUNGE, APPEND (synchronizing or LITERAL+), CREATE,
@@ -17,6 +17,8 @@ export interface FakeMessage { uid: number; flags: Set<string>; raw: Buffer; dat
 export interface FakeFolder { name: string; attrs: string[]; uidValidity: number; uidNext: number; messages: FakeMessage[] }
 export interface FakeImapOptions {
   user?: string; password?: string;
+  /** The one access token AUTHENTICATE XOAUTH2 accepts (default 'good-token'); a wrong one gets "+ <error json>", then NO. */
+  token?: string;
   /** Capabilities (default: IMAP4rev1 LITERAL+ SASL-IR AUTH=PLAIN MOVE UIDPLUS IDLE SPECIAL-USE). */
   caps?: string[];
   /** Capabilities only after CAPABILITY (not in the greeting). */
@@ -78,6 +80,8 @@ function tokens(text: string): string[] {
 export class FakeImap {
   readonly folders = new Map<string, FakeFolder>();
   readonly log: string[] = [];
+  /** The bearer tokens AUTHENTICATE XOAUTH2 brought, in order. */
+  readonly bearers: string[] = [];
   readonly sockets = new Set<Socket>();
   private readonly server: Server;
   private readonly idlers = new Map<Socket, { tag: string; folder: string }>();
@@ -159,7 +163,7 @@ export class FakeImap {
         }
         const full = line + part;
         line = '';
-        if (pendingAuth) { const tag = pendingAuth; pendingAuth = undefined; this.finishAuth(socket, tag, full); continue; }
+        if (pendingAuth) { const tag = pendingAuth; pendingAuth = this.finishAuth(socket, tag, full) ? tag : undefined; continue; }
         if (this.idlers.has(socket)) { if (full === 'DONE') { const { tag } = this.idlers.get(socket)!; this.idlers.delete(socket); socket.write(`${tag} OK IDLE done\r\n`); } continue; }
         const r = this.command(socket, full);
         if (r === 'auth') pendingAuth = full.split(' ')[0];
@@ -167,8 +171,18 @@ export class FakeImap {
     });
   }
 
-  private finishAuth(socket: Socket, tag: string, b64: string): void {
-    const [, user, password] = Buffer.from(b64, 'base64').toString('utf8').split('\u0000');
+  /** PLAIN or XOAUTH2 (told apart by the decoded text); 'auth' when it waits for the client's empty line after an error challenge. */
+  private finishAuth(socket: Socket, tag: string, b64: string): 'auth' | undefined {
+    if (b64 === '') { socket.write(this.refuse(socket, tag)); return undefined; } // the empty answer to an XOAUTH2 error
+    const text = Buffer.from(b64, 'base64').toString('utf8');
+    const oauth = /^user=([^\u0001]*)\u0001auth=Bearer ([^\u0001]*)\u0001\u0001$/.exec(text);
+    if (oauth) {
+      this.bearers.push(oauth[2]);
+      if (oauth[1] === (this.opts.user ?? 'me@example.com') && oauth[2] === (this.opts.token ?? 'good-token')) { socket.write(`${tag} OK [CAPABILITY ${this.caps.join(' ')}] logged in\r\n`); return undefined; }
+      socket.write(`+ ${Buffer.from('{"status":"400","schemes":"Bearer","scope":"https://mail.google.com/"}').toString('base64')}\r\n`);
+      return 'auth';
+    }
+    const [, user, password] = text.split('\u0000');
     socket.write(!this.opts.refusePlain && this.checkLogin(user, password) ? `${tag} OK [CAPABILITY ${this.caps.join(' ')}] logged in\r\n` : this.refuse(socket, tag));
   }
 
@@ -199,7 +213,7 @@ export class FakeImap {
       case 'LOGOUT': socket.write('* BYE bye\r\n'); okLine(); socket.end(); return;
       case 'LOGIN': socket.write(this.checkLogin(args[0], args[1]) ? `${tag} OK logged in\r\n` : this.refuse(socket, tag)); return;
       case 'AUTHENTICATE':
-        if (args[1]) { this.finishAuth(socket, tag, args[1]); return; }
+        if (args[1]) return this.finishAuth(socket, tag, args[1]);
         socket.write('+ \r\n');
         return 'auth';
       case 'LIST':

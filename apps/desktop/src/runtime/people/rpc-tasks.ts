@@ -16,23 +16,20 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Person } from '../../shared/model/people.ts';
-import { TASK_KINDS, type TaskFilter, type TaskStatus, type TaskView } from '../../shared/model/tasks.ts';
-import type { TaskPatch } from '../tasks/service.ts';
+import type { TaskFilter, TaskView } from '../../shared/model/tasks.ts';
+import { newTaskFields, taskFields } from '../tasks/fields.ts';
 import { formsOf } from '../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer } from '../tasks/decline.ts';
-import { bad, capJson, id, input, notFound, onlyKeys, optBool, optId, oneOf, optNum, optObj, optOneOf, optStrings, optText, text, type Obj } from '../rpc/params.ts';
+import { bad, capJson, id, input, notFound, onlyKeys, optId, optNum, optOneOf, optText, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { addLine } from '../tasks/line.ts';
 import { attachmentsOf } from '../rpc/handlers/chats.ts';
 import { LINE_KEYS, lineOf } from '../rpc/handlers/task-center.ts';
+import { filterOf as taskFilter } from '../rpc/handlers/tasks.ts';
 import { chatAccess, readsTask, uploadedBy } from './access.ts';
 import { realId, viewTaskFor } from './perspective.ts';
 import { caller } from './rpc-base.ts';
 import { mayChange } from './task-rules.ts';
-
-const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
-const MAX_NOTES = 50_000;
-const MAX_MINUTES = 24 * 60;
 
 function readable(ctx: HandlerContext, person: Person, taskId: string): TaskView {
   const task = ctx.services.tasks.get(taskId);
@@ -54,17 +51,8 @@ function toOf(person: Person, o: Obj): string {
 }
 
 function filterOf(person: Person, params: unknown): TaskFilter {
-  const o = input(params);
-  onlyKeys(o, ['conversationId', 'status', 'assigneeKind', 'assigneeId', 'spaceId', 'search', 'includeSteps', 'limit', 'completedSince']);
-  const status = optStrings(o, 'status', { maxItems: STATUSES.length, max: 20 });
-  if (status?.some((value) => !(STATUSES as readonly string[]).includes(value))) bad('status', STATUSES.join(', '));
-  const assigneeId = optId(o, 'assigneeId');
-  return {
-    conversationId: optId(o, 'conversationId'), status: status as TaskStatus[] | undefined, assigneeKind: optOneOf(o, 'assigneeKind', ['team', 'agent', 'human'] as const),
-    assigneeId: assigneeId === undefined ? undefined : realId(person.id, assigneeId), search: optText(o, 'search', { max: 200, allowEmpty: true }),
-    includeSteps: optBool(o, 'includeSteps'), limit: optNum(o, 'limit', { min: 1, max: 1000 }), completedSince: optNum(o, 'completedSince', { min: 0 }),
-    readableByPerson: person.id,
-  };
+  const filter = taskFilter(params, ['conversationId', 'status', 'assigneeKind', 'assigneeId', 'spaceId', 'search', 'includeSteps', 'limit', 'completedSince']);
+  return { ...filter, assigneeId: filter.assigneeId && realId(person.id, filter.assigneeId), readableByPerson: person.id };
 }
 
 export function registerPersonTasks(table: HandlerTable): void {
@@ -88,15 +76,10 @@ export function registerPersonTasks(table: HandlerTable): void {
     const chat = conversationId ? ctx.services.chats.get(conversationId) : undefined;
     const reads = chat ? chatAccess(ctx.services.db, person.id, chat) : undefined;
     if (conversationId && !reads) notFound('Chat', { conversationId }); // the chat it is started from – its origin; the task never enters it
-    const parentId = optId(o, 'parentId');
-    if (parentId) readable(ctx, person, parentId);
-    const priority = optNum(o, 'priority', { min: 0, max: 2 });
+    const fields = newTaskFields(o);
+    if (fields.parentId) readable(ctx, person, fields.parentId);
     const view = await ctx.services.tasks.createTo({
-      ...(conversationId ? { conversationId } : {}), kind: optOneOf(o, 'kind', TASK_KINDS), minutes: optNum(o, 'minutes', { min: 1, max: MAX_MINUTES }),
-      title: text(o, 'title', { max: 300 }), notes: optText(o, 'notes', { max: MAX_NOTES, allowEmpty: true, multiline: true }),
-      plan: optStrings(o, 'plan', { maxItems: 20, max: 300 }), at: optNum(o, 'at', { min: 0 }),
-      priority: priority === undefined ? undefined : ([0, 1, 2] as const)[priority], doneWhen: optText(o, 'doneWhen', { max: 2000, multiline: true }),
-      parentId, clientId: optText(o, 'clientId', { max: 100 }), createdBy: person.id,
+      ...fields, ...(conversationId ? { conversationId } : {}), clientId: optText(o, 'clientId', { max: 100 }), createdBy: person.id,
     }, toOf(person, o));
     return viewTaskFor(ctx.services, person.id, view);
   });
@@ -118,16 +101,8 @@ export function registerPersonTasks(table: HandlerTable): void {
     const task = changeable(readable(ctx, person, id(o)), person);
     const raw = input(o.patch);
     onlyKeys(raw, ['title', 'notes', 'at', 'minutes', 'priority', 'doneWhen', 'plan', 'status', 'parentId'], 'patch');
-    const patch: TaskPatch = {};
-    if ('title' in raw) patch.title = text(raw, 'title', { max: 300 });
-    if ('notes' in raw) patch.notes = optText(raw, 'notes', { max: MAX_NOTES, allowEmpty: true, multiline: true }) ?? '';
-    if ('at' in raw) patch.at = optNum(raw, 'at', { min: 0 }) ?? null;
-    if ('minutes' in raw) patch.minutes = optNum(raw, 'minutes', { min: 1, max: MAX_MINUTES }) ?? null;
-    if ('parentId' in raw) { const quest = optId(raw, 'parentId'); if (quest) readable(ctx, person, quest); patch.parentId = quest ?? null; }
-    if ('priority' in raw) { const value = optNum(raw, 'priority', { min: 0, max: 2 }) ?? 0; patch.priority = ([0, 1, 2] as const)[value]; }
-    if ('doneWhen' in raw) patch.doneWhen = optText(raw, 'doneWhen', { max: 2000, multiline: true });
-    if ('plan' in raw) patch.plan = optStrings(raw, 'plan', { maxItems: 20, max: 300 }) ?? [];
-    if (optOneOf(raw, 'status', ['open'] as const)) patch.status = 'open';
+    const patch = taskFields(raw);
+    if (patch.parentId) readable(ctx, person, patch.parentId);
     return viewTaskFor(ctx.services, person.id, ctx.services.tasks.update(task.id, patch, person.id, optNum(o, 'rev', { min: 0 })));
   });
   table.addPerson('tasks.give', async (params, ctx) => {
