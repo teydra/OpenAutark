@@ -17,7 +17,7 @@ import { CHAT_ID_PROPERTY, json, text } from '../types.ts';
 import { noteTurnRead, readThrough } from '../../chat/turn-reads.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { directPair, type Message } from '../../../shared/model/chat.ts';
-import { authorName, defineTool, internal, resolveChat, viewTitle } from './util.ts';
+import { authorName, defineTool, internal, parseWhen, resolveChat, viewTitle } from './util.ts';
 import { chatUpdateTools } from './chat-update.ts';
 import { chatRoomTools } from './chat-rooms.ts';
 import { chatMessageTools } from './chat-messages.ts';
@@ -26,6 +26,7 @@ import { readLines } from './chat-lines.ts';
 import { searchChats } from './chat-search.ts';
 import { whole } from '../outputs.ts';
 import { CHAT_DAYS } from '../../context/delta.ts';
+import { profileZone } from '../../context/time.ts';
 
 /** What one read shows at most; the rest is named with where it goes on. */
 export const READ_CHARS = 12_000;
@@ -86,13 +87,15 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
     }
     let afterSeq = args.afterSeq;
     if (args.from !== undefined) {
-      const at = Date.parse(args.from);
-      if (Number.isNaN(at)) return text(`"${args.from}" is no date I can read – e.g. "2026-11-10" or "2026-11-10T14:00".`);
+      // The person's wall time, or the written offset. A year is needed: a bare "27 Oct" would mean the next one to come.
+      const at = /\d{4}/.test(args.from) ? parseWhen(args.from, ctx.services.clock.now(), profileZone(ctx.services)) : undefined;
+      if (at === undefined) return text(`"${args.from}" is no date I can read – e.g. "2026-11-10" or "2026-11-10T14:00".`);
       const first = firstFrom(ctx, conversationId, at);
       if (first === undefined) return text(`No messages from ${args.from} on.`);
-      afterSeq = first - 1;
+      afterSeq = Math.max(afterSeq ?? 0, first - 1); // the date and the page's place both bound it
     }
     let messages: Message[] = ctx.services.chats.messages(conversationId, { beforeSeq: args.beforeSeq, afterSeq, limit });
+    const fetched = messages.length;
     const placed = args.beforeSeq !== undefined || afterSeq !== undefined;
     let older = '';
     if (!placed && messages.length) { // the reach: the last CHAT_DAYS before the newest line
@@ -101,15 +104,24 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
       if (inReach.length < messages.length) older = `(older lines before #${inReach[0]?.seq ?? messages.at(-1)!.seq} are past ${CHAT_DAYS} days: chat.read with from (a date) or beforeSeq)`;
       messages = inReach;
     }
+    const forward = afterSeq !== undefined;
+    const read = readLines(ctx, messages);
+    let cut = 0;
+    const lines = within(read, forward, (left) => {
+      cut = left;
+      return forward
+        ? `(${left} more lines after these: chat.read with afterSeq = the last #seq shown)`
+        : `(${left} older lines left out for space: chat.read with beforeSeq or from)`;
+    });
     if (args.beforeSeq === undefined && args.from === undefined && conversationId === ctx.conversationId) {
       // B-050 round 4: what this read showed of the turn's own chat is seen when the turn ends done (no second turn for it).
+      // Only what it showed: cut for space, at least as many messages as kept lines are there, from the kept end.
+      const kept = read.length - cut;
+      const shown = !cut ? messages : forward ? messages.slice(0, kept) : messages.slice(-kept);
       const cursor = ctx.services.chats.members(conversationId).find((member) => member.memberId === ctx.agent.id && !member.leftAt)?.readSeq ?? 0;
-      noteTurnRead(ctx.services, ctx.runId, conversationId, readThrough(messages, { cursor, limit, afterSeq: args.afterSeq }));
+      // A page that lost lines to age or space is no short page: it covers from its first line only.
+      noteTurnRead(ctx.services, ctx.runId, conversationId, readThrough(shown, { cursor, limit: shown.length < fetched ? shown.length : limit, afterSeq: args.afterSeq }));
     }
-    const forward = afterSeq !== undefined && args.beforeSeq === undefined;
-    const lines = within(readLines(ctx, messages), forward, (left) => (forward
-      ? `(${left} more lines after these: chat.read with afterSeq = the last #seq shown)`
-      : `(${left} older lines left out for space: chat.read with beforeSeq or from)`));
     const all = older && !forward ? [older, ...lines] : lines;
     return text(all.length ? all.join('\n') : 'No messages.');
   },
