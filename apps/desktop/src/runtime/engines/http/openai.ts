@@ -1,5 +1,5 @@
 // OpenAI Responses API engine (also usable with SIWC tokens later).
-// Owns: request shape (instructions = the stable prompt, input items with the live context first, function tools, reasoning.effort + summary,
+// Owns: request shape (the stable prompt as the first input item, then the live context, function tools, reasoning.effort + summary,
 // store:false, stream:true, encrypted reasoning carried between tool rounds) and SSE parsing
 // (reasoning summaries per output item with section breaks, D5). B-078: the agent's temperature goes to models without
 // reasoning. B-083: effort `none` goes on the wire as `reasoning: {effort: 'none'}` (left out, the model reasons at its
@@ -15,6 +15,11 @@ import { HttpEngine, splitInput, type LoopStep } from './base.ts';
 import { HttpEngineError, postJson, readSse } from './common.ts';
 
 const LIMIT_CODES = /usage_limit|rate_limit|insufficient_quota|subscription_sharing_usage/;
+/** A response's usage: all input, the output, and the cached part of the input when the API reports it. */
+function tokensOf(u: Record<string, unknown>) {
+  const cached = isRecord(u.input_tokens_details) ? num(u.input_tokens_details.cached_tokens) : undefined;
+  return { inputTokens: num(u.input_tokens) ?? 0, outputTokens: num(u.output_tokens) ?? 0, ...(cached === undefined ? {} : { cachedInputTokens: cached }) };
+}
 /** The reasoning families – every gpt generation from 5 up (gpt-5 … gpt-9, gpt-10 and later) and the o-series: they take
  *  reasoning.effort, and a temperature only at effort `none`. Fest 22.11.2026: no list of generation numbers, so the next
  *  one is a reasoning model from its first day; gpt-4o, gpt-4.1, gpt-image-…, gpt-realtime and gpt-oss stay outside it. */
@@ -64,11 +69,14 @@ export class OpenAiEngine extends HttpEngine {
       if (part.type === 'text') content.push({ type: 'input_text', text: part.text });
       else content.push({ type: 'input_image', image_url: `data:${part.mime};base64,${await this.image(part.path)}` });
     }
-    const items: unknown[] = [{ role: 'user', content: content.length ? content : [{ type: 'input_text', text: '(continue)' }] }];
+    // The stable prompt rides as the first input item, not as `instructions`: from GPT-6.2 on, top-level
+    // instructions are appended after the input and billed uncached on every request (prompt-caching guide).
+    const items: unknown[] = [];
+    if (input.system.stable) items.push({ role: 'developer', content: [{ type: 'input_text', text: input.system.stable }] });
+    items.push({ role: 'user', content: content.length ? content : [{ type: 'input_text', text: '(continue)' }] });
     const tools = input.tools.map((tool) => ({ type: 'function', name: names.wire(tool.name), description: tool.description, parameters: tool.inputSchema, strict: false }));
     const body: Record<string, unknown> = {
       model: input.model,
-      instructions: input.system.stable,
       store: false, stream: true,
       include: ['reasoning.encrypted_content'],
     };
@@ -105,7 +113,7 @@ export class OpenAiEngine extends HttpEngine {
           const cut = isRecord(data.response) && isRecord(data.response.incomplete_details) ? str(data.response.incomplete_details.reason) : undefined;
           const refused = code === 'cyber_policy' || code === 'content_filter' || cut === 'content_filter' || (code === 'invalid_prompt' && /flagged|usage polic/i.test(String(err.message ?? '')));
           throw new HttpEngineError(refused ? declinedError(code === 'cyber_policy' ? 'cyber' : undefined) : { code: 'internal', message: type === 'response.incomplete' ? 'The model response was cut off.' : 'The model could not complete this turn.' },
-            u ? { inputTokens: num(u.input_tokens) ?? 0, outputTokens: num(u.output_tokens) ?? 0 } : undefined);
+            u ? tokensOf(u) : undefined);
         }
       }
       if (!final) throw new HttpEngineError({ code: 'internal', message: 'The model response did not complete.' });
@@ -122,9 +130,9 @@ export class OpenAiEngine extends HttpEngine {
       const u = isRecord(final.usage) ? final.usage : {};
       // A refusal arrives as its own content part, which is no answer text.
       if (!text && !calls.length && output.some((item) => Array.isArray(item.content) && item.content.some((part) => isRecord(part) && part.type === 'refusal'))) {
-        throw new HttpEngineError(declinedError(), { inputTokens: num(u.input_tokens) ?? 0, outputTokens: num(u.output_tokens) ?? 0 });
+        throw new HttpEngineError(declinedError(), tokensOf(u));
       }
-      return { text, calls, done: calls.length === 0, usage: { inputTokens: num(u.input_tokens) ?? 0, outputTokens: num(u.output_tokens) ?? 0 }, structured: input.outputSchema ? tryJson(text.trim()) : undefined };
+      return { text, calls, done: calls.length === 0, usage: tokensOf(u), structured: input.outputSchema ? tryJson(text.trim()) : undefined };
     };
 
     const addResults = (results: Array<{ id: string; name: string; output: ToolOutput }>) => {
