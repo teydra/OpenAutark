@@ -21,10 +21,11 @@ function placeOf(folder: string): string {
   return `company/${area[1]}/${id ?? area[2]}${area[3]}`;
 }
 
-/** The instant `validTo` names: a bare date is its midnight in the person's zone; NaN when it is no date. */
+/** The instant `validTo` names: a bare date is its midnight in the person's zone; NaN when it is no ISO date of a real day. */
 function instantOf(value: string, services: RuntimeServices): number {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return Date.parse(value);
-  return isLocalDate(value) ? wallTime(value, 0, profileZone(services)) : NaN;
+  const day = /^\d{4}-\d{2}-\d{2}(?=$|[T ])/i.exec(value)?.[0];
+  if (!isLocalDate(day)) return NaN; // Date.parse alone turns 31 February into 2 March
+  return value === day ? wallTime(day, 0, profileZone(services)) : Date.parse(value);
 }
 
 const PATH = { type: 'string', minLength: 1, maxLength: 512 } as const;

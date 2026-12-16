@@ -9,9 +9,9 @@ import { externalMarker } from '../../shared/text/external.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
 import type { Row } from '../db/database.ts';
 import { SECRET_WHERE, catalogEntries, catalogLine } from '../secrets/metadata.ts';
-import { dayName, profileZone } from '../context/time.ts';
+import { dayName, fullDateTime, profileZone } from '../context/time.ts';
 import '../contracts/agent-core.ts';
-import { itemOfEntry, type MemoryTree } from './memory-tree.ts';
+import { holdsAt, itemOfEntry, type MemoryTree } from './memory-tree.ts';
 import { RANGE_NOTE } from './tagger.ts';
 import { answerOf, partOf } from './search.ts';
 
@@ -56,16 +56,23 @@ export function chatLines(services: RuntimeServices, agentId: string, conversati
     }).join('\n');
 }
 
-function noteText(services: RuntimeServices, tree: MemoryTree, agentId: string, ref: string): string {
+/** One page of a note. Search hides a note outside its validity; opened by its id it stays readable and every page says so. */
+function openNote(services: RuntimeServices, tree: MemoryTree, agentId: string, ref: string, page?: number): Opened {
   const rel = tree.fileRel(ref);
   const entry = tree.read(rel);
   if (!entry) return gone();
   const item = itemOfEntry(entry);
   const zone = profileZone(services);
-  const head = `${item.title} (note ${rel}; saved ${dayName(item.recordedAt, zone, services.clock.now())}${item.tags.length ? `; tags: ${item.tags.join(', ')}` : ''})`;
+  const now = services.clock.now();
+  const head = `${item.title} (note ${rel}; saved ${dayName(item.recordedAt, zone, now)}${item.tags.length ? `; tags: ${item.tags.join(', ')}` : ''})`;
   const range = RANGE_NOTE.exec(rel);
   const lines = range ? `\n\nThe chat lines then:\n${chatLines(services, agentId, range[1], Number(range[2]), Number(range[3]))}` : '';
-  return `${head}\n${item.description ? `${item.description}\n` : ''}\n${item.body}${lines}`;
+  const opened = paged(`${head}\n${item.description ? `${item.description}\n` : ''}\n${item.body}${lines}`, page);
+  if (holdsAt(item, now)) return opened;
+  const when = [['from', item.validFrom], ['until', item.validTo]] as const;
+  const interval = when.flatMap(([word, at]) => (at === undefined ? [] : [`${word} ${fullDateTime(at, zone)}`])).join(' ');
+  const state = item.validTo !== undefined && now >= item.validTo ? 'EXPIRED' : 'NOT YET VALID';
+  return { ...opened, text: `${state}, not current (valid ${interval})\n${opened.text}` };
 }
 
 /** Opens one hit of the search (or a skill by its bare name) for `agentId`. */
@@ -97,7 +104,7 @@ export function openKnowledge(services: RuntimeServices, tree: MemoryTree, agent
     const file = home ? services.agentCore!.homes!.instructionsIn(home).find((item) => item.route === value) : undefined;
     return file ? paged(`${externalMarker({ kind: 'project', folder: 'my home project' })}\n\n${file.text}`, page) : gone();
   }
-  if (prefix === 'note' || (prefix !== 'skill' && /\.md$/i.test(id))) return paged(noteText(services, tree, agentId, prefix === 'note' ? value : id), page);
+  if (prefix === 'note' || (prefix !== 'skill' && /\.md$/i.test(id))) return openNote(services, tree, agentId, prefix === 'note' ? value : id, page);
   const name = prefix === 'skill' ? value : id;
   const skill = services.skills.get(name, agentId) ?? gone();
   const opened = paged(skill.body, page);
