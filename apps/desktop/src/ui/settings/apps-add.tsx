@@ -190,22 +190,19 @@ function MailForm(props: { onClose: () => void }) {
   });
   // Gmail and Outlook / Microsoft 365: the account sign-in in the browser instead of a password (XOAUTH2).
   const signedIn = mailEntry({ ...fields, password: '-' });
-  const signIn = (kind: 'google' | 'microsoft') => void run(async () => {
-    setError('');
-    try {
-      const address = fields.address.trim();
-      const { secretId } = await rpc.call('apps.mailSignIn', { kind, address });
-      await editConnectors('mail.json', (text) => withEntry('mail.json', text, address, { ...signedIn.entry, signIn: kind, password: `secret://${secretId}` }));
-      props.onClose();
-    } catch (failure) { setError(errorText(failure)); }
+  const signIn = (kind: 'google' | 'microsoft') => void form.submit(async () => {
+    const address = fields.address.trim();
+    const { secretId } = await rpc.call('apps.mailSignIn', { kind, address });
+    await editConnectors('mail.json', (text) => withEntry('mail.json', text, address, { ...signedIn.entry, signIn: kind, password: `secret://${secretId}` }));
+    props.onClose();
   });
   return (
     <>
       {input('address', 'apps-mail-address', 'Email address', { placeholder: 'name@example.com' })}
       <div class="apps-mail-signin">
         <span class="muted">Gmail or Outlook: sign in with the account –</span>
-        <Button variant="secondary" busy={busy} disabled={Boolean(signedIn.blocked)} onClick={() => signIn('google')}>Sign in with Google</Button>
-        <Button variant="secondary" busy={busy} disabled={Boolean(signedIn.blocked)} onClick={() => signIn('microsoft')}>Sign in with Microsoft</Button>
+        <Button variant="secondary" busy={form.busy} disabled={Boolean(signedIn.blocked)} onClick={() => signIn('google')}>Sign in with Google</Button>
+        <Button variant="secondary" busy={form.busy} disabled={Boolean(signedIn.blocked)} onClick={() => signIn('microsoft')}>Sign in with Microsoft</Button>
       </div>
       {input('password', 'apps-mail-password', 'Or a password (iCloud, Yahoo and Gmail need an app password)', { type: 'password' })}
       <div class="apps-mail-servers">
