@@ -101,7 +101,7 @@ function unseenMissed(call: RecentCall, state: CallState, seenAt: number): boole
  * The list: one entry per chat (its newest call), in day sections newest first; a running or ringing call heads Today.
  * `title` names a chat as the person sees it (the search filters by it).
  */
-export function callSections(calls: readonly RecentCall[], chatOf: (id: string) => ListChat | undefined, now: number, options: { seenAt: number; query?: string; title: (id: string, call: RecentCall) => string }): CallSection[] {
+export function callSections(calls: readonly RecentCall[], chatOf: (id: string) => ListChat | undefined, now: number, options: { seenAt: number; rooms?: readonly ListChat[]; query?: string; title: (id: string, call: RecentCall) => string }): CallSection[] {
   const byChat = new Map<string, RecentCall[]>();
   for (const call of [...calls].sort((a, b) => b.startedAt - a.startedAt)) {
     const list = byChat.get(call.conversationId);
@@ -114,6 +114,7 @@ export function callSections(calls: readonly RecentCall[], chatOf: (id: string) 
     if (query && !options.title(conversationId, last).toLowerCase().includes(query)) continue;
     const record = recordOf(last);
     const state = callState(record, now);
+    if (state === 'running' && options.rooms?.some((room) => room.id === conversationId)) continue; // one Join, on the meeting card
     entries.push({
       conversationId, variant: variantOf(chatOf(conversationId), last), count: list.length, last, state,
       line: itemLine(record, now), incoming: !!record.ring, unseen: list.some((call) => unseenMissed(call, callState(recordOf(call), now), options.seenAt)),
@@ -132,7 +133,7 @@ export function callSections(calls: readonly RecentCall[], chatOf: (id: string) 
 }
 
 /** The person's 1:1s and groups with no call in the list – rows to call from (rooms, archived and system chats and task rooms stay out). */
-export function notCalledYet(chats: readonly ListChat[], calls: readonly RecentCall[], options: { query?: string; title: (chat: ListChat) => string }): ListChat[] {
+export function notCalledYet<T extends ListChat>(chats: readonly T[], calls: readonly RecentCall[], options: { query?: string; title: (chat: T) => string }): T[] {
   const called = new Set(calls.map((call) => call.conversationId));
   const query = options.query?.trim().toLowerCase() ?? '';
   return chats.filter((chat) => !called.has(chat.id) && !chat.archivedAt && !chat.settings.system && !chat.task && chat.settings.room !== true

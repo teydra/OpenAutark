@@ -251,7 +251,6 @@
 .calls-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: auto; padding: 32px 24px; text-align: center; }
 .calls-empty > p { max-width: 300px; margin: 0 0 8px; }
 .calls-empty-disc { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--hover); color: var(--muted); }
-.calls-new-button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border: 0; border-radius: 20px; background: var(--text); color: var(--surface); font: inherit; font-weight: 600; cursor: pointer; }
 
 /* ---------------------------------------------------------------- the call bubble's summary (§2.7) */
 .call-summary { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 12px 8px 54px; list-style: none; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }

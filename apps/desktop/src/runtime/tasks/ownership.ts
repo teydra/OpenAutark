@@ -22,7 +22,7 @@ import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.
 import { AUTOMATIC_REASONS } from '../agents/restart-guard.ts';
 import { isOutage } from '../agents/outages.ts';
 import { KvRepo } from '../store/kv.ts';
-import { backgroundRunning, recoverBackground } from '../tools/builtin/command.ts';
+import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/command.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';
@@ -174,6 +174,8 @@ export class TaskOwnership implements OwnershipService {
   /** Rows that arrive or change (from here or another PC) with no owner that can work on them get one; returns the stop. */
   start(): () => void {
     this.off ??= this.s.bus.on('task.upserted', (task) => {
+      // Round 18: the person's Stop (a pause) or a drop ends the task's background commands; they wake nobody then
+      if (task.status === 'dropped' || isPaused(task)) stopBackgroundOf(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped');
       if (isFinished(task.status)) return;
       if (task.assigneeKind === 'team' || (task.assigneeKind === 'agent' && task.assigneeId && !this.active(task.assigneeId))) this.owner(task);
     });

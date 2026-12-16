@@ -52,7 +52,7 @@ test('openrouter: a cut-off answer keeps its reported cost; other servers never 
   t.after(() => cut.server.close());
   const result = await cut.engine.run(turnInput({ account: cut.acc, model: 'm', tools: [] }).input);
   assert.equal(result.error?.message, 'The model response was cut off.');
-  assert.deepEqual(result.usage, { inputTokens: 9, outputTokens: 4, costUsd: 0.0007 });
+  assert.deepEqual(result.usage, { inputTokens: 18, outputTokens: 8, costUsd: 0.0014 }); // the one continuation was cut off too
 
   const other = await setup('compatible', (_req, res) => sendSse(res, [chunk({ content: 'ok' }, 'stop'), usage(5, 1, { cost: 99 }), '[DONE]']));
   t.after(() => other.server.close());

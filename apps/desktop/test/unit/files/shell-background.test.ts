@@ -51,7 +51,7 @@ test('background: returns at once, survives the turn, wakes its task with exit c
   assert.equal(wakes.length, 1);
   const [wake] = wakes;
   assert.deepEqual([wake.agentId, wake.taskId, wake.reason], ['ag_anton', 'task_build', 'schedule']);
-  assert.match(wake.note!, /^My background command "npm test" ended – exit 3\n/);
+  assert.match(wake.note!, /^My background command "npm test" \(bg_\w+\) ended – exit 3\n/);
   assert.match(wake.note!, /line 30$/);
   assert.doesNotMatch(wake.note!, /line 5\n/, 'only the last lines');
   assert.equal(backgroundRunning('ag_anton', 'task_build'), false);

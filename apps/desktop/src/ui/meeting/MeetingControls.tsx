@@ -4,7 +4,7 @@
 import type { VNode } from 'preact';
 import { AudioPicker } from '../calls/AudioPicker.tsx';
 import { audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRoute } from '../calls/phone-route.ts';
-import { callShare, canShare, stopShare, toggleShare } from '../chat/call/call-view.ts';
+import { callShare, canShare, toggleShare } from '../chat/call/call-view.ts';
 import { setCallMuted } from '../chat/call/mute.ts';
 import type { IconName } from '../lib/icons.tsx';
 import { Icon } from '../lib/ui.tsx';
@@ -39,13 +39,13 @@ export function Controls(props: { conversationId: string; phone: boolean; muted:
       {!props.phone && canShare('camera') && ( // v2: a phone shows no camera tiles, so it has no camera button
         <Control
           icon={share === 'camera' ? 'video-camera' : 'video-camera-slash'} label={share === 'camera' ? 'Turn camera off' : 'Turn camera on'} word="Camera" on={share === 'camera'}
-          onClick={() => { if (share === 'camera') stopShare(conversationId); else void toggleShare(conversationId, 'camera'); }}
+          onClick={() => void toggleShare(conversationId, 'camera')}
         />
       )}
       {canShare('screen') && (
         <Control
           icon="monitor-arrow-up" label={share === 'screen' ? 'Stop sharing' : 'Share screen'} word="Share" on={share === 'screen'}
-          onClick={() => { if (share === 'screen') stopShare(conversationId); else void toggleShare(conversationId, 'screen'); }}
+          onClick={() => void toggleShare(conversationId, 'screen')}
         />
       )}
       {next && <Control icon={routes?.current === 'speaker' ? 'speaker-high' : 'phone'} label={routeToggleHint(routes)} word={audioControlLabel(routes)} on={routes?.current === 'speaker'} onClick={() => setPhoneRoute(next)} />}

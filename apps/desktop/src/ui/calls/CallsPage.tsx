@@ -1,16 +1,5 @@
-// 3.1.91 (owner 07.12.2026 21:13: "auf der Phone Call-Seite alle Calls … so Balken sind für die Chats … daneben kann man
-// auch noch mal anrufen"; Felix's CALLS-PAGE.md, mocks calls-phone.png / calls-desktop.png): the Calls destination
-// (#/calls – a phone tab and a rail item). 3.1.184 (owner 10.12.2026): the page is "Meetings" – the rooms first, each a
-// card with who is in and Join (a tap on the card opens its meeting screen, meeting/MeetingView.tsx), and "+ New
-// meeting". Below, compact: the calls. One entry per chat with calls, newest first in day sections (calls-list-model.ts):
-// a group chat is a grey bar, a 1:1 a plain row, both with the same parts – face, name (" · 3" calls), the call item's own
-// words with its direction, and a call button on the right. A tap on the entry opens that chat at its newest call
-// (#/calls/<chatId>: the desktop keeps this list beside it, the phone pushes the chat with Back to Calls); the button calls
-// that chat again (the call sheet's main button's path, startScoped). A live call shows Join (or Open where this device
-// talks), a ringing one Accept. The 1:1s and groups nobody called yet follow, so anyone can be called from here. The header's New
-// call opens the call sheet for the whole company. Showing the page counts its missed calls as seen (the tab's badge).
-// Owns: the page's markup and header. Never: keeps calls (calls-list-store.ts), words them (the model), starts audio itself.
-
+// Owns: the Meetings list, history and header. Never: stores calls or starts audio itself.
+// A room opens its meeting. A history entry opens its chat at the newest call.
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -181,14 +170,13 @@ async function createRoom(): Promise<void> {
   } catch (error) { toastError(error, 'Meeting could not be created'); }
 }
 
-/** A computer's main zone while nothing is open beside the Meetings page: what to do there, and the one action. */
+/** The list beside this empty pane already has New meeting. */
 export function MeetingsEmpty() {
   return (
     <div class="main-empty meetings-empty">
       <div class="calls-empty">
         <span class="calls-empty-disc"><Icon name="video-camera" size={30} /></span>
         <p class="muted">Join a meeting or start a new one</p>
-        <button type="button" class="calls-new-button" onClick={() => { void createRoom(); }}><Icon name="plus" size={16} /> New meeting</button>
       </div>
     </div>
   );
@@ -205,12 +193,9 @@ export function CallsPage() {
   const current = route.value;
   const selectedChat = current.view === 'calls' ? current.chat : undefined;
   const nameOf = (id: string, fallback: string) => { const chat = chats.get(id); return chat ? chatTitle(chat) : fallback; };
-  const others = notCalledYet(conversations.value, calls ?? [], { query, title: (chat) => nameOf(chat.id, '') }) as ConversationSummary[];
+  const others = notCalledYet(conversations.value, calls ?? [], { query, title: chatTitle });
   const rooms = roomList(conversations.value, { query, title: meetingName });
-  const history = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title) });
-  // a running meeting is its card above, not a second row with a second Join
-  const sections = history.map((section) => ({ ...section, entries: section.entries.filter((entry) => !(entry.state === 'running' && rooms.some((room) => room.id === entry.conversationId))) }))
-    .filter((section) => section.entries.length);
+  const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title), rooms });
   const empty = calls !== null && !sections.length && !others.length && !rooms.length;
   return (
     <div class="calls-page">
@@ -225,7 +210,6 @@ export function CallsPage() {
             <span class="calls-empty-disc"><Icon name="phone" size={30} /></span>
             <strong>No calls yet</strong>
             <p class="muted">Tap the phone in any chat to call. Every call shows up here.</p>
-            <button type="button" class="calls-new-button" onClick={() => { newCall.value = true; }}><Icon name="phone" size={16} /> New call</button>
           </div>
         ))}
         {sections.map((section) => (

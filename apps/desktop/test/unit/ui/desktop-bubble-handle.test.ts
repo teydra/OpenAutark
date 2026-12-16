@@ -114,8 +114,8 @@ function open(available: boolean) {
   const root = body.appendChild(new Node('div'));
   const view = { key: 'chats', body: null, header: () => ({ title: 'Chats', cells: [{ id: 'add', icon: 'plus', label: 'New chat' }] }) };
   page.act(() => page.render(page.h(page.Sidebar, { view, width: 288, onLiveWidth: () => {} }), root));
-  const fire = (target: Node, type: string, at: { x: number; y: number }, detail = 1) => {
-    const event: Fired = { type, target, button: 0, isPrimary: true, pointerId: 1, clientX: at.x, clientY: at.y, detail };
+  const fire = (target: Node, type: string, at: { x: number; y: number }, detail = 1, pointerId = 1) => {
+    const event: Fired = { type, target, button: 0, isPrimary: true, pointerId, clientX: at.x, clientY: at.y, detail };
     page.act(() => { for (const handler of target.handlers.filter((h) => h.type === type)) { event.currentTarget = target; handler.run.call(target, event); } });
   };
   const resize = () => page.act(() => { for (const l of listeners.filter((l) => l.type === 'resize')) l.run(); });
@@ -192,4 +192,19 @@ test('the icon: a drag lifted on its own place parks the bubble, lifted elsewher
   fire(handle, 'pointerup', { x: 36, y: 26 });
   fire(handle, 'click', { x: 36, y: 26 });
   assert.deepEqual([...page.sent], ['press']);
+});
+
+test('only the grabbing pointer can finish a drag; lost capture drops instead of parking', () => {
+  const { page, body, fire, unmount } = open(true);
+  const handle = body.byClass('desktop-bubble-handle')[0]!;
+  handle.rect = { left: 12, top: 2, width: 44, height: 44 };
+  const home = { x: 34, y: 24 };
+  fire(handle, 'pointerdown', home);
+  fire(handle, 'pointermove', { x: 34, y: 120 });
+  fire(handle, 'pointerup', home, 1, 2);
+  assert.deepEqual([...page.sent], ['pull']);
+  fire(handle, 'lostpointercapture', home);
+  fire(handle, 'pointerup', home);
+  unmount();
+  assert.deepEqual([...page.sent], ['pull', 'drop']);
 });

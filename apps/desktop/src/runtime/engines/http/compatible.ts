@@ -223,7 +223,7 @@ export class CompatibleEngine extends HttpEngine {
       }
       messages.push(assistant);
       if (finish === 'content_filter' && !list.length) throw new HttpEngineError(declinedError(), usage);
-      if (finish === 'length' && !list.length) throw new HttpEngineError({ code: 'internal', message: 'The model response was cut off.' }, usage);
+      if (finish === 'length' && !list.length) return { text, calls: [], done: false, cut: true, usage }; // base.ts asks once to go on
       return { text, calls: list, done: list.length === 0, usage, structured: input.outputSchema ? tryJson(text.trim()) : undefined };
     };
 
