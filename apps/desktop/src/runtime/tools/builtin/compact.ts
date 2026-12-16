@@ -5,7 +5,7 @@
 import type { ToolDef } from '../types.ts';
 import { text } from '../types.ts';
 import { threadKey } from '../../../shared/model/origin.ts';
-import { applyFold, HANDOVER_CHARS, HOW_TO_COMPACT, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
+import { applyFold, HANDOVER_CHARS, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
 import { contextItems, itemText, originalItem } from '../../context/items.ts';
 import { defineTool, internal } from './util.ts';
 
@@ -19,7 +19,7 @@ const compact = defineTool<FoldChange>({
   inputSchema: {
     type: 'object',
     properties: {
-      handover: { type: 'string', maxLength: HANDOVER_CHARS, description: 'Replaces everything before now.' },
+      handover: { type: 'string', maxLength: HANDOVER_CHARS, description: `Replaces everything before now; at least ${MIN_HANDOVER_CHARS} characters.` },
       hideBefore: { ...ID, description: 'Everything older than this item goes …' },
       keep: { ...IDS, description: '… except these.' },
       hide: { ...IDS, description: 'Ids or ranges "id..id" to take out.' },
