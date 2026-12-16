@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  awayText, codeDigits, deviceHint, groupDigits, idHint, incomingWords, joinLine, readCode, typedCode,
+  acceptDeviceLine, awayText, codeDigits, deviceHint, groupDigits, idHint, incomingWords, joinLine, readCode, typedCode,
   COMPANY_ID_HINT, ENTER_CODE_HINT, MY_ID_HINT, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -91,6 +91,11 @@ test('a device asking here: its kind, whose device it becomes, the device it wai
   assert.deepEqual(incomingWords(request({})), { label: 'Pixel 8 asks to join', hint: 'Phone · as a device of the company · accept only if it shows this code' });
   assert.equal(incomingWords(request({ kind: 'personal', deviceKind: 'pc', user: { n: 2, name: 'Anna' } })).hint, 'PC · as Anna’s device · accept only if it shows this code');
   assert.equal(incomingWords(request({ deviceKind: 'web', via: { deviceId: 'dev_t', name: 'Tower' } })).hint, 'Browser · as a device of the company · waits on Tower · accept only if it shows this code');
+});
+
+test('a My ID Accept says what it does, so its box is never empty (2.1.28)', () => {
+  assert.equal(acceptDeviceLine({ name: 'Pixel 8', user: { n: 2, name: 'Anna' } }), 'Adds Pixel 8 as Anna’s device');
+  assert.equal(acceptDeviceLine({ name: ' ' }), 'Adds this device as this person’s device');
 });
 
 test('no join text names one device "the PC" or "your PC"', () => {

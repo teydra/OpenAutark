@@ -114,6 +114,11 @@ export function incomingWords(request: Pick<RemoteIncoming, 'kind' | 'deviceKind
   return { label: `${request.name} asks to join`, hint: hint.filter(Boolean).join(' · ') };
 }
 
+/** A My ID join has nothing to pick, so Accept says what it does: "Adds Pixel 8 as Anna’s device". */
+export function acceptDeviceLine(request: Pick<RemoteIncoming, 'name' | 'user'>): string {
+  return `Adds ${request.name.trim() || 'this device'} as ${request.user?.name.trim() || 'this person'}’s device`;
+}
+
 // ------------------------------------------------------------------ device rows
 
 /** The older rows of a pairing phone that Accept would end for the person picked ('' = me): same name, that person's. */

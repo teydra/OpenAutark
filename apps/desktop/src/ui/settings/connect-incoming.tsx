@@ -5,8 +5,9 @@
 // 4-digit code big – accept only when the new device shows the same. Decline answers at once (remote.decide accept false).
 // Accept (CEO 16.12.2026, task 2.1.28): nobody types a name on either side. A Company ID join opens the accounts of the
 // company as rows to click plus "New person" – one click accepts (remote.decide personId, or newPerson with the name the
-// joining device sent, else its device name; title, role and manager are set later in Team). A My ID join is one Accept
-// button. The device keeps the name it gave (request.name).
+// joining device sent, else its device name; title, role and manager are set later in Team). A My ID join has nothing to
+// pick: one line saying what Accept does ("Adds Pixel 8 as Anna’s device") and the Accept button. The device keeps the
+// name it gave (request.name).
 // Owns: the request row and its one-click Accept. Never: accepts without the person's click, asks for a typed name, or shows keys.
 
 import { useState } from 'preact/hooks';
@@ -20,7 +21,7 @@ import { settings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { act, Row, useBusy } from './controls.tsx';
 import { listTime } from '../lib/format.ts';
-import { incomingWords, replaceable, replaceText } from './connect-text.ts';
+import { acceptDeviceLine, incomingWords, replaceable, replaceText } from './connect-text.ts';
 
 /** The people a device may be accepted as: the caller named as the profile button names them, no removed person, no employer's colleague. */
 const pickable = (): Person[] => withSelf(people.value, settings.value?.profile).filter((person) => person.status !== 'revoked' && !person.fromEmployer);
@@ -83,6 +84,7 @@ function AcceptForm(props: { request: RemoteIncoming; onClose: () => void }) {
           </div>
         </div>
       )}
+      {!company && <div class="field-label">{acceptDeviceLine(request)}</div>}
       {shown.length > 0 && (
         <label class="remote-replace" title="Removes the older rows from the company; such a phone joins again with a code">
           <input type="checkbox" checked={replace} disabled={busy} onChange={(event) => setReplace((event.currentTarget as HTMLInputElement).checked)} /> {replaceText(shown, listTime)}
