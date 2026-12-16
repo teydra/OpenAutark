@@ -113,9 +113,27 @@ test('settings quotes separators on the phone and verifies the value; app comman
   assert.deepEqual(calls[1].args, ['-t', '5', 'shell', 'settings', 'put', 'system', 'example', "'foo '\\'' bar; $(literal)'"]);
   assert.deepEqual(calls[2].args, ['-t', '5', 'shell', 'settings', 'get', 'system', 'example']);
   await merged.maintenance!(S9, { kind: 'apps', action: 'disable', package: 'com.example' }, signal());
-  assert.deepEqual(calls.at(-1)?.args, ['-t', '5', 'shell', 'pm', 'disable-user', '--user', 'current', 'com.example']);
+  assert.deepEqual(calls.at(-1)?.args, ['-t', '5', 'shell', 'pm', 'disable-user', '--user', '0', 'com.example']);
   await assert.rejects(merged.maintenance!(S9, { kind: 'apps', action: 'clear', package: 'pkg; other' }, signal()), /valid Android package/);
   assert.deepEqual(calls.at(-1)?.args, ['devices', '-l']);
+});
+
+test('phone.apps asks the phone for its user as a number: `--user current` lists nothing on Android 10 (S9, 16.12.2026)', async () => {
+  const { calls, merged } = rig((args) => {
+    if (args[0] === 'devices') return ok(READY);
+    if (args.at(-1) === 'get-current-user') return ok('11\n');
+    return ok('package:com.example.one\npackage:com.example.two\n');
+  });
+  const listed = await merged.maintenance!(S9, { kind: 'apps', action: 'list', thirdParty: true }, signal()) as { packages: string[] };
+  assert.deepEqual(listed.packages, ['com.example.one', 'com.example.two']);
+  assert.deepEqual(calls.at(-2)?.args, ['-t', '5', 'shell', 'am', 'get-current-user']);
+  assert.deepEqual(calls.at(-1)?.args, ['-t', '5', 'shell', 'pm', 'list', 'packages', '--user', '11', '-3']);
+});
+
+test('a phone that does not name its user falls back to user 0, never to the word "current"', async () => {
+  const { calls, merged } = rig((args) => ok(args[0] === 'devices' ? READY : args.at(-1) === 'get-current-user' ? 'cmd: not found\n' : ''));
+  await merged.maintenance!(S9, { kind: 'apps', action: 'list' }, signal());
+  assert.deepEqual(calls.at(-1)?.args, ['-t', '5', 'shell', 'pm', 'list', 'packages', '--user', '0']);
 });
 
 test('APK install reads SDK metadata, passes one file argument and refuses paths outside the workspace', async (t) => {
