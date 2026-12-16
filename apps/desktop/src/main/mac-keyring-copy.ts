@@ -4,7 +4,7 @@
 // Owns: launching the signed migration helper, interpreting its status and the box after a refusal. Never sees a password.
 import { spawn, spawnSync } from '../host/child-process.ts';
 import path from 'node:path';
-import { boxPage, specPage, type BoxSpec } from './box-in-window.ts';
+import { boxPage, type BoxSpec } from './box-in-window.ts';
 import { appBundleOf, RELEASE_SIGNING_REQUIREMENT } from './updates/mac-self-update.ts';
 
 export const COPY_HELP_AFTER_MS = 120_000;
@@ -101,10 +101,6 @@ export function deniedBox(reason: 'failed' | 'busy' = 'failed'): BoxSpec {
   return reason === 'busy'
     ? { ...DENIED_BOX, detail: 'Another Autark window is already waiting for macOS. Finish that request, then open Autark again.', hide: [DENIED_BOX.defaultId] }
     : DENIED_BOX;
-}
-
-export function deniedPage(reason: 'failed' | 'busy' = 'failed'): string {
-  return specPage(deniedBox(reason));
 }
 
 /** What the box needs from Electron (main/index.ts passes app and dialog; tests pass fakes). */

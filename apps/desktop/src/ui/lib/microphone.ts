@@ -39,11 +39,6 @@ export interface MicrophoneOptions {
   constraints?: MediaTrackConstraints;
 }
 
-/** The constraints a microphone is opened with: the voice-call set, or (plain) none of the processing. */
-export function microphoneConstraints(plain: boolean | undefined): MediaTrackConstraints {
-  return constraints(plain);
-}
-
 /** Opens the microphone (armed first on the desktop). `onSamples` adds the processing graph; without it only the stream is opened. */
 export async function openMicrophone(onSamples?: SampleListener, options: MicrophoneOptions = {}): Promise<Microphone> {
   const capture = await openCapture({

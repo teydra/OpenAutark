@@ -23,7 +23,7 @@ import { NEXT_FRAME, calendarBuffer, inDayScope, withChanges, type CalendarWindo
 
 export type { CalendarWindow, DayRange };
 /** The window's pure updates (lib/day-window.ts). */
-export { withChanges, withEvent, withoutEvent } from './day-window.ts';
+export { withChanges } from './day-window.ts';
 
 /** The calendar range shown now and what calendar.list returned for it (null: not loaded or not allowed here). */
 export const calendarWindow = signal<CalendarWindow | null>(null);

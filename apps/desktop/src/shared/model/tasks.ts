@@ -209,11 +209,6 @@ export function giverOf(task: Pick<Task, 'createdBy' | 'assignedBy'>): string {
   return task.assignedBy ?? task.createdBy;
 }
 
-/** Whether `who` asked for this task: made it or gave it. An agent passing it on changes its giver, not its asker. */
-export function askedBy(task: Pick<Task, 'createdBy' | 'assignedBy'>, who: string): boolean {
-  return task.createdBy === who || giverOf(task) === who;
-}
-
 /** The repeats a chat's timer block offers (shared/model/repeat.ts reads every form). */
 export const TODO_REPEATS = ['daily', 'weekdays', 'weekly'] as const;
 export type TodoRepeat = (typeof TODO_REPEATS)[number];

@@ -50,11 +50,6 @@ function heldKeyOf(task: TakeTask, held: ReadonlySet<string>): string | undefine
   return line ? [...held].find((key) => key.startsWith(line) && /^\d+$/.test(key.slice(line.length))) : undefined;
 }
 
-/** F07: this to-do's recorder is recording or holds an unsent take. */
-export function holdsTake(task: TakeTask, held: ReadonlySet<string> = heldTakes.value): boolean {
-  return heldKeyOf(task, held) !== undefined;
-}
-
 const DISCARD_TAKE = { title: 'Discard recording?', body: 'It has not been sent yet.', confirmLabel: 'Discard', danger: true };
 
 /** Before a guarded to-do's detail closes, or it is declined or removed: "Discard recording?" – the take goes then. */

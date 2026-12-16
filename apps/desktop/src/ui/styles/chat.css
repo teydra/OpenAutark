@@ -229,8 +229,6 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 @media (pointer: coarse) { .message-tool.icon-button { position: relative; } .message-tool.icon-button::after { content: ''; position: absolute; inset: -10px -4px; } }
 /* B-050: a silent message's struck-through bell; K6: the model a person's message asked for (pin when pinned) */
 .silent-marker { flex: none; opacity: .8; }
-.message-model { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 180px; color: var(--muted); }
-.message-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .important-marker { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .message-failure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; color: var(--danger); font-size: calc(12px * var(--ui-text, 1)); }
 .message-failure.model-limit { display: grid; justify-items: start; gap: 8px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); }

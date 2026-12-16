@@ -122,7 +122,6 @@ select.select:disabled { opacity: var(--disabled-opacity); }
 .chip-caret { opacity: .55; }
 .chip.tone-warn { color: var(--warn); }
 .chip.tone-accent { color: var(--text); font-weight: 500; }
-.chip .sub { color: var(--muted); }
 
 /* spinner (lib/ui.tsx Spinner): a small one is the ring; a page's loader is the logo's Spur (owner 03.12.2026), 2.8 s:
    the dot draws the A in one stroke – up the left leg, over the apex without stopping, down the right one (0.10–1.22 s) –

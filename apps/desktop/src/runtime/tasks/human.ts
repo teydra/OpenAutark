@@ -38,7 +38,7 @@ import { askProblem, becomesTodo, isImportantAsk, type UiBlock } from '../../sha
 import { appTodosOf, textOutsideBlocks, uiBlocksOf } from '../../shared/blocks/parse.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
-import { nextWorkStart, ringAt } from '../../shared/model/day-settings.ts';
+import { ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import type { TaskService } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';

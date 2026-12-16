@@ -1,6 +1,6 @@
 // 23.1.110 (11.12.2026): a PC that comes back writes its old copy – on 11.12. teydra-notebook stamped 57 old task rows
 // at the second it linked (its start-up passes mark old follow-ups sent, its takeover writes an agent's lease) – while the PC that stayed changed the same rows. A version's order is its logical time
-// (stamp.ts compareVersions), not its clock: after the link-up every row keeps what the PC that stayed changed, a read cursor stays where it was, and no agent moves; a change made after the link-up wins as before.
+// (sync/apply.ts newer), not its clock: after the link-up every row keeps what the PC that stayed changed, a read cursor stays where it was, and no agent moves; a change made after the link-up wins as before.
 // Owns: these assertions only. The rig: sync-net.ts (two in-memory PCs on a fake mesh).
 
 import { test } from 'node:test';
@@ -11,7 +11,6 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
 import { RESOURCES } from '../store/helpers.ts';
-import { compareVersions } from '../../../src/shared/stamp.ts';
 import { link, makePc, Net, settle } from './sync-net.ts';
 
 test('a PC that comes back with an old copy never rolls back what the other PC changed meanwhile', async () => {
@@ -63,17 +62,6 @@ test('a PC that comes back with an old copy never rolls back what the other PC c
   b.h.tasks.update(task.id, { title: 'Reopened on B' }, 'human'); // made on what B now holds: it wins everywhere
   await settle();
   for (const pc of [a, b]) assert.equal(pc.h.tasks.get(task.id)?.title, 'Reopened on B', `${pc.id}: a change after the link-up wins`);
-});
-
-test('the version order: the larger logical time, then the later clock, then the stamp; a version from before counts as its clock', () => {
-  const stayed = { v: '1.1.9', at: 2_000, l: 2_050 }; // the PC that stayed: many changes past the old copy
-  const cameBack = { v: '1.5.3', at: 9_000, l: 1_003 }; // later by the clock, made knowing less
-  assert.ok(compareVersions(cameBack, stayed) < 0 && compareVersions(stayed, cameBack) > 0, 'knowing more wins, both ways round');
-  assert.ok(compareVersions({ v: '1.5.4', at: 9_100, l: 2_051 }, stayed) > 0, 'a successor wins');
-  assert.ok(compareVersions({ v: '1.1.10', at: 1_500, l: 2_050 }, stayed) < 0, 'the same logical time: the later clock');
-  assert.ok(compareVersions({ v: '1.1.2', at: 5_000 }, { v: '1.1.1', at: 4_000 }) > 0, 'two versions from before: the later one, as before');
-  assert.ok(compareVersions({ v: '1.5.5', at: 9_000, l: 1_004 }, { v: '1.1.1', at: 1_200 }) < 0, 'a version from before at 1200 beats one made knowing up to 1003');
-  assert.equal(compareVersions(stayed, { ...stayed }), 0);
 });
 
 // Feedback 116E0DB2 (task 23.4.114): an outdated PC takes over the company on its frozen copy. A takeover is the newer row,

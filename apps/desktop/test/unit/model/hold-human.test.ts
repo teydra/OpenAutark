@@ -1,13 +1,12 @@
-// The held strokes of the recorded hand (drag and swipe): seeded paths, exact end points, pace, a drop that is never left.
+// The held strokes of the recorded hand (drag): seeded paths, exact end points, pace, a drop that is never left.
 // Owns: these checks. Never: input, a page or the helpers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planDrag, planSwipe, type HoldOptions } from '../../../src/shared/model/hold-human.ts';
+import { planDrag, type HoldOptions } from '../../../src/shared/model/hold-human.ts';
 import type { Pt, Step } from '../../../src/shared/model/pointer-human.ts';
 
 const from = { x: 21, y: 70 }, to = { x: 560, y: 265 };
 const drag = (options: HoldOptions) => planDrag(from, to, options);
-const swipe = (options: HoldOptions) => planSwipe(from, { x: 3, y: 4 }, 450, options);
 
 function verify(path: readonly Step[], endpoint: Pt) {
   assert.ok(path.length > 0);
@@ -20,14 +19,12 @@ function verify(path: readonly Step[], endpoint: Pt) {
   assert.deepEqual(path.at(-1), { ...endpoint, t: previous });
 }
 
-const cases: [string, (options: HoldOptions) => Step[], Pt][] = [['drag', drag, to], ['swipe', swipe, { x: 291, y: 430 }]];
-for (const [name, plan, expected] of cases) {
+for (const [name, plan, expected] of [['drag', drag, to] as const]) {
   test(name + ': seeded path and exact endpoint', () => {
     const path = plan({ seed: 18 });
     assert.deepEqual(path, plan({ seed: 18 }));
     assert.notDeepEqual(path, plan({ seed: 23 }));
     verify(path, expected);
-    if (name === 'swipe') assert.deepEqual(path, planSwipe(from, [3, 4], 450, { seed: 18 }));
   });
 
   test(name + ': pace rescales the whole duration and changes sampling count', () => {
@@ -66,26 +63,10 @@ test('drag: stationary pickup, progress never reverses or overshoots, and the dr
 
 test('zero, sub-pixel and very short travel', () => {
   assert.deepEqual(planDrag(from, from), [{ ...from, t: 0 }]);
-  assert.deepEqual(planSwipe(from, { x: 0, y: 0 }, 0), [{ ...from, t: 0 }]);
-  assert.deepEqual(planSwipe(from, { x: 1, y: 0 }, .25), [{ x: 21.25, y: 70, t: 0 }]);
   verify(planDrag(from, { x: 22, y: 70 }, { stepMs: 0, pace: .25 }), { x: 22, y: 70 });
-  verify(planSwipe(from, { x: 1, y: 0 }, 1, { stepMs: 0, pace: .25 }), { x: 22, y: 70 });
 });
 
-test('drag known endpoint jumps from unknown start; swipe cannot infer an endpoint from invalid input', () => {
+test('drag known endpoint jumps from unknown start and refuses an invalid target', () => {
   assert.deepEqual(planDrag({ x: NaN, y: 0 }, to), [{ ...to, t: 0 }]);
   assert.throws(() => planDrag(from, { x: NaN, y: 0 }), RangeError);
-  assert.throws(() => planSwipe({ x: NaN, y: 0 }, { x: 1, y: 0 }, 50), RangeError);
-  assert.throws(() => planSwipe(from, { x: 1, y: 0 }, NaN), RangeError);
-  assert.throws(() => planSwipe(from, { x: NaN, y: 0 }, 50), RangeError);
-  assert.throws(() => planSwipe(from, { x: 0, y: 0 }, 50), RangeError);
-});
-
-test('swipe retains measured terminal travel over its final 40 ms', () => {
-  const paths = Array.from({ length: 16 }, (_, seed) => swipe({ seed }));
-  assert.ok(paths.some((path) => {
-    const last = path.at(-1)!, prior = path.find((p) => p.t === last.t - 40);
-    assert.ok(prior, 'explicit release-window anchor');
-    return Math.hypot(last.x - prior.x, last.y - prior.y) > 1;
-  }));
 });

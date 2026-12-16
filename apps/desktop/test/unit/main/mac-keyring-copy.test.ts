@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { askInWindow, type BoxWindow } from '../../../src/main/box-in-window.ts';
-import { awaitMacKeyringCopy, DENIED_BOX, deniedBox, deniedPage, guideOrigin, keychainDenied, waitingPage, type CopyResult, type DeniedStart } from '../../../src/main/mac-keyring-copy.ts';
+import { awaitMacKeyringCopy, DENIED_BOX, deniedBox, guideOrigin, keychainDenied, waitingPage, type CopyResult, type DeniedStart } from '../../../src/main/mac-keyring-copy.ts';
 import { KEYRING_MARKER, finishKeyringCopy, mayCopyKeyring, readMarker } from '../../../src/main/keyring-name.ts';
 import { moveAsideOldProfile } from '../../../src/main/old-profile.ts';
 import { OLD_FOLDER, OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
@@ -142,7 +142,6 @@ test('the box is a page in an ordinary window (a native box made macOS refuse Do
   const askedClosed = askInWindow(closed.window, deniedBox());
   closed.close();
   assert.equal(await askedClosed, DENIED_BOX.cancelId);
-  assert.match(deniedPage(), /e\.key==='Escape'\)location\.href='[^']+1'/, 'Escape is Quit');
 });
 
 function pendingCopy(acceptCopy = () => true) {
@@ -163,8 +162,6 @@ function pendingCopy(acceptCopy = () => true) {
 test('a concurrent request has only Quit and cannot trigger Try again', async () => {
   const box = fakeWindow();
   const result = askInWindow(box.window, deniedBox('busy'));
-  assert.match(deniedPage('busy'), /Another Autark window/);
-  assert.doesNotMatch(deniedPage('busy'), /Try again/);
   box.navigate('https://autark.invalid/pick/0');
   assert.equal(await result, DENIED_BOX.cancelId);
 });

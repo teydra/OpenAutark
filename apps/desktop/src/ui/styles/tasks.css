@@ -12,8 +12,6 @@
 .task-glyph[data-status=dropped] { border-color: var(--line); color: var(--muted); }
 .task-glyph.running { border: 0; color: var(--secondary); }
 
-.task-bar { position: relative; display: block; flex: 1 1 auto; min-width: 48px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--field); } /* --field: the empty track stays visible on the dark surface too (--line nearly vanished there) */
-.task-bar-value { display: block; height: 100%; border-radius: inherit; background: var(--text); transition: width .3s ease; }
 
 /* ---------------------------------------------------------------- a task in a chat: its live chip (TaskChip.tsx, rebuild
    tasks P6) – a task id in a line and an older task card draw the same way: glyph, title, the state the person sees */
@@ -33,10 +31,7 @@ button.task-chip:hover { background: var(--hover); }
 @media (pointer: coarse) { .task-chip { min-height: 32px; } }
 
 .task-notes { color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.6; }
-/* B-078: agents' notes at most four lines until Show all (parts.tsx NotesClamp) */
-.task-notes.clamped { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 
-.text-button.inline { padding: 0; font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }
 .wcard { padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--r-xl); background: var(--surface); }
 .wcard[aria-busy=true] { opacity: var(--disabled-opacity); }
 .wcard-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

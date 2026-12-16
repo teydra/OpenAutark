@@ -56,11 +56,6 @@ export function mayRemove(numbers: Numbers, by: string): string | undefined {
   return isCeoDevice(numbers, by) ? undefined : 'Only a device of a CEO removes devices.';
 }
 
-/** A refusal, or undefined: the device `by` may rename the device `target` (itself, or any from a CEO user's device). */
-export function mayRename(numbers: Numbers, by: string, target: string): string | undefined {
-  return by === target || isCeoDevice(numbers, by) ? undefined : 'A device renames itself; other devices only a CEO renames.';
-}
-
 /** A refusal, or undefined: the device `by` may change roles or managers of existing users, or the Company ID. */
 export function mayLead(numbers: Numbers, by: string): string | undefined {
   return isCeoDevice(numbers, by) ? undefined : 'Only a device of a CEO changes this.';
