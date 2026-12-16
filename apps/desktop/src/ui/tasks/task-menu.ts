@@ -1,6 +1,6 @@
 // The ONE right-click menu of a task (its row, its chat's title and start message, a chip): for the person's own to-do
 // Later ›, Can't do…, Send to team, Only me, Stop repeating; for every task Open in chat, Rename…, Give to… (me,
-// "Team – Autark picks", agents and people), Resume, Done, Reopen, Drop and Remove/Delete. Closing a task with parts ends
+// "Team – Autark picks", agents and people), Undo file changes (files/undo.ts), Resume, Done, Reopen, Drop and Remove/Delete. Closing a task with parts ends
 // its open parts with it – the confirmation says how many.
 // Owns: which items a task offers and what each sends. Never: draws the menu (lib/context-menu.tsx).
 
@@ -13,7 +13,7 @@ import { route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { agents, settings } from '../lib/store.ts';
 import { dropTask } from '../lib/task-map.ts';
-import { toastError } from '../lib/toasts.ts';
+import { pushToast, toastError } from '../lib/toasts.ts';
 import { recipientGroups } from './center-model.ts';
 import { canOpenChat, closeTask, openTask, openTaskInChat } from './jump.ts';
 import { applyTask, later, removeOwn, rename, sendToTeam, setOnlyMe, stopRepeating } from './page-actions.ts';
@@ -101,6 +101,8 @@ export function menuOfTask(source: Task | TaskView): MenuSection[] {
   if (own && task.ledger.repeat) first.push({ label: 'Stop repeating', onSelect: () => void stopRepeating(task) });
   if (canOpenChat(task.conversationId)) first.push({ label: 'Open in chat', onSelect: () => openTaskInChat(task) });
   first.push({ label: 'Rename…', onSelect: () => void renameTask(task) });
+  first.push({ label: 'Undo file changes', description: 'Files it overwrote, back as before (7 days)', onSelect: () => void rpc.call('tasks.undoFiles', { id: task.id })
+    .then((result) => pushToast({ title: result.text, ...(result.ok ? {} : { tone: 'error' as const }) }), (error) => toastError(error, 'Could not undo')) });
   sections.push({ items: first }, ...giveTo(task));
   const done = doneOf(task);
   const reopen = (failed: string) => void run(() => rpc.call('tasks.update', { id: task.id, patch: { status: 'open' } }), failed);
