@@ -87,7 +87,7 @@ export class Searcher {
     for (const { rel, mtime } of files) {
       if (this.notes.get(rel)?.mtime === mtime) continue;
       const entry = await this.tree.readAsync(rel);
-      if (!entry) continue;
+      if (!entry) { this.notes.delete(rel); continue; } // unreadable now: its old words go, and the next search reads it again
       const item = itemOfEntry(entry);
       this.notes.set(rel, {
         mtime, updated: item.recordedAt, validFrom: item.validFrom, validTo: item.validTo, description: item.description,
