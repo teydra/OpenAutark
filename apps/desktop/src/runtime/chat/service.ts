@@ -193,9 +193,7 @@ export class ChatServiceImpl implements ChatService {
     const named = [...new Set([...(input.mentions ?? []).filter(id => memberIds.has(id)), ...findMentions(input.body, candidates)])];
     const quoted = input.replyTo ? this.msgs.get(input.replyTo) : undefined;
     const replyTo = quoted?.conversationId === conversation.id ? quoted : undefined; // never another chat's message
-    // K4: a quiet reply mentions nobody by itself (silent wakes only explicit @mentions; chat/quiet-pickup.ts hands it to that agent later).
-    const repliedAgent = authorKind === 'human' && !input.silent && (input.kind ?? 'text') === 'text' && replyTo?.authorKind === 'agent' && members.some(m => m.memberId === replyTo.authorId && m.kind === 'agent');
-    const mentions = !named.length && repliedAgent ? [replyTo!.authorId] : named; // a receipt (kind 'answer') quotes its ask, mentions no one
+    const mentions = this.addressed(named, { authorKind, kind: input.kind ?? 'text', silent: input.silent }, replyTo, members);
     const message: Message = {
       id,
       conversationId: conversation.id,
@@ -274,11 +272,23 @@ export class ChatServiceImpl implements ChatService {
     return findMentions(body, candidates);
   }
 
+  /** Whom a line addresses: those it names, else the agent the person's text replies to – a receipt (kind 'answer') never,
+   * a quiet reply neither (K4: silent wakes only explicit @mentions; chat/quiet-pickup.ts hands it to that agent later). */
+  private addressed(named: string[], line: Pick<Message, 'authorKind' | 'kind'> & { silent?: boolean }, replyTo: Message | undefined, members: Array<{ memberId: string; kind: string }>): string[] {
+    if (named.length || line.authorKind !== 'human' || line.silent || line.kind !== 'text' || replyTo?.authorKind !== 'agent') return named;
+    return members.some(m => m.memberId === replyTo.authorId && m.kind === 'agent') ? [replyTo.authorId] : named;
+  }
+
   /** C6: the person edits only their own text messages, an agent only its own (chat/message-edits.ts). */
   edit(messageId: string, body: string, by: string): Message {
     const message = this.requireMessage(messageId);
     const words = message.authorKind === 'agent' && message.kind !== 'status' ? agentBody(completeWrittenPaths(this.s.db, message.runId, body)) : body; // an agent's edited line gets the same chip and mask as a new one (written-paths.ts, publish-message.ts agentBody)
-    return editMessage(this.core(), unmarked(message, words), words, by); // B-082: new words, no old marks
+    const next = unmarked(message, words); // B-082: new words, no old marks
+    if (words !== message.body) { // new words may address someone else: the receipt goes by whom they name now (no wake)
+      const replyTo = message.replyTo ? this.msgs.get(message.replyTo) : undefined;
+      next.mentions = this.addressed(this.mentionsOf(message.conversationId, message.authorId, words), message, replyTo, this.convs.members(message.conversationId));
+    }
+    return editMessage(this.core(), next, words, by);
   }
 
   demote(messageId: string): void {
