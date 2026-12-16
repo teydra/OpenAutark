@@ -43,6 +43,9 @@ export interface PushMessage {
   tag?: string;
   /** The worker closes the notice by itself after this long (the due notice). */
   closeAfterMs?: number;
+  /** A one-tap ask's answers: iOS shows them as buttons (apps/ios Core/Notices.swift) and its tap answers the to-do – the
+   *  push's id is the to-do's then (ui/blocks/ask.ts answerFromNotice); the web worker opens the app as before. */
+  buttons?: string[];
 }
 
 /** B-084: an in-app route ('#/settings/devices'): '#/' plus path characters only, never another origin or a script. */
@@ -237,7 +240,8 @@ export class PushService {
     const vapid = await this.vapid();
     const payload = (chat: boolean) => Buffer.from(JSON.stringify({
       kind: message.kind, title: message.title.slice(0, 120), body: message.body.slice(0, 240),
-      conversationId: message.conversationId, taskId: message.taskId, id: message.id, ...pushTarget(message, { chat }), ...closeAfter(message), ...(silent ? { silent: true } : {}),
+      conversationId: message.conversationId, taskId: message.taskId, id: message.buttons?.length ? message.taskId : message.id, ...pushTarget(message, { chat }), ...closeAfter(message), ...(silent ? { silent: true } : {}),
+      ...(message.buttons?.length ? { buttons: message.buttons } : {}),
     }));
     let delivered = 0;
     await Promise.all(targets.map(async ({ row, chat }) => {

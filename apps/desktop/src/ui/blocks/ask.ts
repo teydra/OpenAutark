@@ -6,7 +6,7 @@
 // the room), the block as a card draws it under its own question and context (shownBlock) and the card's receipt words
 // ("You answered: …"). The scroll to an ask's line is the one jump of every surface (tasks/jump.ts openTask,
 // jumpToMessage – MessageList pages back to it).
-// Owns: AskTarget, submitAnswer(), submitSnooze(), useAnswered(), receipt summaries, the asked text and those readings.
+// Owns: AskTarget, submitAnswer(), answerFromNotice() (a phone notice's button), submitSnooze(), useAnswered(), receipt summaries, the asked text and those readings.
 // Never: draws anything, scrolls, or decides where an ask stands on a page.
 
 import { useEffect, useState } from 'preact/hooks';
@@ -18,6 +18,7 @@ import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import type { AskView } from '../../shared/model/ask-view.ts';
 import { isFinished, type Task, ownerOf } from '../../shared/model/tasks.ts';
 import { rpc } from '../lib/rpc.ts';
+import { onNative } from '../pwa/native-port.ts';
 
 export type AskTarget =
   | { kind: 'block'; messageId: string; blockIndex: number }
@@ -37,6 +38,16 @@ export async function submitAnswer(target: AskTarget, answer: unknown): Promise<
   }
   await rpc.call('blocks.answer', { messageId: target.messageId, blockIndex: target.blockIndex, answer, clientId });
 }
+
+/**
+ * A to-do answered by a button on its phone notice – the iPhone app's {t:'notice.answer', id: <to-do>, answer: <label>}
+ * (the Android app answers over its own link, NoticeAnswer.java): the same line as a click here. Anything else: nothing.
+ */
+export function answerFromNotice(msg: Record<string, unknown>): Promise<void> | undefined {
+  if (typeof msg.id !== 'string' || typeof msg.answer !== 'string') return undefined;
+  return submitAnswer({ kind: 'task', taskId: msg.id }, { choice: msg.answer }).catch(() => undefined);
+}
+onNative('notice.answer', (msg) => { void answerFromNotice(msg); });
 
 /** Snoozes the to-do behind a widget until `until` (F03). */
 export async function submitSnooze(target: AskTarget, until: number): Promise<void> {
