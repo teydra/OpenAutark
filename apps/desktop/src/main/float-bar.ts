@@ -19,7 +19,6 @@ import { QUICK_WORDS, quickLines, quickTarget, type QuickLine } from './float-qu
 import { DOT, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, snapHome, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
 
 export const MAX_SHOTS = 6;
-export { FLOAT_KEYS };
 /** How long the pill says "Calling…" before the page reports the call; a call that never starts drops it then. */
 export const CALL_START_MS = 45_000;
 

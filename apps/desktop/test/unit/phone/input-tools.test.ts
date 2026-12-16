@@ -177,7 +177,7 @@ test('slow recording: long pauses are shortened so the replay fits; a single ove
   assert.equal(out.isError ?? false, false, text(out));
   const strokes = f.gestures[0].strokes;
   assert.deepEqual(strokes.map((stroke) => [stroke.t, stroke.d]), [[0, 60], [1560, 60], [3120, 60], [4680, 60]], 'pauses capped at 1.5 s, each touch its own length');
-  assert.ok(Math.max(...strokes.map((stroke) => stroke.t + stroke.d)) <= 15_000, 'fits the phone gesture limit (app-driver GESTURE_MAX_MS)');
+  assert.ok(Math.max(...strokes.map((stroke) => stroke.t + stroke.d)) <= 15_000, 'fits the phone gesture limit (REPLAY_MAX_MS)');
 
   const long = setup({ record: () => ({ ...recording(), strokes: [{ t: 0, d: 16_000, p: [[centre('1').x, centre('1').y, 0, 0], [centre('9').x, centre('9').y, 16_000, -1]] }] }) });
   await assert.rejects(long.run('phone.record_input', { name: 'Slow', description: DESCRIPTION }), /longer than 15 s.*nothing was stored/);
