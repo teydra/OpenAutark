@@ -1,5 +1,6 @@
 // files.edit (tools/builtin/files.ts) on real files in a temp folder: one exact replace, a text found twice refused, a
-// missing text, all with its count, CRLF kept, old = new refused, and 'Undo file changes' putting an edit back.
+// missing text, all with its count, CRLF kept (also for a multi-line new), old = new refused, the near-match lines of a
+// miss, several edits all-or-nothing, a non-UTF-8 read refused, and 'Undo file changes' putting an edit back.
 // Owns: these assertions only. Never: touches anything outside its own temp folder.
 
 import { test } from 'node:test';
@@ -76,6 +77,50 @@ test('files.edit: a CRLF file keeps CRLF, also when old and new are written with
   const out = await w.call('files.edit', { path: at, old: 'line one\nline two', new: 'line 1\nline 2\nline 2b' });
   assert.equal(out.error, false, out.text);
   assert.equal(readFileSync(at).toString('utf8'), '﻿line 1\r\nline 2\r\nline 2b\r\nline three\r\n');
+});
+
+test('files.edit: a one-line old with a multi-line new in a CRLF file writes CRLF, no bare LF', async (t) => {
+  const w = world(t);
+  const at = w.file('crlf.py', 'a = 1\r\nb = 2\r\n');
+  const out = await w.call('files.edit', { path: at, old: 'a = 1', new: 'a = 1\nc = 3' });
+  assert.equal(out.error, false, out.text);
+  assert.equal(readFileSync(at).toString('utf8'), 'a = 1\r\nc = 3\r\nb = 2\r\n');
+});
+
+test('files.edit: old that differs only in spaces is not applied; the error shows the real lines with their numbers', async (t) => {
+  const w = world(t);
+  const at = w.file('near.ts', 'function f() {\n    if (x) {\n        go();\n    }\n}\n');
+  const out = await w.call('files.edit', { path: at, old: 'if (x) {\n  go();', new: 'if (y) {\n  go();' });
+  assert.equal(out.error, true);
+  assert.match(out.text, /not found/);
+  assert.match(out.text, /lines 2-3, which read \(number: line\):\n2: {5}if \(x\) \{\n3: {9}go\(\);$/);
+  assert.equal(w.read(at), 'function f() {\n    if (x) {\n        go();\n    }\n}\n');
+  assert.doesNotMatch((await w.call('files.edit', { path: at, old: 'nowhere', new: 'x' })).text, /Only spaces differ/);
+});
+
+test('files.edit: edits apply in order and are written once; one failing edit writes nothing and is named', async (t) => {
+  const w = world(t);
+  const at = w.file('multi.txt', 'one\ntwo\nthree\n');
+  const ok = await w.call('files.edit', { path: at, edits: [{ old: 'one', new: 'uno' }, { old: 'uno\ntwo', new: 'uno\ndos' }, { old: 'e', new: 'E', all: true }] });
+  assert.equal(ok.error, false, ok.text);
+  assert.equal(JSON.parse(ok.text).replaced, 4);
+  assert.equal(w.read(at), 'uno\ndos\nthrEE\n');
+  const bad = await w.call('files.edit', { path: at, edits: [{ old: 'uno', new: '1' }, { old: 'missing', new: 'x' }] });
+  assert.equal(bad.error, true);
+  assert.match(bad.text, /edit 2 of 2: old was not found/);
+  assert.equal(w.read(at), 'uno\ndos\nthrEE\n');
+  assert.match((await w.call('files.edit', { path: at })).text, /old and new, or edits/);
+});
+
+test('files.read: a file that is not UTF-8 is refused with a hint that keeps its encoding, not garbled', async (t) => {
+  const w = world(t);
+  const at = path.join(path.dirname(w.file('x', '')), 'latin1.csv');
+  writeFileSync(at, Buffer.from('Gr\xfc\xdfe;M\xfcnchen\n', 'latin1'));
+  const out = await w.call('files.read', { path: at });
+  assert.equal(out.error, true);
+  assert.match(out.text, /not UTF-8 text.*shell command that keeps its encoding/);
+  const utf8 = w.file('ok.txt', '﻿Grüße\n');
+  assert.match((await w.call('files.read', { path: utf8 })).text, /^﻿Grüße/);
 });
 
 test('files.edit: a file that is not UTF-8 text is refused untouched', async (t) => {
