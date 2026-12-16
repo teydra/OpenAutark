@@ -27,7 +27,7 @@ import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import type { OrgService, RuntimeServices } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { giveTask, tell } from './give.ts';
+import { giveTask, tell, withdrawWait } from './give.ts';
 import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { nameOf } from './names.ts';
 
@@ -99,6 +99,7 @@ export function handOver(t: TaskServiceImpl, agentId: string): void {
 function waitOnPerson(t: TaskServiceImpl, task: Task, previous: string): void {
   const why = `Owner archived: ${previous}`;
   if (task.status === 'waiting' && task.waitingOn?.on === 'who' && task.waitingOn.who === HUMAN_ID && task.waitingOn.why === why) return;
+  withdrawWait(t.s, task);
   t.emit(t.mutate(task.id, (draft) => {
     draft.status = 'waiting';
     draft.waitingOn = { on: 'who', who: HUMAN_ID, why, since: t.s.clock.now() };
@@ -117,6 +118,7 @@ export function pauseTask(t: TaskServiceImpl, id: string, by: string): Task | un
     draft.waitingOn = pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since);
   });
   for (const agentId of new Set([before.assigneeId].filter((id): id is string => Boolean(id)))) t.s.wakes.cancel(agentId, { taskId: id });
+  withdrawWait(t.s, before);
   t.line(task, { type: 'note', text: `Paused:${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
   return task;
 }

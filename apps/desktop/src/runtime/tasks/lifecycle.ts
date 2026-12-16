@@ -11,7 +11,7 @@
 //   work again; the agent a wait names (`on: 'who'`, not the owner, not the one who set it) hears it at once; a quest
 //   open again brings back the to-dos its close ended (tasks/quests.ts) – a line each, one word to each agent owner;
 // - finished (done or dropped): a quiet line (none for an answered ask or one its maker dropped – withdrawn –, done by
-//   its maker has one; a quest's says how many open to-dos ended with it), queued wakes and a running turn end, a closed quest ends its open to-dos (tasks/quests.ts), whoever
+//   its maker has one; a quest's says how many open to-dos ended with it), queued wakes (its rung time too), its unread wait request and a running turn end, a closed quest ends its open to-dos (tasks/quests.ts), whoever
 //   gave it hears how it ended ("I had asked: …"; the person by a notification, a colleague by a push – nobody when it
 //   ends quietly), the owner of its quest hears the to-do ended (the last one: the quest is ready to close,
 //   tasks/transitions.ts), what waits on it goes on (tasks/depends.ts), an ask to the person dropped without their word asks back (tasks/cards.ts);
@@ -33,7 +33,7 @@ import type { TaskServiceImpl } from './service.ts';
 import { stopRuns } from './owners.ts';
 import { releaseAppFiles } from './app-files.ts';
 import { waitsEnded } from './depends.ts';
-import { tell, tellGiven } from './give.ts';
+import { tell, tellGiven, withdrawWait } from './give.ts';
 import { giverOf, nameOf } from './names.ts';
 import { endNote, endWaitOn, pieceEnded } from './transitions.ts';
 import { closeTodos, openTodos, reopenTodos } from './quests.ts';
@@ -69,8 +69,9 @@ export class TaskLifecycle {
   changed(before: Task, task: Task, by: string): void {
     const change = by === SYSTEM_ID ? undefined : changeText(this.t, before, task);
     if (change) this.t.line(task, { type: 'note', text: ownLine(this.t, task.id, by) ? change : `${change} (by ${nameOf(this.t.s, by)})`, details: { taskId: task.id } }, by);
-    if (before.status === task.status && before.waitingOn?.why === task.waitingOn?.why) return;
-    if (before.status === 'waiting' && task.status === 'waiting') dropWaitLine(this.t, task); // only the why changed
+    withdrawWait(this.t.s, before, task); // before a new request goes out under the same key
+    if (before.status === task.status && before.waitingOn?.why === task.waitingOn?.why && before.waitingOn?.who === task.waitingOn?.who) return;
+    if (before.status === 'waiting' && task.status === 'waiting') dropWaitLine(this.t, task); // only the wait changed
     const text = task.status === 'waiting' ? `Waiting: ${excerpt(task.title, 60)}${task.waitingOn ? ` · ${excerpt(task.waitingOn.why, 80)}` : ''}`
       : isFinished(before.status) ? `Reopened: ${excerpt(task.title, 60)}` : `Open again: ${excerpt(task.title, 60)}`;
     this.t.line(task, { type: 'note', text, details: { taskId: task.id, status: task.status } }, by);
@@ -102,6 +103,7 @@ export class TaskLifecycle {
     for (const todo of back) {
       this.t.emit(todo);
       this.t.line(todo, { type: 'note', text: `Open again with its quest: ${excerpt(todo.title, 60)}`, details: { taskId: todo.id, status: todo.status } }, by);
+      if (todo.status === 'waiting') this.changed({ ...todo, status: 'open', waitingOn: undefined }, todo, by); // its close withdrew the request
       if (todo.assigneeKind === 'agent' && todo.assigneeId && todo.assigneeId !== by) owners.set(todo.assigneeId, [...(owners.get(todo.assigneeId) ?? []), todo]);
     }
     if (back.length) this.t.emit(this.t.repo.get(quest.id) ?? quest);
@@ -112,7 +114,7 @@ export class TaskLifecycle {
   }
 
   /** Done or dropped (see the header). */
-  finished(task: Task, by: string): void {
+  finished(task: Task, by: string, before: Task): void {
     const s = this.t.s;
     const closing = task.kind === 'quest' ? openTodos(this.t, task.id).length : 0; // the open to-dos that end with the quest
     if (!answeredTodo(task) && !withdrawnAsk(task, by)) {
@@ -123,7 +125,8 @@ export class TaskLifecycle {
       const short = excerpt((done && task.result?.summary.split('\n')[0]) || task.title, 80);
       this.t.line(task, { type: done ? 'task_done' : 'note', text: `${stateWord(task)} · ${short}${ended}`, details: { taskId: task.id, status: task.status, verification: task.result?.verification, ...(proof ? { proof: { label: proof.label, ref: proof.ref } } : {}) } }, by);
     }
-    s.wakes.cancelTask(task.id, ['retry', 'review', 'task']);
+    s.wakes.cancelTask(task.id, ['retry', 'review', 'task', 'schedule']);
+    withdrawWait(s, before);
     stopRuns(this.t, task, by);
     if (task.assigneeKind === 'human' && task.status === 'dropped') releaseAppFiles(s, task.widget, []);
     if (closing) closeTodos(this.t, task);
@@ -178,6 +181,7 @@ export class TaskLifecycle {
     const s = this.t.s;
     for (const gone of [task, ...parts]) {
       s.wakes.cancelTask(gone.id);
+      withdrawWait(s, gone);
       releaseAppFiles(s, gone.widget, []); // a removed mini-app to-do's takes go to the clean-up
     }
     stopRuns(this.t, task, by);

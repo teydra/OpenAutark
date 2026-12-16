@@ -267,7 +267,7 @@ export class TaskServiceImpl implements TaskService {
       recordChange(draft, before, by, 'finish', now);
     });
     const view = this.emit(task);
-    this.life.finished(task, by);
+    this.life.finished(task, by, before);
     return view;
   }
 

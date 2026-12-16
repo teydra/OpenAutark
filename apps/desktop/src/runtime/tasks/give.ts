@@ -400,6 +400,12 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
 
 type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;
 
+/** A wait on a colleague that ended or says something else now takes its unread request back (lifecycle.ts changed sends it). */
+export function withdrawWait(s: Pick<RuntimeServices, 'wakes'>, before: Task, after?: Task): void {
+  const wait = before.waitingOn, next = after?.waitingOn;
+  if (wait?.on === 'who' && wait.who && (next?.who !== wait.who || next.why !== wait.why)) s.wakes.cancelKey?.(wait.who, `waits:${before.id}`);
+}
+
 /**
  * Tells `who`: an agent by a wake (under the task's one key, task:<id>, unless another is given), the person by a
  * notification (desktop and phone), a colleague by a push to their devices (pwa/person-push.ts).
