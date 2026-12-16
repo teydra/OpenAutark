@@ -49,10 +49,10 @@ export function answerFromNotice(msg: Record<string, unknown>): Promise<void> | 
 }
 onNative('notice.answer', (msg) => { void answerFromNotice(msg); });
 
-/** Snoozes the to-do behind a widget until `until` (F03). */
-export async function submitSnooze(target: AskTarget, until: number): Promise<void> {
-  if (target.kind === 'task') await rpc.call('todos.snooze', { id: target.taskId, until });
-  else await rpc.call('todos.snooze', { messageId: target.messageId, blockIndex: target.blockIndex, until });
+/** Snoozes the to-do behind a widget until `until` (F03); answers the time it got (an ask's deadline caps it). */
+export async function submitSnooze(target: AskTarget, until: number): Promise<number> {
+  const ref = target.kind === 'task' ? { id: target.taskId } : { messageId: target.messageId, blockIndex: target.blockIndex };
+  return (await rpc.call('todos.snooze', { ...ref, until })).at ?? until;
 }
 
 /** Answered state shared by every mounted widget of the same block (chat + list at once). */

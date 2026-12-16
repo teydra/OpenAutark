@@ -34,7 +34,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { APP_TODO_TITLE, appTodoWidget, appWidgetOf } from '../../shared/blocks/app-todo.ts';
-import { askProblem, becomesTodo, isImportantAsk, type UiBlock } from '../../shared/blocks/catalog.ts';
+import { askProblem, becomesTodo, deadlineAnswer, isImportantAsk, type UiBlock } from '../../shared/blocks/catalog.ts';
 import { appTodosOf, textOutsideBlocks, uiBlocksOf } from '../../shared/blocks/parse.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
@@ -296,7 +296,9 @@ export class HumanTodos {
     const now = s.clock.now();
     if (!Number.isFinite(until) || until < now + 60_000 || until > now + 30 * DAY_MS) throw new WorkforceError('bad_request', 'Snooze for at least a minute and at most 30 days.');
     const repeatFrom = task.ledger.repeat ? task.ledger.repeatFrom ?? task.at : undefined; // the rounds keep their clock time
-    return this.t.update(id, { at: until, repeatFrom }, HUMAN_ID);
+    // 16.12.2026: a card's deadline holds – "Later" reminds before it and never goes past it (an overdue one answers now)
+    const end = deadlineAnswer(task.widget) ? Date.parse(String(task.widget!.deadline)) : undefined;
+    return this.t.update(id, { at: end ? Math.min(until, Math.max(end, now)) : until, repeatFrom }, HUMAN_ID);
   }
 
   /** "Stop repeating": the repeating to-do ends and is done. */
