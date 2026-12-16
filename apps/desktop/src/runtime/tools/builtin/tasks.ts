@@ -328,11 +328,15 @@ const updateTool = defineTool<UpdateArgs>({
       patch.waitingOn = wait;
     } else if (args.status === 'waiting' && current.status !== 'waiting') return failure('A wait names what it waits on, in one line (waiting).');
     else if (args.status === 'open' || args.status === 'waiting') patch.status = args.status; // the wait it has stays: its why is a label, not a new line
-    if (Object.keys(patch).length) current = ctx.services.tasks.update(current.id, patch, ctx.agent.id);
+    const gives = typeof to === 'string' && to !== ownerOf(current);
+    const { status, waitingOn, ...rest } = patch;
+    const now = gives && waitingOn?.on === 'who' ? rest : patch; // asked with a new owner: the new owner asks, after the give
+    if (Object.keys(now).length) current = ctx.services.tasks.update(current.id, now, ctx.agent.id);
     let given: string | undefined;
-    if (typeof to === 'string' && to !== ownerOf(current)) {
+    if (gives) {
       current = await ctx.services.tasks.give(current.id, to, ctx.agent.id, args.effort ? { effort: args.effort } : {});
       if (to === 'team') current = (await ctx.services.tasks.placed(current.id, args.effort ? { effort: args.effort } : undefined, ctx.agent.id)) ?? current; // row first, owner after
+      if (now !== patch) current = ctx.services.tasks.update(current.id, { status, waitingOn }, ctx.agent.id);
       // 04.12.2026 (Q2): inside this turn only the answer says the task left my quests (the next turn's list is whole and fresh)
       const receiver = ownerOf(current);
       if (receiver && receiver !== ctx.agent.id) given = `${nameOf(ctx.services, receiver)} owns it now – it left my quests (a list further up in this session is older). I hear how it ends; tasks.list {given: true} shows it.`;

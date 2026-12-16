@@ -273,6 +273,13 @@ export function giversAfter(task: Pick<Task, 'createdBy' | 'assignedBy' | 'ledge
   return chain.filter((id, index) => chain.lastIndexOf(id) === index).slice(-GIVERS_KEPT);
 }
 
+/** New hands, no old request: a pause or a wait on someone was the last owner's; what the task comes after stays. */
+function endOldWait(draft: Task): void {
+  if (draft.waitingOn?.on !== 'who' && !isPaused(draft)) return;
+  draft.status = 'open';
+  delete draft.waitingOn;
+}
+
 /**
  * Row first, owner after (owner 07.12.2026): a give to "team" stores the task at once as a 'team' row – nobody owns it
  * until the watcher places it (placeTask), so a crash during the pick loses nothing and everyone sees the task at once.
@@ -291,13 +298,14 @@ function giveToTeam(t: TaskServiceImpl, before: Task, to: { kind: 'team'; team?:
     draft.assignedBy = by;
     const givers = giversAfter(before, by);
     if (givers.length) draft.ledger = { ...draft.ledger, givers };
-    if (isPaused(draft)) { draft.status = 'open'; delete draft.waitingOn; }
+    endOldWait(draft);
     if (before.assigneeKind === 'human') { delete draft.widget; delete draft.private; } // whoever gets it decides; the person's "Done" comes back with them
     if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
     const { team: _old, ...ledger } = draft.ledger;
     draft.ledger = { ...ledger, movedAt: now, ...(label ? { team: label } : {}), ...(input.fact ? { facts: [...(ledger.facts ?? []), input.fact].slice(-20) } : {}) };
     recordChange(draft, before, by, 'give', now);
   });
+  withdrawWait(s, before, task);
   const previous = before.assigneeKind === 'agent' ? before.assigneeId : undefined;
   if (previous) { s.wakes.cancel(previous, { taskId: before.id }); stopRuns(t, before, by); }
   const view = t.emit(task);
@@ -349,7 +357,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
     draft.assignedBy = by;
     const givers = giversAfter(before, by);
     if (givers.length) draft.ledger = { ...draft.ledger, givers };
-    if (isPaused(draft)) { draft.status = 'open'; delete draft.waitingOn; } // giving paused work moves it on
+    if (isPaused(draft) || (before.assigneeKind !== 'team' && receiver !== ownerOf(before))) endOldWait(draft); // placing a new 'team' row hands nothing over
     if (toAgentFromPerson) { delete draft.widget; delete draft.private; } // an agent's work has no "Done" button of the person's
     if (to.kind === 'human' && before.assigneeKind === 'agent' && !draft.widget) draft.widget = { type: 'confirm', instructions: draft.title }; // the person's "Done"
     if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
@@ -363,6 +371,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
   if (pickedBefore && !to.routed && (before.assigneeId ?? HUMAN_ID) === pickedBefore.to && receiver !== pickedBefore.to) {
     s.log?.info('routed task given on', { taskId: id, routedTo: pickedBefore.to, unsure: pickedBefore.unsure === true, by, to: receiver });
   }
+  withdrawWait(s, before, task);
   const previous = before.assigneeKind === 'agent' ? before.assigneeId : undefined;
   if (previous && previous !== task.assigneeId) {
     s.wakes.cancel(previous, { taskId: id });
