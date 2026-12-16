@@ -9,6 +9,7 @@ import { applyFold, HANDOVER_CHARS, HANDOVER_CHECK, hardLimit, HOW_TO_COMPACT, M
 import { SessionStore } from '../../agents/sessions.ts';
 import { contextItems, itemText, originalItem } from '../../context/items.ts';
 import { settleOrders, type OrdersChange } from '../../context/orders.ts';
+import { whole } from '../outputs.ts';
 import { defineTool, internal } from './util.ts';
 
 const LISTED = 200;
@@ -50,7 +51,7 @@ const compact = defineTool<FoldChange & OrdersChange>({
       if (shown.length > LISTED) rows.unshift(`(${shown.length - LISTED} older items not listed; hideBefore the first id below takes them out too)`);
       const session = new SessionStore(ctx.services.db).newest(ctx.agent.id, thread);
       const size = session?.contextTokens ? `Context: ~${Math.round(session.contextTokens / 1000)}k of ${Math.round(hardLimit(session.contextWindow) / 1000)}k tokens at my last turn's end.\n\n` : '';
-      return text(`${size}${HOW_TO_COMPACT}\n\nMy context items, oldest first:\n${rows.join('\n') || '(none yet)'}`);
+      return whole(text(`${size}${HOW_TO_COMPACT}\n\nMy context items, oldest first:\n${rows.join('\n') || '(none yet)'}`)); // every row: cut, I could not name them
     }
     const { done, replaced, ...change } = args;
     const folds = Object.keys(change).length > 0;
@@ -73,7 +74,7 @@ const restore = defineTool<{ id: string }>({
   needs: {},
   describe: (args) => internal(`Restore ${args.id}`),
   async run(args, ctx) {
-    return text(originalItem(ctx.services, ctx.agent.id, args.id) ?? `No item of mine has the id ${args.id}; chat.search finds older lines.`);
+    return whole(text(originalItem(ctx.services, ctx.agent.id, args.id) ?? `No item of mine has the id ${args.id}; chat.search finds older lines.`)); // bounded by originalItem, not cut again
   },
 });
 

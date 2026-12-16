@@ -11,6 +11,7 @@ import { MAIN_THREAD, threadKey } from '../../shared/model/origin.ts';
 import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
 import { cutText, deviceOf } from '../tools/outputs.ts';
+import { readFold } from '../agents/compact.ts';
 
 export interface ContextItem {
   id: string;
@@ -75,15 +76,20 @@ export function contextItems(services: RuntimeServices, agentId: string, thread:
       return [];
     }
   };
-  const items = [...read(() => messageItems(services, agentId, thread)), ...read(() => runItems(services, agentId, thread))]
+  const newest = [...read(() => messageItems(services, agentId, thread)), ...read(() => runItems(services, agentId, thread))]
     .sort((a, b) => a.at - b.at).slice(-MAX_ITEMS);
+  // What the agent asked to keep stays, however much came after it.
+  const keep = new Set(readFold(services.db, agentId, thread)?.keep);
+  const have = new Set(newest.map((item) => item.id));
+  const older = read(() => [...keep].filter((id) => !have.has(id)).flatMap((id) => itemById(services, agentId, id) ?? []));
+  const items = [...older, ...newest].sort((a, b) => a.at - b.at);
   // Research 16.12.2026 (Cline): a call made again with the same arguments keeps only its newest output; an older copy names its original.
   const seen = new Set<string>();
   for (let i = items.length - 1; i >= 0; i--) {
     const { id, call } = items[i];
     if (!call) continue;
     const output = `[same call again below – restore: ${id}]`;
-    if (seen.has(`${call.name} ${call.args}`) && call.output.length > output.length) items[i] = { ...items[i], call: { ...call, output } };
+    if (!keep.has(id) && seen.has(`${call.name} ${call.args}`) && call.output.length > output.length) items[i] = { ...items[i], call: { ...call, output } };
     seen.add(`${call.name} ${call.args}`);
   }
   return items;
@@ -96,17 +102,24 @@ export function itemText(services: RuntimeServices, agentId: string, item: Conte
   return `${name} ${short}${output ? ` → ${output}` : ''}`;
 }
 
-/** The exact original of an item of this agent: a message of a chat it is in, or one of its own tool calls – found by its
- *  id however old its run. An output past ORIGINAL_CHARS shows its head and names the stored file files.read reads on in. */
-export function originalItem(services: RuntimeServices, agentId: string, id: string): string | undefined {
+/** An item of this agent by its id, however old its run: a message of a chat it is in, or one of its own tool calls. */
+function itemById(services: RuntimeServices, agentId: string, id: string): ContextItem | undefined {
   const message = services.chats.message(id);
   if (message) {
-    if (!services.chats.members(message.conversationId).some((member) => member.memberId === agentId)) return undefined;
-    return itemText(services, agentId, { id, at: message.createdAt, message }, true);
+    const mine = services.chats.members(message.conversationId).some((member) => member.memberId === agentId);
+    return mine ? { id, at: message.createdAt, message } : undefined;
   }
   const run = services.db.get<{ run_id: string }>('SELECT run_id FROM run_items WHERE id = ?', [id])?.run_id;
   if (!run || services.runs.get(run)?.agentId !== agentId) return undefined;
-  const call = callItems(services.runs.items(run)).find((item) => item.id === id)?.call;
+  return callItems(services.runs.items(run)).find((item) => item.id === id);
+}
+
+/** The exact original of an item of this agent (itemById). An output past ORIGINAL_CHARS shows its head and names the
+ *  stored file files.read reads on in. */
+export function originalItem(services: RuntimeServices, agentId: string, id: string): string | undefined {
+  const item = itemById(services, agentId, id);
+  if (item?.message) return itemText(services, agentId, item, true);
+  const call = item?.call;
   if (!call) return undefined;
   // What a search found in other chats is not replayed: the rights may have changed since.
   if (call.name === 'chat.search') return `${call.name} ${call.args} → (search results are not replayed: search again)`;
