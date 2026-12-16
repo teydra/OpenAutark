@@ -48,7 +48,7 @@ export const derivedKey = (item: string): string => item.replace(/@[0-9a-f]{6,64
 /** `kept` with `added` in: an item of the same source/name is replaced, the order stays. */
 export function mergeDerived(kept: readonly string[], added: readonly string[]): string[] {
   const keys = new Set(added.map(derivedKey));
-  return [...kept.filter((item) => !keys.has(derivedKey(item))), ...added].slice(0, 20);
+  return [...kept.filter((item) => !keys.has(derivedKey(item))), ...added]; // no cap: a dropped source escapes the update and licence checks
 }
 
 /** SKILL.md text: front matter (name, quoted description, derived-from, metadata: modes, always) + body. */
