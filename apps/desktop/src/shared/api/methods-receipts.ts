@@ -4,8 +4,8 @@
 
 /** One thing as it travels: its kind and id, its version (logical time, clock, writing device) and state (null: gone). */
 export interface FeedRow { k: string; id: string; l: number; at: number; by: string; s: Record<string, unknown> | null; o?: string }
-/** An answer to feed.pull: the rows, the position to ask after next, whether more follows, and the list's id. */
-export interface FeedPage { rows: FeedRow[]; next: number; more: boolean; epoch: string }
+/** An answer to feed.pull: the rows, the position to ask after next, whether more follows, and the list's id; `skipped`: lines the PC could not read now – ask for them again (`retry`). */
+export interface FeedPage { rows: FeedRow[]; next: number; more: boolean; epoch: string; skipped?: Array<[string, string]> }
 
 declare module '../api/methods.ts' {
   interface Methods {

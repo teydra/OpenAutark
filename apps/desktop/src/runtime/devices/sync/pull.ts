@@ -3,7 +3,8 @@
 //   sent ahead of it. The position is saved after every answer, so a lost link goes on exactly where it was. A full
 //   resync is the same request from zero.
 // - A line that is newer than the one here (logical time `l`, then `at`, then `by`) is written and noted in this device's list with its own
-//   version, so it travels on and comes back nowhere. What could not be written is asked for again with the next request.
+//   version, so it travels on and comes back nowhere. What could not be written is asked for again with the next request,
+//   and so is what the answering device could not read (`skipped`): the position moves past it, the line is never lost.
 // - `feed.changed` only says "ask me"; a link that comes up asks anyway, and a phone or browser asks on its own.
 // Access is by user (access.ts), never by link. A member's device whose chats changed starts from zero (its list id says so).
 // Owns: serving, applying and pulling. Never: decides who may have what (access.ts) or what a kind is (kinds/*).
@@ -40,10 +41,14 @@ const PAGE_KINDS: ReadonlySet<string> = new Set(['people', 'conversations', 'age
 
 /** A request for lines, and its answer. */
 export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]> }
-export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string }
+/** `skipped`: lines this device could not read for this answer – the asker asks for them again (`retry`). */
+export interface Page { rows: Wire[]; next: number; more: boolean; epoch: string; skipped?: Array<[string, string]> }
 interface Position { after: number; epoch: string; retry: Array<[string, string]>; first: boolean }
-/** `replay`: the peer went back (restored from a backup): lines up to here are sent to it even when it made them. */
-export interface Has { after: number; at: number; replay?: number }
+/**
+ * `replay`: the peer went back (restored from a backup): lines up to here are sent to it even when it made them.
+ * `unread`: lines the last answer to it could not read here (STATUS.md's Sync line names them).
+ */
+export interface Has { after: number; at: number; replay?: number; unread?: number }
 
 
 export class DeviceSync {
@@ -225,12 +230,19 @@ export class DeviceSync {
     const rows: Wire[] = [];
     const out: Wire[] = [];
     const added = new Set<string>();
+    const skipped: Array<[string, string]> = [];
     let chars = 0;
     const add = async (kind: string, key: string, line = this.feed.get(kind, key)): Promise<void> => {
       if (!line || added.has(`${kind}/${key}`) || (peer.device.kind !== 'pc' && !PAGE_KINDS.has(kind))) return;
       added.add(`${kind}/${key}`);
       let wire: Wire | undefined;
-      try { wire = await this.wireOf(line); } catch (error) { this.s.log.warn('sync: not read', { kind, key, error: errorText(error) }); return; }
+      try {
+        wire = await this.wireOf(line);
+      } catch (error) { // the position moves past it: the asker keeps it and asks for it again
+        this.s.log.warn('sync: not read, asked for again', { kind, key, peer: id, error: errorText(error) });
+        skipped.push([kind, key]);
+        return;
+      }
       if (!wire) return;
       wire = withdrawn(wire, self, peer);
       if (!mayHave(this.s, wire, self, peer)) return;
@@ -249,7 +261,12 @@ export class DeviceSync {
       if (chars > PAGE_CHARS) break;
     }
     if (out.length) reached(this.s, out, self, peer);
-    return { rows, next, more: next < this.feed.latest(), epoch };
+    if (skipped.length) { // has() wrote this answer's position without a count: none is the default
+      const kv = new KvRepo(this.s.db);
+      const now = kv.get<Has>(HAS_NS, String(peer.device.n));
+      if (now) kv.set(HAS_NS, String(peer.device.n), { ...now, unread: skipped.length } satisfies Has, this.s.clock.now());
+    }
+    return { rows, next, more: next < this.feed.latest(), epoch, ...(skipped.length ? { skipped: skipped.slice(0, this.pageSize) } : {}) };
   }
 
   /** This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined). */
@@ -361,9 +378,10 @@ export class DeviceSync {
       const page = (await this.s.devices.call(id, PULL_METHOD, { after: position.after, epoch: position.epoch, retry: position.retry } satisfies Ask)) as Page;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next)) throw new Error('no list from that device');
       const failed = await this.apply(page.rows, this.peer(id) ?? peer, position.first);
+      const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter(Array.isArray).map(([kind, key]) => [String(kind), String(key)] as [string, string]);
       // The end: nothing more, and that answer moved nothing – so the other side knows this position too.
       const done = !page.more && page.next === position.after && page.epoch === position.epoch;
-      position = { after: page.next, epoch: page.epoch, retry: failed.slice(0, this.pageSize), first: position.first && page.more };
+      position = { after: page.next, epoch: page.epoch, retry: [...failed, ...skipped].slice(0, this.pageSize), first: position.first && page.more };
       kv.set(POSITION_NS, id, position, this.s.clock.now());
       if (done) break;
     }
