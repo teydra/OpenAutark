@@ -42,6 +42,7 @@ export class DeliveryServiceImpl implements DeliveryService {
     this.brake = new ImportantBrake(options);
     this.dictation = new DictationWait(deps, options.dictationWaitMs);
     revokeOnChatRemoval(deps); // C8: whether or not an external agent is connected
+    deps.bus?.on('message.removed', ({ conversationId }) => this.router.retract(conversationId)); // a deleted question takes its nudge along
   }
 
   onMessage(message: Message, evidence?: WakeInitiatorEvidence, source?: 'queued' | 'replay'): void {
