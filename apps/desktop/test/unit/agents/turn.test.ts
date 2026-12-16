@@ -316,16 +316,16 @@ test('engine output files reach the message; an answer that is only an image is 
   assert.ok(!h.chats.messages(h.chat.id).some((message) => message.runId === again.runId));
 });
 
-test('a failover after tool calls books both attempts: tools, plan, tokens and cost (regression)', async () => {
+test('a failover after tool calls books both attempts: tools, tokens and cost (regression)', async () => {
   const h = setup();
   const runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
   const spends: number[] = [];
-  const afterTurn: Array<{ progressed?: boolean; approach?: string; plan?: string[] }> = [];
+  const afterTurn: Array<{ progressed?: boolean; approach?: string }> = [];
   Object.assign(h.services, {
     runs,
     tools: { ...h.services.tools, get: (name: string) => (name === 'files.write' ? { category: 'write_local' } : undefined) },
     spend: { record: (input: { amount: number }) => { spends.push(input.amount); } },
-    ownership: { afterTurn: (input: { progressed?: boolean; approach?: string; plan?: string[] }) => { afterTurn.push(input); } },
+    ownership: { afterTurn: (input: { progressed?: boolean; approach?: string }) => { afterTurn.push(input); } },
     // API-key accounts: both attempts are real charges (a plan login books nothing, PR9 pricing.test.ts).
     accounts: { get: (id: string) => ({ ...h.account, id, auth: 'api_key' }), updateLimits: () => {}, markLimited: () => {}, candidates: () => [] },
     settings: { get: () => ({ profile: { timezone: 'UTC' }, routing: { allowPaidFallback: true } }) }, // 30.11.2026: real charges only with paid use on
@@ -348,7 +348,6 @@ test('a failover after tool calls books both attempts: tools, plan, tokens and c
   assert.equal(afterTurn.length, 1);
   assert.equal(afterTurn[0].progressed, true, 'the write of the first attempt counts as progress');
   assert.match(afterTurn[0].approach ?? '', /used files\.write/);
-  assert.deepEqual(afterTurn[0].plan, ['Write notes.md'], "the first attempt's plan is kept");
   assert.deepEqual(spends, [0.75], 'both attempts are booked');
   const run = runs.get('run_merge')!;
   assert.deepEqual([run.inputTokens, run.outputTokens, run.costUsd, run.accountId], [1400, 150, 0.75, 'acc_2']);

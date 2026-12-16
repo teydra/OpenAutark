@@ -1,12 +1,11 @@
 // A task's own fields, defined once (16.12.2026) for every door that sets them: the agent's tools (tools/builtin/tasks.ts,
-// after turning its words – a time, a priority word, plan points – into values), the owner's RPC (rpc/handlers/tasks.ts)
+// after turning its words – a time, a priority word – into values), the owner's RPC (rpc/handlers/tasks.ts)
 // and a person's RPC (people/rpc-tasks.ts). FIELD_SCHEMA is what they publish and what taskFields checks with the one
 // validator, plus what a schema cannot say (RULES). Who may change what, a door's own words, a widget and a revision stay at the door.
 // Owns: the fields' shapes, limits and their one check. Never: who may change a task, or a door's own words.
 
-import { MAX_ITEMS } from '../../shared/model/task-plan.ts';
 import { TASK_KINDS, type CreateTaskInput } from '../../shared/model/tasks.ts';
-import { CONTROL, bad, isIdLike } from '../rpc/params.ts';
+import { bad, isIdLike } from '../rpc/params.ts';
 import { checkParams } from '../rpc/table.ts';
 import { MAX_DEPENDS } from './depends.ts';
 import type { TaskPatch } from './service.ts';
@@ -23,7 +22,6 @@ export const FIELD_SCHEMA = {
   at: { type: 'integer', minimum: 0 },
   minutes: { type: 'integer', minimum: 1, maximum: 24 * 60 },
   priority: { type: 'integer', minimum: 0, maximum: PRIORITIES.length - 1 },
-  plan: { type: 'array', maxItems: MAX_ITEMS, items: { type: 'string', maxLength: 300 } },
   dependsOn: { type: 'array', maxItems: MAX_DEPENDS, items: ID },
   parentId: ID,
   kind: { type: 'string', enum: [...TASK_KINDS] },
@@ -34,13 +32,12 @@ export const FIELD_SCHEMA = {
 export type TaskField = keyof typeof FIELD_SCHEMA;
 
 /** What null sets on a change (JSON has no undefined); a field not here keeps its value. */
-const CLEARED: Partial<Record<TaskField, unknown>> = { notes: '', doneWhen: undefined, at: null, minutes: null, priority: 0, plan: [], dependsOn: [], parentId: null, private: false };
+const CLEARED: Partial<Record<TaskField, unknown>> = { notes: '', doneWhen: undefined, at: null, minutes: null, priority: 0, dependsOn: [], parentId: null, private: false };
 
 /** What a schema cannot say: the value as stored, or bad_request naming the field. */
 const RULES: Partial<Record<TaskField, (value: never) => unknown>> = {
   title: (value: string) => (value.trim() && !/[\r\n]/.test(value) ? value.trim() : bad('title', 'one line of text')),
   doneWhen: (value: string) => value.trim() || undefined, // blank clears
-  plan: (lines: string[]) => (lines.some((line) => CONTROL.test(line)) ? bad('plan', 'lines without control characters') : lines),
   dependsOn: (ids: string[]) => (ids.every(isIdLike) ? [...new Set(ids)] : bad('dependsOn', 'a list of task ids')),
   parentId: (value: string) => (isIdLike(value) ? value : bad('parentId', 'a task id')),
 };
@@ -62,5 +59,5 @@ export function taskFields(o: Record<string, unknown>, change = true): TaskPatch
 }
 
 /** The fields a new task takes (a door may offer fewer). */
-export const NEW_FIELDS = ['title', 'notes', 'doneWhen', 'at', 'minutes', 'priority', 'plan', 'dependsOn', 'parentId', 'kind', 'private'] as const satisfies readonly TaskField[];
+export const NEW_FIELDS = ['title', 'notes', 'doneWhen', 'at', 'minutes', 'priority', 'dependsOn', 'parentId', 'kind', 'private'] as const satisfies readonly TaskField[];
 export const newTaskFields = (o: Record<string, unknown>) => taskFields(o, false) as Pick<CreateTaskInput, (typeof NEW_FIELDS)[number]>;

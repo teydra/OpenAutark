@@ -14,8 +14,7 @@
 //   its maker has one; a quest's says how many open to-dos ended with it), queued wakes and a running turn end, a closed quest ends its open to-dos (tasks/quests.ts), whoever
 //   gave it hears how it ended ("I had asked: …"; the person by a notification, a colleague by a push – nobody when it
 //   ends quietly), the owner of its quest hears the to-do ended (the last one: the quest is ready to close,
-//   tasks/transitions.ts), what waits on it goes on (tasks/depends.ts), the checklist item it is gets ticked
-//   (tasks/checklist.ts), an ask to the person dropped without their word asks back (tasks/cards.ts);
+//   tasks/transitions.ts), what waits on it goes on (tasks/depends.ts), an ask to the person dropped without their word asks back (tasks/cards.ts);
 // - removed: wakes, schedules and mini-app takes go (its room goes with it – TaskService.remove).
 // An answered or declined ask ends quietly: the person's own line in the chat says it (answer-receipt.ts).
 // Rebuild tasks P2 (30.11.2026): every wake and notice is on the task – an agent's turn runs in the task's room, a notice

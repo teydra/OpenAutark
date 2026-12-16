@@ -145,7 +145,7 @@ export interface Methods {
   /** `to`: an agent id, 'human', a colleague's per_… id, 'team' (stored at once, Autark places it right after) or 'me' (default). No conversationId = a chat-free task. */
   'tasks.create': { params: Omit<CreateTaskInput, 'origin' | 'spaceId' | 'files' | 'assigneeKind' | 'assigneeId'> & { to?: string }; result: TaskView };
   /** `status` 'open': resume a paused task or reopen a finished one (a to-do of a closed quest only with its quest); `at`/`minutes` its time and `parentId` its quest (null clears). */
-  'tasks.update': { params: { id: string; rev?: number; patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'dependsOn' | 'sort' | 'private' | 'kind'>> & { at?: number | null; minutes?: number | null; parentId?: string | null; plan?: string[]; status?: 'open' } }; result: TaskView };
+  'tasks.update': { params: { id: string; rev?: number; patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'dependsOn' | 'sort' | 'private' | 'kind'>> & { at?: number | null; minutes?: number | null; parentId?: string | null; status?: 'open' } }; result: TaskView };
   /** Gives the task to `to` (as tasks.create); the receiver hears at once, the giver hears how it ends. */
   'tasks.give': { params: { id: string; to: string; note?: string }; result: TaskView };
   /** Ends a task: done (default; a to-do with a widget is answered) or dropped. */

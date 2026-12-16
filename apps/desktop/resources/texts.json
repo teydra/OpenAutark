@@ -372,9 +372,9 @@
    "minApp": "0.3.61-dev.1"
   },
   "skills/task-ownership/SKILL.md": {
-   "v": 4,
-   "sha256": "23f0b937da520c404a8c6a5e474b388a0afeec29d58841cbf2e5731d680bd4fd",
-   "minApp": "0.3.57"
+   "v": 5,
+   "sha256": "97f179a65fb79a47f00b766c26ce1d0f6331fa74cd5e210e98ee499b5d4e757e",
+   "minApp": "0.3.61-dev.1"
   },
   "skills/team-coordination/SKILL.md": {
    "v": 5,
