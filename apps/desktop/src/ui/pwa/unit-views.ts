@@ -13,7 +13,7 @@ import { compact, toAgent, toConversation, toMember, toMessage, toPerson, toTask
 import type { ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
-import type { TaskView } from '../../shared/model/tasks.ts';
+import { giverOf, type TaskView } from '../../shared/model/tasks.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
 import { isSending, placedLocally } from '../lib/chat-order.ts';
 
@@ -55,9 +55,9 @@ export interface ChatFacts {
   readId?: string;
   /** Read marks reach this device (the owner's own devices – B-078); else no unread count is made up. */
   marks: boolean;
-  /** Its open top-level tasks, and whether a task has its id (a task's room). */
+  /** Its open top-level tasks; the page's tasks (one with its id makes it a task's room, a line names its task). */
   openTasks: number;
-  task: boolean;
+  tasks: ReadonlyMap<string, TaskView>;
 }
 
 /** The members as chats.list gives them: those who did not leave, by their join, the person first. */
@@ -70,19 +70,25 @@ function membersOf(row: Row, readAt: number): Member[] {
 
 /**
  * A chat's summary (the row chats.list gives, runtime/chat/summary.ts) from its row and what the store holds: unread are the
- * person's lines to read after their read mark – shown, not silent, not streaming, not their own – in a chat of the main list.
+ * person's lines to read after their read mark – shown, not streaming, not their own, not silent (but for the end of a task
+ * they gave, as on the PC: runtime/chat/task-done-news.ts) – in a chat of the main list.
  * A read mark naming a line older than the window reads every line of the window as new (they are).
  */
 export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
   const stored = facts.lines.filter((line) => !isSending(line));
   const read = facts.readId ?? readIdOf(row);
-  const readAt = read ? stored.find((line) => line.id === read)?.seq ?? 0 : 0;
+  const at = stored.findIndex((line) => line.id === read); // counted by place in the list: lines of one tick share their time
+  const readAt = stored[at]?.seq ?? 0;
   const members = membersOf(row, readAt);
   const newest = stored[stored.length - 1];
   let shown: Message | undefined;
   for (let i = stored.length - 1; i >= 0 && !shown; i--) if (previewable(stored[i])) shown = stored[i];
   const counts = facts.marks && members.some((member) => member.memberId === HUMAN_ID) && (toConversation(row).settings.room === true || chatSection({ settings: toConversation(row).settings, members }) === 'main');
-  const unread = counts ? stored.filter((line) => line.seq > readAt && !line.silent && line.state !== 'streaming' && line.authorId !== HUMAN_ID && !callLine(line)) : [];
+  const news = (line: Message): boolean => {
+    const task = line.meta.status?.type === 'task_done' ? facts.tasks.get(line.taskId ?? '') : undefined;
+    return !!task && (giverOf(task) === HUMAN_ID || !!task.ledger.givers?.includes(HUMAN_ID));
+  };
+  const unread = counts ? stored.slice(at + 1).filter((line) => (!line.silent || news(line)) && line.state !== 'streaming' && line.authorId !== HUMAN_ID && !callLine(line)) : [];
   const important = unread.filter((line) => line.priority === 'important').length;
   return compact({
     ...toConversation(row),
@@ -92,7 +98,7 @@ export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
     unread: unread.length,
     ...(important ? { importantUnread: important } : {}),
     openTasks: facts.openTasks,
-    ...(facts.task ? { task: true as const } : {}),
+    ...(facts.tasks.has(String(row.id)) ? { task: true as const } : {}),
   });
 }
 

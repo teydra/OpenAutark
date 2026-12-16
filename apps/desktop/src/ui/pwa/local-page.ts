@@ -125,7 +125,7 @@ export class LocalPage {
             const before = taskViews.peek().get(id)?.conversationId;
             if (before) this.dirty.add(before);
             if (this.chats.has(id)) this.dirty.add(id); // a task's room
-            if (s) { const view = taskOf(s, this.title); put.push(view); if (view.conversationId) this.dirty.add(view.conversationId); } else dropTask(id);
+            if (s) { const view = taskOf(s, this.title); put.push(view); for (const room of [view.conversationId, view.parentId]) if (room) this.dirty.add(room); } else dropTask(id); // a step's end stands in its quest's room
           } else if (k === 'agents') {
             if (s) upsertById(allAgents, agentOf(s)); else removeById(allAgents, id);
           } else if (k === 'people') {
@@ -158,15 +158,14 @@ export class LocalPage {
     return () => { if (this.readHere.get(id) !== lineId) return; this.readHere.delete(id); this.touch(id); };
   }
 
-  /** The person's read mark of a chat: the PC's unit, or the line read here while that is further (a line's place is its time). */
+  /** The person's read mark of a chat: the PC's unit, or the line read here while that is further down the chat's list. */
   private readId(id: string, lines: readonly Message[]): string | undefined {
     const unit = this.marks.get(id)?.get(HUMAN_ID);
     const here = this.readHere.get(id);
     if (!here) return unit;
-    const place = (lineId: string | undefined) => (lineId ? lines.find((line) => line.id === lineId)?.seq : undefined);
+    const place = (lineId: string | undefined) => lines.findIndex((line) => line.id === lineId);
     const hereAt = place(here);
-    const unitAt = place(unit);
-    if (hereAt === undefined || (unitAt !== undefined && unitAt >= hereAt)) { this.readHere.delete(id); return unit; } // the unit reached it: one mark again
+    if (hereAt < 0 || place(unit) >= hereAt) { this.readHere.delete(id); return unit; } // the unit reached it: one mark again
     return here;
   }
 
@@ -181,7 +180,7 @@ export class LocalPage {
     for (const id of this.dirty) {
       const row = this.chats.get(id);
       const lines = messages.get(id)?.peek() ?? [];
-      if (row) next.set(id, chatOf(row, { lines, readId: this.readId(id, lines), marks, openTasks: open.get(id) ?? 0, task: views.has(id) }));
+      if (row) next.set(id, chatOf(row, { lines, readId: this.readId(id, lines), marks, openTasks: open.get(id) ?? 0, tasks: views }));
     }
     this.dirty.clear();
     conversations.value = [...next.values()];
