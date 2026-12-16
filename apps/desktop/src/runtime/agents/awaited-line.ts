@@ -18,9 +18,12 @@ export function awaitedLine(services: Pick<RuntimeServices, 'db' | 'chats' | 'ta
   const own = addressedSeqs(services, agentId, chatId);
   const asked = taskRequest(services, agentId);
   return services.chats.messages(chatId, { afterSeq, limit: 200 })
-    .filter((message) => message.seq <= upTo && (own.has(message.seq) || asked(message)) && (awaitsAnswer(message, agentId) || (message.kind === 'status' && asked(message))))
+    .filter((message) => message.seq <= upTo && !namesOthersNow(message, agentId) && (own.has(message.seq) || asked(message)) && (awaitsAnswer(message, agentId) || (message.kind === 'status' && asked(message))))
     .at(-1);
 }
+
+/** Edited so that it names others: no longer this agent's line (an important one stays everyone's). Read here, so an edit synced from another PC counts too. */
+const namesOthersNow = (m: Message, agentId: string) => m.editedAt !== undefined && m.priority !== 'important' && m.mentions.length > 0 && !m.mentions.includes(agentId);
 
 /**
  * A person waits on this group's turn: their answer or retry, a line from their phone bubble or float bar, or an awaited
