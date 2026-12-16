@@ -128,6 +128,14 @@ test('compact desktop windows keep caption controls beside the draggable top row
   assert.match(css, /\.mobile-shell > \.status-host > \.status-note(?:,[^{]*)?\{\s*flex:\s*none;?\s*\}/, 'no note is squeezed');
 });
 
+// S9 16.12.2026 (270 px): a chat's header showed a caret and "1 …" for its name – the narrow-phone rules covered only the tab roots' top row
+test('a very narrow phone gives every header row\'s title the room, a chat\'s too', () => {
+  const narrow = stripComments(read('mobile.css')).match(/@media \(max-width: 339px\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
+  assert.match(narrow, /\.mobile-shell \.frame-header\.has-lead\s*\{[^}]*grid-template-columns:\s*36px/, 'the lead closes up in every row');
+  assert.match(narrow, /\.mobile-shell \.frame-header-cells\s*\{[^}]*column-gap:\s*0/, 'the cells close up in every row');
+  assert.match(narrow, /\.mobile-shell \.chat-head-avatar\s*\{[^}]*display:\s*none/, 'the chat\'s name takes the avatar\'s room');
+});
+
 test('the chat panel overlays exactly when the chat view has no room for the chat + the panel minimum', () => {
   const shell = stripComments(read('shell.css'));
   const minChat = Number(shell.match(/--sidebar-size:[^;]*100% - (\d+)px/)?.[1]);

@@ -98,8 +98,9 @@ export function roleLine(entry: Pick<CompanyEntry, 'role' | 'title'>): string {
   return '';
 }
 
-/** What a company is called while nobody named it: the folder's own name ("company-3", "first"), as this PC once saved it. */
-const PLACEHOLDER_NAME = /^(company[- ]\d+|first( company)?|unnamed company)$/i;
+/** What a company is called while nobody named it: the folder's own name ("company-3", "first"), as this PC once saved it.
+ *  "Company 2" with a space is a name an owner can give (S9 16.12.2026: it showed as "Unnamed company"). */
+const PLACEHOLDER_NAME = /^(company-\d+|first( company)?|unnamed company)$/i;
 
 /**
  * The name a company's owner gave it (profile.company), cut to 80, or '' where there is none: empty, or only what this

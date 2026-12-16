@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { companyName, joinedCompany } from '../../../src/runtime/devices/connect.ts';
-import { companyDetail, companyLabel, explicitCompanyName } from '../../../src/shared/model/companies.ts';
+import { companyDetail, companyLabel, companyMenuName, explicitCompanyName } from '../../../src/shared/model/companies.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { memoryDb } from './fakes.ts';
 
@@ -66,13 +66,20 @@ test('a joining device takes the employer\'s real name; a placeholder from an ol
 
 test('labels: a set name, else a neutral line of the folder – no person, no "company-3"', () => {
   assert.equal(explicitCompanyName(' Dojo '), 'Dojo');
-  for (const none of ['', '  ', 'company-3', 'Company 12', 'first', 'First company', 'Unnamed company', undefined, null, 7]) assert.equal(explicitCompanyName(none), '', String(none));
+  for (const none of ['', '  ', 'company-3', 'company-12', 'first', 'First company', 'Unnamed company', undefined, null, 7]) assert.equal(explicitCompanyName(none), '', String(none));
   const profile = (company: string) => ({ company, name: 'Kim' }); // a profile also holds the person's name\n  assert.equal(companyLabel(profile('Dojo'), 'company-3'), 'Dojo');
   assert.equal(companyLabel(profile(''), 'company-3'), 'Company 3', 'the person\'s name is not the company\'s');
   assert.equal(companyLabel({ company: 'company-3' }, 'company-3'), 'Company 3', 'an old folder name reads neutral');
   assert.equal(companyLabel(undefined, 'company-12'), 'Company 12');
   assert.equal(companyLabel(null, null), 'First company');
   assert.equal(companyLabel({ company: 'x'.repeat(200) }, null).length, 80);
+});
+
+test('a company its owner called "Company 2" shows that name (S9, 16.12.2026: "Unnamed company")', () => {
+  assert.equal(explicitCompanyName('Company 2'), 'Company 2');
+  assert.equal(companyMenuName('Company 2', 'company-2'), 'Company 2', 'the company list');
+  assert.equal(companyMenuName(companyLabel({ company: 'Company 2' }, null)), 'Company 2', 'the card the phone app keeps');
+  assert.equal(companyName(company('company-2', { company: 'Company 2' }).s), 'Company 2', 'what a joining device gets');
 });
 
 test('two companies with one name stay two entries, told apart by folder; different names carry no folder', () => {
