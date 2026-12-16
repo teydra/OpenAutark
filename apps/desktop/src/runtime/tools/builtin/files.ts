@@ -27,7 +27,7 @@ import type { ActionDescription, ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { clip, defineTool } from './util.ts';
-import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand } from './command.ts';
+import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand, runInBackground } from './command.ts';
 import { searchTool } from './files-search.ts';
 import { printPage, printsAsPdf } from '../../files/print-page.ts';
 import { missText } from './file-miss.ts'; // B-080: a miss shows what is there
@@ -289,7 +289,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
-  const shellExec = defineTool<{ command: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string> }>({
+  const shellExec = defineTool<{ command: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string>; background?: boolean }>({
     name: 'shell.exec',
     description: 'Runs a shell command on this PC or a linked PC, with stored secrets in its env if needed. With a shell of my own I use it for a linked PC or a stored secret. On Windows it runs in PowerShell (7 where installed, else 5.1): I chain with ";" and write cmd syntax as cmd /c "…"; output is capped.',
     inputSchema: {
@@ -299,6 +299,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         why: { type: 'string', maxLength: 200, description: 'What it does, one sentence in the first person and the person\'s language ("Ich möchte Chrome nach deinem Lebenslauf durchsuchen.") – shown to them when the app asks first.' },
         cwd: { type: 'string', description: 'Default the workspace; a split part: its own folder.' },
         timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `The app stops the command after this many seconds; default ${DEFAULT_COMMAND_SECONDS}.` }, env: { ...ENV_SCHEMA },
+        background: { type: 'boolean', description: 'true: returns at once; when the command ends I am woken on this task with its exit code and last lines.' },
       },
       required: ['command'], additionalProperties: false,
     },
@@ -317,7 +318,10 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       const scope = { platform: process.platform, cwd, env: { ...process.env, ...args.env }, home: os.homedir() };
       try { refused = shellDeleteRefusal(args.command, scope, zonesFor(ctx)) ?? searchRefusal(recursiveSearches(args.command, scope), scope); } catch { refused = undefined; } // a layer, not a gate: when the zones cannot be known the command runs as before
       if (refused) return failure(refused);
-      return runCommand(shell, ctx, { command: args.command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env });
+      const input = { command: args.command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env };
+      if (!args.background) return runCommand(shell, ctx, input);
+      if (ctx.fromPc || !ctx.agent?.id) return failure('A background command runs on its agent\'s own PC; run it there or without background.');
+      return runInBackground(shell, ctx, input);
     },
   });
 

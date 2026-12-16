@@ -11,7 +11,8 @@
 import { ensureDefaultRoom } from '../chat/default-room.ts';
 import path from 'node:path';
 import type { DetectionReport } from '../../shared/model/providers.ts';
-import { SYSTEM_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { wasInjected } from '../computer/injected.ts';
 import type { Logger, Paths, RuntimeServices } from '../contracts.ts';
 import type { Host } from '../host.ts';
 import { Bus } from '../bus.ts';
@@ -246,7 +247,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   });
   // C3: the chat's notification level and sound filter pushes and toasts (chats are built next; late-bound).
   // A notification that pushes here goes to the online CEO PCs too (the mesh is built below; late-bound).
-  const notifications = new Notifications({ bus, host, settings, clock, log, chat: (id) => s.chats?.get(id), relay: (pushed) => relayNotification(s, pushed) });
+  // At the PC (own input in the last minute, not an agent's – computer/injected.ts) the phones' copy waits (notify/service.ts).
+  const atPc = async () => { const idle = await host.idleSeconds(); const now = clock.now(); return idle < 60 && !wasInjected(now - idle * 1000, now); };
+  const unread = (id: string) => { const row = db.get<{ r: number; l: number }>('SELECT m.read_seq AS r, c.last_seq AS l FROM members m JOIN conversations c ON c.id = m.conversation_id WHERE m.conversation_id = ? AND m.member_id = ?', [id, HUMAN_ID]); return !row || Number(row.r) < Number(row.l); };
+  const notifications = new Notifications({ bus, host, settings, clock, log, chat: (id) => s.chats?.get(id), relay: (pushed) => relayNotification(s, pushed), atPc, unread });
   s.notifications = notifications;
   const chats = new ChatServiceImpl(s);
   s.chats = chats;
