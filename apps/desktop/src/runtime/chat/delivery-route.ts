@@ -39,8 +39,8 @@ import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, topAgents } from './group-wa
 import { replyModeOf, replyModeSplit } from './reply-modes.ts';
 import { runWorked } from './worked.ts';
 
-export type DeliveryDeps = Pick<RuntimeServices, 'chats' | 'wakes' | 'clock'>
-  & Partial<Pick<RuntimeServices, 'org' | 'dispatcher' | 'notifications' | 'log' | 'tasks' | 'runs' | 'tools' | 'db' | 'bus' | 'people'>>; // people (F-52): colleagues' names; runs/tools (B-080): chat/worked.ts
+export type DeliveryDeps = Pick<RuntimeServices, 'chats' | 'wakes' | 'clock' | 'db'>
+  & Partial<Pick<RuntimeServices, 'org' | 'dispatcher' | 'notifications' | 'log' | 'tasks' | 'runs' | 'tools' | 'bus' | 'people'>>; // people (F-52): colleagues' names; runs/tools (B-080): chat/worked.ts
 
 /** Coalesce key of the normal message wake of a chat. */
 export const chatWakeKey = (conversationId: string) => `chat:${conversationId}`;

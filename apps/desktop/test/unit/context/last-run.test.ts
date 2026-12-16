@@ -18,8 +18,8 @@ test('last-run.md: the input, every step in order (calls with arguments, results
     input: '[14:50] Alex: öffne mal die Datei',
     items: [
       item(3, 'tool_result', { ok: true, preview: 'Tab opened' }),
-      item(1, 'reasoning', { summary: 'I open last-prompt.md in the global pane.' }),
-      item(2, 'tool_call', { args: '{"path":"last-prompt.md"}', summary: 'Open a file tab' }, 'browser.show'),
+      item(1, 'reasoning', { summary: 'I open context.md in the global pane.' }),
+      item(2, 'tool_call', { args: '{"path":"context.md"}', summary: 'Open a file tab' }, 'browser.show'),
       item(4, 'error', { message: 'x'.repeat(5000) }),
     ],
     finalText: 'Die Datei ist offen.',
@@ -28,7 +28,7 @@ test('last-run.md: the input, every step in order (calls with arguments, results
   assert.match(text, /# Last turn – run_1\nmessage · claude:claude-opus-5-5 · effort high · done · 2026-11-05T13:51:00\.000Z/);
   assert.match(text, /## What came in\n\[14:50\] Alex: öffne mal die Datei/);
   assert.ok(text.indexOf('_Thinking:_') < text.indexOf('**Call browser.show**') && text.indexOf('**Call browser.show**') < text.indexOf('→ result: Tab opened'), 'in run order');
-  assert.match(text, /\{"path":"last-prompt\.md"\}/);
+  assert.match(text, /\{"path":"context\.md"\}/);
   assert.match(text, /\*\*Error:\*\* x+\n… \(cut: 3000 more characters\)/);
   assert.match(text, /## My final text\nDie Datei ist offen\./);
 });
@@ -67,7 +67,7 @@ test('a long input keeps its end (the new messages); a long run keeps its newest
   assert.ok(text.length <= 200_000);
 });
 
-test('written beside last-prompt.md with secrets redacted; no agent folder, no file', (t) => {
+test('written beside context.md with secrets redacted; no agent folder, no file', (t) => {
   const dir = tempDir('autark-last-run-');
   t.after(() => dir.cleanup());
   const folder = path.join(dir.dir, 'agents', 'ag_konrad');

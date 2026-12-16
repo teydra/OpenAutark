@@ -72,6 +72,7 @@ import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts'
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { writeLastRun } from '../context/last-run.ts'; // B-076
+import { appendContext } from '../context/context-file.ts'; // CEO 15.12.2026
 import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
 
 const REPAIR_NS = 'repair_notes';
@@ -278,8 +279,11 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     summary: summaryOf(finalMessage?.body ?? said),
   });
 
-  // B-076: what the agent did on this turn, readable beside last-prompt.md (context/last-run.ts) – the main lane only, so the
-  // two files describe the same turn (a split's parts run beside it; they stay in the run log).
+  // B-076: what the agent did on this turn (context/last-run.ts), and its answer appended to context.md (context/context-file.ts) –
+  // the main lane only, like its input there (a split's parts run beside it; they stay in the run log).
+  const full = result.text || attempt.streamed;
+  if (!plan.split && full) appendContext(services.paths?.data, agentId, { kind: 'answer', at: services.clock.now(), zone: profileZone(services),
+    text: services.secrets.redact(full) }, (message, data) => services.log?.debug(message, data));
   if (!plan.split) try {
     writeLastRun(services.paths?.data, agentId, {
       runId: request.runId, trigger: request.reason, model: turn.route.modelId, effort: turn.route.effort, temperature, status, endedAt: services.clock.now(),
@@ -301,7 +305,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     try {
       services.ownership.afterTurn({
         agentId, taskId: plan.task.id, runId: request.runId, outcome,
-        progressed: moved || used.some(effectful), note: result.error?.message, approach, plan: attempt.plan,
+        progressed: moved || used.some(effectful), note: result.error?.message, approach, plan: attempt.plan, reason: request.reason,
       });
     } catch (error) {
       services.log.warn('ownership.afterTurn failed', { taskId: plan.task.id, error: String(error) });
@@ -309,8 +313,11 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   splitTurnEnded(services, plan, turn, request, attempt, status); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
+  // A busy or lost session can recover once. Other known errors without a wait need a person.
+  const blocked = result.error && (result.error.code !== 'conflict' || result.error.details?.setup === true);
   return {
     runId: request.runId, status, messageId: finalMessage?.id, error: status === 'failed' || paused ? result.error?.message : undefined, ...(wait ? { wait } : {}),
+    ...(!wait && stop !== 'done' && (blocked || attempt.toolCalls || out?.posted.length || result.files?.length) ? { manual: true } : {}),
     ...(unanswered ? { unanswered } : {}),
   };
 }

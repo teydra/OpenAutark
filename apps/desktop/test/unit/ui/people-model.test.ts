@@ -26,30 +26,19 @@ test('People: labels, manager choices, scopes and reports', () => {
   assert.deepEqual(managerOptions('per_a', people, agents).map((option) => option.value), ['', 'human', 'ag_1']);
 });
 
-test('F13: the person the person fields name (Team › Add person, and Accept of a device that entered the Company ID)', async () => {
-  const { newPersonOf } = await import('../../../src/ui/team/people-model.ts');
-  assert.equal(newPersonOf({ name: '  ', title: 'Designer', managerId: 'human' }), undefined, 'no name, nothing to add or accept');
-  assert.deepEqual(newPersonOf({ name: ' Anna Berg ', title: ' ', managerId: '' }), { name: 'Anna Berg' }, 'top of the org: no manager');
-  assert.deepEqual(newPersonOf({ name: 'Anna', title: 'Designer ', managerId: 'ag_1' }), { name: 'Anna', title: 'Designer', managerId: 'ag_1' });
-});
-
-test('F13: a second CEO – the role choice, its line for either role, and the role Add and Accept carry', async () => {
-  const { newPersonOf, ROLE_OPTIONS, roleHint } = await import('../../../src/ui/team/people-model.ts');
-  assert.deepEqual(newPersonOf({ name: 'Anna', title: '', managerId: '', role: 'ceo' }), { name: 'Anna', role: 'ceo' });
-  assert.deepEqual(newPersonOf({ name: 'Anna', title: '', managerId: 'human', role: 'member' }), { name: 'Anna', managerId: 'human' }, 'a member is the default: no role sent');
+test('F13: a second CEO – the role choice and its line for either role, now given on the person\'s own page', async () => {
+  const { ROLE_OPTIONS, roleHint } = await import('../../../src/ui/team/people-model.ts');
   assert.deepEqual(ROLE_OPTIONS.map((option) => option.value), ['member', 'ceo']);
   assert.match(roleHint('ceo'), /^Like you: .*not your plans, keys, secrets, Settings or 1:1s$/);
   assert.ok(roleHint('ceo').length <= 110 && roleHint('member').length <= 110, 'two lines at phone width at most (the hint keeps two lines\' room)');
   const read = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
-  assert.match(read('team/person-fields.tsx'), /\{isOwner\(\) && \(/, 'only the owner gives the role');
-  assert.match(read('team/person-fields.tsx'), /role === 'ceo' && form\.role !== 'ceo' \? \{ role, managerId: '' \}/, 'choosing CEO puts them at the top');
   assert.match(read('team/PersonView.tsx'), /\{isOwner\(\) && /, 'the role on a person\'s page is the owner\'s to give');
-  assert.match(read('styles/people.css'), /\.person-role-hint \{[^}]*min-height: calc\(2 \* 1\.4em\)/);
 });
 
-test('F14 wiring: a person is added by name and opens their page; a never-joined person offers Remove', () => {
+test('F14 wiring: a person is added through the "+" window (Company ID), not by name; a never-joined person offers Remove', () => {
   const read = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
-  assert.match(read('team/TeamNav.tsx'), /upsertPerson\(person\);\s*go\.person\(person\.id\);/, 'Add opens their page');
+  assert.doesNotMatch(read('team/TeamNav.tsx'), /people\.save/, 'no name-only add');
+  assert.match(read('team/TeamNav.tsx'), /<AddPanel kind="person"/, '"+" opens the small window');
   const menus = read('team/menus.ts');
   assert.match(menus, /label: hasJoined\(person\) \? 'Remove access' : 'Remove'/);
   assert.match(menus, /rpc\.call\('people\.remove', \{ id: person\.id \}\)/);

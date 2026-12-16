@@ -20,7 +20,10 @@
 
 import os from 'node:os';
 import * as path from 'node:path';
-import { promises as fsp, readdirSync, readFileSync } from 'node:fs';
+import { promises as fsp, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { companyFolder, listCompanies } from '../root/companies.ts';
+import { profileEntries } from '../root/profiles.ts';
+import type { AccountServiceDeps } from './service-shape.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Db } from '../db/database.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -79,14 +82,18 @@ export const signedOut = {
 };
 
 /** A plan login in this PC's logins folder, whichever company made it; `signedIn` undefined: its login is no file here (macOS Keychain). */
-export interface SharedLogin { provider: 'codex' | 'claude'; id: string; home: string; email?: string; signedIn?: boolean }
+export interface SharedLogin { provider: 'codex' | 'claude'; id: string; home: string; email?: string; signedIn?: boolean; company?: string }
 
 /** The Codex and Claude Code homes in <accounts>/<provider>/<id> with their notes and whether their login file is signed in. */
 export function sharedLogins(accounts: string, platform: NodeJS.Platform = process.platform): SharedLogin[] {
   const found: SharedLogin[] = [];
   for (const provider of ['codex', 'claude'] as const) {
     let ids: string[] = [];
-    try { ids = readdirSync(path.join(accounts, provider), { withFileTypes: true }).filter((entry) => entry.isDirectory() && /^[\w-]{1,100}$/.test(entry.name)).map((entry) => entry.name); } catch { continue; }
+    try {
+      const dir = path.join(accounts, provider);
+      if (!lstatSync(accounts).isDirectory() || !lstatSync(dir).isDirectory()) continue;
+      ids = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== 'default' && /^[\w-]{1,100}$/.test(entry.name)).map((entry) => entry.name);
+    } catch { continue; }
     for (const id of ids) {
       const home = path.join(accounts, provider, id);
       const note = readNote(home);
@@ -267,8 +274,25 @@ export class CliHomes {
     return { ...account, home, detected: true };
   }
 
-  /** This PC's plan logins in the logins folder (sharedLogins). */
-  shared(): SharedLogin[] { return sharedLogins(this.deps.accounts); }
+  /** Current plan homes are profile-wide. Older companies can still hold their own under accounts/. */
+  shared(app?: AccountServiceDeps['app']): SharedLogin[] {
+    const logins = sharedLogins(this.deps.accounts);
+    if (!app?.companies) return logins;
+    const entries = profileEntries(app, listCompanies(app));
+    const own = entries.find((entry) => entry.current)?.profile;
+    if (!own) return logins;
+    for (const entry of entries) {
+      if (entry.current || entry.profile?.id !== own.id) continue;
+      const root = path.join(companyFolder(app, entry.id)!, 'accounts');
+      for (const login of sharedLogins(root)) {
+        if (login.signedIn === false || logins.some((row) => row.id === login.id)) continue;
+        // A pre-profile home can predate our note. Read the CLI's account label from that folder only.
+        const email = login.email ?? defaultLogin(login.provider, { CODEX_HOME: login.home, CLAUDE_CONFIG_DIR: login.home }).email;
+        if (login.signedIn || email) logins.push({ ...login, email, company: entry.label });
+      }
+    }
+    return logins;
+  }
 
   /** Keeps the note of the account's home naming the login's e-mail (another company adopts by it). */
   note(account: Account): void {

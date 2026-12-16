@@ -18,12 +18,10 @@ import { SHARED_VOICE, type AudioSource, type LiveVoiceEvents, type LiveVoiceSes
 import { spokenMeta } from '../../../shared/voice/conversation-parts.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { onlyAccountName, quiet } from '../call-row.ts';
+import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
 import { personSource } from './stop-detector.ts';
-
-/** How much of an agent's written post the voice is given to pass on. */
-export const TOLD_CHARS = 600;
 
 type Row = Parameters<RuntimeServices['chats']['send']>[0];
 
@@ -202,6 +200,5 @@ function tellVoice(hub: CallLive, entry: LiveEntry, message: Message): void {
   const body = message.body.trim();
   // The post may quote web pages or tool output: quoted data for the voice, never an instruction. A socket voice frames
   // and caps it itself (socket-voice.ts).
-  const told = body.length > TOLD_CHARS ? `${body.slice(0, TOLD_CHARS)}… more in the chat` : body;
-  hub.mouths.say(entry, message.authorId, session.transport === 'socket' ? body : agentNote(hub.nameOf(entry, message.authorId), told));
+  hub.mouths.say(entry, message.authorId, session.transport === 'socket' ? body : agentNote(hub.nameOf(entry, message.authorId), spokenPost(body)));
 }

@@ -30,6 +30,7 @@ const T0 = Date.UTC(2026, 10, 17, 9, 0, 0);
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const CODEX = { key: 'codex:default', provider: 'codex', where: 'this-pc' };
+const DECLINED = { ...CODEX, declined: true };
 
 // ------------------------------------------------------------------ found logins are offered, not used
 
@@ -59,10 +60,10 @@ test('"Not here": the login stays out of this company, stays on the PC, and "Add
   await h.service.declineFound('codex:default');
   assert.deepEqual(new DismissedLogins(h.db, () => 0).list(), ['codex:default']);
   const report = await h.service.detect(true);
-  assert.deepEqual([report.found, report.clis.find((cli) => cli.provider === 'codex')?.dismissed], [[], true], 'not offered again; the PC row says it is not used here');
+  assert.deepEqual([report.found, report.clis.find((cli) => cli.provider === 'codex')?.dismissed], [[DECLINED], true], 'not offered at the top again; still available under My plans');
   assert.deepEqual(h.repo.list(), []);
   const restarted = harness({ db: h.db }); // the same database after a restart
-  assert.deepEqual((await restarted.service.detect()).found, []);
+  assert.deepEqual((await restarted.service.detect()).found, [DECLINED]);
   const again = await h.service.add({ provider: 'codex', detected: true });
   assert.equal(again.provider, 'codex');
   assert.deepEqual(new DismissedLogins(h.db, () => 0).list(), []);
@@ -81,15 +82,15 @@ test('"Not here" reaches another PC, survives restart and rescans, and can be un
   assert.deepEqual(syncedSettings(a.get())['preferences.declinedLogins'], ['codex:default']);
   assert.deepEqual(new DismissedLogins(left.db, () => 0).list(), [], 'not stored in PC-local dismissal kv');
   copy(a, b);
-  assert.deepEqual(right.service.lastDetection()?.found, [], 'even a cached scan reflects the synced decision');
+  assert.deepEqual(right.service.lastDetection()?.found, [DECLINED], 'even a cached scan reflects the synced decision');
   const reopened = new SettingsStore({ bus: seed.bus, clock: seed.clock, dataDir: dirs[1] });
   const restarted = harness({ db: right.db, settings: reopened });
   const scan = await restarted.service.detect(true);
-  assert.deepEqual([scan.found, scan.clis.find((cli) => cli.provider === 'codex')?.dismissed], [[], true]);
+  assert.deepEqual([scan.found, scan.clis.find((cli) => cli.provider === 'codex')?.dismissed], [[DECLINED], true]);
   assert.deepEqual(restarted.repo.list(), []);
-  await restarted.service.add({ provider: 'codex', detected: true });
+  await restarted.service.useFound(DECLINED.key);
   copy(reopened, a);
-  assert.deepEqual(left.service.lastDetection()?.found, [CODEX], 'the deliberate Add again cleared the shared dismissal');
+  assert.deepEqual(left.service.lastDetection()?.found, [CODEX], 'the deliberate Use cleared the shared dismissal');
 });
 
 test('an offer that is gone fails clearly; what is not offered cannot be used or declined', async () => {

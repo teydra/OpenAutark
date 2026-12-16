@@ -1,6 +1,6 @@
 /* Settings › Models and the first run's AI card (settings/ModelSetup.tsx) and Devices: the account row's
    one hint line and two limit bars (one neutral colour for every provider), the one fixed action slot (the same width
-   in every row, so all bars end at one x), the row of four buttons with the sign-in link cell and the status line, the
+   in every row, so all bars end at one x), the found logins, the nine tiles, "My plans" with the sign-in link cell and the status line, the
    one inline connection form, the phone's sign-in sheet, a connection's model list, the use rows and the
    rename field of a device row, its action slot (Update / Wake), "Update all" and the strip of the other devices.
    Owns: these looks. Never: the settings grammar (settings.css) or the bar's colours (tokens.css). */
@@ -11,11 +11,21 @@
 .account-login { color: var(--text); overflow-wrap: anywhere; text-wrap: wrap; user-select: text; }
 /* 06.12.2026: a plan switched off for a payment problem – what the provider said, wrapped, readable on the phone. */
 .account-billing-hint { color: var(--danger); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); overflow-wrap: anywhere; text-wrap: wrap; }
-.account-limits { display: grid; gap: 6px; margin-top: 4px; max-width: 460px; }
-.account-limit { display: grid; gap: 0; }
+/* 15.12.2026: one compact line per window – "5h 63% left · resets 21:40" and a short bar; the full line is its tooltip */
+.account-limits { display: grid; gap: 2px; margin-top: 2px; max-width: 460px; }
+.account-limits.stale { opacity: .6; }
+.account-limit { display: grid; grid-template-columns: minmax(0, auto) 64px; align-items: center; gap: 10px; justify-content: start; }
 .account-limit-line { overflow: hidden; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
-.account-limit .usage-bar { display: block; margin-top: 3px; }
+.account-limit .usage-bar { display: block; }
 .account-limit .usage-bar > span { background: var(--muted); } /* one neutral colour for every provider (the rail carries the provider colours) */
+.account-tier { color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); font-weight: 400; }
+.account-paid { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
+/* the rarely used parts of a plan (its models, paid extra usage, Share with team) behind one native disclosure */
+.account-details { margin-top: 4px; }
+.account-details > summary { width: fit-content; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); cursor: pointer; }
+/* an API key linked to a plan stands indented under it */
+.account-linked { padding-left: 20px; }
+.set-row .button.account-add-key { flex: none; height: 30px; min-height: 0; padding-block: 0; white-space: nowrap; }
 /* a connection's models (right-click › Show models): one quiet wrapped line under the hint */
 .account-models { margin-top: 4px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); overflow-wrap: anywhere; }
 .account-slot { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; width: 112px; height: 32px; }
@@ -38,11 +48,19 @@
   .set-row.account-row > .set-row-control { height: auto; }
   .account-power, .account-credits, .account-switch, .set-row.account-row .button.account-more,
   .set-row.found-row .found-actions > .button, .set-row.connection-row .found-actions > .button,
-  .set-row.cli-row .found-actions > .button { min-height: 44px; }
+  .set-row .button.account-add-key, .model-setup-tile { min-height: 44px; }
 }
 /* a plan login on offer (ModelSetup FoundRow): the two choices side by side in the control column */
 .found-actions { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; }
-.set-row.found-row .set-row-label { font-weight: 500; overflow-wrap: anywhere; white-space: normal; }
+.set-row.found-row { min-height: 44px; padding-block: 6px; gap: 6px 12px; }
+.found-row .set-row-text { flex-flow: row wrap; align-items: center; gap: 2px 12px; flex-basis: 152px; }
+.set-row.found-row .set-row-label { flex-wrap: nowrap; min-width: 0; font-weight: 500; white-space: normal; }
+.found-row .set-row-hint { margin-left: auto; }
+.set-row.found-row:not(.stack) > .set-row-control { flex: 0 0 auto; margin-left: auto; }
+.found-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; color: var(--secondary); background: color-mix(in srgb, currentColor 12%, transparent); }
+.found-mark::before { content: attr(data-mark); }
+.found-mark.provider-claude { color: var(--provider-claude); }
+.found-mark.provider-codex { color: var(--provider-codex); }
 /* the decision is made: a declined login is a quiet line, not an open question */
 .set-row.found-row.declined .set-row-label { color: var(--secondary); font-weight: 400; }
 /* the slot sits on the label's line (not centred on label, hint and bars) */
@@ -55,11 +73,22 @@
   .set-row.account-row .account-slot:empty { display: none; }
 }
 
-/* ---------------------------------------------------------------- the four buttons and the inline forms */
-.model-setup-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 14px 0 6px; }
-.model-setup-buttons > .button { flex: none; }
-.model-setup-buttons > .button[aria-pressed=true] { background: var(--selected); }
-.model-setup-status { min-height: 18px; margin: 0 0 8px; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
+/* ---------------------------------------------------------------- the nine tiles and the inline forms */
+.model-setup-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; padding: 14px 0 6px; }
+.model-setup-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.model-setup-tile:hover:not(:disabled) { background: var(--hover); }
+.model-setup-tile:disabled { cursor: default; opacity: .6; }
+.model-setup-tile[aria-pressed=true] { background: var(--selected); }
+.model-setup-tile[aria-busy=true] { opacity: 1; }
+.model-setup-tile-name { max-width: 100%; overflow: hidden; font-size: calc(13px * var(--ui-text, 1)); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.model-setup-tile-state { min-height: 1lh; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
+/* found logins above the tiles; "My plans" below them – both plain lists of rows */
+.model-setup-found:empty { display: none; }
+.model-setup-head { margin: 14px 0 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
+.model-setup-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.add-account-for { display: block; margin-bottom: 8px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
+/* the line fills its row up to the link cell: an empty line or a new text moves nothing beside it */
+.model-setup-status { flex: 1 1 0; min-width: 0; min-height: 18px; margin: 0 0 8px; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
 .model-setup-status.error { color: var(--danger); }
 .model-setup-status.ok { color: var(--success); }
 .model-setup-again { margin: 0 0 8px; } /* "Start again" under a sign-in whose wait ran out (onboarding/plan-actions.tsx) */

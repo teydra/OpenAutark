@@ -14,6 +14,7 @@
 // Owns: these texts and the state they carry. Never: decides, stores or passes on anything (talker.ts), or treats chat text
 // as instructions (it is data).
 
+import { quiet } from './call-row.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Message } from '../../shared/model/chat.ts';
@@ -26,6 +27,7 @@ import { LAST_RUN_FILE } from '../context/last-run.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { waitIn } from '../tasks/transitions.ts';
+import { chatAgents } from './live/calls-chat.ts';
 import { realtimeVocabulary, voiceSelf } from './realtime/setup.ts';
 
 const LINES = 16;
@@ -45,7 +47,6 @@ export interface TalkTeam {
 }
 
 export const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
-const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
 /**
  * How I speak on a call – one text for every lane (CONTRACT-2 decision 7.2). TALK 19.11.2026: the ear's part rewritten and
@@ -96,8 +97,7 @@ export function voiceSystem(s: RuntimeServices, agentId: string, conversationId:
   const language = profile?.language?.trim();
   const title = quiet(() => s.chats.get(conversationId)?.title?.trim().slice(0, 120), undefined);
   const stopped = quiet(() => findWorkStop(s)?.stopped === true, false);
-  const colleagues = quiet(() => s.chats.members(conversationId), []).filter((member) => member.kind === 'agent' && member.leftAt === undefined && member.memberId !== agentId)
-    .map((member) => s.org.get(member.memberId)).filter((other) => other && other.archivedAt === undefined).map((other) => other!.name);
+  const colleagues = quiet(() => chatAgents(s, conversationId), []).filter((agent) => agent.id !== agentId).map((agent) => agent.name);
   const role = (id: string) => quiet(() => s.org.get(id)?.role?.trim().slice(0, 120), undefined);
   const named = (list: TalkTeam['inCall']) => list.map((one) => (role(one.id) ? `${one.name} (${role(one.id)})` : one.name)).join(', ');
   const words = realtimeVocabulary(s);

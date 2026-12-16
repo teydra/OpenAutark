@@ -18,6 +18,7 @@
 // Owns: the mapping between the talker's chat rows and the seam's events and the notes it hands the talker. Never: a model,
 // a second answer to the same lines, a wake, or text read aloud by the program itself.
 
+import { quiet } from '../call-row.ts';
 import type { LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import type { Message } from '../../../shared/model/chat.ts';
@@ -37,7 +38,6 @@ export interface TalkerVoiceOptions {
 const NOTE_MAX = 1200;
 const RECENT_ROWS = 20;
 
-const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 const words = (text: string): number => text.split(/\s+/).filter(Boolean).length;
 
 class TalkerVoiceSession implements LiveVoiceSession {

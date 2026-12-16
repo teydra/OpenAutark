@@ -1,22 +1,11 @@
-// Owner 18.11.2026 ("To-Do-Button … überall auf dem Bildschirm, auch wenn unsere App gerade nicht geöffnet ist"): the
-// floating to-do button over the whole desktop. Three looks of one small always-on-top window: the dot (DOT px, drag it
-// anywhere, a tap opens the panel), the panel (icons only: one more screenshot, dictate, call, send, fold to the edge,
-// close; one text field; the shots as thumbnails, each removable) and the tab (TAB_W × TAB_H, glued to the nearest
-// screen edge; a tap brings the dot back). The first opening of a draft takes a screenshot of the display under the
-// button – the window is out of every capture (content protection), so the shot shows the screen, not us; closing and
-// opening again shows the draft as it was (owner 19.11.2026: one automatic shot per draft, the camera adds more). Send
-// uploads the shots (files.upload) and posts the words through the one task door (tasks.addLine from 'float' – the task's
-// origin, rebuild tasks P7 –, no target: the door's own default picks the owner; Einfach-Runde 29.11.2026: the same rule as the Tasks page's line – a time phrase gives the time). Call does the same and starts the call in the picked agent's 1:1 in the app's page without bringing the
-// window up (deps.call; owner 19.11.2026: "da kann ich direkt einfach sprechen"); a task without an agent opens the task.
-// While the page holds a call (setCall, from the page over IPC), the dot is the call pill: who, a live mark, the app
-// and End (one tap). A retried post keeps its clientId, so a lost answer never makes a second task. Dictation: the page
-// records a 16 kHz WAV, heard here through files.upload + voice.transcribe. Einfach-Runde 29.11.2026: a recording nobody
-// heard is kept, heard again by itself (float-held.ts, shared/flow/again.ts) and goes along as audio: Send attaches it as
-// dictation-<n>.wav (cleared after the post succeeded; a send may go without text then). The place, look and whether the
-// bubble is hidden are kept in float-bar.json. Hidden (right-click › Hide bubble, or the tray): nothing shows; the global
-// shortcut (FLOAT_KEYS) brings it back with the panel open, and otherwise opens or closes the panel.
-// Holding the dot is the quick task (owner 18.11.2026): the screen at the hold's start ('hold'), the words heard at
-// the release and posted at once ('quick', with held audio too); nothing heard or a failed post opens the panel with both.
+// The floating to-do button over the whole desktop (owner 18.11.2026): one always-on-top window, three looks – the dot
+// (drag anywhere, tap: panel, hold: quick task – the screen at the hold's start, the words posted at the release), the panel
+// (details, shot, dictate, call, send, close; one text field; shots as thumbnails; the first opening of a draft takes one shot,
+// the window itself is out of every capture) and the tab (glued to an edge). Send uploads the shots and posts through the one
+// task door (tasks.addLine from 'float', a kept clientId so a retry never makes a second task); Call also starts the call in
+// the app's page (deps.call). While the page holds a call the dot is the call pill. Unheard recordings are kept and heard
+// again (float-held.ts). Place, look and hidden live in float-bar.json. Hidden (the dot's ×, a drop on its app icon – CEO
+// 15.12.2026, it snaps there within HOME_SNAP – or the tray): nothing shows; FLOAT_KEYS brings it back with the panel open.
 // Owns: the button's state, its actions and their RPC calls. Never: imports electron (the window comes from
 // float-bar-window.ts), keeps a shot after the post, runs the call (the app's page does) or decides who does the task.
 
@@ -25,7 +14,9 @@ import { FLOAT_KEYS, type BubbleCall, type NavigateRequest } from '../shared/api
 import type { MethodName, ParamsOf, ResultOf } from '../shared/api/methods.ts';
 import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
-import { DOT, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
+import { HOME_SNAP } from '../shared/brand/autark-mark.ts';
+import { QUICK_WORDS, quickLines, quickTarget, type QuickLine } from './float-quick.ts';
+import { DOT, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, snapHome, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
 
 export const MAX_SHOTS = 6;
 export { FLOAT_KEYS };
@@ -34,8 +25,6 @@ export const CALL_START_MS = 45_000;
 
 export interface FloatPlace { x: number; y: number; look: 'dot' | 'tab'; hidden?: boolean }
 export interface FloatShot { data: Uint8Array; mime: string; thumb: string }
-/** One entry of the button's right-click menu. */
-export interface FloatMenuItem { label: string; run(): void }
 
 export interface FloatRpc {
   call<M extends MethodName>(method: M, params?: ParamsOf<M>, timeoutMs?: number): Promise<ResultOf<M>>;
@@ -53,8 +42,6 @@ export interface FloatWindow {
   hide(): void;
   /** The view changed without a new look: the page redraws, nothing moves or takes focus. */
   redraw(): void;
-  /** The right-click menu at the pointer. */
-  menu(items: FloatMenuItem[]): void;
   /** Where the pointer is on the screen (DIP) – the rail icon's pull follows it. */
   cursor(): { x: number; y: number };
 }
@@ -75,6 +62,8 @@ export interface FloatDeps {
   shownChanged?(shown: boolean): void;
   /** A timer (default setTimeout); returns its cancel. */
   after?(ms: number, fn: () => void): () => void;
+  /** The bubble's home spot: the middle of the app's sidebar icon on the screen (DIP), or null while it does not show. */
+  home?(): { x: number; y: number } | null;
   /** The primary display's work area – where a first start puts the dot. */
   primaryArea(): Rect;
   log(line: string): void;
@@ -89,6 +78,7 @@ export interface FloatView {
   done?: boolean;
   /** The page's call (the pill; a folded tab shows it as its colour); `title` is "Calling…" until the page reports it. */
   call?: { title: string };
+  quick?: QuickLine[]; // the panel's quick area, open: the phone's rows (float-quick.ts)
 }
 
 export type FloatAction =
@@ -107,10 +97,8 @@ export type FloatAction =
   | { act: 'send'; text: string; call?: boolean }
   | { act: 'hold' }
   | { act: 'quick'; wav: string }
-  | { act: 'menu' }
-  | { act: 'hide' }
-  | { act: 'app' }
-  | { act: 'hangup' };
+  | { act: 'hide' } | { act: 'app' }
+  | { act: 'hangup' } | { act: 'details' } | { act: 'go'; to: string };
 
 export class FloatBar {
   private look: FloatLook = 'dot';
@@ -121,6 +109,7 @@ export class FloatBar {
   private done = false;
   private clientId = randomUUID();
   private busy = false;
+  private details: QuickLine[] | null = null; private detailsRound = 0; // the quick area: open with its lines, or closed
   private holdShot: FloatShot | null = null; // the screen at a hold's start (until the release)
   /** Recordings nobody could hear yet, in order; heard again by itself, or sent along as audio. */
   private readonly held = new HeldAudio({
@@ -133,6 +122,8 @@ export class FloatBar {
   private hidden = false;
   /** The rail icon holds the bubble under the pointer (handle). */
   private pulling = false;
+  /** The dot's place before the running drag (the icon's pull or its own): let go at home, it goes back there, hidden. */
+  private from: Rect | null = null;
   /** Counts the panel's cancels of a take being heard: a take heard across one drops its words. */
   private hearing = 0;
   /** The call the app's page reports, and the one asked for until the page reports it (with its expiry). */
@@ -159,7 +150,7 @@ export class FloatBar {
     const call = this.call ? { title: this.call.title } : this.calling ? { title: 'Calling…' } : undefined;
     return {
       look: this.look, shots: this.shots.map((shot) => shot.thumb), text: this.text,
-      ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(call ? { call } : {}),
+      ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(call ? { call } : {}), ...(this.details && this.look === 'panel' ? { quick: this.details } : {}),
     };
   }
 
@@ -190,11 +181,12 @@ export class FloatBar {
    * `park` (the drag ends on the icon's own place) hides it again; `press` (a click without a drag) brings a hidden bubble back to its last place. Main reads the pointer itself.
    */
   handle(step: 'pull' | 'move' | 'drop' | 'park' | 'press'): void {
-    if (step === 'park') { if (this.pulling) this.setHidden(true); return; } // lifted on the icon's own place (owner 26.11.2026): it clicks in, the bubble is off like with Hide
+    if (step === 'park') { if (this.pulling) this.goHome(); return; } // lifted on the icon's own place (owner 26.11.2026): it clicks in, the bubble is off like with Hide
     if (step === 'press') { if (this.hidden) this.setHidden(false); return; }
     if (step === 'pull') {
       if (this.hidden) { this.hidden = false; this.deps.shownChanged?.(true); }
       const at = this.window.cursor();
+      this.from = this.dot;
       this.dot = { x: Math.round(at.x - DOT / 2), y: Math.round(at.y - DOT / 2), width: DOT, height: DOT };
       this.pulling = true;
       this.place('dot', false);
@@ -202,13 +194,13 @@ export class FloatBar {
     }
     if (!this.pulling) return;
     const at = this.window.cursor();
-    this.dot = inside({ x: Math.round(at.x - DOT / 2), y: Math.round(at.y - DOT / 2), width: DOT, height: DOT }, this.window.workArea(at));
+    const under = inside({ x: Math.round(at.x - DOT / 2), y: Math.round(at.y - DOT / 2), width: DOT, height: DOT }, this.window.workArea(at));
+    const home = snapHome(under, this.home(), HOME_SNAP); // near the icon it sits on it
+    if (step === 'drop' && home) { this.goHome(); return; }
+    this.dot = home ?? under;
     const area = this.area();
     this.window.setBounds(this.look === 'call' || this.look === 'panel' ? panelAt(this.dot, area, this.look) : this.dot);
-    if (step === 'drop') {
-      this.pulling = false;
-      this.keep();
-    }
+    if (step === 'drop') { this.pulling = false; this.from = null; this.keep(); }
   }
 
   /**
@@ -242,25 +234,28 @@ export class FloatBar {
         this.place('panel', true);
         if (!this.autoShot) { this.autoShot = true; await this.takeShot(); } // one automatic shot per draft
         break;
-      case 'close': this.place('dot', false); break;
+      case 'close': this.details = null; this.place('dot', false); break;
       case 'fold': this.place('tab', false); break;
       case 'unfold': this.dot = dotFromTab(this.window.bounds(), this.area()); this.place('dot', false); break;
-      case 'menu': this.window.menu([
-        { label: 'Open Autark', run: () => this.deps.open(this.call ? { conversationId: this.call.conversationId } : {}) },
-        { label: 'Hide bubble (Ctrl+Alt+N brings it back)', run: () => { this.setHidden(true); } },
-      ]); break;
       case 'hide': this.setHidden(true); break;
       case 'app': this.deps.open(this.call ? { conversationId: this.call.conversationId } : {}); break;
       case 'hangup': this.hangUp(); break;
+      case 'go': { const to = quickTarget(action.to); if (to) this.deps.open(to); break; }
+      case 'details': { const round = ++this.detailsRound; this.details = this.details ? null : [{ text: QUICK_WORDS.loading, kind: 'row' }]; // the head's arrow
+        if (this.details) { this.window.redraw(); const lines = await quickLines(this.deps.rpc); if (round === this.detailsRound && this.details) this.details = lines; } break; }
       case 'shot': await this.takeShot(); break;
       case 'drop': this.shots.splice(action.index, 1); break;
       case 'move': { // always the look's own size: Windows grows a scaled window that is moved by setPosition alone
         const at = { x: Math.round(action.x), y: Math.round(action.y), ...sizeOf(this.look) };
-        this.window.setBounds(inside(at, this.window.workArea(at)));
+        const rect = inside(at, this.window.workArea(at));
+        if (this.look === 'dot') this.from ??= this.dot; // near its home spot the dot sits on it (the icon's pull's rule)
+        this.window.setBounds(this.look === 'dot' ? snapHome(rect, this.home(), HOME_SNAP) ?? rect : rect);
         break;
       }
       case 'moved': {
         const now = { ...this.window.bounds(), ...sizeOf(this.look) };
+        if (this.look === 'dot' && snapHome(now, this.home(), HOME_SNAP)) { this.goHome(); break; } // let go on the icon: home, like the ×
+        this.from = null;
         if (this.look === 'dot') this.dot = now;
         else if (this.look === 'panel' || this.look === 'call') this.dot = dotOfPanel(now, this.window.workArea(now));
         if (this.look === 'tab') this.window.setBounds(tabAt(now, this.window.workArea(now)));
@@ -276,6 +271,11 @@ export class FloatBar {
     }
     return this.view();
   }
+
+  private home(): { x: number; y: number } | null { try { return this.deps.home?.() ?? null; } catch { return null; } }
+
+  /** Let go at home: hidden (as with the ×) and back at its place from before the drag, ready for the next pull. */
+  private goHome(): void { if (this.from) this.dot = this.from; this.from = null; this.pulling = false; this.setHidden(true); }
 
   private area(): Rect {
     return this.window.workArea({ x: this.dot.x + DOT / 2, y: this.dot.y + DOT / 2 });

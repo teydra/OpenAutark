@@ -77,7 +77,7 @@ export class IncomingLines {
       const reason = taskId ? 'Interrupted by urgent work.' : 'Interrupted by an important message.';
       const before = current.boundary.deferred;
       // Never after the person's Stop or a shutdown (abortTurn also drops it): that turn's work must not come back.
-      if (current.boundary.at(() => { if (!current.controller.signal.aborted) abortTurn(current, reason, 'urgent', 'release'); })) await settleWithin([current.finished], SETTLE_MS);
+      if (current.boundary.at(() => { if (!current.controller.signal.aborted) abortTurn(current, reason, 'urgent'); })) await settleWithin([current.finished], SETTLE_MS);
       else if (!taskId && !before) noteDeferred(services, agentId, conversationId);
     }
   }

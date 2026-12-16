@@ -48,6 +48,8 @@ export function effectful(use: ToolUse): boolean {
 /** Live handles the dispatcher uses while a turn runs (steer, cursor bookkeeping). */
 export interface TurnControl {
   engine?: Engine;
+  /** A cut attempt shares the turn's release deadline if the engine ignores its signal. */
+  waitForAttempt?<T>(pending: Promise<T>, signal: AbortSignal): Promise<T>;
   /** Highest message seq included in this turn's input. */
   lastSeq: number;
   /** Highest seq steered into the running turn (advanced together with lastSeq): offered, so never offered twice. */
@@ -192,11 +194,9 @@ export interface TurnOutcome {
   messageId?: string;
   /** Why it failed. */
   error?: string;
-  /**
-   * Einfach-Runde 2 point 3: the turn failed in a way that heals itself (agents/outages.ts healsItself – an account, a limit,
-   * the engine) and nothing ran whose effect is unknown – its wake goes back with this restart line (agents/restart-note.ts),
-   * due after againIn(its attempts, PACE.work) (agents/dispatch-runs.ts). Absent: the failure is the person's to see.
-   */
+  /** Set-up errors and unknown effects must not trigger a speculative retry. */
+  manual?: boolean;
+  /** A known outage or transient failure: keep the original work with this restart note. */
   wait?: { note: string };
   /** The turn ended because its model declined it (agents/declined.ts): its wakes are never retried. */
   declined?: boolean;

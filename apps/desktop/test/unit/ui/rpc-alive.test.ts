@@ -172,3 +172,38 @@ test('one probe at a time: visible, pageshow, online and a push together send on
   mock.timers.tick(3_000);
   assert.equal(FakeSocket.all.length, 2, 'while the new socket connects, nothing more starts');
 });
+
+test('one health entry: pull-down then resume give one reopen; on a live socket one probe and one reload', async (t) => {
+  const { rpc, fire, opened } = await page(t);
+  let reloads = 0;
+  rpc.onOpen(() => { reloads += 1; });
+  last().onclose!({ code: 1006 }); // the start's attempt failed: the next waits a step
+  await flush();
+  fire('visibilitychange'); rpc.refresh(); fire('online'); // a resume connects now; the pull and the rest leave that young attempt alone
+  assert.equal(FakeSocket.all.length, 2, 'one reopen');
+  const socket = await opened();
+  fire('pageshow'); rpc.refresh(); fire('online');
+  assert.equal(socket.probes().length, 1, 'one probe');
+  socket.answer(socket.probes()[0].id);
+  await flush();
+  assert.equal(reloads, 2, 'the open and the answer reload, nothing more');
+});
+
+test('one answer deadline per socket: many calls without an answer arm one, any frame clears it', async (t) => {
+  const { mod, rpc, opened } = await page(t);
+  const socket = await opened();
+  const mocked = globalThis.setTimeout;
+  let armed = 0;
+  globalThis.setTimeout = ((fn: () => void, ms?: number) => { if (ms === mod.ANSWER_QUIET_MS) armed += 1; return mocked(fn, ms); }) as typeof setTimeout;
+  try {
+    for (let i = 0; i < 10; i++) void rpc.call('devices.list').catch(() => undefined);
+    assert.equal(armed, 1, 'ten calls, one deadline');
+    socket.answer(socket.sent[0].id); // a frame: the calls out so far wait without a deadline
+    mock.timers.tick(mod.ANSWER_QUIET_MS);
+    assert.equal(socket.probes().length, 0);
+    void rpc.call('devices.list').catch(() => undefined);
+    assert.equal(armed, 2, 'the next call arms it again');
+    mock.timers.tick(mod.ANSWER_QUIET_MS);
+    assert.equal(socket.probes().length, 1, 'no frame since: one probe');
+  } finally { globalThis.setTimeout = mocked; }
+});

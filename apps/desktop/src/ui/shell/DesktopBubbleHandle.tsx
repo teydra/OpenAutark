@@ -5,11 +5,9 @@ import type { ComponentChildren } from 'preact';
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import type { BubbleHandleState } from '../../shared/api/desktop.ts';
+import { HOME_SNAP, MARK_PATHS } from '../../shared/brand/autark-mark.ts';
 import type { HeaderCell } from '../lib/header-model.ts';
 import { bridge as desktop } from '../lib/platform.ts';
-
-/** CSS px from the icon's middle within which a lift parks the bubble (the icon is 44 px: its own place). */
-const SNAP_RADIUS = 22;
 
 export const desktopBubble = signal<BubbleHandleState>({ available: false, out: false });
 
@@ -37,12 +35,29 @@ export function DesktopBubbleHandle() {
     if (!active.pulling) return;
     // Owner 26.11.2026: lifted on the icon's own place the bubble clicks in (park); anywhere else it stays where it is (drop).
     const rect = event && (event.currentTarget as HTMLElement | null)?.getBoundingClientRect();
-    const home = rect && Math.hypot(event.clientX - (rect.left + rect.width / 2), event.clientY - (rect.top + rect.height / 2)) <= SNAP_RADIUS;
+    const home = rect && Math.hypot(event.clientX - (rect.left + rect.width / 2), event.clientY - (rect.top + rect.height / 2)) <= HOME_SNAP;
     send?.(home ? 'park' : 'drop');
   };
   useEffect(() => () => finish(), []);
+  // 15.12.2026: main knows where this icon is, so the floating dot snaps onto it and a drop there puts it away.
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const report = desktop?.bubbleHome;
+    if (!report) return;
+    let last = '';
+    const tell = () => {
+      const rect = button.current?.getBoundingClientRect();
+      const at = rect && rect.width > 0 ? { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) } : null;
+      const key = JSON.stringify(at);
+      if (key !== last) { last = key; report(at); }
+    };
+    tell();
+    const timer = setInterval(tell, 1000);
+    window.addEventListener('resize', tell);
+    return () => { clearInterval(timer); window.removeEventListener('resize', tell); report(null); };
+  }, []);
   return (
-    <button type="button" class={`desktop-bubble-handle${out ? ' out' : ''}`}
+    <button ref={button} type="button" class={`desktop-bubble-handle${out ? ' out' : ''}`}
       aria-label="Show or move the floating Autark bubble" title="Click to show the bubble, drag to move it"
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;
@@ -65,8 +80,7 @@ export function DesktopBubbleHandle() {
         swept.current = false;
       }}>
       <svg width="22" height="22" viewBox="0 0 512 512" aria-hidden="true">
-        <path fill="currentColor" d="M216,43 L296,43 L480,468 L396,468 L256,138 L116,468 L32,468 Z" />
-        <path fill="currentColor" d="M208,351 a48,48 0 1,0 96,0 a48,48 0 1,0 -96,0 Z" />
+        {MARK_PATHS.map((d) => <path fill="currentColor" d={d} />)}
       </svg>
     </button>
   );

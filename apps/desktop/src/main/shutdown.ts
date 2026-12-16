@@ -1,177 +1,106 @@
-// Graceful quit: ordered steps (renderer drafts, updater timers, runtime drain), each
-// bounded by a timeout so a hung part can never keep the app alive. Sicher-Runde 19.11.2026: before the runtime stops it
-// says goodbye to the linked PCs (devices.bye – "App closed · 14:02" there instead of "Not reachable"), and after it
-// stopped the wake helper starts when the person quit and the runtime wrote its file (main/sleeper.ts).
-// Owns: the desktop quit request, step order and deadlines. Never imports Electron (the actions are injected).
-
-import { timersOf, type TimerHooks } from './timers.ts';
+// Owns: the running desktop's quit order and shared deadline. Never: Electron or pre-launch exits.
+// One stop for a running desktop. A request is either vetoed without side effects or
+// marked synchronously. The mark owns the drain; only its final app.quit goes through.
 import type { QuitBy } from '../shared/model/launch.ts';
+import { quitBy, type RunStateMarks } from './launcher.ts';
 import { sleeperAtQuit } from './sleeper.ts';
+import type { DesktopUpdates } from './updates-wiring.ts';
+import { timersOf, type TimerHooks } from './timers.ts';
 
-/** A normally exiting process needs no extra time; only a drained quit may be ended hard. */
-export const QUIT_MS = 10_000;
+export const SESSION_END_LINE = 'the system ends the session (restart, shutdown or sign-out)';
 
-export function armQuitWatchdog(
-  drained: boolean,
-  logNow: (line: string) => void,
-  exit: () => void,
-  setTimer: (fn: () => void, ms: number) => { unref(): unknown } = setTimeout,
-): void {
-  if (!drained) return;
-  setTimer(() => {
-    logNow('drained quit did not end the app; forcing exit');
-    exit();
-  }, QUIT_MS).unref();
-}
-
-/**
- * Chromium switches set at the first before-quit (task 21.1.90, 11.12.2026). A SIGTERM from outside (pkill, systemctl)
- * also kills the GPU process and the zygote while the quit below still runs; the browser then tries to start a new GPU
- * process, the launch fails, and after a few such crashes Chromium gives up with "GPU process isn't usable. Goodbye." –
- * a deliberate LOG(FATAL), so SIGTRAP and a core dump (stack: GpuProcessHost::OnProcessLaunchFailed → RecordProcessCrash
- * → GpuDataManagerImpl::FallBackToNextGpuModeDueToCrash → IntentionallyCrashBrowserForUnusableGpuProcess). While Autark
- * quits, a GPU process that dies is no reason to fall back, so the crash limit is off from here on (Chromium reads the
- * switch at each crash; a normal run keeps its fallback).
- */
-export const QUIT_SWITCHES: readonly string[] = ['disable-gpu-process-crash-limit'];
-
-export interface ShutdownStep {
-  name: string;
-  run(): unknown;
-  timeoutMs?: number; // default 5 s
-}
-
-export interface ShutdownOptions extends TimerHooks {
-  log?(line: string): void;
-  totalMs?: number; // overall cap, default 20 s
-}
-
-function bounded(promise: Promise<unknown>, ms: number, options: ShutdownOptions): Promise<'done' | 'timeout'> {
-  return new Promise((resolve, reject) => {
-    const timers = timersOf(options);
-    const timer = timers.set(() => resolve('timeout'), ms);
-    promise.then(() => { timers.clear(timer); resolve('done'); }, error => { timers.clear(timer); reject(error); });
-  });
-}
-
-/** Runs the steps in order; failures and timeouts are logged and skipped. */
-export async function runShutdown(steps: readonly ShutdownStep[], options: ShutdownOptions = {}): Promise<void> {
-  const all = (async () => {
-    for (const step of steps) {
-      try {
-        const outcome = await bounded(Promise.resolve().then(() => step.run()), step.timeoutMs ?? 5000, options);
-        if (outcome === 'timeout') options.log?.(`shutdown step "${step.name}" timed out`);
-      } catch (error) {
-        options.log?.(`shutdown step "${step.name}" failed: ${(error as Error)?.message ?? 'error'}`);
-      }
-    }
-  })();
-  const outcome = await bounded(all, options.totalMs ?? 20_000, options);
-  if (outcome === 'timeout') options.log?.('shutdown did not finish in time; quitting anyway');
-}
-
-export interface QuitActions {
-  /** An update install already drained renderer and runtime. */
-  drained: boolean;
-  flushDrafts(): unknown;
-  disposeUpdates(): unknown;
-  stopRuntime(): unknown;
-  releasePower(): unknown;
-  destroyTray(): unknown;
-  /** Who quit (launcher.ts RunStateMarks): the person's quit may leave the wake helper running. */
-  by?: QuitBy;
-  /** devices.bye over main's link ('quit', or 'session-end' when Windows ends the session); its answer says whether the helper starts. */
-  bye?(): Promise<{ sleeper?: boolean } | undefined>;
-  /** Starts the wake helper (main/sleeper.ts startSleeper) – after the runtime stopped. */
-  startSleeper?(): unknown;
-}
-
-/** The goodbye waits this long at most: the agents' hand-over (runtime/agents/move.ts QUIT_HANDOVER_MS), then the bye (runtime/devices/away.ts BYE_MS). */
-export const BYE_STEP_MS = 8_000;
-
-/** Quit order: drafts → updater timers → runtime drain → leftovers. */
-export function quitSteps(actions: QuitActions): ShutdownStep[] {
-  const final: ShutdownStep[] = [
-    { name: 'power', run: actions.releasePower },
-    { name: 'tray', run: actions.destroyTray },
-  ];
-  if (actions.drained) return [{ name: 'updates', run: actions.disposeUpdates }, ...final];
-  let bye: { sleeper?: boolean } | undefined;
-  const { bye: sayBye, startSleeper } = actions;
-  return [
-    { name: 'drafts', run: actions.flushDrafts, timeoutMs: 4000 },
-    { name: 'updates', run: actions.disposeUpdates },
-    ...(sayBye ? [{ name: 'bye', run: async () => { bye = await sayBye(); }, timeoutMs: BYE_STEP_MS }] : []),
-    { name: 'runtime', run: actions.stopRuntime, timeoutMs: 10_000 },
-    ...(startSleeper ? [{ name: 'wake helper', run: () => (sleeperAtQuit(actions.by, bye) ? startSleeper() : undefined) }] : []),
-    ...final,
-  ];
-}
-
-interface DesktopQuit {
-  blockFailedUpdateQuit(): boolean;
-  begin(): void;
+interface DesktopStop extends TimerHooks {
+  marks: Pick<RunStateMarks, 'by' | 'quit'>;
+  updates: Pick<DesktopUpdates, 'draining' | 'commitQuit'>;
+  installLockTime(): number | undefined;
+  now?(): number;
   cleanup: readonly (() => void)[];
-  commitDrainedQuit(): boolean;
-  quitReadyLine(): string | undefined;
-  actions(): Omit<QuitActions, 'drained' | 'flushDrafts' | 'stopRuntime'> & {
-    flushDrafts(): Promise<boolean>;
-    stopRuntime(): Promise<void>;
-  };
-  armDueStart(): Promise<void>;
-  /** Adds a switch to this process's own command line (Electron's app.commandLine.appendSwitch). */
+  flushDrafts(ms: number): Promise<boolean>;
+  bye(reason: 'quit' | 'session-end', ms: number): Promise<{ sleeper?: boolean }>;
+  stopRuntime(ms: number): Promise<void>;
+  startSleeper(): unknown;
+  releasePower(): void;
+  destroyTray(): void;
+  armDueStart(by: QuitBy, ms: number): Promise<void>;
   appendSwitch(name: string): void;
   quit(): void;
   exit(): void;
-  setTimer?: Parameters<typeof armQuitWatchdog>[3];
-  log: { line(message: string): void; lineNow(message: string): void; close(): void };
+  log: { line(line: string): void; lineNow(line: string): void; close(): void };
 }
 
-/** The first before-quit drains; the final app.quit is allowed through. */
-export function beforeDesktopQuit(deps: DesktopQuit): (event: { preventDefault(): void }) => void {
-  let quitting = false;
-  let quitDone = false;
-  const { log } = deps;
-  const armWatchdog = (safe: boolean) => armQuitWatchdog(safe, line => log.lineNow(line), deps.exit, deps.setTimer);
-  return (event) => {
-    if (deps.blockFailedUpdateQuit()) {
-      event.preventDefault();
+export function desktopStop(deps: DesktopStop) {
+  const { marks, updates, log, now = Date.now } = deps;
+  let nativeUpdate = false;
+  let finished = false;
+
+  async function step<T>(name: string, run: () => T | Promise<T>): Promise<T | undefined> {
+    try { return await run(); }
+    catch (error) { log.line(`shutdown step "${name}" failed: ${String(error)}`); }
+  }
+
+  function requestStop(source: 'person' | 'system' | 'update' = 'person', readyLine?: string): void {
+    if (marks.by) return;
+    // A failed installer may already have queued a quit. A resumed app must stay live.
+    const drained = updates.draining;
+    if (source === 'update' && !drained) {
       log.line('update quit cancelled: installer did not start');
       return;
     }
-    if (quitDone) return;
-    event.preventDefault();
-    if (quitting) return;
-    quitting = true;
-    for (const name of QUIT_SWITCHES) {
-      try { deps.appendSwitch(name); } catch (error) { log.line('quit switch failed: ' + (error as Error).message); }
+    const by = source === 'system' ? source : quitBy(drained, deps.installLockTime(), now());
+    const deadline = now() + (drained ? 10_000 : 20_000);
+    const left = (limit: number) => Math.max(1, Math.min(limit, deadline - now()));
+    marks.quit(by);
+    updates.commitQuit();
+    if (drained && readyLine) log.lineNow(readyLine); // the Windows helper needs this exact attempt
+    if (by === 'system') log.lineNow(SESSION_END_LINE);
+    log.line(`quitting: ${by}`);
+
+    // Use the operations' own timeouts. Never race the whole sequence: a losing
+    // drain could otherwise still start the wake helper after app.quit.
+    async function drain(): Promise<void> {
+      const goodbye = () => step('bye', () => deps.bye(by === 'system' ? 'session-end' : 'quit', left(8000)));
+      // Windows may end the process before the first await. Send once, immediately.
+      const early = by === 'system' && !drained ? goodbye() : undefined;
+      // SIGTERM may kill the GPU first. Avoid Chromium's fatal GPU fallback during teardown.
+      await step('GPU', () => deps.appendSwitch('disable-gpu-process-crash-limit'));
+      for (const run of deps.cleanup) await step('cleanup', run);
+      let safe = drained;
+      if (!drained) {
+        const saved = await step('drafts', () => deps.flushDrafts(left(3000)));
+        const bye = await (early ?? goodbye());
+        const stopped = await step('runtime', async () => { await deps.stopRuntime(left(8000)); return true; });
+        if (stopped && sleeperAtQuit(by, bye)) await step('wake helper', deps.startSleeper);
+        safe = !!saved && !!stopped;
+      }
+      // Only a confirmed drain can authorize a hard exit if native teardown hangs.
+      if (safe) timersOf(deps).set(() => {
+        log.lineNow('drained quit did not end the app; forcing exit');
+        deps.exit();
+      }, left(10_000));
+      await step('power', deps.releasePower);
+      await step('tray', deps.destroyTray);
+      if (now() < deadline) await step('launcher', () => deps.armDueStart(by, left(5000)));
     }
-    deps.begin();
-    for (const step of deps.cleanup) {
-      try { step(); } catch (error) { log.line('quit step failed: ' + (error as Error).message); }
-    }
-    log.line('quitting');
-    const drained = deps.commitDrainedQuit();
-    if (drained) {
-      // The helper can read this even if the main thread hangs in native teardown.
-      const readyLine = deps.quitReadyLine();
-      if (readyLine) log.lineNow(readyLine);
-      armWatchdog(true);
-    }
-    let draftsSaved = false;
-    let runtimeStopped = false;
-    const actions = deps.actions();
-    const steps = quitSteps({
-      ...actions,
-      drained,
-      flushDrafts: async () => { draftsSaved = await actions.flushDrafts(); },
-      stopRuntime: async () => { await actions.stopRuntime(); runtimeStopped = true; },
-    });
-    void runShutdown(steps, { log: line => log.line(line) }).then(deps.armDueStart).finally(() => {
-      quitDone = true;
-      if (!drained) armWatchdog(draftsSaved && runtimeStopped);
+
+    void drain().finally(() => {
+      finished = true;
       log.close();
       deps.quit();
     });
+  }
+
+  return {
+    requestStop,
+    // Native installs may close the window before before-quit. Never latch a
+    // release on the window itself: an installer failure cancels it immediately.
+    beforeUpdate() { nativeUpdate = true; },
+    closing: () => !!marks.by || (nativeUpdate && updates.draining),
+    beforeQuit(event: { preventDefault(): void }) {
+      if (finished) return;
+      event.preventDefault();
+      const update = nativeUpdate;
+      nativeUpdate = false;
+      requestStop(update ? 'update' : 'person');
+    },
   };
 }

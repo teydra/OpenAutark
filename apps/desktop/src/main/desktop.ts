@@ -14,8 +14,7 @@
 // B-080: the host op app.install reaches the updater wiring (installFile). A start with a window offers the desktop broker
 // where it is missing or older – Autark asks before Windows does, one company at a time; a --background start asks nothing (broker-setup.ts, 0.3.28). B-081: the side tabs' Pin picker and the AI cursor over the screen (screen-cursor.ts).
 // 18.11.2026: the floating to-do button (float-bar*.ts; 19.11.: tray Show/Hide, its call in the hidden page; 26.11.: the company holding bubble-owner.ts's lock).
-// Owns: constructing and connecting the main-side modules. Never: business logic (runtime),
-// UI decisions (renderer), long work on the main thread.
+// Owns: constructing and connecting the main-side modules. Never: business logic (runtime), UI decisions (renderer), long work on the main thread.
 
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -42,7 +41,7 @@ import { reportPowerSource } from './power-source.ts';
 import { desktopBroker } from './broker-consent.ts'; // B-080; 02.12.2026: Autark's own consent dialog (main 8ae34b27)
 import { storedBrokerVersions } from './broker-setup.ts';
 import { armDueStart } from './launcher-windows.ts';
-import { RunStateMarks, installLockTime, quitBy } from './launcher.ts';
+import { RunStateMarks, installLockTime } from './launcher.ts';
 import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught error is a main.log line, never Electron's dialog
 import { wireRepair } from './repair-wiring.ts';
 import { openMainLog } from './main-log.ts';
@@ -52,10 +51,10 @@ import { RuntimeHost } from './runtime-host.ts';
 import type { RuntimeChild } from './runtime-host.ts';
 import { personTokenOf, RuntimeLink, runtimeEnv } from './runtime-link.ts';
 import { MediaArm } from './security.ts';
-import { sessionEnded, watchSessionEnd } from './session-end.ts';
+import { watchSessionEnd } from './session-end.ts';
 import { guardAllContents, installSessionGuards } from './session-guards.ts';
 import { SettingsView, changedPreferences } from './settings-view.ts';
-import { beforeDesktopQuit } from './shutdown.ts'; import { quitWake, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
+import { desktopStop } from './shutdown.ts'; import { startSleeper, sleeperScript, wakeHelperExe } from './sleeper.ts'; // 19.11.2026: goodbye + wake helper
 import { applyWaker } from './waker.ts'; // 0.3.19: the broker's waker registration
 import { AppTray } from './tray.ts';
 import { DesktopUpdates, inactiveUpdater, loadUpdater, settleAfterStart, siblingUpdates, updateFromElsewhere } from './updates-wiring.ts';
@@ -141,9 +140,9 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     get name() { return title(); }, // read at each tooltip update: a company's label follows its profile
     platform,
     onOpen: () => appWindow?.show(),
-    onQuit: () => app.quit(),
+    onQuit: () => stop.requestStop(),
     onStopWork: () => { void workStop.stop(); },
-    onResumeWork: () => { void workStop.resume(); }, onBubble: show => { floatBar?.bar.setHidden(!show); }, // 19.11.2026: Show/Hide bubble
+    onResumeWork: () => { void workStop.resume(); }, onBubble: show => { if (floatBar) floatBar.bar.setHidden(!show); else if (show) takeBubble(); }, // 19.11.2026: Show/Hide bubble
   });
   let badge = 0;
   /** B-072: another company (07.12.2026: every one, once there are several) names itself in the window title and the tray tooltip ("Autark – <label>"). */
@@ -230,10 +229,10 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     openCompany: companies ? args => openCompany(args, { dir: companies.dir, current: company, spawn: spawnApp, show: () => appWindow?.show() }) : undefined,
     // 16.11.2026: taking a company off this PC (company-remove.ts); this one quits after the answer where it goes itself
     removeCompany: companies ? args => removeCompany(args, {
-      companies, current: company, now: Date.now, visible: () => appWindow?.browserWindow?.isVisible() ?? false, spawn: spawnApp, quit: () => app.quit(),
+      companies, current: company, now: Date.now, visible: () => appWindow?.browserWindow?.isVisible() ?? false, spawn: spawnApp, quit: () => stop.requestStop(),
       call: (dir, id) => callCompany(dir, 'companies.remove', { id }), sweep: () => { void sweepCompanies(); },
     }) : undefined,
-    ...wireRepair(paths.data, company, options.testData, () => !!updates?.draining),
+    ...wireRepair(paths.data, company, options.testData, () => !!updates?.draining || !!runMarks.by, () => stop.requestStop()),
     update: () => updateFromElsewhere(updates, line => log.line(line)), // 19.11.2026: app.update / system.update {device}
     // B-080: app.install / system.install – a build installed the way an update installs (updates-wiring.ts installFile)
     install: async installer => {
@@ -256,6 +255,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     token: randomBytes(32).toString('hex'), personToken: personTokenOf(process.env), // FX1: a test profile's only
     app: { ...appInfo({ version: app.getVersion(), packaged: app.isPackaged, paths, executable: process.execPath, companies, noSandbox: app.commandLine.hasSwitch('no-sandbox') }), ...(start ? { start } : {}), pid: process.pid }, // B-080: pid – install records
     handle: request => host.handle(request),
+    quitting: () => !!runMarks.by,
     onStatus: status => link.handleStatus(status),
     log: log.sink,
     logLine: line => log.line(line),
@@ -271,12 +271,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   });
 
   // ---------------------------------------------------------------- updates
-  let updateQuitLine: string | undefined;
-  const quitForHelper = (launch: { quitReadyLine?: string }): void => {
-    // before-quit runs inside app.quit(). Do not leave the attempt attached to a later ordinary quit.
-    updateQuitLine = launch.quitReadyLine;
-    try { app.quit(); } finally { updateQuitLine = undefined; }
-  };
+  const quitForHelper = (launch?: { quitReadyLine?: string }) => stop.requestStop('update', launch?.quitReadyLine);
   let updater = inactiveUpdater();
   let updaterLoaded = false;
   if (app.isPackaged && !testMode) { // F25: every company has its updater (one install for all; the helper starts the one that pressed Update again)
@@ -335,6 +330,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const mainWindow = new MainWindow({
     paths,
     title: title(),
+    closing: () => stop.closing(),
     platform, noBubble: wayland, // no pill would show a call: a close while voice is live minimizes
     devTools: !app.isPackaged,
     renderer,
@@ -398,44 +394,49 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     clipboardWrite: text => clipboard.writeText(text),
     openExternal: url => shell.openExternal(url),
     titleBarLayout: layout => mainWindow.setTitleBarLayout(layout),
-    voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => floatBar?.bar.handle(step), bubbleState: () => ({ available: !!floatBar, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }), // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
+    voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => { if (floatBar) floatBar.bar.handle(step); else if (step === 'pull' || step === 'press') takeBubble(); }, bubbleHome: at => { bubbleHomeAt = at; }, bubbleState: () => ({ available: !!floatBar || !!bubbleLock, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }), // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
     broker, log: line => log.line(line),
   }));
 
   // ---------------------------------------------------------------- power events
   powerMonitor.on('suspend', () => link.power('suspend')); powerMonitor.on('resume', () => { link.power('resume'); desktopUpdates.resumed(); });
   powerMonitor.on('lock-screen', () => link.power('lock')); powerMonitor.on('unlock-screen', () => link.power('unlock'));
-  // B-044: the system ends the session (also with the window closed to the tray) – not an unexpected close.
-  watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, sessionEnded(runMarks, log, () => link.rpc.call('devices.bye', { reason: 'session-end' })), line => log.line(line)); // B-080 wave 3: and one main.log line at once
 
   // ---------------------------------------------------------------- graceful quit
-  app.on('before-quit', beforeDesktopQuit({
-    blockFailedUpdateQuit: () => desktopUpdates.blockFailedUpdateQuit(),
-    begin: () => { mainWindow.letGo(); runMarks.quit(quitBy(desktopUpdates.draining, installLockTime(), Date.now())); },
-    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { floatBar?.close(); bubbleLock?.dispose(); }, () => hidden.dispose(), () => workspaceBrowser?.dispose()], // the bubble goes before its lock
-    commitDrainedQuit: () => desktopUpdates.commitDrainedQuit(),
-    quitReadyLine: () => updateQuitLine,
-    actions: () => ({
-      flushDrafts: () => renderer.prepareRestart(3000),
-      disposeUpdates: () => desktopUpdates.dispose(),
-      stopRuntime: () => link.stop('quit'),
-      releasePower: () => { stopPowerSource(); return host.releaseAll(); }, destroyTray: () => tray.destroy(),
-      ...quitWake({ by: runMarks.by, call: (method, params) => link.rpc.call(method, params), start: { exe: process.execPath, script: sleeperScript(path.dirname(paths.runtime)), helper: wakeHelperExe(paths.root, platform), dataDir: paths.data, args: companyArgs(company), log: line => log.line(line) } }),
-    }),
-    armDueStart: () => armDueStart(settings.preferences().openAtLogin, runMarks.by, launcher), // B-044: next-due.json is settled once the runtime stops
-    appendSwitch: name => app.commandLine.appendSwitch(name), quit: () => app.quit(), exit: () => app.exit(0), log, // appendSwitch: shutdown.ts QUIT_SWITCHES
-  }));
+  const stop = desktopStop({
+    marks: runMarks, updates: desktopUpdates, installLockTime, log,
+    cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { floatBar?.close(); bubbleLock?.dispose(); }, () => hidden.dispose(), () => workspaceBrowser?.dispose()],
+    flushDrafts: ms => renderer.prepareRestart(ms),
+    bye: (reason, ms) => link.rpc.call('devices.bye', { reason }, ms),
+    stopRuntime: ms => runtimeHost.stop('quit', ms),
+    startSleeper: () => startSleeper(waker),
+    releasePower: () => { stopPowerSource(); host.releaseAll(); },
+    destroyTray: () => tray.destroy(),
+    armDueStart: (by, ms) => armDueStart(settings.preferences().openAtLogin, by, launcher, ms),
+    appendSwitch: name => app.commandLine.appendSwitch(name),
+    quit: () => app.quit(), exit: () => app.exit(0),
+  });
+  app.on('before-quit', stop.beforeQuit);
+  nativeUpdater.on('before-quit-for-update', stop.beforeUpdate);
+  watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, () => stop.requestStop('system'), line => log.line(line));
 
-  nativeUpdater.on('before-quit-for-update', () => { desktopUpdates.markUpdateQuit(); mainWindow.letGo(); }); // an update closes windows first
-
+  let bubbleHomeAt: { x: number; y: number } | null = null; // 15.12.2026: the rail icon's middle in the page (IPC.bubbleHome)
   let floatBar: ReturnType<typeof startFloatBar> | null = null; let bubbleLock: BubbleLock | null = null; // one per person on this PC: the first ready company that gets the lock (bubble-owner.ts; never a test profile: its global shortcut, one window); after the main page (background: at once); a later owner's page hears it through IPC.bubbleState
   function startFloat(): void { // no lock address (not Windows, Linux or macOS) or a macOS file system without locks: the first company alone as before (bubble-owner.ts)
-    if (testMode || bubbleLock || wayland) return; // Wayland: no bubble, no Ctrl+Alt+N, no tray entry (bubble-owner.ts runsOnWayland)
+    // Wayland: no bubble, no Ctrl+Alt+N, no tray entry (bubble-owner.ts runsOnWayland). A test profile keeps it closed –
+    // its global shortcut and its one window would reach the person's own Autark – unless that test asks for it itself.
+    // A test that asks for it opens the bubble window alone – never the lock, which belongs to the person's own Autark.
+    if (testMode) { if (process.env.WORKFORCE_TEST_BUBBLE === '1' && !wayland) openFloat(); return; }
+    if (bubbleLock || wayland) return;
     const address = bubbleLockAddress({ platform, home: os.homedir(), product: productName, packaged: app.isPackaged });
     if (!address) { if (!company) openFloat(); return; }
-    bubbleLock = holdBubbleLock({ address, onOwn: openFloat, onUnsupported: () => { if (!company) openFloat(); }, log: line => log.line(line) });
+    bubbleLock = holdBubbleLock({ address, onOwn: openFloat, onUnsupported: () => { if (!company) openFloat(); }, onLose: closeFloat, log: line => log.line(line) });
   }
-  function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage, Menu }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, log: line => log.line(line) }); } if (options.background) startFloat();
+  // CEO 15.12.2026: the icon shows in every company; a click or pull on it here, while another company has the bubble, brings it here
+  let bubbleWanted = false;
+  function takeBubble(): void { if (bubbleLock?.take()) bubbleWanted = true; }
+  function closeFloat(): void { floatBar?.close(); floatBar = null; tray.setBubble(false); renderer.send(IPC.bubbleState, { available: true, out: false }); }
+  function openFloat(): void { if (!floatBar) floatBar = startFloatBar({ BrowserWindow, session, screen, globalShortcut, nativeImage }, { rpc: link.rpc, capture, file: path.join(paths.data, 'float-bar.json'), window: mainWindow, renderer, tray, home: () => mainWindow.pageToScreen(bubbleHomeAt), log: line => log.line(line) }); if (bubbleWanted) { bubbleWanted = false; floatBar.bar.setHidden(false); } } if (options.background) startFloat();
   // ---------------------------------------------------------------- go
   runtimeHost.start();
   tray.create();

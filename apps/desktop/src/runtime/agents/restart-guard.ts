@@ -1,15 +1,8 @@
-// AF-001: a limit on agents restarting themselves. The ownership loop continues a task 1 s after a turn that did something
-// (tasks/ownership.ts), a lead re-picks owners, chat retries and re-checks come back, model.set now restarts a turn at once
-// (dispatcher continueNow) – work that nobody new asked for. A turn that keeps "doing something" without ending would
-// so wake its agent forever. The dispatcher counts these automatic restarts per agent: at most RESTART_LIMIT within
-// RESTART_WINDOW_MS; the start that reaches the limit still runs, then the agent's automatic restarts wait RESTART_COOLDOWN_MS
-// (their wakes go back to the queue with that due time, so the scheduler's one timer brings them back – no polling). A
-// message, an answer, task news, an event or a schedule is no automatic restart: it still wakes the agent at once.
-// When the limit takes effect, one warning goes to the log and one quiet line into the chat the restart was for (else the
-// agent's 1:1 with the person), so the person sees why the agent pauses. In memory: a runtime start begins afresh.
-// Owns: which wake groups count as automatic, the per-agent count, the cooldown, the log entry and the chat line.
-// Never: drops a wake, delays a person's message, or pauses an agent (its status stays as it is).
+// Retry/review wakes and model.set now share one durable budget per agent. A cooldown
+// delays only automatic work; real messages still run. The wake timer already handles due dates.
+// Owns: automatic restart limits. Never: drops a wake or pauses an agent.
 
+import { KvRepo } from '../store/kv.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -38,10 +31,10 @@ export function automaticGroup(group: Pick<WakeGroup, 'wakes'>): boolean {
 
 export class RestartGuard {
   readonly limits: RestartLimit;
-  private readonly starts = new Map<string, number[]>(); // agent → its automatic restarts in the current window
-  private readonly cooling = new Map<string, number>(); // agent → until when its automatic restarts wait
+  private readonly kv: KvRepo;
 
-  constructor(limits: Partial<RestartLimit> = {}) {
+  constructor(db: RuntimeServices['db'], limits: Partial<RestartLimit> = {}) {
+    this.kv = new KvRepo(db);
     const pick = (value: number | undefined, fallback: number, min: number) => (value !== undefined && Number.isFinite(value) ? Math.max(min, Math.floor(value)) : fallback);
     this.limits = {
       limit: pick(limits.limit, RESTART_LIMIT, 1),
@@ -50,32 +43,19 @@ export class RestartGuard {
     };
   }
 
-  /** Until when the agent's automatic restarts wait; undefined when they may run now. */
   holdUntil(agentId: string, now: number): number | undefined {
-    const until = this.cooling.get(agentId);
-    if (until === undefined) return undefined;
-    if (until > now) return until;
-    this.cooling.delete(agentId);
-    return undefined;
+    const until = this.kv.get<{ until?: number }>('restarts', agentId)?.until;
+    return until !== undefined && until > now ? until : undefined;
   }
 
-  /** One automatic restart starts now; returns the end of the cooldown when it used up the window's budget. */
+  /** At the limit the cooldown replaces the timestamps, starting a fresh window after it. */
   record(agentId: string, now: number): number | undefined {
-    const recent = (this.starts.get(agentId) ?? []).filter((at) => now - at < this.limits.windowMs);
+    const starts = this.kv.get<{ starts?: number[] }>('restarts', agentId)?.starts ?? [];
+    const recent = starts.filter(at => now - at < this.limits.windowMs);
     recent.push(now);
-    if (recent.length < this.limits.limit) {
-      this.starts.set(agentId, recent);
-      return undefined;
-    }
-    this.starts.delete(agentId);
-    const until = now + this.limits.cooldownMs;
-    this.cooling.set(agentId, until);
+    const until = recent.length >= this.limits.limit ? now + this.limits.cooldownMs : undefined;
+    this.kv.set('restarts', agentId, until === undefined ? { starts: recent } : { until }, now);
     return until;
-  }
-
-  /** Automatic restarts the agent has made in the current window (diagnostics, tests). */
-  count(agentId: string, now: number): number {
-    return (this.starts.get(agentId) ?? []).filter((at) => now - at < this.limits.windowMs).length;
   }
 }
 

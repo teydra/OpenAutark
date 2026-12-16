@@ -1,12 +1,12 @@
-// Tests for delivery crash safety (C3, F-44): WakeQueue.cancelKey (src/runtime/wakes/queue.ts) and the startup sweep that delivers unanswered human/external messages once more
-// (src/runtime/chat/delivery-recovery.ts) – but not a message whose turn the person stopped.
-// Owns: these assertions only. Never: real engines, timers or network.
-
+// Crash boundaries of chat delivery, plus the 143 → 144 cutover.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { RECOVER_WINDOW_MS } from '../../../src/runtime/chat/delivery-recovery.ts';
-import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { agent, harness } from './harness.ts';
 
 const T0 = Date.UTC(2026, 9, 17, 9, 0, 0);
@@ -28,94 +28,81 @@ test('cancelKey withdraws only the unclaimed row under its key and reports a cha
   assert.equal(h.wakes.list('ag_mara').length, 1);
 });
 
-test('sweep: a human message whose wake was lost gets exactly one new wake, without a second notification', () => {
-  const h = harness();
-  h.org.add(agent('ag_tom', 'Tom'));
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Please send the report' });
-  h.db.run('DELETE FROM wakes'); // the crash took the wake
-  assert.equal(h.delivery.recover(), 1);
-  assert.deepEqual(h.wakeRows().map((row) => [row.agent_id, row.conversation_id, row.reason]), [['ag_tom', chat.id, 'message']]);
-  assert.equal(h.delivery.recover(), 0, 'a second sweep adds nothing');
-  assert.equal(h.wakeRows().length, 1);
-
-  const external = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  h.chats.send({ conversationId: external.id, authorId: 'ext:tg:42:Ana (Telegram)', authorKind: 'external', body: 'Hello?' });
-  const notified = h.notified.length;
-  h.db.run('DELETE FROM wakes');
-  assert.equal(h.delivery.recover(), 2, 'both chats lost their wake');
-  assert.equal(h.notified.length, notified, 'the person is not notified again');
-});
-
-test('sweep: nothing for chats an agent has seen or answered, that still have a wake or are too old; an archived chat counts (C2)', () => {
-  const h = harness();
-  h.org.add(agent('ag_tom', 'Tom'));
-  const chat = () => h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  const say = (id: string, body: string) => h.chats.send({ conversationId: id, authorId: HUMAN_ID, body });
-
-  const seen = chat();
-  h.chats.markRead(seen.id, 'ag_tom', say(seen.id, 'seen').seq); // the agent's cursor passed it
-  const answered = chat();
-  say(answered.id, 'question');
-  h.chats.send({ conversationId: answered.id, authorId: 'ag_tom', body: 'answer' });
-  const archived = chat();
-  say(archived.id, 'archived');
-  h.chats.archive(archived.id);
-  const quiet = chat();
-  say(quiet.id, 'real');
-  h.chats.send({ conversationId: quiet.id, authorId: 'ag_tom', body: 'thinking', silent: true });
-  h.db.run('DELETE FROM wakes');
-  const waiting = chat();
-  say(waiting.id, 'has a wake');
-  assert.equal(h.delivery.recover(), 2, 'the archived chat and the one whose newest visible message (under a silent line) is the person\'s');
-  assert.deepEqual(h.wakeRows().map((row) => row.conversation_id).sort(), [archived.id, quiet.id, waiting.id].sort());
-
-  h.db.run('DELETE FROM wakes');
-  h.clock.advance(RECOVER_WINDOW_MS + 1);
-  assert.equal(h.delivery.recover(), 0, 'older messages are not delivered again');
-});
-
-test('sweep: an un-addressed group message wakes the top agents again', () => {
-  const h = harness();
-  for (const [id, name] of [['ag_tom', 'Tom'], ['ag_mara', 'Mara']]) h.org.add(agent(id, name));
-  h.org.agents.get('ag_mara')!.managerId = 'ag_tom';
+test('the message and pending id commit together; a failed second wake rolls back the entire group route', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'chat-restart-'));
+  const path = join(dir, 'chat.db');
+  const open = () => {
+    const h = harness({ db: new Db(path) });
+    h.org.add(agent('ag_tom', 'Tom'));
+    h.org.add(agent('ag_mara', 'Mara', { managerId: 'ag_tom' }));
+    return h;
+  };
+  let h = open();
+  t.after(() => { h.db.close(); rmSync(dir, { recursive: true, force: true }); });
   const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], createdBy: HUMAN_ID, lead: 'ag_tom' });
-  h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Who can help?' });
-  h.db.run('DELETE FROM wakes'); // the crash took the wake
+  const send = () => h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Who can help?', clientId: 'phone-retry' });
+  const lines = () => h.chats.messages(chat.id).filter(m => m.kind === 'text').map(m => m.id);
+  h.db.exec("CREATE TEMP TRIGGER cut BEFORE INSERT ON pending_deliveries BEGIN SELECT RAISE(ABORT, 'cut'); END");
+  assert.throws(send, /cut/);
+  assert.deepEqual(lines(), []);
+  h.db.exec("DROP TRIGGER cut; CREATE TEMP TRIGGER fail BEFORE INSERT ON wakes WHEN NEW.reason='review' BEGIN SELECT RAISE(ABORT, 'cut'); END");
+  const { id } = send();
+  assert.deepEqual(h.wakeRows(), [], 'the first wake must not escape');
+  h.db.close();
+  h = open();
+  h.clock.advance(4 * 86_400_000);
+  assert.deepEqual(lines(), [id]);
+  assert.equal(send().id, id, 'reconnect retries the same id');
   assert.equal(h.delivery.recover(), 1);
-  assert.deepEqual(h.dueRows().map((row) => [row.agent_id, row.due_at]), [['ag_tom', T0]]);
+  assert.deepEqual(h.wakeRows().map(r => [r.agent_id, r.reason]), [['ag_tom', 'message'], ['ag_tom', 'review']]);
+  h.wakes.done(h.wakes.claim('ag_tom').map(w => w.id));
+  h.db.close();
+  h = open();
+  assert.equal(h.delivery.recover(), 0, 'a completed route does not depend on a run or read receipt');
+  assert.deepEqual(h.dueRows(), []);
+  assert.deepEqual(lines(), [id]);
 });
 
-test('sweep: a turn the person stopped before any text counts as answered; a later message does not', () => {
+test('restart routes only pending ids, not later lines, explicit no-wake decisions or suppressed sends', () => {
   const h = harness();
-  const runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
-  h.services.runs = runs;
   h.org.add(agent('ag_tom', 'Tom'));
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  const say = (body: string) => h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body });
-  say('Please send the report');
-  const other = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  h.chats.send({ conversationId: other.id, authorId: HUMAN_ID, body: 'Lost one' });
-  h.db.run('DELETE FROM wakes WHERE conversation_id = ?', [other.id]); // the crash took this wake
+  const chat = h.chats.create({ agentIds: ['ag_tom'], people: ['per_anna'], createdBy: HUMAN_ID });
+  const write = { conversationId: chat.id, authorId: 'ext:tg:42:Ana', authorKind: 'external' as const, body: 'Report?' };
+  h.db.exec("CREATE TEMP TRIGGER fail BEFORE INSERT ON wakes BEGIN SELECT RAISE(ABORT, 'cut'); END");
+  h.chats.send(write);
+  h.db.exec('DROP TRIGGER fail');
+  const notices = h.notified.length;
+  assert.ok(notices);
+  h.chats.archive(chat.id);
+  h.chats.send({ ...write, authorId: HUMAN_ID, authorKind: 'human', body: 'Just a note', deliver: false });
+  assert.equal(h.delivery.recover(), 1);
+  assert.equal(h.notified.length, notices);
+  assert.equal(h.wakes.list('ag_tom').length, 1);
+  h.wakes.done(h.wakes.claim('ag_tom').map(w => w.id));
+  h.chats.send({ ...write, authorId: 'per_anna', authorKind: 'human', mentions: [HUMAN_ID] });
+  assert.equal(h.delivery.recover(), 0);
+  assert.deepEqual(h.wakeRows(), []);
+});
 
-  // The turn starts, the person presses Stop before any text: the
-  // cursor stays, the run ends 'interrupted' and its wake is done (agents/turn-finish.ts, dispatcher).
-  h.clock.advance(1000);
-  const claimed = h.wakes.claim('ag_tom');
-  assert.equal(claimed.length, 1);
-  runs.start({ id: 'run_stopped', agentId: 'ag_tom', conversationId: chat.id, trigger: 'message' });
-  runs.finish('run_stopped', { status: 'interrupted', endedAt: h.clock.now() });
-  h.wakes.done(claimed.map((wake) => wake.id));
-  assert.equal(h.wakeRows().length, 0);
-
-  assert.equal(h.delivery.recover(), 1, 'only the other chat, whose message no turn took up');
-  assert.deepEqual(h.wakeRows().map((row) => row.conversation_id), [other.id]);
-
-  // A message after the stopped turn is new again: the run started before it.
-  h.db.run('DELETE FROM wakes');
-  h.clock.advance(1000);
-  say('Are you there?');
-  h.db.run('DELETE FROM wakes');
-  assert.equal(h.delivery.recover(), 2);
-  assert.deepEqual(h.wakeRows().map((row) => row.conversation_id).sort(), [chat.id, other.id].sort());
+test('143 → 144 imports legacy unanswered lines once, never stopped, seen, queued, answered or old ones', () => {
+  const db = new Db(':memory:');
+  migrate(db, { until: 143 });
+  const now = Date.now();
+  for (const id of ['lost', 'stopped', 'seen', 'queued', 'answered', 'old']) {
+    db.run("INSERT INTO conversations(id,title,created_by,created_at,updated_at,last_seq) VALUES(?,?,'human',0,0,1)", [id, id]);
+    db.run("INSERT INTO members(conversation_id,member_id,kind,read_seq,joined_at) VALUES(?,'ag_tom','agent',?,0)", [id, Number(id === 'seen')]);
+    db.run("INSERT INTO messages(id,conversation_id,seq,author_id,author_kind,created_at) VALUES(?,?,1,'human','human',?)",
+      [id, id, id === 'old' ? now - 4 * 86_400_000 : now]);
+  }
+  db.run("INSERT INTO runs(id,agent_id,conversation_id,trigger,status,started_at) VALUES('r','ag_tom','stopped','message','interrupted',?)", [now]);
+  db.run("INSERT INTO wakes(id,agent_id,conversation_id,reason,due_at,created_at) VALUES('w','ag_tom','queued','message',0,0)");
+  db.run("INSERT INTO messages(id,conversation_id,seq,author_id,author_kind,created_at) VALUES('a','answered',2,'ag_tom','agent',?)", [now]);
+  db.run("INSERT INTO messages(id,conversation_id,seq,author_id,author_kind,created_at,silent) VALUES('q','lost',2,'ag_tom','agent',?,1)", [now]);
+  const h = harness({ db });
+  assert.equal(h.delivery.recover(), 1);
+  assert.deepEqual(h.wakeRows().map(r => r.conversation_id).sort(), ['lost', 'queued']);
+  db.run('DELETE FROM wakes');
+  migrate(db);
+  assert.equal(h.delivery.recover(), 0, 'no second import');
+  db.close();
 });

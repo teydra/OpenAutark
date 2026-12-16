@@ -196,14 +196,11 @@ const EARLY: Record<'skipped' | 'stopped' | 'cut' | 'crashed', Omit<SplitRunEnd,
 /**
  * dispatch-runs.ts: a turn that ended without its finish – a split's turn planned no run (its agent is paused or archived
  * now), was stopped before it started (by the person, or cut by a
- * shutdown: re-queued) or crashed; a crashed agent's own run lets the groups it created start.
+ * shutdown: re-queued) or crashed. A crashed agent's own run tells its parts in dispatch-settle.ts settleCrash.
  */
-export function turnEndedEarly(services: RuntimeServices, runId: string, split: SplitTurn | undefined, how: keyof typeof EARLY): void {
-  const splits = services.splits;
-  if (!splits) return;
+export function turnEndedEarly(services: RuntimeServices, runId: string, split: SplitTurn, how: keyof typeof EARLY): void {
   try {
-    if (split) splits.onSplitRunEnd(split.splitId, { runId, ...EARLY[how] });
-    else if (how === 'crashed') splits.afterParentTurn(runId, 'failed');
+    services.splits?.onSplitRunEnd(split.splitId, { runId, ...EARLY[how] });
   } catch (error) {
     services.log.warn('split bookkeeping after an early end failed', { runId, error: String(error) });
   }

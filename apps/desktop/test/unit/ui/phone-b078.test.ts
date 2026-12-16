@@ -223,7 +223,7 @@ test('removal after native Back clears only the removed profile’s Settings ret
   assert.deepEqual(route.value, { view: 'calls' });
 });
 
-test('browser Back closes Profile search before Profile, including after a visible Back', (t) => {
+test('browser Back closes the panel search before the panel of a 1:1, including after a visible Back', (t) => {
   const id = 'ch_back_profile';
   const { history, flush, back } = phoneHistory(t, { view: 'chat', id }, { direct: true });
   let closed = 0;
@@ -232,24 +232,24 @@ test('browser Back closes Profile search before Profile, including after a visib
     remove = addBackLayer({ open: () => true, close: () => { closed++; remove(); }, historyChat: id });
   };
 
-  setChatPanel(id, 'profile');
-  assert.equal(chatPanel.value, 'profile');
+  setChatPanel(id, 'details');
+  assert.equal(chatPanel.value, 'details');
   openSearch();
   back();
   assert.equal(closed, 1);
-  assert.equal(chatPanel.value, 'profile');
+  assert.equal(chatPanel.value, 'details');
 
   openSearch();
   remove(); // visible Back: search is already closed when popstate arrives
   flush();
   assert.equal(closed, 1);
-  assert.equal(chatPanel.value, 'profile');
+  assert.equal(chatPanel.value, 'details');
   assert.equal(history.queued, 0);
   back();
   assert.equal(chatPanel.value, null);
   assert.deepEqual(route.value, { view: 'chat', id });
 
-  setChatPanel(id, 'profile');
+  setChatPanel(id, 'details');
   openSearch();
   setChatPanel(id, null); // a hit dismisses both
   remove();

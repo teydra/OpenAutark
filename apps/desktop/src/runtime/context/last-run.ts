@@ -1,6 +1,6 @@
 // What an agent did on its last turn (B-076, owner 05.11.2026: asked for "den kompletten letzten Runtime-Ding", he
 // expected "wo die ganzen Daten noch dazu sind … was er eben alles durchgeführt hat"): when a turn of the agent's main lane
-// ends, the app writes <data>/agents/<id>/last-run.md beside last-prompt.md – the turn's input as the engine got it, every
+// ends, the app writes <data>/agents/<id>/last-run.md beside context.md – the turn's input as the engine got it, every
 // step of the run log (tool calls with their arguments, each result under its call, reasoning summaries, notes, errors)
 // and the final text. Each piece is redacted before it is cut (a cut never splits a secret value); a long input keeps its
 // start and its end (the new messages come last); when the steps would pass the file's size, the newest steps that fit
@@ -91,7 +91,7 @@ export function lastRunText(run: LastRun, redact: Redact = (text) => text): stri
   const facts = [run.trigger, run.model, run.effort && `effort ${run.effort}`, run.temperature !== undefined && `temperature ${run.temperature}`, run.status, new Date(run.endedAt).toISOString()].filter(Boolean).join(' · ');
   const all = steps(run.items, redact);
   const head = [
-    '<!-- What I did on my last turn, written by the app when the turn ended (secrets replaced by their handles, long parts cut); editing it changes nothing. The system prompt of that turn is last-prompt.md beside it; earlier turns: Team › Runs. -->',
+    '<!-- What I did on my last turn, written by the app when the turn ended (secrets replaced by their handles, long parts cut); editing it changes nothing. The system prompt of that turn is in context.md beside it; earlier turns: Team › Runs. -->',
     '',
     `# Last turn – ${run.runId}`,
     facts,

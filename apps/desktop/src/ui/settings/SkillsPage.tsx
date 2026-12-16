@@ -5,39 +5,34 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
-import { useContextMenu } from '../lib/context-menu.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { agentName, agents } from '../lib/store.ts';
 import { skillTitle } from '../team/agent-core-model.ts';
 import { openFileTab, openWithSystem, pathMenu } from '../workspace/file-tabs.ts';
-import { confirm } from '../lib/ui.tsx';
 import { useLoad } from '../lib/use-load.ts';
-import { act, Group, Note, Row, useAsync } from './controls.tsx';
+import { Group, InlineForm, Note, Row, useAsync, useInline } from './controls.tsx';
 import { MemoryTree } from './MemoryTree.tsx';
 import { joined, openInTab } from './open-file.ts';
 import { skillRoute, skillRows } from './skill-route.ts';
-import { ModesGroup, NewSkill } from './skills-extra.tsx';
+import { ModesGroup, NewSkillForm } from './skills-extra.tsx';
 import { SkillView } from './SkillView.tsx';
 
 const isManager = (agentId: string): boolean => agents.value.some((agent) => agent.managerId === agentId);
 
 /** One skill; where the session may read files a click opens its SKILL.md in the file tab. */
-function SkillRow(props: { skill: SkillInfo; open: boolean; onView?: () => void; onDelete?: () => void }) {
+function SkillRow(props: { skill: SkillInfo; open: boolean; onView?: () => void; deletable: boolean; onDeleted: () => void }) {
   const { skill, open } = props;
+  const inline = useInline();
   const file = joined(skill.path, 'SKILL.md');
   const hint = `${skillRoute(skill, agentName, isManager)} · ${skill.description}`;
-  const menu = () => [...pathMenu(file), { items: [{ label: 'Open folder', onSelect: () => openWithSystem(skill.path) }] }, ...(props.onDelete ? [{ items: [{ label: 'Delete', danger: true, onSelect: props.onDelete }] }] : [])];
-  const context = useContextMenu(menu);
-  if (!open && !props.onView) return <Row label={skillTitle(skill.name)} hint={hint} reserve={2} />;
-  return (
-    <button type="button" class="set-row reserve file-open-row" title={file} {...(open ? context : {})} onClick={() => props.onView ? props.onView() : openFileTab(file)}>
-      <div class="set-row-text">
-        <div class="set-row-label">{skillTitle(skill.name)}</div>
-        <div class="set-row-hint reserved two">{hint}</div>
-      </div>
-    </button>
-  );
+  const remove = () => inline.ask({
+    title: `Delete ${skillTitle(skill.name)}?`, body: 'Its folder is deleted.', yes: 'Delete',
+    run: async () => { await rpc.call('skills.delete', { name: skill.name }); props.onDeleted(); },
+  });
+  const menu = () => [...pathMenu(file), { items: [{ label: 'Open folder', onSelect: () => openWithSystem(skill.path) }] }, ...(props.deletable ? [{ items: [{ label: 'Delete', danger: true, onSelect: remove }] }] : [])];
+  const opens = open || props.onView ? () => props.onView ? props.onView() : openFileTab(file) : undefined;
+  return <Row label={skillTitle(skill.name)} hint={hint} reserve={2} title={file} inline={inline} {...(open ? { menu } : {})} {...(opens ? { onOpen: opens } : {})} />;
 }
 
 export function SkillsPage() {
@@ -45,15 +40,12 @@ export function SkillsPage() {
   // Without the file tab (the phone) a row shows that copy's text read-only.
   const viewer = !open && can('skills.open');
   const [selected, setSelected] = useState<SkillInfo>();
+  const [adding, setAdding] = useState(false);
   const list = useAsync(() => rpc.call('skills.list', { every: open || viewer }), [open, viewer]);
   const [memory, setMemory] = useState('');
   useLoad(() => { if (open) void rpc.call('system.root').then((root) => setMemory(joined(root.path, 'memory'))).catch(() => undefined); }, [open]);
   useEffect(() => rpc.on('skills.changed', () => void list.reload()), [list.reload]);
   const skills = skillRows(list.data ?? []);
-  const remove = async (skill: SkillInfo) => {
-    if (await confirm({ title: `Delete ${skillTitle(skill.name)}?`, body: 'Its folder is deleted.', confirmLabel: 'Delete', danger: true })) await act(() => rpc.call('skills.delete', { name: skill.name }), 'Could not delete');
-    void list.reload();
-  };
   // skills.delete goes by name: offered only where the name means this one copy; ~/.claude and ~/.codex skills are read-only here (skills/service.ts)
   const deletable = (skill: SkillInfo) => open && skill.source !== 'builtin' && !/[\\/]\.(?:claude|codex)[\\/]skills[\\/]/.test(skill.path) && can('skills.delete') && skills.filter((entry) => entry.name === skill.name).length === 1;
   return (
@@ -65,13 +57,14 @@ export function SkillsPage() {
         </Group>
       )}
       <Group title="Skills" id="settings-skills" hint={skills.length ? `${skills.length} skills` : undefined}
-        actions={<>{can('skills.save') && <NewSkill onCreated={() => { void list.reload(); }} />}{open && <button type="button" class="button ghost small" onClick={() => void openInTab('skills', 'workspace')}>Open folder</button>}</>}>
+        actions={<>{can('skills.save') && !adding && <button type="button" class="button ghost small" onClick={() => setAdding(true)}>New skill</button>}{open && <button type="button" class="button ghost small" onClick={() => void openInTab('skills', 'workspace')}>Open folder</button>}</>}>
+        {selected && <SkillView key={selected.id} skill={selected} onClose={() => setSelected(undefined)} />}
+        <InlineForm open={adding} onClose={() => setAdding(false)} title="New skill"><NewSkillForm onClose={() => setAdding(false)} onCreated={() => void list.reload()} /></InlineForm>
         {list.error && <Row label="Unavailable" hint={list.error} reserve />}
         {list.loading && !list.data && !list.error && <Row label={<Note>Loading…</Note>} reserve />}
-        {skills.map((skill) => <SkillRow key={skill.path} skill={skill} open={open} onView={viewer && skill.id ? () => setSelected(skill) : undefined} {...(deletable(skill) ? { onDelete: () => void remove(skill) } : {})} />)}
+        {skills.map((skill) => <SkillRow key={skill.path} skill={skill} open={open} onView={viewer && skill.id ? () => setSelected(skill) : undefined} deletable={deletable(skill)} onDeleted={() => void list.reload()} />)}
       </Group>
       {can('modes.list') && <ModesGroup />}
-      {selected && <SkillView key={selected.id} skill={selected} onClose={() => setSelected(undefined)} />}
     </>
   );
 }

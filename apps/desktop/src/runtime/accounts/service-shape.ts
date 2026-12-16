@@ -22,6 +22,8 @@ export interface AddAccountInput {
   envVar?: string;
   /** PR5 "Add again": the dismissed login in the provider's default CLI home that detection found on this PC. */
   detected?: boolean;
+  /** A key shown under this plan account (ProviderEntry.planAccountId) – display only. */
+  planAccountId?: string;
   /** The fake engine's own row (runtime/main.ts): no connection of settings.json, so demo profiles keep "compatible:<model>". */
   demoEngine?: boolean;
 }
@@ -45,6 +47,8 @@ declare module '../contracts/models.ts' {
 }
 
 export interface AccountServiceDeps {
+  /** Desktop: other companies with the same local profile may still have pre-shared plan homes. */
+  app?: Pick<import('../../shared/api/host-bridge.ts').AppInfo, 'dataDir' | 'companies'>;
   /**
    * `accounts`: this PC's logins folder (the plans' homes); `data` → the empty engine folder CLIs start in (system/paths.ts
    * engineCwd); without it temp, else the OS temp.

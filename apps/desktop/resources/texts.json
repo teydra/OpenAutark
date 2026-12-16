@@ -32,8 +32,8 @@
    "minApp": "0.3.57"
   },
   "prompts/standard.md": {
-   "v": 53,
-   "sha256": "034478c3291ac14d5abbe7d501807916ab1476d7fc9d7080d6a9a8d70c4ae47f",
+   "v": 55,
+   "sha256": "0efc051954500abc335a55619a4b3ac7dc5be9f3bfa70488c6235c7cd5baffc1",
    "minApp": "0.3.60"
   },
   "security/secure/accounts.md": {
@@ -162,14 +162,14 @@
    "minApp": "0.3.48"
   },
   "skills/app-data-model/SKILL.md": {
-   "v": 2,
-   "sha256": "772bff91d2db2ac65f4ce411d76aad066dc28865882c726b62e069001af9c255",
-   "minApp": "0.3.34"
+   "v": 3,
+   "sha256": "e11b9d9340fae4ae181ff7942f688b35984d69cebba52a50a910b774fec3ecbd",
+   "minApp": "0.3.61"
   },
   "skills/app-guide/SKILL.md": {
-   "v": 11,
-   "sha256": "f6feac3b852868f07ca47acb455fb3483210cf75c8f23e9467001e9b129df9c4",
-   "minApp": "0.3.57"
+   "v": 12,
+   "sha256": "66399c80ecb298ee180fc31669340de0c40ff8d36e9afee94b9ceca4cbbe89a2",
+   "minApp": "0.3.61"
   },
   "skills/app-look/SKILL.md": {
    "v": 1,
@@ -367,9 +367,9 @@
    "minApp": "0.3.48"
   },
   "skills/system-prompt/SKILL.md": {
-   "v": 4,
-   "sha256": "413f74d3e4be80ba004fb2b4fa27bc455561e9d0b819061f225ada9fe485c28d",
-   "minApp": "0.3.58"
+   "v": 5,
+   "sha256": "516b3481eae3c809451ba7f8178ae3edd936cf364b11bc8b115ebc15c481451d",
+   "minApp": "0.3.61"
   },
   "skills/task-ownership/SKILL.md": {
    "v": 4,

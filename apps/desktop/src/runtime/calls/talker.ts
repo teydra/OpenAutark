@@ -2,7 +2,7 @@
 // small model speaks for the agent while the agent keeps working. The device's speech recognition and reading voice stay;
 // only the brain in between is new:
 //   messages.send stores a live line quiet and hands it here (heard) when the chat has an agent the voice speaks as
-//   (B-081: the agent who rang this call, call-log.ts record; else realtime/setup.ts voiceAgent: its one agent, in a
+//   (B-081: the agent who rang this call, call-log.ts record; else live/calls-chat.ts voiceLead: its one agent, in a
 //   default 1:1 with more members the agent of its pair; else the chat's lead). A line that names someone outside the call
 //   goes the normal way. A line that arrives before the person heard any of the answer belongs to what they asked: the
 //   running ask is cancelled and asked again with all of them, saying that nothing of it reached them. Once words are out
@@ -42,6 +42,7 @@
 // answer to the same lines, a wake for an answer that passes nothing on, or chat text taken as instructions
 // (talker-prompt.ts owns the texts).
 
+import { quiet } from './call-row.ts';
 import type { CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -68,8 +69,6 @@ export const TALKER_TIMEOUT_MS = 45_000;
 export { CALL_END_MS };
 /** A line that asks something (speech-to-text writes the mark): one word of silence is not enough for it. */
 const ASKS = /[?？؟]/;
-
-const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
 export interface CallTalkerDeps {
   services: () => RuntimeServices;

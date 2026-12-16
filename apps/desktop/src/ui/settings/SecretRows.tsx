@@ -14,14 +14,19 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { newId } from '../../shared/ids.ts';
+import type { BrowserSource } from '../../shared/model/browser-export.ts';
 import { kindForName } from '../../shared/model/key-values.ts';
+import { securityOf } from '../../shared/model/system.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
+import { settings } from '../lib/store.ts';
 import { Button, Icon } from '../lib/ui.tsx';
 import { BandFoot, SecretForm, type SecretTarget } from './SecretForm.tsx';
 import { BAND_HINT, exportMenu, importLine, pastedRows, readyRows, withEmptyRow, type KvRow } from './secret-groups.ts';
+
+const loginCount = (count: number | undefined): string => (count === undefined ? 'count unknown' : count === 1 ? '1 login' : `${count} logins`);
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const fresh = (): KvRow => ({ id: newId('req'), name: '', value: '' });
@@ -69,14 +74,18 @@ export interface BandForm { key: string; target?: SecretTarget }
 export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => void; onSaved: () => void; children: ComponentChildren }) {
   const [rows, setRows] = useState<KvRow[]>(() => [fresh()]);
   const [line, setLine] = useState<Line | undefined>(undefined);
-  const [busy, setBusy] = useState<'' | 'add' | 'import'>('');
+  const [busy, setBusy] = useState<'' | 'add' | 'import' | 'browsers'>('');
   const [over, setOver] = useState(false);
+  const [browserOpen, setBrowserOpen] = useState(false);
+  const [browserSources, setBrowserSources] = useState<BrowserSource[]>([]);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
   const bandRef = useRef<HTMLDivElement>(null); // the band, not the drop zone: that holds the whole catalog and is taller than the view
   const canImport = can('secrets.import');
+  const trust = securityOf(settings.value ?? undefined).mode === 'trust';
   useEffect(() => { if (props.form) bandRef.current?.scrollIntoView({ block: 'nearest' }); }, [props.form?.key]);
   const { ready, blocked } = readyRows(rows, true);
 
-  const run = async (kind: 'add' | 'import', work: () => Promise<Line>) => {
+  const run = async (kind: 'add' | 'import' | 'browsers', work: () => Promise<Line>) => {
     if (busy) return;
     setBusy(kind);
     try { setLine(await work()); } finally { setBusy(''); }
@@ -112,6 +121,24 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
     return { text: lines.join(' '), tone: failed ? 'error' : 'ok' };
   });
   const pick = () => void pickFiles({ multiple: true }).then((files) => { if (files.length) importFiles(files); });
+  const openBrowsers = () => void run('browsers', async () => {
+    setBrowserOpen(true);
+    try {
+      const found = await rpc.call('secrets.browserSources');
+      setBrowserSources(found);
+      setChecked(new Set(found.map((source) => source.id)));
+      return { text: found.length ? 'Nothing read yet – tick the ones to bring in, then Import.' : 'No browser with a saved-password store was found on this PC.', tone: 'muted' };
+    } catch (error) { setBrowserOpen(false); return { text: errorText(error), tone: 'error' }; }
+  });
+  const toggleBrowser = (id: string) => setChecked((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const importBrowsers = () => void run('import', async () => {
+    try {
+      const { results } = await rpc.call('secrets.browserImport', { ids: [...checked] });
+      props.onSaved();
+      setBrowserOpen(false);
+      return { text: results.length ? results.map((result) => importLine(result, 'browser')).join(' ') : 'Nothing to import.', tone: 'ok' };
+    } catch (error) { return { text: errorText(error), tone: 'error' }; }
+  });
   const carriesFiles = (event: DragEvent) => canImport && Boolean(event.dataTransfer?.types.includes('Files'));
   const sources = useContextMenu(() => exportMenu((address) => {
     navigator.clipboard.writeText(address).then(() => setLine({ text: `Copied ${address} – open it in that browser`, tone: 'ok' }), (error: unknown) => setLine({ text: errorText(error), tone: 'error' }));
@@ -125,6 +152,24 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
       <div ref={bandRef} class="secret-band" role="group" aria-label="Add secrets" {...(canImport && !props.form ? sources : {})}>
         {props.form
           ? <SecretForm key={props.form.key} target={props.form.target} onCancel={() => props.onForm(false)} onDone={() => { props.onForm(false); props.onSaved(); }} />
+          : browserOpen
+          ? (
+            <>
+              <div class="secret-band-body secret-browser-list">
+                {browserSources.map((source) => (
+                  <label key={source.id} class="secret-browser-row">
+                    <input type="checkbox" checked={checked.has(source.id)} onChange={() => toggleBrowser(source.id)} />
+                    <span>{source.label}</span>
+                    <span class="muted">{loginCount(source.logins)}</span>
+                  </label>
+                ))}
+              </div>
+              <BandFoot line={line?.text ?? BAND_HINT} tone={line?.tone ?? 'muted'}>
+                <Button variant="primary" class="small" busy={busy === 'import'} disabled={!checked.size || busy !== ''} onClick={importBrowsers}>Import</Button>
+                <button type="button" class="button ghost small" onClick={() => { setBrowserOpen(false); setLine(undefined); }}>Cancel</button>
+              </BandFoot>
+            </>
+          )
           : (
             <>
               <div class="secret-band-body"><NameValueRows rows={rows} onChange={(next) => { setRows(next); setLine(undefined); }} onEnter={add} /></div>
@@ -132,6 +177,9 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
                 <Button variant="primary" class="small" busy={busy === 'add'} disabled={!ready.length || busy !== ''} onClick={add}>Add</Button>
                 {canImport && (
                   <button type="button" class="button secondary small" onClick={pick}>Choose file…</button>
+                )}
+                {trust && (
+                  <button type="button" class="button secondary small" disabled={busy !== ''} onClick={openBrowsers}>Browser passwords…</button>
                 )}
                 <button type="button" class="button ghost small secret-band-more" onClick={() => props.onForm(true)}>Login, card or fields…</button>
               </BandFoot>

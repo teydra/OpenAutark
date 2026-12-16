@@ -1,5 +1,6 @@
 // Owns: linked devices of one person and activity for invitations. Never: user preferences.
 // Only linked devices belonging to the selected user can be ring targets.
+import { quiet } from '../call-row.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { wasInjected } from '../../computer/injected.ts';
@@ -25,8 +26,6 @@ export const SELF_PC = 'pc';
 export const PC_IN_USE_S = 5 * 60;
 /** A phone's last request this recently counts as "in use". */
 export const PHONE_IN_USE_MS = 2 * 60_000;
-
-const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
 /** The person's devices now, this PC first. */
 export async function ringTargets(services: Pick<RuntimeServices, 'devices' | 'host' | 'clock' | 'numbers'>, person = HUMAN_ID): Promise<RingTarget[]> {

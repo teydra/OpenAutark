@@ -23,7 +23,7 @@ import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const POSTS = 40; // an answer that addresses chats posts its blocks only: 40 new messages
 
 test('Catch-up: 40 new messages show the divider and "↓ N new"', { timeout: 600_000 }, async (t) => {

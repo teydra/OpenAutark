@@ -98,7 +98,12 @@ export interface LimitSlot {
   left?: number;
   /** "5-hour limit · 64% left · resets in 2 h 14 min (14:27)" */
   line: string;
+  /** With a reading (15.12.2026, the compact row): the window's reset time and "5h 64% · resets 14:27". */
+  resetsAt?: number;
+  brief?: string;
 }
+
+const SHORT_SLOTS: Record<string, string> = { '5h': '5h', weekly: 'Week' };
 
 /** The windows every plan row reserves a bar for, in this order. */
 export const PLAN_SLOTS: readonly string[] = ['5h', 'weekly'];
@@ -111,7 +116,11 @@ export function limitSlots(limits: AccountLimits | undefined, now: number): Limi
   return PLAN_SLOTS.filter((name) => !(noFiveHour && name === '5h')).map((name) => {
     const window = limits?.windows.find((entry) => entry.name === name);
     const left = window ? leftOf(window, now) : undefined;
-    return { name, label: windowLabel(name), ...(left === undefined ? {} : { left }), line: `${windowLabel(name)} · ${windowText(window, now)}` };
+    const line = `${windowLabel(name)} · ${windowText(window, now)}`;
+    if (left === undefined) return { name, label: windowLabel(name), line };
+    const resetsAt = window!.resetsAt;
+    const brief = `${SHORT_SLOTS[name]} ${left}% left${resetsAt === undefined ? '' : ` · resets ${resetClock(resetsAt, now)}`}`;
+    return { name, label: windowLabel(name), left, line, ...(resetsAt === undefined ? {} : { resetsAt }), brief };
   });
 }
 

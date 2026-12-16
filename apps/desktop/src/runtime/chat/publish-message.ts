@@ -13,6 +13,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Message, MessageMeta } from '../../shared/model/chat.ts';
 import type { EngineFile } from '../engines/types.ts';
 import { maskAppLinksInText, maskLinksInText } from '../../shared/secrets/secret-names.ts';
+import { queueDelivery } from './delivery-recovery.ts';
 import { publish, type ChatCore } from './lifecycle.ts';
 import { isPersonMention } from './mentions.ts';
 import { completeWrittenPaths } from './written-paths.ts';
@@ -84,11 +85,13 @@ export function postAgentMessage(core: ChatCore, conversationId: string, agentId
     id: newId('msg', now), conversationId, seq: 0, authorId: agentId, authorKind: 'agent', kind: 'text', body: agentBody(completeWrittenPaths(core.s.db, runId, final.body)), // 11.12.2026 (task 23.1.106): a file the run wrote is a chip
     attachments: [], mentions, priority: final.priority ?? 'normal', runId, state, silent: quietUnlessPerson(final.silent, mentions), meta: final.meta ?? {}, createdAt: now,
   };
+  const deliver = state === 'final' && Boolean(message.body.trim());
   core.s.db.tx(() => {
     message.seq = core.convs.nextSeq(conversationId, now, { quiet: message.silent }); // a line that draws no one moves no row
     core.msgs.insert(message);
+    if (deliver) queueDelivery(core.s.db, message.id);
     core.convs.advanceReadIfCaughtUp(conversationId, agentId, message.seq);
   });
-  publish(core, message, 'message.created', { deliver: state === 'final' && Boolean(message.body.trim()), files: final.files });
+  publish(core, message, 'message.created', { deliver, files: final.files });
   return message;
 }

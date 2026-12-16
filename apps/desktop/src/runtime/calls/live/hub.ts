@@ -25,7 +25,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
 import { ownerPersonId, quiet } from '../call-row.ts';
-import { voiceAgent } from '../realtime/setup.ts';
+import { chatAgents } from './calls-chat.ts';
 import { callPeople, writePresent } from './call-people.ts';
 import { writeCallSummary } from './call-summary.ts';
 import { CallMouths } from './mouths.ts';
@@ -159,7 +159,7 @@ export class CallLive implements CallLiveHub {
     const record = quiet(() => this.deps.log.record(conversationId, callId), undefined);
     const held = this.entries.get(callId);
     if (held) { if (record) this.refresh(held, record); return held; }
-    const agents = this.chatAgents(conversationId);
+    const agents = quiet(() => chatAgents(this.s, conversationId), []);
     const ids = agents.map((agent) => agent.id);
     const s = this.s;
     // a call of people only: no lead until an agent comes in (applyRole)
@@ -419,14 +419,6 @@ export class CallLive implements CallLiveHub {
 
   nameOf(entry: LiveEntry, agentId: string): string {
     return entry.state.agents.find((agent) => agent.agentId === agentId)?.name ?? quiet(() => this.s.org.get(agentId)?.name, undefined) ?? agentId;
-  }
-
-  /** The chat's agents now (not left, not archived). */
-  private chatAgents(conversationId: string): Array<{ id: string; name: string }> {
-    const s = this.s;
-    return quiet(() => s.chats.members(conversationId), []).filter((member) => member.kind === 'agent' && member.leftAt === undefined)
-      .map((member) => s.org.get(member.memberId)).filter((agent) => agent !== undefined && agent.archivedAt === undefined)
-      .map((agent) => ({ id: agent!.id, name: agent!.name }));
   }
 }
 

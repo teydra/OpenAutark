@@ -5,10 +5,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { incomingView, ringingNow } from '../../../src/ui/calls/calls-page-model.ts';
+import { incomingView } from '../../../src/ui/calls/calls-page-model.ts';
 import { fakeRing } from '../../../src/ui/calls/fake-live.ts';
 import { summaryLines } from '../../../src/ui/chat/call/call-card-model.ts';
-import { ringsAloud } from '../../../src/ui/chat/call/call-notices.ts';
+import { ringingHere, ringsAloud } from '../../../src/ui/chat/call/call-notices.ts';
 
 const NOW = Date.UTC(2026, 11, 7, 14, 0, 0);
 
@@ -36,10 +36,10 @@ test('only a sound ring plays the tone', () => {
 
 test('rings shown: ringing, not over, not where this device already talks', () => {
   const ring = fakeRing('c1', NOW);
-  assert.equal(ringingNow([ring], NOW, () => false).length, 1);
-  assert.equal(ringingNow([ring], NOW + 60_000, () => false).length, 0, 'over');
-  assert.equal(ringingNow([ring], NOW, (id) => id === 'c1').length, 0, 'answered here');
-  assert.equal(ringingNow([{ ...ring, state: 'running' }], NOW, () => false).length, 0);
+  assert.equal(ringingHere([ring], { now: NOW, talking: () => false }).length, 1);
+  assert.equal(ringingHere([ring], { now: NOW + 60_000, talking: () => false }).length, 0, 'over');
+  assert.equal(ringingHere([ring], { now: NOW, talking: (id) => id === 'c1' }).length, 0, 'answered here');
+  assert.equal(ringingHere([{ ...ring, state: 'running' }], { now: NOW, talking: () => false }).length, 0);
 });
 
 test('the call bubble\'s summary: who was in and listened, the voice and its cost, the stops, the verdicts', () => {

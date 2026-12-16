@@ -1,0 +1,97 @@
+- `main/side-driver` - lets agents drive the person's side-browser tabs over DevTools: read, click, type, wait, screenshot, guard, redact | worth a look: 21 files/3.6k lines; ring-buffer logs.ts, hung.ts, wait.ts, validate.ts each re-implement per-tab bookkeeping that tab.ts already holds; no quit path here
+- `main/updates` - electron-updater state machine plus Win/Linux/Mac/deb install helpers; CAN QUIT AND RELAUNCH the app after install | worth a look: update-service.ts:398 quitAndInstall (also automatic restart timer, restart-gate.ts); install-helper.ts:339 replaces quitAndInstall and calls deps.quit; mac-self-update.ts:164,185 quit; deb-self-update.ts:159-171 quit; three near-identical per-OS helpers
+- `main/float-bar.ts` - state machine of the floating to-do bubble: dot, panel, call pill, edge tab, dictation actions | worth a look: float-bar.ts:291 window.hide; state split from float-bar-window/page/place/held (5 files for one button)
+- `main/desktop.ts` - composition root of the main process: wires runtime, window, tray, IPC, updates, bubble, shutdown; QUITS via app.quit | worth a look: desktop.ts:144 tray Quit, :233 company removal quit, :278 quitForHelper/update quit, :412-429 before-quit handler and before-quit-for-update; 449-line wiring hub with many quit paths
+- `main/host-services.ts` - answers the runtime's host-bridge ops with Electron: notifications, safeStorage, files, repair, updater install | worth a look: host-services.ts:211-214 'repair.relaunch' lets runtime trigger app relaunch; :362 install op drains and quits on next tick
+- `main/workspace-browser.ts` - person's website tabs as WebContentsViews in one persistent session, per space (global, chat, agent) | worth a look: 443 lines, tab lifecycle split across ~12 workspace-*.ts files; workspace-browser.ts:139 page close, :203 ended flag at quit
+- `main/updates-wiring.ts` - connects UpdateService to the desktop: restart-gate facts, drain before install, install-from-file, state publication; CAN QUIT | worth a look: updates-wiring.ts:146 app.quit, :361 own.quit(launch), :230-272 quitCommitted/updateQuitPending/blockFailedUpdateQuit flags (three booleans guarding one quit)
+- `main/broker-setup.ts` - Windows desktop broker setup: install.ps1 -Check, consent, one elevated run, result reported to runtime | worth a look: 386 lines overlapping broker-consent.ts and broker-elevated.ts
+- `main/old-profile.ts` - sets aside an unopenable older-schema profile at startup so the app starts instead of the repair screen | worth a look: startup data-moving logic at index.ts top; check it cannot move a good profile
+- `main/protocols` - app://, wf-sandbox:// and wf-file:// protocol handlers and pure URL/CSP rules
+- `main/capture.ts` - screen and window capture for computer use and feedback screenshots (desktopCapturer, capturePage) | worth a look: workspace-capture.ts also captures pages, two capture paths
+- `main/runtime-host.ts` - forks and supervises the runtime utility process: handshake, crash restart with backoff, drain on stop | worth a look: runtime-host.ts:129-153 stop/drain('quit'|'update'); crash-restart backoff vs runtime-link.ts reconnect
+- `main/workspace-tabs.ts` - persists side-tabs.json: tabs per space with shown tab and order | worth a look: overlaps workspace-shown.ts, workspace-marks.ts, workspace-tab-memory.ts state
+- `main/window.ts` - the one app BrowserWindow: hardened, bounds persistence, close handling; CAN CLOSE/HIDE app window | worth a look: window.ts:216-224 close handler preventDefault when voice live (window stays hidden/minimized, close may be swallowed), :64,214-215 letGo, :104 delayed close, :116 close(), :272 crash-box 'Close window'
+- `main/float-bar-page.ts` - self-contained HTML/JS page of the floating bubble, posts actions to wf-file://float/act | worth a look: 279 lines of inline JS as a string; hand-built UI separate from the React app
+- `main/bubble-owner.ts` - local-socket lock so only one company process owns the single floating bubble per user | worth a look: second single-instance mechanism beside Electron's lock (bubble-owner.ts:121,141,174 closing sockets)
+- `main/media-analyzer-page.ts` - HTML/JS page served to the hidden analyzer window that samples video keyframes | worth a look: inline script string; analyzer split across 8 files (page, routes, window, audio, image, keyframes, image, analyzer)
+- `main/index.ts` - Electron entry before ready: profile/company pick, single-instance lock, launcher decision, keyring, start; CAN QUIT, EXIT AND RELAUNCH | worth a look: index.ts:42 app.exit(broker), :98,:117,:128,:135 app.quit when no lock/launcher has nothing to do (a second start quits silently), :153,:194-195 relaunch+exit after keyring copy, :170,:179 before-quit handlers, :205,:258 failStart exit, :139 window-all-closed no-op
+- `main/media-analyzer-routes.ts` - wf-file://media-analyzer routes: script, job page with CSP, spec, ranged video blob | worth a look: near-duplicate of media-preview-routes.ts
+- `main/companies.ts` - lists, opens and calls other companies (separate data folders/processes) on this PC | worth a look: spawns a new app process per company; companies.ts:202 request timeout destroy
+- `main/launcher-tasks.ts` - OS-side "Keep agents running": registers Windows task/Linux/Mac autostart, due-time starts | worth a look: starts app again after quits; overlaps launcher-windows.ts and launcher-companies.ts
+- `main/launcher.ts` - run-state.json (running/quit marks, crash cap) deciding whether a launcher start launches the app | worth a look: launcher.ts:98 crash-loop cap stops restarts; :195 RunStateMarks.quit writes quit mark; first mark wins
+- `main/screen-cursor.ts` - transparent click-through overlay windows drawing the AI cursor over each display | worth a look: screen-cursor.ts:136,143,195 overlay close/destroy; cursor drawer duplicated with side-driver/cursor-script.ts
+- `main/ipc.ts` - registers every desktop IPC channel behind the sender trust check | worth a look: desktop-ipc.ts maps same channels again, two tables
+- `main/float-bar-window.ts` - frameless always-on-top Electron window and private session for the bubble | worth a look: float-bar-window.ts:98 hide, :139 destroy; closes on quit
+- `main/company-remove.ts` - removes a company from this PC: removal mark, folder move, quits itself if it is that company; CAN QUIT | worth a look: company-remove.ts:64 deps.quit() on next tick after removal (desktop.ts:233 app.quit)
+- `main/hidden-jobs.ts` - one-at-a-time job queue running in a reusable hidden window (analyzer, preview, pdf) | worth a look: hidden-jobs.ts:85,94,113 window destroy/close; hidden-windows.ts wraps it again
+- `main/workspace-chrome.ts` - Chrome-like tab features: mute, zoom, find, devtools, keyboard shortcuts | worth a look: workspace-chrome.ts:155 preventDefault on key events
+- `main/shutdown.ts` - ordered graceful quit steps with timeouts and before-quit handler; CAN BLOCK AND FORCE QUIT | worth a look: shutdown.ts:143 preventDefault on first before-quit then async drain then app.quit (:174); :139 vetoes quit when update installer failed; :21-24 watchdog forces exit after 10 s
+- `main/launcher-windows.ts` - writes the Windows Task Scheduler XML task that starts the app at sign-in/crash/due time | worth a look: launcher-windows.ts:152 task registration; relaunch trigger source
+- `main/media-analyzer.ts` - host op media.analyze: video keyframes via hidden window job | worth a look: analyzer and preview pipelines share most structure (media-preview.ts)
+- `main/runtime-link.ts` - main's link to runtime: status fan-out, RpcClient re-attach, ports for renderer | worth a look: runtime-link.ts:143 stop('quit'|'update'); restart state vs runtime-host.ts duplicates status tracking
+- `main/media-preview-routes.ts` - wf-file://media-preview routes for the video preview window | worth a look: near-duplicate of media-analyzer-routes.ts
+- `main/work-stop.ts` - emergency stop of all agent work: tray item and Ctrl+Alt+Shift+X shortcut | worth a look: stops work, not the app; shortcut registered only while agents work
+- `main/company-menus.ts` - lists companies in Windows jump list, macOS dock menu and tray menu | worth a look: tray.ts also builds menu items; three menus for one list
+- `main/mac-keyring-copy.ts` - macOS keychain copy guide and denied box; CAN QUIT AND EXIT | worth a look: mac-keyring-copy.ts:131-133 relaunch + start.exit(0), :136 onQuit before-quit handler, :90 'Quit Autark' button
+- `main/renderer-link.ts` - main's handle on the renderer: queued pushes, prepare-restart ack, safe-to-restart flag | worth a look: prepare-restart flag feeds quit/update drafts flush (blocks restart if renderer never acks)
+- `main/security.ts` - pure trust and permission rules: IPC sender check, link allowlist, navigation, media arming
+- `main/media-keyframes.ts` - pure rules choosing keyframes (opening shot, scene changes, even coverage) | worth a look: part of the 8-file analyzer group
+- `main/files-pick.ts` - native attach picker; uploads chosen files and walked folders to the runtime blob store
+- `main/media-analyzer-image.ts` - page-side script for image jobs in the analyzer window | worth a look: overlaps media-image.ts rules and media-analyzer-page.ts
+- `main/workspace-fill.ts` - "Fill login" in the person's browser: lists catalog logins, fills fields (Ctrl+Shift+L)
+- `main/media-analyzer-audio.ts` - page-side script for sound jobs in the analyzer window | worth a look: overlaps media-audio.ts
+- `main/media-image.ts` - pure rules for preparing a stored image for a model (edge size, region, type sniff)
+- `main/media-preview.ts` - host op media.preview: light preview copies of videos via hidden window | worth a look: media-preview.ts:111 stream destroy; duplicates media-analyzer.ts structure
+- `main/tray.ts` - tray icon and menu (Open, bubble, emergency stop, Quit); keeps app reachable when window is closed; CAN QUIT | worth a look: tray.ts:46 'Quit' click triggers deps.onQuit -> app.quit (desktop.ts:144), no confirmation; :121 tray destroy
+- `main/window-state.ts` - saves/restores window bounds, maximized state and theme in window-state.json, clamped to displays
+- `main/workspace-host.ts` - invisible host window where an agent's page lives while the person doesn't look | worth a look: workspace-host.ts:113 window.destroy
+- `main/workspace-history.ts` - person's browsing history file browser-history.json (capped, no tokens in URLs)
+- `main/runtime` - main's JSON-RPC client over a MessagePort to the runtime with reconnect re-subscribe | worth a look: reconnect/timeouts overlap runtime-link.ts and runtime-host.ts
+- `main/sleeper.ts` - starts the wake helper after the person's own quit or a launcher start that stays quit | worth a look: sleeper.ts:64 part of the quit order, spawns process on quit
+- `main/box-in-window.ts` - message boxes shown as a page in an ordinary window (no native dialog, so macOS quit is never refused) | worth a look: box-in-window.ts:93 treats quit as an answer; failStart uses it for start errors
+- `main/workspace-session.ts` - permission and download rules for the person's browser session | worth a look: workspace-session.ts:93,98 preventDefault on downloads
+- `main/workspace-page-menu.ts` - native right-click menu in personal tabs (back, copy, send page to chat, inspect)
+- `main/media-audio.ts` - pure rules for decoding a recording's sound in the analyzer | worth a look: one of five media-* rule files
+- `main/linux-package.ts` - on Linux with .deb, moves aside the old terminal installer's .desktop entry
+- `main/broker-consent.ts` - Autark's own consent dialog before Windows asks for the desktop broker; answer file shared per PC | worth a look: broker-consent.ts:57 returns 'unanswered' if app quits under the dialog
+- `main/app-paths.ts` - where main finds shipped app files and per-user data folders (pure, no electron)
+- `main/float-held.ts` - keeps unheard bubble recordings and retries them with backoff | worth a look: retry/backoff duplicates shared/flow/again.ts users
+- `main/settings-view.ts` - main's cached read-only view of runtime settings (theme, openAtLogin, profile name)
+- `main/workspace-tab-memory.ts` - recently closed tabs and per-site zoom memory | worth a look: workspace-zoom.json persistence beside workspace-tabs.json
+- `main/workspace-shown.ts` - which tab each space shows and its pixel box in the window | worth a look: overlaps workspace-tabs.ts and workspace-marks.ts
+- `main/main-log.ts` - main.log writer with one rotation, also captures runtime stdout/stderr
+- `main/desktop-ipc.ts` - maps main modules onto the IPC action table of ipc.ts | worth a look: second table beside ipc.ts channels
+- `main/media-analyzer-window.ts` - hidden offscreen analyzer window with private session and refused permissions | worth a look: media-analyzer-window.ts:68 window.destroy; near-identical to hidden-jobs window setup
+- `main/workspace-discard.ts` - memory saver: a tab hidden 20 min gives up its renderer, keeps address | worth a look: overlaps workspace-saver.ts (two memory-saver rules in two files)
+- `main/ipc-args.ts` - argument parsers for IPC channels, throws IpcArgError
+- `main/print-pdf.ts` - host op pdf.print: HTML to PDF in a script-less hidden window | worth a look: print-pdf.ts:64 jobs.close
+- `main/session-guards.ts` - session-wide permission handlers applying security.ts rules | worth a look: session-guards.ts:65 blocks webview attach; overlaps workspace-session.ts rules
+- `main/workspace-favicon.ts` - reads a tab's favicon as a small data: image for the tab strip
+- `main/keyring-name.ts` - keeps the original keyring storage name for renamed profiles on Mac | worth a look: self-declared compat path to remove when profiles migrate
+- `main/crash-guard.ts` - routes uncaught main-process errors to main.log instead of Electron's error dialog | worth a look: swallows exceptions, process keeps running in unknown state
+- `main/waker.ts` - Windows wake-while-closed helper: installed app keeps a background waker running | worth a look: overlaps sleeper.ts (two wake helpers)
+- `main/float-bar-place.ts` - pure placement and size rules for the bubble's dot, panel, pill, edge tab
+- `main/repair-wiring.ts` - repair actions: start fresh, bring back old data, relaunch same company; CAN QUIT AND RELAUNCH | worth a look: repair-wiring.ts:26 app.relaunch via startAfterQuit, :29 setTimeout app.quit after 150 ms, :52 plain repairRelaunch callable from the runtime
+- `main/workspace-guard.ts` - secure-mode hooks so a tab an agent drives gets its guard before the page loads | worth a look: overlaps side-driver/guard.ts
+- `main/session-end.ts` - on system shutdown/logoff writes quit mark {by:'system'} and says goodbye to linked PCs | worth a look: session-end.ts:37 marks quit before the process dies; a false 'shutdown' event would mark a real quit
+- `main/launcher-companies.ts` - lets one company's launcher recover other companies' Windows tasks at sign-in | worth a look: fan-out of starts across companies; overlaps launcher-tasks.ts
+- `main/broker-elevated.ts` - elevated Autark.exe start that runs install.ps1 once and ends with its exit code | worth a look: process ends via app.exit at index.ts:42; never opens a window
+- `main/workspace-saver.ts` - memory saver rules: max live pages across spaces, relief on host op memory.relieve | worth a look: duplicates workspace-discard.ts purpose
+- `main/app-relaunch.ts` - starts Autark again after quit via a /bin/sh script on Linux; app.relaunch elsewhere; RELAUNCHES APP | worth a look: app-relaunch.ts RELAUNCH_SCRIPT also reused by updates/deb-self-update.ts:163; two relaunch mechanisms
+- `main/window-recovery.ts` - decides reload or stop after the renderer crashes (MAX_RELOADS in a window) | worth a look: window-recovery.ts:33 clean-exit/killed ignored (window stays gone until Open); stuck state shows box with 'Close window' (window.ts:272)
+- `main/workspace-commands.ts` - validates every IPC command the app window sends to the person's browser
+- `main/title-bar.ts` - native caption geometry and colours of the window controls overlay
+- `main/workspace-marks.ts` - in-memory marks on tabs: background-opened, opened-by agent, transient preview tabs | worth a look: overlaps workspace-tabs.ts state
+- `main/window-voice.ts` - hold: closing the window while voice is live only hides it; letGo on quit; BLOCKS A CLOSE | worth a look: window-voice.ts:20 close() returns 'hide' while live and not released; :40 letGo only called on quit/session-end paths, so a stuck live flag keeps the window hidden
+- `main/linux-keyring.ts` - on Linux adds the right --password-store switch before ready so the keyring page doesn't show
+- `main/workspace-downloads.ts` - safe download file names and target folder for personal tabs
+- `main/hidden-windows.ts` - builds the hidden analyzer/preview/pdf windows with Electron seams | worth a look: thin wrapper on hidden-jobs.ts and *-window.ts
+- `main/power-source.ts` - reports mains/battery to the runtime's one keep-awake rule
+- `main/window-reveal.ts` - first show of a hidden window; fallback when ready-to-show never fires on Wayland
+- `main/workspace-live.ts` - safe accessor for a tab's webContents that may be destroyed after window.close()
+- `main/workspace-capture.ts` - JPEG picture of a loaded tab for Send page to chat and Mark a region | worth a look: second capture path beside capture.ts
+- `main/box-window.ts` - the plain Electron window a message box page shows in | worth a look: tiny file; fold into box-in-window.ts
+- `main/timers.ts` - main's one real timer pair (one-shot, unref'd) with injectable hooks | worth a look: updates/timers.ts adds a second timer wrapper
+- `main/quiet-shell.ts` - test-only: opening files/links logs instead of opening windows
+- `main/media-preview-page.ts` - HTML and CSP of the video preview page | worth a look: tiny; could live in media-preview-routes.ts

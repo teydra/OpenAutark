@@ -6,7 +6,7 @@
 import '../../../shared/api/methods-tabs.ts';
 import { positionOf, tabPositions } from '../../devices/sync/positions.ts';
 import { paneTabs, setPaneTabs } from '../../devices/sync/tabs.ts';
-import { bad, capJson, input, obj, onlyKeys, optStrings } from '../params.ts';
+import { bad, capJson, input, obj, optStrings } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 /** A phone's spaces in one call (side-tabs.json holds a few dozen tabs per space). */

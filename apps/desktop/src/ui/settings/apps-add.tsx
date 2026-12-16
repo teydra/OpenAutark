@@ -9,12 +9,13 @@
 // encrypted (addLine); 3.1.215: any other http:// address is stopped there (addressBlock) – Connect off – instead of adding a failed row. 16.11.2026: what runs on the PC – a local command server, a pasted one, the mailbox –
 // is offered wherever this session manages the PC's files (files.writePath: the owner and the owner's own phone; the runtime
 // checks the same, connected-apps.ts onPc); a device without that adds web servers only.
-// Owns: these rows and dialogs. Never: keeps a typed token or password after saving, writes one into a file, or logs it.
+// The forms open in this group's own place (InlineForm), not in a panel.
+// Owns: these rows and forms. Never: keeps a typed token or password after saving, writes one into a file, or logs it.
 
 import { useState } from 'preact/hooks';
 import { newId } from '../../shared/ids.ts';
 import type { ConnectedApp } from '../../shared/model/apps.ts';
-import { Dialog, DialogActions } from '../lib/dialog.tsx';
+import { DialogActions } from '../lib/dialog.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, isOwner } from '../lib/session.ts';
@@ -26,7 +27,7 @@ import { startGitHubSignIn } from './apps-github.tsx';
 const onPc = (): boolean => can('files.writePath');
 import { Button } from '../lib/ui.tsx';
 import { setUpWithAi } from '../team/set-up-with-ai.ts';
-import { ActionButton, Group, Row, Segmented, useBusy } from './controls.tsx';
+import { ActionButton, Group, InlineForm, Row, Segmented, useBusy } from './controls.tsx';
 import { APP_CATALOG, searchCatalog, type CatalogEntry } from '../../shared/model/apps-catalog.ts';
 import { catalogConnected } from './apps-catalog.ts';
 import {
@@ -86,13 +87,14 @@ function TokenForm(props: { target: TokenTarget; onClose: () => void }) {
   );
 }
 
-export function TokenDialog(props: { target: TokenTarget | null; onClose: () => void }) {
+/** The token form in its group's own place (InlineForm), for a catalog entry or a connected app. */
+export function TokenArea(props: { target: TokenTarget | null; onClose: () => void }) {
   const { target } = props;
   const name = target?.kind === 'catalog' ? target.entry.name : target?.app.name;
   return (
-    <Dialog open={target !== null} onClose={props.onClose} title={name ? `Connect ${name}` : undefined} width={520} class="secret-edit anchored">
+    <InlineForm open={target !== null} onClose={props.onClose} title={name ? `Connect ${name}` : undefined} class="secret-edit">
       {target && <TokenForm target={target} onClose={props.onClose} />}
-    </Dialog>
+    </InlineForm>
   );
 }
 
@@ -264,12 +266,12 @@ export function AddApps(props: { apps: readonly ConnectedApp[] }) {
       {onPc() && can('system.root') && <Row label="Add email" hint="A mailbox agents read, sort, draft and send from; new mail wakes an agent" reserve>
         <span class="account-slot"><ActionButton label="Add" onClick={() => setForm('mail')} /></span>
       </Row>}
-      <TokenDialog target={token} onClose={() => setToken(null)} />
-      <Dialog open={form !== null} onClose={() => setForm(null)} title={form ? FORM_TITLES[form] : undefined} width={520} class="secret-edit anchored">
+      <TokenArea target={token} onClose={() => setToken(null)} />
+      <InlineForm open={form !== null} onClose={() => setForm(null)} title={form ? FORM_TITLES[form] : undefined} class="secret-edit">
         {form === 'server' && <ServerForm onClose={() => setForm(null)} />}
         {form === 'paste' && <PasteForm onClose={() => setForm(null)} />}
         {form === 'mail' && <MailForm onClose={() => setForm(null)} />}
-      </Dialog>
+      </InlineForm>
     </Group>
   );
 }

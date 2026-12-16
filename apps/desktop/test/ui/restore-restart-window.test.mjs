@@ -16,7 +16,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 import { checkSettingsRestore } from './lib/restore-checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 test('a refused restore keeps the running desktop and its chats intact', { timeout: 300_000 }, async (t) => {
   const backups = await mkdtemp(path.join(os.tmpdir(), 'workforce-restore-backups-'));

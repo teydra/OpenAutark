@@ -1,7 +1,7 @@
 // The texts of Settings › Devices (ui/settings/connect-text.ts), identity-sync P5 (one pairing flow, two codes): codes in
 // groups of three; what "Enter a code" holds – typed groups or the QR's link, the ninth digit checked before anything is
 // sent; the ID rows' hint with the meeting server's state; what this device's own request shows in each state (the
-// 4-digit code only while it waits and once there is one, "Your name" only for a Company ID join); the words of a device
+// 4-digit code only while it waits and once there is one; no name field anywhere); the words of a device
 // asking here ("as Anna's device" / "as a device of the company", "waits on Tower"); and a device row's hint (an
 // employee's PC names its person, a PC that said goodbye says what it does). No text names one device "the PC".
 // Owns: these assertions only.
@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  awayText, codeDigits, deviceHint, groupDigits, idHint, incomingWords, joinLine, readCode, typedCode,
+  acceptDeviceLine, awayText, codeDigits, deviceHint, groupDigits, idHint, incomingWords, joinLine, readCode, typedCode,
   COMPANY_ID_HINT, ENTER_CODE_HINT, MY_ID_HINT, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -52,9 +52,9 @@ test('the ID rows: what the code is for, and how other devices find this one', (
   assert.match(idHint(undefined, false, 'x'), /^This device takes no join requests \(settings\.json devices\.findable\)$/);
 });
 
-test('my own request: what it joins, the 4-digit code while it waits, "Your name" only for a Company ID join', () => {
+test('my own request: what it joins and the 4-digit code while it waits – no name field here (CEO 16.12.2026)', () => {
   assert.deepEqual(joinLine(out('waiting', { kind: 'company', company: 'Dojo' })), {
-    title: 'Joining Dojo', hint: 'Accept on a device of the company when it shows the same code', code: '4821', act: 'cancel', name: true,
+    title: 'Joining Dojo', hint: 'Accept on a device of the company when it shows the same code', code: '4821', act: 'cancel',
   });
   assert.deepEqual(joinLine(out('waiting', { kind: 'personal', company: 'Dojo', person: 'Anna' })), {
     title: 'Joining Dojo as a device of Anna', hint: 'Accept on a device of the company when it shows the same code', code: '4821', act: 'cancel',
@@ -63,7 +63,6 @@ test('my own request: what it joins, the 4-digit code while it waits, "Your name
   const early = joinLine(out('waiting', { code: '' }));
   assert.equal(early.title, `Looking for ${groupDigits(CODE)}…`, 'before a device of the company answered');
   assert.equal(early.code, undefined, 'no code before the exchange made one');
-  assert.equal(early.name, undefined);
   assert.deepEqual(joinLine(out('accepted', { kind: 'personal', company: 'Dojo', person: 'Anna' })), {
     title: 'Joined Dojo as a device of Anna', hint: 'This device is part of the company now', tone: 'ok', act: 'close',
   });
@@ -83,7 +82,6 @@ test('an agent\'s request waits for a person\'s yes – Yes / Cancel, no code be
   assert.equal(line.act, 'confirm');
   assert.equal(line.title, 'An agent asks to join Dojo with this device');
   assert.equal(line.code, undefined);
-  assert.equal(line.name, undefined);
 });
 
 test('a device asking here: its kind, whose device it becomes, the device it waits on', () => {
@@ -93,6 +91,11 @@ test('a device asking here: its kind, whose device it becomes, the device it wai
   assert.deepEqual(incomingWords(request({})), { label: 'Pixel 8 asks to join', hint: 'Phone · as a device of the company · accept only if it shows this code' });
   assert.equal(incomingWords(request({ kind: 'personal', deviceKind: 'pc', user: { n: 2, name: 'Anna' } })).hint, 'PC · as Anna’s device · accept only if it shows this code');
   assert.equal(incomingWords(request({ deviceKind: 'web', via: { deviceId: 'dev_t', name: 'Tower' } })).hint, 'Browser · as a device of the company · waits on Tower · accept only if it shows this code');
+});
+
+test('a My ID Accept says what it does, so its box is never empty (2.1.28)', () => {
+  assert.equal(acceptDeviceLine({ name: 'Pixel 8', user: { n: 2, name: 'Anna' } }), 'Adds Pixel 8 as Anna’s device');
+  assert.equal(acceptDeviceLine({ name: ' ' }), 'Adds this device as this person’s device');
 });
 
 test('no join text names one device "the PC" or "your PC"', () => {

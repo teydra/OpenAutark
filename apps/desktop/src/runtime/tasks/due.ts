@@ -2,12 +2,15 @@
 //  - a person's to-do pushes them once (all that fall due together in one notice, notify/due.ts; a timer in its own words; a
 //    day without a time at the start of that working day). It rings on one PC (companyHere), and after a start or a sleep it
 //    waits SETTLE_MS so that a stamp another PC set arrives first;
+//    An ask whose deadline it is takes its recommended option instead (16.12.2026, ring; its "Later" moves the deadline too);
 //  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
 //    at once; a task that only waited for its time ('outside') opens.
 // Either way the row is stamped first (ledger.ringedAt, "handled up to"): never twice, never lost.
 // Owns: those two. Never: calls a model or wakes a paused task.
 
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { SYSTEM_ID } from '../../shared/ids.ts';
+import { deadlineAnswer } from '../../shared/blocks/catalog.ts';
 import { nextRepeat, repeatText } from '../../shared/model/repeat.ts';
 import { ringAt } from '../../shared/model/day-settings.ts';
 import { isPaused, ownerOf, type Task } from '../../shared/model/tasks.ts';
@@ -101,6 +104,10 @@ export class TaskTimes implements ClockSource {
   }
 
   private ring(task: Task, at: number, rings: DueItem[]): void {
+    // 16.12.2026: an ask whose deadline passed unanswered takes its recommended option (catalog.ts deadlineAnswer) – the line
+    // in its room says so (tasks/human.ts answer) and its asker is woken as for any answer; the person can still change it.
+    const auto = deadlineAnswer(task.widget);
+    if (auto && Date.parse(String(task.widget!.deadline)) <= at) { this.t.answer({ taskId: task.id, answer: auto, by: SYSTEM_ID }); return; }
     this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, ringedAt: Math.max(draft.ledger.ringedAt ?? 0, at) }; }));
     const item = { who: ownerOf(task)!, title: excerpt(task.title, 80), body: excerpt(task.notes, 160), taskId: task.id };
     if (task.widget?.type === 'timer') tell(this.s, item.who, { kind: 'todo', title: item.title, body: item.body, taskId: task.id });

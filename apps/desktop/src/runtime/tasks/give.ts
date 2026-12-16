@@ -31,6 +31,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { linkWords } from '../../shared/text/clean.ts';
+import { noticeButtons } from '../../shared/blocks/answer-text.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -393,7 +394,8 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   if (owner === by) return; // the person's own to-do
   // 3.4.26: a permission ask already names its agent ("Paula: Ich möchte …") – the app as its giver would only stand in front
   const ask = by === SYSTEM_ID && task.origin?.source === 'security';
-  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id }); // a Markdown link is its words in a push
+  const buttons = noticeButtons(task.widget); // a one-tap ask is answered from the notice itself
+  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id, ...(buttons ? { buttons } : {}) }); // a Markdown link is its words in a push
 }
 
 type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;

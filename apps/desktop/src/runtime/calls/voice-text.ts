@@ -8,6 +8,12 @@
 // finished: that is what goes to the reader at once.
 // Owns: the tags' meaning on one text. Never: speaks, stores or passes anything on (talker.ts), or reads the chat.
 
+const TOLD_CHARS = 600;
+/** The part of an agent post a voice can pass on, before either transport quotes it. */
+export function spokenPost(body: string): string {
+  return body.length > TOLD_CHARS ? `${body.slice(0, TOLD_CHARS)}… more in the chat` : body;
+}
+
 /** One answer of the voice: who speaks, what is said, and what goes to the main work now or at its next step; `silent`: it holds the form of silence. */
 export interface VoiceAnswer { as?: string; say: string; now?: string; next?: string; silent?: true }
 

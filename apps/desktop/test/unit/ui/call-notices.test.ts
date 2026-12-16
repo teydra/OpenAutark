@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import type { LiveCall } from '../../../src/shared/model/call.ts';
-import { callNotices, pageRings, ringingHere } from '../../../src/ui/chat/call/call-notices.ts';
+import { callNotices, ringingHere } from '../../../src/ui/chat/call/call-notices.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { MAX_NOTICE_ACTIONS, NOTICE_PRIORITY } from '../../../src/ui/shell/notices.ts';
 
@@ -88,10 +88,11 @@ test('a ring the Android app shows itself has no line and no card here – only 
     assert.deepEqual(shown(), ['ring:call_r', 'ring:call_other'], 'an app that has not said so (or an older one): the page rings');
     await app(['call_r']);
     assert.deepEqual(shown(), ['ring:call_other']);
-    assert.deepEqual(pageRings([ring]), []);
+    assert.deepEqual(ringingHere([ring], options), [], 'a native ring is never a page ring');
     await app([]);
     assert.deepEqual(shown(), ['ring:call_r', 'ring:call_other'], 'the app let it go: the page has it again');
   } finally { resetNativePort(); channel.port2.close(); }
   const card = readFileSync(new URL('../../../src/ui/calls/IncomingCall.tsx', import.meta.url), 'utf8');
-  assert.match(card, /pageRings\(ringingNow\(/, 'the full-screen card follows the same rule');
+  assert.match(card, /openCall\(call\.conversationId\)/, 'Accept follows the same meeting or chat route as the notice');
+  assert.match(card, /ringingHere\(rings\.value/, 'the full-screen card follows the same rule');
 });

@@ -294,6 +294,7 @@ final class AppModel: ObservableObject {
             guard event == "notify" else { return }
             var payload = data
             if payload["url"] == nil, let route = data["route"] { payload["url"] = route }
+            if payload["buttons"] != nil, let task = data["taskId"] { payload["id"] = task } // a button answers this to-do (notice.answer)
             guard let notice = PushPayload(json: payload) else { return }
             onMain { self?.notifier?.receive(notice) }
         }

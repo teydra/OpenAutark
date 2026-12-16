@@ -16,6 +16,7 @@ import { memoryDb } from '../devices/fakes.ts';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
+import { pendingAsk } from '../../../src/runtime/agents/model-ask.ts';
 
 const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001' };
@@ -33,10 +34,11 @@ function setup() {
   const db = memoryDb();
   const data = tempDir('wf-s2-');
   const agent: { id: string; name: string; mode: string; modelPolicy?: Record<string, unknown> } = { id: 'ag_01jab3k9z7mx2c4q', name: 'Manager', mode: 'manager' };
-  const profile = { name: 'Alex' };
+  const profile = { name: 'Alex', company: 'Studio' };
   const services = {
     db,
     paths: { data: data.dir },
+    host: { app: { companies: { first: data.dir, dir: data.dir } } },
     clock: { now: () => 1_000 },
     settings: { get: () => ({ profile }) },
     accounts: {
@@ -57,6 +59,14 @@ function setup() {
       get: (id: string) => (id === 'claude:claude-opus-5-5' ? { id, efforts: ['low', 'high', 'max'] } : undefined),
     },
     org: { get: (id: string) => (id === agent.id ? agent : undefined) },
+    // one "too small" answer of the agent and one plain failure (models.setPolicy `failed`)
+    chats: { message: (id: string) => ({
+      msg_small: { id, authorId: agent.id, state: 'failed', meta: { modelContextRejected: 'ollama:gemma3:1b' } },
+      msg_plain: { id, authorId: agent.id, state: 'failed', meta: {} },
+    } as Record<string, unknown>)[id] },
+    dispatcher: { activity: () => [] },
+    wakes: { wake: record('wakes.wake') },
+    log: { info: record('log.info') },
     modes: { get: (key: string) => ({ key }) },
     router: { route: recordAsync('router.route', { modelId: 'codex:gpt-6.1-sol' }) },
     secrets: {
@@ -123,13 +133,13 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'accounts.try', // B-051 (owner): one tiny real turn on one account (handler: accounts/try-rpc.test.ts)
     'accounts.running', // 06.12.2026: running turns per account on Settings › Models (accounts/account-view.test.ts)
     'models.uses', 'models.setUse', // what each use resolves to now (models/uses.test.ts) – the owner and the secure phone, like accounts.*
-    'spend.list',
     'secrets.list', 'secrets.save', 'secrets.delete', 'secrets.capture',
     'secrets.fromMessage', // 16.11.2026: a key or a marked piece of a message into the catalog (secrets/text-capture.test.ts)
     'secrets.groups', 'secrets.saveGroup', 'secrets.deleteGroup', // X05
     'secrets.folder', // B-044 (SECRETS): the metadata files' state
     'secrets.import', // 29.10.2026: a password export into the catalog
     'secrets.export', // B-075 (owner 04.11.2026): the chosen entries into one CSV file
+    'secrets.browserSources', 'secrets.browserImport', // 15.12.2026: browser login stores found on this PC, counted read-only, and the person's own Import click (secrets/browser-import.test.ts)
     'secrets.fillChoices', 'secrets.fillLogin', // B-078 (D20): Fill login in this PC's own browser (owner)
     'secrets.inputLog', 'secrets.inputApprove', // 06.12.2026: an input recording's log and the person's OK for one more try (phone/input-tools.test.ts)
     'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'devices.bye', 'devices.wake', // P5: communication only; 19.11.2026: the goodbye (main) and Wake
@@ -162,20 +172,6 @@ test('a phone on plain LAN http reaches the plain methods; secrets and accounts 
   assert.deepEqual(await call('theme.get', undefined, PHONE), { css: ':root { --accent: teal; }' }, 'every device reads the look');
   const employee: ClientScope = { kind: 'person', personId: 'per_anna000000', deviceId: 'dev_anna00000001', tokenId: 'tok_1' };
   assert.deepEqual(await call('theme.get', undefined, employee), { css: ':root { --accent: teal; }' }, "an employee's device too");
-});
-
-test('spend.list reads the ledger newest first with filters', async () => {
-  const { call, db } = setup();
-  const insert = (id: string, agent: string, amount: number, at: number) => db.run('INSERT INTO spend (id, agent_id, amount, currency, kind, ref, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, agent, amount, 'EUR', 'purchase', at === 3 ? 'order-7' : null, at]);
-  insert('spd_a', 'ag_a', 10, 1);
-  insert('spd_b', 'ag_b', 5.5, 2);
-  insert('spd_c', 'ag_a', 2, 3);
-  const all = await call('spend.list');
-  assert.deepEqual(all.map((entry: { id: string }) => entry.id), ['spd_c', 'spd_b', 'spd_a']);
-  assert.deepEqual(all[0], { id: 'spd_c', agentId: 'ag_a', amount: 2, currency: 'EUR', kind: 'purchase', ref: 'order-7', createdAt: 3 });
-  assert.equal(all[1].ref, undefined);
-  assert.deepEqual((await call('spend.list', { agentId: 'ag_a', since: 2 })).map((entry: { id: string }) => entry.id), ['spd_c']);
-  await rejectsCode(call('spend.list', { since: -1 }), 'bad_request');
 });
 
 test('secrets never leave the runtime: list/save return metadata only', async () => {
@@ -242,7 +238,8 @@ test('models, policies and routing preview', async () => {
   assert.deepEqual(calls.slice(-2).map((entry) => entry[0]), ['extras.catalogRefresh', 'catalog.list']);
 
   await call('models.setPolicy', { agentId: 'ag_01jab3k9z7mx2c4q', policy: { pin: 'claude:claude-opus-5-5', effort: 'high', avoid: ['codex:gpt-6.1-sol'] } });
-  assert.deepEqual(named('policies.set')[0], ['policies.set', { agentId: 'ag_01jab3k9z7mx2c4q' }, { pin: 'claude:claude-opus-5-5', effort: 'high', avoid: ['codex:gpt-6.1-sol'], pinBy: { name: 'Alex', at: 1_000 } }]);
+  assert.deepEqual(named('policies.set')[0], ['policies.set', { agentId: 'ag_01jab3k9z7mx2c4q' }, { effort: 'high', avoid: ['codex:gpt-6.1-sol'] }], 'the new pin is asked, not stored');
+  assert.equal(named('wakes.wake').length, 1);
   await rejectsCode(call('models.setPolicy', { policy: { floorTier: 'frontier', ceilingTier: 'small' } }), 'bad_request');
   await rejectsCode(call('models.setPolicy', { policy: { effort: 'turbo' } }), 'bad_request');
 
@@ -289,10 +286,13 @@ test('pwa: pushSubscribe binds the caller scope, enable validates', async () => 
 });
 
 test('app: no feedback report relay, onboarding, import, voice', async () => {
-  const { call, named } = setup();
+  const { call, named, profile } = setup();
   await rejectsCode(call('feedback.create' as never, { text: 'x' }), 'not_found'); // gone (Einfach-Runde 29.11.2026): each device writes its own row
 
   assert.deepEqual(await call('onboarding.reset'), { ok: true });
+  profile.company = '  ';
+  await rejectsCode(call('onboarding.start'), 'bad_request');
+  profile.company = 'Studio';
   assert.deepEqual(await call('onboarding.start'), { conversationId: 'cv_1' }); // B-044: the app's start text in the Manager's chat
   await rejectsCode(call('onboarding.start', { chat: 'x' }), 'bad_request');
 
@@ -319,41 +319,45 @@ test('DEV2: the permissions tier needs a secure transport; a secure owner device
   assert.equal(named('secrets.save').length, 2, 'secure owner-device update reaches the vault');
   await call('secrets.delete', { id: 'sec_1' }, FULL_SECURE);
   await rejectsCode(call('secrets.export', {}, FULL_LAN), 'forbidden'); // the plaintext file never over plain LAN http
-  assert.deepEqual(await call('spend.list', undefined, FULL_SECURE), []);
-  await rejectsCode(call('spend.list', undefined, FULL_LAN), 'forbidden');
 });
 
-test('B-083 models.setPolicy: an agent\'s start model names who set it; an unchanged pin keeps its origin, Auto carries none', async () => {
-  const { call, named, agent, profile } = setup();
+test('16.12.2026 models.setPolicy: a person\'s new model is asked of the agent, never stored; an unchanged pin keeps its origin, Auto carries none', async () => {
+  const { call, named, agent, profile, db } = setup();
   const AGENT = 'ag_01jab3k9z7mx2c4q';
   const stored = () => named('policies.set').at(-1)?.slice(1);
-  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'claude:claude-opus-5-5' } }, FULL_SECURE);
-  assert.deepEqual(stored(), [{ agentId: AGENT }, { pin: 'claude:claude-opus-5-5', pinBy: { name: 'Alex', at: 1_000 } }], 'the owner\'s phone sets it in the owner\'s name');
+  const asked = () => named('wakes.wake').at(-1)?.[1] as { agentId: string; reason: string; note: string } | undefined;
   agent.modelPolicy = { pin: 'claude:claude-opus-5-5', pinBy: { name: 'Manager', at: 5, self: true } };
-  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'claude:claude-opus-5-5', effort: 'high' } });
-  assert.deepEqual(stored()?.[1], { pin: 'claude:claude-opus-5-5', effort: 'high', pinBy: { name: 'Manager', at: 5, self: true } }, 'the same start model keeps who set it');
-  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' } });
-  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Alex', at: 1_000 } }, 'a new one names the person');
-  await call('models.setPolicy', { agentId: AGENT, policy: {} });
-  assert.deepEqual(stored()?.[1], {}, 'Auto: no start model, no origin');
+  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol', effort: 'high' }, text: 'Sol is cheaper for this' }, FULL_SECURE);
+  assert.deepEqual(stored(), [{ agentId: AGENT }, { pin: 'claude:claude-opus-5-5', effort: 'high', pinBy: { name: 'Manager', at: 5, self: true } }], 'its own model stays; the rest is stored');
+  assert.equal(asked()?.agentId, AGENT);
+  assert.equal(asked()?.reason, 'manual');
+  assert.match(asked()!.note, /^Alex asks me to switch to codex:gpt-6\.1-sol: "Sol is cheaper for this"\. My call: model\.set \{model: "codex:gpt-6\.1-sol", now: true\} switches; if I keep my model, I tell Alex why/);
+  assert.deepEqual(pendingAsk({ db }, AGENT), { modelId: 'codex:gpt-6.1-sol', by: 'Alex', at: 1_000, text: 'Sol is cheaper for this' });
+  const wakes = named('wakes.wake').length;
+  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'claude:claude-opus-5-5', effort: 'low' } });
+  assert.deepEqual(stored()?.[1], { pin: 'claude:claude-opus-5-5', effort: 'low', pinBy: { name: 'Manager', at: 5, self: true } }, 'the same start model keeps who set it');
+  assert.equal(named('wakes.wake').length, wakes, 'nothing to ask');
+  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'auto' } });
+  assert.deepEqual(stored()?.[1], { pin: 'auto' }, "'auto' is no start model: stored, not asked");
   profile.name = '  ';
   agent.modelPolicy = undefined;
-  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' } });
-  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'the person', at: 1_000 } }, 'no profile name');
-  profile.name = 'Alex';
-  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Mallory', at: 1 } } });
-  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Alex', at: 1_000 } }, 'a sent pinBy is ignored: the runtime writes its own');
-  agent.modelPolicy = { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Manager', at: 5, self: true } };
-  await call('models.setPolicy', { agentId: AGENT, policy: { ...agent.modelPolicy, effort: 'low' } });
-  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', effort: 'low', pinBy: { name: 'Manager', at: 5, self: true } }, 'the stored policy with one field edited keeps its origin');
-  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'auto' } });
-  assert.deepEqual(stored()?.[1], { pin: 'auto' }, "'auto' is no start model: no origin");
-  // 26.11.2026, the agent page's "Now": the same start model, also run by the next turn at once – only for an agent's start model
-  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' }, now: true });
-  assert.deepEqual(named('policies.set').at(-1)?.[3], { now: true });
-  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' } });
-  assert.equal(named('policies.set').at(-1)?.[3], undefined, '"From next context": no options');
-  await rejectsCode(call('models.setPolicy', { policy: { effort: 'high' }, now: true }), 'bad_request');
+  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Mallory', at: 1 } }, now: true });
+  assert.deepEqual(stored()?.[1], {}, 'no start model before: none now; a sent pinBy and `now` are ignored');
+  assert.match(asked()!.note, /^the person asks me/, 'no profile name');
+});
+
+test('16.12.2026 models.setPolicy on a "too small" card (`failed`): the pick is set at once in the person\'s name, no ask; another failure still asks', async () => {
+  const { call, named, agent, db } = setup();
+  const AGENT = 'ag_01jab3k9z7mx2c4q';
+  const stored = () => named('policies.set').at(-1)?.slice(1);
+  agent.modelPolicy = { pin: 'ollama:gemma3:1b' };
+  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' }, failed: 'msg_small' }, FULL_SECURE);
+  assert.deepEqual(stored(), [{ agentId: AGENT }, { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Alex', at: 1_000 } }], 'set now');
+  assert.equal(named('wakes.wake').length, 0, 'nothing asked: the card\'s Retry runs on it');
+  assert.equal(pendingAsk({ db }, AGENT), undefined);
+  await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' }, failed: 'msg_plain' }, FULL_SECURE);
+  assert.deepEqual(stored()?.[1], { pin: 'ollama:gemma3:1b' }, 'a failure that was no size limit: the agent is asked');
+  assert.equal(named('wakes.wake').length, 1);
 });
 
 test('every phone reads usage and models with a refresh and sets an agent\'s policy; phone access over a secure transport', async () => {

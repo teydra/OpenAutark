@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
 import { BRIEF_MAX, cardsText, setupLines } from '../../../src/runtime/onboarding/brief.ts';
-import { unansweredMessages } from '../../../src/runtime/chat/delivery-recovery.ts';
 import { groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
@@ -68,7 +67,7 @@ test("start(): the start line as the person's, the Manager's greeting right belo
   assert.match(greeting.body, /set this PC up right away/, 'whole PC: the full setup offer');
   assert.doesNotMatch(greeting.body, START, 'the start line is not repeated in the greeting');
   assert.equal(h.wakeRows().length, 0, 'no turn at Start');
-  assert.deepEqual(unansweredMessages(h.services), [], 'the startup sweep finds nothing to answer either');
+  assert.equal(h.delivery.recover(), 0, 'the startup sweep finds nothing to answer either');
   const managerCursor = h.chats.members(conversationId).find((member) => member.memberId === h.manager.id)?.readSeq ?? 0;
   assert.ok(managerCursor < opener.seq, 'the Manager has not read the start line yet: its first turn reads both lines');
   assert.deepEqual(h.settings.get().onboarding, { completed: true, step: 'done' });

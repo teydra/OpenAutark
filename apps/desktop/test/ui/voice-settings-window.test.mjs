@@ -2,7 +2,7 @@
 // demo engine in an isolated test profile:
 //   * a reading voice picked in the window is kept on this device over a reload; the shared voice.ttsVoice takes only a
 //     speaker number and stays as it was;
-//   * #/settings/models: the Voice group (#settings-voice) holds "Reading voice" and "Learned words"; with no speech model on
+//   * #/settings/models: the Capabilities group (#settings-capabilities) holds "Reading voice" and "Learned words"; with no speech model on
 //     this PC there is no speech models group;
 //   * a line said live is a line of this device's call: the chat shows the call as one bubble ("Call · <time> · running",
 //     open while it runs) holding the line and the answer, and with a duration once it ended;
@@ -22,7 +22,7 @@ import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const PERSON_TOKEN = randomBytes(24).toString('hex'); // FX1: a test profile hands main the person token (main/runtime-link.ts personTokenOf)
 
 test('Settings › Models: the Voice group; a live line is a call in the chat', { timeout: 240_000 }, async (t) => {
@@ -65,10 +65,11 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
   await page.reload();
   await page.waitForSelector('.shell', { timeout: 60_000 });
   await page.evaluate(() => { location.hash = '#/settings/models'; });
-  const group = page.locator('#settings-voice');
+  const group = page.locator('#settings-capabilities');
   await group.waitFor({ timeout: 15_000 });
   const labels = (await group.locator('.set-row-label').allTextContents()).map((text) => text.trim());
-  assert.deepEqual(labels.map((label) => label.replace(/ \(\d+\)$/, '')), ['Reading voice', 'Learned words'], 'the Voice group keeps only these two');
+  const voiceRows = labels.map((label) => label.replace(/ \(\d+\)$/, '')).filter((label) => label === 'Reading voice' || label === 'Learned words');
+  assert.deepEqual(voiceRows, ['Reading voice', 'Learned words'], 'Capabilities holds the reading voice and the learned words, once each');
 
   // The reading voice is this device's own (08.12.2026): the shared setting takes only the speaker number of the PC's voice;
   // a system voice picked here is kept on this device, over a reload.
@@ -122,7 +123,7 @@ test('Settings › Models: the Voice group; a live line is a call in the chat', 
   for (const [width, height, name] of [[640, 480, 'voice-settings-04-640x480'], [420, 860, 'voice-settings-05-phone']]) {
     await size(width, height);
     await page.waitForTimeout(600);
-    await page.evaluate(() => document.getElementById('settings-voice')?.scrollIntoView({ block: 'start' }));
+    await page.evaluate(() => document.getElementById('settings-capabilities')?.scrollIntoView({ block: 'start' }));
     await shot(name);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, `no horizontal page scroll at ${width}×${height} (${overflow}px)`);

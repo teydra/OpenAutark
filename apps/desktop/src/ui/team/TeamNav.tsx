@@ -1,5 +1,6 @@
 // Settings › Team: the whole organisation as one plain list – people and agents, each under whom they report to – and
-// two fields to add one (Enter adds it and opens its page). Archived agents stand folded at the end.
+// one "+" row: a new person joins with the Company ID, shown with its QR in a small window (settings/AddPanel.tsx) where
+// their request is accepted. Agents are made by the AI, not here. Archived agents stand folded at the end.
 // Owns: this list. Never: changes who reports to whom (the profile does).
 
 import { useEffect, useState } from 'preact/hooks';
@@ -9,10 +10,10 @@ import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { go } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
-import { toastError } from '../lib/toasts.ts';
 import { can } from '../lib/session.ts';
 import { agentName, agents, allAgents, upsertById } from '../lib/store.ts';
-import { upsertPerson } from '../lib/people.ts';
+import { AddPanel } from '../settings/AddPanel.tsx';
+import { TEAM_ADD_HELP } from '../settings/connect-text.ts';
 import { useLoad } from '../lib/use-load.ts';
 import { notLoaded } from '../shell/connection-line.ts';
 import { agentMenu, personMenu } from './menus.ts';
@@ -46,21 +47,21 @@ function PersonRow({ person, depth }: { person: Person; depth: number }) {
     avatar={<AgentAvatar agentId={person.id} size={30} />} onClick={() => go.person(person.id)} menu={menu} />;
 }
 
-/** One field: what is typed and confirmed with Enter is added. */
-function Add(props: { placeholder: string; add: (value: string) => Promise<unknown> }) {
-  const [value, setValue] = useState('');
-  const [busy, setBusy] = useState(false);
-  const submit = async (event: Event) => {
-    event.preventDefault();
-    if (!value.trim() || busy) return;
-    setBusy(true);
-    try { await props.add(value.trim()); setValue(''); } catch (error) { toastError(error, 'Could not add'); } finally { setBusy(false); }
-  };
+/** "+": a new person joins with the Company ID – its QR and the requests that come in show in a small window (AddPanel). */
+function AddPerson() {
+  const [open, setOpen] = useState(false);
   return (
-    <form class="team-add" onSubmit={(event) => { void submit(event); }}>
-      <input class="input" type="text" value={value} maxLength={80} aria-label={props.placeholder} placeholder={props.placeholder} disabled={busy}
-        onInput={(event) => setValue(event.currentTarget.value)} />
-    </form>
+    <>
+      <button type="button" class="team-row team-add" onClick={() => setOpen(true)}>
+        <span class="team-add-icon" aria-hidden="true"><Icon name="plus" size={18} /></span>
+        <span class="team-row-text">
+          <span class="team-row-name"><span class="row-title">Add a person</span></span>
+          <span class="row-preview">Company ID and QR for a new person</span>
+        </span>
+      </button>
+      <p class="team-add-hint">{TEAM_ADD_HELP}</p>
+      {open && <AddPanel kind="person" onClose={() => setOpen(false)} />}
+    </>
   );
 }
 
@@ -94,16 +95,7 @@ export function TeamNav(props: { query?: string; showAdd?: boolean }) {
         : <PersonRow key={row.person!.id} person={row.person!} depth={row.depth} />)}
       {!shown.length && <p class="empty-state team-empty">{query ? 'Nobody found' : notLoaded.value ?? 'No agents yet'}</p>}
       <Archived query={query} />
-      {props.showAdd && !query && can('agents.create') && <Add placeholder="New agent – its role" add={async (role) => {
-        const agent = await rpc.call('agents.create', { role });
-        upsertById(allAgents, agent);
-        go.agent(agent.id);
-      }} />}
-      {props.showAdd && !query && can('people.save') && <Add placeholder="New person – their name" add={async (name) => {
-        const person = await rpc.call('people.save', { name, title: '', managerId: 'human' });
-        upsertPerson(person);
-        go.person(person.id);
-      }} />}
+      {props.showAdd && !query && can('remote.state') && <AddPerson />}
     </div>
   );
 }

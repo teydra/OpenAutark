@@ -11,11 +11,12 @@
 // owner's own fill answer).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { SecretInfo, SpendEntry } from '../../../shared/model/security.ts';
+import type { SecretInfo } from '../../../shared/model/security.ts';
 import type { SecretGroup, SecretGroupFieldInput, SecretGroupKind } from '../../../shared/model/security.ts'; // X05
-import { bad, id, ids, input, oneOf, onlyKeys, optId, optIds, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
+import { bad, id, ids, input, oneOf, onlyKeys, optId, optIds, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
-import { importSecrets, startReview, type SecretImportResult } from '../../secrets/import.ts';
+import type { RuntimeServices } from '../../contracts.ts';
+import { importSecrets, importParsed, startReview, type SecretImportResult } from '../../secrets/import.ts';
 import { MAX_IMPORT_CHARS, MAX_IMPORT_ROWS } from '../../secrets/import-parse.ts';
 import { exportSecrets } from '../../secrets/export.ts';
 import { heldByApp } from '../../secrets/units.ts';
@@ -25,12 +26,15 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { LoginChoice, LoginFill } from '../../../shared/model/login-fill.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { registrableDomain } from '../../secrets/service.ts';
+import { securityOf } from '../../../shared/model/system.ts';
+import { browserTmpDir } from '../../secrets/browser-copy.ts';
+import { findSource, listBrowserSources, readSource, thisPc } from '../../secrets/browser-import.ts';
 // The one kind list (groups.ts): secrets.save takes every kind – an input recording's only to rename or describe one that
 // exists (its value is recorded on a device) –, a login's or card's field every kind but an input recording.
 import { FIELD_KINDS, SECRET_KINDS } from '../../secrets/groups.ts';
 
 const GROUP_KINDS: readonly SecretGroupKind[] = ['login', 'card', 'other'];
-const SPEND_LIMIT = 1000;
+
 
 const isPlain = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -77,34 +81,10 @@ function groupFields(o: Obj): SecretGroupFieldInput[] | undefined {
   });
 }
 
-interface SpendRow { id: string; agent_id: string; amount: number; currency: string; kind: SpendEntry['kind']; ref: string | null; created_at: number }
+
 
 export function register(table: HandlerTable): void {
   registerChatCapture(table);
-  // ---------------------------------------------------------------- money
-  table.add('spend.list', { agent: 'open', secure: true, params: {
-    type: 'object',
-    properties: { agentId: { type: ['string', 'null'], maxLength: 128 }, since: { type: ['integer', 'null'], minimum: 0 } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const agentId = optId(o, 'agentId');
-    const since = optNum(o, 'since', { min: 0 });
-    const where: string[] = [];
-    const args: Array<string | number> = [];
-    if (agentId) { where.push('agent_id = ?'); args.push(agentId); }
-    if (since !== undefined) { where.push('created_at >= ?'); args.push(since); }
-    const rows = ctx.services.db.all<SpendRow>(
-      `SELECT id, agent_id, amount, currency, kind, ref, created_at FROM spend${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, id DESC LIMIT ${SPEND_LIMIT}`,
-      args,
-    );
-    return rows.map((row): SpendEntry => {
-      const entry: SpendEntry = { id: row.id, agentId: row.agent_id, amount: Number(row.amount), currency: row.currency, kind: row.kind, createdAt: Number(row.created_at) };
-      if (row.ref !== null) entry.ref = row.ref;
-      return entry;
-    });
-  });
-
   // ---------------------------------------------------------------- secrets (metadata only)
   table.add('secrets.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.list().map((info) => publicSecret(info, held)); });
   table.add('secrets.save', { agent: 'accounts', secure: true, params: {
@@ -195,6 +175,36 @@ export function register(table: HandlerTable): void {
     return exportSecrets(ctx.services, chosen ? { ids: chosen } : {});
   });
 
+  // ---------------------------------------------------------------- 15.12.2026: browser passwords (Settings › Secrets)
+  // Declared 'person' (the person's own step in EVERY mode, also Trust AI – security review 09.12.2026: "read all my
+  // browser passwords" is the one call an agent's wf must never make) and secure: only the person's click starts a
+  // read; these are no agent tools either. Trust-gated on top (the product rule): offered only in Trust AI mode.
+  table.add('secrets.browserSources', { agent: 'person', secure: true, params: { type: 'object', description: 'The browsers on this PC with a saved-password store, and how many logins each holds. Never a value: the count is a row count, nothing is decrypted.', properties: {} } }, async (_params, ctx) => {
+    requireTrust(ctx.services);
+    return listBrowserSources({ ...thisPc(), tmp: browserTmpDir(ctx.services.paths.temp) });
+  });
+  table.add('secrets.browserImport', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'Owner only, Trust AI mode only: imports the ticked browser sources\' logins into the catalog (host only, no title or tag) and starts the Manager\'s review. A locked row is not dropped silently: it is counted and named with why.',
+    properties: { ids: { type: 'array', items: { type: 'string' }, maxItems: 40 } },
+    required: ['ids'],
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    requireTrust(ctx.services);
+    const o = input(params);
+    const wanted = ids(o, 'ids', 40);
+    const env = { ...thisPc(), tmp: browserTmpDir(ctx.services.paths.temp) };
+    const results: SecretImportResult[] = [];
+    for (const wantedId of wanted) {
+      const source = findSource(env, wantedId);
+      if (!source) continue;
+      const parsed = await readSource(env, source);
+      const result = await importParsed(ctx.services.secrets, parsed, { now: ctx.services.clock.now(), fromBrowser: true });
+      results.push(startReview(ctx.services, result));
+    }
+    return { results };
+  });
+
   // ---------------------------------------------------------------- X05: grouped secrets (metadata only)
   table.add('secrets.groups', { agent: 'open', secure: true, params: { type: 'object', description: 'the stored groups (metadata only; their fields come with secrets.list).', properties: {} } }, (_params, ctx) => { const held = heldByApp(ctx.services); return ctx.services.secrets.groups().map((group) => publicGroup(group, held)); });
   table.add('secrets.saveGroup', { agent: 'accounts', secure: true, params: {
@@ -262,6 +272,11 @@ export function register(table: HandlerTable): void {
     }
     return out;
   });
+}
+
+/** Browser-password reading is offered only in Trust AI mode (the product rule, on top of the 'person' caller gate above). */
+function requireTrust(services: RuntimeServices): void {
+  if (securityOf(services.settings.get()).mode !== 'trust') throw new WorkforceError('forbidden', 'Browser passwords are read only in Trust AI mode.');
 }
 
 /**

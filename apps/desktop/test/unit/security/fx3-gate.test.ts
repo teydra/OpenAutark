@@ -119,14 +119,13 @@ test('REVIEW-2 2: devices.connect is closed in Secure mode with my text; in Trus
   assert.deepEqual(trust.gated.map((one) => one.capability), ['setup']);
 });
 
-test('REVIEW-2 3/6/8/13: file methods keep their path with device; computer.preview, chats.export {dir}, spaces.save, bridges.connectTelegram', () => {
+test('REVIEW-2 3/6/8/13: file methods keep their path with device; computer.preview, chats.export {dir}, spaces.save', () => {
   assert.deepEqual(methodNeed('files.readPath', { device: 'dev_tower', path: 'C:\\Users\\m\\secret.docx' }), { kind: 'switch', capability: 'read', path: 'C:\\Users\\m\\secret.docx' });
   assert.deepEqual(methodNeed('files.writePath', { device: 'dev_tower', path: 'C:\\x\\SYSTEM.md', text: '' }), { kind: 'switch', capability: 'write', path: 'C:\\x\\SYSTEM.md' });
   assert.deepEqual(methodNeed('computer.preview', { device: 'dev_tower' }), { kind: 'switch', capability: 'computer' });
   assert.deepEqual(methodNeed('chats.export', { conversationIds: ['c'], dir: 'C:\\anywhere' }), { kind: 'switch', capability: 'write', path: 'C:\\anywhere' });
   assert.deepEqual(methodNeed('chats.export', { conversationIds: ['c'] }), { kind: 'open' }, 'without dir: the company\'s own exports folder');
   assert.deepEqual(methodNeed('spaces.save', {}), { kind: 'switch', capability: 'team' });
-  assert.deepEqual(methodNeed('bridges.connectTelegram', {}), { kind: 'switch', capability: 'accounts' });
 });
 
 test('REVIEW-2 5/11: the security setup and its answers are the person\'s in every mode; an approval to-do ends only with the person\'s answer', async () => {

@@ -287,18 +287,16 @@ export interface UsageSummary {
   limits?: AccountLimits;
 }
 
-/** Result of scanning the PC for engines, logins and local model servers. */
 /**
- * 17.11.2026: a plan login on this PC that is not an account here – offered, never used or shared before the person says
- * "Use" (accounts.useFound) or "Not here" (accounts.declineFound). `where`: the login in the CLI's default home on this PC,
- * or one another company on this PC made (its home in the PC's logins folder). `email`: the login's note, only for a login
- * of another company – a default-home login's e-mail is not read (no token reading). `declined`: the person said "Not here"
- * for a login of another company (a default-home one is dismissed in `clis` with "Add again").
+ * A CLI sign-in not used here yet. Only the person's Use makes an account.
+ * A known source company is named; profile-wide homes have no single owning company.
+ * Declined sign-ins stay available at the bottom of My plans.
  */
 export interface FoundLogin {
   key: string; // opaque: what accounts.useFound and accounts.declineFound take
   provider: ProviderId;
   where: 'this-pc' | 'other-company';
+  company?: string;
   email?: string;
   declined?: true;
 }

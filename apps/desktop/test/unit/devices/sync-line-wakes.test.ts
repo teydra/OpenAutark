@@ -89,3 +89,21 @@ test('a line the company wrote about a quiet or answered state starts nothing: t
   await settle();
   assert.equal(wakesOf(e, 'ag_martin').length, 0, 'a silent line wakes nobody');
 });
+
+test('a sync cut after commit resumes once; reconnect cannot append or wake twice', async () => {
+  const { a, e, chat } = await setup();
+  e.h.db.exec("CREATE TEMP TRIGGER cut BEFORE UPDATE OF scoped ON pending_deliveries BEGIN SELECT RAISE(ABORT, 'cut'); END");
+  const msg = a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'From the PC', clientId: 'pc-retry' });
+  await settle();
+  assert.equal(wakesOf(e, 'ag_martin').length, 0);
+  e.h.db.exec('DROP TRIGGER cut');
+  e.h.clock.advance(4 * 86_400_000); // fresh on arrival; a crash before admission must not age it out
+  assert.equal(e.h.delivery.recover(), 1);
+  assert.equal(wakesOf(e, 'ag_martin').length, 1);
+  e.h.wakes.done(e.h.wakes.claim('ag_martin').map(w => w.id));
+  assert.ok(await a.sync.catchUp('dev_e', undefined));
+  await settle();
+  assert.deepEqual(e.h.chats.messages(chat.id).filter(m => m.kind === 'text').map(m => m.id), [msg.id]);
+  assert.equal(e.h.delivery.recover(), 0);
+  assert.equal(wakesOf(e, 'ag_martin').length, 0);
+});

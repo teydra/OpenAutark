@@ -20,7 +20,7 @@ import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 test('a step held in a chat turn: its card stands in the chat under the live bar – Allow once, No, More – and Allow once goes on there', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-held-'));

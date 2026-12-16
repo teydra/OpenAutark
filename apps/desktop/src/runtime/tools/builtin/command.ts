@@ -13,6 +13,7 @@
 // PATH (on Windows never system32's WF.msc) and AUTARK_DATA names this data folder; B-080: Codex's rg last on PATH
 // (Windows) and PYTHONUTF8=1 come from the same env. B-085: AUTARK_AGENT = the calling agent (its `wf` writes as it),
 // never for a linked PC's call (that agent is not one of this runtime's).
+// 16.12.2026: `background` (runInBackground) returns at once and wakes the agent on its task when the command ends.
 // Owns: the env checks, the spawn, the collection and the exit text. Never: logs the env or a value.
 
 import { StringDecoder } from 'node:string_decoder';
@@ -55,6 +56,35 @@ export function commandAction(ctx: ToolContext, action: ActionDescription, env: 
   const judged = judgeHandles(ctx, ids);
   if ('problem' in judged) throw new WorkforceError('forbidden', judged.problem);
   return withHandles(action, judged, 'in its environment', true);
+}
+
+/** Background commands running now, as "<agentId> <taskId>" (the turn-end check: something will still wake that task). */
+const background = new Map<string, number>();
+export function backgroundRunning(agentId: string, taskId?: string): boolean {
+  return (background.get(`${agentId} ${taskId ?? ''}`) ?? 0) > 0;
+}
+
+/** Starts the command without waiting; when it ends, its agent is woken on the task it came from with the exit code and
+ *  last lines. Same limits as a waited command, not ended with the turn. No polling. */
+export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string> }): ToolOutput {
+  const agentId = ctx.agent.id;
+  const taskId = ctx.taskId ?? ctx.split?.parentTaskId;
+  const key = `${agentId} ${taskId ?? ''}`;
+  background.set(key, (background.get(key) ?? 0) + 1);
+  const ended = (text: string) => {
+    const left = (background.get(key) ?? 1) - 1;
+    if (left > 0) background.set(key, left); else background.delete(key);
+    const lines = text.split('\n');
+    const tail = [lines[0], ...lines.slice(1).slice(-20)].join('\n').slice(-2000);
+    try {
+      // 'schedule': automatic, as a watch's wake – it counts against the task's brake
+      ctx.services.wakes.wake({ agentId, reason: 'schedule', ...(taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {}),
+        note: `My background command "${input.command.slice(0, 120)}" ended – ${tail}` });
+    } catch (error) { ctx.services.log?.warn('background command wake failed', { error: String(error) }); }
+  };
+  void runCommand(shell, { ...ctx, signal: new AbortController().signal }, input)
+    .then((out) => ended(out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')), () => ended('Could not run the command.'));
+  return { content: [{ type: 'text', text: `Started in the background. When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it.` }] };
 }
 
 export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string> }): Promise<ToolOutput> {

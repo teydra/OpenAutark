@@ -11,7 +11,7 @@ import { shareKey } from '../../../shared/model/pane.ts';
 import { paneTargets } from '../../pane/targets.ts';
 import { putOn, shareOn } from '../../pane/put.ts';
 import { entryOf, shareChangeOf } from '../../pane/mesh.ts';
-import { input, onlyKeys, optId, optText } from '../params.ts';
+import { input, optId, optText } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 const YOU = { id: HUMAN_ID, name: 'You' };

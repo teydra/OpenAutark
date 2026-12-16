@@ -11,6 +11,8 @@
 // The member-or-room part is shared with the screens (shared/model/call.ts personCanJoinCall).
 // Owns: the standing chat's id (kv 'calls' / 'chat') and its members, and who may join a call. Never: the call row (call-log.ts) or roles (hub).
 
+import { quiet } from '../call-row.ts';
+import type { Agent } from '../../../shared/model/org.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { personCanJoinCall } from '../../../shared/model/call.ts';
 import type { CallRole, CallRoleBy } from '../../../shared/model/call-live.ts';
@@ -24,7 +26,25 @@ const KEY = 'chat';
 
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'clock'>;
 
-const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
+/** One membership snapshot for the roster and voices. No departed or archived agents. */
+export function chatAgents(s: Pick<Services, 'chats' | 'org'>, conversationId: string): Agent[] {
+  return s.chats.members(conversationId).flatMap((member) => {
+    if (member.kind !== 'agent' || member.leftAt !== undefined) return [];
+    const agent = s.org.get(member.memberId);
+    return agent && agent.archivedAt === undefined ? [agent] : [];
+  });
+}
+
+/** Among the eligible seats: caller, direct partner, lead, first. The talker excludes paused seats when possible. */
+export function voiceLead(s: Pick<Services, 'chats'>, conversationId: string, ids: readonly string[], caller?: string): string | undefined {
+  if (caller && ids.includes(caller)) return caller;
+  if (ids.length <= 1) return ids[0];
+  const settings = quiet(() => s.chats.get(conversationId)?.settings, undefined);
+  const partner = settings?.direct ? ids.find((id) => settings.directPair?.includes(id)) : undefined;
+  if (partner) return partner;
+  const lead = quiet(() => s.chats.lead(conversationId), undefined);
+  return lead && ids.includes(lead) ? lead : ids[0];
+}
 
 /** The active agents of the company, in the org's order. */
 export function activeAgents(services: Pick<RuntimeServices, 'org'>): Array<{ id: string; name: string; managerId?: string; template?: string }> {

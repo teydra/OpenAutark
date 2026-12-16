@@ -30,7 +30,7 @@ declare module '../api/methods.ts' {
     'accounts.list': { params: void; result: Account[] };
     'accounts.running': { params: void; result: Record<string, number> }; // 06.12.2026: running turns per account id on this PC (Settings › Models "Running now")
     'accounts.detect': { params: { force?: boolean } | void; result: DetectionReport };
-    'accounts.add': { params: { provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string; envVar?: string; detected?: boolean }; result: Account & { signInUrl?: string } & AwaySignIn }; // apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI's sign-in printed (when it did within a few seconds)
+    'accounts.add': { params: { provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string; envVar?: string; detected?: boolean; planAccountId?: string }; result: Account & { signInUrl?: string } & AwaySignIn }; // planAccountId: the plan account a key is shown under (display only); apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI's sign-in printed (when it did within a few seconds)
     'accounts.update': { params: { id: string; label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean; apiKey?: string }; result: Account }; // apiKey (24.4.82): a new key (typed, or secret://<id>) for a key connection – same account, checked at once // B-083 credits: the key holds a plan's monthly API credits (used like a plan)
     /** 17.11.2026: "Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; only the person (a window, the phone, a `wf` by hand), never an agent. */
     'accounts.useFound': { params: { key: string }; result: Account };
@@ -65,7 +65,7 @@ declare module '../api/methods.ts' {
     /** One use set to one of its choices (or another model id), as Settings' selects set it; answers models.uses again. */
     'models.setUse': { params: { use: string; value: string }; result: UseNow[] };
     /** `now` (agent scope): the new start model also runs the agent's next turn at once – it reads its whole conversation again on it; else it applies from its next context. */
-  'models.setPolicy': { params: { agentId?: string; policy: ModelPolicy; now?: boolean }; result: { ok: true } };
+  'models.setPolicy': { params: { agentId?: string; policy: ModelPolicy; now?: boolean; failed?: string }; result: { ok: true } };
     /** RT5: like a turn, the chat's last done run is the previous choice (a chat's model choice is information for the AI, never a route); `ignorePin` = as on the agent page's "nothing chosen" option: without a chat the agent's own pin does not answer. It answers for the PC this connection is to, with that PC's accounts and limits – every PC routes with its own, so a turn that runs on another PC can pick another model. */
     'routing.preview': { params: { agentId: string; conversationId?: string; text?: string; mode?: string; ignorePin?: boolean }; result: RouteDecision };
   }

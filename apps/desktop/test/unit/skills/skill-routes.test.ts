@@ -5,14 +5,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ManualClock } from '../fakes.ts';
 import { SkillLibrary } from '../../../src/runtime/skills/service.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import { findTools } from '../../../src/runtime/tools/builtin/find.ts';
-import { lastPromptText, writeLastPrompt } from '../../../src/runtime/context/last-prompt.ts';
 import { memoryDb, RESOURCES } from '../store/helpers.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
@@ -124,18 +123,4 @@ test('the shipped chats, money, writing-skills and writing-style skills are alwa
   assert.match(always[1].description, /^I read this before I spend or commit money/);
   assert.match(always[2].description, /^I read this before I write or change a skill, a memory or a brief/);
   assert.match(always[0].description, /^I read this when I am unsure where a line of mine belongs/);
-});
-
-test('last-prompt.md: written each turn into the agent\'s folder, never creating one, never failing', () => {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'wf-last-'));
-  try {
-    const parts = { system: 'STABLE', input: 'INPUT' };
-    writeLastPrompt(root, 'ag_gone', parts);
-    mkdirSync(path.join(root, 'agents', 'ag_here'), { recursive: true });
-    writeLastPrompt(root, 'ag_here', parts);
-    assert.equal(readFileSync(path.join(root, 'agents', 'ag_here', 'last-prompt.md'), 'utf8'), lastPromptText(parts));
-    assert.match(lastPromptText(parts), /# System prompt\n\nSTABLE\n\n# Input\n\nINPUT\n$/);
-    writeLastPrompt(undefined, 'ag_here', parts);
-    writeLastPrompt(root, '../escape', parts);
-  } finally { rmSync(root, { recursive: true, force: true }); }
 });

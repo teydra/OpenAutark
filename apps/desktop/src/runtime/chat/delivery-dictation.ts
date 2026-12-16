@@ -7,7 +7,7 @@
 // transcribes it – is held the same way; its body or meta.dictation (also { failed }) comes with the writer's synced
 // row update, within the same DICTATION_WAIT_MS.
 // Event-driven: bus listeners and one timer per held message, no polling; one deleted while it waits wakes nobody. A quit while one is held loses nothing:
-// recover() at the next start delivers the unanswered line (chat/delivery-recovery.ts).
+// recover() at the next start resumes the same wait without repeating notifications.
 // Owns: holding and releasing those messages. Never: transcribes, writes a message, or holds one twice.
 
 import { existsSync } from 'node:fs';
@@ -25,23 +25,21 @@ const isRecording = (mime: unknown) => typeof mime === 'string' && /^(audio|vide
 export class DictationWait {
   private readonly s: DictationWaitDeps;
   private readonly waitMs: number;
-  private readonly release: (message: Message) => void;
-  private readonly held = new Map<string, { message: Message; timer: ReturnType<typeof setTimeout> }>();
+  private readonly held = new Map<string, { message: Message; release: (message: Message) => void; timer: ReturnType<typeof setTimeout> }>();
   private listening = false;
 
-  constructor(deps: DictationWaitDeps, release: (message: Message) => void, waitMs = DICTATION_WAIT_MS) {
+  constructor(deps: DictationWaitDeps, waitMs = DICTATION_WAIT_MS) {
     this.s = deps;
-    this.release = release;
     this.waitMs = waitMs;
   }
 
   /** True when the message is held now (its delivery comes later, once). */
-  hold(message: Message): boolean {
+  hold(message: Message, release: (message: Message) => void): boolean {
     if (this.held.has(message.id)) return true;
     if (!this.awaitsTranscript(message) || !this.listen()) return false;
     const timer = setTimeout(() => this.done(message.id), this.waitMs);
     (timer as { unref?: () => void }).unref?.();
-    this.held.set(message.id, { message, timer });
+    this.held.set(message.id, { message, release, timer });
     return true;
   }
 
@@ -73,7 +71,7 @@ export class DictationWait {
   }
 
   /** Lets go of a held message without delivering it; returns what was held. */
-  private drop(id: string): { message: Message } | undefined {
+  private drop(id: string) {
     const entry = this.held.get(id);
     if (!entry) return undefined;
     this.held.delete(id);
@@ -84,7 +82,7 @@ export class DictationWait {
   private done(id: string, updated?: Message): void {
     const entry = this.drop(id);
     if (!entry) return;
-    try { this.release(updated ?? entry.message); } catch (error) {
+    try { entry.release(updated ?? entry.message); } catch (error) {
       this.s.log?.warn('held dictation not delivered', { messageId: id, error: String(error) });
     }
   }

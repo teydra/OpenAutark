@@ -200,19 +200,23 @@ export async function maintain(driver: Driver, check: CheckPhone, serial: string
     }
     case 'apps': {
       if (!APP_ACTIONS.includes(op.action)) return bad('Unknown app action.');
+      // 16.12.2026 (S9, Android 10): `pm list packages --user current` prints nothing and fails silently there – pm wants a
+      // number. So the user comes from the phone itself, as a number, and 0 stands in where the phone does not say.
+      const user = async () => { const said = (await shell('am', 'get-current-user')).trim(); return /^\d{1,6}$/.test(said) ? said : '0'; };
       if (op.action === 'list') {
         if (op.package !== undefined) return bad('Use filter to narrow the app list.');
         const filter = op.filter?.toLowerCase() ?? '';
         if (filter.length > 255) return bad('App filter is too long.');
-        const list = await shell('pm', 'list', 'packages', '--user', 'current', ...(op.thirdParty ? ['-3'] : []));
+        const list = await shell('pm', 'list', 'packages', '--user', await user(), ...(op.thirdParty ? ['-3'] : []));
         const packages = list.split(/\r?\n/).flatMap((line) => /^package:([A-Za-z0-9_.]{1,255})$/.exec(line.trim())?.[1] ?? [])
           .filter((name) => name.toLowerCase().includes(filter)).sort();
         return { ...result, packages: packages.slice(0, 500), truncated: packages.length > 500 };
       }
       if (op.filter !== undefined || op.thirdParty !== undefined) return bad('Use filter and thirdParty only with list.');
       const pkg = packageName(op.package);
-      const args = op.action === 'force-stop' ? ['am', 'force-stop', '--user', 'current', pkg]
-        : ['pm', op.action === 'disable' ? 'disable-user' : op.action, '--user', 'current', pkg];
+      const on = await user();
+      const args = op.action === 'force-stop' ? ['am', 'force-stop', '--user', on, pkg]
+        : ['pm', op.action === 'disable' ? 'disable-user' : op.action, '--user', on, pkg];
       const answer = (await shell(...args)).trim();
       const confirmed = op.action === 'clear' || op.action === 'uninstall' ? answer === 'Success'
         : op.action === 'force-stop' ? !answer : /^Package [A-Za-z0-9_.]+ new state:\s+\S+$/m.test(answer);

@@ -27,7 +27,7 @@ const SETTINGS_FILE = { path: 'settings.json', label: 'Open settings.json' };
 export const SECTIONS: readonly SectionInfo[] = [
   { id: 'general', title: 'General', icon: 'gear-six', file: SETTINGS_FILE, requires: ['settings.update'], keywords: [
     'profile', 'name', 'company', 'photo', 'appearance', 'theme', 'dark', 'light',
-    'enter sends', 'send', 'tray', 'close', 'login', 'startup', 'start with windows', 'notifications', 'sound', 'phone audio',
+    'enter sends', 'send', 'tray', 'close', 'login', 'startup', 'start with windows', 'notifications', 'sound', 'phone audio', 'hey autark', 'wake word',
     'pointer', 'mouse', 'pointer speed', 'cursor speed', 'behavior', 'keep running', 'screen', 'keep awake', 'sleep', 'broker', 'desktop broker', 'lock screen',
     'companies', 'delete company', 'leave company', 'export company', 'import company', 'recycle bin', // 16.11.2026: CompaniesGroup.tsx
   ] },
@@ -36,7 +36,10 @@ export const SECTIONS: readonly SectionInfo[] = [
   { id: 'models', title: 'Models', icon: 'plugs', file: SETTINGS_FILE, requires: [], keywords: [
     'codex', 'claude', 'plan', 'account', 'provider', 'login', 'sign in', 'api key', 'openai', 'anthropic', 'openrouter', 'gemini', 'google plan', 'antigravity', 'google account', 'deepinfra', 'mistral',
     'ollama', 'lm studio', 'llama.cpp', 'local server', 'install', 'limits', 'usage', 'quota', 'cost', 'kimi', 'grok', 'xai', 'supergrok', 'copilot', 'reset', 'base url', 'endpoint', 'compatible',
-    'this pc', 'groq', 'elevenlabs', 'fal', 'another account', 'key variable', 'environment variable', 'rename', 'plan credits', 'share with team', 'extra usage',
+    'this pc', 'groq', 'elevenlabs', 'fal', 'key variable',
+    // 15.12.2026 (spec A): the tiles, the use rows and the abilities
+    'add connection', 'decision models', 'decisions', 'work model', 'calling', 'capabilities', 'images', 'music', 'video', 'sound effects', 'voiceovers',
+    'speech to text', 'text to speech', 'see images', 'use websites', 'details', 'environment variable', 'rename', 'plan credits', 'share with team', 'extra usage',
     // B-078: the Voice page joined Models
     'voice', 'call', 'calls', 'voice for calls', 'live voice', 'free voice', 'chatgpt plan', 'realtime', 'dictation', 'dictate', 'microphone', 'speech model', 'parakeet', 'canary', 'fastconformer',
     'reading voice', 'read aloud', 'learned words', 'word list', 'vocabulary', 'speech models', 'remove model',

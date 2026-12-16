@@ -144,6 +144,8 @@ export interface NotificationInput {
   tag?: string;
   /** Every receiver closes the notice by itself after this long (the due notice). */
   closeAfterMs?: number;
+  /** A one-tap ask's answers (shared/blocks/answer-text.ts noticeButtons); a phone shows them as the notice's buttons. */
+  buttons?: string[];
 }
 
 /** Extra push channel (e.g. web push); called only for notifications that passed the settings filter (here or on another

@@ -14,6 +14,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { ManualClock } from '../fakes.ts';
 import { entryConnection, entryProblem, modelOwner, providerNotes } from '../../../src/shared/model/provider-entries.ts';
 import type { Account, ProviderId } from '../../../src/shared/model/providers.ts';
+import { keyFitsPlan } from '../../../src/shared/model/providers-connect.ts';
 
 function setup(seed: Array<Partial<Account> & { id: string; provider: ProviderId }> = []) {
   const db = new Db(':memory:');
@@ -73,6 +74,19 @@ test('accounts.add writes an entry: the id comes from the service, then the name
   assert.equal(settings.get().providers?.openai.name, 'Work key');
   file.remove('openai');
   assert.equal(repo.get('openai'), undefined);
+});
+
+test('a key under a plan login: the entry keeps planAccountId (display only); the link fits its vendor only', () => {
+  const { settings, file } = setup();
+  const key = file.add({ provider: 'anthropic', label: 'Anthropic', planAccountId: 'acc_claude' }, { auth: 'api_key', secretId: 'sec_3', detected: false });
+  assert.equal(settings.get().providers?.[key.id].planAccountId, 'acc_claude');
+  assert.equal(settings.get().providers?.[key.id].key, 'secret://sec_3', 'the key itself stays a vault handle');
+  assert.equal(entryProblem('mine', { url: 'https://x.test/v1', planAccountId: 'acc_1' }), undefined);
+  assert.match(entryProblem('mine', { url: 'https://x.test/v1', planAccountId: 7 })!, /planAccountId/);
+  assert.equal(keyFitsPlan('claude', { provider: 'anthropic' }), true);
+  assert.equal(keyFitsPlan('claude', { provider: 'openai' }), false, 'an OpenAI key never stands under the Claude plan');
+  assert.equal(keyFitsPlan('codex', { provider: 'openai' }), true);
+  assert.equal(keyFitsPlan('copilot', { provider: 'openai' }), true, 'a plan without one vendor takes any key');
 });
 
 test('an entry that does not fit: what it says, and its section takes nothing away', () => {

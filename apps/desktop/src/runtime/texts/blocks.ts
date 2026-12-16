@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { RouteDecision } from '../../shared/model/providers.ts';
-import type { FeedView, PromptView, TextBlock, TextLevel } from '../../shared/api/methods-texts.ts';
+import type { PromptView, TextBlock, TextLevel } from '../../shared/api/methods-texts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { SECURITY_LABELS, TRUST_TOPICS, type SecurityTopic } from '../../shared/model/security-settings.ts';
@@ -25,11 +25,6 @@ import { ownHowIWork, WORK_HEADING } from '../org/system-parts.ts';
 import { STANDARD, standardValues } from '../org/standard.ts';
 import { securityTopics } from '../security/topics.ts';
 import { agentFolder } from '../agent-core/layout.ts';
-import { LAST_PROMPT_FILE } from '../context/last-prompt.ts';
-import { taskParts } from './tasks.ts';
-import { KvRepo } from '../store/kv.ts';
-import { decode, FEED_NS } from './standard.ts';
-import { readFileSync, existsSync } from 'node:fs';
 import '../contracts/texts.ts';
 import '../contracts/open-fs.ts';
 import '../contracts/agent-core.ts';
@@ -193,8 +188,7 @@ export function agentPrompt(s: RuntimeServices, agentId: string): PromptView {
   const mode = s.modes.get(agent.mode);
   const sections = stableSections(s, set, { agent, mode, route: previewRoute(s, agent) });
   const parts = sections.map((section) => ({ name: section.name, title: (section.text.split('\n', 1)[0] ?? '').replace(/^#+\s*/, '').trim() || section.name, text: s.secrets.redact(section.text) }));
-  const last = path.join(agentFolder(s.paths.data, agent.id), LAST_PROMPT_FILE);
-  return { parts, blocks: agentBlocks(s, agent), values: identityValues(s, agent), ...(existsSync(last) ? { lastPrompt: last } : {}) };
+  return { parts, blocks: agentBlocks(s, agent), values: identityValues(s, agent) };
 }
 
 /** Writes an agent's own copy of a text (null: removed – the company's text or the standard stands for it again). */
@@ -230,28 +224,4 @@ export function setAgentText(s: RuntimeServices, agentId: string, id: string, te
     return humanBlock(s, agent);
   }
   throw new WorkforceError('bad_request', 'An agent\'s own texts are how, system, language, security/trust/<topic> and human.');
-}
-
-// ── the feed ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** The feed's state with each task's title and when it was given. */
-export function feedView(s: RuntimeServices): FeedView {
-  const status = s.texts?.status() ?? { texts: [], tasks: [] };
-  let given: Record<string, number> = {};
-  try { given = new KvRepo(s.db).get<Record<string, number>>(FEED_NS, 'given') ?? {}; } catch { given = {}; }
-  const titleOf = (rel: string): string => {
-    try {
-      const file = s.texts?.standards.feedFile(rel);
-      return file && existsSync(file) ? taskParts(decode(readFileSync(file))).title : rel;
-    } catch { return rel; }
-  };
-  return {
-    app: s.host.app.version,
-    ...(status.checkedAt !== undefined ? { checkedAt: status.checkedAt } : {}),
-    ...(status.okAt !== undefined ? { okAt: status.okAt } : {}),
-    ...(status.error ? { error: status.error } : {}),
-    ...(status.off ? { off: status.off } : {}),
-    texts: status.texts,
-    tasks: status.tasks.map((task) => ({ ...task, title: titleOf(task.rel), ...(given[task.rel] !== undefined ? { given: given[task.rel] } : {}) })),
-  };
 }

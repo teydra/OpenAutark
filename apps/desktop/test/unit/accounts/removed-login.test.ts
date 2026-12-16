@@ -126,9 +126,41 @@ test('a sign-in in a CLI\'s default home is offered with its address, and counts
   mkdirSync(home, { recursive: true });
   writeFileSync(path.join(home, '.autark-login.json'), JSON.stringify({ email: EMAIL }));
   writeFileSync(path.join(home, 'auth.json'), auth);
+  assert.deepEqual((await offers(h)).map((entry) => entry.key), ['codex:acc_other'], 'one login in both sources: offer the shared home once');
   const account = await h.service.useFound('codex:acc_other');
+  assert.deepEqual(await offers(h), [], 'no default-home duplicate after Use');
   await h.settle();
   await h.service.remove(account.id);
-  assert.deepEqual((await offers(h)).map((entry) => [entry.key, entry.declined === true]), [['codex:default', true], ['codex:acc_other', true]]);
+  assert.deepEqual((await offers(h)).map((entry) => [entry.key, entry.declined === true]), [['codex:acc_other', true]]);
   assert.equal(readFileSync(path.join(homeDir, '.codex', 'auth.json'), 'utf8'), auth, 'the person\'s own CLI stays signed in');
+});
+
+test('a different workspace still has its own offer, also beside an active plan with the same address', async (t) => {
+  const accounts = temp(t);
+  claudeHome(accounts, 'acc_personal');
+  claudeHome(accounts, 'acc_business', 'org-two');
+  const h = company(accounts);
+  await h.service.useFound('claude:acc_personal');
+  await h.settle();
+  assert.deepEqual((await offers(h)).map((entry) => entry.key), ['claude:acc_business']);
+  await h.service.declineFound('claude:acc_business');
+  assert.deepEqual(await declinedOf(h), [[EMAIL, true]]);
+});
+
+test('declining a default login keeps its address beside another active plan, Use takes only that login', async (t) => {
+  const accounts = temp(t);
+  const homeDir = temp(t);
+  claudeHome(accounts, 'acc_personal');
+  const h = company(accounts, { homeDir });
+  await h.service.useFound('claude:acc_personal');
+  await h.settle();
+  h.login.claude = true;
+  writeFileSync(path.join(homeDir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'other@example.com' } }));
+  await offers(h);
+  await h.service.declineFound('claude:default');
+  assert.deepEqual(await declinedOf(h), [['other@example.com', true]]);
+  assert.equal(h.repo.list().length, 1);
+  await h.service.useFound('claude:default');
+  assert.equal(h.repo.list().length, 2);
+  assert.deepEqual(await offers(h), []);
 });

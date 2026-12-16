@@ -36,7 +36,7 @@ class FakeChild implements RuntimeChild {
   types() { return this.posted.map(message => (message as { type: string }).type); }
 }
 
-function harness() {
+function harness(quitting = () => false) {
   const children: FakeChild[] = [];
   const statuses: RuntimeStatus[] = [];
   const handled: HostRequest[] = [];
@@ -48,7 +48,7 @@ function harness() {
     modulePath: '/app/app/runtime.mjs',
     env: {},
     token: TOKEN,
-    app: APP,
+    app: APP, quitting,
     handle: async request => { handled.push(request); return { ok: true }; },
     onStatus: status => statuses.push(status),
     setTimer: (fn, ms) => { const id = next++; timers.set(id, { fn, ms }); return id; },
@@ -95,6 +95,8 @@ test('runtime.restart: a quit during the restart wins – nothing is started aga
   h.ready(h.children[0]);
   const restarting = h.host.restart();
   const quitting = h.host.stop('quit');
+  assert.equal(h.children[0].types().filter(t => t === 'shutdown').length, 1, 'join the pending shutdown');
+  assert.equal(h.timers.size, 1, 'one kill deadline');
   h.children[0].exit(0);
   await Promise.all([restarting, quitting]);
   assert.equal(h.children.length, 1);
@@ -110,6 +112,56 @@ test('runtime.restart: a quit during the restart wins – nothing is started aga
   assert.equal(c.children.length, 2);
   for (const { fn } of [...c.timers.values()]) fn(); // a leftover timer would fork a third process
   assert.equal(c.children.length, 2);
+});
+
+test('the desktop mark blocks a new child even before drafts and goodbye finish', async () => {
+  for (const reason of ['restart', 'crash', 'late request']) {
+    let marked = false;
+    const h = harness(() => marked);
+    h.host.start();
+    const child = h.children[0];
+    h.ready(child);
+    if (reason === 'restart') void h.host.restart();
+    if (reason === 'crash') child.exit(1);
+    marked = true;
+    if (reason === 'restart') child.exit();
+    if (reason === 'crash') for (const { fn } of h.timers.values()) fn();
+    if (reason === 'late request') {
+      h.ask(child, 1, 'runtime.restart');
+      assert.ok(!child.types().includes('shutdown'), 'the ordered quit owns the drain');
+    }
+    await tick();
+    assert.equal(h.children.length, 1, reason);
+  }
+});
+
+test('the child gets the remaining budget; kill is not an exit confirmation', async () => {
+  const h = harness();
+  h.host.start();
+  let stopped = false;
+  const done = h.host.stop('quit', 1234).then(() => { stopped = true; });
+  assert.deepEqual([...h.timers.values()].map(t => t.ms), [1234]);
+  [...h.timers.values()][0].fn();
+  await tick();
+  assert.ok(h.children[0].killed);
+  assert.equal(stopped, false);
+  h.children[0].exit();
+  await done;
+  assert.equal(h.timers.size, 0);
+});
+
+test('a late runtime restart cannot undo a quit, even while booting', async () => {
+  const h = harness();
+  h.host.start();
+  const child = h.children[0];
+  const stopped = h.host.stop('quit');
+  h.ask(child, 1, 'runtime.restart');
+  assert.deepEqual([...h.timers.values()].map(t => t.ms), [8000], 'only the stop timer remains');
+  child.exit();
+  await stopped;
+  await tick();
+  assert.equal(h.children.length, 1);
+  assert.equal(h.statuses.at(-1)?.state, 'stopped');
 });
 
 test('runtime.booting: a start that applies a restore gets the longer wait for ready, once', () => {
@@ -131,6 +183,73 @@ test('runtime.booting: a start that applies a restore gets the longer wait for r
   slow.ask(slow.children[0], 1, 'runtime.booting', { reason: 'restore' });
   for (const { fn } of [...slow.timers.values()]) fn();
   assert.equal(slow.children[0].killed, true);
+});
+
+test('one restart target: a quit in the same tick as the restarted child\'s exit ends stopped, nothing starts', async () => {
+  const h = harness();
+  h.host.start();
+  h.ready(h.children[0]);
+  const restarting = h.host.restart();
+  h.children[0].exit(0); // the restart's drain ends …
+  const quitting = h.host.stop('quit'); // … and the quit comes before the restart goes on
+  await Promise.all([restarting, quitting]);
+  await tick();
+  assert.equal(h.children.length, 1, 'a quit overrides the requested restart');
+  assert.equal(h.statuses.at(-1)?.state, 'stopped', 'the last word is stopped, not restarting');
+
+  // A stopped runtime stays stopped: a second stop and a restart change nothing.
+  const s = harness();
+  s.host.start();
+  s.ready(s.children[0]);
+  const first = s.host.stop('quit');
+  s.children[0].exit(0);
+  await first;
+  await s.host.stop('quit');
+  await s.host.restart();
+  await tick();
+  assert.equal(s.children.length, 1);
+  assert.deepEqual(s.statuses.map(status => status.state), ['starting', 'up', 'stopped']);
+});
+
+test('one boot deadline per child: a stale timer never kills the successor, a restore miss does not lengthen the next wait', () => {
+  for (const restore of [false, true]) {
+    const h = harness();
+    h.host.start();
+    const old = h.children[0];
+    if (restore) h.ask(old, 1, 'runtime.booting', { reason: 'restore' });
+    const [stale] = [...h.timers.values()];
+    old.exit(1); // crash before ready
+    for (const { fn } of [...h.timers.values()]) fn(); // the backoff starts the successor
+    assert.equal(h.children.length, 2);
+    stale.fn();
+    assert.equal(h.children[1].killed, false, restore ? 'restore wait' : 'normal wait');
+  }
+
+  const h = harness();
+  h.host.start();
+  h.ask(h.children[0], 1, 'runtime.booting', { reason: 'restore' });
+  for (const { fn } of [...h.timers.values()]) fn(); // the restore wait runs out
+  assert.equal(h.children[0].killed, true);
+  h.children[0].exit(1);
+  for (const { fn } of [...h.timers.values()]) fn(); // the backoff starts the next child
+  assert.equal(h.children.length, 2);
+  assert.equal([...h.timers.values()].at(-1)!.ms, BOOT_TIMEOUT_MS, 'a restore miss is not a slow boot');
+});
+
+test('one pending timer: a start or a quit during the crash backoff leaves no backoff behind', async () => {
+  const h = harness();
+  h.host.start();
+  h.children[0].exit(1); // backoff armed
+  h.host.start();
+  assert.deepEqual([...h.timers.values()].map(timer => timer.ms), [BOOT_TIMEOUT_MS], 'only the new child\'s deadline');
+
+  const q = harness();
+  q.host.start();
+  q.children[0].exit(1);
+  await q.host.stop('quit');
+  assert.equal(q.timers.size, 0);
+  assert.equal(q.children.length, 1);
+  assert.equal(q.statuses.at(-1)?.state, 'stopped');
 });
 
 test('host services refuse the runtime.* ops (RuntimeHost answers them)', async () => {

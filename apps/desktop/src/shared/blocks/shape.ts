@@ -4,7 +4,7 @@
 // Owns: the per-type shapers (SHAPERS) and their aliases. Never: keeps secrets as default
 // values or lets ask blocks hide inside tabs.
 
-import { LIMITS } from './catalog.ts';
+import { LIMITS, deadlineAnswer } from './catalog.ts';
 import type { BlockType, UiBlock } from './catalog.ts';
 import { cell, isObj, normalizeAmount, parseDuration, slug, str, toBool, toNumber } from './coerce.ts';
 import { parseCues } from './cues.ts';
@@ -179,12 +179,16 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
         const hint = pick(opt, ['hint', 'description']);
         if (hint) out.hint = hint;
         if (toBool(opt.more)) out.more = true; // behind the choice's "More" (ui/blocks/ui/Choice.tsx)
+        if (toBool(opt.recommended ?? opt.default)) out.recommended = true; // what a deadline takes (catalog.ts deadlineAnswer)
         return out;
       }
       const label = str(opt) ?? '';
       return { label, value: label };
     }).filter(opt => opt.label);
+    const named = str(source.default ?? source.recommended); // "default": "<label>" marks that option
+    for (const opt of list) if (named && (opt.label === named || opt.value === named)) opt.recommended = true;
     block.options = list.slice(0, LIMITS.choiceOptions);
+    if (block.deadline && !deadlineAnswer(block)) return 'a "deadline" needs a recommended option and a question that is not irreversible';
   },
   form(block, source) {
     const fields = itemsOf(block.fields ?? source.inputs, 'label').map(field => {

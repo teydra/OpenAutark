@@ -23,7 +23,7 @@ import { connect, startRuntime } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const grouped = (digits) => digits.replace(/(\d{3})(?=\d)/g, '$1 ');
 
 test('Settings › Devices: Company ID and My ID with their QR, a request with the same code, Accept, Rename', { timeout: 240_000 }, async (t) => {
@@ -94,7 +94,7 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
     await request.getByRole('button', { name: 'Accept…' }).click();
     const form = devices.locator('.remote-accept');
     await form.waitFor({ timeout: 5_000 });
-    assert.equal(await form.getByRole('textbox', { name: 'Device name' }).inputValue(), towerName, 'its own name first');
+    assert.equal(await form.getByRole('textbox').count(), 0, 'CEO 16.12.2026: no name is typed when a device is accepted');
     assert.equal(await form.locator('.remote-accept-person').count(), 0, 'a My ID join names no person');
     await shot('devices-04b-accept-form');
     await form.getByRole('button', { name: 'Accept', exact: true }).click();

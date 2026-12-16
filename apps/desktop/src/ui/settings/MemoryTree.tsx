@@ -10,7 +10,6 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { KnowledgeItem } from '../../shared/model/knowledge.ts';
 import { AgentAvatar } from '../lib/avatar.tsx';
 import { chatTitle } from '../lib/chat-naming.ts';
-import { useContextMenu } from '../lib/context-menu.tsx';
 import { dayMonth, fullDate, relativeDay } from '../lib/format.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { agentName, conversationMap, ensureConversation } from '../lib/store.ts';
@@ -87,17 +86,12 @@ function day(ms: number, now = Date.now()): string {
 function Entry(props: { item: KnowledgeItem; root: string }) {
   const { item } = props;
   const file = joined(props.root, pathOf(item).join('/'));
-  const menu = useContextMenu(() => pathMenu(file));
-  const sub = subFolder(item);
-  const hint = [sub, item.description].filter(Boolean).join(' · ');
+  const hint = [subFolder(item), item.description].filter(Boolean).join(' · ');
   return (
-    <button type="button" class="set-row reserve file-open-row memory-entry" title={file} {...menu} onClick={() => openFileTab(file)}>
-      <div class="set-row-text">
-        <div class="set-row-label">{item.title}{item.pinned && <span class="memory-pin" title="Pinned"><Icon name="push-pin" size={12} /></span>}</div>
-        <div class="set-row-hint reserved">{hint}</div>
-      </div>
-      <div class="set-row-control memory-meta" title={fullDate(item.recordedAt)}>{day(item.recordedAt)} · {author(item.createdBy)}</div>
-    </button>
+    <Row class="memory-entry" reserve title={file} menu={() => pathMenu(file)} onOpen={() => openFileTab(file)} hint={hint}
+      label={<>{item.title}{item.pinned && <span class="memory-pin" title="Pinned"><Icon name="push-pin" size={12} /></span>}</>}>
+      <span class="memory-meta" title={fullDate(item.recordedAt)}>{day(item.recordedAt)} · {author(item.createdBy)}</span>
+    </Row>
   );
 }
 

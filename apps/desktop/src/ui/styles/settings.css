@@ -152,6 +152,14 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .set-note.muted { color: var(--muted); }
 .set-note.error { color: var(--danger); }
 .set-note.ok { color: var(--success); }
+.set-asking { color: var(--danger); }
+/* a form in its group's own place (controls.tsx InlineForm): the fields, then its foot – no panel around it */
+.set-form { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.set-form-title { margin: 0 0 10px; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; }
+.set-form :is(.input, .set-select, textarea) + :is(.field-label, .input) { margin-top: 14px; }
+.set-form .dialog-footer { display: flex; align-items: center; gap: 12px; margin: 0; padding: 14px 0 0; border: 0; animation: none; }
+.set-form .dialog-footer > .dialog-message { flex: 1 1 0; min-width: 0; height: auto; margin: 0; white-space: normal; }
+.set-form .dialog-footer > .dialog-actions { margin: 0 0 0 auto; }
 /* ---------------------------------------------------------------- accounts and secrets */
 .state-chip { display: inline-flex; align-items: center; gap: 5px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 400; }
 .state-chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -250,6 +258,9 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .secret-kv-row > .input { height: 34px; padding: 6px 10px; font: inherit; font-size: calc(13px * var(--ui-text, 1)); line-height: max(20px, calc(20px * var(--ui-text, 1))); }
 .secret-kv-value { overflow: hidden; resize: none; white-space: pre; overflow-wrap: normal; -webkit-text-security: disc; } /* one line: a long value never shows the top of a second */
 .secret-kv-gap { width: 28px; height: 28px; }
+.secret-browser-list { display: grid; gap: 10px; align-content: start; }
+.secret-browser-row { display: flex; align-items: center; gap: 10px; }
+.secret-browser-row span:first-of-type { flex: 1; }
 /* a phone (feedback 16.11.2026 00403337, "Voll schwierig die Secrets hinzutragen … schönere Felder, mehr Platz"): each
    row stacks – the name over the whole width with its ×, the value under it, both a finger's height */
 @media (max-width: 719px) {
@@ -301,3 +312,9 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 /* Settings › Secrets: an input recording's log (SecretForm InputRecordingLog). */
 .secret-input-log { display: grid; gap: 6px; }
 .secret-input-entries { margin: 0; padding-left: 18px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); max-height: 160px; overflow: auto; }
+
+.profile-pair { display: flex; flex: none; gap: 3px; }
+.profile-pair .avatar, .local-profile .company-pic, .first-run-card .company-pic { flex: none; width: 26px; height: 26px; font-size: calc(12px * var(--ui-text, 1)); }
+.local-profile { display: grid; gap: 16px; }
+.local-profile label { gap: 6px; }
+.local-profile .dialog-text { margin: 0; }

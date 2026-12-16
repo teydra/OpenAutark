@@ -55,6 +55,10 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <!-- Android 11+ binds the phone's speech recognizer only when named here ("Hey Autark", phoneuse/Hotword). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
     <application android:name=".CrashReport" android:label="@string/app_label" android:icon="@mipmap/autark_launcher"
         android:theme="@style/AppTheme" android:allowBackup="false"
@@ -135,6 +139,7 @@
             android:showWhenLocked="true" android:turnScreenOn="true" />
         <receiver android:name=".phoneuse.AskNotice" android:exported="false" />
         <receiver android:name=".CallNotice" android:exported="false" />
+        <receiver android:name=".NoticeAnswer" android:exported="false" />
         <service android:name=".phoneuse.UseService" android:exported="true"
             android:label="@string/use_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

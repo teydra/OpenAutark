@@ -24,7 +24,7 @@ import { connect } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → Models', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-calls-'));
@@ -393,7 +393,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
     await size(width, height);
     await go('#/settings/models', '.settings-content[data-section="models"]');
     const section = page.locator('.settings-content[data-section="models"]');
-    assert.match(await section.textContent(), /Voice for calls/);
+    assert.equal(await section.locator('#settings-calling').count(), 1, 'the one engine selector: Calling');
     assert.doesNotMatch(await section.textContent(), /At night|Stop words|Ringing/);
     await shot(`${kind}-settings-calls`);
   }

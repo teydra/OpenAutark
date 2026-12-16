@@ -41,7 +41,7 @@ import { registerPersonVoice } from '../../people/rpc-voice.ts';
 import { liveForDevice } from '../ring-device.ts';
 import { callSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
-import { bad, id, input, num, onlyKeys, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
+import { bad, id, input, num, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
 /** Who heard a call turn: the `HeardBy` ways voice.transcribe answers with, plus 'unknown' for a take that carried none (ui/chat/call/turn-meter.ts). */

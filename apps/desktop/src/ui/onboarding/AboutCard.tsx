@@ -1,4 +1,4 @@
-// The first run's last card, About you: the person's name and the company (both optional; settings.profile, also in
+// The first run's last card, About you: the person's name and the company (both required; company in
 // Settings › General) and the company's security mode (owner 19.11.2026: "Beim Onboarding nur den Modus wählen") – two
 // radio rows at the top, "Trust AI" or "Secure", with short summaries (settings/security-model.ts
 // MODE_ROWS; a choice changes only the rows' colour, nothing moves). Start writes settings.json `security` as that
@@ -20,8 +20,7 @@
 // one that ran before sees what it has (first-run-model.ts aboutDefaults). Only the form: the settings' defaults stay,
 // so an update changes nothing.
 // 14.12.2026 (CEO: "es soll nur auf Englisch sein"): no language choice – the app is English only; agents still answer a
-// person in the language they write in (prompts/language.md). Start waits for nothing the person has to type: a grey
-// button without a reason read as broken, so the company is optional (unnamed until named in Settings › General).
+// person in the language they write in (prompts/language.md).
 // 08.12.2026 (benchmark: a first reply came from a model nobody expected): the status line names the model the Manager
 // answers with – routing.preview, no turn and nothing spent. No answer, no line; Start never waits; a Start error takes it.
 // 15.12.2026 (Stanislaus: "Das muss man nicht anklicken. Die Agenten können das selber"): Start ends the layer again – the
@@ -31,6 +30,9 @@
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company), security and library.publish, or
 // draws the tour.
 
+import { rpc } from '../lib/rpc.ts';
+import { companyList } from '../settings/settings-lists.ts';
+import { Photo } from '../shell/LocalProfile.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
 import { modelShortName } from '../lib/model-name.ts';
@@ -91,7 +93,9 @@ export function AboutCard() {
   const model = modelShortName(route?.modelId);
   const noTools = cannotUseTools(models.value, route?.modelId); // 3.1.223: only models that cannot call tools are left – say so, and offer the way out of the 'too small' card
 
-  const canStart = busy === null;
+  const account = companyList.items.value.find((row) => row.current)?.profile;
+  const [photo, setPhoto] = useState<string | undefined | null>(null);
+  const canStart = busy === null && !!name.trim() && !!company.trim();
   const start = async (pick?: SecurityMode) => {
     if (!canStart) return;
     if (!pick && untouched && !noted) { setNoted(true); return; }
@@ -100,6 +104,10 @@ export function AboutCard() {
     setError(undefined);
     try {
       const patch = profilePatch(settings.value?.profile, name, company);
+      if (account && (!account.name || name.trim() !== account.name || photo !== null || !profile?.name)) {
+        await rpc.call('profiles.save', { name, ...(photo !== null ? { photo: photo ?? null } : {}) });
+        companyList.reload();
+      }
       const library = libraryPatch(settings.value?.library, share);
       const security = firstRunSecurity(settings.value?.security, pick ?? mode);
       if (patch || library || security) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
@@ -135,14 +143,15 @@ export function AboutCard() {
       <div class="first-run-fields">
         <label class="first-run-field">
           <span class="field-label">Your name</span>
-          <input class="input" autocomplete="name" maxLength={120} value={name} onInput={(event) => setName(value(event))} />
+          <input class="input" required autocomplete="name" maxLength={120} value={name} onInput={(event) => setName(value(event))} />
         </label>
         <div class="first-run-field">
-          <label class="field-label" for="first-run-company">Company <span class="first-run-access-note">(optional)</span></label>
-          <input id="first-run-company" class="input" aria-describedby="first-run-company-help" autocomplete="organization" maxLength={200} placeholder="e.g. Studio North" value={company} onInput={(event) => setCompany(value(event))} />
+          <label class="field-label" for="first-run-company">Company name</label>
+          <input id="first-run-company" required class="input" aria-describedby="first-run-company-help" autocomplete="organization" maxLength={200} placeholder="e.g. Studio North" value={company} onInput={(event) => setCompany(value(event))} />
           <small id="first-run-company-help" class="first-run-access-note">Your agents use this name to know who they work for.</small>
         </div>
       </div>
+      {account && <Photo name={name} photo={photo === null ? account.photo : photo} change={setPhoto} />}
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
       {secureNote && (
         <p class="first-run-note first-run-secure-note" role="status" ref={noteLine}>

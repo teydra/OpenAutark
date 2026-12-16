@@ -12,7 +12,7 @@ import { localSpeechIds } from '../../../shared/model/local-speech-models.ts';
 import { abilityFacts } from '../../abilities/facts.ts';
 import { abilityList } from '../../abilities/status.ts';
 import { removeLocalModel } from '../../abilities/remove-model.ts';
-import { bad, input, onlyKeys, text } from '../params.ts';
+import { bad, input, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 
 export function register(table: HandlerTable): void {

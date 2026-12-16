@@ -134,7 +134,7 @@ export function replaceMark(text: string, marks: TextMarks, index: number, value
  */
 export function marksFor(text: string, marks: TextMarks | undefined, body: string): TextMarks | undefined {
   if (!marks || !body) return undefined;
-  const tail = text.trimEnd().length - body.length; // the body ends the text ("/silent t": the "t" of the arg, not of "silent")
+  const tail = text.trimEnd().length - body.length; // the body ends the text ("/important t": the "t" of the arg, not of "important")
   const at = tail >= 0 && text.startsWith(body, tail) ? tail : text.indexOf(body);
   if (at < 0) return undefined;
   const stop = at + body.length;

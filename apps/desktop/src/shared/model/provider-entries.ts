@@ -34,6 +34,8 @@ export interface ProviderEntry {
   /** A handle of the secrets catalog, secret://<id>; absent: a server without a key. */
   key?: string;
   models?: Array<string | ProviderModelEntry>;
+  /** The plan account (a CLI login) this key is shown under in Settings – display only, no routing or billing. */
+  planAccountId?: string;
 }
 
 export type ProviderEntries = Readonly<Record<string, ProviderEntry>>;
@@ -113,9 +115,9 @@ export function entryProblem(id: string, value: unknown): string | undefined {
   if (!providerIdFree(id)) return `${id}: an id of lower case letters, digits and dashes, none of ${[...RESERVED].join(', ')}`;
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return `${id}: an object`;
   const entry = value as Record<string, unknown>;
-  const stray = Object.keys(entry).find((key) => !['name', 'protocol', 'url', 'key', 'models'].includes(key));
-  if (stray) return `${id}.${stray}: name, protocol, url, key or models`;
-  for (const key of ['name', 'url', 'key'] as const) if (entry[key] !== undefined && typeof entry[key] !== 'string') return `${id}.${key}: text`;
+  const stray = Object.keys(entry).find((key) => !['name', 'protocol', 'url', 'key', 'models', 'planAccountId'].includes(key));
+  if (stray) return `${id}.${stray}: name, protocol, url, key, models or planAccountId`;
+  for (const key of ['name', 'url', 'key', 'planAccountId'] as const) if (entry[key] !== undefined && typeof entry[key] !== 'string') return `${id}.${key}: text`;
   if (entry.protocol !== undefined && !(PROVIDER_PROTOCOLS as readonly unknown[]).includes(entry.protocol)) return `${id}.protocol: ${PROVIDER_PROTOCOLS.join(' | ')}`;
   if (typeof entry.key === 'string' && !KEY_HANDLE.test(entry.key.trim())) return `${id}.key: a handle secret://<id> of the secrets catalog (the value itself stays out of this file)`;
   if (entry.models !== undefined && !Array.isArray(entry.models)) return `${id}.models: a list`;

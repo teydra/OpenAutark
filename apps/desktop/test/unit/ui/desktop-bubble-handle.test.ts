@@ -25,8 +25,8 @@ const STUBS: Record<string, string> = {
   'lib/ui.tsx': `import { h } from 'preact';
     export const IconButton = (props) => h('button', { class: 'icon-button ' + (props.class ?? ''), 'aria-label': props.label });
     export const Menu = () => null; export const Spinner = () => null;`,
-  'lib/platform.ts': `export const sent = [];
-    export const bridge = { bubbleHandle: (step) => sent.push(step), bubbleState: () => new Promise(() => {}), onBubbleState: () => {} };`,
+  'lib/platform.ts': `export const sent = []; export const homes = [];
+    export const bridge = { bubbleHandle: (step) => sent.push(step), bubbleHome: (at) => homes.push(at), bubbleState: () => new Promise(() => {}), onBubbleState: () => {} };`,
 };
 
 const bundle = await build({
@@ -34,7 +34,7 @@ const bundle = await build({
     resolveDir: UI, loader: 'ts',
     contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
       export { Sidebar } from './shell/Sidebar.tsx'; export { desktopBubble } from './shell/DesktopBubbleHandle.tsx';
-      export { sent } from './lib/platform.ts';`,
+      export { sent, homes } from './lib/platform.ts';`,
   },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
@@ -99,7 +99,14 @@ function open(available: boolean) {
   const document = Object.assign(new Node('#document'), {
     body, createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data),
   });
-  const context: Record<string, any> = { document, console, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout };
+  const timers: Array<ReturnType<typeof setInterval>> = [];
+  const listeners: Array<{ type: string; run: () => void }> = [];
+  const context: Record<string, any> = {
+    document, console, setTimeout, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
+    setInterval: (run: () => void, ms: number) => { const t = setInterval(run, ms); t.unref?.(); timers.push(t); return t; }, clearInterval,
+    addEventListener: (type: string, run: () => void) => listeners.push({ type, run }),
+    removeEventListener: (type: string, run: () => void) => { const at = listeners.findIndex((l) => l.type === type && l.run === run); if (at >= 0) listeners.splice(at, 1); },
+  };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const page = context.page;
@@ -111,8 +118,25 @@ function open(available: boolean) {
     const event: Fired = { type, target, button: 0, isPrimary: true, pointerId: 1, clientX: at.x, clientY: at.y, detail };
     page.act(() => { for (const handler of target.handlers.filter((h) => h.type === type)) { event.currentTarget = target; handler.run.call(target, event); } });
   };
-  return { page, body, fire };
+  const resize = () => page.act(() => { for (const l of listeners.filter((l) => l.type === 'resize')) l.run(); });
+  const unmount = () => { page.act(() => page.render(null, root)); for (const t of timers) clearInterval(t); };
+  return { page, body, fire, resize, unmount };
 }
+
+// 15.12.2026: main snaps the floating dot onto this icon, so the icon tells main where its middle is (and when it is gone).
+test('the icon tells main where its middle is, again when the window changes, and null when it is gone', () => {
+  const { page, body, resize, unmount } = open(true);
+  const handle = body.byClass('desktop-bubble-handle')[0]!;
+  assert.deepEqual([...page.homes], [null], 'not laid out yet: no place');
+  handle.rect = { left: 12, top: 2, width: 44, height: 44 };
+  resize();
+  assert.equal(JSON.stringify(page.homes.at(-1)), '{"x":34,"y":24}');
+  const told = page.homes.length;
+  resize();
+  assert.equal(page.homes.length, told, 'the same place is told once');
+  unmount();
+  assert.equal(page.homes.at(-1), null, 'gone with the icon');
+});
 
 test('PC with the bubble: the sidebar toggle sits right beside the bubble icon, left of the title, not at the row\'s end', () => {
   const { body } = open(true);

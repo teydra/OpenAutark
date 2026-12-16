@@ -54,6 +54,9 @@ export function sameServer(account: Pick<Account, 'provider' | 'baseUrl'>, serve
   try { return endpointFor(account) === endpointFor(server); } catch { return false; }
 }
 
+/** Only offer crosses the RPC boundary. Use resolves its current home again on this PC. */
+interface Candidate { offer: FoundLogin; who?: string; login?: SharedLogin; keys: string[] }
+
 export class Adoption {
   private readonly deps: AdoptionDeps;
   private report: DetectionReport | undefined;
@@ -65,22 +68,24 @@ export class Adoption {
   cached(): DetectionReport | undefined { return this.report && this.view(this.report); }
 
   /** The report as readers get it: dismissed entries marked and the plan logins on offer now (computed per read: a click changes them). */
-  private view(report: DetectionReport): DetectionReport { return { ...this.deps.dismissed.mark(report), found: this.offers(report) }; }
+  private view(report: DetectionReport): DetectionReport { return { ...this.deps.dismissed.mark(report), found: this.offers(report).map(({ offer }) => offer) }; }
 
   /**
    * The cached report (a new scan when forced, none yet, or the last one could not tell an installed
    * CLI's login – detect.ts loginUnknown, e.g. a status command that timed out – or an installed CLI is gone or moved –
    * programsChanged), dismissed logins and servers marked.
    */
-  async detect(force: boolean): Promise<DetectionReport> {
-    if (this.report && !force && !loginUnknown(this.report) && !(await this.deps.programsChanged(this.report))) return this.view(this.report); // 11.12.2026: a program removed meanwhile is not shown installed
+  async detect(force: boolean): Promise<DetectionReport> { return this.view(await this.scan(force)); }
+
+  private async scan(force: boolean): Promise<DetectionReport> {
+    if (this.report && !force && !loginUnknown(this.report) && !(await this.deps.programsChanged(this.report))) return this.report; // 11.12.2026: a program removed meanwhile is not shown installed
     if (this.deps.demo) return (this.report = { clis: [], localServers: [], envKeys: [], found: [], checkedAt: this.deps.now() });
     if (!this.detecting) {
       this.detecting = this.deps.scan()
         .then((report) => { this.report = report; this.adopt(report); return report; })
         .finally(() => { this.detecting = undefined; });
     }
-    return this.view(await this.detecting);
+    return this.detecting;
   }
 
   /**
@@ -113,50 +118,43 @@ export class Adoption {
     }
   }
 
-  /**
-   * The plan logins on offer: those in a CLI's default home that are no account here, and those another company made
-   * (declined and removed ones marked) – each with its address where the PC knows it, one row per login of another company.
-   */
-  private offers(report: DetectionReport): FoundLogin[] {
+  /** One offer per login, not per folder: prefer a shared home over a second copy in a CLI's default folder. */
+  private offers(report: DetectionReport): Candidate[] {
+    if (this.deps.demo) return [];
     const rows = this.deps.repo.list();
     const gone = new Set(this.deps.dismissed.list());
-    const out: FoundLogin[] = [];
-    for (const cli of report.clis) {
-      const provider = cli.provider as ProviderId;
-      // a dismissed default-home login stays in `clis` with "Add again" (the person said no); a signed-out one is no login to use
-      if (!CLI_PROVIDERS.has(provider) || !cli.loggedIn || gone.has(loginKey(provider)) || rows.some((a) => a.provider === provider && foundHere(a))) continue;
-      const { email, who } = this.deps.defaultLogin(provider);
-      const declined = Boolean(email && this.deps.dismissed.hasLogin(provider, email, who));
-      out.push({ key: loginKey(provider), provider, where: 'this-pc', ...(email ? { email } : {}), ...(declined ? { declined: true as const } : {}) });
-    }
-    const logins: Array<{ login: SharedLogin; who: string | undefined; removedHome: boolean; declined: boolean }> = [];
+    const out: Candidate[] = [];
+    const add = (provider: ProviderId, email?: string, who?: string, login?: SharedLogin) => {
+      if (rows.some((a) => a.provider === provider && a.auth === 'cli' && sameEmail(a.email, email)
+        && oneLogin(a.home ? this.deps.whose(provider, a.home) : this.deps.defaultLogin(provider).who, who))) return;
+      const key = login ? homeLoginKey(provider, login.home) : loginKey(provider);
+      const declined = gone.has(key) || (email && this.deps.dismissed.hasLogin(provider, email, who));
+      const offer: FoundLogin = { key, provider, where: login ? 'other-company' : 'this-pc' };
+      if (email) offer.email = email;
+      if (login?.company) offer.company = login.company;
+      if (declined) offer.declined = true;
+      const same = out.find((item) => item.offer.provider === provider && sameEmail(item.offer.email, email) && oneLogin(item.who, who));
+      if (!same) { out.push({ offer, who, login, keys: [key] }); return; }
+      same.keys.push(key);
+      if (declined) same.offer.declined = true;
+      // Bring back the exact shared home the person removed.
+      if (login && gone.has(key) && !gone.has(same.offer.key)) Object.assign(same, { offer, who, login });
+    };
     for (const login of this.deps.shared()) {
-      if (login.signedIn === false || this.isMine(rows, login)) continue;
-      const who = this.deps.whose(login.provider, login.home);
-      const removedHome = gone.has(homeLoginKey(login.provider, login.home));
-      const declined = removedHome || Boolean(login.email && this.deps.dismissed.hasLogin(login.provider, login.email, who));
-      const same = logins.find((entry) => entry.login.provider === login.provider && sameEmail(entry.login.email, login.email) && oneLogin(entry.who, who));
-      if (!same) { logins.push({ login, who, removedHome, declined }); continue; }
-      // a second home of one login: no second row; the home the person removed stands for it, so "Use" brings that one back
-      if (removedHome && !same.removedHome) Object.assign(same, { login, who, removedHome });
-      same.declined ||= declined;
+      if (login.signedIn === false || rows.some((a) => a.id === login.id || (a.home && homeKey(a.home) === homeKey(login.home)))) continue;
+      add(login.provider, login.email, this.deps.whose(login.provider, login.home), login);
     }
-    for (const { login, declined } of logins) {
-      out.push({ key: homeLoginKey(login.provider, login.home), provider: login.provider, where: 'other-company', ...(login.email ? { email: login.email } : {}), ...(declined ? { declined: true as const } : {}) });
+    for (const cli of report.clis) {
+      const provider = cli.provider;
+      if (!CLI_PROVIDERS.has(provider) || !cli.loggedIn || rows.some((a) => a.provider === provider && foundHere(a))) continue;
+      const { email, who } = this.deps.defaultLogin(provider);
+      add(provider, email, who);
     }
     return out;
   }
 
-  /** Whose login an offer is, for the dismissal by login (dismissed.ts whoseKey). */
-  private whoOf(offer: FoundLogin): string | undefined {
-    if (offer.where === 'this-pc') return this.deps.defaultLogin(offer.provider).who;
-    const login = this.deps.shared().find((entry) => homeLoginKey(entry.provider, entry.home) === offer.key);
-    return login && this.deps.whose(login.provider, login.home);
-  }
-
-  /** A row here already uses that home or the same person's login (provider and e-mail), or has that id. */
-  private isMine(rows: readonly Account[], login: SharedLogin): boolean {
-    return rows.some((a) => (a.home && homeKey(a.home) === homeKey(login.home)) || (a.provider === login.provider && sameEmail(a.email, login.email)) || a.id === login.id);
+  private async find(key: string) {
+    return this.offers(await this.scan(false)).find((item) => item.offer.key === key);
   }
 
   /**
@@ -165,26 +163,25 @@ export class Adoption {
    * A declined offer works too (the person changed their mind). Idempotent: a second click returns the account.
    */
   async useFound(key: string): Promise<Account> {
-    const offer = (await this.detect(false)).found?.find((entry) => entry.key === key);
-    if (!offer) {
+    const item = await this.find(key);
+    if (!item) {
       const existing = this.deps.repo.list().find((a) => a.provider === key.split(':')[0] && (key.endsWith(':default') ? foundHere(a) : a.home !== undefined && path.basename(a.home) === key.slice(key.indexOf(':') + 1)));
       if (existing) return existing; // the same click came twice
       throw new WorkforceError('not_found', 'That sign-in is not offered any more.');
     }
-    this.deps.dismissed.delete(key);
-    if (offer.email) this.deps.dismissed.deleteLogin(offer.provider, offer.email, this.whoOf(offer));
-    if (offer.where === 'this-pc') return this.takeDefault(offer.provider);
-    const login = this.deps.shared().find((entry) => homeLoginKey(entry.provider, entry.home) === key);
-    if (!login) throw new WorkforceError('not_found', 'That sign-in is not on this PC any more.');
-    return this.takeShared(login);
+    const { offer, login, who } = item;
+    for (const alias of item.keys) this.deps.dismissed.delete(alias);
+    if (offer.email) this.deps.dismissed.deleteLogin(offer.provider, offer.email, who);
+    return login ? this.takeShared(login) : this.takeDefault(offer.provider);
   }
 
   /** "Not here": the offered login is dismissed in this company, on all its PCs (it stays on the PC; "Add again" or a later "Use" brings it back). */
   async declineFound(key: string): Promise<void> {
-    const offer = (await this.detect(false)).found?.find((entry) => entry.key === key);
-    if (!offer) throw new WorkforceError('not_found', 'That sign-in is not offered any more.');
+    const item = await this.find(key);
+    if (!item) throw new WorkforceError('not_found', 'That sign-in is not offered any more.');
+    const { offer, who } = item;
     this.deps.dismissed.add(key, true); // the person's word for the company: every PC hears it (settings.preferences.declinedLogins)
-    if (offer.email) this.deps.dismissed.add(whoseKey(offer.provider, offer.email, this.whoOf(offer)), true);
+    if (offer.email) this.deps.dismissed.add(whoseKey(offer.provider, offer.email, who), true);
   }
 
   /** The default-home login as an account (the Codex one on a copy in a home of its own); the one that exists when there is one. */

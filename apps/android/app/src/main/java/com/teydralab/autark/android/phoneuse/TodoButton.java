@@ -65,6 +65,8 @@
 // it stays; in On with a note every line sent while locked carries the note for the agent, and calls need On. The first
 // opening asks once in the panel, never while locked; while locked the quick area shows only how many important lines
 // wait, and nothing changes the choice.
+// "Hey Autark" (task 2.1.29, 16.12.2026; Hotword): with the phone's switch on, a WakeWord listens while the bubble shows on a lit
+// screen outside the app and nothing else uses the microphone (followWake); the phrase opens the panel and starts the mic's take.
 // Never: keeps the person's text or shots anywhere but this panel, its outbox entry (the app's own files) and the RPC, or
 // shows in the AI's screenshot.
 package com.teydralab.autark.android.phoneuse;
@@ -278,6 +280,10 @@ final class TodoButton {
     /** The draft on the phone's disk as it changes (12.12.2026: a long dictation died with the app); read back at start(). */
     private final BubbleDraft kept;
     private boolean closed;
+    /** "Hey Autark" (Hotword): the listener running now, or null; whether the phrase opened the panel and its editor starts a take. */
+    private WakeWord wake;
+    private boolean wakeTake;
+    private final Runnable wakeCheck = this::followWake;
 
     /** Main thread: none of these states may disappear in a silent self-update, even with the panel hidden; the draft's
      *  words alone never hold it – they are kept on the disk and come back after it (BubbleDraft.holdsUpdate). */
@@ -313,6 +319,7 @@ final class TodoButton {
             BubbleTyping.lockChanged(false);
             main.post(this::lockChoiceChanged);
         }
+        if (Hotword.KEY.equals(key)) main.post(this::followWake);
         if (key != null && key.startsWith("target.")) main.post(this::refreshHead); // a call chat opened in the app or picked here
     };
     /** task_244tjyzf (BubbleTarget): the recipient the head shows – its chat id, its title (null while unknown), whether the
@@ -399,6 +406,7 @@ final class TodoButton {
             draftEpoch++;
             if (watchingLock) { try { service.unregisterReceiver(lockChanged); } catch (RuntimeException ignored) { /* gone */ } watchingLock = false; }
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
+            main.removeCallbacks(wakeCheck); stopWake();
             stopAudio(false); main.removeCallbacks(outboxRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
         });
     }
@@ -508,6 +516,7 @@ final class TodoButton {
             if (lockOnly && dictation != null) finishDictation(); else dropDictation();
             remove();
         }
+        followWake();
     }
 
     /**
@@ -623,6 +632,7 @@ final class TodoButton {
             if (!front) dodgeTouched = false; // the next visit of the app starts again
             main.removeCallbacks(dodgeStep);
             if (front) settleDodge(); else main.postDelayed(dodgeStep, DotDodge.LEAVE_MS);
+            followWake();
         });
     }
 
@@ -692,6 +702,7 @@ final class TodoButton {
         if (next != Look.PANEL) {
             endTyping();
             BubbleTyping.end(host);
+            wakeTake = false;
         }
         root.setVisibility(next == Look.PANEL ? View.GONE : View.VISIBLE);
         refreshLanguage(); // the speech language may have changed on the PC since the link began (due again after SpeechLang.STALE_MS)
@@ -747,6 +758,7 @@ final class TodoButton {
             field.requestFocus();
             field.setSelection(restored.start, restored.end);
             resizePanel();
+            if (wakeTake) { wakeTake = false; dictate(); } // "Hey Autark" opened the panel: it listens, as after a tap on its mic
         }
 
         @Override public void resized() { resizePanel(); }
@@ -1080,7 +1092,7 @@ final class TodoButton {
         try { windows.addView(bin, binAt); } catch (RuntimeException error) { bin = null; }
     }
 
-    /** The finger over the ✕: it turns red and a little bigger (in place – nothing else moves). */
+    /** The finger over the ✕: it turns red, same size (CEO 15.12.2026: nothing grows while dragged). */
     private void nearBin(float fingerX, float fingerY) {
         if (bin == null) return;
         int[] screen = screen();
@@ -1089,8 +1101,6 @@ final class TodoButton {
         if (near == overBin) return;
         overBin = near;
         ((GradientDrawable) bin.getBackground()).setColor(near ? RED : BG);
-        bin.setScaleX(near ? 1.2f : 1f);
-        bin.setScaleY(near ? 1.2f : 1f);
     }
 
     private void removeBin() {
@@ -1167,6 +1177,7 @@ final class TodoButton {
                 boolean denied = Build.VERSION.SDK_INT >= 30
                         && BubbleTyping.session().route(Build.VERSION.SDK_INT, false) == BubbleCapture.Route.DENY;
                 if (denied) Toast.makeText(service, "No safe screenshot now. Release will retry.", Toast.LENGTH_SHORT).show();
+                stopWake(); // one microphone at a time
                 if (take.start()) {
                     holdTake = take;
                     dotRound.setStroke(dp(3), RED);
@@ -2038,6 +2049,7 @@ final class TodoButton {
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         if (dictation != null) finishDictation(); // one microphone at a time: the dictated words still come
         endTyping();
+        stopWake();
         AudioNote note = new AudioNote(service, () -> stopAudio(true));
         if (!note.start()) { say("The microphone did not open."); return; }
         recording = note;
@@ -2296,6 +2308,34 @@ final class TodoButton {
         keepWhole();
     }
 
+    // ------------------------------------------------------------------ "Hey Autark"
+
+    /** Hotword: the listener runs while the switch is on and the bubble shows on a lit screen outside the app with the microphone
+     *  free; looked at again every Hotword.CHECK_MS while the switch is on (a take ended, a call went, the screen came on). */
+    private void followWake() {
+        main.removeCallbacks(wakeCheck);
+        if (closed || !Hotword.on(service)) { stopWake(); return; }
+        if (root == null || appFront || locked() || micBusy() || wakeTake) stopWake();
+        else if (wake == null) { WakeWord listener = Hotword.listener(service); if (listener.start(this::woke)) wake = listener; }
+        main.postDelayed(wakeCheck, Hotword.CHECK_MS);
+    }
+
+    /** Something of the bubble or the page uses the microphone, or is about to. */
+    private boolean micBusy() {
+        return dictation != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
+                || DotCall.PHONE.active() || KeepAlive.holdsMicrophone();
+    }
+
+    private void stopWake() { if (wake != null) { wake.stop(); wake = null; } }
+
+    /** The phrase was heard (the listener stopped itself): what a tap on the mic does, in the open panel. */
+    private void woke() {
+        wake = null;
+        if (closed || root == null || micBusy()) { followWake(); return; }
+        if (look == Look.PANEL && field != null) dictate();
+        else { wakeTake = true; open(); wakeTake = look == Look.PANEL && field == null; }
+    }
+
     // ------------------------------------------------------------------ dictation
 
     /** The mic: a tap records (the mic orange), the next tap hands the take to the PC; its words replace the selection or go at the caret. */
@@ -2331,6 +2371,7 @@ final class TodoButton {
 
     /** Records a take: the microphone alone, or with the phone's sound over `projection`; `why`: why it is alone although wanted. */
     private void startDictation(UseLink link, MediaProjection projection, String why) {
+        stopWake(); // one microphone at a time
         Dictation[] mine = new Dictation[1];
         MicSource source = projection == null ? new Mic(service)
                 : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason)); }));

@@ -1,6 +1,6 @@
 // Who opens the default 1:1 directly from "Message" on the owner's window, a phone link and a person's device (chats.direct from the real
 // handler table – src/ui/chat/direct.ts), and the
-// composer's /important and /silent (the level of the next message, or its text sent at that level –
+// composer's /important (the level of the next message, or its text sent at that level; no /silent –
 // src/ui/chat/composer/slash.ts).
 // Owns: these assertions. Never: renders (the window check: test/ui/stability-window.test.mjs).
 
@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import type { ConversationSummary, MessageLevel } from '../../../src/shared/model/chat.ts';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import type { SendLevel } from '../../../src/ui/chat/composer/draft.ts';
 import { directReachable } from '../../../src/ui/chat/direct.ts';
 import { parseSlash, runSlash } from '../../../src/ui/chat/composer/slash.ts';
 import { session } from '../../../src/ui/lib/session.ts';
@@ -41,21 +42,19 @@ test('direct: a person\'s device opens the default 1:1 with a colleague, an agen
   assert.ok(!(session.value?.allowedMethods as readonly string[] | undefined)?.includes('people.directChat'), 'one way: chats.direct');
 });
 
-test('slash: /important and /silent set the next message\'s level, or send their text at that level', async () => {
+test('slash: /important sets the next message\'s level or sends its text at that level; /silent is no command', async () => {
   as({ kind: 'owner' });
-  assert.deepEqual(parseSlash('/silent'), { name: 'silent', arg: '' });
-  assert.deepEqual(parseSlash('/silent  see the notes'), { name: 'silent', arg: 'see the notes' });
-  const levels: MessageLevel[] = [];
-  const sent: Array<{ body: string; level?: MessageLevel }> = [];
+  assert.equal(parseSlash('/silent'), null);
+  assert.equal(parseSlash('/silent see the notes'), null, 'goes to the chat as written');
+  const levels: SendLevel[] = [];
+  const sent: Array<{ body: string; level?: SendLevel }> = [];
   const ctx = {
     chat: { id: 'ch_1' } as ConversationSummary, openSchedule: () => undefined,
-    setLevel: (level: MessageLevel) => { levels.push(level); },
-    send: async (body: string, options?: { level?: MessageLevel }) => { sent.push({ body, level: options?.level }); return true; },
+    setLevel: (level: SendLevel) => { levels.push(level); },
+    send: async (body: string, options?: { level?: SendLevel }) => { sent.push({ body, level: options?.level }); return true; },
   };
-  assert.equal(await runSlash({ name: 'silent', arg: '' }, ctx), true, 'the command clears the field');
-  assert.equal(await runSlash({ name: 'important', arg: '' }, ctx), true);
-  assert.deepEqual(levels, ['silent', 'important']);
-  assert.equal(await runSlash({ name: 'silent', arg: 'see the notes' }, ctx), true);
+  assert.equal(await runSlash({ name: 'important', arg: '' }, ctx), true, 'the command clears the field');
+  assert.deepEqual(levels, ['important']);
   assert.equal(await runSlash({ name: 'important', arg: 'now please' }, ctx), true);
-  assert.deepEqual(sent, [{ body: 'see the notes', level: 'silent' }, { body: 'now please', level: 'important' }]);
+  assert.deepEqual(sent, [{ body: 'now please', level: 'important' }]);
 });

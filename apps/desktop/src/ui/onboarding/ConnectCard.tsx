@@ -2,7 +2,7 @@
 // at once for a company started from the company menu's "+"): "Enter a code" – the same island as Settings › Devices
 // (settings/connect-rows.tsx JoinCode, identity-sync §3.4): the Company ID joins this device as a device of a new or
 // existing person, a person's My ID as one of their devices; while the request runs the card shows it there – the
-// 4-digit code both screens show, what it joins, "Your name" for a Company ID join, Cancel. Owner 21.11.2026: no ID of
+// 4-digit code both screens show, what it joins, Cancel – no name is typed here (CEO 16.12.2026). Owner 21.11.2026: no ID of
 // its own here – a company still being set up has none yet, nor does it take requests. Once the device joined the
 // runtime ends the first run (onboarding step 'done'); this card closes with it. Back returns to the choice card.
 // Owns: this card. Never: copies data from another device or says it will, or ends the first run itself.

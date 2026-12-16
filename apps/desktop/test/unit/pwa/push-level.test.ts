@@ -43,6 +43,13 @@ test('silent reaches the payload; without it the push sounds', async () => {
   assert.deepEqual(sent.map((item) => item.payload.silent), [true, undefined]);
 });
 
+test('a one-tap ask\'s buttons reach the payload, its id then the to-do\'s (the iPhone answers it by that); none: the notice\'s own id', async () => {
+  const { push, sent } = rig();
+  await push.send({ kind: 'todo', title: 'Ship?', body: 'B', taskId: 'task_1', id: 'note_1', buttons: ['Yes', 'Later'] });
+  await push.send({ kind: 'todo', title: 'Ship?', body: 'B', taskId: 'task_2', id: 'note_2' });
+  assert.deepEqual(sent.map((item) => [item.payload.buttons, item.payload.id]), [[['Yes', 'Later'], 'task_1'], [undefined, 'note_2']]);
+});
+
 test('pushNotify passes the channel\'s silent through (Sound off); an old pwa.enabled false holds nothing back (B-078)', async () => {
   const calls: Array<{ message: PushMessage; options?: { silent?: boolean } }> = [];
   let enabled = true;

@@ -87,6 +87,19 @@ test('every phone gets the drafts back; phone access state only over a secure tr
   assert.deepEqual([owner.events('pwa.updated').length, secure.events('pwa.updated').length, plain.events('pwa.updated').length], [1, 1, 0]);
 });
 
+test("a notice's `to` splits it: 'pc' reaches the window, 'phone' only the phones (held at the PC, notify/service.ts)", async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const owner = new TestClient(f.server, OWNER);
+  const phone = new TestClient(f.server, device(false));
+  for (const client of [owner, phone]) await client.call('events.subscribe', { topics: ['system'] });
+  for (const to of ['pc', 'phone', undefined] as const) f.bus.emit('notify', { kind: 'reply', title: String(to), body: '', ...(to ? { to } : {}) });
+  await settle();
+  const titles = (client: TestClient) => client.events('notify').map((e) => (e.data as { title: string }).title);
+  assert.deepEqual(titles(owner), ['pc', 'undefined']);
+  assert.deepEqual(titles(phone), ['phone', 'undefined']);
+});
+
 test('a revoked device loses its live connections at once; other devices and the owner stay', async (t) => {
   const f = setup();
   t.after(f.cleanup);

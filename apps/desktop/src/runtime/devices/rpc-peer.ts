@@ -40,21 +40,16 @@ export class RpcPeer {
     timers: realTimers,
     deadline: 120_000,
     timeout: () => new WorkforceError('timeout', 'The linked device did not answer in time.'),
-    settled: () => this.settled(),
   });
   private running = new Map<number, AbortController>();
   private handlers: (method: string) => PeerHandler | undefined;
-  private idleListeners: Array<() => void> = [];
 
   constructor(channel: SecureChannel, handlers: (method: string) => PeerHandler | undefined) {
     this.channel = channel;
     this.handlers = handlers;
     channel.onMessage((message) => this.receive(message as Frame));
-    channel.onClose(() => {
-      this.calls.close(new WorkforceError('unavailable', LINK_DROPPED));
-      // B-080: the handlers running here go on (serve drops their answers); a link's end is no one's stop
-      this.settled();
-    });
+    // B-080: the handlers running here go on (serve drops their answers); a link's end is no one's stop
+    channel.onClose(() => this.calls.close(new WorkforceError('unavailable', LINK_DROPPED)));
   }
 
   /** B-080: this PC ends the link on purpose: every handler running here for that PC is aborted, then the channel closes. */
@@ -63,22 +58,8 @@ export class RpcPeer {
     this.channel.close();
   }
 
-  /** No call in flight either way (a relayed link may then be swapped for a direct one, mesh.ts). */
+  /** No call in flight either way (tests read it). */
   idle(): boolean { return this.calls.size === 0 && this.running.size === 0; }
-
-  /**
-   * Runs `listener` once no call is in flight either way – at once when that is already so – or
-   * when the channel closed (check `channel.closed`). An event, never a timer.
-   */
-  whenIdle(listener: () => void): void {
-    if (this.channel.closed || this.idle()) { listener(); return; }
-    this.idleListeners.push(listener);
-  }
-
-  private settled(): void {
-    if (!this.idleListeners.length || !(this.channel.closed || this.idle())) return;
-    for (const listener of this.idleListeners.splice(0)) listener();
-  }
 
   call(method: string, params: unknown, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<unknown> {
     if (this.channel.closed) return Promise.reject(unsent());
@@ -131,6 +112,5 @@ export class RpcPeer {
         try { this.channel.send({ id, error: toErrorData(new WorkforceError('bad_request', `The call ran on that PC, but its answer did not come back. ${why}`)) }); } catch { /* closed */ }
       }
     }
-    this.settled(); // after the reply left: a link closed when idle never swallows an answer
   }
 }

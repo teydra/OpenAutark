@@ -39,6 +39,17 @@ export const API_SERVICES: readonly ConnectService[] = [
   { id: 'other', name: 'Other', provider: 'compatible', base: '', kind: 'api', note: 'Any server: its URL and the protocol it speaks' },
 ];
 
+/** The API service a plan's key belongs to (15.12.2026: "+ API key" on a plan row); none for Copilot. */
+export const PLAN_KEY_SERVICE: Readonly<Partial<Record<ProviderId, string>>> = {
+  claude: 'anthropic', codex: 'openai', antigravity: 'google', 'gemini-cli': 'google', 'grok-cli': 'xai', 'kimi-cli': 'moonshot',
+};
+
+/** A key connection may stand under a plan of this provider: its service is the plan's own (any service where the plan names none). */
+export function keyFitsPlan(plan: ProviderId, key: Pick<Account, 'provider' | 'baseUrl'>): boolean {
+  const want = PLAN_KEY_SERVICE[plan];
+  return !want || serviceOfAccount(key)?.id === want;
+}
+
 /** The Local server form's Provider list. */
 export const LOCAL_SERVICES: readonly ConnectService[] = [
   { id: 'ollama', name: 'Ollama', provider: 'ollama', base: 'http://127.0.0.1:11434/v1', kind: 'local' },

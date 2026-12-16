@@ -45,7 +45,7 @@
   --tooltip-fg: #fff;
   --backdrop: #0005;
   /* The floating bubble stays dark with a white mark in every theme. */
-  --bubble-handle-bg: rgba(32, 36, 34, .85);
+  --bubble-handle-bg: rgba(32, 36, 34, 0.68); /* = shared/brand/autark-mark.ts BUBBLE_BG */
   --bubble-handle-fg: #fff;
   --media-mark-bg: #0009; --media-mark-fg: #fff; /* R41: a mark lying on a picture (the Media list's play mark) – the same in every theme */ --media-backdrop: #000; /* a video's backdrop behind its picture and controls, as on a phone player – the same in every theme */
 

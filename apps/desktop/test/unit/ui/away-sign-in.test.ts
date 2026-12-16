@@ -99,7 +99,6 @@ test('the plan button from the phone opens the sheet and waits; the PC opens non
     let waiting = 0;
     const env: PlanEnv = {
       rpc: {
-        install: async () => ({}),
         add: async () => ({ ...account('acc_new', 'codex', 'needs_login'), signInUrl: DEVICE, ...(away ? { code: 'FR4A-CONBK' } : {}) }),
         recheck: async () => ({}),
         login: async () => ({}),
@@ -129,6 +128,6 @@ test('the sheet: one button per plan, the texts the contract names, the result h
   assert.match(sheet, /<DialogActions message=/, 'the error sits in the reserved message line – nothing shifts');
   assert.match(read('ui/settings/ModelSetup.tsx'), /<SignInSheet \/>/);
   assert.match(read('ui/settings/ModelSetup.tsx'), /signInStarted\(added\.id, added\.provider, added\)/);
-  assert.match(read('ui/settings/AccountRow.tsx'), /signInStarted\(added\.id, added\.provider, added\)/);
+  assert.doesNotMatch(read('ui/settings/AccountRow.tsx'), /signInStarted/, 'another login of a plan is its tile in ModelSetup, not a row menu item');
   assert.match(read('ui/settings/account-actions.ts'), /signInStarted\(id, provider, result\)/);
 });

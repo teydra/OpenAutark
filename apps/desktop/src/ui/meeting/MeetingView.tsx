@@ -27,8 +27,7 @@ import { micMeter, SPEAKER_FLOOR } from '../chat/call/levels.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { callMuted } from '../chat/call/mute.ts';
 import { peopleSpeaking, peopleVideo, tileKey } from '../chat/call/people-call.ts';
-import { liveCalls } from '../chat/call/call-notices.ts';
-import { hangUp } from '../chat/call/CallHeader.tsx';
+import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
 import { liveMiss } from '../chat/call/realtime-call.ts';
 import { ChatView } from '../chat/ChatView.tsx';
 import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
@@ -45,7 +44,7 @@ import { speechPulls } from '../settings/speech-models.ts';
 import { voiceLoadingLine } from '../settings/speech-models-text.ts';
 import { meetingScene, roomLine, shareKey, trackShares, type Picture } from './meeting-model.ts';
 import { cueGate, meetingCue, playCue } from './meeting-sound.ts';
-import { inMeeting, joinMeeting, meetingMembers, meetingName } from './open-meeting.ts';
+import { joinMeeting, meetingName, runningMeeting } from './open-meeting.ts';
 import { Control, Controls } from './MeetingControls.tsx';
 import { Grid, ScreenTile, TileView } from './MeetingTiles.tsx';
 
@@ -54,10 +53,9 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const chat = conversationMap.value.get(conversationId);
   const name = chat ? meetingName(chat) : 'Meeting';
   const state = liveInChat(conversationId); // the holder's only
-  const members = meetingMembers(conversationId);
-  const call = liveCalls.value.find((one) => one.conversationId === conversationId && one.state === 'running');
-  const callId = state?.callId ?? call?.callId;
-  const joined = inMeeting(conversationId);
+  const { members, callId: runningId } = runningMeeting(conversationId);
+  const callId = state?.callId ?? runningId;
+  const joined = inCallHere(conversationId);
   const now = useNow();
   const [adding, setAdding] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);

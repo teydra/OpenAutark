@@ -1,4 +1,4 @@
-// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it): profile (photo, name, company),
+// Settings › General (B-078, D17 – owner 06.11.2026: only what is really worth it): company name and team photo,
 // appearance (the theme, on the PC's window only – a phone follows its own light/dark; finer looks are <data>/theme.css;
 // 21.11.2026 the Labels and Text sizes in px, kept on this device – lib/text-size.ts),
 // notifications (the sound – to-dos, blockers and important
@@ -25,6 +25,7 @@ import { HumanAvatar } from '../lib/avatar.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
+import { setHotword, useHotword } from '../lib/hotword.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { bridge, os } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
@@ -61,6 +62,7 @@ export function GeneralPage() {
   const remote = !bridge && !locked; // my secure phone changes the PC's behaviour from here
   const onPc = (hint: string) => (remote ? `On your PC: ${hint}` : hint);
   const phoneAudio = usePhoneAudio();
+  const wake = useHotword();
   const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
 
   const pickPhoto = () => {
@@ -72,16 +74,15 @@ export function GeneralPage() {
 
   return (
     <>
-      <Group title="Profile" hint={locked ? (person ? 'Your name and title are set by the owner of the organisation' : lockNote) : undefined}>
-        <Row label="Photo" hint={!locked && !photoUpload ? 'Uploading a photo needs file access on this device' : undefined}>
+      <Group title="Company" hint={locked ? (person ? 'Your name and title are set by the owner of the organisation' : lockNote) : undefined}>
+        <Row label="Team photo" hint={!locked && !photoUpload ? 'Uploading a photo needs file access on this device' : 'Visible in this company’s chats'}>
           <div class="set-inline">
             <HumanAvatar size={36} />
             {photoUpload && <button type="button" class="button secondary small" onClick={pickPhoto}>Change</button>}
             {!locked && <button type="button" class="button ghost small" disabled={!profile.avatarFileId} onClick={() => void setProfile({ avatarFileId: CLEAR })}>Remove</button>}
           </div>
         </Row>
-        <Row label="Your name"><TextField label="Your name" value={profile.name} disabled={locked} onCommit={(name) => void setProfile({ name: name.trim() })} /></Row>
-        <Row label="Company" hint="Used by your agents"><TextField label="Company" value={profile.company} disabled={locked} onCommit={(company) => void setProfile({ company: company.trim() })} /></Row>
+        <Row label="Company" hint="Used by your agents"><TextField label="Company" value={profile.company} disabled={locked} onCommit={(company) => { if (company.trim()) void setProfile({ company: company.trim() }); }} /></Row>
       </Group>
 
       <Group title="Appearance">
@@ -133,6 +134,11 @@ export function GeneralPage() {
         {phoneAudio && ( // 28.11.2026 (task_ce8270pp): this phone's own switch, kept by the Android app (lib/phone-audio.ts)
           <Row label={phoneAudio.title} hint={phoneAudio.text} disabled={!phoneAudio.available}>
             <Toggle label={phoneAudio.title} checked={phoneAudio.on && phoneAudio.available} disabled={!phoneAudio.available} onChange={(on) => { setPhoneAudio(on); }} />
+          </Row>
+        )}
+        {wake && ( // 16.12.2026: "Hey Autark" opens the bubble listening, kept by the Android app (lib/hotword.ts)
+          <Row label={wake.title} hint={wake.text} disabled={!wake.available}>
+            <Toggle label={wake.title} checked={wake.on && wake.available} disabled={!wake.available} onChange={(on) => { setHotword(on); }} />
           </Row>
         )}
         {bridge && ( // 26.11.2026, owner: no "Enter sends" on the phone – it is a keyboard setting of the PC

@@ -52,7 +52,7 @@ export class Onboarding {
     const { start, answer } = setupLines(s);
     const last = s.chats.messages(conversationId, { limit: 1 }).at(-1);
     if (answer && !(last?.authorId === manager.id && last.body === answer)) {
-      // one transaction: a crash between the two never leaves the start line as an unanswered request (chat/delivery-recovery.ts)
+      // The start note and greeting appear together or not at all.
       s.db.tx(() => {
         if (start) s.chats.send({ conversationId, body: start, authorId: HUMAN_ID, authorKind: 'human', deliver: false, meta: { via: 'start' } }); // a note in every view; the agent still reads it as the person's line
         s.chats.send({ conversationId, body: answer, authorId: manager.id, authorKind: 'agent' });

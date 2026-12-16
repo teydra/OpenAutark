@@ -1,12 +1,12 @@
 // Electron window check of the account rows in Settings › Models (settings/ModelSetup.tsx, AccountRow.tsx, extra-usage.ts):
-// (1) a plan login this PC found – or another company on it made – is a row "Found: … – use in this company?" with
+// (1) a plan login this PC found – or another company on it made – is a compact row with provider, account, source,
 // Use / Not here, no account until Use; Use is one click; (2) every account row carries its On/Off switch and a visible "…"
 // button whose menu holds Sign in / Sign out and Remove (one confirm); (3) a plan login has the switch for the provider's
 // paid extra usage – off by default, its cost line shows once on; (4) with other people in the company it has "Share with
 // team" (off = only the person's own PCs).
 // The demo engine never scans this PC and has no plan accounts, so the page's answers are replaced (as accounts-detect-window.test.mjs
 // and away-sign-in-window.test.mjs do): an init script answers accounts.list / detect / update / useFound / declineFound / remove
-// and people.list from a small in-page state and pushes the runtime events (account.upserted / account.removed); every other
+// from a small in-page state and pushes the runtime events (account.upserted / account.removed / person.upserted); every other
 // call reaches the runtime. The runtime rules themselves are unit-tested (test/unit/accounts/consent.test.ts). Nothing is
 // signed in or removed.
 // Screenshots at 1280 and 390 px (light, dark); no horizontal scroll; every control inside the window; no renderer errors.
@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 /** Page init script: the fake accounts, offers and people, answered and changed in the page; window.__wfConsent.calls records every faked write. */
 const FAKE = `(() => {
@@ -40,7 +40,7 @@ const FAKE = `(() => {
     ],
     found: [
       { key: 'codex:default', provider: 'codex', where: 'this-pc' },
-      { key: 'claude:acc_lena', provider: 'claude', where: 'other-company', email: 'lena@example.com' },
+      { key: 'claude:acc_lena', provider: 'claude', where: 'other-company', company: 'Studio', email: 'lena@example.com' },
     ],
   };
   let port = null;
@@ -50,15 +50,15 @@ const FAKE = `(() => {
     if (at >= 0) state.accounts[at] = account; else state.accounts.push(account);
     deliver({ event: 'account.upserted', data: account });
   };
-  Object.defineProperty(window, '__wfConsent', { value: { calls, state } });
-  const FAKED = new Set(['accounts.list', 'accounts.detect', 'accounts.update', 'accounts.useFound', 'accounts.declineFound', 'accounts.remove', 'people.list']);
+  const addColleague = () => deliver({ event: 'person.upserted', data: { id: 'per_lena', name: 'Lena', role: 'member', status: 'active', createdAt: 1 } });
+  Object.defineProperty(window, '__wfConsent', { value: { calls, state, addColleague } });
+  const FAKED = new Set(['accounts.list', 'accounts.detect', 'accounts.update', 'accounts.useFound', 'accounts.declineFound', 'accounts.remove']);
   MessagePort.prototype.postMessage = function (frame, ...rest) {
     const method = frame && typeof frame === 'object' ? frame.method : undefined;
     if (!FAKED.has(method)) return post.call(this, frame, ...rest);
     port = this;
     const params = frame.params ?? {};
     const answer = (result) => setTimeout(() => deliver({ id: frame.id, result }), 0);
-    if (method === 'people.list') return answer([{ id: 'per_lena', name: 'Lena', role: 'member', status: 'active', createdAt: 1 }]);
     if (method !== 'accounts.list' && method !== 'accounts.detect') calls.push({ method, params });
     if (method === 'accounts.list') return answer(state.accounts);
     if (method === 'accounts.detect') {
@@ -84,7 +84,7 @@ const FAKE = `(() => {
       return answer(account);
     }
     if (method === 'accounts.declineFound') {
-      state.found = state.found.flatMap((entry) => (entry.key !== params.key ? [entry] : entry.where === 'other-company' ? [{ ...entry, declined: true }] : []));
+      state.found = state.found.map((entry) => entry.key !== params.key ? entry : { ...entry, declined: true });
       return answer({ ok: true });
     }
     state.accounts = state.accounts.filter((entry) => entry.id !== params.id); // accounts.remove
@@ -144,9 +144,12 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   const codexOffer = found.filter({ hasText: 'Codex' });
   // #232 (07.12.2026): a plan login's address shows whole – with two plans of a provider a mask did not say which login it is
   const lenaOffer = found.filter({ hasText: 'lena@example.com' });
-  assert.equal((await codexOffer.locator('.set-row-label').textContent())?.trim(), 'Found: Codex (ChatGPT login) – use in this company?');
-  assert.equal((await lenaOffer.locator('.set-row-label').textContent())?.trim(), 'Found: Claude Code (lena@example.com) – use in this company?');
+  assert.equal((await codexOffer.locator('.set-row-label').textContent())?.trim(), 'Codex · ChatGPT');
+  assert.equal((await lenaOffer.locator('.set-row-label').textContent())?.trim(), 'Claude Code · lena@example.com');
   assert.deepEqual(await codexOffer.locator('.button').allTextContents(), ['Use', 'Not here']);
+  assert.deepEqual(await found.locator('.set-row-hint').allTextContents(), ['CLI on this PC', 'Studio']);
+  assert.equal(await found.locator('.found-mark').count(), 2);
+  assert.ok(await lenaOffer.evaluate((row) => row.getBoundingClientRect().height <= 58), 'one compact line on desktop');
   assert.equal(await group.locator('.account-row.provider-codex').count(), 0, 'no Codex account: it is only offered');
   assert.deepEqual(await calls(), [], 'nothing was used, declined or changed by looking');
   await fits('1280');
@@ -185,6 +188,8 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.ok(!(await items(gemini)).includes('Sign out'), 'no Sign out where Autark cannot sign the login out');
 
   // ---- (3) the extra-usage switch: off without a line; its cost once on; none where the provider has none
+  // (15.12.2026: it and Share sit in the row's closed Details)
+  await claude.locator('.account-details > summary').click();
   const extra = claude.locator('.account-extra');
   assert.equal((await extra.locator('.account-switch').textContent())?.trim(), 'When the plan runs out: continue with paid extra usage');
   assert.equal(await extra.locator('[role="switch"]').getAttribute('aria-checked'), 'false', 'off by default');
@@ -197,6 +202,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.match((await extra.locator('.account-extra-hint').textContent()) ?? '', /^On: costs money once the plan is used up – billed by Claude at API rates from your usage credits\./);
 
   // ---- (4) Share with team: on for an account that exists; off and on again without a question
+  await page.evaluate(() => window.__wfConsent.addColleague());
   const share = claude.getByRole('switch', { name: 'Share Claude Code with the team', exact: true });
   assert.equal(await share.getAttribute('aria-checked'), 'true');
   await share.click();
@@ -215,10 +221,11 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
 
   // ---- Not here: another company's login stays on offer as declined (only Use); Use: one click, the account row appears
   await lenaOffer.getByRole('button', { name: 'Not here' }).click();
-  await page.waitForFunction(() => [...document.querySelectorAll('#settings-models .found-row .set-row-label')].some((el) => /Not used here/.test(el.textContent ?? '')));
+  const declined = group.locator('.model-setup-plans .found-row.declined:last-child');
+  await declined.waitFor({ timeout: 10_000 });
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.declineFound', params: { key: 'claude:acc_lena' } });
-  const declined = group.locator('.found-row', { hasText: 'Not used here' });
-  assert.equal((await declined.locator('.set-row-label').textContent())?.trim(), 'Not used here: Claude Code (lena@example.com)');
+  assert.equal(await declined.locator('.set-row-hint').textContent(), 'Studio · Not used here');
+  assert.equal((await declined.locator('.set-row-label').textContent())?.trim(), 'Claude Code · lena@example.com');
   assert.deepEqual(await declined.locator('.button').allTextContents(), ['Use']);
   await declined.getByRole('button', { name: 'Use' }).click();
   await page.waitForFunction(() => document.querySelectorAll('#settings-models .account-row.provider-claude').length === 2);
@@ -232,13 +239,13 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await codex.waitFor({ timeout: 10_000 });
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'codex:default' } });
   // the offer leaves with the page's next look at the PC (it rescans when an account comes), which may follow the row
-  await group.locator('.found-row', { hasText: 'Found: Codex' }).waitFor({ state: 'detached', timeout: 10_000 });
+  await codexOffer.waitFor({ state: 'detached', timeout: 10_000 });
   assert.equal(await codex.getByRole('switch', { name: /Live voice/ }).count(), 0, 'the voice switch lives in Settings › Calls');
   assert.equal((await codex.locator('.account-extra .account-switch').textContent())?.trim(), 'When the plan runs out: continue with ChatGPT credits');
   assert.equal(await codex.locator('.account-limit').count(), 0, 'no bars before a first reading – an empty bar would read as used up');
   assert.equal((await codex.locator('.account-limit-pending').textContent())?.trim(), 'Limits show once they have been read.');
   assert.equal(await claude.locator('.account-limit').count(), 2, 'a plan with a reading keeps both bars');
-  assert.match((await claude.locator('.account-hint').textContent()) ?? '', /^Max plan/, 'the plan tier as the person knows it');
+  assert.match((await claude.locator('.account-tier').textContent())?.trim() ?? '', /^Max plan/, 'the plan tier as the person knows it');
   await shot('06-used-1280-light');
 
   // ---- Remove: from the menu, one confirm that names the company's other PCs

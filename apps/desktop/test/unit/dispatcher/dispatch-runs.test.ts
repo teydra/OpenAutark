@@ -98,7 +98,7 @@ test('released wakes after an urgent cut; a crashed turn closes its run as faile
   r.turns.start(r.services, tom, groupWakes([wake('wk_1', { conversationId: 'cv_a' })])[0]!);
   await flush();
   const entry = r.turns.get('ag_tom')!;
-  abortTurn(entry, 'Interrupted by an important message.', 'urgent', 'release');
+  abortTurn(entry, 'Interrupted by an important message.', 'urgent');
   await entry.finished;
   assert.ok(r.events.includes('release:wk_1'));
   assert.deepEqual(r.ended, ['ag_tom']);
@@ -117,28 +117,116 @@ function entryFor(): RunEntry {
   return r.turns.get('ag_tom')!;
 }
 
-test('abort kinds: the first decides, a Stop after an urgent cut is a stop, a shutdown keeps the wakes', () => {
+// The invariant: a run ends exactly once with exactly one settlement, whatever mix of stop, failure, retry and mail.
+function settleRig(execute: (request: TurnRequest) => Promise<TurnOutcome>, opts: { usable?: boolean; mailAttempted?: boolean } = {}) {
+  const settled: string[] = [];
+  const parent: string[] = [];
+  const runs = new Map<string, string>();
+  const services = {
+    clock: { now: () => 1_000 },
+    tasks: { get: () => undefined },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
+    wakes: {
+      done: (ids: string[]) => settled.push(`done:${ids.join(',')}`),
+      release: (ids: string[], due?: number) => settled.push(`release:${ids.join(',')}${due === undefined ? '' : `@${due}`}`),
+    },
+    runs: {
+      get: (id: string) => ({ status: runs.get(id) ?? 'running' }),
+      finish: (id: string, patch: { status: string }) => runs.set(id, patch.status),
+      item() {}, items: () => opts.mailAttempted ? [{ kind: 'note', data: { mailReplyAttempted: true } }] : [],
+    },
+    splits: { afterParentTurn: (_: string, status: string) => parent.push(status), onSplitRunEnd() {} },
+    chats: { postAgentMessage: () => settled.push('bubble:failed') },
+    ownership: { afterTurn: () => settled.push('afterTurn') },
+  } as unknown as RuntimeServices;
+  const closing = async (request: TurnRequest) => { // the executor closes its own run as it ended
+    const outcome = await execute(request);
+    if (!runs.has(request.runId)) runs.set(request.runId, outcome.status);
+    return outcome;
+  };
+  const turns = new RunningTurns({ services: () => services, executor: { execute: closing }, releaseMs: 50 }, { emit() {} } as unknown as LiveStatus, () => {},
+    () => opts.usable !== false);
+  return { services, settled, parent, runs, turns };
+}
+
+const MAIL = { source: 'mail', mailScope: { account: 'acc_1' } } as unknown as Wake['origin'];
+const untilAbort = (request: TurnRequest, outcome: Omit<TurnOutcome, 'runId'>) =>
+  new Promise<TurnOutcome>(resolve => request.signal.addEventListener('abort', () => resolve({ runId: request.runId, ...outcome })));
+
+for (const c of [
+  { name: 'late success after an urgent cut', stop: 'urgent', outcome: { status: 'done' }, want: 'done:wk_1' },
+  { name: 'late success after a shutdown', stop: 'shutdown', outcome: { status: 'done' }, want: 'done:wk_1' },
+  { name: 'a self-healing failure after the person\'s Stop', stop: 'human', outcome: { status: 'failed', wait: { note: 'limit' } }, want: 'done:wk_1' },
+  { name: 'a shutdown cut', stop: 'shutdown', outcome: { status: 'interrupted' }, want: 'release:wk_1' },
+  { name: 'a self-healing failure with an account', outcome: { status: 'failed', wait: { note: 'limit' } }, attempts: 3, want: 'release:wk_1@241000' },
+  { name: 'a self-healing failure without any account', outcome: { status: 'failed', wait: { note: 'limit' } }, usable: false, want: 'release:wk_1@1000' },
+  { name: 'a clean failure on its first attempt', outcome: { status: 'failed' }, attempts: 1, want: 'release:wk_1@61000' },
+  { name: 'a clean failure on its last attempt', outcome: { status: 'failed' }, attempts: 2, want: 'done:wk_1' },
+  { name: 'a mail run that failed before replying', outcome: { status: 'failed' }, attempts: 1, mail: true, want: 'release:wk_1@61000' },
+  { name: 'a mail run that failed after its reply was attempted', outcome: { status: 'failed' }, attempts: 1, mail: true, mailAttempted: true, want: 'done:wk_1' },
+  { name: 'a mail run cut by a shutdown after its reply was attempted', stop: 'shutdown', outcome: { status: 'interrupted' }, mail: true, mailAttempted: true, want: 'done:wk_1' },
+] as const) test(`one settlement: ${c.name}`, async () => {
+  const stop = 'stop' in c ? c.stop : undefined;
+  const r = settleRig(request => stop ? untilAbort(request, c.outcome) : Promise.resolve({ runId: request.runId, ...c.outcome }),
+    { usable: 'usable' in c ? c.usable : true, mailAttempted: 'mailAttempted' in c && c.mailAttempted });
+  const origin = 'mail' in c ? MAIL : undefined;
+  r.turns.start(r.services, tom, groupWakes([wake('wk_1', { conversationId: 'cv_a', attempts: 'attempts' in c ? c.attempts : 1, ...(origin ? { origin } : {}) })])[0]!);
+  const entry = r.turns.get('ag_tom')!;
+  await flush();
+  if (stop) abortTurn(entry, 'cut', stop);
+  await entry.finished;
+  assert.deepEqual(r.settled.filter(line => /^(done|release):/.test(line)), [c.want]);
+});
+
+test('a person\'s Stop holds when the stopped turn then crashes: its parts are stopped, nothing wakes it', async () => {
+  const r = settleRig(request => new Promise((_, reject) => request.signal.addEventListener('abort', () => reject(new Error('engine blew up on abort')))));
+  r.turns.start(r.services, tom, groupWakes([wake('wk_1', { conversationId: 'cv_a', attempts: 1 })])[0]!);
+  const entry = r.turns.get('ag_tom')!;
+  await flush();
+  abortTurn(entry, 'The turn was stopped.', 'human');
+  await entry.finished;
+  assert.deepEqual(r.parent, ['stopped'], 'never "failed": a failed parent wakes the stopped agent with its unread parts');
+  assert.deepEqual(r.settled, ['done:wk_1']);
+});
+
+test('a released turn is settled once at its release; its late crash changes nothing', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let fail!: (error: Error) => void;
+  const r = settleRig(() => new Promise((_, reject) => { fail = reject; }));
+  r.turns.start(r.services, tom, groupWakes([wake('wk_1', { conversationId: 'cv_a', taskId: 'tk_1', attempts: 1 })])[0]!);
+  const entry = r.turns.get('ag_tom')!;
+  await flush();
+  abortTurn(entry, 'The turn was stopped.', 'human');
+  t.mock.timers.tick(50);
+  assert.equal(r.turns.size, 0, 'the lane is free');
+  assert.equal(r.runs.get(entry.runId), 'interrupted');
+  const atRelease = [...r.settled];
+  fail(new Error('late crash'));
+  await entry.finished;
+  assert.deepEqual(r.parent, ['stopped'], 'its parts heard the Stop once');
+  assert.deepEqual(r.settled, atRelease);
+  assert.deepEqual(r.settled.filter(line => /^(done|release):/.test(line)), ['done:wk_1']);
+  assert.equal(r.runs.get(entry.runId), 'interrupted');
+});
+
+test('abort kinds: the first decides, a Stop after an urgent cut is a stop, shutdown does not undo Stop', () => {
   const urgent = entryFor();
   urgent.boundary.tool('call_1', true);
   assert.equal(urgent.boundary.at(() => {}), false);
-  abortTurn(urgent, 'Interrupted by urgent work.', 'urgent', 'release');
+  abortTurn(urgent, 'Interrupted by urgent work.', 'urgent');
   assert.equal(urgent.control.stopKind, 'urgent');
-  assert.equal(urgent.settle, 'release');
   assert.equal(urgent.boundary.deferred, true, 'an urgent abort leaves the boundary action');
   const reason = urgent.controller.signal.reason as { code: string; details?: { stopKind?: string } };
   assert.equal(reason.code, 'cancelled');
   assert.equal(reason.details?.stopKind, 'urgent');
   abortTurn(urgent, 'The turn was stopped.', 'human');
   assert.equal(urgent.control.stopKind, 'human');
-  assert.equal(urgent.settle, 'done', 'stopped work never comes back through the urgent hand-over');
   assert.equal(urgent.boundary.deferred, false);
 
   const human = entryFor();
   abortTurn(human, 'The turn was stopped.', 'human');
-  abortTurn(human, 'Interrupted by urgent work.', 'urgent', 'release');
+  abortTurn(human, 'Interrupted by urgent work.', 'urgent');
   assert.equal(human.control.stopKind, 'human');
-  assert.equal(human.settle, 'done');
-  abortTurn(human, 'The runtime is shutting down.', 'shutdown', 'release');
+  abortTurn(human, 'The runtime is shutting down.', 'shutdown');
   assert.equal(human.control.stopKind, 'human', 'the first kind decides');
-  assert.equal(human.settle, 'release', 'a shutdown keeps the wakes');
 });

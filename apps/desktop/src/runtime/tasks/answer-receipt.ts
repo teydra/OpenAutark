@@ -67,7 +67,7 @@ export function postAnswer(s: ReceiptDeps, post: AnswerPost): void {
   // Review fix: a line that cannot be posted (the person left that chat, the chat is gone) still reaches the asking agent
   // – as a chat-free answer with the line as its note, not as silence.
   if (chat) try { line = s.chats.send({
-    conversationId: chat, body: post.text, kind: 'answer', authorId: post.by, authorKind: human ? 'human' : 'agent',
+    conversationId: chat, body: post.text, kind: 'answer', authorId: post.by, authorKind: human ? 'human' : post.by === SYSTEM_ID ? 'system' : 'agent', // system: a deadline's answer
     replyTo: post.message?.id, taskId: post.task?.id,
     clientId: post.clientId ? `ans:${post.clientId}` : `ans:${post.receiptKey}`,
     meta: { answer: { blockKey: post.receiptKey, taskId: post.task?.id, summary: post.summary, ...(post.question ? { question: excerpt(post.question, 160) } : {}) } },

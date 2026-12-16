@@ -192,8 +192,6 @@ export class RemoteService {
   connect(input: ConnectInput): Promise<RemoteOutgoing> { return this.joiner.connect(input); }
   /** The person's yes to an agent's request. */
   confirm(): Promise<RemoteOutgoing> { return this.joiner.confirm(); }
-  /** The name I propose for my person while my Company ID request waits. */
-  rename(name: string): Promise<void> { return this.joiner.rename(name); }
   cancel(): void { this.joiner.cancel(); }
 
   /**

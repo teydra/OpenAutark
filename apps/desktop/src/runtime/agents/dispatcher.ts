@@ -1,51 +1,9 @@
-// The dispatcher: turns due wakes into agent turns. Event-driven only – the scheduler
-// announces due agents (onDueWakes: immediate wakes in a microtask batch, future ones from its
-// single timer); after every turn the agent is pumped again. No polling.
-//   pump(agent): claim due wakes → group by (chat, task) → drop stale message
-//   groups → run the most important group, release the others → TurnExecutor.execute →
-//   wakes done (released instead on shutdown/urgent abort) → idle → pump again → nothing ran: quiet pickup (K4).
-// Guarantees: at most ONE running turn per agent on its main lane. One capacity rule (07.11.2026, B-080 for splits): every
-// turn starts at once – an agent's own and each of its splits; no global limit for any lane, no slot FIFO, no RAM
-// admission; an agent runs at most settings ai.partsAtOnce (default 8, up to 100 – splits/at-once.ts) of its parts at a time.
-// B-057 S12 (dispatch-lanes.ts): an agent's splits run on lanes of their own beside its main lane (startSplit – started at
-// once, or 'busy' at its own parts at once – settings ai.partsAtOnce, dispatch-lanes.ts); every lane's end fires the waiting splits (onLaneFree); haltAll and stop() cover the lanes; interrupt() never stops a
-// split (the person's Stop in a chat ends them through the split service – rpc/handlers/messages.ts messages.stop), but every
-// person's Stop of a turn stops the groups it split that have not started, at once (split-stop.ts);
-// urgent/steer/relay and the quiet pickup address the main lane only; B-083: tell() and continueNow() reach split lanes too (dispatch-lanes.ts).
-// Lines for an agent whose main turn runs – urgent(), steer(), hear(), relay(): dispatch-incoming.ts.
-// B-048 E4.2: continueNow() – the agent's model.set now: its turn is cut at the next tool boundary the urgent way and its chat
-// (task) runs again at once with a note, on the new route. B-080: a model on the turn's engine and account is switched inside the
-// running turn instead (Engine.setModel) – no cut; another engine or account cuts as before; wave 3: a target it already runs on changes nothing.
-// Task groups carry their task's priority and due state into the order (taskFacts). The running
-// turns, their abort kinds (human / urgent / shutdown) and wake settling: dispatch-runs.ts. stop() names
-// the runs it cuts off in the journal (runs/journal.ts recordShutdownRuns), so the next start
-// names their unknown effects (RC1); start() clears that list (a cancelled restart).
-// The person's emergency stop (agents/work-stop.ts) halts: haltAll() aborts every running turn as the
-// person's Stop and setHalted(true) starts no turn until it is lifted (independent of setPaused).
-// B-050 K4: the idle moment – a turn ended and the hand-over started no other turn of that agent (nothing due) – lets the
-// agent pick up a person's quiet lines it has not seen, and a colleague's quiet answer to its @question in a group
-// (chat/quiet-pickup.ts: one 'review' wake per chat; B-080 wave 3: in a room of two agents an agent's quiet line is nobody's
-// to pick up). Round 3: an agent with no turn running picks them up QUIET_DELAY_MS later too – when such a
-// line arrives (quietArrived, from chat/delivery.ts), after start() and when it is un-paused – so a quiet line
-// never waits for unrelated work; round 4: a colleague's quiet answer within seconds (pickUpQuiet's QUIET_ANSWER_DELAY_MS). Never after the person's Stop of that turn (until its next turn ends), while
-// the dispatcher is paused or halted, for a paused (its lines wait for the un-pause) or archived agent.
-// A hand-over or follow-up group (handoff, retry or review only) of a finished task is settled without a turn. CEO 14.12.2026:
-// an agent's line wakes only those it names with @ (chat/delivery-route.ts) – no waiting for colleagues' turns, no riders.
-// Linked PCs (owner 31.10.2026): an agent runs on its home PC – one whose home is another CEO PC starts no turn and no
-// quiet pickup here; its due wakes go there (devices/sync/home.ts homeElsewhere, rows.ts hands them over). Umzug 21.11.2026:
-// leave() ends what an agent runs here once it moved to another PC (agents/move.ts); one that just came here starts no
-// turn while it waits for the hand-over from the PC it came from (isArriving).
-// Einfach-Runde 2 point 3 (30.11.2026): before it claims, the account gate (dispatch-gate.ts) asks whether routing could take
-// an account now – no: nothing is claimed, the wakes stay due and the agent is held until an account or model event or the
-// first account's free time hands it back (pumped, the split lanes fired); a split lane asks the same gate.
-// identity-sync P9 (30.11.2026): a device that is communication only starts no turn – the wakes wait until the flag goes
-// off (numbers.changed) or the agent gets another home (devices/comm-only.ts; STATUS.md says which agent waits).
-// AF-001 (ported from desquerteur/Autark-Plus 07.12.2026): an agent restarting itself (wake groups of only 'retry'/'review',
-// model.set now) is limited per window; past the limit those groups wait out a cooldown, with a log entry and one chat line
-// (restart-guard.ts). Messages are never held.
-// Owns: when and what runs – pump gates, interrupt/stop, held (paused) agents, the idle moment.
-// Never: runs two main-lane turns for one agent, drops wakes of a paused agent, or polls.
+// One main turn per agent. A due wake starts it; finishing it hands the lane to the
+// next group. Splits have their own lanes. No polling, including during cooldowns.
+// Owns: admission, holds, ordering, interrupts and quiet pickup. Never: settles claims
+// (turn-wakes.ts) or schedules individual engine attempts.
 
+import { saveClaim } from './turn-wakes.ts';
 import type { Dispatcher, RuntimeServices, SplitLane } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
@@ -97,7 +55,7 @@ export class DispatcherImpl implements Dispatcher {
 
   constructor(deps: DispatcherDeps) {
     this.deps = deps;
-    this.restarts = new RestartGuard(deps.restartLimit);
+    this.restarts = new RestartGuard(deps.services().db, deps.restartLimit);
     this.live = new LiveStatus(deps.services, () => this.activity());
     // A microtask after bindTurn the engine's run() has begun: lines refused before it make the first request (dispatch-fold.ts).
     this.runs = new RunningTurns(deps, this.live, (agentId, split) => this.handOver(agentId, split), (agentId) => this.accounts.usable(agentId),
@@ -149,8 +107,8 @@ export class DispatcherImpl implements Dispatcher {
     for (const off of this.unsubscribe.splice(0)) off();
     this.held.clear();
     const entries = this.runs.entries();
-    if (entries.length) this.shutdownRuns(this.deps.services(), entries.map((entry) => entry.runId));
-    for (const entry of entries) abortTurn(entry, 'The runtime is shutting down.', 'shutdown', 'release');
+    if (entries.length) this.shutdownRuns(this.deps.services(), entries.filter(entry => entry.control.stopKind !== 'human').map(entry => entry.runId));
+    for (const entry of entries) abortTurn(entry, 'The runtime is shutting down.', 'shutdown');
     await settleWithin(entries.map((entry) => entry.finished), SETTLE_MS);
   }
 
@@ -229,6 +187,7 @@ export class DispatcherImpl implements Dispatcher {
   private personStop(entry: RunEntry, reason: string): void {
     if (this.runs.get(entry.agentId) === entry) this.stopped.add(entry.agentId);
     abortTurn(entry, reason, 'human');
+    if (!entry.split && entry.control.stopKind === 'human') saveClaim(this.deps.services(), entry);
     stopPendingSplits(this.deps.services(), entry); // B-057 S13: the groups this turn split never start (split-stop.ts)
   }
 
@@ -261,7 +220,7 @@ export class DispatcherImpl implements Dispatcher {
       countRestart(services, this.restarts, agentId, conversationId); // AF-001: a restart the agent asked for itself
       this.urgentPick.set(agentId, addPick(this.urgentPick.get(agentId), entry.taskId ? { conversationId, taskId: entry.taskId } : { conversationId, person: hasPerson(services, conversationId) }));
       services.wakes.wake({ agentId, reason: entry.reason, conversationId, taskId: entry.taskId, note, coalesceKey: `model-now:${conversationId}:${entry.taskId ?? ''}` });
-      abortTurn(entry, 'Continuing on the requested model.', 'urgent', 'release');
+      abortTurn(entry, 'Continuing on the requested model.', 'urgent');
     });
     if (!target) cut();
     else void setModelInTurn(this.deps.services(), entry, target).then((inTurn) => { if (!inTurn) cut(); }, () => cut());
@@ -282,7 +241,7 @@ export class DispatcherImpl implements Dispatcher {
       if (!entry || entry.controller.signal.aborted || this.runs.get(agentId) !== entry) return;
       const { conversationId, taskId } = entry;
       this.deps.services().wakes.wake({ agentId, reason: entry.reason, conversationId, taskId, note, coalesceKey: `moved:${conversationId ?? ''}:${taskId ?? ''}` });
-      abortTurn(entry, 'I moved to another PC.', 'urgent', 'release');
+      abortTurn(entry, 'I moved to another PC.', 'urgent');
     };
     if (entry && entry.runId === ownRun) entry.boundary.at(cut);
     else cut();

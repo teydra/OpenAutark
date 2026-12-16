@@ -43,6 +43,18 @@ test('L3: a failed install throws its error and creates nothing – adding again
   await h.service.dispose();
 });
 
+test('L3: the one install path – a second add while the program installs joins that install, the installer runs once', async () => {
+  let finish: (() => void) | undefined;
+  const h = harness({ clis: { codex: null }, install: (call) => { finish = () => { h.clis.codex = '/bin/codex'; call.child.exit(0); }; } });
+  const first = h.service.add({ provider: 'codex' });
+  const second = h.service.add({ provider: 'codex' }); // "Start again" or a second click while it installs
+  for (let i = 0; i < 50 && !finish; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  finish!();
+  await Promise.all([first, second]);
+  assert.equal(commands(h).filter((line) => /install\.(?:ps1|sh)/.test(line)).length, 1, 'one installer run');
+  await h.service.dispose();
+});
+
 test('L3: an installed CLI is never installed again; API and local accounts never install anything', async () => {
   const h = harness();
   await h.service.add({ provider: 'codex' });

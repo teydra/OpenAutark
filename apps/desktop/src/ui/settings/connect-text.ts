@@ -49,8 +49,14 @@ export function readCode(value: string): { digits?: string; problem?: string } {
 export const ENTER_CODE_HINT = 'A Company ID, or a person’s My ID to join as one of their devices';
 
 /** The Company ID and My ID rows (each with its QR on show and Copy). */
-export const COMPANY_ID_HINT = 'Adds someone to the company – scan it, or enter the number on their device';
-export const MY_ID_HINT = 'Adds your own phone or PC – scan it, or enter the number there';
+export const COMPANY_ID_HINT = 'For new people – they scan it or type the number on their device';
+export const MY_ID_HINT = 'For more devices of the same person – your own phone or PC';
+/** What the two IDs are, in one line each place that shows them: Devices, Team's "+" and a person's "Add a device". */
+export const IDS_HELP = 'Company ID is for new people. My ID is for more devices of the same person.';
+export const ADD_PERSON_HELP = 'A new person scans this QR or types the Company ID on their device. Their request shows up here – accept it when the codes match.';
+export const ADD_DEVICE_HELP = 'Another phone or PC of the same person scans this QR or types My ID. Its request shows up here – accept it when the codes match.';
+export const ADD_DEVICE_ROW = 'Another phone or PC of yours – it uses My ID';
+export const TEAM_ADD_HELP = 'New people join with the Company ID (+). More devices of the same person join with that person’s My ID – open your own entry.';
 export const PRIVACY_URL = 'https://openautark.com/privacy/#meeting-server';
 
 /** An ID row's hint with how other devices find this one: through the meeting server, or only on this network. */
@@ -73,8 +79,6 @@ export interface JoinLine {
   code?: string;
   /** confirm: Yes / Cancel (an agent asked first); cancel: it runs; close: it ended. */
   act: 'confirm' | 'cancel' | 'close';
-  /** "Your name" – the name this device proposes for its person (a Company ID join, while it waits). */
-  name?: true;
 }
 
 /** "Dojo" or "Dojo as a device of Anna" – what the code joins, as the answering device named it. */
@@ -91,7 +95,7 @@ export function joinLine(out: RemoteOutgoing): JoinLine {
     case 'waiting': return {
       title: out.kind ? `Joining ${joins(out)}` : `Looking for ${groupDigits(out.typed)}…`,
       hint: out.code ? 'Accept on a device of the company when it shows the same code' : 'Asking a device of the company…',
-      ...(out.code ? { code: out.code } : {}), act: 'cancel', ...(out.kind === 'company' ? { name: true as const } : {}),
+      ...(out.code ? { code: out.code } : {}), act: 'cancel',
     };
     case 'accepted': return { title: `Joined ${joins(out)}`, hint: 'This device is part of the company now', tone: 'ok', act: 'close' };
     case 'declined': return { title: `Not accepted${because(out.reason)}`, hint: 'A device of the company declined this one', tone: 'error', act: 'close' };
@@ -108,6 +112,11 @@ export function incomingWords(request: Pick<RemoteIncoming, 'kind' | 'deviceKind
   const as = request.kind === 'personal' ? `as ${request.user?.name.trim() || 'a person'}’s device` : 'as a device of the company';
   const hint = [DEVICE_WORD[request.deviceKind] ?? 'Device', as, request.via ? `waits on ${request.via.name}` : '', 'accept only if it shows this code'];
   return { label: `${request.name} asks to join`, hint: hint.filter(Boolean).join(' · ') };
+}
+
+/** A My ID join has nothing to pick, so Accept says what it does: "Adds Pixel 8 as Anna’s device". */
+export function acceptDeviceLine(request: Pick<RemoteIncoming, 'name' | 'user'>): string {
+  return `Adds ${request.name.trim() || 'this device'} as ${request.user?.name.trim() || 'this person'}’s device`;
 }
 
 // ------------------------------------------------------------------ device rows

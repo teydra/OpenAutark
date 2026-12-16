@@ -30,7 +30,7 @@ async function assertLog(file, pattern) {
   for (let i = 0; i < 50; i++) { if (pattern.test(await readFile(file, 'utf8'))) return; await new Promise(resolve => setTimeout(resolve, 100)); }
   assert.match(await readFile(file, 'utf8'), pattern);
 }
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 test('repair screen: a newer data schema, diagnostics and refusal to restore the pre-update copy', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-repair-'));

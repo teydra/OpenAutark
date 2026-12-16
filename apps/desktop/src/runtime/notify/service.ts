@@ -14,6 +14,8 @@
 // Employees' devices: pwa/person-push.ts.
 // The owner's other PCs: a notification that pushes here gets an id and goes to the `relay` hook (devices/sync/notify.ts:
 // the held subscriptions of my other PCs, B-078).
+// While the person is at this PC (atPc), the phones' copy – the bus event to phones (`to`, rpc/server.ts), web push and
+// relay – waits PHONE_HOLD_MS and goes only if its chat is still unread; the window's toast and this PC's notice go at once.
 // A notice with its own `tag` and `closeAfterMs` (the due notice, notify/due.ts) carries both to every receiver unchanged.
 
 import { randomUUID } from 'node:crypto';
@@ -34,7 +36,14 @@ export interface NotifyDeps {
   chat?: (conversationId: string) => { settings: ConversationSettings } | undefined;
   /** Hands a notification that pushes here to the owner's other PCs (their phones); wired in compose/services.ts. */
   relay?: (pushed: Pushed) => void;
+  /** The person is at this PC now (own input in the last minute); wired in compose/services.ts. Absent: never held. */
+  atPc?: () => Promise<boolean>;
+  /** The person has not read this chat to its end. */
+  unread?: (conversationId: string) => boolean;
 }
+
+/** At the PC, the phone's copy waits this long and goes only if its chat is still unread then (CEO 16.12.2026). */
+export const PHONE_HOLD_MS = 2 * 60_000;
 
 /** A notification as it pushes: its id (the same on every PC and phone it reaches), sound and tag. */
 export type Pushed = Parameters<NotificationChannel>[0];
@@ -80,15 +89,29 @@ export class Notifications implements NotificationService {
       body: input.body.slice(0, 400),
     };
     const chat = this.chatSettings(clean.conversationId);
-    this.deps.bus.emit('notify', { ...clean, toast: toastFor(chat?.notifications, clean.kind) });
-    if (!this.pushes(clean.kind, chat)) return;
+    const note = { ...clean, toast: toastFor(chat?.notifications, clean.kind) };
+    const { atPc, unread } = this.deps;
+    if (!atPc) { this.deps.bus.emit('notify', note); this.toPhones(this.pushHere(clean, chat)); return; }
+    // the window's toast and this PC's own notice at once; the phones' copy (their app, web push, my other PCs) waits
+    // while the person is at this PC and goes only if the chat is still unread then
+    this.deps.bus.emit('notify', { ...note, to: 'pc' });
+    const pushed = this.pushHere(clean, chat);
+    const phones = () => { this.deps.bus.emit('notify', { ...note, to: 'phone' }); this.toPhones(pushed); };
+    void atPc().catch(() => false).then((here) => {
+      if (!here) { phones(); return; }
+      setTimeout(() => { if (!clean.conversationId || unread?.(clean.conversationId) !== false) phones(); }, PHONE_HOLD_MS).unref?.();
+    });
+  }
 
+  /** This PC's own notice when the filters let it push; the push the phones get, or undefined. */
+  private pushHere(clean: NotificationInput, chat: ConversationSettings | undefined): Pushed | undefined {
+    if (!this.pushes(clean.kind, chat)) return undefined;
     const settings = this.deps.settings.get().notifications;
     const tag = clean.tag ?? clean.taskId ?? clean.conversationId;
     const now = this.deps.clock.now();
     if (tag && !clean.tag) { // a notice with its own tag is built to replace the one open under it (notify/due.ts): never held back
       const last = this.recent.get(`${clean.kind}:${tag}`);
-      if (last !== undefined && now - last < DEDUPE_MS) return;
+      if (last !== undefined && now - last < DEDUPE_MS) return undefined;
       this.recent.set(`${clean.kind}:${tag}`, now);
       if (this.recent.size > 200) this.prune(now);
     }
@@ -96,6 +119,12 @@ export class Notifications implements NotificationService {
     this.deps.host.notify({ title: pushed.title, body: pushed.body, silent: pushed.silent, ...(tag ? { tag } : {}) }).catch((error: unknown) => {
       this.deps.log.warn('notification failed', { error });
     });
+    return pushed;
+  }
+
+  /** A push to the phones: web push channels and my other PCs. */
+  private toPhones(pushed: Pushed | undefined): void {
+    if (!pushed) return;
     this.toChannels(pushed);
     this.deps.relay?.(pushed);
   }

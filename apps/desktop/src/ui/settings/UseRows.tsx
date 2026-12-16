@@ -1,0 +1,76 @@
+// Settings › Models (15.12.2026, spec A): the use rows – one select per model use, straight from models.uses (what it
+// resolves to now, its choices) and written by models.setUse (which answers the whole list again) – and the ability
+// lines from abilities.status for what has no choice of its own (hearing sounds, seeing, the web, the PC).
+// Owns: how a use and an ability look here. Never: which models serve a use (runtime/models/use-choices.ts) or a route.
+
+import type { Ability, AbilityId } from '../../shared/model/abilities.ts';
+import { USE_ABOUT, USE_LABELS, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
+import { rpc } from '../lib/rpc.ts';
+import { accounts, models, settings } from '../lib/store.ts';
+import { can } from '../lib/session.ts';
+import { toastError } from '../lib/toasts.ts';
+import { ActionButton, Note, Row, Select, useAsync, type AsyncState, type Option } from './controls.tsx';
+
+/** What a use or an ability can run on changes with these: an account, a model (a download), the settings – or a reconnect, which loads them anew. */
+const changes = () => [accounts.value, models.value, settings.value];
+
+/** models.uses, loaded once per page and shared by its groups (where this session may read it). */
+export function useUses(): AsyncState<UseNow[]> {
+  return useAsync(async () => (can('models.uses') ? rpc.call('models.uses') : []), changes());
+}
+
+/** The line under a use: what it is for, then what it runs on now (or why not). */
+function useHint(now: UseNow): string {
+  const runs = now.gone ? `${now.gone} – not available now` : now.name ? `Now: ${now.name}` : now.note;
+  return [USE_ABOUT[now.use], runs].filter(Boolean).join(' · ');
+}
+
+export function UseRows(props: { uses: AsyncState<UseNow[]>; only: readonly ModelUse[] }) {
+  const { data, error, set } = props.uses;
+  if (error) return <Row label="Models"><Note tone="error">{error}</Note></Row>;
+  if (!data) return null;
+  const write = can('models.setUse');
+  const choose = async (use: ModelUse, value: string) => {
+    try { set(await rpc.call('models.setUse', { use, value })); } catch (err) { toastError(err); }
+  };
+  return (
+    <>
+      {props.only.map((use) => {
+        const now = data.find((item) => item.use === use);
+        if (!now) return null;
+        const options: Array<Option<string>> = (now.choices ?? []).map((choice) => ({
+          value: choice.value, label: choice.label, hint: choice.note, disabled: choice.fit === 'too-big',
+        }));
+        if (!options.some((option) => option.value === now.stored)) options.push({ value: now.stored, label: now.gone ?? now.name ?? now.stored });
+        const download = now.action?.kind === 'download-model' && now.action.target;
+        return (
+          <Row key={use} class={`use-row use-${now.state}`} label={USE_LABELS[use]} hint={useHint(now)}>
+            {download && write && <ActionButton label={now.action!.label} onClick={() => void choose(use, download)} />}
+            <Select label={USE_LABELS[use]} value={now.stored} options={options} disabled={!write} onChange={(value) => void choose(use, value)} />
+          </Row>
+        );
+      })}
+    </>
+  );
+}
+
+const ABILITY_LABELS: Readonly<Partial<Record<AbilityId, string>>> = {
+  'hear-sounds': 'Hear sounds', 'see-images': 'See images', 'see-video': 'See video', 'use-web': 'Use websites', 'use-pc': 'Use this PC',
+};
+const STATE_TEXT = { ready: 'Ready', setup: 'Needs setup', off: 'Off' } as const;
+
+/** The abilities without a use of their own, one line each: what provides it, or why not. */
+export function AbilityRows() {
+  const status = useAsync<Ability[]>(async () => (can('abilities.status') ? rpc.call('abilities.status') : []), changes());
+  if (status.error) return <Row label="Abilities"><Note tone="error">{status.error}</Note></Row>;
+  return (
+    <>
+      {(status.data ?? []).filter((ability) => ABILITY_LABELS[ability.id]).map((ability) => (
+        <Row key={ability.id} class={`ability-row use-${ability.state}`} label={ABILITY_LABELS[ability.id]!}
+          hint={[ability.source, ability.note].filter(Boolean).join(' · ') || undefined}>
+          <Note tone={ability.state === 'ready' ? 'ok' : 'muted'}>{STATE_TEXT[ability.state]}</Note>
+        </Row>
+      ))}
+    </>
+  );
+}

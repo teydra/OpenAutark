@@ -42,7 +42,7 @@ test('MediaService: pinned API, onFileStored never throws, unknown files are not
 test('Portability: pinned API; an empty data dir has no staged restore', () => {
   const s = services();
   const portability = new Portability({ services: () => s });
-  methods(portability, ['exportAgent', 'backup', 'restore']);
+  methods(portability, ['backup', 'restore']);
   const temp = tempDir();
   try {
     assert.equal(applyPendingRestore(temp.dir, new MemoryLogger()), false);

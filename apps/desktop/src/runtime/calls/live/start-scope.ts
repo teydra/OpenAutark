@@ -8,16 +8,14 @@
 // calls.start (rpc/handlers/calls.ts) asks `startPlace` before it opens the row and `startRoles` after.
 // Owns: that mapping and who is seated when a call's live state opens. Never: the call row (call-log.ts) or the roles' state (the hub).
 
+import { quiet } from '../call-row.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallRecord } from '../../../shared/model/call.ts';
 import type { CallLiveHub, CallLiveState, CallRole, CallScope } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { voiceAgent } from '../realtime/setup.ts';
-import { activeAgents, callsChat, isRoomChat, systemLead } from './calls-chat.ts';
+import { activeAgents, callsChat, isRoomChat, systemLead, voiceLead } from './calls-chat.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'clock'>;
-
-const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
 export interface StartPlace {
   conversationId: string;
@@ -60,12 +58,12 @@ export function startPlace(services: Services, requested: string, scope: CallSco
  * agent that rang, everyone else listens. `lead` is whose voice the call speaks with.
  */
 export function openingSeats(services: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, record: Pick<CallRecord, 'ring' | 'agents' | 'present'> | undefined, ids: readonly string[]): { lead: string; ins: string[] } {
-  const known = (id: string | undefined) => (id && ids.includes(id) ? id : undefined);
   const room = isRoomChat(services, conversationId);
   const kept = record?.present?.filter((id) => ids.includes(id));
-  const lead = kept?.[0] ?? (kept && !room ? '' : known(record?.ring?.by) ?? known(quiet(() => voiceAgent(services, conversationId), undefined)) ?? known(quiet(() => services.chats.lead(conversationId), undefined)) ?? ids[0] ?? '');
+  const caller = record?.ring?.by;
+  const lead = kept?.[0] ?? (kept && !room ? '' : voiceLead(services, conversationId, ids, caller) ?? '');
   if (kept) return { lead, ins: kept };
-  const first = room ? known(record?.ring?.by) : lead || undefined;
+  const first = room ? (caller && ids.includes(caller) ? caller : undefined) : lead;
   return { lead, ins: [...(first ? [first] : []), ...(record?.agents ?? []).filter((id) => ids.includes(id))] };
 }
 

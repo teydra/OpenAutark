@@ -1,24 +1,10 @@
-// How the dispatcher settles a main-lane turn that did not end the normal way (B-059), next to dispatch-runs.ts:
-// - #17 the executor threw after the run started (a database write in finish, a block parser, the lease …): the run is
-//   closed as failed (dispatch-runs.ts closeRun), a failed bubble is posted in its chat
-//   (the person's Retry, as when a turn fails before its engine – turn.ts) and a task turn gets its normal after-turn
-//   handling (ownership.afterTurn 'failed': the follow-up with its pause, never a silent 'working' task) –
-//   only when the run was still open (else its own finish may have run afterTurn), never after the person's Stop or a
-//   shutdown, and not when its wakes go back to the queue anyway.
-// - #18 last-resort release: a turn that has not ended RELEASE_MS (60 s) after its abort (the person's Stop, an urgent
-//   hand-over, a shutdown) – a tool or engine that ignores its abort signal – is released: its slot frees, its run ends
-//   'interrupted' with a journal note, its calls in flight become 'unknown' in the journal (markOwnUnknown and the
-//   pending ones) – the chat's live bar ends with it (chat/live.ts) – and after the person's Stop its task pauses ('stopped').
-//   Accepted: the hung work may still end later (its late answer can still be posted at the chat's end, turn-finish.ts;
-//   the dispatcher's bookkeeping ignores it).
-//   B-057: a split lane is released the same way – its run closed and its cut calls marked, no bubble, groups or task –
-//   and its lane frees; the split service hears the person's Stop then (dispatch-runs.ts release → split-turn.ts
-//   turnEndedEarly), a shutdown's cut only from the hung turn's own late end (no second turn on its session meanwhile).
-// Owns: those settle steps, each best effort. Never: re-runs a turn, decides a split's lifecycle (the split service
-// does), or decides what runs next.
+// Close a crashed or stuck run and mark unfinished calls unknown. After an abort the
+// engine has one minute to return the lane; late completion cannot settle its wakes twice.
+// Owns: last-resort cleanup. Never: decides what runs next.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { RunItemRepo } from '../store/runs.ts';
+import { mailMarker } from '../tools/mail-scope.ts';
 import type { RunEntry } from './dispatch-runs.ts';
 
 /** How long an aborted turn may take to end before it is released. */
@@ -26,18 +12,46 @@ export const RELEASE_MS = 60_000;
 export const CRASH_NOTE = 'The turn failed unexpectedly.';
 export const RELEASED_NOTE = 'The turn did not stop; it was released.';
 
-/** #18: arms the release once the turn is aborted – B-057: a split lane's too (one unref'd timer per abort; a turn that ended is skipped by `release`). */
-export function armRelease(entry: RunEntry, ms: number, release: () => void): void {
-  entry.controller.signal.addEventListener('abort', () => {
-    const timer = setTimeout(release, ms);
-    (timer as { unref?: () => void }).unref?.();
-  }, { once: true });
+// One grace period per lane. If only the attempt was cut, return its error for failover.
+// A whole-turn Stop takes precedence, without extending an already running deadline.
+export function armRelease(services: RuntimeServices, entry: RunEntry, ms: number, release: () => void): void {
+  const parent = entry.controller.signal;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const clear = () => { clearTimeout(timer); timer = undefined; };
+  const arm = (expired: () => void) => {
+    timer ??= setTimeout(() => parent.aborted ? release() : expired(), ms);
+    timer.unref?.();
+  };
+  parent.addEventListener('abort', () => arm(release), { once: true });
+  void entry.finished.then(clear);
+  entry.control.waitForAttempt = async (pending, signal) => {
+    let cut!: () => void;
+    const timeout = new Promise<never>((_, reject) => {
+      cut = () => arm(() => {
+        markCut(services, entry.runId);
+        reject(signal.reason);
+      });
+      if (signal.aborted) cut();
+      else signal.addEventListener('abort', cut, { once: true });
+    });
+    try { return await Promise.race([pending, timeout]); }
+    finally {
+      signal.removeEventListener('abort', cut);
+      if (!parent.aborted) clear();
+    }
+  };
 }
 
-/** #17: the executor threw – a failed bubble is posted in its chat and a task turn that was still open gets its after-turn handling. */
+/**
+ * #17: a main-lane executor threw – its parts hear how it ended (after the person's Stop: stopped, never failed, so no
+ * unread part wakes the stopped agent); a failed bubble is posted and a task turn that was still open gets its
+ * after-turn handling. A mail's run has neither: its wake goes back (turn-wakes.ts).
+ */
 export function settleCrash(services: RuntimeServices, entry: RunEntry, wasOpen: boolean): void {
+  try { services.splits?.afterParentTurn(entry.runId, entry.control.stopKind === 'human' ? 'stopped' : 'failed'); } catch (error) { services.log.warn('splits of a crashed turn not settled', { runId: entry.runId, error: String(error) }); }
+  if (mailMarker(entry.origin)) return;
   if (wasOpen) failedBubble(services, entry); // a turn whose finish ran posted its own answer
-  if (!entry.taskId || !wasOpen || entry.control.stopKind || entry.settle === 'release' || entry.split) return;
+  if (!entry.taskId || !wasOpen || entry.control.stopKind || entry.split) return;
   try {
     services.ownership.afterTurn({ agentId: entry.agentId, taskId: entry.taskId, runId: entry.runId, outcome: 'failed', progressed: false, note: CRASH_NOTE });
   } catch (error) {

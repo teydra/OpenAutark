@@ -72,7 +72,8 @@ test('T7.1: an update without text keeps waiting', () => {
 test('T7.1: a recording deleted while it waits wakes nobody', async () => {
   const h = setup({ waitMs: 20 });
   const message = h.voice();
-  h.bus.emit('message.removed', { id: message.id, conversationId: h.chat.id });
+  h.chats.removeMessage(message.id, HUMAN_ID);
+  assert.equal(h.delivery.recover(), 0, 'removing the recording cancels the pending delivery too');
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.deepEqual(h.woken(), []);
 });
@@ -104,4 +105,18 @@ test('B-080 F6: a recording written on another PC (its files row here, its bytes
   late.voice();
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.deepEqual(late.woken(), ['ag_tom'], 'a writer on an older build sends no update: the same wait, then delivered');
+});
+
+test('restart resumes a held recording without routing twice or replaying notices', () => {
+  const h = setup();
+  h.services.delivery = { onMessage() {} }; // process quit just after commit
+  const chat = h.chats.create({ agentIds: ['ag_tom'], people: ['per_anna'], createdBy: HUMAN_ID });
+  const message = h.chats.send({ conversationId: chat.id, authorId: 'per_anna', authorKind: 'human', body: '', attachments: VOICE });
+  const restarted = new DeliveryServiceImpl(h.services);
+  assert.equal(restarted.recover(), 1);
+  assert.deepEqual(h.woken(), []);
+  h.transcribe(message.id, 'Please book the train');
+  assert.deepEqual(h.woken(), ['ag_tom']);
+  assert.equal(restarted.recover(), 0);
+  assert.equal(h.notified.length, 0);
 });

@@ -74,12 +74,12 @@ export const ANSWER_FIRST_MS = 3_000;
  * electron-updater's autoUpdater (loaded only for packaged builds). Its export is a getter that
  * Node's CJS export detection misses, so read it from the namespace or the default export.
  */
-export async function loadUpdater(quit: (launch: HelperLaunch) => void, log?: (line: string) => void, args: readonly string[] = []): Promise<Updater> {
+export async function loadUpdater(quit: (launch?: HelperLaunch) => void, log?: (line: string) => void, args: readonly string[] = []): Promise<Updater> {
   const loaded = await import('electron-updater') as unknown as { autoUpdater?: Updater; default?: { autoUpdater?: Updater } };
   const updater = loaded.autoUpdater ?? loaded.default?.autoUpdater;
   if (!updater) throw new Error('The updater is not available.');
   if (process.platform === 'win32') allowInstallerRetry(updater);
-  if (process.platform === 'darwin') return selfUpdatingMac(updater, log, args);
+  if (process.platform === 'darwin') return selfUpdatingMac(updater, quit, log, args);
   if (process.platform === 'linux' && installedFromDeb()) useDebSelfUpdate(updater, { logs: path.join((await electronMain()).app.getPath('userData'), 'logs'), args, quit, log }); // pkexec installs it
   else if (process.platform === 'win32' || process.platform === 'linux') await relaunchingHelper(updater, quit, log, args);
   return updater;
@@ -104,7 +104,7 @@ async function relaunchingHelper(updater: Updater, quit: (launch: HelperLaunch) 
 
 /** What this needs of electron's main module (its exports sit on the namespace or the default export, as for shell below). */
 interface ElectronMain {
-  app: { getVersion(): string; getPath(name: 'userData'): string; quit(): void };
+  app: { getVersion(): string; getPath(name: 'userData'): string };
   net: { fetch(url: string): Promise<Response> };
   shell: { trashItem(target: string): Promise<void> };
 }
@@ -125,7 +125,7 @@ export function feedFileUrl(updater: Updater, file: FeedFile, info: unknown): st
 const macCacheDir = () => path.join(os.homedir(), 'Library', 'Caches', 'workforce-self-update');
 
 /** macOS: the zip swap of mac-self-update.ts. F25: `args` – this company's (the swap starts it again). */
-async function selfUpdatingMac(updater: Updater, log: ((line: string) => void) | undefined, args: readonly string[]): Promise<Updater> {
+async function selfUpdatingMac(updater: Updater, quit: () => void, log: ((line: string) => void) | undefined, args: readonly string[]): Promise<Updater> {
   const bundle = appBundleOf(process.execPath);
   if (!bundle) return updater;
   const { app, net } = await electronMain();
@@ -143,7 +143,7 @@ async function selfUpdatingMac(updater: Updater, log: ((line: string) => void) |
       child.on('error', onError);
       child.unref();
     },
-    quit: () => app.quit(),
+    quit,
     log,
     args,
   }) ?? updater;
@@ -227,10 +227,9 @@ export class DesktopUpdates {
   readonly service: UpdateService;
   private readonly deps: DesktopUpdatesDeps;
   private readonly deb: boolean;
-  private quitCommitted = false; // before-quit reached with a drained runtime; do not resume work
+  private quitCommitted = false; // no new install or restart during the desktop drain
   private drained = false; // runtime already stopped for the installer
   private paused = false; // runtime paused by system.prepareRestart
-  private updateQuitPending = false; // native before-quit-for-update precedes the library's queued app.quit
   private readonly watchers = new Set<(state: UpdateState) => void>(); // updateNow waits on the states it needs
 
   constructor(deps: DesktopUpdatesDeps) {
@@ -259,22 +258,9 @@ export class DesktopUpdates {
   /** True between the drain and the installer taking over (quit must not drain again). */
   get draining(): boolean { return this.drained; }
 
-  /** A helper may be allowed to force this quit now. The runtime must stay stopped from here on. */
-  commitDrainedQuit(): boolean {
-    if (!this.drained) return false;
+  commitQuit(): void {
     this.quitCommitted = true;
-    this.dispose(); // clears the self-update recovery timer
-    return true;
-  }
-
-  markUpdateQuit(): void { this.updateQuitPending = true; }
-
-  /** Block only the updater's queued quit after a failed spawn; a later ordinary Quit still works. */
-  blockFailedUpdateQuit(): boolean {
-    const pending = this.updateQuitPending;
-    this.updateQuitPending = false;
-    const state = this.service.state;
-    return pending && state.status === 'downloaded' && state.failure === 'restart';
+    this.dispose();
   }
 
   state(): UpdateState { return this.service.state; }
@@ -365,7 +351,7 @@ export class DesktopUpdates {
     } catch (error) {
       const held = this.drained || this.paused; // cancelInstall tells such a runtime itself
       this.cancelInstall();
-      if (!held) void this.deps.runtime.prepareRestart(true).catch(() => {}); // B-080: it answers the install record it kept
+      if (!held && !this.quitCommitted) void this.deps.runtime.prepareRestart(true).catch(() => {}); // B-080: it answers the install record it kept
       throw error;
     }
   }
@@ -385,19 +371,24 @@ export class DesktopUpdates {
   }
 
   private async prepareInstall(to?: string): Promise<void> {
-    if (this.quitCommitted) throw new Error('The app is already quitting for an install.');
+    const check = () => { if (this.quitCommitted) throw new Error('The app is already quitting.'); };
+    check();
     if (!(await this.deps.renderer.prepareRestart(DRAFT_FLUSH_TIMEOUT_MS))) {
       throw new Error('The window did not confirm that its drafts are saved.');
     }
     try {
+      check();
       await this.deps.runtime.prepareRestart(false, to);
       this.paused = true;
     } catch (error) {
       // A runtime that is not running has nothing to pause; anything else aborts the update.
       if (!(error instanceof WorkforceError && error.code === 'unavailable')) throw error;
     }
+    check();
     await this.deps.runtime.bye?.('update').catch(() => undefined);
+    check();
     await this.deps.runtime.stop('update');
+    check();
     this.drained = true;
     this.paused = false;
     this.deps.log?.('drained for update install');

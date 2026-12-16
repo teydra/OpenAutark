@@ -2,8 +2,7 @@
 // profiles), exactly as the desktop window and the CLI reach them over WebSocket RPC:
 //  1. Backup → later changes → staged restore → restart: the next start brings the backed-up
 //     state back (chat, attached file) and keeps the replaced data as a fallback copy.
-//  2. An agent's export file carries its knowledge without ids or local paths. (Importing such a file went with the
-//     import machinery and Duplicate is the skill agent-duplicate – Umbau Einfachheit.)
+//  2. (An agent's export file went: nobody called agents.export; Duplicate is the skill agent-duplicate.)
 //  3. Media library: an attachment is measured, an agent describes it with its media tool, and
 //     the person finds it by that description.
 //  4. MM7: a backup restored into a second installation (another data folder = another PC): the data comes back,
@@ -80,27 +79,6 @@ test('backup, staged restore and restart bring the backed-up state back', { time
   const names = readdirSync(first.dataDir);
   assert.ok(names.some((name) => name.startsWith('before-restore-')), 'the replaced data is kept as a fallback copy');
   assert.ok(!names.includes('restore-failed.json'), 'the restore did not fail');
-});
-
-test('an agent\'s export file carries its knowledge without local paths', { timeout: 180_000 }, async (t) => {
-  const home = await startRuntime();
-  t.after(() => home.stop());
-
-  const manager = (await home.client.call('agents.list')).find((agent) => agent.template === 'manager');
-  const writer = await home.client.call('agents.create', { template: 'writer', name: 'Rhea', managerId: manager.id });
-  // Memory is files: the agent's own folder of <data>/memory (knowledge/memory-tree.ts folderOfScope).
-  await home.client.call('files.writePath', { path: path.join(home.dataDir, 'memory', 'agents', writer.id, 'tone.md'), text: 'Short sentences, no jargon.\n' });
-
-  const file = await home.client.call('agents.export', { id: writer.id, includeKnowledge: true });
-  const bytes = await home.client.call('files.read', { id: file.id });
-  const text = Buffer.from(bytes.dataBase64, 'base64').toString('utf8');
-  assert.match(text, /Short sentences, no jargon\./, 'the knowledge travels in the file');
-  assert.ok(!text.includes(writer.id), 'the agent id is not exported');
-  assert.ok(!text.includes(home.dataDir) && !text.includes(home.dataDir.replaceAll('\\', '\\\\')), 'no absolute path of the old installation');
-
-  // (Importing an agent file into another installation went with the import machinery – Umbau Einfachheit; the AI
-  // sets an agent up from such a file through its folder; Duplicate is the skill agent-duplicate.)
-  await assert.rejects(home.client.call('agents.derive', { id: writer.id, as: 'copy' }), 'no duplicate method any more');
 });
 
 test('media library: measured on attach, described by an agent, found by the person', { timeout: 180_000 }, async (t) => {

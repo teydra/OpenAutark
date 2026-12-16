@@ -45,5 +45,5 @@ test('agents.split and split_tell are direct in every shipped mode; split_result
   const specs = tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
   assert.equal(rankTools(specs, 'split the work into parallel workers', 3)[0]?.name, 'agents.split');
   const how = standardFile('agent');
-  assert.match(how, /Parts of me \(`agents.split`\) take pieces/, 'How I work says what parts are');
+  assert.match(how, /parallel parts \(`agents.split`\)/, 'How I work says what parts are');
 });

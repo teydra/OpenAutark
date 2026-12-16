@@ -20,7 +20,7 @@ import { applyPendingRestore } from '../../../src/runtime/portability/restore.ts
 import { SkillLibrary } from '../../../src/runtime/skills/service.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { RESOURCES, recordingBus } from '../store/helpers.ts';
-import { portabilityFixture, SECRET_VALUE, type PortabilityFixture } from '../portability/fixture.ts';
+import { portabilityFixture, type PortabilityFixture } from '../portability/fixture.ts';
 
 function withCore(f: PortabilityFixture, org: Org = f.org) {
   const library = new SkillLibrary({
@@ -84,23 +84,6 @@ test('backup carries the agent folders; restore brings them back with the databa
   } finally { f.cleanup(); }
 });
 
-test('an agent file carries the folder texts and Main Skills, no paths and no secrets', async () => {
-  const f = portabilityFixture();
-  try {
-    const { library } = withCore(f);
-    const agent = f.org.create({ name: 'Writer', instructions: `Never share ${SECRET_VALUE}.`, createdBy: 'human' });
-    library.save({ name: 'house-style', description: 'Our house style.', body: 'Short.', ownerAgentId: agent.id, main: true });
-    const file = await f.portability.exportAgent(agent.id);
-    const raw = new TextDecoder().decode(await f.files.read(file.id));
-    const doc = JSON.parse(raw) as { format: string; agent: { name: string }; files: Record<string, string> };
-    assert.equal(doc.format, 'workforce-agent');
-    assert.equal(doc.agent.name, 'Writer');
-    assert.ok(Object.keys(doc.files).some((rel) => rel.replace(/\\/g, '/') === 'skills/house-style/SKILL.md'), Object.keys(doc.files).join(', '));
-    assert.ok(!raw.includes(SECRET_VALUE), 'the secret is redacted');
-    assert.ok(!raw.includes(JSON.stringify(f.paths.data).slice(1, -1)), 'no paths');
-  } finally { f.cleanup(); }
-});
-
 /** This PC's device identity and self device (what tells a restore whether the backup came from here). */
 function thisPc(f: PortabilityFixture, id: string): void {
   f.db.run('DELETE FROM devices WHERE self = 1');
@@ -146,16 +129,5 @@ test('restored on the same PC the approved home stays', async () => {
     assert.equal(manifest(far.id).home, outside);
     if (windows) return assert.equal(existsSync(path.join(f.paths.data, 'restore-result.json')), false);
     assert.equal((JSON.parse(text(f.paths.data, 'restore-result.json')) as { homes?: unknown }).homes, undefined, 'nothing cleared, nothing named');
-  } finally { f.cleanup(); }
-});
-
-test('an agent file never carries the home', async () => {
-  const f = portabilityFixture();
-  try {
-    withCore(f);
-    const { far, outside } = withHomes(f);
-    const file = await f.portability.exportAgent(far.id);
-    const raw = new TextDecoder().decode(await f.files.read(file.id));
-    assert.ok(!raw.includes(JSON.stringify(outside).slice(1, -1)) && !raw.includes('\\"home\\"'), raw.slice(0, 300));
   } finally { f.cleanup(); }
 });

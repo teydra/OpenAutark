@@ -3,8 +3,9 @@
 // its global shortcut belong to just one of them: the first that is ready and gets this lock. The lock is a local
 // socket that the operating system frees when its process ends, however it ends: a named pipe on Windows, an abstract
 // socket on Linux. A company that finds the lock held connects to it and waits; that connection closing – the holder
-// quit or died – is its turn to try again, and a slow retry covers anything else. The holder keeps the bubble until its
-// process ends: there is no hand-over on a click (that comes with the app rebuild). A holder whose bubble fails to open
+// quit or died – is its turn to try again, and a slow retry covers anything else. CEO 15.12.2026 ("bei manchen Firmen da,
+// bei manchen nicht"): every company shows the bubble's icon; a click or pull on it in a waiting company asks the holder
+// over that connection (take: "take\n"), the holder closes its bubble (onLose) and lets go, the asker takes it. A holder whose bubble fails to open
 // lets the lock go again, so a broken company never keeps the bubble from the others.
 // macOS (task_0fkwakw9): a socket file there survives a crash, and removing a stale one after a refused connect is a
 // race – two companies can both see "refused", one removes the file and listens, the other removes that new file and
@@ -81,6 +82,8 @@ export function isLockFile(address: string): boolean {
 export interface BubbleLock {
   /** This process holds the bubble. */
   readonly owned: boolean;
+  /** Asks the holder to hand the bubble over to this company (false: owned already, gone, or macOS – no hand-over there). */
+  take(): boolean;
   /** Lets the lock go (the app quits): the next company waiting takes it over; a waiter stops waiting. */
   dispose(): void;
 }
@@ -92,6 +95,8 @@ export interface BubbleLockOptions {
   onOwn(): void;
   /** macOS: the file system takes no lock (EOPNOTSUPP); no more tries – the caller keeps the first-company rule. */
   onUnsupported?(): void;
+  /** The holder handed the bubble to a company that asked (take): close it here. The lock is let go after this. */
+  onLose?(): void;
   log(line: string): void;
   retryMs?: number;
   /** macOS: how often a waiting company tries again (BUBBLE_POLL_MS). */
@@ -109,6 +114,8 @@ export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
   let probe: net.Socket | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const waiters = new Set<net.Socket>();
+  let wanted = false; // take() was asked: say so to the holder once connected
+  let ask: (() => void) | null = null;
 
   const later = (ms: number) => {
     if (disposed || owned) return;
@@ -132,6 +139,7 @@ export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
       waiters.add(socket);
       socket.on('error', () => undefined);
       socket.on('close', () => waiters.delete(socket));
+      socket.on('data', (chunk) => { if (owned && server === candidate && String(chunk).includes('take')) handOver(); });
     });
     server = candidate;
     candidate.on('error', (error: NodeJS.ErrnoException) => {
@@ -145,7 +153,7 @@ export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
     });
     candidate.listen(address, () => {
       if (disposed || server !== candidate) { candidate.close(); return; }
-      owned = true;
+      owned = true; wanted = false;
       if (timer) { clearTimeout(timer); timer = null; }
       log('bubble lock held: this company shows the bubble');
       try {
@@ -159,17 +167,30 @@ export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
     });
   };
 
+  /** A waiting company asked for the bubble: close it here, let the lock go (the asker hears the close), wait again later. */
+  const handOver = () => {
+    log('bubble handed over to the company that asked');
+    release();
+    try { options.onLose?.(); } catch (error) { log(`bubble not closed: ${error instanceof Error ? error.message : 'error'}`); }
+    later(retryMs);
+  };
+
   /** Another company holds it: stay connected until that connection closes. */
   const wait = () => {
     let connected = false;
     let refused = false;
     const socket = net.connect(address);
     probe = socket;
-    socket.on('connect', () => { connected = true; log('bubble lock held by another company: waiting'); });
+    socket.on('connect', () => {
+      connected = true;
+      ask = () => { socket.write('take\n'); };
+      log('bubble lock held by another company: waiting');
+      if (wanted) ask();
+    });
     socket.on('data', () => undefined);
     socket.on('error', (error: NodeJS.ErrnoException) => { refused = !connected && (error.code === 'ECONNREFUSED' || error.code === 'ENOENT'); });
     socket.on('close', () => {
-      if (probe === socket) probe = null;
+      if (probe === socket) { probe = null; ask = null; }
       if (disposed || owned) return;
       if (connected) { later(SOON_MS); return; } // the holder quit, died or let go
       later(refused ? SOON_MS * 4 : retryMs); // the holder is just going or the pipe is busy: once more soon
@@ -179,6 +200,13 @@ export function holdBubbleLock(options: BubbleLockOptions): BubbleLock {
   tryHold();
   return {
     get owned() { return owned; },
+    take: () => {
+      if (disposed || owned) return false;
+      wanted = true;
+      if (ask) ask();
+      else if (!probe && !server) { if (timer) { clearTimeout(timer); timer = null; } tryHold(); } // between tries: try now
+      return true;
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -261,6 +289,7 @@ function holdFileLock(options: BubbleLockOptions): BubbleLock {
   tryHold();
   return {
     get owned() { return fd !== null; },
+    take: () => false, // no connection to ask over: the holder keeps it until it quits
     dispose: () => {
       if (disposed && fd === null) return;
       disposed = true;

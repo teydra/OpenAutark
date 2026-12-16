@@ -2,18 +2,18 @@
 // runtime's error sentence, an expired Google or Microsoft sign-in with "Connect again"), Show on the Tasks page and Remove;
 // Sync now; "Add calendar by link (ICS)"; "Add CalDAV account" (address, app password, optional server); "Connect Google
 // Calendar" and "Connect Outlook / Microsoft 365 (Teams)" – one click with Autark's built-in apps (disabled with one honest line only in a build without them) – and, behind a collapsed "Advanced", "Use
-// your own Google app" (a row whose Set up opens a dialog: the client ID into settings.calendar, the client secret into the
+// your own Google app" (a row whose Set up opens its form in place: the client ID into settings.calendar, the client secret into the
 // vault; settings keep its id only) and "Use your own Microsoft app" (the client ID alone: a public client). Reloaded by 'calendar.sources' and settings events and on reconnect (no polling).
 // Every control is gated with can(): 16.11.2026 the owner's phone has them all (the runtime lets its secure session do
 // them); Google's consent returns to the PC's own address, so from the phone it opens in the PC's pane, which the phone's
 // sheet shows (side.open, workspace/phone-tabs.ts).
-// Owns: these rows and the two app dialogs. Never: keeps a calendar link, a password or a secret beyond the field (or the open
-// dialog) it is typed into, or words statuses itself (calendar-model.ts).
+// Owns: these rows and the two app forms; Remove asks in its row. Never: keeps a calendar link, a password or a secret beyond the field (or the open
+// form) it is typed into, or words statuses itself (calendar-model.ts).
 
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { CalendarSource } from '../../shared/model/calendar.ts';
-import { confirm, Dialog, DialogActions } from '../lib/dialog.tsx';
+import { DialogActions } from '../lib/dialog.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, canEditOwnerSettings } from '../lib/session.ts';
@@ -21,7 +21,7 @@ import { settings, updateSettings } from '../lib/store.ts';
 import { Button, Icon } from '../lib/ui.tsx';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
 import { caldavValid, clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, linkValid, microsoftHint, microsoftIdValid, READ_ONLY_HINT, removeNote, showReadOnlyTag, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
-import { act, CLEAR, Group, Note, Row, Toggle, useAsync, useBusy, useLive } from './controls.tsx';
+import { act, CLEAR, Group, InlineForm, Note, Row, Toggle, useAsync, useBusy, useInline, useLive } from './controls.tsx';
 import { calendarSourceList } from '../tasks/calendar-sources.ts';
 import { settingsSearch } from './SettingsNav.tsx';
 
@@ -49,25 +49,24 @@ async function startConnect(kind: Account, setLink: (url: string) => void): Prom
 
 function SourceRow(props: { source: CalendarSource; onChanged: () => void; onConnect: (kind: Account) => void }) {
   const { source } = props;
-  const [busy, run] = useBusy();
+  const inline = useInline();
   const line = syncLine(source);
   const room = source.ownerId.startsWith('room:'); // B-078: a room's calendar – booked by the head of staff, never on the Tasks page
   const account = source.kind === 'google' || source.kind === 'microsoft' ? source.kind : undefined; // CalDAV has no sign-in to renew: remove it and add it again
-  const remove = async () => {
-    const body = removeNote(source.kind);
-    if (!(await confirm({ title: `Remove ${source.label}?`, body, confirmLabel: 'Remove', danger: true }))) return;
-    await act(async () => { await rpc.call('calendar.removeSource', { id: source.id }); props.onChanged(); }, 'Could not remove');
-  };
+  const remove = () => inline.ask({
+    title: `Remove ${source.label}?`, body: removeNote(source.kind), yes: 'Remove',
+    run: async () => { await rpc.call('calendar.removeSource', { id: source.id }); props.onChanged(); },
+  });
   return (
     <Row label={showReadOnlyTag(source) ? <><span>{source.label}</span> <span class="state-chip unknown">Read only</span></> : source.label}
-      hint={<>{room ? 'Room calendar' : sourceKind(source)} · <span class={line.problem ? 'calendar-settings-problem' : undefined}>{line.text}</span>{showReadOnlyTag(source) && <><br />{READ_ONLY_HINT}</>}</>} reserve>
+      hint={<>{room ? 'Room calendar' : sourceKind(source)} · <span class={line.problem ? 'calendar-settings-problem' : undefined}>{line.text}</span>{showReadOnlyTag(source) && <><br />{READ_ONLY_HINT}</>}</>} reserve inline={inline}>
       <div class="set-inline">
         {source.status === 'reconnect' && account && can(ACCOUNTS[account].connect) && <button type="button" class="button small" onClick={() => props.onConnect(account)}>Connect again</button>}
         {can('calendar.updateSource') && !room && (
-          <Toggle label={`Show ${source.label} on the Tasks page`} checked={source.visible} disabled={busy}
-            onChange={(visible) => void run(async () => { await rpc.call('calendar.updateSource', { id: source.id, visible }); props.onChanged(); })} />
+          <Toggle label={`Show ${source.label} on the Tasks page`} checked={source.visible} disabled={inline.busy}
+            onChange={(visible) => void inline.run(async () => { await rpc.call('calendar.updateSource', { id: source.id, visible }); props.onChanged(); })} />
         )}
-        {can('calendar.removeSource') && <button type="button" class="button ghost small danger" disabled={busy} onClick={() => void remove()}>Remove</button>}
+        {can('calendar.removeSource') && <button type="button" class="button ghost small danger" disabled={inline.busy} onClick={remove}>Remove</button>}
       </div>
     </Row>
   );
@@ -105,7 +104,7 @@ function AddLink(props: { onAdded: () => void }) {
   );
 }
 
-/** "Use your own Google app": the group's last row opens a dialog with the client ID (settings) and its secret (vault). */
+/** "Use your own Google app": the group's last row opens its form in place with the client ID (settings) and its secret (vault). */
 function OwnGoogleApp() {
   const calendar = settings.value?.calendar ?? {};
   const [open, setOpen] = useState(false);
@@ -132,9 +131,9 @@ function OwnGoogleApp() {
   return (
     <>
       <Row label="Use your own Google app" hint={calendar.googleClientId ? "In use for new connections" : 'Client ID and secret of a Google Cloud desktop app'}>
-        <button type="button" class="button secondary small" aria-haspopup="dialog" onClick={start}>Set up</button>
+        {!open && <button type="button" class="button secondary small" onClick={start}>Set up</button>}
       </Row>
-      <Dialog open={open} onClose={() => setOpen(false)} title="Use your own Google app" width={520} class="calendar-google-app anchored">
+      <InlineForm open={open} onClose={() => setOpen(false)} title="Use your own Google app" class="calendar-google-app">
         <p class="dialog-text calendar-google-hint">Google Cloud › Credentials › OAuth client ID of type “Desktop app”. While that app is in “Testing”, the sign-in ends after 7 days.</p>
         <label class="field-label" for="calendar-client-id">Client ID</label>
         <input id="calendar-client-id" class="input" type="text" placeholder={`…${GOOGLE_CLIENT_SUFFIX}`} autoComplete="off" spellcheck={false}
@@ -146,7 +145,7 @@ function OwnGoogleApp() {
           <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
           <Button variant="primary" busy={busy} disabled={!changed || invalid || needsSecret} onClick={() => void save()}>Save</Button>
         </DialogActions>
-      </Dialog>
+      </InlineForm>
     </>
   );
 }
@@ -209,9 +208,9 @@ function OwnMicrosoftApp() {
   return (
     <>
       <Row label="Use your own Microsoft app" hint={calendar.microsoftClientId ? "In use for new connections" : 'Client ID of a Microsoft Entra app (no secret)'}>
-        <button type="button" class="button secondary small" aria-haspopup="dialog" onClick={start}>Set up</button>
+        {!open && <button type="button" class="button secondary small" onClick={start}>Set up</button>}
       </Row>
-      <Dialog open={open} onClose={() => setOpen(false)} title="Use your own Microsoft app" width={520} class="calendar-google-app anchored">
+      <InlineForm open={open} onClose={() => setOpen(false)} title="Use your own Microsoft app" class="calendar-google-app">
         <p class="dialog-text calendar-google-hint">Microsoft Entra › App registrations › Mobile and desktop applications, redirect http://127.0.0.1, permissions Calendars.ReadWrite, User.Read, offline_access</p>
         <label class="field-label" for="calendar-ms-client-id">Application (client) ID</label>
         <input id="calendar-ms-client-id" class="input" type="text" placeholder="00000000-0000-0000-0000-000000000000" autoComplete="off" spellcheck={false}
@@ -220,7 +219,7 @@ function OwnMicrosoftApp() {
           <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
           <Button variant="primary" busy={busy} disabled={!changed || invalid} onClick={() => void save()}>Save</Button>
         </DialogActions>
-      </Dialog>
+      </InlineForm>
     </>
   );
 }

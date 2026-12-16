@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { againIn, PACE } from '../../../src/shared/flow/again.ts';
 import { KEPT_NOTE } from '../../../src/main/float-held.ts';
-import { CALL_START_MS, FloatBar, type FloatDeps, type FloatMenuItem, type FloatPlace } from '../../../src/main/float-bar.ts';
+import { CALL_START_MS, FloatBar, type FloatDeps, type FloatPlace } from '../../../src/main/float-bar.ts';
 import { CALL_W, DOT, PANEL_H, PANEL_W, TAB_W, inside, panelAt, tabAt, type FloatLook, type Rect } from '../../../src/main/float-bar-place.ts';
 import { readAction } from '../../../src/main/float-bar-window.ts';
 import { trayMenu } from '../../../src/main/tray.ts';
@@ -23,7 +23,7 @@ import type { NavigateRequest } from '../../../src/shared/api/desktop.ts';
 
 const AREA: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
 
-function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; deaf?: number } = {}) {
+function rig(options: { fail?: number; assignee?: { kind: string; id?: string }; kept?: FloatPlace; heard?: string; deaf?: number; home?: { x: number; y: number } } = {}) {
   let bounds: Rect = { x: 0, y: 0, width: DOT, height: DOT };
   const looks: FloatLook[] = [];
   const calls: Array<{ method: string; params: any }> = [];
@@ -32,7 +32,6 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
   const ended: string[] = [];
   const shown: boolean[] = [];
   const timers: Array<{ ms: number; fn: () => void; cancelled: boolean }> = [];
-  let menu: FloatMenuItem[] = [];
   let visible = true;
   let cursor = { x: 0, y: 0 };
   let saved: FloatPlace | null = null;
@@ -66,6 +65,7 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
     shownChanged: (on) => { shown.push(on); },
     after: (ms, fn) => { const timer = { ms, fn, cancelled: false }; timers.push(timer); return () => { timer.cancelled = true; }; },
     primaryArea: () => AREA,
+    home: () => options.home ?? null,
     log: () => {},
   };
   const bar = new FloatBar(deps, {
@@ -75,10 +75,9 @@ function rig(options: { fail?: number; assignee?: { kind: string; id?: string };
     show: (look) => { looks.push(look); visible = true; },
     hide: () => { visible = false; },
     redraw: () => {},
-    menu: (items) => { menu = items; },
     cursor: () => cursor,
   });
-  return { bar, setCursor: (x: number, y: number) => { cursor = { x, y }; }, calls, opened, called, ended, shown, timers, looks, bounds: () => bounds, saved: () => saved, visible: () => visible, menu: () => menu };
+  return { bar, setCursor: (x: number, y: number) => { cursor = { x, y }; }, calls, opened, called, ended, shown, timers, looks, bounds: () => bounds, saved: () => saved, visible: () => visible };
 }
 
 test('placement: the panel opens towards the middle, the tab sits on the nearest edge, all inside the work area', () => {
@@ -264,9 +263,7 @@ test('removing a shot removes exactly that one', async () => {
 
 test('hide: the bubble goes, the state is kept; the shortcut brings it back with the panel open; the tray shows and hides it', async () => {
   const one = rig();
-  await one.bar.act({ act: 'menu' });
-  assert.deepEqual(one.menu().map((item) => item.label), ['Open Autark', 'Hide bubble (Ctrl+Alt+N brings it back)']);
-  one.menu()[1]!.run();
+  await one.bar.act({ act: 'hide' }); // the dot's × (15.12.2026: no native right-click menu any more)
   assert.equal(one.visible(), false);
   assert.equal(one.saved()?.hidden, true);
   assert.deepEqual(one.shown, [true, false], 'the tray hears it');
@@ -331,7 +328,9 @@ test('a call that never starts drops "Calling…"; a call started in the app sho
 });
 
 test('the new actions are read from the page', () => {
-  for (const act of ['menu', 'hide', 'app', 'hangup']) assert.deepEqual(readAction({ act }), { act });
+  for (const act of ['hide', 'app', 'hangup']) assert.deepEqual(readAction({ act }), { act });
+  assert.equal(readAction({ act: 'menu' }), null, 'no pop-up menu: the × and the panel do it');
+  assert.doesNotMatch(floatPage(), /act: 'menu'/);
 });
 
 test('the tray offers Hide bubble while it shows and Show bubble while hidden; nothing before the bubble runs', () => {
@@ -421,6 +420,66 @@ test('the rail icon: a pull lifted on the icon (park) hides the bubble and keeps
   assert.equal(r.visible(), false, 'the pull ended with the park');
   r.bar.handle('press');
   assert.equal(r.visible(), true, 'a click brings it back');
+  assert.deepEqual([r.bounds().x, r.bounds().y], [300, 200], 'at its place from before the pull');
+});
+
+// 15.12.2026 (CEO): near its home spot (the rail icon) the dot snaps onto it; let go there it is put away, like the ×.
+const HOME = { x: 30, y: 60 };
+const ON_HOME = { x: HOME.x - DOT / 2, y: HOME.y - DOT / 2, width: DOT, height: DOT };
+test('home snap: a pull dragged near the icon sits on it; dropped there it is put away and comes back at its old place', () => {
+  const r = rig({ kept: { x: 800, y: 300, look: 'dot' }, home: HOME });
+  r.setCursor(400, 400);
+  r.bar.handle('pull');
+  r.setCursor(HOME.x + 12, HOME.y - 10); // 16 px off the middle
+  r.bar.handle('move');
+  assert.deepEqual(r.bounds(), ON_HOME, 'snapped onto the icon');
+  assert.equal(r.bounds().width, DOT, 'the same size while dragged');
+  r.bar.handle('drop');
+  assert.equal(r.visible(), false, 'a drop on the icon puts it away');
+  assert.equal(r.saved()?.hidden, true);
+  r.bar.handle('press');
+  assert.deepEqual([r.bounds().x, r.bounds().y], [800, 300], 'ready again at its place from before');
+});
+
+test('home snap: far from the icon nothing snaps and a drop keeps the place', () => {
+  const r = rig({ home: HOME });
+  r.setCursor(400, 400);
+  r.bar.handle('pull');
+  r.setCursor(HOME.x + 40, HOME.y + 40);
+  r.bar.handle('move');
+  assert.deepEqual([r.bounds().x, r.bounds().y], [HOME.x + 40 - DOT / 2, HOME.y + 40 - DOT / 2]);
+  r.bar.handle('drop');
+  assert.equal(r.visible(), true);
+});
+
+test('home snap: the dot dragged by itself snaps onto the icon and is put away when let go there; the same size all along', async () => {
+  const r = rig({ kept: { x: 800, y: 300, look: 'dot' }, home: { x: 200, y: 200 } });
+  await r.bar.act({ act: 'move', x: 600, y: 300 });
+  assert.deepEqual(r.bounds(), { x: 600, y: 300, width: DOT, height: DOT });
+  await r.bar.act({ act: 'move', x: 200 - DOT / 2 + 10, y: 200 - DOT / 2 + 8 });
+  assert.deepEqual(r.bounds(), { x: 200 - DOT / 2, y: 200 - DOT / 2, width: DOT, height: DOT }, 'snapped, same size');
+  await r.bar.act({ act: 'moved' });
+  assert.equal(r.visible(), false, 'let go on the icon: put away');
+  await r.bar.act({ act: 'open' });
+  await r.bar.act({ act: 'close' });
+  assert.deepEqual([r.bounds().x, r.bounds().y], [800, 300], 'back at its place from before the drag');
+});
+
+test('home snap: without a known icon place (window hidden) the dot moves freely and stays out', async () => {
+  const r = rig({ kept: { x: 800, y: 300, look: 'dot' } });
+  await r.bar.act({ act: 'move', x: 10, y: 40 });
+  await r.bar.act({ act: 'moved' });
+  assert.equal(r.visible(), true);
+  assert.deepEqual([r.saved()?.x, r.saved()?.y], [10, 40]);
+});
+
+test('the dot has a × that puts the bubble away (act hide)', async () => {
+  const html = floatPage();
+  assert.match(html, /<div id="dot"[^>]*>[\s\S]*?<span id="hide"[^>]*>×<\/span><\/div>/);
+  assert.match(html, /\$\('hide'\)\.onclick = \(e\) => \{ e\.stopPropagation\(\); act\(\{ act: 'hide' \}\); \}/);
+  const r = rig();
+  await r.bar.act({ act: 'hide' });
+  assert.equal(r.visible(), false);
 });
 
 test('the rail icon: a pull near the screen edge stays inside the work area', () => {

@@ -18,6 +18,9 @@ import type { Account, RouteDecision } from '../../../src/shared/model/providers
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
 import { CHAT, PARENT, T, part, world, type World } from './fixture.ts';
 
+/** A handover long enough for the compact guard (at least 200 characters). */
+const HANDOVER = 'Check the release notes. ' + 'The goal, what is done, what is open and what comes next stay in this handover so the part can go on. '.repeat(2);
+
 const binding = (ref: string, at: number) => ({
   agentId: 'ag_ava', conversationId: CHAT, engine: 'codex' as const, accountId: 'acc_1', ref, generation: 1, cursorSeq: 0, contextTokens: 50_000, updatedAt: at,
 });
@@ -27,7 +30,7 @@ function splitOnCodex(w: World) {
   const store = new SessionStore(w.db);
   const group = w.splits.create(w.ctx(), { goal: 'Check the release', parts: [part('Notes', { context: 'fork' })] });
   store.save(binding('thr_parent', T));
-  applyFold(w.db, 'ag_ava', CHAT, { handover: 'Check the release notes.' }, [], T);
+  applyFold(w.db, 'ag_ava', CHAT, { handover: HANDOVER }, [], T);
   recordTurn(w.db, { agentId: 'ag_ava', conversationId: CHAT, engine: 'codex' }, 'thr_parent', 'run_older', 'turn_6', T);
   recordTurn(w.db, { agentId: 'ag_ava', conversationId: CHAT, engine: 'codex' }, 'thr_parent', PARENT, 'turn_7', T);
   w.runs.finish(PARENT, { status: 'done', endedAt: T, engine: 'codex', accountId: 'acc_1', model: 'codex:gpt-6.1-sol' });
@@ -78,7 +81,7 @@ test('the parent renews or saves its binding again after the split: the part sti
  */
 function waitOn(w: World, engine: 'claude' | 'codex', boundAt: number) {
   new SessionStore(w.db).save({ ...binding('thr_parent', boundAt), engine });
-  applyFold(w.db, 'ag_ava', CHAT, { handover: 'Check the release notes.' }, [], T);
+  applyFold(w.db, 'ag_ava', CHAT, { handover: HANDOVER }, [], T);
   recordTurn(w.db, { agentId: 'ag_ava', conversationId: CHAT, engine }, 'thr_parent', 'run_older', 'turn_6', boundAt);
   Object.assign(w.lanes, { activity: () => [{ agentId: 'ag_ava', runId: PARENT, note: '', startedAt: T, engine, model: 'codex:gpt-6.1-sol' }] });
   const group = w.splits.create(w.ctx(), { goal: 'Check the release', parts: [part('Notes', { context: 'fork' })], wait: true });

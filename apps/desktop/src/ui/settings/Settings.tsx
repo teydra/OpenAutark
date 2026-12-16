@@ -13,11 +13,9 @@ import { Header } from '../lib/header.tsx';
 import { closeSettings, route, type SettingsPage } from '../lib/router.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { can } from '../lib/session.ts';
-import { accounts, isMobile } from '../lib/store.ts';
+import { isMobile } from '../lib/store.ts';
 import { TeamNav } from '../team/TeamNav.tsx';
 import { AboutPage } from './AboutPage.tsx';
-import { AccountRow } from './AccountRow.tsx';
-import { useAccountsRunning } from './accounts-running.ts';
 import { AppsPage } from './AppsPage.tsx';
 import { DayGroup } from './calendar-day.tsx';
 import { CalendarsGroup } from './calendar-sources.tsx';
@@ -28,7 +26,6 @@ import { FeedbackPage } from './FeedbackPage.tsx';
 import { GeneralPage } from './GeneralPage.tsx';
 import { ModelSetup } from './ModelSetup.tsx';
 import { openInData, openInTab } from './open-file.ts';
-import { groupAccounts, providerGroup, type ProviderGroup } from './providers.ts';
 import { SecretsPage } from './SecretsPage.tsx';
 import { SecurityPage } from './SecurityPage.tsx';
 import { clearSearchMarks, markSearch } from './search-marks.ts';
@@ -36,31 +33,28 @@ import { resolveVisibleSection } from './sections.ts';
 import { leftSettings, settingsSearch } from './SettingsNav.tsx';
 import { SkillsPage } from './SkillsPage.tsx';
 import { SpeechModelRows } from './speech-models-rows.tsx';
+import { AbilityRows, UseRows, useUses } from './UseRows.tsx';
 import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
 
-const KIND_ORDER: readonly ProviderGroup[] = ['api', 'local'];
-
 /**
- * The providers (the plans on this PC, then the connected API keys and local servers), the voice and, last, the speech
- * models on this PC (so a removed one moves nothing below it). The voice for calls has its own model choice here. A session without accounts.detect (a phone) sees only the voice and the speech models.
+ * Models, top to bottom (spec A, 15.12.2026): Providers (ModelSetup: every account and the tiles that add one), the
+ * decision models (work, decisions), Calling, Capabilities (the media uses, reading voice, the other abilities) and,
+ * last, the speech models on this PC (so a removed one moves nothing below it). A session without accounts.detect (a phone)
+ * sees all but the providers.
  */
 function ModelsPage() {
-  const providers = can('accounts.detect');
-  const others = !providers ? [] : groupAccounts(accounts.value.filter((account) => providerGroup(account.provider) !== 'plans'))
-    .sort((a, b) => KIND_ORDER.indexOf(providerGroup(a.provider)) - KIND_ORDER.indexOf(providerGroup(b.provider)));
-  const running = useAccountsRunning();
+  const uses = useUses();
   return (
     <>
-      {providers && <Group title="Providers" id="settings-models">
-        <ModelSetup everyPlan>
-          {others.flatMap(({ accounts: list }) => list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />))}
-        </ModelSetup>
-      </Group>}
-      <Group title="Voice" id="settings-voice">
+      {can('accounts.detect') && <Group title="Providers" id="settings-models"><ModelSetup /></Group>}
+      <Group title="Decision models" id="settings-decisions"><UseRows uses={uses} only={['work', 'decision']} /></Group>
+      <CallVoice />
+      <Group title="Capabilities" id="settings-capabilities">
+        <UseRows uses={uses} only={['stt', 'tts', 'speech', 'image', 'video', 'music', 'sound']} />
         <ReadingVoiceRow />
         <LearnedWordsRow />
+        <AbilityRows />
       </Group>
-      <CallVoice />
       <SpeechModelRows />
     </>
   );

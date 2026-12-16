@@ -23,9 +23,8 @@ import { servesAuto } from '../../../shared/model/provider-entries.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
-import { isRoomChat, joinCallsChat, systemLead } from '../live/calls-chat.ts';
+import { chatAgents, isRoomChat, joinCallsChat, systemLead, voiceLead } from '../live/calls-chat.ts';
 import { adapterFor } from './adapters.ts';
-import { DEFAULT_REALTIME_VOICE } from './openai.ts';
 import { paidAllowed, paidOffError, withinPlan } from '../../accounts/paid-lock.ts';
 
 const HISTORY_LINES = 16;
@@ -85,52 +84,11 @@ function choose(s: RealtimeServices, allowed: (accounts: Account[]) => Account[]
   return undefined;
 }
 
-/** The agent's voice when this account's provider knows it, else the provider's default (without an account: OpenAI's). */
-export function realtimeVoice(voice: string | undefined, account: Pick<Account, 'provider'> = { provider: 'openai' }): string {
-  return adapterFor(account)?.voice(voice) ?? DEFAULT_REALTIME_VOICE;
-}
-
-/** The chat's active agents (ids): members that have not left, not archived. */
-export function chatAgents(s: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string): string[] {
-  return s.chats.members(conversationId)
-    .filter((member) => member.kind === 'agent' && member.leftAt === undefined)
-    .map((member) => s.org.get(member.memberId))
-    .filter((agent) => agent && agent.archivedAt === undefined)
-    .map((agent) => agent!.id);
-}
-
-/**
- * The agent the live voice speaks as (realtime voice and the talker): the chat's one active agent; in a default 1:1
- * (settings.direct) that has more agents by now, the agent of its pair (settings.directPair), else its lead. A group chat
- * with several agents has none here (realtimeAgent then takes its lead; the talker speaks for the team, calls/talker.ts).
- */
-export function voiceAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string): string | undefined {
-  const agents = chatAgents(s, conversationId);
-  if (agents.length <= 1) return agents[0];
-  const settings = s.chats.get(conversationId)?.settings;
-  if (settings?.direct !== true) return undefined;
-  const pair: readonly string[] = settings.directPair ?? [];
-  const lead = s.chats.lead(conversationId);
-  return agents.find((id) => pair.includes(id)) ?? agents.find((id) => id === lead);
-}
-
-/**
- * B-081, calls rebuilt (DESIGN 07.12.2026 §5.2): the agent realtime voice talks as first – the one who rang the call (`caller`),
- * else voiceAgent, else the chat's lead, else its first agent. One mouth speaks for every agent that is in the call (the voice
- * names who speaks when it changes, realtimeInstructions `others`). A room without any agent (Every room gets the live voice,
- * GLOBAL-CALLS) is spoken by the company's lead – the personal manager, as in a whole-system call (calls-chat.ts systemLead);
- * only another chat without an agent has none. The voice then joins the room as a member first (joinVoiceAgent).
- */
-export function realtimeAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, caller?: string): string {
-  const agents = chatAgents(s, conversationId);
-  if (caller && agents.includes(caller)) return caller;
-  if (!agents.length && isRoomChat(s, conversationId)) { // a room without an agent: the company's lead speaks for it
-    const boss = systemLead(s);
-    if (boss) return boss;
-  }
-  const lead = agents.length ? s.chats.lead(conversationId) : undefined;
-  const agentId = voiceAgent(s, conversationId) ?? (lead && agents.includes(lead) ? lead : agents[0]);
-  if (!agentId) throw new WorkforceError('unavailable', 'Realtime voice speaks as an agent of the chat; this chat has none.');
+/** A room with no agent borrows the company lead. Other chats speak only as one of their members. */
+export function realtimeAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, caller?: string, missing = 'Realtime voice speaks as an agent of the chat; this chat has none.'): string {
+  const ids = chatAgents(s, conversationId).map((agent) => agent.id);
+  const agentId = !ids.length && isRoomChat(s, conversationId) ? systemLead(s) : voiceLead(s, conversationId, ids, caller);
+  if (!agentId) throw new WorkforceError('unavailable', missing);
   return agentId;
 }
 
@@ -145,10 +103,9 @@ export function joinVoiceAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, conver
 
 /** The other active agents of the chat as the voice names them (realtimeInstructions `others`), `agentId` left out. */
 export function otherAgents(s: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, agentId: string): Array<{ name: string; role?: string }> {
-  return chatAgents(s, conversationId).filter((id) => id !== agentId).map((id) => {
-    const agent = s.org.get(id);
-    return { name: agent?.name ?? 'A colleague', ...(agent?.role?.trim() ? { role: agent.role.trim().slice(0, 120) } : {}) };
-  });
+  return chatAgents(s, conversationId).filter((agent) => agent.id !== agentId).map(({ name, role }) => ({
+    name, ...(role?.trim() ? { role: role.trim().slice(0, 120) } : {}),
+  }));
 }
 
 /** The most of my SYSTEM.md a live voice takes in (its role and voice; How I work stays with my turns). */

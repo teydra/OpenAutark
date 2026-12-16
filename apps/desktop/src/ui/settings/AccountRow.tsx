@@ -1,8 +1,10 @@
-// One connection (plan, API key, local server): its name and state chip, whose login it is, one hint line (provider, plan,
-// address, when a paused plan is back, models), a line only when something is wrong, a plan's two limit bars, its switches
-// (paid extra usage; "Share with team" where the company has other people – Account.thisPcOnly off = their PCs get it too, the
-// person's own PCs always do), one action slot (Sign in / Replace key / Use reset / Plan credits), On/Off and the "…" menu
-// (also the right-click menu). The ChatGPT Live voice switch lives in Settings › Models.
+// One connection (plan, API key, local server), compact (15.12.2026): its name, plan tier and state chip, whose login it is,
+// one hint line (provider, address, when a paused plan is back, models), a line only when something is wrong, a plan's
+// windows one short line each with its reset clock, and one Details disclosure for its models and switches (paid extra
+// usage – "Paid extra usage on" also shows closed; "Share with team" where the company has other people – Account.thisPcOnly
+// off = their PCs get it too, the person's own PCs always do). Then a plan login's "+ API key", one action slot (Sign in /
+// Replace key / Use reset / Plan credits), On/Off and the "…" menu (also the right-click menu). Another login of a plan
+// is its tile in ModelSetup.tsx, not a menu item here. The ChatGPT Live voice switch lives in Settings › Models › Calling.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
@@ -25,14 +27,12 @@ import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { extraUsageView } from './extra-usage.ts';
 import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
-import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signInStarted, signOutText, startLogin } from './account-actions.ts';
+import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signOutText, startLogin } from './account-actions.ts';
 import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
-/** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Antigravity and Copilot CLI have one per PC. */
-const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli', 'kimi-cli', 'grok-cli']);
 const CREDITS_HINT = 'This key spends a plan\'s prepaid credits: used once the plans are used up, before paying keys';
 
-/** The two fixed bars of a plan (5-hour limit, Weekly); other windows in the tooltip. */
+/** A plan's windows (5-hour limit, Weekly), one short line each with its reset clock ("5h 63% left · resets 21:40"); the full countdown and other windows in the tooltip. */
 function LimitBars(props: { account: Account }) {
   const now = Date.now();
   const limits = props.account.limits;
@@ -41,11 +41,11 @@ function LimitBars(props: { account: Account }) {
   // 17.11.2026 (Mika): before a first reading an empty bar would read as used up – no bars, one quiet line
   if (slots.every((slot) => slot.left === undefined)) return <div class="account-limits" title={title}><div class="account-limit-pending">Limits show once they have been read.</div></div>;
   return (
-    <div class="account-limits" title={title}>
+    <div class={`account-limits${limits?.stale ? ' stale' : ''}`} title={title}>
       {/* 18.11.2026 (Mika, window check): a window with no reading while another has one (a plan without a 5-hour limit) shows nothing – '–' with an empty bar read as 0 % left */}
       {slots.filter((slot) => slot.left !== undefined).map((slot) => (
-        <div key={slot.name} class="account-limit" data-window={slot.name}>
-          <span class="account-limit-line tabular">{slot.line}</span>
+        <div key={slot.name} class="account-limit" data-window={slot.name} title={slot.line}>
+          <span class="account-limit-line tabular">{slot.brief}</span>
           <span class="usage-bar"><span style={{ width: `${slot.left ?? 0}%` }} /></span>
         </div>
       ))}
@@ -89,7 +89,7 @@ function hintOf(account: Account, title: string, repair: string | undefined, cou
   const reset = quotaResetAt(account.limits, now);
   return [
     title.toLocaleLowerCase().includes(providerName.toLocaleLowerCase()) ? undefined : providerName,
-    repair, planLabel(account.plan), account.baseUrl && !cli ? account.baseUrl : undefined,
+    repair, account.baseUrl && !cli ? account.baseUrl : undefined,
     account.auth === 'env' && !repair ? `Key from ${account.envVar}` : undefined, account.detected ? 'found on this PC' : undefined,
     account.state === 'cooling' && account.coolingUntil && account.coolingUntil > (reset ?? now) ? `Available again ${resetClock(account.coolingUntil, now)}` : undefined,
     count ? `${count} model${count === 1 ? '' : 's'}` : undefined,
@@ -99,12 +99,11 @@ function hintOf(account: Account, title: string, repair: string | undefined, cou
 /**
  * `siblings`: the same provider's accounts in the router's order (providers.ts groupAccounts; Move up / down swaps the
  * priority with the neighbour – it decides among plans whose week resets at the same time and among keys); `running`: the
- * turns this account carries now ("Running now · 2 turns").
+ * turns this account carries now ("Running now · 2 turns"); `onAddKey`: a plan login's "+ API key" (ModelSetup opens its one form under the row).
  */
-export function AccountRow(props: { account: Account; siblings: readonly Account[]; running?: number; planNames?: boolean }) {
+export function AccountRow(props: { account: Account; siblings: readonly Account[]; running?: number; planNames?: boolean; onAddKey?: () => void }) {
   const { account, siblings } = props;
   const [busy, run] = useBusy();
-  const [showModels, setShowModels] = useState(false);
   const notRunning = account.enabled && account.state === 'unreachable'; // 09.12.2026: its server does not answer – no model of it looks usable
   const listed = notRunning ? [] : modelsOf(account, models.value);
   const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
@@ -137,11 +136,6 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
       recheckOnFocus(account.id, 'out');
     });
   };
-  // one more plan of this provider, with its own sign-in profile; Move up / down sets which runs first
-  const addAnother = () => void run(async () => {
-    const added = await rpc.call('accounts.add', { provider: account.provider });
-    if (needsSignIn(added)) signInStarted(added.id, added.provider, added);
-  });
   const purge = async () => {
     const ok = await confirm({
       title: `Delete Claude Code histories of ${account.label}?`,
@@ -165,11 +159,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const menu = (): MenuSection[] => {
     const order: MenuItem[] = [];
     if (siblings.length > 1) order.push({ label: 'Move up', disabled: index <= 0, onSelect: () => move(-1) }, { label: 'Move down', disabled: index >= siblings.length - 1, onSelect: () => move(1) });
-    const actions: MenuItem[] = [
-      { label: 'Rename', onSelect: () => void rename() },
-      { label: showModels ? 'Hide models' : 'Show models', disabled: !listed.length, onSelect: () => setShowModels(!showModels) },
-    ];
-    if (cli && OWN_HOMES.has(account.provider)) actions.push({ label: 'Add another account', onSelect: addAnother });
+    const actions: MenuItem[] = [{ label: 'Rename', onSelect: () => void rename() }];
     if (signIn) actions.push({ label: 'Sign in', onSelect: () => void startLogin(account.id) });
     if (cli && SIGN_OUT.has(account.provider)) actions.push({ label: 'Sign out', disabled: account.state === 'needs_login', onSelect: () => void signOut() });
     actions.push({ label: account.enabled ? 'Disable' : 'Enable', onSelect: () => update({ enabled: !account.enabled }) });
@@ -185,36 +175,45 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const refused = rowRefusal(account, signInFailures.value, planFlow.value.view); // the card says it once when it holds the same line
   const failing = notRunning ? unreachableHint(serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.label)
     : account.enabled && account.state === 'error' ? account.checkMessage : newKey; // why its check fails on this PC
+  const tier = cli ? planLabel(account.plan) : undefined;
+  const share = cli && colleagues().length > 0;
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
-      label={<><span>{title}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span>}</>}
+      label={<><span>{title}</span>{tier && <span class="account-tier"> {tier}</span>} {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span>}</>}
       hint={<>
         {account.email && <div class="account-login">{account.email}</div>}
-        <div class="account-hint" title={hint}>{hint}</div>
+        {hint && <div class="account-hint" title={hint}>{hint}</div>}
         {billing && <div class="account-billing-hint">{billing}</div>}
         {refused && <div class="account-billing-hint account-refused">{refused}</div>}
         {failing && <div class="account-billing-hint account-failing">{failing}</div>}
         {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class="account-credits-hint account-quota">{line}</div>)}
         {plan && signedIn && <LimitBars account={account} />}
-        {showModels && listed.length > 0 && <div class="account-models">{listed.map((model) => shortModelName(model.name) || model.model).join(' · ')}</div>}
-        {extra?.possible && (
-          <div class="account-extra">
-            <label class="account-switch" title={extra.hint}>
-              <Toggle label={extra.label} checked={account.extraUsage === true} disabled={busy} onChange={(extraUsage) => update({ extraUsage })} />
-              <span>{extra.label}</span>
-            </label>
-            {account.extraUsage === true && <div class="account-extra-hint">{extra.hint}</div>}
-          </div>
-        )}
-        {cli && colleagues().length > 0 && (
-          <label class="account-switch account-share" title="Other people in this company can use it on their PCs. Your own PCs always have it.">
-            <Toggle label={`Share ${account.label} with the team`} checked={account.thisPcOnly !== true} disabled={busy} onChange={(shared) => update({ thisPcOnly: !shared })} />
-            <span>Share with team</span>
-          </label>
+        {extra?.possible && account.extraUsage === true && <div class="account-paid">Paid extra usage on</div>}
+        {(listed.length > 0 || extra?.possible || share) && (
+          <details class="account-details">
+            <summary>Details</summary>
+            {listed.length > 0 && <div class="account-models">{listed.map((model) => shortModelName(model.name) || model.model).join(' · ')}</div>}
+            {extra?.possible && (
+              <div class="account-extra">
+                <label class="account-switch" title={extra.hint}>
+                  <Toggle label={extra.label} checked={account.extraUsage === true} disabled={busy} onChange={(extraUsage) => update({ extraUsage })} />
+                  <span>{extra.label}</span>
+                </label>
+                {account.extraUsage === true && <div class="account-extra-hint">{extra.hint}</div>}
+              </div>
+            )}
+            {share && (
+              <label class="account-switch account-share" title="Other people in this company can use it on their PCs. Your own PCs always have it.">
+                <Toggle label={`Share ${account.label} with the team`} checked={account.thisPcOnly !== true} disabled={busy} onChange={(shared) => update({ thisPcOnly: !shared })} />
+                <span>Share with team</span>
+              </label>
+            )}
+          </details>
         )}
       </>}
     >
+      {props.onAddKey && <Button variant="ghost" class="small account-add-key" disabled={busy} onClick={props.onAddKey}>+ API key</Button>}
       <span class="account-slot">
         {!account.enabled ? null
           : signIn && needsSignIn(account)

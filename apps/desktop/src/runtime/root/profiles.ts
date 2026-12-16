@@ -1,0 +1,120 @@
+// Owns: local profile identity and company bindings.
+// A local profile belongs to the OS user, not to an exported/synced company. The binding
+// is local too. It is not a pairing credential; My ID still proves company membership.
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, watchFile, unwatchFile } from 'node:fs';
+import path from 'node:path';
+import type { AppInfo } from '../../shared/api/host-bridge.ts';
+import { WorkforceError } from '../../shared/errors.ts';
+import { LOCAL_PROFILE_FILE, nextCompanyId, type CompanyEntry, type LocalProfile, type ProfileCompanyInput } from '../../shared/model/companies.ts';
+import { companyFolder, loginsFolder, profileOf } from './companies.ts';
+import { ROOT_SETTINGS } from './layout.ts';
+import { writeAtomic } from './text-doc.ts';
+
+type App = Pick<AppInfo, 'dataDir' | 'companies'>;
+const binding = (data: string) => path.join(data, LOCAL_PROFILE_FILE);
+const profileFile = (dir: string, id: string) => path.join(dir, '.profiles', id + '.json');
+const valid = (id: string) => /^(legacy|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(id);
+const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
+
+function localId(data: string): string | undefined {
+  const file = binding(data);
+  if (!existsSync(file)) return existsSync(path.join(data, ROOT_SETTINGS)) ? 'legacy' : undefined;
+  const id = read(file).id;
+  if (typeof id !== 'string' || !valid(id)) throw new WorkforceError('conflict', 'Unreadable local profile.');
+  return id;
+}
+
+/** All old companies already had one OS-user plan store. Keep that store in place.
+ * Bind an empty folder before its first settings write, so it never inherits the old logins. */
+export function profileLogins(app: App): string | undefined {
+  const root = loginsFolder(app);
+  if (!root) return undefined;
+  const id = localId(app.dataDir) ?? randomUUID();
+  if (!existsSync(binding(app.dataDir))) writeAtomic(binding(app.dataDir), JSON.stringify({ id }));
+  return id === 'legacy' ? root : path.join(root, '.profiles', id);
+}
+
+function profile(id: string, name: string, photo?: string | null): LocalProfile {
+  const stem = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '.').replace(/^\.|\.$/g, '').slice(0, 24) || 'me';
+  return { id, name, username: id === 'legacy' ? stem : stem + '.' + id.slice(0, 6), ...(photo ? { photo } : {}) };
+}
+
+export function localProfile(app: App): LocalProfile | undefined {
+  const id = localId(app.dataDir);
+  if (!app.companies || !id) return;
+  const file = profileFile(app.companies.dir, id);
+  if (existsSync(file)) {
+    const saved = read(file);
+    if (saved.id !== id || typeof saved.name !== 'string') throw new WorkforceError('conflict', 'Unreadable local profile.');
+    const account = profile(id, saved.name, saved.photo);
+    if (typeof saved.username === 'string') account.username = saved.username;
+    return account;
+  }
+  const name = profileOf(app.dataDir)?.name;
+  return profile(id, typeof name === 'string' ? name : '');
+}
+
+export function profileEntries(app: App, entries: CompanyEntry[]): CompanyEntry[] {
+  return entries.map((entry) => {
+    const dataDir = companyFolder(app, entry.id);
+    if (!dataDir) return entry;
+    try {
+      const account = localProfile({ ...app, dataDir });
+      return account ? { ...entry, profile: account } : entry;
+    } catch { return entry; } // an unreadable sibling must not hide this company
+  });
+}
+
+function save(dir: string, id: string, name: string, photo?: string | null, username?: string): LocalProfile {
+  if (!name.trim() || name.length > 120 || /[\u0000-\u001f]/.test(name)) throw new WorkforceError('bad_request', 'Enter your name.');
+  if (photo && (photo.length > 48000 || !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/.test(photo))) throw new WorkforceError('bad_request', 'Choose a smaller photo.');
+  const result = profile(id, name.trim(), photo);
+  if (username) result.username = username;
+  writeAtomic(profileFile(dir, id), JSON.stringify(result));
+  return result;
+}
+
+export function saveProfile(app: App, name: string, photo?: string | null): LocalProfile {
+  const own = localProfile(app);
+  if (!app.companies || !own) throw new WorkforceError('unavailable', 'No profile on this PC.');
+  return save(app.companies.dir, own.id, name, photo === undefined ? own.photo : photo, own.name ? own.username : undefined);
+}
+
+/** Reserve a new folder and choose the plan home before the new runtime starts. */
+export function createForProfile(app: App, entries: CompanyEntry[], input: ProfileCompanyInput): string {
+  const dir = app.companies?.dir;
+  const company = input.company?.trim();
+  if (!dir || (input.start === 'join' ? input.company !== undefined : !company || company.length > 200 || /[\u0000-\u001f]/.test(company))) {
+    throw new WorkforceError('bad_request', 'Only a new company needs a name.');
+  }
+  const selected = input.profileId ? entries.find((entry) => entry.profile?.id === input.profileId)?.profile : undefined;
+  if (input.profileId && !selected) throw new WorkforceError('not_found', 'Choose a profile on this PC.');
+  const account = selected ?? save(dir, randomUUID(), input.name ?? '', input.photo);
+  if (!account.name.trim()) throw new WorkforceError('bad_request', 'Add your name to this profile first.');
+  if (selected && !existsSync(profileFile(dir, selected.id))) save(dir, selected.id, selected.name, selected.photo);
+  const id = nextCompanyId(readdirSync(dir));
+  const folder = path.join(dir, id);
+  mkdirSync(folder);
+  writeAtomic(binding(folder), JSON.stringify({ id: account.id, company }));
+  return id;
+}
+
+/** Keep the existing name field as a compatibility view for company members and prompts.
+ * Only explicit profile saves fan out; editing company settings cannot rename a profile. */
+export function followProfile(app: App, apply: (name: string, company?: string) => void, failed: () => void): () => void {
+  if (!app.companies) return () => {};
+  const id = localId(app.dataDir);
+  if (!id) return () => {};
+  const file = profileFile(app.companies.dir, id);
+  const refresh = () => {
+    try {
+      if (!existsSync(file) || !existsSync(binding(app.dataDir))) return;
+      const account = localProfile(app);
+      if (account?.id === id) apply(account.name, read(binding(app.dataDir)).company);
+    } catch { failed(); }
+  };
+  refresh();
+  watchFile(file, { persistent: false, interval: 1500 }, refresh);
+  return () => unwatchFile(file, refresh);
+}

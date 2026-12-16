@@ -1,10 +1,13 @@
 // A person's page: the shared profile and, for whoever may manage people, what they may do – each change saved where it
 // stands. Removing a device or a person asks once.
-// Owns: the person route and these settings. Never: adds or invites anyone, creates a chat.
-import { useEffect } from 'preact/hooks';
+// Your own entry also has "Add a device" (opens the small window of settings/AddPanel.tsx).
+// Owns: the person route and these settings. Never: invites a new person, creates a chat.
+import { useEffect, useState } from 'preact/hooks';
 import type { Person, PersonRole, PersonScopes } from '../../shared/model/people.ts';
 import { hasJoined, CEO_SCOPES } from '../../shared/model/people.ts';
-import { Button, EmptyState, Select, Spinner } from '../lib/ui.tsx';
+import { Button, EmptyState, Icon, Select, Spinner } from '../lib/ui.tsx';
+import { AddPanel } from '../settings/AddPanel.tsx';
+import { ADD_DEVICE_ROW } from '../settings/connect-text.ts';
 import { Header, backCell } from '../lib/header.tsx';
 import { confirm } from '../lib/dialog.tsx';
 import { agentName, agents, isMobile, loaded, settings } from '../lib/store.ts';
@@ -34,9 +37,24 @@ export function PersonView({ personId }: { personId: string }) {
           {!person && (waiting || can('people.list')) ? (waiting ? <Spinner /> : <EmptyState>This person is not in the organisation.</EmptyState>)
             : <Profile key={personId} member={{ kind: 'person', id: personId }}>
               {manage && <PersonSettings person={person} />}
+              {person?.owner && can('remote.state') && <AddDevice />}
             </Profile>}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** On your own entry: "+" opens the small window with My ID and its QR for another device of yours (settings/AddPanel.tsx). */
+function AddDevice() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div class="profile-divider">
+      <div class="profile-row profile-field">
+        <span>{ADD_DEVICE_ROW}</span>
+        <Button variant="ghost" aria-label="Add a device" onClick={() => setOpen(true)}><Icon name="plus" size={16} /> Add a device</Button>
+      </div>
+      {open && <AddPanel kind="device" onClose={() => setOpen(false)} />}
     </div>
   );
 }

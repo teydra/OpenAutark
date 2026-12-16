@@ -5,8 +5,8 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signal } from '@preact/signals';
-import { answerTaken, appAccepted, mayAnswer, stillRinging, type RingFacts } from '../../../src/ui/calls/accepted-call.ts';
-import type { LiveCall } from '../../../src/shared/model/call.ts';
+import { takeRing, appAccepted, mayAnswer, stillRinging, type RingFacts } from '../../../src/ui/calls/accepted-call.ts';
+import { RING_MS, type LiveCall } from '../../../src/shared/model/call.ts';
 import { ringingHere } from '../../../src/ui/chat/call/call-notices.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 
@@ -63,13 +63,13 @@ test('an accepted ring has no card, line or tone here while the row still says r
   const shown = (callId: string) => ringingHere([{ ...liveRing, callId }], { now: Date.now(), talking: () => false }).length; // the line and the tone read this
   assert.equal(shown('c1'), 1);
   app('c1');
-  const answer = mayAnswer('c1', signal([ring()]), waits);
+  const answer = takeRing('c1', () => mayAnswer('c1', signal([ring()]), waits));
   assert.equal(shown('c1'), 0, 'asking the app: the ring is already taken');
-  assert.equal(await answer, true);
+  await answer;
   assert.equal(shown('c1'), 0, 'answered, the row still ringing until the voice stands: no second ring screen');
   resetNativePort();
   app('c2'); // another phone accepted, or a bare address: no answer, the ring shows as before
-  assert.equal(await mayAnswer('c3', signal([ring({ callId: 'c3' })]), waits), false);
+  await takeRing('c3', () => mayAnswer('c3', signal([ring({ callId: 'c3' })]), waits));
   assert.equal(shown('c3'), 1, 'given back');
 });
 
@@ -77,9 +77,29 @@ test('an answer that did not get into the call gives the ring back; one that did
   const liveRing: LiveCall = { callId: 'c4', rowId: 'm4', conversationId: 'ch4', state: 'ringing', until: Date.now() + 30_000 };
   const shown = () => ringingHere([liveRing], { now: Date.now(), talking: () => false }).length;
   app('c4');
-  assert.equal(await mayAnswer('c4', signal([ring({ callId: 'c4' })]), waits), true);
-  await answerTaken('c4', async () => undefined, () => true);
-  assert.equal(shown(), 0, 'in the call: the row may still say ringing, no second ring screen');
-  await answerTaken('c4', async () => { throw new Error('microphone refused'); }, () => false);
+  await assert.rejects(takeRing('c4', async () => {
+    assert.equal(await mayAnswer('c4', signal([ring({ callId: 'c4' })]), waits), true);
+    throw new Error('microphone refused');
+  }), /microphone refused/);
   assert.equal(shown(), 1, 'not in the call: its card shows again for another tap');
+  await takeRing('c4', async () => true);
+  assert.equal(shown(), 0, 'in the call: the row may still say ringing, no second ring screen');
+  const later = Date.now() + RING_MS;
+  assert.equal(ringingHere([{ ...liveRing, until: later + 1000 }], { now: later, talking: () => false }).length, 1, 'a successful tap expires after a ring lifetime');
+});
+
+test('manual answer silences every surface while pending, ignores a second tap and gives a failed ring back', async () => {
+  const callId = 'manual';
+  const liveRing: LiveCall = { callId, rowId: 'm', conversationId: 'ch', state: 'ringing', until: Date.now() + 30_000 };
+  const shown = () => ringingHere([liveRing], { now: Date.now(), talking: () => false }).length;
+  const wait = Promise.withResolvers<boolean>();
+  let attempts = 0;
+  const answer = () => takeRing(callId, () => { attempts++; return wait.promise; });
+  const a = answer();
+  const b = answer();
+  assert.equal(shown(), 0, 'pending on the card also silences the notice and tone');
+  wait.resolve(false);
+  await Promise.all([a, b]);
+  assert.equal(attempts, 1, 'a second tap cannot answer the same ring again');
+  assert.equal(shown(), 1, 'the microphone failed: another tap can still answer');
 });

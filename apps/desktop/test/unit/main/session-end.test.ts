@@ -4,7 +4,7 @@
 // entry) receives 'session-end' also while the person's window is closed to the tray, and every
 // BrowserWindow reports it too; the mark {state:'quit', by:'system'} is on disk at once, the quit that
 // follows keeps it, and the next launcher start resumes without counting an unexpected end. B-080 wave 3: the same moment
-// writes one main.log line at once (sessionEnded, main-log.ts lineNow), so a restart does not read like a crash.
+// writes one main.log line at once (desktopStop, main-log.ts lineNow), so a restart does not read like a crash.
 // Owns: these assertions only. Never: Electron or the real profile.
 
 import { test, after } from 'node:test';
@@ -14,7 +14,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { RunStateMarks, decideLaunch, readRunState, writeRunState } from '../../../src/main/launcher.ts';
-import { SESSION_END_LINE, sessionEnded, watchSessionEnd, type SessionEndElectron } from '../../../src/main/session-end.ts';
+import { stopHarness } from './stop-harness.ts';
+import { SESSION_END_LINE } from '../../../src/main/shutdown.ts';
+import { watchSessionEnd, type SessionEndElectron } from '../../../src/main/session-end.ts';
 import { openMainLog } from '../../../src/main/main-log.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-session-end-'));
@@ -99,28 +101,35 @@ test('the system mark is on disk at once, survives the quit that follows, and th
   assert.equal(detached.write?.ends, undefined, 'no unexpected end counted by the detached start either');
 });
 
-test('B-080 wave 3: the end of the session writes its main.log line at once – the quit mark first, as before', () => {
+test('hidden and visible session-end plus before-quit mark, log, say goodbye and drain only once', async () => {
   const dir = path.join(tmp, 'session-line');
-  const now = Date.UTC(2026, 10, 8, 18, 39);
-  writeRunState(dir, { state: 'running', at: now - 60_000, pid: 5 });
-  const marks = new RunStateMarks(dir, undefined, () => now);
   const log = openMainLog(path.join(dir, 'logs'));
   const f = fakes('win32');
-  watchSessionEnd(f.electron, sessionEnded(marks, log));
-  f.windows[0].events.emit('session-end', { reasons: ['shutdown'] });
-  // Read in the same tick: nothing waits for a stream to flush.
-  assert.deepEqual(readRunState(dir), { state: 'quit', by: 'system', at: now });
-  const text = readFileSync(path.join(dir, 'logs', 'main.log'), 'utf8');
-  assert.match(text, /^\d{4}-\d{2}-\d{2}T[\d:.]+Z \[main\] the system ends the session \(restart, shutdown or sign-out\)\n$/);
-  assert.equal(SESSION_END_LINE, 'the system ends the session (restart, shutdown or sign-out)');
-  log.close();
+  const q = stopHarness(dir, { log });
+  watchSessionEnd(f.electron, () => q.stop.requestStop('system'));
+  const browser = new EventEmitter();
+  f.app.emit('browser-window-created', {}, browser);
+  browser.emit('query-session-end');
+  assert.equal(q.writes(), 0);
+  f.windows[0].events.emit('session-end');
+  browser.emit('session-end');
+  q.stop.beforeQuit(q.event);
+  // All three effects must already have happened in this tick. Windows may never send before-quit.
+  assert.deepEqual(readRunState(dir), { state: 'quit', by: 'system', at: 1 });
+  const file = path.join(dir, 'logs', 'main.log');
+  assert.equal(readFileSync(file, 'utf8').split(SESSION_END_LINE).length, 2);
+  assert.ok(q.calls.includes('session-end'));
+  await q.done;
+  assert.equal(q.writes(), 1);
+  assert.deepEqual(q.calls.filter(c => ['session-end', 'quit', 'stop', 'helper', 'finished'].includes(c)), ['session-end', 'stop', 'finished']);
 });
 
-test('the end of the session sends the goodbye after the mark – Windows sends no before-quit then – and one that fails stops nothing', () => {
-  const order: string[] = [];
-  const marks = { quit: () => { order.push('mark'); } };
-  const log = { lineNow: () => { order.push('line'); } };
-  sessionEnded(marks, log, () => { order.push('goodbye'); return Promise.reject(new Error('the runtime is gone')); })();
-  assert.deepEqual(order, ['mark', 'line', 'goodbye']);
-  assert.doesNotThrow(() => sessionEnded(marks, log, () => { throw new Error('no link'); })());
+test('a session-end goodbye that throws or rejects does not interrupt the stop', async () => {
+  for (const bye of [() => { throw new Error('no link'); }, () => Promise.reject(new Error('gone'))]) {
+    const q = stopHarness(tmp, { bye });
+    q.stop.requestStop('system');
+    await q.done;
+    assert.ok(q.calls.includes('stop'));
+    assert.ok(q.lines.some(line => line.includes('bye')));
+  }
 });

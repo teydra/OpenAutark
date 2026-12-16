@@ -7,11 +7,10 @@
 import { computed, signal } from '@preact/signals';
 import type { ConversationSummary, Member } from '../../shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../shared/voice/conversation.ts';
-import { profilePartner } from '../team/profile-model.ts';
 import { navigate } from './router.ts';
 import { conversationMap, shownConversationId } from './store.ts';
 
-export type ChatPanel = 'details' | 'profile';
+export type ChatPanel = 'details';
 
 /** Which chats show Group info in their details panel. */
 export const showsGroupInfo = (chat: Pick<ConversationSummary, 'task' | 'settings'>): boolean => !chat.task && !chat.settings.direct;
@@ -31,7 +30,7 @@ function perChat<T>(key: string, valid: (value: unknown) => value is T) {
   return { kept, set };
 }
 
-const panels = perChat('wf.chatPanels', (value): value is ChatPanel => value === 'details' || value === 'profile');
+const panels = perChat('wf.chatPanels', (value): value is ChatPanel => value === 'details');
 const areas = perChat('wf.chatAreas', (value): value is true => value === true);
 
 /** Side panel of the open chat (remembered per chat on this device). */
@@ -39,7 +38,7 @@ export const chatPanel = computed<ChatPanel | null>(() => {
   const id = shownConversationId.value;
   const panel = id && panels.kept.value[id];
   const chat = id ? conversationMap.value.get(id) : undefined;
-  return panel && chat && (panel === 'profile') === !!profilePartner(chat) ? panel : null;
+  return panel && chat ? panel : null;
 });
 
 export function setChatPanel(conversationId: string, panel: ChatPanel | null): void {
@@ -49,7 +48,7 @@ export function setChatPanel(conversationId: string, panel: ChatPanel | null): v
 /** Members share one profile push. The source entry already remembers its own details panel. */
 export function openMemberProfile(chat: ConversationSummary, member: Member): void {
   const profile = member.kind === 'agent' ? { agentId: member.memberId } : { personId: member.memberId };
-  const fromGroupInfo = showsGroupInfo(chat) && shownConversationId.peek() === chat.id && chatPanel.peek() === 'details';
+  const fromGroupInfo = !chat.task && shownConversationId.peek() === chat.id && chatPanel.peek() === 'details';
   navigate({ view: 'team', ...profile }, { fromGroupInfo });
 }
 

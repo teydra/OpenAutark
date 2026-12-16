@@ -12,10 +12,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { attachRelogin } from '../../../src/runtime/accounts/failure.ts';
 import { CliHomes, readNote, signedOut } from '../../../src/runtime/accounts/cli-homes.ts';
+import { profileLogins } from '../../../src/runtime/root/profiles.ts';
+import { LOCAL_PROFILE_FILE, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { harness, row } from './harness.ts';
 
 const credentials = (refresh: string, expiresAt = 1_793_900_000_000) => JSON.stringify({ claudeAiOauth: { accessToken: `a-${refresh}`, refreshToken: refresh, expiresAt, scopes: [], subscriptionType: 'max' } });
@@ -149,4 +151,57 @@ test('signing out in one company signs the one login out for both: no linked PC\
   second.answers.set('acc_lena', { state: 'ok', plan: 'max' }); // the person signs in again (in either company)
   await second.service.check('acc_lena');
   assert.equal(signedOut.has(first.db, first.service.get('acc_lena')!), false, 'a working login ends the mark for both');
+});
+
+test('older company homes: only other companies of this local profile, read-only until Use', async (t) => {
+  const { root, logins } = pc(t);
+  const first = path.join(root, 'first');
+  const dataDir = path.join(root, 'company-2');
+  const app = { dataDir, companies: { dir: root, first } };
+  const make = (data: string, id: string) => {
+    const home = path.join(data, 'accounts', 'claude', id);
+    mkdirSync(home, { recursive: true });
+    writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ profile: { company: 'Studio' } }));
+    writeFileSync(path.join(home, '.autark-login.json'), JSON.stringify({ email: id + '@example.com' }));
+    writeFileSync(path.join(home, '.credentials.json'), credentials('test-' + id));
+    return home;
+  };
+  const dir = make(first, 'acc_first');
+  // A pre-profile home can predate Autark's own sign-in note.
+  const unnoted = path.join(first, 'accounts', 'claude', 'acc_older');
+  mkdirSync(unnoted);
+  writeFileSync(path.join(unnoted, '.credentials.json'), credentials('old'));
+  writeFileSync(path.join(unnoted, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'older@example.com' } }));
+  make(dataDir, 'acc_here');
+  const separate = path.join(root, 'company-3');
+  make(separate, 'acc_separate');
+  writeFileSync(path.join(separate, LOCAL_PROFILE_FILE), JSON.stringify({ id: '00000000-0000-0000-0000-000000000003' }));
+  const gone = path.join(root, 'company-4');
+  make(gone, 'acc_gone');
+  writeFileSync(path.join(gone, REMOVED_FILE), '');
+  const other = path.join(root, 'company-5');
+  make(other, 'acc_other');
+  make(other, 'default'); // reserved for the CLI's actual default home
+  const linked = path.join(root, 'company-6');
+  mkdirSync(linked);
+  writeFileSync(path.join(linked, 'settings.json'), '{}');
+  symlinkSync(path.join(separate, 'accounts'), path.join(linked, 'accounts'), 'junction');
+  assert.equal(profileLogins(app), logins);
+  const h = harness({ app, accounts: logins, homeDir: path.join(root, 'user') });
+  h.login.codex = false;
+  const before = readdirSync(first);
+  const report = await h.service.detect();
+  assert.deepEqual(report.found?.map((row) => [row.key, row.company, row.email]).sort(), [
+    ['claude:acc_first', 'Studio', 'acc_first@example.com'], ['claude:acc_older', 'Studio', 'older@example.com'], ['claude:acc_other', 'Studio', 'acc_other@example.com'],
+  ]);
+  assert.ok(!JSON.stringify(report).includes(root), 'no home path');
+  assert.deepEqual(h.repo.list(), []);
+  assert.deepEqual(h.checks, []);
+  assert.deepEqual(readdirSync(first), before, 'no binding or writes in the other company');
+  await h.service.declineFound('claude:acc_first');
+  assert.equal(h.service.lastDetection()?.found?.find((row) => row.key === 'claude:acc_first')?.declined, true);
+  assert.deepEqual(h.repo.list(), []);
+  assert.equal((await h.service.useFound('claude:acc_first')).home, dir);
+  await h.settle();
+  assert.deepEqual(h.checks, ['acc_first']);
 });

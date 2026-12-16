@@ -171,7 +171,8 @@ test('work made inside a thread turn posts no card there and comes from where th
 test('the start-up sweep sees a person\'s unanswered line in a task\'s thread', () => {
   const h = setup();
   threadOf(h.s, h.mine.id);
-  h.chats.send({ conversationId: h.mine.id, authorId: HUMAN_ID, body: 'Is it done?', deliver: false });
+  h.services.delivery = { onMessage() {} }; // cut after the message committed, before routing
+  h.chats.send({ conversationId: h.mine.id, authorId: HUMAN_ID, body: 'Is it done?' });
   h.clear();
   assert.equal(h.delivery.recover(), 1);
   assert.deepEqual(h.wakeRows().map((row) => [row.agent_id, row.task_id]), [['ag_tom', h.mine.id]]);

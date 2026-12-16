@@ -15,7 +15,7 @@ import { _electron as electron } from 'playwright-core';
 import { assertNoReplacement } from './lib/restore-checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 // Opening the database can change SQLite's journal mode and statistics. Compare the stored rows.
 function assertOldData(profile) {

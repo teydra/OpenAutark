@@ -10,7 +10,8 @@
 // injected).
 
 import { IPC } from '../shared/api/desktop.ts';
-import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, IpcResult, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
+import type { AgentFolderChoice, BrokerStatus, BubbleCall, BubbleHandleState, BubbleHandleStep, BubbleHome, IpcResult, PickKind, RuntimeStatus, TitleBarLayout } from '../shared/api/desktop.ts';
+import { bubbleHomeOf } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
 import * as args from './ipc-args.ts';
 import { externalUrl, isTrustedSender } from './security.ts';
@@ -60,6 +61,8 @@ export interface IpcDeps {
   /** 0.3.20: the rail icon pulls the floating bubble out (float-bar.ts handle); its state for the icon. */
   bubbleHandle?(step: BubbleHandleStep): void;
   bubbleState?(): BubbleHandleState;
+  /** 15.12.2026: the icon's middle in the page (or null): the floating dot snaps onto it. */
+  bubbleHome?(at: BubbleHome | null): void;
   /** 01.12.2026: the desktop broker in Settings (broker-setup.ts): its state, and the person's "Set up". */
   broker?: { status(): BrokerStatus; setUp(): BrokerStatus };
   log?(line: string): void;
@@ -183,6 +186,7 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   on(IPC.bubbleCall, (_event, call) => deps.bubbleCall?.(bubbleCallOf(call)));
   on(IPC.bubbleHandle, (_event, step) => { if (step === 'pull' || step === 'move' || step === 'drop' || step === 'park' || step === 'press') deps.bubbleHandle?.(step); });
   handle(IPC.bubbleStateGet, async () => deps.bubbleState?.() ?? { available: false, out: false });
+  on(IPC.bubbleHome, (_event, at) => deps.bubbleHome?.(bubbleHomeOf(at)));
 
   // 01.12.2026: the desktop broker. "Set up" takes no arguments: main asks the person again before Windows is asked.
   handle(IPC.brokerGet, async () => deps.broker?.status() ?? { state: 'unavailable' });

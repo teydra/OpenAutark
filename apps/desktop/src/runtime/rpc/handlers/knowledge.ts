@@ -1,4 +1,4 @@
-// RPC handlers: knowledge (the paged list – skill agent-duplicate reads an agent's notes with it – and forget; memory
+// RPC handlers: knowledge (the paged list – skill agent-duplicate reads an agent's notes with it; memory
 // is files, written with the memory tools and the file tab), skills (list/open/save/delete) and modes (list; CTX8:
 // save/delete the person's own modes).
 // Owns: param checks and the knowledge list cursor (a numeric offset as string).
@@ -6,14 +6,11 @@
 // Tiers: the knowledge list, skills.list and modes with 'chat'; skills.open (one copy's text by id) with 'settings' on a
 // secure transport; skills.save with 'manage'; skills.delete, modes.save and
 // modes.delete (CTX8; the mode library validates the fields) with 'manage' on a secure transport – Settings › Skills &
-// memory on the owner's own phone (16.11.2026), whose pane edits the same folders; knowledge.forget (permanent, needs
-// confirm: true) stays owner-only.
+// memory on the owner's own phone (16.11.2026), whose pane edits the same folders.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { KnowledgeKind, KnowledgeListFilter, KnowledgeScope } from '../../../shared/model/knowledge.ts';
-import {
-  bad, id, input, notFound, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text,
-} from '../params.ts';
+import { bad, input, notFound, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import { LIMITS, MODE_CATEGORIES, MODE_QUALIFIED_TIERS, MODE_TIERS, MODE_WORKSPACES } from '../../modes/service.ts';
 
@@ -64,20 +61,6 @@ export function register(table: HandlerTable): void {
     const rows = await ctx.services.knowledge.list(filter);
     return { items: rows.slice(0, limit), ...(rows.length > limit ? { next: String(offset + limit) } : {}) };
   });
-  // Owner only: deletes the note's file. Without confirm: true nothing happens.
-  table.add('knowledge.forget', { agent: 'open', secure: true, params: {
-    type: 'object',
-    description: 'forget permanently – deletes the memory note. Owner only; `confirm` must be true.',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 }, confirm: { type: ['boolean', 'null'] } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const itemId = id(o);
-    if (o.confirm !== true) bad('confirm', 'true (forgetting cannot be undone)');
-    const ids = ctx.services.knowledge.forget(itemId).ids;
-    return { ok: true, ids };
-  });
-
   // ---------------------------------------------------------------- skills & modes
   table.add('skills.list', { agent: 'open', params: {
     type: 'object',

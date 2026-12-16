@@ -2,18 +2,16 @@
 // SKILL.md, then it opens in the file tab, where the person or the AI writes the rest) and the modes (modes.list): every mode
 // with where it comes from and what it is for; a mode of the person or an agent is a file <data>/modes/<key>.md and opens in the
 // file tab, right click deletes it (a built-in of the same key comes back). Agents choose their mode themselves.
-// Owns: this group and that dialog. Never: edits a mode's text or a built-in mode.
+// Owns: this group and that form. Never: edits a mode's text or a built-in mode.
 
 import { useState } from 'preact/hooks';
-import { Dialog, DialogActions } from '../lib/dialog.tsx';
-import { confirm } from '../lib/ui.tsx';
-import { useContextMenu } from '../lib/context-menu.tsx';
+import { DialogActions } from '../lib/dialog.tsx';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { Button } from '../lib/ui.tsx';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { openFileTab } from '../workspace/file-tabs.ts';
-import { act, Group, Row, useAsync, useBusy } from './controls.tsx';
+import { Group, Row, useAsync, useBusy, useInline } from './controls.tsx';
 import { joined, openInTab } from './open-file.ts';
 
 /** A skill's name as its folder takes it: lower-case letters, digits and hyphens (pure). */
@@ -21,7 +19,8 @@ export const skillFolderName = (typed: string): string => typed.trim().toLowerCa
 
 const valueOf = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
-function NewSkillForm(props: { onClose: () => void; onCreated: () => void }) {
+/** Skills' New skill form, in the Skills group (InlineForm). */
+export function NewSkillForm(props: { onClose: () => void; onCreated: () => void }) {
   const [name, setName] = useState('');
   const [about, setAbout] = useState('');
   const [error, setError] = useState('');
@@ -53,38 +52,18 @@ function NewSkillForm(props: { onClose: () => void; onCreated: () => void }) {
   );
 }
 
-/** The head action of Skills and its dialog. */
-export function NewSkill(props: { onCreated: () => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" class="button ghost small" aria-haspopup="dialog" onClick={() => setOpen(true)}>New skill</button>
-      <Dialog open={open} onClose={() => setOpen(false)} title="New skill" width={520} class="secret-edit anchored">
-        {open && <NewSkillForm onClose={() => setOpen(false)} onCreated={props.onCreated} />}
-      </Dialog>
-    </>
-  );
-}
-
 const modeLine = (mode: ModeInfo): string => [mode.source === 'user' ? (mode.overrides ? 'Yours, in place of the built-in one' : 'Yours') : 'Built-in', mode.description].filter(Boolean).join(' · ');
 
 function ModeRow(props: { mode: ModeInfo; root: string; onChanged: () => void }) {
   const { mode } = props;
+  const inline = useInline();
   const file = joined(props.root, `modes/${mode.key}.md`);
-  const remove = async () => {
-    const body = mode.overrides ? 'The built-in mode of this name comes back.' : 'Its file is deleted.';
-    if (await confirm({ title: `Delete ${mode.name}?`, body, confirmLabel: 'Delete', danger: true })) await act(async () => { await rpc.call('modes.delete', { key: mode.key }); props.onChanged(); }, 'Could not delete');
-  };
-  const context = useContextMenu(() => [{ items: [{ label: 'Delete', danger: true, onSelect: () => void remove() }] }]);
+  const remove = () => inline.ask({
+    title: `Delete ${mode.name}?`, body: mode.overrides ? 'The built-in mode of this name comes back.' : 'Its file is deleted.', yes: 'Delete',
+    run: async () => { await rpc.call('modes.delete', { key: mode.key }); props.onChanged(); },
+  });
   if (mode.source !== 'user' || !props.root) return <Row label={mode.name} hint={modeLine(mode)} reserve />;
-  return (
-    <button type="button" class="set-row reserve file-open-row" title={file} {...context} onClick={() => openFileTab(file)}>
-      <div class="set-row-text">
-        <div class="set-row-label">{mode.name}</div>
-        <div class="set-row-hint reserved">{modeLine(mode)}</div>
-      </div>
-    </button>
-  );
+  return <Row label={mode.name} hint={modeLine(mode)} reserve title={file} inline={inline} onOpen={() => openFileTab(file)} menu={() => [{ items: [{ label: 'Delete', danger: true, onSelect: remove }] }]} />;
 }
 
 export function ModesGroup() {

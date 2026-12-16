@@ -49,6 +49,7 @@ import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
+import com.teydralab.autark.android.phoneuse.Hotword;
 import com.teydralab.autark.android.phoneuse.DotCall;
 import com.teydralab.autark.android.usage.UsageCount;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -701,8 +702,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> AppNotices.clear(this));
         showIncomingCall();
         optional(this::offerFullScreenCalls);
-        if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); }
-        if (web != null && !setup) { web.onResume(); port.syncFront(true); }
+        if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
+        if (web != null && !setup) { web.onResume(); port.syncFront(true); port.sendHotword(); } // the notice's Off or the microphone's answer changed it
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch

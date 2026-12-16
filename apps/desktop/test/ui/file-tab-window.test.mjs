@@ -394,7 +394,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   const agents = await rpc.call('agents.list');
   await page.evaluate((id) => { location.hash = `#/team/${id}`; }, agents[0].id);
   await page.locator('.agent-view .profile').waitFor();
-  assert.equal(await page.locator('.agent-view .agent-row', { hasText: /SYSTEM\.md|last-prompt\.md/ }).count(), 0);
+  assert.equal(await page.locator('.agent-view .agent-row', { hasText: /SYSTEM\.md|context\.md/ }).count(), 0);
 
   // The chat's area at phone width (its Files row above the composer) is a narrow-layout check of the mobile shell,
   // which B-084 is rebuilding; it belongs with that shell's own window test. The Files feature itself (the not-found

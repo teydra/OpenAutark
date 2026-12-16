@@ -37,35 +37,11 @@ export interface PromptView {
   blocks: TextBlock[];
   /** The placeholders and what they stand for for this agent ("user_name" → "Maria"). */
   values: Record<string, string>;
-  /** The file with what the app sent on the agent's last turn (last-prompt.md), when there is one. */
-  lastPrompt?: string;
-}
-
-/** The text feed as Settings › AI shows it. */
-export interface FeedView {
-  /** This app's version (a text from the feed names the versions it is for). */
-  app: string;
-  checkedAt?: number;
-  okAt?: number;
-  /** Why the last look failed (what is here stays in use). */
-  error?: string;
-  /** The feed is off in this version, and why (no look happens; only an app update turns it on). */
-  off?: string;
-  /** Texts from the feed in use now (newer than the app's own). */
-  texts: Array<{ rel: string; v: number }>;
-  /** Tasks from Autark: given to the Manager (when), or waiting. */
-  tasks: Array<{ rel: string; date: string; title: string; given?: number }>;
 }
 
 declare module '../api/methods.ts' {
   interface Methods {
     // ----------------------------------------------------------------- AI texts
-    /** The text feed's state. */
-    'texts.feed': { params: void; result: FeedView };
-    /** Looks at the feed now (also within its 10 minutes), then its state. */
-    'texts.check': { params: void; result: FeedView };
-    /** The company's texts: the standard "How I work" and the language agreement, each with its level. */
-    'texts.company': { params: void; result: TextBlock[] };
     /** Writes the company's own copy of a text (`text: null`: removes it – the standard stands again). */
     'texts.setCompany': { params: { id: string; text: string | null }; result: TextBlock };
     /** An agent's system prompt as it reads it now, with its editable texts. */

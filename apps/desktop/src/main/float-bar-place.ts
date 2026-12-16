@@ -40,6 +40,15 @@ export function dotFromTab(tab: Rect, area: Rect): Rect {
   return inside({ x: left ? area.x + 8 : area.x + area.width - DOT - 8, y: tab.y + (TAB_H - DOT) / 2, width: DOT, height: DOT }, area);
 }
 
+/**
+ * Owner 15.12.2026 ("wenn es dann ziemlich ähnlich drüber ist … wird es dann dahin gezogen"): the dot whose middle is
+ * within `snap` of its home spot (the sidebar icon's middle) sits exactly on it; otherwise null.
+ */
+export function snapHome(dot: Rect, home: { x: number; y: number } | null, snap: number): Rect | null {
+  if (!home || Math.hypot(dot.x + dot.width / 2 - home.x, dot.y + dot.height / 2 - home.y) > snap) return null;
+  return { x: Math.round(home.x - DOT / 2), y: Math.round(home.y - DOT / 2), width: DOT, height: DOT };
+}
+
 /** The panel (or the call pill: `look`) opens from the dot towards the middle of the screen, fully inside the work area. */
 export function panelAt(dot: Rect, area: Rect, look: 'panel' | 'call' = 'panel'): Rect {
   const { width, height } = sizeOf(look);

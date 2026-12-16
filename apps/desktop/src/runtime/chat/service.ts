@@ -47,6 +47,7 @@ import { reclaimerOf } from '../files/cleanup.ts';
 import { ConversationRepo } from './conversation-repo.ts';
 import { createConversation } from './create.ts';
 import { ingressSnapshot } from '../store/run-initiator.ts';
+import { queueDelivery } from './delivery-recovery.ts';
 import { plainInitiatorMessage } from './delivery-initiator.ts';
 import { childrenOf } from './children.ts';
 import {
@@ -229,6 +230,7 @@ export class ChatServiceImpl implements ChatService {
       }
       message.seq = this.convs.nextSeq(conversation.id, now, { quiet: message.silent }); // a silent line moves no row in the list
       const inserted = this.msgs.insert(message);
+      if (inserted && input.deliver !== false && message.kind === 'text') queueDelivery(this.s.db, message.id);
       // A human who writes has read the chat; an agent has only "seen" its own line when it
       // was caught up before (its cursor is otherwise advanced by the turn integration).
       if (authorKind === 'human') this.convs.advanceRead(conversation.id, input.authorId, message.seq);
@@ -373,7 +375,7 @@ export class ChatServiceImpl implements ChatService {
 
   private deliver(message: Message, evidence?: WakeInitiatorEvidence): void {
     try {
-      this.s.delivery?.onMessage(message, evidence);
+      this.s.delivery?.onMessage(message, evidence, 'queued');
     } catch (error) {
       this.s.log?.error('delivery failed', { messageId: message.id, error: String(error) });
     }

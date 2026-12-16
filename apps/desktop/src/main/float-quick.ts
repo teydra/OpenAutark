@@ -1,0 +1,78 @@
+// The PC bubble's quick area (CEO 15.12.2026: "vielleicht kann man dieses Menü besser machen, auch irgendwie mit dem Handy
+// synchron halten"): the panel head's arrow shows the phone's quick area – the same rows, order and words as
+// android phoneuse/BubbleQuick.java + TodoButton.renderQuick: "Important", the chats with important unread news (newest
+// first, at most QUICK_MAX, "● title · words"), "… and N more in the chats" or "Nothing important unread.", then "Tasks".
+// The phone-only rows (lock screen, phone audio) stay on the phone. A tap on a line opens that chat, the chats or Tasks.
+// Owns: the lines from chats.list and messages.list. Never: marks anything read or keeps what it read.
+
+import type { NavigateRequest } from '../shared/api/desktop.ts';
+import type { FloatRpc } from './float-bar.ts';
+
+/** The words both bubbles say (the phone's are pinned to these by test/unit/main/float-quick.test.ts). */
+export const QUICK_WORDS = {
+  important: 'Important', tasks: 'Tasks', none: 'Nothing important unread.', loading: 'Loading …',
+  failed: 'Not available right now.', to: 'To: Your tasks', show: 'Show details', hide: 'Hide details',
+} as const;
+export const quickMore = (count: number): string => `… and ${count} more in the chats`;
+export const QUICK_MAX = 3; // BubbleQuick.MAX
+const PAGE = 40; // BubbleQuick.PAGE
+const LINE_MAX = 140; // BubbleQuick.LINE_MAX
+
+/** One line of the area: a heading, a line to tap (go: 'chat:<id>', 'chats' or 'tasks') or a plain one. */
+export interface QuickLine { text: string; kind: 'head' | 'row' | 'link'; go?: string }
+
+type Raw = Record<string, unknown>;
+const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+const list = (value: unknown): Raw[] => (Array.isArray(value) ? value.filter((each): each is Raw => !!each && typeof each === 'object') : []);
+
+/** chats.list's answer: the chats with important unread news, not archived, newest first. */
+export function importantChats(chats: unknown): { id: string; title: string; at: number; preview: string | null }[] {
+  return list(chats).filter((chat) => typeof chat.id === 'string' && chat.id && chat.archivedAt == null && num(chat.importantUnread) > 0)
+    .map((chat) => {
+      const last = chat.lastPreview && typeof chat.lastPreview === 'object' ? chat.lastPreview as Raw : {};
+      return { id: chat.id as string, title: typeof chat.title === 'string' ? chat.title.trim() : '', at: Math.max(num(chat.lastMessageAt), num(last.at)), preview: typeof last.text === 'string' ? last.text : null };
+    })
+    .sort((a, b) => b.at - a.at);
+}
+
+/** The words of the newest important message someone else wrote (no status or streaming line), or null. */
+export function newestImportant(messages: unknown): string | null {
+  const found = list(messages).filter((m) => m.priority === 'important' && m.silent !== true && m.kind !== 'status' && m.authorKind !== 'human' && m.state !== 'streaming')
+    .sort((a, b) => num(b.seq) - num(a.seq))[0];
+  return typeof found?.body === 'string' ? found.body : null;
+}
+
+/** A message's words as one short line: no code, no Markdown marks, one space between words (BubbleQuick.line). */
+export function oneLine(body: string | null): string {
+  if (!body) return '';
+  const text = body.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '').replace(/[*_`~]+/g, '').replace(/\s+/g, ' ').trim();
+  return text.length <= LINE_MAX ? text : `${text.slice(0, LINE_MAX - 1).trim()}…`;
+}
+
+/** Where a tapped line goes in the app (null: nowhere). */
+export function quickTarget(go: string): NavigateRequest | null {
+  if (go.startsWith('chat:') && go.length > 5) return { conversationId: go.slice(5) };
+  return go === 'tasks' || go === 'chats' ? { view: go } : null;
+}
+
+/** The area's lines from the PC's own answers (a failed call says so in one line). */
+export async function quickLines(rpc: FloatRpc): Promise<QuickLine[]> {
+  const lines: QuickLine[] = [{ text: QUICK_WORDS.important, kind: 'head' }];
+  try {
+    const all = await rpc.call('chats.list', {});
+    const chats = importantChats(all).slice(0, QUICK_MAX);
+    const count = list(all).reduce((sum, chat) => sum + (chat.archivedAt == null ? Math.max(0, num(chat.importantUnread)) : 0), 0); // BubbleQuick.count
+    for (const chat of chats) {
+      const messages = await rpc.call('messages.list', { conversationId: chat.id, limit: PAGE }).catch(() => null);
+      const words = oneLine(newestImportant(messages) ?? chat.preview);
+      lines.push({ text: `● ${chat.title && words ? `${chat.title} · ${words}` : chat.title || words}`, kind: 'row', go: `chat:${chat.id}` });
+    }
+    if (!chats.length) lines.push({ text: QUICK_WORDS.none, kind: 'row' });
+    if (count > chats.length) lines.push({ text: quickMore(count - chats.length), kind: 'row', go: 'chats' });
+  } catch {
+    lines.push({ text: QUICK_WORDS.failed, kind: 'row' });
+  }
+  lines.push({ text: QUICK_WORDS.tasks, kind: 'link', go: 'tasks' });
+  return lines;
+}

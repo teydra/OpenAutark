@@ -10,22 +10,28 @@
 // the owner's + → × of feedback FCMWNSOZ 20.11.2026, this panel has no +) and Send takes its words along.
 // Owner 18.11.2026: holding the dot (HOLD_MS without moving) is the quick task – the screen at the hold's start, the
 // words while held, sent at the release (act 'hold' then 'quick'); without a microphone the hold opens the panel.
-// Owner 19.11.2026: a right-click anywhere asks main for the menu (act 'menu': Open Autark, Hide bubble); while the app's
+// CEO 15.12.2026: no pop-up menu – a right-click does nothing; the dot's × puts it away (act 'hide'). While the app's
 // page holds a call the dot is the call pill – a live mark and who, Open (the app at that chat) and End (act 'hangup') –
-// and a folded tab shows the call by its colour.
+// and a folded tab shows the call by its colour. CEO 15.12.2026: the panel is the phone's quick area – head [details arrow]
+// [To: Your tasks] [call] [×], input [screenshot] [text] [mic] [send]; the arrow shows the same rows as the phone (float-quick.ts).
 // Owns: the look and the input of the button. Never: talks to anything but its own /act, keeps text or audio after a
 // post, or loads anything from outside.
 
 import { microphoneConstraints, openCapture } from '../shared/voice/capture.ts';
 import { pcm16Bytes, pcm16Wav, resample } from '../shared/voice/wav.ts';
+import { BUBBLE_BG, markSvg } from '../shared/brand/autark-mark.ts';
+import { QUICK_WORDS } from './float-quick.ts';
+
+/** The dot is the Autark mark on the phone's round colour, as on the phone (owner 15.12.2026: no box with a tick). */
+const MARK = markSvg(22).replace('<svg ', '<svg class="mark" ');
 
 const ICONS: Record<string, string> = {
-  todo: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
   shot: '<path d="M4 8a2 2 0 0 1 2-2h2l2-2h4l2 2h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.5"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   call: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
   send: '<path d="M12 19V5M5 12l7-7 7 7"/>',
-  fold: '<path d="M15 6l-6 6 6 6"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   app: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
   end: '<path d="M3 15c5-4.5 13-4.5 18 0l-2.5 2.5-3.5-1.5v-2.5a10 10 0 0 0-6 0V16l-3.5 1.5z"/>',
@@ -42,11 +48,13 @@ button:focus-visible { outline: 2px solid #7aa7ff; }
 button.on { color: #ff6b6b; }
 button.go { background: #3d6df2; color: #fff; }
 button.go:hover { background: #4f7bf5; }
-#dot { position: fixed; inset: 0; border-radius: 50%; background: rgba(28,28,32,.88); border: 1px solid rgba(255,255,255,.18); display: grid; place-items: center; cursor: grab; touch-action: none; }
-#dot svg { width: 22px; height: 22px; }
+#dot { position: fixed; inset: 0; border-radius: 50%; background: ${BUBBLE_BG}; display: grid; place-items: center; cursor: grab; touch-action: none; }
+svg.mark { width: 22px; height: 22px; stroke: none; }
 #dot.done { background: rgba(46,160,90,.92); }
 #dot.rec { background: rgba(200,40,40,.92); box-shadow: 0 0 0 3px rgba(255,90,90,.45); }
 #dot.busy { opacity: .6; }
+#hide { position: absolute; top: 0; right: 0; width: 16px; height: 16px; border-radius: 50%; background: rgba(0,0,0,.8); color: #fff; font-size: 12px; line-height: 16px; text-align: center; cursor: pointer; opacity: 0; transition: opacity .12s; }
+#dot:hover #hide { opacity: 1; }
 #tab { position: fixed; inset: 0; border-radius: 6px; background: rgba(28,28,32,.75); border: 1px solid rgba(255,255,255,.18); cursor: pointer; touch-action: none; }
 #tab.live { background: rgba(46,160,90,.92); }
 #pill { position: fixed; inset: 0; border-radius: 22px; background: rgba(24,24,28,.95); border: 1px solid rgba(70,200,120,.6); display: flex; align-items: center; gap: 2px; padding: 0 6px 0 12px; }
@@ -58,13 +66,20 @@ button.end { background: #d93a3a; color: #fff; border-radius: 50%; }
 button.end:hover { background: #e5484d; }
 #panel { position: fixed; inset: 0; border-radius: 14px; background: rgba(24,24,28,.95); border: 1px solid rgba(255,255,255,.16); padding: 6px; display: flex; flex-direction: column; gap: 5px; }
 .row { display: flex; align-items: center; gap: 2px; }
-#grip { cursor: grab; touch-action: none; }
+#note { cursor: grab; touch-action: none; padding: 0 4px; }
+#quick { flex: 1; min-height: 0; overflow-y: auto; font-size: 12px; }
+#quick > div { padding: 1px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#quick .q-head { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #9a9a9a; }
+#quick .q-link { color: #9cc0ff; }
+#quick [data-go] { cursor: pointer; }
+#quick [data-go]:hover { background: rgba(255,255,255,.1); }
 .grow { flex: 1; }
 textarea { all: unset; flex: 1; height: 34px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.08); white-space: pre-wrap; overflow-y: auto; user-select: text; font: inherit; }
 textarea::placeholder { color: #9a9a9a; }
 #shots { display: flex; gap: 4px; height: 34px; overflow: hidden; align-items: center; }
 #shots img { height: 32px; width: 52px; object-fit: cover; border-radius: 4px; border: 1px solid rgba(255,255,255,.2); cursor: pointer; }
-#note { font-size: 11px; color: #ffb4a8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+#note { font-size: 12px; color: #cfcfcf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+#note.said { color: #ffb4a8; }
 [hidden] { display: none !important; }
 `;
 
@@ -73,6 +88,7 @@ const icon = (name) => '<svg viewBox="0 0 24 24">' + ICONS[name] + '</svg>';
 const $ = (id) => document.getElementById(id);
 let view = { look: 'dot', shots: [], text: '' };
 let busy = false;
+const say = (text) => { const note = $('note'); note.textContent = text || WORDS.to; note.classList.toggle('said', !!text); };
 
 async function act(action) {
   try {
@@ -102,8 +118,19 @@ function render(next) {
     img.onclick = () => act({ act: 'drop', index });
     $('shots').append(img);
   });
-  $('note').textContent = view.note || '';
-  if (view.look === 'panel') setTimeout(() => field.focus(), 0);
+  say(view.note);
+  const quick = view.look === 'panel' && view.quick ? view.quick : null; // the arrow's rows, as on the phone
+  $('quick').hidden = !quick; $('input').hidden = !!quick; $('shots').hidden = !!quick;
+  const details = $('details'); details.innerHTML = icon(quick ? 'down' : 'up'); // as on the phone: up while closed
+  details.title = quick ? WORDS.hide : WORDS.show; details.setAttribute('aria-label', details.title);
+  $('quick').innerHTML = '';
+  for (const line of quick || []) {
+    const row = document.createElement('div');
+    row.className = 'q-' + line.kind; row.textContent = line.text;
+    if (line.go) { row.dataset.go = line.go; row.setAttribute('role', 'button'); row.onclick = () => act({ act: 'go', to: line.go }); }
+    $('quick').append(row);
+  }
+  if (view.look === 'panel' && !quick) setTimeout(() => field.focus(), 0);
 }
 window.render = render;
 
@@ -161,7 +188,7 @@ function takeState() { // while a take runs the × cancels it
 async function micToggle() {
   if (rec) {
     const current = rec, n = ++takes; rec = null; $('mic').classList.remove('on');
-    $('note').textContent = 'Listening back…';
+    say('Listening back…');
     let done; hearing = { n, done: new Promise((r) => { done = r; }) }; takeState();
     const audio = await current.stop();
     if (hearing && hearing.n === n) {
@@ -173,14 +200,14 @@ async function micToggle() {
     done();
     return;
   }
-  try { rec = await record(); $('mic').classList.add('on'); takeState(); } catch { $('note').textContent = 'No microphone.'; }
+  try { rec = await record(); $('mic').classList.add('on'); takeState(); } catch { say('No microphone.'); }
 }
 /** Throws the running take away, or drops the words still being heard; true when there was one. */
 function cancelTake() {
   if (!rec && !hearing) return false;
   if (rec) { const current = rec; rec = null; $('mic').classList.remove('on'); current.stop().catch(() => {}); }
   if (hearing) { hearing = null; act({ act: 'unhear' }); }
-  $('note').textContent = ''; takeState();
+  say(''); takeState();
   return true;
 }
 function wav(parts, rate) { // always 16 kHz mono PCM16 (a device that refused the rate is resampled), as base64
@@ -214,7 +241,7 @@ async function holdUp() {
 async function post(call) {
   if (busy) return;
   if (rec) await micToggle(); else if (hearing) await hearing.done; // the take's words go along
-  busy = true; $('note').textContent = call ? 'Calling…' : 'Sending…';
+  busy = true; say(call ? 'Calling…' : 'Sending…');
   await act({ act: 'send', text: $('text').value, call });
   busy = false;
 }
@@ -222,17 +249,19 @@ async function post(call) {
 document.addEventListener('DOMContentLoaded', () => {
   for (const b of document.querySelectorAll('[data-icon]')) b.innerHTML = icon(b.dataset.icon);
   draggable($('dot'), () => act({ act: 'open' }), { down: holdDown, up: holdUp });
-  draggable($('grip'), () => { cancelTake(); act({ act: 'close' }); });
+  $('hide').addEventListener('pointerdown', (e) => e.stopPropagation()); // the × is no drag
+  $('hide').onclick = (e) => { e.stopPropagation(); act({ act: 'hide' }); };
+  draggable($('note'), () => {}); // the head's label moves the panel, as the grip did
+  $('details').onclick = () => act({ act: 'details' });
   $('tab').addEventListener('click', () => act({ act: 'unfold' }));
   draggable($('who'), () => act({ act: 'app' }));
   $('app').onclick = (e) => { e.stopPropagation(); act({ act: 'app' }); };
   $('end').onclick = (e) => { e.stopPropagation(); act({ act: 'hangup' }); };
-  document.addEventListener('contextmenu', (e) => { e.preventDefault(); if (e.target !== $('text')) act({ act: 'menu' }); });
+  document.addEventListener('contextmenu', (e) => { if (e.target !== $('text')) e.preventDefault(); }); // no pop-up menu: the × and the panel
   $('shot').onclick = () => act({ act: 'shot' });
   $('mic').onclick = micToggle;
   $('call').onclick = () => post(true);
   $('send').onclick = () => post(false);
-  $('fold').onclick = () => act({ act: 'fold' });
   $('close').onclick = () => { if (!cancelTake()) act({ act: 'close' }); };
   $('text').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); post(false); }
@@ -244,7 +273,7 @@ document.addEventListener('DOMContentLoaded', () => {
 `;
 
 const BODY = `
-<div id="dot" role="button" aria-label="To-do: tap to open, hold to talk and send, drag to move" title="To-do · tap: open · hold: talk and send · drag: move · right-click: hide (Ctrl+Alt+N)" data-icon="todo"></div>
+<div id="dot" role="button" aria-label="To-do: tap to open, hold to talk and send, drag to move" title="To-do · tap: open · hold: talk and send · drag: move · ×, or drop it on its icon in the app: put away (Ctrl+Alt+N)">${MARK}<span id="hide" role="button" aria-label="Put the bubble away" title="Put away (Ctrl+Alt+N brings it back)">×</span></div>
 <div id="tab" role="button" aria-label="Show the to-do button" title="To-do" hidden></div>
 <div id="pill" hidden>
   <div id="who" role="button" aria-label="Open the call in the app"><i class="pulse"></i><span id="name"></span></div>
@@ -253,19 +282,19 @@ const BODY = `
 </div>
 <div id="panel" hidden>
   <div class="row">
-    <button id="grip" data-icon="todo" title="Drag to move · tap to close" aria-label="Close"></button>
-    <button id="shot" data-icon="shot" title="One more screenshot" aria-label="One more screenshot"></button>
-    <button id="mic" data-icon="mic" title="Dictate" aria-label="Dictate"></button>
-    <span id="note" class="grow" role="status"></span>
-    <button id="fold" data-icon="fold" title="Fold to the edge" aria-label="Fold to the edge"></button>
+    <button id="details" data-icon="up" title="${QUICK_WORDS.show}" aria-label="${QUICK_WORDS.show}"></button>
+    <span id="note" class="grow" role="status" title="Drag to move">${QUICK_WORDS.to}</span>
+    <button id="call" data-icon="call" title="Call" aria-label="Call"></button>
     <button id="close" data-icon="close" title="Close" aria-label="Close"></button>
   </div>
-  <div class="row">
+  <div class="row" id="input">
+    <button id="shot" data-icon="shot" title="Attach a screenshot" aria-label="Attach a screenshot"></button>
     <textarea id="text" placeholder="What should be done?" aria-label="What should be done?"></textarea>
-    <button id="call" data-icon="call" title="Call about it" aria-label="Call about it"></button>
-    <button id="send" class="go" data-icon="send" title="Send as a task (Enter)" aria-label="Send as a task"></button>
+    <button id="mic" data-icon="mic" title="Dictate" aria-label="Dictate"></button>
+    <button id="send" class="go" data-icon="send" title="Send task (Enter)" aria-label="Send task"></button>
   </div>
   <div id="shots"></div>
+  <div id="quick" role="list" hidden></div>
 </div>`;
 
 /** The whole page (CSP: only its own inline style and script, fetches to its own origin, images from data: URLs). */
@@ -274,5 +303,5 @@ export function floatPage(): string {
   // The page imports nothing: the shared capture and WAV writer come in as their own source (each is self-contained, see their files).
   const shared = [['openCapture', openCapture], ['microphoneConstraints', microphoneConstraints], ['resample', resample], ['pcm16Bytes', pcm16Bytes], ['pcm16Wav', pcm16Wav]] as const;
   const carried = shared.map(([name, fn]) => `const ${name} = ${fn.toString()};`).join('\n');
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>To-do</title><style>${STYLE}</style></head><body>${BODY}<script>const ICONS = ${JSON.stringify(ICONS)};\n${carried}\n${SCRIPT}</script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>To-do</title><style>${STYLE}</style></head><body>${BODY}<script>const ICONS = ${JSON.stringify(ICONS)};\nconst WORDS = ${JSON.stringify(QUICK_WORDS)};\n${carried}\n${SCRIPT}</script></body></html>`;
 }

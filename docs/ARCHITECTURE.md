@@ -409,10 +409,11 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   paid turn. Every human member (owner and people of the organisation, not the author) is notified by one rule
   (`delivery.ts` notifyHumans: the owner through the notification service, a person as a `person.notice` that
   `pwa/person-push.ts` sends to their devices). An @mention reaches exactly that member, from a quiet line too.
-* **Levels**: the person sends normal, important (`/important`) or silent (`/silent`; a silent line wakes nobody it
-  does not @mention – `chat/quiet-pickup.ts` lets the agent pick a person's quiet line up when idle). Agents write
-  `<chat>` blocks (§4.1 "Output only where addressed"); an agent's quiet line is nobody's to pick up. There is no
-  `chat.send` and no status line of an agent any more.
+* **Levels**: in the app the person sends normal or important (`/important`), never silent. A silent line (an
+  agent's, the system's, or a person's from `wf send --silent`) wakes nobody it does not @mention –
+  `chat/quiet-pickup.ts` lets the agent pick a person's quiet line up when idle. Agents write `<chat>` blocks (§4.1
+  "Output only where addressed"); an agent's quiet line is nobody's to pick up. There is no `chat.send` and no status
+  line of an agent any more.
 * **One id for a line on its way** (Schlank 26.11.2026): a Send puts the line into the page's chat outbox first
   (`ui/chat/pending-sends.ts` over the page's one outbox `ui/lib/outbox.ts`, IndexedDB – the feedback outbox and the
   held dictation pieces use it too) under a message id the page makes; the line is a normal `Message` of the chat's own list
@@ -999,13 +1000,16 @@ rewords every scheduled message – an agent's too, still posted under its name 
   keeps up to three lines in its own main skill `briefing-notes` (which reaches everyone below it by skill route), from
   the person's reactions and real outcomes – own-impression notes made results worse in the B-086 tests. The manager mode
   lists the skill and names the brief as the manager's leverage and the promotion path.
-* **What was really sent** (B-066): `agents/<id>/last-prompt.md` holds each agent's last system prompt as the engine
-  got it (`context/last-prompt.ts`; B-076: its head names SYSTEM.md as the main part), and beside it
-  `agents/<id>/last-run.md` what the agent did on that turn (`context/last-run.ts`, written at the turn's end: the input –
+* **What was really sent** (B-066; CEO 15.12.2026: one appended file, no per-turn rewrite): `agents/<id>/context.md` holds each agent's
+  whole context as the app sent it, appended and never rewritten per turn (`context/context-file.ts`): the system prompt
+  when it is first seen and again only when it changed (its hash on the separator line), each turn's input with the live
+  context, the answer – each block under one `----- <kind> · <time> · …` line; past 4 MB whole blocks leave from the
+  front. agents.context offers it first, the engine's session file second. Beside it
+  `agents/<id>/last-run.md` what the agent did on its last turn (`context/last-run.ts`, written at the turn's end: the input –
   start and end of a long one –, every step with each result under its call, the final text; redacted before any cut;
   the newest steps stay when the file would pass 200,000 characters); both only for the main lane, not a split's parts;
   earlier turns are in the activity log (Team › agent › Show work, `agents.log` / `runs.items`, the `agents.log` tool);
-  asked for its system prompt, an agent hands over `last-prompt.md` as a file (skill `system-prompt`). Engines add their own text around ours (Claude's prefix and tool
+  asked for its system prompt, an agent hands over `context.md` as a file (skill `system-prompt`). Engines add their own text around ours (Claude's prefix and tool
   descriptions, Codex's skills and multi-agent notes and the person's `~/.codex/AGENTS.md`); our prose was about 15 %
   (Claude) and 25 % (Codex) of a first request, measured 03.11., the rest mostly tool schemas.
 * **Stable section** (`context/prompt-stable.ts`, byte-identical for the same agent and mode so providers cache it; since

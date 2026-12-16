@@ -1,5 +1,5 @@
 // An agent's raw context (rebuild order 12.12.: "what really goes to the model, in the format it is – one can simply
-// open it"): what the app sent on the last turn (last-prompt.md) and the engine's own session file (Claude Code's
+// open it"): what the app sent and got back, appended turn by turn (context.md) and the engine's own session file (Claude Code's
 // transcript, Codex's rollout – JSON lines, as the engine holds them), from the last compaction on. Read when asked,
 // nothing is written for it. An engine without a session file (API keys, ACP) has the first part only.
 // Owns: finding and cutting those two. Never: parses, summarizes or rewrites them (secrets become their handles).
@@ -14,7 +14,7 @@ import { SessionStore, type SessionBinding } from '../agents/sessions.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { findTranscript, nodeFiles } from '../engines/claude/files.ts';
 import { codexRollout } from '../engines/codex/rollout.ts';
-import { LAST_PROMPT_FILE } from './last-prompt.ts';
+import { CONTEXT_FILE } from './context-file.ts';
 
 /** How much of a file goes out: its end. */
 export const RAW_LIMIT = 2_000_000;
@@ -60,7 +60,7 @@ export async function rawContext(services: Pick<RuntimeServices, 'db' | 'paths' 
     const text = services.secrets.redact(shorten ? shorten(read.text) : read.text);
     parts.push({ title, file, text, ...(read.cut ? { cut: true } : {}) });
   };
-  await add('Sent on the last turn', path.join(agentFolder(services.paths.data, agentId), LAST_PROMPT_FILE));
+  await add('Context file', path.join(agentFolder(services.paths.data, agentId), CONTEXT_FILE));
   const binding = new SessionStore(services.db).newest(agentId, MAIN_THREAD);
   if (binding) {
     const home = binding.accountId ? services.accounts.get(binding.accountId)?.home : undefined;

@@ -12,11 +12,8 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { VOICE_CATALOG, catalogVoice, companyVoiceProviders, offeredVoices, speakAs, voiceIds, voiceOn } from '../../../src/shared/model/voice-catalog.ts';
 import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
-import { OPENAI_VOICES } from '../../../src/runtime/calls/realtime/openai.ts';
-import { GEMINI_VOICES } from '../../../src/runtime/calls/realtime/gemini-live.ts';
 import { adapterFor } from '../../../src/runtime/calls/realtime/adapters.ts';
 import { speechVoice } from '../../../src/runtime/media/providers/openai.ts';
-import { register as orgVoice } from '../../../src/runtime/rpc/handlers/org-voice.ts';
 import { RESOURCES } from '../store/helpers.ts';
 import { peopleRig } from '../people/rig.ts';
 
@@ -28,12 +25,10 @@ test('every catalog voice plays on every route of its provider: Live, the Realti
   for (const entry of VOICE_CATALOG) {
     if (entry.provider === 'openai') {
       assert.ok(LIVE_VOICES.includes(entry.id), `${entry.id} in Live`);
-      assert.ok(OPENAI_VOICES.has(entry.id), `${entry.id} on the Realtime socket`);
       assert.equal(liveVoice(entry.id), entry.id);
       assert.equal(openai.voice(entry.id), entry.id);
       assert.equal(speechVoice('openai', entry.id), entry.id, `${entry.id} in speech`);
     } else {
-      assert.ok(GEMINI_VOICES.has(entry.id), `${entry.id} in Gemini Live`);
       assert.equal(google.voice(entry.id), entry.id);
     }
   }
@@ -116,8 +111,8 @@ test('Agent.voice round-trips: update sets it, a new Org reads it back, {} resto
   assert.equal(make().get(dev.id)!.voice, undefined);
 });
 
-test('agents.voices lists what the company\'s calls can speak with who has each; agents.voiceSample refuses a name that is not on the list', async (t) => {
-  const r = peopleRig({ modules: [orgVoice] });
+test('agents.voices lists what the company\'s calls can speak with who has each', async (t) => {
+  const r = peopleRig();
   t.after(() => r.cleanup());
   const services = r.services as unknown as { accounts: { list(): unknown[] } };
   services.accounts = { list: () => [{ provider: 'google', enabled: true }] };
@@ -128,14 +123,4 @@ test('agents.voices lists what the company\'s calls can speak with who has each;
   assert.deepEqual(voices.find((entry) => entry.id === 'Charon')!.takenBy, ['Research']);
   assert.deepEqual(voices.find((entry) => entry.id === voiceOn('google', 'marin'))!.takenBy, ['Manager']);
   assert.deepEqual(voices.filter((entry) => entry.takenBy.length).map((entry) => entry.id).sort(), ['Charon', voiceOn('google', 'marin')!].sort());
-  assert.match((await r.owner.request('agents.voiceSample', { voice: 'nova' })).error?.message ?? '', /not on the list/);
-});
-
-test('agents.voiceSample with only a ChatGPT plan (no OpenAI or Gemini key) names the fix: add a key', async (t) => {
-  const r = peopleRig({ modules: [orgVoice] });
-  t.after(() => r.cleanup());
-  const services = r.services as unknown as { accounts: { list(): unknown[] } };
-  services.accounts = { list: () => [{ provider: 'codex', enabled: true, planVoice: true }] };
-  const said = (await r.owner.request('agents.voiceSample', { voice: 'marin' })).error?.message ?? '';
-  assert.match(said, /Add an OpenAI or Gemini key to play a sample/);
 });

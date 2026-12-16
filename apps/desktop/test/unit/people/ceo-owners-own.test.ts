@@ -14,7 +14,7 @@ import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
-import type { Person, PersonChat } from '../../../src/shared/model/people.ts';
+import type { Person } from '../../../src/shared/model/people.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 
@@ -112,17 +112,6 @@ test("a CEO keeps off the setup of the owner's personal agents and does not read
   assert.equal(await read('ag_hire'), 'Write.');
   assert.ok((await ceo.call<Agent[]>('agents.list')).every((entry) => !('instructions' in entry)), 'no list carries a SYSTEM.md');
   assert.ok(!('instructions' in (personView(r.services as RuntimeServices, scope, 'agent.upserted', r.org.get('ag_manager')) as Agent)), 'events neither');
-});
-
-test("people.chats for a CEO leaves out the owner's private chats with the member", async (t) => {
-  const { r, ben, ceo } = await withCeo();
-  t.after(() => r.cleanup());
-  const talk = r.chats.create({ agentIds: [], people: [ben.person.id], createdBy: 'human', title: '' });
-  r.chats.send({ conversationId: talk.id, ...human('Ben, we have to talk about letting you go next month') });
-  const group = r.chats.create({ agentIds: ['ag_research'], people: [ben.person.id], createdBy: 'human', title: 'Launch' });
-  const listed = await ceo.call<PersonChat[]>('people.chats', { id: ben.person.id });
-  assert.ok(!listed.some((chat) => chat.id === talk.id || /letting you go/.test(chat.title)));
-  assert.ok(listed.some((chat) => chat.id === group.id), 'a company chat of the member stays listed');
 });
 
 test("an agents' room a member joins later is people's own; a CEO writing in one keeps it the company's", async (t) => {

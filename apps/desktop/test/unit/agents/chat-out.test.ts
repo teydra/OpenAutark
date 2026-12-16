@@ -130,6 +130,7 @@ test('"## My chats": a stable line per chat; unseen lines of others get one news
   assert.ok(before.startsWith('## My chats\n') && before.includes(`\n${h.mine.id} · `), before);
   const line = before.split('\n').find((entry) => entry.startsWith(h.mine.id))!;
   assert.match(line, /Rechnungen/, line);
+  assert.ok(!before.includes(h.foreign.id), 'CEO 16.12.2026: only chats Tom is in – Lea\'s chat with the person stays out');
   assert.match(line, /^ch_\w+ · 1:1 with .*person.* "Rechnungen"/, 'KI-Texte 02.12.2026: the line says what the chat is and who is in it, a person marked');
   h.chats.send({ conversationId: h.mine.id, authorId: HUMAN_ID, body: `Bitte prüfen: ${'x'.repeat(200)}` });
   const summary = h.chats.list({ forMember: 'ag_tom', includeHidden: true }).find((chat) => chat.id === h.mine.id)!;

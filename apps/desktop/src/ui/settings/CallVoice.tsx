@@ -42,8 +42,8 @@ export function CallVoice() {
     routing: { voice: value.includes(':') ? value : 'auto' },
   });
   return (
-      <Group title="Voice for calls">
-        <Row label="Model" hint={options.find((option) => option.value === current)?.hint}>
+      <Group title="Calling" id="settings-calling">
+        <Row label="Voice" hint={options.find((option) => option.value === current)?.hint}>
           <Select label="Voice for calls" value={current} options={options} onChange={(value) => void act(() => choose(value), 'Could not save')} />
         </Row>
         {accounts.value.filter(canPlanVoice).map((account) => (

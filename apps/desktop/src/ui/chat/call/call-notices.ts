@@ -25,7 +25,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
 import { conversationMap, shownConversationId } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
-import { isTaken } from '../../calls/accepted-call.ts';
+import { isTaken, takeRing } from '../../calls/accepted-call.ts';
 import { onNative } from '../../pwa/native-port.ts';
 import { watchPeopleAudio } from './people-call.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
@@ -40,11 +40,6 @@ const ringClock = signal(0);
 const nativeRings = signal<ReadonlySet<string>>(new Set());
 onNative('call.native', (msg) => { nativeRings.value = new Set(Array.isArray(msg.ids) ? msg.ids.filter((id): id is string => typeof id === 'string') : []); });
 
-/** The rings this page presents (card, line, tone): all but those the app owns – never by the app's mere version. */
-export function pageRings<T extends { callId: string }>(calls: readonly T[]): T[] {
-  return calls.filter((call) => !nativeRings.value.has(call.callId));
-}
-
 export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string }
 export interface CallNoticeActions { answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void }
 
@@ -52,7 +47,18 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 
 /** The calls that ring on this device now (not where it already talks in that chat, not a ring the page is answering). */
 export function ringingHere(calls: readonly LiveCall[], context: Pick<CallNoticeContext, 'now' | 'talking'>): LiveCall[] {
-  return calls.filter((call) => call.state === 'ringing' && (call.until ?? 0) > context.now && !context.talking(call.conversationId) && !isTaken(call.callId));
+  return calls.filter((call) => call.state === 'ringing' && (call.until ?? 0) > context.now &&
+    !context.talking(call.conversationId) && !nativeRings.value.has(call.callId) && !isTaken(call.callId, context.now));
+}
+
+/** Both the card and the line open a room's meeting, a direct call's chat. */
+export function openCall(conversationId: string): void {
+  navigate(conversationMap.value.get(conversationId)?.settings.room ? { view: 'meeting', chat: conversationId } : { view: 'chat', id: conversationId });
+}
+
+export function declineRing(callId: string, demo = false): Promise<void> {
+  return takeRing(callId, async () => demo || (await rpc.call('calls.decline', { callId })).ok)
+    .catch((error: unknown) => toastError(error, 'Call not declined'));
 }
 
 /**
@@ -69,7 +75,7 @@ export function ringsAloud(call: Pick<LiveCall, 'alert'>): boolean {
  * the person's own call (its voice comes here) as for another person's (this device joins beside them).
  */
 export function callNotices(calls: readonly LiveCall[], context: CallNoticeContext, actions: CallNoticeActions): Notice[] {
-  const ringing = pageRings(ringingHere(calls, context)).map((call): Notice => ({
+  const ringing = ringingHere(calls, context).map((call): Notice => ({
     id: `ring:${call.callId}`, tone: 'info', text: `${call.agentName ?? 'An agent'} calls · ${AI_VOICE_NOTICE}${call.why ? ` · ${clip(call.why, 120)}` : ''}`, priority: NOTICE_PRIORITY.ring,
     actions: [
       { label: 'Accept', primary: true, run: () => { if (context.open !== call.conversationId) actions.open(call.conversationId); return actions.answer(call.conversationId, call.callId); } },
@@ -142,7 +148,7 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
   let armed: ReturnType<typeof setTimeout> | undefined;
   effect(() => {
     void ringClock.value;
-    const ringing = pageRings(ringingHere(liveCalls.value, { now: Date.now(), talking }));
+    const ringing = ringingHere(liveCalls.value, { now: Date.now(), talking });
     if (armed !== undefined) clearTimeout(armed);
     armed = undefined;
     if (!ringing.length) { stopTone(); return; }
@@ -159,9 +165,8 @@ export function registerCallNotices(header: { answer: CallNoticeActions['answer'
   watchPeopleAudio(liveCalls, header.talking); // Team-Call: people in a call hear each other in every view
   const actions: CallNoticeActions = {
     answer: header.answer,
-    decline: (callId) => rpc.call('calls.decline', { callId }).catch((error: unknown) => toastError(error, 'Call not declined')),
-    // 3.1.184: a room's call is a meeting with its own screen
-    open: (conversationId) => navigate(conversationMap.value.get(conversationId)?.settings.room ? { view: 'meeting', chat: conversationId } : { view: 'chat', id: conversationId }),
+    decline: declineRing,
+    open: openCall,
   };
   return registerNotice(() => {
     void ringClock.value;

@@ -33,6 +33,13 @@ test('realtimeAgent: the caller, else the pair\'s agent, else the lead; only a c
   assert.throws(() => realtimeAgent(h.services, h.empty.id), (error: Error & { code?: string }) => error.code === 'unavailable' && /this chat has none/.test(error.message));
 });
 
+test('select the voice from one membership snapshot, not another read of the chat', (t) => {
+  const h = team();
+  const members = t.mock.method(h.services.chats, 'members');
+  assert.equal(realtimeAgent(h.services, h.group.id), 'ag_ben');
+  assert.equal(members.mock.callCount(), 1);
+});
+
 test('otherAgents names the rest of the chat with their roles; the instructions tell the one voice to name who speaks', () => {
   const h = team();
   const others = otherAgents(h.services, h.group.id, 'ag_ben');

@@ -1,7 +1,8 @@
-// Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*; every row is
-// gated by can(), never by the platform):
+// Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*; only a local desktop
+// can link a profile on this PC):
 // "This phone" (a phone or browser only): install, notifications, shared files, forget.
-// "Add a device": devices asking to join, then the Company ID and my own ID, each with its QR on show (connect-rows.tsx).
+// "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
+// with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window).
 // "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Communication only, Wake, Remove.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
@@ -13,21 +14,21 @@ import type { RelayState } from '../../shared/model/relay.ts';
 import type { RemoteState } from '../../shared/model/remote.ts';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { deviceList } from '../lib/devices.ts';
-import { confirm } from '../lib/dialog.tsx';
 import { listTime } from '../lib/format.ts';
 import { isPersonSession, people } from '../lib/people.ts';
 import { isMobile, openExternal, platform } from '../lib/platform.ts';
 import type { MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { pushToast } from '../lib/toasts.ts';
 import { disablePush, enablePush, installAvailable, isStandalone, promptInstall, pushStatus } from '../pwa/install.ts';
 import { IOS_PHONE_USE } from '../pwa/hosted.ts';
 import { forgetThisPhone, inHostedApp, inNativeApp, isAndroidApp, isPhoneApp } from '../pwa/native.ts';
-import { IncomingRow } from './connect-incoming.tsx';
-import { IdRows, useConnectState } from './connect-rows.tsx';
-import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, linkHint, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
-import { act, Group, Row, Toggle, useAsync, useBusy } from './controls.tsx';
+import { ProfileForm } from '../shell/LocalProfile.tsx';
+import { companyList } from './settings-lists.ts';
+import { AddBody } from './AddPanel.tsx';
+import { useConnectState } from './connect-rows.tsx';
+import { COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 
 /** The device list: the window's one list (lib/devices.ts – live from the device, again whenever the connection opens, kept
@@ -52,23 +53,21 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
   useEffect(() => { if (device.commOnly !== undefined) setCommOnly(device.commOnly); }, [device.commOnly]);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (renaming) field.current?.select(); }, [renaming]);
+  const inline = useInline();
   const finish = (name: string) => {
     setRenaming(false);
-    if (name.trim() && name.trim() !== device.name) void act(() => rpc.call('devices.rename', { id: device.id, name: name.trim() }), 'Could not rename');
+    if (name.trim() && name.trim() !== device.name) void inline.run(() => rpc.call('devices.rename', { id: device.id, name: name.trim() }));
   };
-  const remove = async () => {
-    const body = 'It leaves the company on every device at once; joining again needs a code and Accept.';
-    if (await confirm({ title: `Remove ${device.name}?`, body, confirmLabel: 'Remove', danger: true })) await act(() => rpc.call('devices.revoke', { id: device.id }), 'Could not remove');
-  };
-  // the runtime refuses while an agent has its home there – its words are the toast
+  const remove = () => inline.ask({
+    title: `Remove ${device.name}?`, body: 'It leaves the company on every device at once; joining again needs a code and Accept.', yes: 'Remove',
+    run: () => rpc.call('devices.revoke', { id: device.id }),
+  });
+  // the runtime refuses while an agent has its home there – its words are the row's error
   const flipCommOnly = async () => {
     const on = !commOnly;
-    if (await act(() => rpc.call('devices.commOnly', { id: device.id, on }), `${device.name} not changed`)) setCommOnly(on);
+    if (await inline.run(() => rpc.call('devices.commOnly', { id: device.id, on }))) setCommOnly(on);
   };
-  const wake = () => void act(async () => {
-    await wakePc(device);
-    pushToast({ title: `Waking ${device.name}` });
-  }, `Could not wake ${device.name}`);
+  const wake = () => void inline.run(() => wakePc(device), `Waking ${device.name}`);
   const removable = !device.self && props.ceo && can('devices.revoke'); // only a CEO's device removes devices
   const sections = (): MenuSection[] => [{ items: [
     ...(can('devices.rename') ? [{ label: 'Rename', onSelect: () => setRenaming(true) }] : []),
@@ -85,7 +84,7 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
   const personName = (id: string) => people.value.find((person) => person.id === id)?.name;
   const hint = [deviceHint(device, personName, listTime), commOnly ? COMM_ONLY : '', device.kind === 'pc' ? device.caps.version ?? '' : '', linkHint(device)];
   return (
-    <Row class="device-row" label={label} hint={hint.filter(Boolean).join(' · ')} reserve menu={sections}>
+    <Row class="device-row" label={label} hint={hint.filter(Boolean).join(' · ')} reserve menu={sections} inline={inline}>
       {sections()[0]!.items.length > 0 && (
         <button type="button" class="button ghost small device-more" aria-label={`More for ${device.name}`} aria-haspopup="menu" title="More"
           onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget); }}>…</button>
@@ -96,14 +95,14 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
 
 /** This browser's install and notifications ("On" = its device holds the subscription), Forget inside a phone app. */
 function BrowserRows() {
-  const [busy, run] = useBusy();
+  const inline = useInline();
   const nativeApp = inNativeApp(); // notifications belong to the native app, not its WebView
   const androidApp = isAndroidApp();
   const status = useAsync(() => (nativeApp ? Promise.resolve(undefined) : pushStatus()), []);
-  const change = (on: boolean) => void run(async () => {
+  const change = (on: boolean) => void inline.run(async () => {
     const result = await (on ? enablePush() : disablePush());
-    pushToast({ title: result.message, tone: result.ok ? 'info' : 'error' });
     status.set(await pushStatus().catch(() => 'off' as const));
+    if (!result.ok) throw new Error(result.message);
   });
   const current = status.data;
   const iosTab = !nativeApp && (inHostedApp() || /iPhone|iPad|iPod/.test(navigator.userAgent)) && !isStandalone();
@@ -115,9 +114,9 @@ function BrowserRows() {
           {installAvailable.value && <button type="button" class="button ghost small" onClick={() => void promptInstall()}>Install</button>}
         </Row>
       )}
-      <Row label="Notifications" hint={status.error ?? hint}>
-        {current === 'on' && <Toggle label="Notifications" checked disabled={busy} onChange={() => change(false)} />}
-        {(current === 'off' || current === 'blocked') && <button type="button" class="button ghost small" disabled={busy} onClick={() => change(true)}>Turn on</button>}
+      <Row label="Notifications" hint={status.error ?? hint} inline={inline}>
+        {current === 'on' && <Toggle label="Notifications" checked disabled={inline.busy} onChange={() => change(false)} />}
+        {(current === 'off' || current === 'blocked') && <button type="button" class="button ghost small" disabled={inline.busy} onClick={() => change(true)}>Turn on</button>}
       </Row>
       {inHostedApp() && <Row label="Phone use" hint={IOS_PHONE_USE} />}
       {/\bAutarkSharedFiles\/1\b/.test(navigator.userAgent) && (
@@ -134,16 +133,23 @@ function BrowserRows() {
   );
 }
 
-/** The devices asking to join first, then the two codes with their QR. */
+/** The devices asking to join first, then the two codes with their QR, and what each code is for. */
 function AddRows(props: { remote?: RemoteState; relay?: RelayState }) {
-  const incoming = props.remote?.incoming ?? [];
   const privacy = <>End-to-end encrypted. <a href={PRIVACY_URL} onClick={(event) => { event.preventDefault(); openExternal(PRIVACY_URL); }}>Privacy</a></>;
   return (
-    <Group title="Add a device" id="settings-add-device" hint={privacy}>
-      {incoming.map((request) => <IncomingRow key={request.id} request={request} />)}
-      <IdRows self={props.remote?.self} relay={props.relay} />
+    <Group title="Add a device" id="settings-add-device" hint={<>{IDS_HELP} {privacy}</>}>
+      <AddBody remote={props.remote} relay={props.relay} />
     </Group>
   );
+}
+
+function ConnectCompany() {
+  const entries = companyList.use();
+  const [revision, reset] = useState(0);
+  if (!entries.length) return null;
+  return <Group title="Connect to a company" hint="Choose a profile on this PC, then enter the Company ID or your My ID in the new window">
+    <ProfileForm key={revision} mode="join" entries={entries} close={() => reset(revision + 1)} />
+  </Group>;
 }
 
 export function DevicesGroup() {
@@ -154,6 +160,7 @@ export function DevicesGroup() {
   return (
     <>
       {platform !== 'desktop' && <BrowserRows />}
+      {platform === 'desktop' && can('companies.list') && can('profiles.createCompany') && <ConnectCompany />}
       {can('remote.state') && <AddRows remote={remote.data} relay={relay.data} />}
       {can('devices.list') && (
         <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined}>

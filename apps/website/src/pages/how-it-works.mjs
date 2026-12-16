@@ -153,7 +153,7 @@ ${pageHero({
           <li><strong>The AI builds its own connections</strong>${st('own-connections')}: there is no WhatsApp button. Your agent sets it up with a small script next to the app, which links your WhatsApp as a device and talks to one chat. Telegram works through a bot it creates. Other channels, such as Signal, are the same kind of script: skills ship for WhatsApp and Telegram, and ${release.renamed ? 'one' : 'the next release adds one'} that shows how for any other channel.</li>
           <li><strong>Calling the app</strong>${st('protocol')}: everything the window can do, a program can do too, with the <code>wf</code> command line or plain HTTP to the running app.</li>
           <li><strong>Files in a tab</strong>${st('file-tab')}: a plain editor and folder list beside the chat, for any path on your PC.</li>
-          <li><strong>See what is sent</strong>${st('see-prompt')}: <code>last-prompt.md</code> in each agent’s folder holds the whole system prompt of its last turn. Every shipped prompt can be replaced by an own version in <code>prompts/</code>.</li>
+          <li><strong>See what is sent</strong>${st('see-prompt')}: <code>context.md</code> in each agent’s folder holds its whole context as sent – system prompt, every input and answer – appended turn by turn. Every shipped prompt can be replaced by an own version in <code>prompts/</code>.</li>
           <li><strong>The look</strong>${st('theme')}: <code>theme.css</code> sits on top of the app’s own styles and applies at once.</li>
         </ul>
 

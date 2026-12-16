@@ -60,4 +60,5 @@
 .memory-count { flex: none; color: var(--muted); font-weight: 400; }
 .memory-group > .memory-entry { padding-left: 28px; }
 .memory-pin { display: inline-grid; place-items: center; color: var(--secondary); }
-.memory-meta { flex: 0 1 auto; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.memory-entry > .set-row-control { flex: 0 1 auto; min-width: 0; }
+.memory-meta { display: block; flex: 0 1 auto; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

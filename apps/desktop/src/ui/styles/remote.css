@@ -1,12 +1,12 @@
 /* Settings › Devices "Add a device" (settings/connect-rows.tsx, connect-incoming.tsx – also the first run's Connect card)
    and the phone or browser screen without access (App.tsx): the Company ID and My ID with their QR in a fixed 112 px box,
    "Enter a code" with its one status line, this device's own request with the 4-digit code big, a device asking here and
-   its Accept form. Rows reuse settings.css (.set-row, .dot), the form fields team.css (.agent-field); light and dark come
-   through the tokens; everything wraps at phone width.
+   its one-click Accept (CEO 16.12.2026: accounts as buttons, no fields). Rows reuse settings.css (.set-row, .dot);
+   light and dark come through the tokens; everything wraps at phone width.
    Owns: `remote-*`, `scan-actions` and `recover-company`. Never: literal colors (tokens only). */
 /* text-wrap is a shorthand that also sets text-wrap-mode: on a reserved hint (Row reserve: one line, ellipsis) it would
    undo settings.css's nowrap and let a long error grow the row – so only the free hints get 'pretty' */
-#settings-devices .set-row-hint:not(.reserved), #settings-add-device .set-row-hint:not(.reserved) { text-wrap: pretty; }
+#settings-devices .set-row-hint:not(.reserved), #settings-add-device .set-row-hint:not(.reserved), #join-panel-rows .set-row-hint:not(.reserved) { text-wrap: pretty; }
 
 /* the codes: digits in groups of three, Copy, QR – the QR opens in its box as the row's last cell */
 .remote-id-row > .set-row-control { flex-wrap: nowrap; }
@@ -31,9 +31,10 @@
 /* a device asking here and, under it, its Accept form */
 .remote-request + .remote-request { border-top: 1px solid var(--line); }
 .remote-accept { display: flex; flex-direction: column; gap: 14px; margin: 4px 0 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
-.remote-accept .agent-field .field-label { margin: 0 0 6px; }
-.remote-accept-person { display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.remote-accept-person > legend { padding: 0; margin: 0 0 2px; }
+.remote-accept-person { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* The accounts a joining device may be accepted as: one click each, "New person" last (CEO 16.12.2026). */
+.remote-accounts { display: flex; flex-wrap: wrap; gap: 8px; }
+.remote-account { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .remote-accept-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
 /* the phone or browser screen without access (boot-note screens, app.css) */

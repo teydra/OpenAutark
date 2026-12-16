@@ -13,13 +13,14 @@
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
 
 import path from 'node:path';
+import { profileEntries, createForProfile, saveProfile } from '../../root/profiles.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isCompanyId, isCompanyStart } from '../../../shared/model/companies.ts';
 import { exportCompany, importCompany } from '../../portability/company.ts';
 import { callCompany, companyFolder, listCompanies, withOtherFacts } from '../../root/companies.ts';
 import { runCompanyTool, withOwnFacts } from '../../tools/builtin/companies.ts';
-import { bad, input, onlyKeys, optBool, optObj, optText, text } from '../params.ts';
+import { bad, input, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { MeshApi } from '../extras.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
@@ -42,6 +43,23 @@ function absolute(o: Record<string, unknown>, key: string): string {
 }
 
 export function register(table: HandlerTable): void {
+  const desktop = (ctx: HandlerContext) => ctx.scope.kind === 'owner' && ctx.scope.desktop;
+  table.add('profiles.save', { agent: 'person', secure: true, params: {
+    type: 'object', properties: { name: { type: 'string', maxLength: 120 }, photo: { type: ['string', 'null'], maxLength: 48000 } }, required: ['name'], additionalProperties: false,
+  } }, (params, ctx) => {
+    if (!desktop(ctx)) throw new WorkforceError('forbidden', 'Edit profiles on the PC.');
+    const saved = saveProfile(ctx.services.host.app, params.name, params.photo);
+    ctx.services.settings.update({ profile: { name: saved.name } });
+    return saved;
+  });
+  table.add('profiles.createCompany', { agent: 'person', secure: true, params: {
+    type: 'object', properties: { start: { type: 'string', enum: ['join'] }, company: { type: 'string', maxLength: 200 }, profileId: { type: 'string', maxLength: 36 }, name: { type: 'string', maxLength: 120 }, photo: { type: 'string', maxLength: 48000 } }, additionalProperties: false,
+  } }, (params, ctx) => {
+    const { host } = ctx.services;
+    if (!desktop(ctx) || !host.openCompany) throw new WorkforceError('forbidden', 'Create companies on the PC.');
+    const id = createForProfile(host.app, profileEntries(host.app, listCompanies(host.app)), params);
+    return host.openCompany(params.start === 'join' ? { id, create: true, start: 'join' } : { id });
+  });
   table.add('companies.list', { agent: 'open', secure: true, params: {
     type: 'object',
     description: 'the companies on this PC, the first one first; empty where there are none (a test profile, headless). B-075: the current one with its role and linked PCs. 16.11.2026: `facts` – each other company says whether it runs, and a running one its…',
@@ -50,7 +68,8 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const { app } = ctx.services.host;
-    const companies = withOwnFacts(ctx.services, listCompanies(app));
+    const entries = withOwnFacts(ctx.services, listCompanies(app));
+    const companies = desktop(ctx) ? profileEntries(app, entries) : entries;
     return { companies: optBool(o, 'facts') === true ? await withOtherFacts(app, companies, { signal: ctx.signal, timeoutMs: FACTS_MS }) : companies };
   });
   table.add('companies.remove', { agent: crossCompany, secure: true, params: {

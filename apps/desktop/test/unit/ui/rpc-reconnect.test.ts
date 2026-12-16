@@ -105,10 +105,13 @@ test('a page coming back replaces an attempt older than 5 s whose timer a sleepi
   assert.equal(FakeSocket.all.length, 2, 'no timer of the old attempt fires later');
 });
 
-test('refresh: not open connects at once (also over a young attempt); open probes and reloads once it answers', async (t) => {
+test('refresh: not open connects at once (a young attempt goes on); open probes and reloads once it answers', async (t) => {
   const { mod, rpc, opened, reloads } = await page(t);
   mod.refresh();
-  assert.equal(FakeSocket.all.length, 2, 'a pull while connecting starts over now');
+  assert.equal(FakeSocket.all.length, 1, 'a pull leaves a young attempt alone, like a resume');
+  mock.timers.setTime(6_000); // no timer fires: the phone slept
+  mod.refresh();
+  assert.equal(FakeSocket.all.length, 2, 'an attempt older than 5 s is replaced at once');
   const socket = await opened();
   assert.equal(reloads(), 1, 'the fresh open reloads');
 
@@ -135,6 +138,22 @@ test('refresh: not open connects at once (also over a young attempt); open probe
   assert.equal(rpc.status.value, 'closed');
   mod.refresh();
   assert.equal(FakeSocket.all.length, 3, 'closed: a new socket right away');
+});
+
+test('refresh after a resume while closed: one reopen, not two', async (t) => {
+  const { mod, rpc, opened } = await page(t);
+  const socket = await opened();
+  socket.onclose!({ code: 1006 }); // dropped while the phone slept; the first attempt is due at once
+  mock.timers.tick(0);
+  last().onclose!({ code: 1006 }); // it failed: the next waits a step
+  await flush();
+  assert.equal(FakeSocket.all.length, 2);
+  mod.checkAlive(); // the page comes back
+  mod.refresh(); // and the person pulls down at once
+  mod.checkAlive();
+  assert.equal(FakeSocket.all.length, 3, 'one reopen');
+  await opened();
+  assert.equal(rpc.status.value, 'open');
 });
 
 test('window.autarkResume and the app\'s native resume run the liveness check', async (t) => {

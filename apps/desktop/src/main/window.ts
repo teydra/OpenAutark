@@ -6,13 +6,12 @@
 // Owner 19.11.2026: load() makes the page without showing the window (the floating bubble's call runs in it), and while
 // the page's voice is live (setVoiceLive) its background throttling is off, so a call or dictation goes on hidden;
 // onPageGone tells the bubble that a call held by the page ended with it (window closed, renderer gone). Closing the
-// window while voice is live only hides it, and the close happens once the voice ends (window-voice.ts); letGo() is
-// the quit's and the system's (sign-out, shutdown): from then on a close closes.
+// window while voice is live only hides it, and the close happens once the voice ends (window-voice.ts), unless the app is quitting.
 // 08.12.2026: without a bubble (noBubble: Wayland) that close minimizes, and coming back to the window drops it.
 // Owns: one BrowserWindow at a time and its event wiring. Never: decides whether closing quits
 // the app (desktop.ts does), grants permissions (session-guards.ts), talks RPC.
 
-import { BrowserWindow, nativeTheme, powerMonitor, screen, shell } from 'electron';
+import { BrowserWindow, nativeTheme, screen, shell } from 'electron';
 import { IPC } from '../shared/api/desktop.ts';
 import type { TitleBarLayout } from '../shared/api/desktop.ts';
 import type { AppPaths } from './app-paths.ts';
@@ -20,7 +19,7 @@ import type { RendererLink } from './renderer-link.ts';
 import { mainFrameNavigation, subFrameNavigationAllowed, windowOpenDecision } from './security.ts';
 import { titleBarColors, titleBarOverlay, trafficLightPosition } from './title-bar.ts';
 import { MIN_HEIGHT, MIN_WIDTH, clampBounds } from './window-state.ts';
-import { RendererRecovery, stuckDialog, type CrashStep } from './window-recovery.ts';
+import { pageReload, RendererRecovery, stuckDialog, type CrashStep } from './window-recovery.ts';
 import { VoiceHold } from './window-voice.ts';
 import { revealWhenReady } from './window-reveal.ts';
 import { askInBox } from './box-window.ts';
@@ -37,6 +36,7 @@ export interface MainWindowDeps {
   renderer: RendererLink;
   state: WindowState;
   saveState(state: WindowState): void;
+  closing(): boolean;
   onClosed(): void;
   onFocus(): void;
   log(line: string): void;
@@ -47,6 +47,7 @@ export class MainWindow {
   private window: BrowserWindow | null = null;
   private state: WindowState;
   private readonly recovery = new RendererRecovery({ now: () => Date.now() });
+  private readonly reload = pageReload(this.recovery, () => this.browserWindow?.loadURL(APP_URL), (line) => this.deps.log(line));
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   /** The UI's layout (IPC titleBarLayout); a new window starts in columns until its page reports. */
   private captionLayout: TitleBarLayout = 'columns';
@@ -61,7 +62,6 @@ export class MainWindow {
     this.state = deps.state;
     nativeTheme.themeSource = this.state.theme ?? 'system';
     nativeTheme.on('updated', () => this.recolor());
-    powerMonitor.on('shutdown', () => this.voice.letGo()); // the system ends: a close during a call never holds it up
   }
 
   get browserWindow(): BrowserWindow | null {
@@ -80,10 +80,7 @@ export class MainWindow {
     const window = this.browserWindow;
     if (!window) { this.create(true); return; }
     // A renderer that crashed too often (or was killed) stays blank until the user asks again.
-    if (window.webContents.isCrashed()) {
-      this.recovery.reset();
-      void window.loadURL(APP_URL).catch(error => this.deps.log(`window reload failed: ${(error as Error).message}`));
-    }
+    if (window.webContents.isCrashed()) this.reload.run({ fresh: true });
     this.voice.shown(); // brought back: a close that waited for the voice is off
     if (this.maximizeOnShow) { this.maximizeOnShow = false; window.maximize(); }
     if (window.isMinimized()) window.restore();
@@ -104,9 +101,6 @@ export class MainWindow {
     if (this.voice.setLive(on)) this.browserWindow?.close(); // the close the person asked for while voice was live
   }
 
-  /** A quit is under way (desktop.ts before-quit, an update's quit): a close closes, even while voice is live. */
-  letGo(): void { this.voice.letGo(); }
-
   /** `listener` runs whenever the page is gone – the window closed or its renderer died (a call it held ended with it). */
   onPageGone(listener: () => void): void {
     this.pageGone.add(listener);
@@ -114,6 +108,15 @@ export class MainWindow {
 
   close(): void {
     this.browserWindow?.close();
+  }
+
+  /** 15.12.2026: a point of the page (CSS px) on the screen (DIP), or null while the window is not on screen. */
+  pageToScreen(at: { x: number; y: number } | null): { x: number; y: number } | null {
+    const window = this.browserWindow;
+    if (!at || !window || !window.isVisible() || window.isMinimized()) return null;
+    const content = window.getContentBounds();
+    const zoom = window.webContents.getZoomFactor() || 1;
+    return { x: content.x + at.x * zoom, y: content.y + at.y * zoom };
   }
 
   /** Applies the appearance preference (native controls, background; the UI styles itself). */
@@ -136,7 +139,6 @@ export class MainWindow {
   private create(visible: boolean): void {
     const { deps } = this;
     this.captionLayout = 'columns';
-    this.recovery.reset();
     const bounds = clampBounds(this.state.bounds, screen.getAllDisplays().map(display => display.workArea), screen.getPrimaryDisplay().workArea);
     const dark = nativeTheme.shouldUseDarkColors;
     const mac = deps.platform === 'darwin';
@@ -210,12 +212,9 @@ export class MainWindow {
     window.on('focus', () => deps.onFocus());
     window.on('resize', () => this.scheduleSave());
     window.on('move', () => this.scheduleSave());
-    // Windows sign-out/shutdown: the session's end lets go before the windows close (never blocked by the voice hold)
-    window.on('query-session-end', () => this.voice.letGo());
-    window.on('session-end', () => this.voice.letGo());
     window.on('close', event => {
       this.saveNow();
-      const keep = this.voice.close();
+      const keep = this.voice.close(deps.closing());
       if (keep === 'close') return;
       event.preventDefault(); // voice is live: the page goes on hidden
       if (keep === 'hide') { window.hide(); return; }
@@ -226,11 +225,12 @@ export class MainWindow {
       if (this.window === window) this.window = null;
       if (this.saveTimer) clearTimeout(this.saveTimer);
       this.saveTimer = null;
+      this.reload.cancel();
       deps.renderer.detach();
       this.goneNow();
       deps.onClosed();
     });
-    void window.loadURL(APP_URL).catch(error => deps.log(`window load failed: ${(error as Error).message}`));
+    this.reload.run({ fresh: true });
   }
 
   private goneNow(): void {
@@ -256,10 +256,7 @@ export class MainWindow {
     this.deps.log(`renderer gone (${reason}): ${step.kind === 'reload' ? 'reload' : `stopped (${step.why})`}`);
     const window = this.browserWindow;
     if (!window) return;
-    if (step.kind === 'reload') {
-      setTimeout(() => { if (!window.isDestroyed()) void window.loadURL(APP_URL).catch(() => {}); }, step.delayMs).unref?.();
-      return;
-    }
+    if (step.kind === 'reload') { this.reload.run({ delayMs: step.delayMs }); return; }
     this.askAfterCrashes(window, step.why);
   }
 
@@ -269,7 +266,7 @@ export class MainWindow {
     void askInBox({ ...stuckDialog(why), defaultId: 0, cancelId: 1 })
       .then(response => {
         if (window.isDestroyed()) return;
-        if (response === 0) { this.recovery.reset(); void window.loadURL(APP_URL).catch(() => {}); } else this.close();
+        if (response === 0) this.reload.run({ fresh: true }); else this.close();
       })
       .catch(error => this.deps.log(`crash box failed: ${(error as Error).message}`));
   }

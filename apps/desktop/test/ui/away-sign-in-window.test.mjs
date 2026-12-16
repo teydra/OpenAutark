@@ -24,7 +24,7 @@ import { _electron as electron } from 'playwright-core';
 import { expectStable } from './lib/stable.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 const CODE = 'FR4A-CONBK';
 const CODEX_URL = 'https://example.invalid/sign-in';

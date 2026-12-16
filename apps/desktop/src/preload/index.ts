@@ -160,6 +160,7 @@ const api: WorkforceDesktopApi = {
   bubbleHandle: step => { if (step === 'pull' || step === 'move' || step === 'drop' || step === 'park' || step === 'press') ipcRenderer.send(IPC.bubbleHandle, step); },
   bubbleState: () => invoke<BubbleHandleState>(IPC.bubbleStateGet),
   onBubbleState: listener => listen<[BubbleHandleState]>(IPC.bubbleState, listener),
+  bubbleHome: at => ipcRenderer.send(IPC.bubbleHome, at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: at.x, y: at.y } : null),
   broker: {
     state: () => invoke<BrokerStatus>(IPC.brokerGet),
     setUp: () => invoke<BrokerStatus>(IPC.brokerSetUp),

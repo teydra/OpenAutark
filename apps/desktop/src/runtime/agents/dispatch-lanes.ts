@@ -111,7 +111,7 @@ export class SplitLanes {
     const entry = this.host.runs.lanes().find((item) => item.split?.splitId === splitId);
     if (!entry) return false;
     if (why === 'human') abortTurn(entry, 'The split was stopped.', 'human');
-    else abortTurn(entry, 'The split was cut off.', 'shutdown', 'release');
+    else abortTurn(entry, 'The split was cut off.', 'shutdown');
     return true;
   }
 

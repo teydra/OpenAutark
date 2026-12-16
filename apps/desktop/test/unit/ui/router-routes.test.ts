@@ -9,9 +9,11 @@ import type { Route } from '../../../src/ui/lib/router.ts';
 
 const TASK = 'task_0123456789ab';
 
-test('any other address opens the Tasks page; an older agent Work or prompt link opens the agent', () => {
+test('any other address opens the Tasks page; an older agent Work link opens its Activity, a prompt link the agent', () => {
   for (const link of ['', '#/', '#/home', '#/day/2026-10-24', '#/work', '#/nothing']) assert.deepEqual(parseRoute(link), { view: 'tasks' }, link);
-  for (const link of ['#/team/ag_1/work', '#/team/ag_1/prompt']) assert.deepEqual(parseRoute(link), { view: 'team', agentId: 'ag_1' }, link);
+  assert.deepEqual(parseRoute('#/team/ag_1/prompt'), { view: 'team', agentId: 'ag_1' });
+  for (const link of ['#/team/ag_1/work', '#/team/ag_1/activity']) assert.deepEqual(parseRoute(link), { view: 'team', agentId: 'ag_1', activity: true }, link);
+  assert.equal(formatRoute({ view: 'team', agentId: 'ag_1', activity: true }), '#/team/ag_1/activity');
 });
 
 test('Settings › AI is gone', () => {

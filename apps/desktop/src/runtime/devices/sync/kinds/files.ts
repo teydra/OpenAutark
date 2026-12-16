@@ -143,7 +143,8 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
   const write = async (key: string, state: State, ctx: Ctx): Promise<'kept' | undefined> => {
     const rel = relOf(key);
     const sha = String(state.sha ?? '');
-    if (!rel || !DATA.carries(rel) || !SHA256.test(sha)) throw new Error('not a data file');
+    if (rel && !DATA.carries(rel)) return undefined; // one this PC no longer carries (an older peer's agents/<id>/context.md): left alone
+    if (!rel || !SHA256.test(sha)) throw new Error('not a data file');
     const guardOf = guards();
     const savedHere = await check(rel, guardOf); // this PC's own state first
     const mine = kv.get<Seen>(NS, rel);

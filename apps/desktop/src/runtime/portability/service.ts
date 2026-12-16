@@ -1,14 +1,11 @@
-// Portability: "Export" of an agent (agents.ts), backup = a copy of the data folder (backup.ts)
-// and restore = put it back at the next start (restore.ts).
-// Owns: the entry points behind agents.export, system.backup/restore/restoreStatus/restartRuntime.
+// Portability: backup = a copy of the data folder (backup.ts) and restore = put it back at the next start (restore.ts).
+// Owns: the entry points behind system.backup/restore/restoreStatus/restartRuntime.
 // Never: overwrites the live database while it is open (restore only stages).
 
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { RestoreStatus } from '../../shared/model/restore.ts';
-import type { FileRef } from '../../shared/model/system.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { exportAgentFile } from './agents.ts';
 import { MANIFEST_FILE, checkBackup, createBackup, inBackupArea, isInside } from './backup.ts';
 import { restoreStatusOf, stageRestore } from './restore.ts';
 
@@ -22,11 +19,6 @@ export class Portability {
 
   constructor(deps: PortabilityDeps) {
     this.deps = deps;
-  }
-
-  /** "Export": the agent with its folder's text files and (by default) its own notes as one JSON file. */
-  async exportAgent(id: string, opts: { includeKnowledge?: boolean } = {}): Promise<FileRef> {
-    return exportAgentFile(this.deps.services(), id, opts.includeKnowledge ?? true);
   }
 
   /** A copy of the data folder (default <data>/backups/<yyyy-mm-dd-hhmm>/); one at a time. */

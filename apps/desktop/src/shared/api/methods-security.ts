@@ -1,12 +1,12 @@
 // RPC contract part: money (spend journal) and secrets. Handlers: runtime/rpc/handlers/security.ts.
 // Merged into Methods by module augmentation. Owns: these method shapes. Never: behaviour.
 
-import type { SecretExportSummary, SecretFolder, SecretImportSummary, SecretInfo, SecretInputLog, SpendEntry } from '../model/security.ts';
+import type { SecretExportSummary, SecretFolder, SecretImportSummary, SecretInfo, SecretInputLog } from '../model/security.ts';
+import type { BrowserSource } from '../model/browser-export.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
     // ----------------------------------------------------------------- money, secrets
-    'spend.list': { params: { agentId?: string; since?: number } | void; result: SpendEntry[] };
     'secrets.list': { params: void; result: SecretInfo[] };
     /** `description` = its purpose (B-044); a new `id` (PC only) stores the value of a metadata file that has none yet. */
     'secrets.save': { params: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; route?: string; tags?: string[]; description?: string }; result: SecretInfo };
@@ -21,6 +21,10 @@ declare module '../api/methods.ts' {
     /** owner 06.12.2026: an input recording's status and who recorded or replayed it when, on which device, with what result. */
     'secrets.inputLog': { params: { id: string }; result: SecretInputLog };
     'secrets.inputApprove': { params: { id: string }; result: SecretInputLog };
+    /** 15.12.2026, Trust AI mode only: the browsers on this PC with a saved-password store, and how many logins each holds. Never a value. */
+    'secrets.browserSources': { params: void; result: BrowserSource[] };
+    /** 15.12.2026, Trust AI mode only: imports the ticked sources' logins (host only) into the catalog and starts the review. */
+    'secrets.browserImport': { params: { ids: string[] }; result: { results: SecretImportSummary[] } };
   }
 }
 

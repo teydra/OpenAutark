@@ -257,7 +257,7 @@ export class AppPhones implements PhoneDriver {
     const result = await this.ask(device, 'say', { text: line, ...(asks ? { ask: true, ...own } : {}) }, step, asks ? APP_PHONE_ASK_TIMEOUT_MS : undefined) as { answer?: unknown; wrote?: unknown } | undefined;
     if (!asks) return { serial: device };
     if (result?.wrote === true) return { serial: device, wrote: true };
-    const answer = typeof result?.answer === 'string' && result.answer ? result.answer.slice(0, PHONE_BUTTON_MAX) : 'none';
+    const answer = typeof result?.answer === 'string' && result.answer ? sayLine(result.answer, PHONE_BUTTON_MAX) : 'none';
     return { serial: device, answer };
   }
 

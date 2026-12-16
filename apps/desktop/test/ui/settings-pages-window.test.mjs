@@ -27,7 +27,7 @@ import { localSpeechModel } from '../../src/shared/model/local-speech-models.ts'
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const PAGES = ['General', 'Team', 'Models', 'Calendar', 'Secrets', 'Security', 'Apps', 'Skills & memory', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
@@ -81,8 +81,11 @@ test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   }
 
   const open = async (name) => { await page.evaluate((hash) => { location.hash = hash; }, `#/settings/${name}`); await page.locator(`.settings-content[data-section="${name}"]`).waitFor({ timeout: 10_000 }); await page.waitForTimeout(300); };
-  const dialog = page.locator('.panel-view').last();
-  const answer = (label) => page.locator('.panel-view').last().locator('button.button').filter({ hasText: new RegExp(`^${label}$`) }).click();
+  // A form opens in its group's own place (controls.tsx InlineForm); a row asks in its own place (useInline: the yes is
+  // its control's danger button); a few steps still confirm in a panel.
+  const dialog = page.locator('.panel-view, .set-form').last();
+  const answer = (label) => page.locator('.panel-view .dialog-actions button.button, .set-form button.button, .set-row-control button.danger-fill')
+    .filter({ hasText: new RegExp(`^${label}$`) }).last().click();
   const row = (scope, label) => page.locator(`${scope} .set-row`, { has: page.locator('.set-row-label', { hasText: label }) });
   const pick = async (scope, label, option) => { await scope.getByRole('combobox', { name: label }).click(); await page.getByRole('option', { name: option, exact: true }).click(); };
   const until = async (check, what, ms = 20_000) => {

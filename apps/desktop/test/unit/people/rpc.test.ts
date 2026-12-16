@@ -61,9 +61,6 @@ test('people start a chat without the CEO; the owner still sees it', async (t) =
   assert.ok(ownerList.some((entry) => entry.id === chat.id), 'the owner sees every chat');
   const benList = await ben.client.call<ConversationSummary[]>('chats.list');
   assert.ok(benList.some((entry) => entry.id === chat.id), 'Ben sees it');
-  // The admin also gets it as metadata.
-  const meta = await r.owner.call<Array<{ id: string; title: string; members: string[]; withOwner: boolean }>>('people.chats', { id: anna.person.id });
-  assert.deepEqual(meta.find((entry) => entry.id === chat.id), { id: chat.id, title: 'Side project', members: meta.find((entry) => entry.id === chat.id)!.members, withOwner: false });
   // Only its starter changes its members; anyone may leave.
   await assert.rejects(ben.client.call('chats.members', { id: chat.id, add: ['ag_manager'] }), /Only the one who started/);
   await ben.client.call('chats.members', { id: chat.id, remove: ['human'] });

@@ -10,7 +10,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { MAX_TOPIC_TEXT, SECURITY_MODES, SECURITY_TOPICS, TRUST_TOPICS } from '../../../shared/model/security-settings.ts';
-import { input, oneOf, onlyKeys, text } from '../params.ts';
+import { input, oneOf, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
 import { securityTopics } from '../../security/topics.ts';
 import { actorOf } from '../../settings/security-log.ts';
