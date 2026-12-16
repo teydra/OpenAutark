@@ -21,7 +21,7 @@ import { personWaits } from './awaited-line.ts';
 import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
-import { abandonRun, armRelease, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
+import { abandonRun, armRelease, closeOpenRun, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
 import { QUEUE_WORDS, longWaitLine, type TurnMemoryGate } from './dispatch-memory.ts';
 export { againAt } from './turn-wakes.ts';
 import type { Timers } from '../flow/timers.ts';
@@ -219,7 +219,7 @@ export class RunningTurns {
       // A released turn was settled at its release; only a split's service still hears the late end (its session frees).
       if (entry.split) turnEndedEarly(services, entry.runId, entry.split, entry.control.stopKind === 'human' ? 'stopped' : 'crashed');
       if (entry.released) return;
-      const open = closeRun(services, entry.runId);
+      const open = closeOpenRun(services, entry.runId, 'failed', CRASH_NOTE);
       entry.outcome = { status: 'failed', error: String(error), manual: !open || !!entry.boundary.inFlight };
       if (!entry.split) settleCrash(services, entry, open);
     } finally {
@@ -323,17 +323,4 @@ export async function setModelInTurn(services: RuntimeServices, entry: RunEntry,
   // `from` (B-080 splits fix #4): the model the turn ran on before – a part's head names its start model from it (splits/results.ts)
   try { services.runs.item(entry.runId, { kind: 'note', data: { modelSet: 'in-turn', model: to.id, effort, from: route.model }, effectStatus: 'none' }); } catch { /* journal is best effort */ }
   return true;
-}
-
-/** The executor threw: make sure the run is not left 'running' in the journal. B-059 #17: true when it was still open (its own finish never ran). */
-function closeRun(services: RuntimeServices, runId: string): boolean {
-  let open = false;
-  try {
-    const run = services.runs.get(runId);
-    open = run !== undefined && (run.status === 'running' || run.status === 'queued');
-    if (open) services.runs.finish(runId, { status: 'failed', endedAt: services.clock.now(), error: CRASH_NOTE });
-  } catch (error) {
-    services.log.warn('could not close crashed run', { runId, error: String(error) });
-  }
-  return open;
 }

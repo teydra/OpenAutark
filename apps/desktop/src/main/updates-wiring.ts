@@ -12,7 +12,8 @@
 // siblingVersion / installFailed pass a linked PC's version and a not-landed install on to the service.
 // 19.11.2026 (E4/E5): the Update pressed on another own PC (updateNow) answers what the updater said after its fresh check
 // and only then, ANSWER_FIRST_MS later, downloads and installs – the answer is out before the drain stops this app.
-// Owns: that order and the "drained" flag, binding electron to the updater wrapper. Never: talks to
+// Owns: that order and the one update phase (active → paused → drained → committed; a rollback only before the commit), binding
+// electron to the updater wrapper. Never: talks to
 // electron-updater's download or install directly (the Updater is injected) or relaunches without the drain.
 
 import { spawn } from '../host/child-process.ts';
@@ -223,13 +224,15 @@ export function inactiveUpdater(): Updater {
   };
 }
 
+/** paused: system.prepareRestart held agent work; drained: the runtime stopped for the installer (a quit does not drain again);
+ *  committed: the app quits – no install, no rollback. A rollback goes from paused or drained back to active. */
+export type UpdatePhase = 'active' | 'paused' | 'drained' | 'committed';
+
 export class DesktopUpdates {
   readonly service: UpdateService;
   private readonly deps: DesktopUpdatesDeps;
   private readonly deb: boolean;
-  private quitCommitted = false; // no new install or restart during the desktop drain
-  private drained = false; // runtime already stopped for the installer
-  private paused = false; // runtime paused by system.prepareRestart
+  private current: UpdatePhase = 'active';
   private readonly watchers = new Set<(state: UpdateState) => void>(); // updateNow waits on the states it needs
 
   constructor(deps: DesktopUpdatesDeps) {
@@ -245,7 +248,7 @@ export class DesktopUpdates {
       autoDownload: deps.autoDownload,
       facts: () => this.facts(),
       prepareInstall: (to) => this.prepareInstall(to),
-      cancelInstall: () => this.cancelInstall(),
+      cancelInstall: () => { this.rollback(); },
       openExternal: url => openHttps(url, deps.openExternal),
       changed: state => { for (const watch of [...this.watchers]) watch(state); deps.publish(state); },
       log: deps.log,
@@ -255,11 +258,11 @@ export class DesktopUpdates {
     });
   }
 
-  /** True between the drain and the installer taking over (quit must not drain again). */
-  get draining(): boolean { return this.drained; }
+  get phase(): UpdatePhase { return this.current; }
 
+  /** The app quits (shutdown.ts, right after its mark): from here nothing installs or resumes. */
   commitQuit(): void {
-    this.quitCommitted = true;
+    this.current = 'committed';
     this.dispose();
   }
 
@@ -320,7 +323,7 @@ export class DesktopUpdates {
       idleSeconds: this.deps.idleSeconds(),
     };
     // After the drain the runtime is intentionally gone: its work is checkpointed, so it is ready.
-    if (this.drained) return { ...base, runtimeReady: true };
+    if (this.current === 'drained') return { ...base, runtimeReady: true };
     return { ...base, runtimeReady: (await this.deps.runtime.readiness()).ready };
   }
 
@@ -344,34 +347,25 @@ export class DesktopUpdates {
       this.deps.log?.('installing a build from a file');
       (own.spawn ?? spawnHelper)(launch, own.logs, {
         // Recover if the quit request never reaches before-quit.
-        started: () => { this.watchInstall(); own.quit(launch); },
-        failed: () => { this.deps.log?.('install helper did not start; resuming'); this.cancelInstall(); },
+        // 18.11.2026: an exception in the quit left the app up with the runtime stopped from 13:06 to 22:35. An app still running
+        // after the helper's own wait takes its work back and says so; a quit that works ends this process before the timer.
+        started: () => {
+          this.timer(() => { if (this.rollback()) this.deps.log?.(`INSTALL FAILED: the app did not end within ${INSTALL_FILE_WATCHDOG_MS / 1000} s; the runtime resumes`); }, INSTALL_FILE_WATCHDOG_MS);
+          own.quit(launch);
+        },
+        failed: () => { this.deps.log?.('install helper did not start; resuming'); this.rollback(); },
         ended: () => {},
       });
     } catch (error) {
-      const held = this.drained || this.paused; // cancelInstall tells such a runtime itself
-      this.cancelInstall();
-      if (!held && !this.quitCommitted) void this.deps.runtime.prepareRestart(true).catch(() => {}); // B-080: it answers the install record it kept
+      // Nothing held yet: the runtime still hears the cancel – it answers the install record it kept (B-080).
+      if (this.current === 'active') void this.deps.runtime.prepareRestart(true).catch(() => {});
+      else this.rollback();
       throw error;
     }
   }
 
-  /**
-   * An app that was asked to quit for an install and is still running when the helper has given up did not quit (18.11.2026:
-   * an exception in the quit left it up with the runtime stopped from 13:06 to 22:35 – nobody worked and nobody noticed). It takes
-   * its work back after INSTALL_FILE_WATCHDOG_MS and says so; a quit that works ends this process before the timer fires.
-   */
-  private watchInstall(): void {
-    const fire = (): void => {
-      if (this.quitCommitted || (!this.drained && !this.paused)) return;
-      this.deps.log?.(`INSTALL FAILED: the app did not end within ${INSTALL_FILE_WATCHDOG_MS / 1000} s; the runtime resumes`);
-      this.cancelInstall();
-    };
-    this.timer(fire, INSTALL_FILE_WATCHDOG_MS);
-  }
-
   private async prepareInstall(to?: string): Promise<void> {
-    const check = () => { if (this.quitCommitted) throw new Error('The app is already quitting.'); };
+    const check = () => { if (this.current === 'committed') throw new Error('The app is already quitting.'); };
     check();
     if (!(await this.deps.renderer.prepareRestart(DRAFT_FLUSH_TIMEOUT_MS))) {
       throw new Error('The window did not confirm that its drafts are saved.');
@@ -379,7 +373,7 @@ export class DesktopUpdates {
     try {
       check();
       await this.deps.runtime.prepareRestart(false, to);
-      this.paused = true;
+      this.current = 'paused';
     } catch (error) {
       // A runtime that is not running has nothing to pause; anything else aborts the update.
       if (!(error instanceof WorkforceError && error.code === 'unavailable')) throw error;
@@ -389,25 +383,22 @@ export class DesktopUpdates {
     check();
     await this.deps.runtime.stop('update');
     check();
-    this.drained = true;
-    this.paused = false;
+    this.current = 'drained';
     this.deps.log?.('drained for update install');
   }
 
   /**
-   * The restart did not happen after all: bring everything back. B-080: a paused runtime hears the cancel and answers the
-   * install record it kept; a drained one starts again and answers it at its start (the same app process: no install).
+   * The restart did not happen after all: bring everything back – only before the commit, and once. B-080: a paused runtime
+   * hears the cancel and answers the install record it kept; a drained one starts again and answers it at its start.
    */
-  private cancelInstall(): void {
-    if (this.quitCommitted) return;
-    if (this.drained) {
-      this.drained = false;
-      this.deps.runtime.start();
-    } else if (this.paused) {
-      void this.deps.runtime.prepareRestart(true).catch(() => {});
-    }
-    this.paused = false;
+  private rollback(): boolean {
+    const held = this.current;
+    if (held !== 'paused' && held !== 'drained') return false;
+    this.current = 'active';
+    if (held === 'drained') this.deps.runtime.start();
+    else void this.deps.runtime.prepareRestart(true).catch(() => {});
     this.deps.log?.('update install cancelled; resumed');
+    return true;
   }
 }
 
