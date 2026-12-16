@@ -127,7 +127,7 @@ const label = (kind: StepKind, verb: string, active: string, target: string): St
 
 const COMMAND = new Set(['shell', 'bash', 'execute', 'exec', 'exec_command', 'local_shell', 'run_shell_command', 'powershell', 'shell.exec']);
 const READ = new Set(['read', 'read_file', 'files.read', 'notebookread', 'view']);
-const EDIT = new Set(['edit', 'multiedit', 'edit_file', 'apply_patch', 'notebookedit', 'str_replace_based_edit_tool', 'replace']);
+const EDIT = new Set(['edit', 'multiedit', 'edit_file', 'apply_patch', 'notebookedit', 'str_replace_based_edit_tool', 'replace', 'files.edit']);
 const WRITE = new Set(['write', 'write_file', 'files.write']);
 const SEARCH = new Set(['grep', 'search', 'files.search', 'search_file_content', 'glob', 'find']);
 const LIST = new Set(['ls', 'list', 'files.list', 'list_directory']);
@@ -142,7 +142,7 @@ const DOING: ReadonlyArray<readonly [RegExp, string, string, string]> = [
   [/^(?:shell|bash|sh|exec|execute|exec_command|local_shell|run_shell_command|powershell|shell[ ._]exec|secrets[ ._]run)$/, 'Ran', 'Running', 'a command'],
   [/^(?:read|read_file|files[ ._]read|view|notebookread)$/, 'Read', 'Reading', 'a file'],
   [/^(?:write|write_file|files[ ._]write)$/, 'Wrote', 'Writing', 'files'],
-  [/^(?:edit|multiedit|edit_file|apply_patch|notebookedit|str_replace_based_edit_tool|replace)$/, 'Edited', 'Editing', 'files'],
+  [/^(?:edit|multiedit|edit_file|apply_patch|notebookedit|str_replace_based_edit_tool|replace|files[ ._]edit)$/, 'Edited', 'Editing', 'files'],
   [/^(?:grep|glob|find|search|search_file_content|files[ ._]search)$/, 'Searched', 'Searching', 'files'],
   [/^(?:ls|list|list_directory|files[ ._]list)$/, 'Listed', 'Listing', 'a folder'],
   [/^(?:web[ ._]?search|google_web_search)$/, 'Searched', 'Searching', 'the web'],

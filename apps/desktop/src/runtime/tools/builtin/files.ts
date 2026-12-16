@@ -15,13 +15,13 @@
 // (files/shell-deletes.ts, shell-searches.ts) – a layer, no sandbox.
 // Recognizable phone commands use phone.* instead (files/shell-phone.ts); Autark’s internal driver is not an agent shell.
 // 08.12.2026: a .pdf that files.write is given as text (Markdown or an HTML page) is printed by the app (host.printPdf).
-// Owns: files.read, files.write, files.list, shell.exec, the path rule (resolvePath) and the resource of a workspace
+// Owns: files.read, files.write, files.edit, files.list, shell.exec, the path rule (resolvePath) and the resource of a workspace
 // path (workspaceResource: one spelling per file); isInside / realInside for the worktrees (git/).
 // Never: lets a command run unbounded (timeout + output cap; killed on run abort).
 
 import { spawn as nodeSpawn, type SpawnOptions } from '../../../host/child-process.ts';
 import { realpathSync } from 'node:fs';
-import { mkdir, open, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ActionDescription, ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
@@ -275,6 +275,38 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
+  // 16.12.2026: one exact text changed in place, so an engine without its own edit tool need not rewrite a whole file.
+  const editFileTool = defineTool<{ path: string; old: string; new: string; all?: boolean }>({
+    name: 'files.edit',
+    description: 'Replaces an exact text in a file anywhere on this PC. old must appear exactly once, else nothing changes and the answer says how often it was found; with all every occurrence is replaced. The file keeps its line endings.',
+    inputSchema: {
+      type: 'object',
+      properties: { path: PATH, old: { type: 'string', minLength: 1 }, new: { type: 'string' }, all: { type: 'boolean', description: 'Replace every occurrence.' } },
+      required: ['path', 'old', 'new'], additionalProperties: false,
+    },
+    category: 'write_local',
+    needs: { gate: 'write', files: ['path'] },
+    describe: (args) => ({ summary: `Edit ${args.path}`, external: false }),
+    async run(args, ctx) {
+      if (args.old === args.new) return failure('No change: old and new are the same.');
+      const file = resolvePath(ctx, args.path);
+      const raw = await readFile(file).catch(() => undefined);
+      if (!raw) return failure(await missText(ctx, args.path, file));
+      const before = raw.toString('utf8'); // a BOM stays as U+FEFF and is written back
+      if (!Buffer.from(before, 'utf8').equals(raw)) return failure(`No change: ${file} is not UTF-8 text; I use files.write for it.`);
+      let [old, next] = [args.old, args.new];
+      const count = (find: string) => before.split(find).length - 1;
+      if (!count(old) && before.includes('\r\n')) [old, next] = [old, next].map((part) => part.replace(/\r?\n/g, '\r\n')) as [string, string]; // a CRLF file
+      const found = count(old);
+      if (!found) return failure(`No change: old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.`);
+      if (found > 1 && !args.all) return failure(`No change: old was found ${found} times in ${file}. I give a longer old that appears once, or all: true.`);
+      let kept: string | undefined; // the version before, for files.undo – as files.write
+      try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
+      await writeFile(file, before.split(old).join(next), 'utf8');
+      return { ...json({ ok: true, path: file, replaced: found, ...(kept ? { undo: kept } : {}) }) };
+    },
+  });
+
   const listDir = defineTool<{ path?: string }>({
     name: 'files.list',
     description: 'Lists a folder anywhere on the PC; past 500 entries the rest is counted.',
@@ -331,7 +363,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   const undoTool = defineTool<{ task?: string }>({
     name: 'files.undo',
-    description: 'Puts back the files a task overwrote or appended to through files.write, as they were before the task first changed them (kept 7 days). Edits by my engine\'s own file tools are not kept.',
+    description: 'Puts back the files a task overwrote, edited or appended to through files.write or files.edit, as they were before the task first changed them (kept 7 days). Edits by my engine\'s own file tools are not kept.',
     inputSchema: { type: 'object', properties: { task: { type: 'string', maxLength: 128, description: 'Default this task.' } }, additionalProperties: false },
     category: 'write_local',
     needs: { gate: 'write' },
@@ -344,6 +376,6 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
-  return [readFileTool, writeFileTool, listDir, shellExec, deleteTool, undoTool, searchTool({ resolve: readPath })];
+  return [readFileTool, writeFileTool, editFileTool, listDir, shellExec, deleteTool, undoTool, searchTool({ resolve: readPath })];
 }
 
