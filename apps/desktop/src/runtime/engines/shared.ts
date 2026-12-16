@@ -13,6 +13,7 @@ import type { WorkforceErrorData } from '../../shared/errors.ts';
 import type { ToolOutput, ToolSpec } from '../tools/types.ts';
 import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
 import { realTimers } from '../flow/timers.ts';
+import type { Lease } from '../system/supervisor.ts';
 
 /**
  * Calls `onLine` for every complete line. A line over `maxLine` bytes or unparseable JSON
@@ -164,6 +165,12 @@ export function addCache(a: CacheTokens, b: CacheTokens, sign: 1 | -1 = 1): Cach
  */
 export function idleShutdown(ms: number | undefined, stop: () => void): IdleStop {
   return idleStop({ ms: ms ?? 600_000, stop, timers: realTimers });
+}
+
+/** An engine's gentle end of its process: its input closes, it ends by itself, and its tree is killed only after `graceMs` (it may be saving a sign-in). */
+export function letGo(lease: Lease, graceMs: number): Promise<void> {
+  try { lease.child.stdin?.end(); } catch { /* gone */ }
+  return lease.releaseAfter(graceMs);
 }
 
 /** The input the engine had cached (Codex's cached input, Claude's cache reads); a cache write is input sent in full. */
