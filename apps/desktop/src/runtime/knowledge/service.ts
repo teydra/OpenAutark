@@ -116,6 +116,7 @@ export class KnowledgeStore implements KnowledgeService {
     const text = this.redact(input.text.trim());
     if (!title || !text) throw new WorkforceError('bad_request', 'A memory note needs a title and a text.');
     const rel = input.path ? this.tree.fileRel(input.path) : this.titled(this.tree.rel(input.folder ?? 'company'), title);
+    if (input.pinned !== undefined) this.pinTarget(rel, input.pinned); // before anything is written
     const old = this.tree.read(rel);
     const description = input.description === undefined ? old?.description : this.redact(input.description.replace(/\s+/g, ' ').trim()) || undefined;
     const kind = input.kind ?? old?.kind;
@@ -198,9 +199,8 @@ export class KnowledgeStore implements KnowledgeService {
     const rel = this.tree.fileRel(id);
     const old = this.tree.read(rel);
     if (!old) throw new WorkforceError('not_found', 'This note no longer exists.');
-    const target = withPinned(rel, pinned);
+    const target = this.pinTarget(rel, pinned);
     if (target === rel) return itemOfEntry(old);
-    if (this.tree.exists(target)) throw new WorkforceError('conflict', `There already is a note ${target}.`);
     this.tree.move(rel, target);
     this.noteBlobs(rel);
     this.noteBlobs(target);
@@ -208,6 +208,13 @@ export class KnowledgeStore implements KnowledgeService {
     const item = itemOfEntry({ ...old, path: target });
     this.bus?.emit('knowledge.upserted', item);
     return item;
+  }
+
+  /** Where pinning or unpinning puts `rel`; a conflict when another note lies there. */
+  private pinTarget(rel: string, pinned: boolean): string {
+    const target = withPinned(rel, pinned);
+    if (target !== rel && this.tree.exists(target)) throw new WorkforceError('conflict', `There already is a note ${target}. Nothing was changed.`);
+    return target;
   }
 
   private defaultRoot(): string {
