@@ -15,6 +15,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { JsonSchema } from '../../tools/types.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer, removeTodo } from '../../tasks/decline.ts';
+import { undoTask } from '../../files/undo.ts';
 
 import { bad, capJson, id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { Obj } from '../params.ts';
@@ -151,6 +152,9 @@ export function register(table: HandlerTable): void {
     ctx.services.tasks.remove(taskOrThrow(ctx.services, id(input(params))).id, HUMAN_ID);
     return { ok: true };
   });
+  // 16.12.2026: "Undo file changes" – the files a task overwrote through files.write, back as before it (files/undo.ts)
+  table.add('tasks.undoFiles', { agent: 'open', params: { type: 'object', properties: { id: NULL_ID } } }, (params, ctx) =>
+    undoTask(ctx.services.paths.data, taskOrThrow(ctx.services, id(input(params))).id));
 
   // ---------------------------------------------------------------- human to-dos
   table.add('todos.list', { agent: 'open', params: {

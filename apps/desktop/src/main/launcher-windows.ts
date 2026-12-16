@@ -5,7 +5,9 @@
 // ('Application Hang' 1002) in the Application log whose event data names this executable's full path; and
 // one time trigger at the next due work – written only on an update's quit from next-due.json (a quit by the
 // person removes it: closing closes, 14.11.2026) (`armDueStart`: no schtasks call per re-arm of the scheduler,
-// none when that time is unchanged). Only
+// none when that time is unchanged). 16.12.2026: with "Wake this PC for scheduled work" (preferences.wakeForWork, absent = on)
+// the task has WakeToRun and, while the app runs, its time trigger follows next-due.json (`armDueStart` 'running', desktop.ts),
+// so Windows wakes a sleeping PC for work with a time (where its power plan allows wake timers). Only
 // while signed in (InteractiveToken, LeastPrivilege), battery allowed, a missed due start runs when the PC
 // is back, normal priority. Schema facts (learn.microsoft.com, Task Scheduler schema 1.2): trigger children
 // in sequence Enabled, StartBoundary, …, then LogonTrigger UserId/Delay, EventTrigger Subscription (an
@@ -17,9 +19,10 @@
 // out of armDueStart.
 
 import { createHash } from 'node:crypto';
+import { watch } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { QuitBy } from '../shared/model/launch.ts';
+import { NEXT_DUE_FILE, type QuitBy } from '../shared/model/launch.ts';
 import { companyArgs } from './companies.ts';
 import { BACKGROUND_FLAG, LAUNCHER_FLAG, readNextDue } from './launcher.ts';
 
@@ -38,6 +41,7 @@ export interface WindowsTaskDeps {
   name: string; // product name (another company's: "<product name> <id>")
   company?: string | null; // B-072: another company's id; its starts carry --company=<id>
   user: string; // DOMAIN\user
+  wake?: boolean; // "Wake this PC for scheduled work": WakeToRun, and the time trigger is armed while the app runs
   dataDir: string; // userData: the XML is written to <data>/tmp, what was registered to <data>/launcher.json
   run: RunCommand;
   now?(): number;
@@ -69,7 +73,7 @@ export function launcherArgs(company?: string | null): string[] {
 }
 
 /** The task XML; `due`: the one time trigger (a deliberate quit only). */
-export function windowsTaskXml(input: { name: string; user: string; executable: string; company?: string | null; due?: number | null }): string {
+export function windowsTaskXml(input: { name: string; user: string; executable: string; company?: string | null; wake?: boolean; due?: number | null }): string {
   const due = typeof input.due === 'number' ? input.due : null;
   return [
     '<?xml version="1.0" encoding="UTF-16"?>',
@@ -93,7 +97,7 @@ export function windowsTaskXml(input: { name: string; user: string; executable: 
     '    <Enabled>true</Enabled>',
     '    <Hidden>false</Hidden>',
     '    <RunOnlyIfIdle>false</RunOnlyIfIdle>',
-    '    <WakeToRun>false</WakeToRun>',
+    `    <WakeToRun>${input.wake === true}</WakeToRun>`,
     '    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>', // the task's process decides in moments (the app runs detached)
     '    <Priority>5</Priority>', // normal; the detached app inherits it (the default 7 means low I/O and memory priority)
     '  </Settings>',
@@ -155,18 +159,29 @@ export async function windowsTask(enabled: boolean, deps: WindowsTaskDeps): Prom
 /**
  * A deliberate quit (the person's or an update's; not the system ending the session): an update's quit sets the
  * task's one time trigger at the runtime's next due work (next-due.json, settled at runtime stop), the person's
- * removes it – a schtasks process only when that time changed; overdue work waits for the next start. Never throws.
+ * removes it – a schtasks process only when that time changed; overdue work waits for the next start. 'running' (wake on
+ * only): the same trigger while the app runs, at each new next-due.json, so it wakes the PC. Never throws.
  */
-export async function armDueStart(enabled: boolean, by: QuitBy | undefined, deps: WindowsTaskDeps, budgetMs = QUIT_TIMEOUT_MS): Promise<void> {
-  if (!enabled || (by !== 'person' && by !== 'update') || deps.platform !== 'win32' || !deps.packaged || deps.testMode) return;
+export async function armDueStart(enabled: boolean, by: QuitBy | 'running' | undefined, deps: WindowsTaskDeps, budgetMs = QUIT_TIMEOUT_MS): Promise<void> {
+  if (!enabled || (by === 'running' ? !deps.wake : by !== 'person' && by !== 'update') || deps.platform !== 'win32' || !deps.packaged || deps.testMode) return;
   try {
     const now = deps.now?.() ?? Date.now();
     const next = readNextDue(deps.dataDir);
-    const due = by === 'update' && typeof next === 'number' && next > now ? Math.max(next, now + MIN_LEAD_MS) : null;
+    const due = by !== 'person' && typeof next === 'number' && next > now ? Math.max(next, now + MIN_LEAD_MS) : null;
     const stored = await readRegistered(deps);
     if (stored && stored.hash === baseHash(deps) && stored.due === due) return;
     await registerTask(deps, due, budgetMs);
   } catch (error) {
     deps.log?.(`launcher due start not written: ${(error as Error)?.message ?? 'error'}`);
   }
+}
+
+/** 16.12.2026 "Wake this PC for scheduled work": the task's writes in one line; while the app runs, its time trigger follows
+ *  next-due.json (2 s after it changes); the quit's write comes last and stops the following. */
+export function dueFollower(enabled: () => boolean, deps: WindowsTaskDeps) {
+  let writes = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined, quitting = false;
+  const write = (job: () => Promise<void>) => (writes = writes.then(job, job));
+  const arm = () => { clearTimeout(timer); if (!quitting) timer = setTimeout(() => void write(() => armDueStart(enabled(), 'running', deps)), 2000); };
+  if (deps.platform === 'win32' && deps.packaged && !deps.testMode) try { watch(deps.dataDir, (_event, file) => { if (file === NEXT_DUE_FILE) arm(); }).unref(); } catch (error) { deps.log?.(`next-due not watched: ${String(error)}`); }
+  return { write, arm, quit: (by: QuitBy | undefined, ms?: number) => { quitting = true; clearTimeout(timer); return write(() => armDueStart(enabled(), by, deps, ms)); } };
 }

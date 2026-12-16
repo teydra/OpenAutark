@@ -180,7 +180,7 @@ export const runCommand: RunCommand = (command, args, timeoutMs = 15_000) => new
 });
 
 /** Deps from Electron's app object and the process. */
-export function launcherDeps(app: App, input: { platform: string; testMode: boolean; name: string; company?: string | null; dataDir: string; log?(line: string): void }): LauncherDeps {
+export function launcherDeps(app: App, input: { platform: string; testMode: boolean; name: string; company?: string | null; dataDir: string; wake?(): boolean; log?(line: string): void }): LauncherDeps {
   const info = os.userInfo();
   const user = input.platform === 'win32' && process.env.USERNAME ? `${process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\` : ''}${process.env.USERNAME}` : info.username;
   return {
@@ -196,6 +196,7 @@ export function launcherDeps(app: App, input: { platform: string; testMode: bool
     name: input.company ? `${input.name} ${input.company}` : input.name, // B-072: a task, unit and entry of its own
     company: input.company ?? null,
     user,
+    get wake() { return input.wake?.() === true; }, // asked each time: the setting can change while the app runs
     uid: info.uid,
     home: os.homedir(),
     configHome: process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'),

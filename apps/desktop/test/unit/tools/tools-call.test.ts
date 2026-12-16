@@ -5,7 +5,8 @@
 //   phone is refused with the reason and the refusal is journaled; B-080: every engine reaches the same tools – Codex
 //   runs files.write and, in browser mode, shell.exec with a handle in its env (the value masked in what comes back);
 // - tools.find ranks by name, keywords and description, shows a full schema for an exact name, marks direct tools
-//   and lists the families when nothing fits; name normalisation accepts wire and hub names.
+//   and lists the families when nothing fits; name normalisation accepts wire and hub names;
+// - an unknown name gets the closest names; the third failure of the same call in a run says so (16.12.2026).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -93,6 +94,23 @@ test('tools.call runs every tool that can work here, in every mode, never itself
   assert.ok(!(await http.registry.call('tools.call', { name: 'files.write', args: {} }, http.base, 'r6')).isError, 'an engine without own tools may write files');
   const codex = rig({ ownTools: true, dynamicTools: true });
   assert.ok(!(await codex.registry.call('tools.call', { name: 'files.write', args: {} }, codex.base, 'r7')).isError, 'Codex runs files.write through tools.call');
+});
+
+// 16.12.2026 (research items 4 and 6): an unknown name gets the names tools.find ranks closest; the same call failing a
+// third time in a run says so (OpenHands' stuck detector) – it still runs, nothing halts.
+test('an unknown name gets the closest names; the same failing call says so from its third time in a run', BOUNDED, async () => {
+  const { registry, base } = rig();
+  assert.match(textOf(await registry.call('notes.jott', {}, base, 'u1')), /^Unknown tool "notes\.jott"\. Closest: notes\.jot, [a-z.]+, [a-z.]+\. tools\.find lists what I can use here\.$/);
+  assert.match(textOf(await registry.call('tools.call', { name: 'notes.jott', args: {} }, base, 'u2')), /^Unknown tool "notes\.jott"\. Closest: notes\.jot, /);
+
+  const NOTE = 'This exact call failed';
+  const once = async (callId: string, args: unknown = { text: '' }, ctx = base) => textOf(await registry.call('notes.jot', args, ctx, callId));
+  for (const callId of ['x1', 'x2', 'x2']) assert.ok(!(await once(callId)).includes(NOTE), 'twice, and a resend of one id counts once');
+  assert.ok(!(await once('y1', { text: '', pinned: 1 })).includes(NOTE), 'other arguments are another call');
+  assert.ok(!(await once('z1', { text: '' }, { ...base, runId: 'run_2' })).includes(NOTE), 'another run counts on its own');
+  assert.match(await once('x3'), /^Invalid arguments for notes\.jot[\s\S]*\nThis exact call failed 3 times; change the approach\.$/);
+  assert.match(textOf(await registry.call('tools.call', { name: 'notes.jot', args: { text: '' } }, base, 'x4')), /This exact call failed 4 times/, 'through tools.call it is the same call');
+  assert.equal(await once('ok', { text: 'fine' }), 'jotted fine #1', 'a call that works is answered as always');
 });
 
 test('Codex in browser mode finds shell.exec by name and by "secret env", and runs it with the value masked', BOUNDED, async () => {

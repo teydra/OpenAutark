@@ -192,6 +192,8 @@ export interface TaskService {
 export interface OwnershipService {
   /** Places a 'team' row on this PC (row first, owner after – tasks/give.ts placeTask), once at a time per row; resolves when done or not this PC's. */
   place?(taskId: string): Promise<void>;
+  /** After a priced turn on the task (its owner's or a split part's): its cost so far goes out; past the spend limit it pauses once (tasks/ownership.ts). */
+  spentCheck?(taskId: string): void;
   /**
    * `progressed`: the task moved in the turn, or a call did something (agents/turn-types.ts effectful) – it decides
    * between going on now and the doubling pause. Outcome 'stopped': the person stopped the turn – the task pauses.

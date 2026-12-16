@@ -3,7 +3,8 @@
 //  - an archived agent's unfinished work goes to its successor (tasks/owners.ts handOver), also for rows that arrive later;
 //  - after an owner's turn on its task: the person's Stop pauses it, a cut-off turn goes on now; an outage plans nothing
 //    here – the turn's own wake went back and the dispatcher's gate holds it until an account can run it; every other
-//    turn meets the brake and the done check (brakeOrNudge, 16.12.2026);
+//    turn meets the brake and the done check (brakeOrNudge, 16.12.2026); after every priced turn on it, its own or a
+//    split part's, its cost so far goes out and the spend limit may pause it (spentCheck, 16.12.2026);
 //  - at start (recover): the tasks and chats whose turn was cut off woken, waits on finished tasks ended, the install
 //    receipt, and every open ask of an agent that has no line given its line (human.ts postAsk) – an ask always has one.
 // Where: an agent's tasks on the PC it runs on (devices/sync/home.ts).
@@ -12,6 +13,8 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
+import { aiOf } from '../../shared/model/system.ts';
+import { spentText } from '../../shared/text/run-cost.ts';
 import type { OwnershipService, RuntimeServices } from '../contracts.ts';
 import { companyHere, homeElsewhere } from '../devices/sync/home.ts';
 import { installReceipt, wakeInstaller } from '../system/install-record.ts';
@@ -34,6 +37,7 @@ export const BRAKE_TURNS = 20;
 export const BRAKE_SAME = 3;
 export const NUDGES = 3;
 const BRAKE_NS = 'task_brake';
+const SPENT_NS = 'task_spent'; // per task: how many multiples of the spend limit it has passed (spentCheck)
 type Brake = { turns: number; same: number; last: string; nudges: number };
 
 /** Why a run the start found cut off was cut: a restart unless its error says another cause (a stall, a limit). */
@@ -106,6 +110,27 @@ export class TaskOwnership implements OwnershipService {
       tell(this.s, agentId, { reason: 'retry', taskId: id, note: `"${excerpt(task.title, 80)}" is still open and nothing will wake me for it: I finish it, set a wait or a time on it, or close it.` });
     } else if (input.outcome === 'done' && !woken) this.s.log?.info('done check: no more nudges', { taskId: id, nudges: brake.nudges });
     kv.set(BRAKE_NS, id, brake, now);
+  }
+
+  /**
+   * 16.12.2026 (research: nobody sees what work costs while it runs): after every priced turn on a task – its owner's and its
+   * split parts' – its view goes out with what it used so far (TaskView.spent); each time that passes another multiple of
+   * settings ai.taskSpendUsd, an agent's task pauses once with one question; a line of the person resumes it.
+   */
+  spentCheck(taskId: string): void {
+    const task = this.t.repo.get(taskId);
+    if (!task) return;
+    const { spent } = this.t.emit(task);
+    const limit = aiOf(this.s.settings.get()).taskSpendUsd;
+    if (!limit || !spent || isFinished(task.status)) return;
+    const kv = new KvRepo(this.s.db);
+    const passed = Math.floor(spent.usd / limit);
+    if (passed <= (kv.get<number>(SPENT_NS, taskId) ?? 0)) return;
+    kv.set(SPENT_NS, taskId, passed, this.s.clock.now());
+    if (isPaused(task) || task.assigneeKind !== 'agent') return;
+    this.s.log?.warn('task spend: paused', { taskId, usd: spent.usd, limit });
+    this.t.pause(taskId, SYSTEM_ID);
+    this.t.line(task, { type: 'note', text: `Autark paused this task: it has ${spentText(spent)}, past the company's limit of $${limit} per task (settings ai.taskSpendUsd). Go on? A line here resumes it.`, details: { taskId, brake: true } }, SYSTEM_ID);
   }
 
   /** At start: the cut-off turns woken, one pass; returns how many tasks go on now. */

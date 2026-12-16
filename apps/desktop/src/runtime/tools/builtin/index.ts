@@ -58,7 +58,7 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...metaTools, // tools.find / tools.call – every tool beyond the core set, found and run through the registry
     ...splitTools,
     ...compactTools, // compact and context.restore – the agent makes its own context small
-    ...spendTools, // spend.note, found through tools.find
+    ...spendTools, // spend.note, spend.used, found through tools.find
     ...libraryTools, // B-078: library.* (public library), found through tools.find
     ...appInstallTools, // B-080: app.install – a build installed the way an update installs, found through tools.find
     ...callTools, // B-081: chat.call – I ring the person on all their devices, found through tools.find

@@ -41,6 +41,8 @@ export interface Preferences {
   relistCodexOnQuickRestart?: boolean;
   /** 0.3.20: this device does not go to standby while the app runs on mains power, or at night while work is queued (runtime/day/keep-awake.ts, the one rule); the screen may still turn off. */
   keepPcAwake: boolean;
+  /** 16.12.2026: Windows wakes this PC from sleep for work with a time (the launcher task's WakeToRun, main/launcher-windows.ts). Absent = on. */
+  wakeForWork?: boolean;
   /** Queue additional turns while this device is low on available memory (default on). */
   memoryAwareTurns: boolean;
   /** The person's order of the rail's destinations (ui/shell/nav-order.ts); [] or absent = the default order. */
@@ -155,11 +157,13 @@ export interface Settings {
 export interface AiSettings {
   /** Owner 07.12.2026: how many of its parts an agent runs at once (shared/model/splits.ts PARTS_AT_ONCE). */
   partsAtOnce?: number;
+  /** 16.12.2026: USD one task may use (own turns + split parts, plan turns at list price) before the task brake asks; 0 = none. */
+  taskSpendUsd?: number;
 }
 
-/** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once). */
+/** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once, no task spend limit). */
 export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
-  return { partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce) };
+  return { partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce), taskSpendUsd: Math.max(0, settings?.ai?.taskSpendUsd ?? 0) };
 }
 
 /** The company's security settings: the stored section, or Trust AI mode's defaults when a file has none yet. */
@@ -249,6 +253,8 @@ export interface SystemInfo {
   posixShell?: PosixShellState;
   /** Linux: the app runs without Chromium's sandbox, with the command that fixes it where there is one (host/linux-sandbox.ts). */
   sandboxOff?: SandboxOff;
+  /** 16.12.2026, Windows: whether the power plan lets timers wake this PC, on mains and on battery (runtime/day/wake-timers.ts). */
+  wakeTimers?: { ac: boolean; battery: boolean };
 }
 
 /** Present only when the app runs without the sandbox; `fix`: the command for one terminal, where we know one. */
