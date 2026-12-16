@@ -115,8 +115,9 @@ export function recoverDepends(t: TaskServiceImpl, task: Task): void {
   const predecessors = ids.map((id) => t.repo.get(id));
   if (!predecessors.length || !predecessors.every((item) => item && isFinished(item.status))) return;
   const ended = predecessors.at(-1)!;
-  const opened = stepOn(t, task.id, ended);
-  if (opened?.assigneeKind === 'agent' && opened.assigneeId) tellOpened(t, opened.assigneeId, ended, ended.status === 'dropped' ? 'dropped' : 'done', [opened]);
+  const opened = stepOn(t, task.id, ended), how = ended.status === 'dropped' ? 'dropped' : 'done';
+  if (opened?.assigneeKind === 'agent' && opened.assigneeId) tellOpened(t, opened.assigneeId, ended, how, [opened]);
+  else if (opened?.assigneeKind === 'human') tellReady(t, opened, ended, how);
 }
 
 /** One step on: a shorter wait, or – after the last one – the task open again (returned). */
