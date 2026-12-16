@@ -37,6 +37,8 @@ import { pwshDir } from '../../engines/wf-shim.ts'; // B-080 wave 3: the engines
 import { deleteTool, zonesFor } from './files-delete.ts'; // task_7ja3mcr6: files.delete and the kept folders
 import { recursiveSearches, shellDeleteRefusal } from '../../files/shell-deletes.ts';
 import { searchRefusal } from '../../files/shell-searches.ts';
+import { refusalOf } from '../../files/delete-zones.ts';
+import { keepOld, undoTask } from '../../files/undo.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import os from 'node:os';
 
@@ -264,10 +266,12 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         if (!host.printPdf) return failure('No PDF was written: this Autark runs without its window, so it cannot print here. An agent on a PC with the desktop app can make the PDF; otherwise I hand over .docx or .md and say so.');
         data = await host.printPdf(printPage(args.content, path.basename(file).replace(/\.pdf$/i, '')));
       }
+      let kept: string | undefined; // 16.12.2026: the old version first, for files.undo (files/undo.ts); a skipped copy is said
+      try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
       await mkdir(path.dirname(file), { recursive: true });
       await writeFile(file, data, { ...(typeof data === 'string' ? { encoding: 'utf8' as const } : {}), flag: args.append ? 'a' : 'w' });
       const pages = printed ? Buffer.from(data as Uint8Array).toString('latin1').match(/\/Type\s*\/Page\b/g)?.length : undefined; // a letter that spills over is seen
-      return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length, ...(pages ? { pages } : {}) }) };
+      return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length, ...(pages ? { pages } : {}), ...(kept ? { undo: kept } : {}) }) };
     },
   });
 
@@ -325,6 +329,21 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
-  return [readFileTool, writeFileTool, listDir, shellExec, deleteTool, searchTool({ resolve: readPath })];
+  const undoTool = defineTool<{ task?: string }>({
+    name: 'files.undo',
+    description: 'Puts back the files a task overwrote or appended to through files.write, as they were before the task first changed them (kept 7 days). Edits by my engine\'s own file tools are not kept.',
+    inputSchema: { type: 'object', properties: { task: { type: 'string', maxLength: 128, description: 'Default this task.' } }, additionalProperties: false },
+    category: 'write_local',
+    needs: { gate: 'write' },
+    describe: (args) => ({ summary: `Undo file changes of ${args.task ?? 'this task'}`, external: false }),
+    async run(args, ctx) {
+      const task = args.task ?? ctx.taskId;
+      if (!task) return failure('This call belongs to no task: task names one.');
+      const result = await undoTask(ctx.services.paths.data, task);
+      return result.ok ? text(result.text) : failure(result.text);
+    },
+  });
+
+  return [readFileTool, writeFileTool, listDir, shellExec, deleteTool, undoTool, searchTool({ resolve: readPath })];
 }
 
