@@ -116,21 +116,22 @@ export class Searcher {
     };
     let opened = new Map<string, number>();
     try { opened = this.openedLately(by.agentId, now); } catch { /* no runs to read: plain word ranking */ }
-    const lately = (hit: SearchHit): SearchHit => {
-      const at = opened.get(hit.id);
-      return at ? { ...hit, score: hit.score + OPENED_BONUS * Math.max(0, 1 - (now - at) / OPENED_SPAN) } : hit;
+    const hitId = (id: string) => (id.startsWith('note:') ? `note:${memoryId(id.slice(5))}` : mine.get(id)!.id);
+    const mateOf = (id: string) => { const [top, owner] = id.split('/'); return top === 'note:agents' ? mates.get(owner) : undefined; };
+    const weigh = (id: string, score: number) => {
+      const at = opened.get(hitId(id));
+      return (mateOf(id) ? score * TEAMMATE : score) + (at ? OPENED_BONUS * Math.max(0, 1 - (now - at) / OPENED_SPAN) : 0);
     };
-    return this.knowledge.search(query, limit, keep).map(({ id, score }) => {
+    return this.knowledge.search(query, limit, keep, weigh).map(({ id, score }) => {
       const doc = byId.get(id)!;
       const text = doc.text();
-      if (doc.kind !== 'note') return lately({ id: mine.get(id)!.id, kind: doc.kind, title: text.title, line: lineFor(query, text.description, text.body), score });
+      if (doc.kind !== 'note') return { id: hitId(id), kind: doc.kind, title: text.title, line: lineFor(query, text.description, text.body), score };
       const rel = id.slice(5);
-      const [top, owner] = rel.split('/');
-      const mate = top === 'agents' ? mates.get(owner) : undefined;
-      return lately({
-        id: `note:${memoryId(rel)}`, kind: 'note' as const, title: mate ? `${text.title} (${mate}'s note)` : text.title,
-        line: lineFor(query, this.notes.get(rel)!.description, text.body), when: this.notes.get(rel)!.updated, score: mate ? score * TEAMMATE : score,
-      });
+      const mate = mateOf(id);
+      return {
+        id: hitId(id), kind: 'note' as const, title: mate ? `${text.title} (${mate}'s note)` : text.title,
+        line: lineFor(query, this.notes.get(rel)!.description, text.body), when: this.notes.get(rel)!.updated, score,
+      };
     });
   }
 

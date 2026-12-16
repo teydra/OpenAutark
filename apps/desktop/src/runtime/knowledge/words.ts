@@ -75,8 +75,8 @@ export class WordIndex {
     return this.vocab.get(word) ?? 0;
   }
 
-  /** The best `limit` texts for `text` among those `keep` lets through, best first. */
-  search(text: string, limit: number, keep: (id: string) => boolean = () => true): WordHit[] {
+  /** The best `limit` texts for `text` among those `keep` lets through, best first; `weigh` re-ranks them all before the cut. */
+  search(text: string, limit: number, keep: (id: string) => boolean = () => true, weigh: (id: string, score: number) => number = (_, score) => score): WordHit[] {
     if (!this.rows.size) return [];
     const words = queryTerms(text);
     const rare = this.size < COMMON_FROM ? words : words.filter((word) => spelled(word).every((form) => this.df(form) <= this.size / 2));
@@ -87,8 +87,9 @@ export class WordIndex {
     try {
       rows = this.db.all<{ id: string; s: number }>('SELECT id, bm25(words, 0.0, 10.0, 4.0, 1.0) AS s FROM words WHERE words MATCH ? ORDER BY s', [match]);
     } catch { return []; }
-    const kept = rows.filter((row) => keep(row.id)).slice(0, Math.max(1, limit));
+    const kept = rows.filter((row) => keep(row.id));
     const best = kept.length ? -kept[0].s : 0;
-    return kept.map((row) => ({ id: row.id, score: best > 0 ? Number((-row.s / best).toFixed(3)) : 1 }));
+    return kept.map((row) => ({ id: row.id, score: weigh(row.id, best > 0 ? Number((-row.s / best).toFixed(3)) : 1) }))
+      .sort((a, b) => b.score - a.score).slice(0, Math.max(1, limit));
   }
 }
