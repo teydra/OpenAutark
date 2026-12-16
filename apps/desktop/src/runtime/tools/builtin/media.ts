@@ -81,12 +81,12 @@ const describeMedia = defineTool<{ fileId: string; description: string; tags?: s
   },
 });
 
-const transcribe = defineTool<{ fileId: string }>({
+const transcribe = defineTool<{ fileId: string; from?: number }>({
   name: 'media.transcribe',
-  description: 'Returns the transcript of a stored recording or video, made now if none is saved. New attachments arrive with theirs already.',
+  description: 'Returns the transcript of a stored recording or video, made now if none is saved. New attachments arrive with theirs already. A long one comes in parts.',
   inputSchema: {
     type: 'object',
-    properties: { fileId: FILE_ID_PROPERTY },
+    properties: { fileId: FILE_ID_PROPERTY, from: { type: 'integer', minimum: 0, description: 'Characters already read: `next` of the last part.' } },
     required: ['fileId'], additionalProperties: false,
   },
   category: 'read',
@@ -109,9 +109,11 @@ const transcribe = defineTool<{ fileId: string }>({
       return failure(error instanceof WorkforceError ? error.message : 'The transcription failed.');
     }
     if (transcript === undefined) return failure('Stopped before the transcript was ready.');
-    const truncated = transcript.length > TRANSCRIPT_CHARS;
-    const out: Record<string, unknown> = { note: TRANSCRIPT_NOTE, media: view(info), transcript: truncated ? transcript.slice(0, TRANSCRIPT_CHARS) : transcript };
-    if (truncated) out.truncated = true;
+    const from = args.from ?? 0;
+    const next = from + TRANSCRIPT_CHARS;
+    const out: Record<string, unknown> = { note: TRANSCRIPT_NOTE, media: view(info), transcript: transcript.slice(from, next) };
+    if (next < transcript.length) Object.assign(out, { truncated: true, next });
+    if (from || out.truncated) out.characters = transcript.length;
     if (gate.ok && gate.note) out.transcriptNote = `Possibly incomplete: ${gate.note} when speech to text runs on this PC.`; // never a silent cut
     return json(out);
   },

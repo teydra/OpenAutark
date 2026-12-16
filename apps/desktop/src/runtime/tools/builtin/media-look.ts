@@ -95,7 +95,7 @@ export const look = defineTool<{ fileId: string; frames?: number }>({
     if (referenced) summary.referenced = referenced;
     if (transcript.text) {
       summary.transcript = clip(transcript.text, EXCERPT_CHARS);
-      if (transcript.text.length > EXCERPT_CHARS) summary.transcriptNote = `The first ${EXCERPT_CHARS} of ${transcript.text.length} characters; media.transcribe returns all of it.`;
+      if (transcript.text.length > EXCERPT_CHARS) summary.transcriptNote = `The first ${EXCERPT_CHARS} of ${transcript.text.length} characters; media.transcribe with from: ${EXCERPT_CHARS} reads on.`;
     } else {
       summary.transcriptNote = transcript.note;
     }

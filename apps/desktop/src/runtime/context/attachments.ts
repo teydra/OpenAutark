@@ -39,7 +39,7 @@ export const DICTATED = 'dictation – its words are the message text';
 export const FILE_TEXT_CHARS = 8000;
 const SYNC_READ_BYTES = 64 * 1024;
 const CACHE_ENTRIES = 48;
-const TRANSCRIPT_MORE = 'media.transcribe returns the whole transcript';
+const TRANSCRIPT_MORE = `media.transcribe with from: ${FILE_TEXT_CHARS} reads on`;
 export const NO_TRANSCRIPT = {
   missing: 'no transcript – speech to text is not set up',
   off: 'no transcript – speech to text is turned off',
