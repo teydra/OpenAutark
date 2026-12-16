@@ -51,6 +51,7 @@ test('secret UI separates metadata edit/delete from PC-only plaintext export', (
   const source = readFileSync(new URL('../../../src/ui/settings/SecretsPage.tsx', import.meta.url), 'utf8');
   assert.ok(source.includes("const canExport = can('secrets.export')"));
   assert.ok(source.includes('{canExport && <Button'));
-  assert.ok(source.includes('{canDelete && <button'));
+  assert.ok(source.includes('{canDelete && <Button'));
+  assert.ok(source.includes('{props.canDelete && <button'));
   assert.ok(!source.includes('onPc'));
 });
