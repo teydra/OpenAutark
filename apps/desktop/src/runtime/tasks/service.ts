@@ -35,7 +35,7 @@ import { applyDepends, checkDepends } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
 import { giveTask, receiverOf, type GiveInput } from './give.ts';
 import { recordChange } from './changes.ts';
-import { checkKind, checkMove, checkReopen } from './quests.ts';
+import { checkKind, checkMove, checkReopen, makeQuest } from './quests.ts';
 import { dropThread, threadEvent } from './thread.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import { setTaskRoute } from '../agents/next-route.ts';
@@ -217,6 +217,7 @@ export class TaskServiceImpl implements TaskService {
       recordChange(draft, current, by, 'update', now); // the change log (tasks/changes.ts): the person's "Undo"
     }, rev);
     const view = this.emit(task);
+    if (task.parentId && task.parentId !== current.parentId) makeQuest(this, this.require(task.parentId)); // only once the move stands, as on create
     for (const quest of new Set([current.parentId, task.parentId])) { // a to-do that came or went changes its quest's view
       if (quest && current.parentId !== task.parentId) { const fresh = this.repo.get(quest); if (fresh) this.emit(fresh); }
     }
