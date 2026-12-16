@@ -4,7 +4,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFold, compactNudge, foldPending, HARD_TOKENS, hardLimit, markApplied, MIN_HANDOVER_CHARS, readFold, tooBig } from '../../../src/runtime/agents/compact.ts';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { applyFold, compactNudge, foldPending, HANDOVER_CHECK, HARD_TOKENS, hardLimit, HOW_TO_COMPACT, markApplied, MIN_HANDOVER_CHARS, readFold, tooBig } from '../../../src/runtime/agents/compact.ts';
+import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
 import { contextItems, originalItem } from '../../../src/runtime/context/items.ts';
 import { ordersSection } from '../../../src/runtime/context/orders.ts';
@@ -96,6 +101,57 @@ test('a near-empty handover is refused and the history stays; an empty one chang
   h.fold({ handover: '   ', hide: [h.items()[0].id] });
   assert.equal(readFold(h.db, AGENT, MAIN_THREAD)?.handover, undefined, 'blank: no handover, the rest applies');
   assert.match(h.fresh(), /output of gamma/);
+});
+
+const compactTool = compactTools.find((tool) => tool.name === 'compact')!;
+const toolText = async (services: RuntimeServices, args: Record<string, unknown>) =>
+  ((await compactTool.run(args, { services, agent: { id: AGENT } } as unknown as ToolContext)).content[0] as { text: string }).text;
+
+test('a handover keeps what the next turn must do: the guidance asks for it and the answer says what to check', async () => {
+  const h = setup();
+  // Research 16.12.2026: compaction loses process rules and prohibitions most; the next action and its check must survive.
+  for (const words of ['## Rules', 'must not do', 'the next step I can take now and how I check it', 'the real blocker and what wakes me']) {
+    assert.ok(HOW_TO_COMPACT.includes(words), `how to compact: ${words}`);
+  }
+  const handover = (compactTool.inputSchema as { properties: { handover: { description: string } } }).properties.handover.description;
+  assert.match(handover, /next step and how I check it, real blockers and the rules I am under/);
+  assert.ok((await toolText(h.services, { handover: HANDOVER })).includes(HANDOVER_CHECK), 'a written handover gets the hint');
+  assert.ok(!(await toolText(h.services, { hide: [h.items()[0].id] })).includes(HANDOVER_CHECK), 'no handover, no hint');
+});
+
+test('the item list says when older items are not listed', async () => {
+  const h = setup();
+  for (let i = 0; i < 205; i++) {
+    h.services.runs.item('run_1', { kind: 'tool_call', name: 'more', data: { callId: `m${i}`, args: '{}' } });
+    h.services.runs.item('run_1', { kind: 'tool_result', name: 'more', data: { callId: `m${i}`, output: 'x' } });
+  }
+  assert.match(await toolText(h.services, {}), /\(8 older items not listed; hideBefore the first id below takes them out too\)/);
+});
+
+test('context.restore: a long output comes back with its head and the stored file to read on in, however old its run', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'restore-'));
+  const h = setup();
+  const runs = new Journal({
+    db: h.db, bus: recordingBus().bus, clock: h.clock,
+    keepOutput: async (text) => { writeFileSync(path.join(dir, 'blob_1'), text); return 'blob_1'; },
+  });
+  const services = { ...h.services, runs, files: { path: (id: string) => path.join(dir, id) } } as unknown as RuntimeServices;
+  const long = `${Array.from({ length: 3000 }, (_, i) => `line ${i + 1} of a long build log`).join('\n')}\nSENTINEL-END`;
+  runs.start({ id: 'run_old', agentId: AGENT, trigger: 'manual' });
+  runs.item('run_old', { kind: 'tool_call', name: 'shell.exec', data: { callId: 'c1', args: '{"command":"build"}' } });
+  const id = runs.item('run_old', { kind: 'tool_result', name: 'shell.exec', data: { callId: 'c1', output: long } }).id;
+  await runs.settled();
+  // 510 newer runs: an old id stays restorable (a handover keeps restore ids for weeks).
+  for (let i = 0; i < 510; i++) { h.clock.advance(1_000); runs.start({ id: `run_n${i}`, agentId: AGENT, trigger: 'manual' }); }
+  const text = originalItem(services, AGENT, id) ?? '';
+  assert.match(text, /^shell\.exec \{"command":"build"\} → line 1 of a long build log/);
+  assert.doesNotMatch(text, /SENTINEL-END/, 'the head only');
+  const note = /files\.read path: ("[^"]+"), fromLine: (\d+)\]$/.exec(text);
+  assert.ok(note, `the shortened form names where the rest is: ${text.slice(-200)}`);
+  const rest = readFileSync(JSON.parse(note[1]) as string, 'utf8').split('\n').slice(Number(note[2]) - 1);
+  assert.equal(rest[0], `line ${Number(note[2])} of a long build log`, 'reading on starts at the first line not shown');
+  assert.equal(rest.at(-1), 'SENTINEL-END', 'nothing is lost');
+  assert.equal(originalItem(services, 'ag_other', id), undefined, 'another agent’s call is not mine to restore');
 });
 
 test('five compactions in a row: the person\'s latest lines stay word for word, the agent\'s own do not', () => {

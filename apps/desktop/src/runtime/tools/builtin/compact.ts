@@ -5,7 +5,7 @@
 import type { ToolDef } from '../types.ts';
 import { text } from '../types.ts';
 import { threadKey } from '../../../shared/model/origin.ts';
-import { applyFold, HANDOVER_CHARS, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
+import { applyFold, HANDOVER_CHARS, HANDOVER_CHECK, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
 import { contextItems, itemText, originalItem } from '../../context/items.ts';
 import { settleOrders, type OrdersChange } from '../../context/orders.ts';
 import { defineTool, internal } from './util.ts';
@@ -20,7 +20,7 @@ const compact = defineTool<FoldChange & OrdersChange>({
   inputSchema: {
     type: 'object',
     properties: {
-      handover: { type: 'string', maxLength: HANDOVER_CHARS, description: `Replaces everything before now; at least ${MIN_HANDOVER_CHARS} characters.` },
+      handover: { type: 'string', maxLength: HANDOVER_CHARS, description: `Replaces everything before now; at least ${MIN_HANDOVER_CHARS} characters. Keeps the next step and how I check it, real blockers and the rules I am under.` },
       hideBefore: { ...ID, description: 'Everything older than this item goes …' },
       keep: { ...IDS, description: '… except these.' },
       hide: { ...IDS, description: 'Ids or ranges "id..id" to take out.' },
@@ -41,18 +41,20 @@ const compact = defineTool<FoldChange & OrdersChange>({
     const items = contextItems(ctx.services, ctx.agent.id, thread);
     if (!Object.keys(args).length) {
       const fold = readFold(ctx.services.db, ctx.agent.id, thread);
-      const rows = items.filter((item) => !fold?.hidden.includes(item.id) && (fold?.before === undefined || item.at >= fold.before || fold.keep.includes(item.id)))
-        .slice(-LISTED).map((item) => {
-          const full = fold?.rewritten[item.id] ?? itemText(ctx.services, ctx.agent.id, item);
-          return `${item.id} · ~${Math.ceil(full.length / 4)} tokens · ${full.replace(/\s+/g, ' ').slice(0, 90)}`;
-        });
+      const shown = items.filter((item) => !fold?.hidden.includes(item.id) && (fold?.before === undefined || item.at >= fold.before || fold.keep.includes(item.id)));
+      const rows = shown.slice(-LISTED).map((item) => {
+        const full = fold?.rewritten[item.id] ?? itemText(ctx.services, ctx.agent.id, item);
+        return `${item.id} · ~${Math.ceil(full.length / 4)} tokens · ${full.replace(/\s+/g, ' ').slice(0, 90)}`;
+      });
+      if (shown.length > LISTED) rows.unshift(`(${shown.length - LISTED} older items not listed; hideBefore the first id below takes them out too)`);
       return text(`${HOW_TO_COMPACT}\n\nMy context items, oldest first:\n${rows.join('\n') || '(none yet)'}`);
     }
     const { done, replaced, ...change } = args;
     const unknown = settleOrders(ctx.services, ctx.agent.id, { done, replaced });
     const folds = Object.keys(change).length > 0;
     if (folds) unknown.push(...applyFold(ctx.services.db, ctx.agent.id, thread, change, items, ctx.services.clock.now()).unknown);
-    return text(`Done.${folds ? ' My next turn starts fresh with these changes; I finish this one as usual.' : ''}${unknown.length ? ` No item or line of the person of mine: ${unknown.join(', ')}.` : ''}`);
+    const check = change.handover?.trim() ? ` ${HANDOVER_CHECK}` : '';
+    return text(`Done.${folds ? ' My next turn starts fresh with these changes; I finish this one as usual.' : ''}${check}${unknown.length ? ` No item or line of the person of mine: ${unknown.join(', ')}.` : ''}`);
   },
 });
 

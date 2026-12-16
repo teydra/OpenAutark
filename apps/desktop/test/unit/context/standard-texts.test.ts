@@ -41,6 +41,7 @@ test('what the CEO asked for by name (14.12.2026)', () => {
     for (const needle of [
       'only those I name with @', // the group rule in code (chat/delivery-route.ts)
       'I compact (`compact`) before a new topic, after a finished piece, when my context is big or Autark asks',
+      'My handover keeps the next step and how I check it, real blockers and the rules I am under', // research 16.12.2026
       'after a switch the new model reads my whole context again',
       'I set no reminders',
       'One review at the end of a piece',
