@@ -17,9 +17,14 @@ import type { WakeGroup } from './dispatch-groups.ts';
 export function awaitedLine(services: Pick<RuntimeServices, 'db' | 'chats' | 'tasks'>, agentId: string, chatId: string, afterSeq: number, upTo = Infinity): Message | undefined {
   const own = addressedSeqs(services, agentId, chatId);
   const asked = taskRequest(services, agentId);
-  return services.chats.messages(chatId, { afterSeq, limit: 200 })
-    .filter((message) => message.seq <= upTo && (own.has(message.seq) || asked(message)) && (awaitsAnswer(message, agentId) || (message.kind === 'status' && asked(message))))
-    .at(-1);
+  const awaited = (message: Message) => message.seq > afterSeq && (own.has(message.seq) || asked(message)) && (awaitsAnswer(message, agentId) || (message.kind === 'status' && asked(message)));
+  // Newest page first, back to the cursor: a page of progress lines above it never hides a newer request (round 48 B).
+  for (let beforeSeq = Number.isFinite(upTo) ? upTo + 1 : undefined; ;) {
+    const page = services.chats.messages(chatId, { beforeSeq, limit: 200 });
+    const line = page.findLast(awaited);
+    if (line || !page.length || page[0].seq <= afterSeq + 1) return line;
+    beforeSeq = page[0].seq;
+  }
 }
 
 /**

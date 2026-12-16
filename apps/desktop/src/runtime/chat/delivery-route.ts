@@ -142,13 +142,25 @@ export class DeliveryRouter {
    * one nudge to the chat's lead (else its first agent) after NUDGE_MS – withdrawn by the first agent line in that chat
    * (withdrawNudge). One per chat: a second line meanwhile merges into the same wake (its earlier due time stays).
    */
-  private nudgeLater(message: Message, agents: string[]): void {
+  private nudgeLater(message: Message, agents: string[], from = this.s.clock.now()): void {
     if (!agents.length) return;
     const lead = this.fallback(message.conversationId, agents);
     this.s.wakes.wake({
       agentId: lead, reason: 'review', conversationId: message.conversationId, note: nudgeNote(message.seq),
-      dueAt: this.s.clock.now() + NUDGE_MS, coalesceKey: nudgeKey(message.conversationId),
+      dueAt: from + NUDGE_MS, coalesceKey: nudgeKey(message.conversationId),
     });
+  }
+
+  /** A line was removed (round 48 H): a waiting nudge is rebuilt from the lines it names that still stand – none, none is sent. */
+  retract(conversationId: string): void {
+    const agents = this.s.chats.members(conversationId).filter(m => m.kind === 'agent' && !m.leftAt).map(m => m.memberId);
+    for (const agentId of agents) {
+      const notes = this.s.wakes.list(agentId).filter(w => w.conversationId === conversationId && !w.claimedAt).map(w => w.note).join('\n\n');
+      if (!this.s.wakes.cancelKey?.(agentId, nudgeKey(conversationId))) continue;
+      for (const line of this.s.chats.messages(conversationId, { limit: 500 })) {
+        if (line.kind === 'text' && notes.includes(nudgeNote(line.seq))) this.nudgeLater(line, agents, line.createdAt);
+      }
+    }
   }
 
   /** Any agent's line in the chat answers the waiting nudge: it is withdrawn for every agent member (the lead may have changed). */
