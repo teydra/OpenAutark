@@ -7,7 +7,8 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
 
-/** `token`: the one access token AUTH XOAUTH2 accepts (default 'good-token'); a wrong one gets 334 <error json>, then 535. */
+/** `token`: the one access token AUTH XOAUTH2 accepts (default 'good-token'); a wrong one gets 334 <error json>, then 535.
+ *  `dataReply`: the answer after the body ('drop' closes the connection instead). */
 export interface FakeSmtpOptions { user?: string; password?: string; token?: string; auth?: string[]; starttls?: boolean; dataReply?: string }
 export interface FakeMail { from: string; to: string[]; wire: string; message: string }
 
@@ -63,6 +64,7 @@ export class FakeSmtp {
           data = undefined;
           const message = Buffer.from(wire.replace(/^\.\./, '.').replace(/\r\n\.\./g, '\r\n.'), 'latin1').toString('utf8');
           this.mails.push({ from, to, wire, message });
+          if (this.opts.dataReply === 'drop') { socket.destroy(); return; } // the body arrived, the answer never comes
           say(this.opts.dataReply ?? '250 2.0.0 queued');
           continue;
         }

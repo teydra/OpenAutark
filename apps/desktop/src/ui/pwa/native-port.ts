@@ -7,7 +7,7 @@
 // the stored file itself – its 'status' says save:true; pwa/phone-download.ts), haptic, shot, wake (W 19.11.: settings/device-wake.ts),
 // voice.live {on, kind} (19.11.: boot/voice-live.ts – the app keeps voice running in the background; voice.stop ends it all,
 // boot/desktop.ts stopAllVoice). Owner 19.11.2026 (the to-do bubble's way back, pwa/bubble-handle.tsx): page → app
-// bubble.pull {x?, y?}, bubble.move {x, y}, bubble.drop {x, y} (CSS px of the viewport); app → page bubble.state
+// bubble.pull {x?, y?}, bubble.move {x, y}, bubble.drop {x, y} (CSS px of the viewport), bubble.back; app → page bubble.state
 // {available, out}. The last 'companies', 'status', 'crash' and 'bubble.state' are
 // replayed to a late subscriber, and the local type 'port' tells a subscriber that a (new) port arrived – right away when
 // one is already here. Feedback 16.11.2026: {t:'shot'} asks the Android app for a picture of its own window

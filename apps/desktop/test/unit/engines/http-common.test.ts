@@ -58,14 +58,17 @@ test('readSse: event names, multi-line data, comments, [DONE]', async () => {
   ]));
   assert.deepEqual(events, [
     { event: 'message_start', data: { type: 'message_start' } },
-    { event: undefined, data: { a: 1 } },
-    { event: undefined, data: '[DONE]' },
+    { event: 'message', data: { a: 1 } },
+    { event: 'message', data: '[DONE]' },
   ]);
 });
 
 test('readSse: CRLF framing split between chunks (regression: "\\r" at a chunk end broke [DONE])', async () => {
   const events = await collect(streamOf(['data: {"n":1}\r', '\n\r\ndata: {"n":2}\r\n', '\r', '\ndata: [DONE]\r', '\n\r\n']));
   assert.deepEqual(events.map((e) => e.data), [{ n: 1 }, { n: 2 }, '[DONE]']);
+  // A CRLF split inside one event is one line end, not a blank line that would cut the event in two.
+  const inside = await collect(streamOf(['data: {"a":\r', '\ndata: 1}\r\n\r\n']));
+  assert.deepEqual(inside.map((e) => e.data), [{ a: 1 }]);
   // Bare CR line endings are valid SSE too.
   const cr = await collect(streamOf(['data: {"n":3}\r\rdata: [DONE]\r\r']));
   assert.deepEqual(cr.map((e) => e.data), [{ n: 3 }, '[DONE]']);

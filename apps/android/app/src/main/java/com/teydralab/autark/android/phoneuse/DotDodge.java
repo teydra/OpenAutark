@@ -1,4 +1,4 @@
-// Owns: when the resting to-do button steps aside (task_k8nekw1z; S9 check 27.11.2026: in the open Autark app the dot sat on
+// Owns: when the resting to-do button hides (task_k8nekw1z; S9 check 27.11.2026: in the open Autark app the dot sat on
 // the Tasks input "Add anything"; S9 16.12.2026: the side tab that replaced it lay over the profile sheet and Settings'
 // scrollbar) – while the app is in front and the dot or tab only rests, it is hidden (the app's header icon is its home and
 // pulls it out; the place the person moved it to stays stored; nothing is written), and it is back at once when the app

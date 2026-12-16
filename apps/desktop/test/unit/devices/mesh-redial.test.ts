@@ -81,3 +81,39 @@ test('simultaneous: both retries fire at the same moment – exactly one link st
   assert.ok(linkedBoth(low, high));
   assert.deepEqual(lines.slice(before).filter((line) => line.message === 'peer link closed' || line.message === 'peer dialed'), [], 'no further dial, no swap');
 });
+
+// 16.12.2026 a PC coming online at the meeting server (rendezvous/service.ts presence → mesh.cameOnline): before, only the
+// smaller id dialed and the larger one waited – a smaller id that could not reach the other left the pair apart.
+test('came online: the smaller id dials now, the larger id one step behind – the first link ends the other timer', async () => {
+  const { low, high } = await linkedPair({ connectOnPair: false });
+  high.mesh.cameOnline(idOf(low), true);
+  assert.equal(high.timers.count(), 1, 'the larger id dials too');
+  assert.equal(high.timers.delays.at(-1), 2_000, 'one step behind');
+  low.mesh.cameOnline(idOf(high), true);
+  await settle();
+  assert.ok(linkedBoth(low, high));
+  assert.equal(low.timers.count() + high.timers.count(), 0, 'the link ended the larger id\'s timer');
+  await pingBoth(low, high);
+});
+
+test('came online: when the smaller id cannot reach the other, the larger id\'s dial links them', async () => {
+  const { low, high } = await linkedPair({ connectOnPair: false });
+  high.down = true; // dials to the larger id fail
+  low.mesh.cameOnline(idOf(high), true);
+  high.mesh.cameOnline(idOf(low), true);
+  await settle();
+  assert.equal(low.mesh.online(idOf(high)), false);
+  high.timers.fire();
+  await settle();
+  assert.ok(linkedBoth(low, high), 'linked without a restart');
+  assert.equal(low.timers.count() + high.timers.count(), 0, 'nothing left scheduled');
+  await pingBoth(low, high);
+});
+
+test('came online: while the two never linked, the larger id dials at once (P5)', async () => {
+  const { low, high } = await linkedPair({ connectOnPair: false });
+  high.mesh.cameOnline(idOf(low), false);
+  await settle();
+  assert.ok(linkedBoth(low, high));
+  assert.equal(high.timers.count(), 0);
+});

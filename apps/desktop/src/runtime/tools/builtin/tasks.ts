@@ -35,6 +35,7 @@ import { writePlan, type PlanItem } from '../../../shared/model/task-plan.ts';
 import { askBackLine, droppedAsk } from '../../tasks/ask-back.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { onlyMeLine, type TaskPatch } from '../../tasks/service.ts';
+import { FIELD_SCHEMA, PRIORITIES, newTaskFields, taskFields } from '../../tasks/fields.ts';
 import { approveNotes, normalizeAskWidget } from '../../tasks/widgets.ts';
 import { postAsk } from '../../tasks/human.ts';
 import { rateLine } from '../../library/used.ts'; // 04.12.2026: the closing answer asks for a rating of a public skill used
@@ -110,9 +111,9 @@ export function waitOf(ctx: ToolContext, line: string): Omit<TaskWait, 'since'> 
 }
 
 const PLAN_PROPERTY = {
-  type: 'array', maxItems: 20, description: 'Checklist: ordered points with their checked state. Update replaces the entire list; [] clears it. A point for somebody else is a to-do of its own (tasks.add).',
+  type: 'array', maxItems: FIELD_SCHEMA.plan.maxItems, description: 'Checklist: ordered points with their checked state. Update replaces the entire list; [] clears it. A point for somebody else is a to-do of its own (tasks.add).',
   items: { type: 'object', additionalProperties: false, required: ['text', 'done'], properties: {
-    text: { type: 'string', minLength: 1, maxLength: 298 }, done: { type: 'boolean' },
+    text: { type: 'string', minLength: 1, maxLength: FIELD_SCHEMA.plan.items.maxLength - 2 }, done: { type: 'boolean' }, // writePlan: "✓ " marks a done point
   } },
 };
 
@@ -145,11 +146,9 @@ function laterOf(ctx: ToolContext, args: { repeat?: string; when?: WhenWatch }, 
 const nothingWakes = (task: Task): Record<string, string> =>
   task.assigneeKind === 'agent' && task.status === 'waiting' && task.waitingOn?.on === 'outside' && !task.ledger.watch && task.at === undefined
     ? { wakes: 'Nothing wakes me for this by itself: at (when I look again) or when (what I watch) does.' } : {};
-/** How urgent a to-do is, in words (Task.priority 0 · 1 · 2). */
-const PRIORITIES = ['normal', 'high', 'urgent'] as const;
 type Priority = (typeof PRIORITIES)[number];
 const PRIORITY_PROPERTY = { type: 'string', enum: [...PRIORITIES], description: 'How urgent it is for whoever does it.' } as const;
-const priorityOf = (word: Priority | undefined): Task['priority'] | undefined => (word === undefined ? undefined : PRIORITIES.indexOf(word) as Task['priority']);
+const priorityOf = (word: Priority | undefined) => word && PRIORITIES.indexOf(word);
 
 /** My new open to-dos of this turn besides `task` (not inside it), listed with its result as its follow-ups (R2.13); none when the turn's start is unknown. */
 function followUpsOf(ctx: ToolContext, task: Task): TaskResult['followUps'] {
@@ -171,19 +170,19 @@ const addTool = defineTool<AddArgs>({
   inputSchema: {
     type: 'object',
     properties: {
-      title: { type: 'string', minLength: 1, maxLength: 300, description: 'What is to be done, in the words of whoever asked for it. With ask: the question, one sentence that stands alone.' },
+      title: { ...FIELD_SCHEMA.title, description: 'What is to be done, in the words of whoever asked for it. With ask: the question, one sentence that stands alone.' },
       for: { type: 'string', description: '"me" (default; with ask: the person of this chat), "person", a colleague or a person by name or id, or "team" – the router picks the one who gets it done best now and answers why (my way to ask who should get it). A colleague owns it from then on and I hear how it ends; a task I give a colleague carries doneWhen.' },
       quest: { type: 'string', description: 'The quest it goes into (a to-do\'s id means its quest), or "none". "new" makes this item itself the quest: its title is the goal, not a step, it holds no time, and its to-dos follow with further tasks.add {quest: <its id>}. Default: the quest my turn is about when it began in that quest\'s thread or from a note or wake on it; a line in a chat names none.' },
       at: AT_PROPERTY,
       repeat: REPEAT_PROPERTY,
       when: WATCH_SCHEMA,
-      minutes: { type: 'integer', minimum: 1, maximum: 1440, description: 'How long the person needs; their calendar shows it.' },
-      notes: { type: 'string', maxLength: 20_000, description: "What is to be done now and what whoever takes it on cannot find without me: the person's words, the facts, what good looks like. With ask: what it is about, what I do with the answer and what each option leads to." },
+      minutes: { ...FIELD_SCHEMA.minutes, description: 'How long the person needs; their calendar shows it.' },
+      notes: { ...FIELD_SCHEMA.notes, description: "What is to be done now and what whoever takes it on cannot find without me: the person's words, the facts, what good looks like. With ask: what it is about, what I do with the answer and what each option leads to." },
       ask: { type: 'object', properties: { type: { type: 'string' } }, required: ['type'], description: `How the person answers: an ask block – ${ASK_TYPES_TEXT} – with its fields (ui.help shows them). It stands as my line in the task's room, notes above it; their answer comes back as their line there.` },
-      after: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'The to-dos it comes after; it waits until the last of them ends.' },
+      after: { ...FIELD_SCHEMA.dependsOn, description: 'The to-dos it comes after; it waits until the last of them ends.' },
       waiting: WAIT_PROPERTY,
       plan: PLAN_PROPERTY,
-      doneWhen: { type: 'string', maxLength: 2000, description: 'The outcome in one line – what exists or changed when it is done. A task I give a colleague needs it.' },
+      doneWhen: { ...FIELD_SCHEMA.doneWhen, description: 'The outcome in one line – what exists or changed when it is done. A task I give a colleague needs it.' },
       effort: { ...EFFORT_PROPERTY, description: "The effort a colleague's work runs at from its first turn." },
       priority: PRIORITY_PROPERTY,
     },
@@ -210,6 +209,10 @@ const addTool = defineTool<AddArgs>({
       if (problem) return failure(problem);
       widget = block;
     }
+    const fields = newTaskFields({ // the one check of a task's fields (tasks/fields.ts), before anything changes
+      title: args.title, notes: notes || undefined, doneWhen: args.doneWhen, at: time.at, minutes: args.minutes, priority: priorityOf(args.priority),
+      plan: args.plan?.length ? writePlan(args.plan) : undefined, dependsOn: args.after, kind: quest ? 'quest' : undefined,
+    });
     // An ask without `for` goes to the person of this chat (who wrote last), else the person who owns the organisation.
     const asked = args.for === undefined && widget ? (conversationId ? askTarget(ctx.services.db, conversationId, (ctx.services.chats.get(conversationId)?.lastSeq ?? 0) + 1, widget) : undefined) ?? HUMAN_ID : undefined;
     const to = asked ?? receiverOf(ctx, args.for);
@@ -230,10 +233,8 @@ const addTool = defineTool<AddArgs>({
     if (givesToColleague(ctx, to) && !args.doneWhen?.trim()) return failure(GIVE_NEEDS_DONE_WHEN); // A4: the outcome travels with the work
     for (const after of args.after ?? []) requireTask(ctx, after);
     const task = await ctx.services.tasks.createTo({
-      ...(conversationId ? { conversationId } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...(quest ? { kind: 'quest' as const } : {}),
-      title: args.title, ...(notes ? { notes } : {}), doneWhen: args.doneWhen, parentId, dependsOn: args.after, widget, waitingOn: wait, ...(later.repeat ? { repeat: later.repeat } : {}), ...(later.watch ? { watch: later.watch } : {}), ...(args.plan?.length ? { plan: writePlan(args.plan) } : {}),
-      ...(typeof time.at === 'number' ? { at: time.at } : {}), ...(args.minutes ? { minutes: args.minutes } : {}), createdBy: ctx.agent.id,
-      ...(args.priority ? { priority: priorityOf(args.priority) } : {}), ...(startedBy(ctx) ? { assignedBy: startedBy(ctx) } : {}),
+      ...(conversationId ? { conversationId } : {}), ...(ctx.origin ? { origin: ctx.origin } : {}), ...fields, parentId, widget, waitingOn: wait,
+      ...(later.repeat ? { repeat: later.repeat } : {}), ...(later.watch ? { watch: later.watch } : {}), createdBy: ctx.agent.id, ...(startedBy(ctx) ? { assignedBy: startedBy(ctx) } : {}),
     }, to, to !== ctx.agent.id && !isPerson(to) && args.effort ? { route: { effort: args.effort } } : {});
     if (to === 'team') await ctx.services.tasks.placed(task.id, args.effort ? { effort: args.effort } : undefined, ctx.agent.id); // row first, owner after: my answer names the router's owner and why
     keepPersonLine(ctx, task.id);
@@ -262,17 +263,17 @@ const updateTool = defineTool<UpdateArgs>({
     type: 'object',
     properties: {
       id: { type: 'string', description: 'The quest or to-do; default the one my turn is about when it began in its thread or from a note or wake on it – a line in a chat names none.' },
-      title: { type: 'string', minLength: 1, maxLength: 300 },
-      notes: { type: 'string', maxLength: 20_000, description: 'What is to be done now; it replaces the notes.' },
-      doneWhen: { type: 'string', maxLength: 2000 },
+      title: FIELD_SCHEMA.title,
+      notes: { ...FIELD_SCHEMA.notes, description: 'What is to be done now; it replaces the notes.' },
+      doneWhen: FIELD_SCHEMA.doneWhen,
       for: { type: 'string', description: 'A new owner: "me", "person", a colleague or a person by name or id, or "team". They hear of it at once, and I hear how it ends; it leaves my quests (tasks.list {given: true} shows it). To a colleague only with doneWhen on the task.' },
       at: AT_PROPERTY,
       repeat: REPEAT_PROPERTY,
       when: WATCH_SCHEMA,
-      minutes: { type: 'integer', minimum: 1, maximum: 1440 },
+      minutes: FIELD_SCHEMA.minutes,
       effort: { ...EFFORT_PROPERTY, description: "With for: the effort the new owner's work runs at from its first turn." },
       quest: { type: 'string', description: 'The quest it moves into, or "none".' },
-      after: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'The to-dos it comes after; it replaces the list.' },
+      after: { ...FIELD_SCHEMA.dependsOn, description: 'The to-dos it comes after; it replaces the list.' },
       status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'] },
       waiting: WAIT_PROPERTY,
       plan: PLAN_PROPERTY,
@@ -322,21 +323,17 @@ const updateTool = defineTool<UpdateArgs>({
     if (typeof to === 'string' && to !== ownerOf(current) && givesToColleague(ctx, to) && !doneWhen) return failure(GIVE_NEEDS_DONE_WHEN);
     const later = laterOf(ctx, args, ownerAfter ?? ctx.agent.id, time.at === undefined ? current.at : time.at ?? undefined);
     if (typeof later === 'string') return failure(later);
-    const patch: TaskPatch = { ...later, ...(time.at === null && current.ledger.repeat ? { repeat: null } : {}) };
-    if (args.plan !== undefined) patch.plan = writePlan(args.plan);
-    if (args.title !== undefined) patch.title = args.title;
-    if (args.notes !== undefined) patch.notes = args.notes;
-    if (args.doneWhen !== undefined) patch.doneWhen = args.doneWhen;
-    if (time.at !== undefined) patch.at = time.at;
-    if (args.minutes !== undefined) patch.minutes = args.minutes;
-    else if (time.day && current.minutes !== undefined) patch.minutes = null; // the length went with the clock time the day replaces
-    if (args.priority !== undefined) patch.priority = priorityOf(args.priority);
+    for (const after of args.after ?? []) requireTask(ctx, after);
+    const patch: TaskPatch = { ...later, ...(time.at === null && current.ledger.repeat ? { repeat: null } : {}), ...taskFields({ // the one check (tasks/fields.ts)
+      title: args.title, notes: args.notes, doneWhen: args.doneWhen, at: time.at, minutes: args.minutes, priority: priorityOf(args.priority),
+      plan: args.plan && writePlan(args.plan), dependsOn: args.after,
+    }) };
+    if (args.minutes === undefined && time.day && current.minutes !== undefined) patch.minutes = null; // the length went with the clock time the day replaces
     if (args.quest !== undefined) {
       const target = into ? ctx.services.tasks.get(into) : undefined;
       if (target && target.kind !== 'quest') ctx.services.tasks.update(target.id, { kind: 'quest' }, ctx.agent.id); // a lone to-do named as the place becomes a quest, as on add
       patch.parentId = into ?? null;
     }
-    if (args.after !== undefined) { for (const after of args.after) requireTask(ctx, after); patch.dependsOn = args.after; }
     if (args.waiting !== undefined || args.status === 'waiting') {
       const line = args.waiting ?? current.waitingOn?.why;
       if (!line) return failure('A wait names what it waits on, in one line (waiting).');

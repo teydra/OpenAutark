@@ -359,7 +359,8 @@ export function waitAfter(services: RuntimeServices, plan: Pick<TurnPlan, 'split
   };
 }
 
-function isMember(services: RuntimeServices, conversationId: string, agentId: string): boolean {
+/** True when the agent is a current member of the chat. */
+export function isMember(services: RuntimeServices, conversationId: string, agentId: string): boolean {
   try { return services.chats.members(conversationId).some((item) => item.memberId === agentId && !item.leftAt); } catch { return false; }
 }
 

@@ -14,7 +14,8 @@ import type { Supervisor, Lease } from '../../system/supervisor.ts';
 import { CLAUDE_EXIT_GRACE_MS } from '../../accounts/cli.ts';
 import { ClaudeStreamParser, type ClaudeTurnState } from './stream.ts';
 import { cliModel } from './models.ts';
-import { isRecord, readJsonLines } from '../shared.ts';
+import { isRecord, letGo, readJsonLines } from '../shared.ts';
+import { interrupt } from './kept.ts';
 import { hostRequests, type ClaudeSecure } from './permissions.ts';
 
 /** The longest line of the CLI's stream, beyond its echo of the first request (readJsonLines' own default). */
@@ -199,8 +200,7 @@ export class ClaudeTurns {
     let interrupted = false;
     const onAbort = () => {
       interrupted = true;
-      try { lease.child.stdin?.write(`${JSON.stringify({ type: 'control_request', request_id: 'interrupt', request: { subtype: 'interrupt' } })}\n`); } catch { /* gone */ }
-      setTimeout(() => stopWaiting(), 3000).unref?.(); // login guard 03.11.: no kill at once – it may be refreshing the sign-in (finally)
+      interrupt(lease, stopWaiting); // login guard 03.11.: no kill at once – it may be refreshing the sign-in (finally)
     };
     input.signal.addEventListener('abort', onAbort, { once: true });
     try {
@@ -213,8 +213,7 @@ export class ClaudeTurns {
       this.running.delete(input.runId);
       this.steered.delete(input.runId);
       this.live.delete(input.runId);
-      try { lease.child.stdin?.end(); } catch { /* gone */ }
-      void lease.releaseAfter(this.deps.graceMs ?? CLAUDE_EXIT_GRACE_MS); // it ends by itself; its tree is killed only after the grace
+      void letGo(lease, this.deps.graceMs ?? CLAUDE_EXIT_GRACE_MS);
       stopBackgroundWait();
       if (backgroundWaits > 0) this.deps.lifecycle?.('claude background wait after result', {
         durationMs: backgroundWaitMs, waits: backgroundWaits, interrupted, streamEnded: broken,

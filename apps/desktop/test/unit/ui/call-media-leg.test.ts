@@ -313,6 +313,8 @@ test('media leg: a mute voice (autark.voice_renew) – a fresh connection on the
   assert.equal(h.peer.closed, true, 'the mute connection closed');
   assert.deepEqual(h.peer.channels[0].channel.sent, [], 'nothing of it reached the provider');
   assert.deepEqual(e.ends, [], 'its close is no lost voice');
+  h.peer.state('failed');
+  assert.deepEqual(e.ends, [], 'a late event of the old connection is no lost voice either');
   const remote = new FakeStream();
   fresh.ontrack?.({ track: remote.tracks[0] as unknown as MediaStreamTrack, streams: [remote as unknown as MediaStream] });
   assert.equal(h.audio.srcObject, remote, 'the new voice plays');
@@ -441,7 +443,8 @@ test('mouth: closed by the runtime, by hang-up and with the leg – connection, 
     m.voiceOn(1);
     await m.mouth(AVA, false);
     assert.deepEqual(gone(m), all);
-    assert.ok(!m.h.calls.some((one) => one.method === 'calls.voiceEvents'), 'the runtime closed it: nothing to tell');
+    m.peers[1].state('failed');
+    assert.ok(!m.h.calls.some((one) => one.method === 'calls.voiceEvents'), 'the runtime closed it: nothing to tell, also on its late events');
     assert.equal(m.peers[0].closed, false, 'the shared voice goes on');
     assert.equal(m.h.mics[0].stream.tracks[0].stopped, false);
     await m.mouth(AVA);

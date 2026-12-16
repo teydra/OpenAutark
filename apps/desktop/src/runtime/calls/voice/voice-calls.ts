@@ -68,8 +68,7 @@ export class VoiceCalls {
     this.timers = deps.timers ?? realTimers;
     this.limits = new CallLimits(this.timers, () => this.s.clock.now());
     this.offs = [
-      // hung up: the voice ends once the last words' transcript went out (F2, last-words.ts)
-      // (the shared voice's last words; a call of mouths only ends at once)
+      // hung up: the voice ends once the shared voice's last words' transcript went out (F2, last-words.ts); a call of mouths only ends at once
       deps.log.onEnd((_conversationId, callId) => { const held = this.voice(callId); afterLastWords(held?.closed ? undefined : held?.raw, () => { if (this.voice(callId) === held) this.end(callId); }); this.limits.forget(callId); }),
       // the free voice opens with a call only when Auto picks it (a live voice's call has none until its leg fails)
       deps.log.onStart((conversationId, callId) => { try { if (this.usesTalker(callId)) deps.talker?.(conversationId, callId); } catch { /* the voice is not available here: no talker either */ } }),
@@ -82,11 +81,7 @@ export class VoiceCalls {
   private voice(callId: string, key: string = SHARED_VOICE): Held | undefined { return this.held.get(callId)?.get(key); }
   /** Every voice of a call. */
   private voices(callId: string): Held[] { return [...(this.held.get(callId)?.values() ?? [])]; }
-  private put(held: Held): void {
-    const voices = this.held.get(held.callId) ?? new Map<string, Held>();
-    voices.set(held.key, held);
-    this.held.set(held.callId, voices);
-  }
+  private put(held: Held): void { this.held.set(held.callId, (this.held.get(held.callId) ?? new Map<string, Held>()).set(held.key, held)); }
   private remove(held: Held): void {
     const voices = this.held.get(held.callId);
     if (voices?.get(held.key) !== held) return;
@@ -146,14 +141,13 @@ export class VoiceCalls {
     }, (candidate, caught) => {
       const why = voiceFailed(this.s, 'call voice engine failed', { callId, conversationId }, candidate.offer.id, caught);
       said ??= { why };
-      return held.closed === true || !this.deps.log.running().some((call) => call.callId === callId);
+      return held.closed === true || !this.running(callId);
     });
     if (opened) { if (failed) this.note(held, fallbackLine(failed, opened.engine, said?.why)); return opened; }
     // an agent's own mouth has no fallback here: the call goes on in its other voices
     if (mouth) throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', 'No live voice engine can take this mouth now.');
     if (failed) this.note({ callId, conversationId, agentId } as Held, fallbackLine(failed, 'talker', said?.why));
-    // P4b: the call opened without the talker (Auto picked a live engine); a device's voice conversation takes it over now
-    if (legKey !== AUDIO_PORT_LEG && this.deps.log.running().some((call) => call.callId === callId)) { try { this.deps.talker?.(conversationId, callId); } catch { /* its own */ } }
+    if (this.talkerCan({ callId, leg: legKey })) this.toTalker({ callId, conversationId }); // the call opened without the talker (Auto picked a live engine)
     throw error instanceof WorkforceError ? error : new WorkforceError('unavailable', 'No live voice engine can take this call now.');
   }
 
@@ -189,7 +183,7 @@ export class VoiceCalls {
    * voice holds the call or the call is over.
    */
   holdTalker(conversationId: string, callId: string): void {
-    if (this.held.has(callId) || !this.deps.callTalker || !this.deps.log.running().some((call) => call.callId === callId)) return;
+    if (this.held.has(callId) || !this.deps.callTalker || !this.running(callId)) return;
     const candidate = this.candidates().find((one) => one.offer.id === 'talker');
     if (!candidate) return;
     let agentId = '';
@@ -391,7 +385,7 @@ export class VoiceCalls {
       return;
     }
     const live = held.engine !== 'talker';
-    const takeover = live && held.leg !== AUDIO_PORT_LEG && this.deps.log.running().some((call) => call.callId === held.callId) && this.deps.talker !== undefined;
+    const takeover = live && this.talkerCan(held);
     if (live && reason) voiceFailed(this.s, 'call voice ended', held, held.engine, act ? new WorkforceError('unavailable', reason, { details: PERSON_CAN_ACT }) : reason);
     const line = fallbackLine('ended', takeover ? 'talker' : undefined, act ? reason : undefined);
     const unsaid = held.pending.splice(0);
@@ -399,7 +393,7 @@ export class VoiceCalls {
     if (takeover && (reason || !held.own)) {
       // the device's leg closes every peer as it hands over, and the free voice speaks for everyone: no mouth stays
       for (const one of this.voices(held.callId)) if (one.mouth) this.endVoice(one, 'the free voice took over', false);
-      try { this.deps.talker?.(held.conversationId, held.callId); } catch { /* its own */ }
+      this.toTalker(held);
       // all sync: talker() → CallTalker.started → open → holdTalker → begin() puts the voice (an await there loses these); again here for a talker that ran before
       if (unsaid.length) { this.holdTalker(held.conversationId, held.callId); this.voice(held.callId)?.pending.push(...unsaid); }
     }
@@ -407,6 +401,11 @@ export class VoiceCalls {
     if (takeover || reason) this.note(held, line);
     if (takeover) { try { this.s.bus.emit('calls.voiceControl', { callId: held.callId, event: { type: VOICE_ENDED, reason: line } }); } catch { /* no bus */ } }
   }
+
+  private running(callId: string): boolean { return this.deps.log.running().some((call) => call.callId === callId); }
+  /** P4b, the one fallback of a voice that did not open (connect) or ended (drop): a running call not on the Audio Port goes on in the free voice (talker.ts). */
+  private talkerCan(held: Pick<Held, 'callId' | 'leg'>): boolean { return held.leg !== AUDIO_PORT_LEG && this.deps.talker !== undefined && this.running(held.callId); }
+  private toTalker(held: Pick<Held, 'callId' | 'conversationId'>): void { try { this.deps.talker?.(held.conversationId, held.callId); } catch { /* its own */ } }
 
   /** The call itself ends (call-limits.ts): a line in the chat says why. */
   private hangUp(held: Held, why: string): void {

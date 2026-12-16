@@ -321,7 +321,7 @@ public final class PhoneConnection {
                 pause(Math.min(Math.min(CHECK_MS, links.nextRetry(now)), directAgain.waitMs(now)));
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
-                if (!pageCarried()) say(error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
+                if (!pageCarried() && !openDirect()) say(error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
                 pause(backoff(attempt++, front));
             }
         }
@@ -397,6 +397,25 @@ public final class PhoneConnection {
             }
         } catch (RuntimeException ignored) { /* the failure that brought us here is what the loop reports */ }
         return false;
+    }
+
+    /**
+     * 16.12.2026: the meeting server cannot be reached and no channel carries the page – the pinned PCs with addresses are
+     * dialed directly (home Wi-Fi, a fixed IP, a forwarded port), each failure on its own backoff (PcLinks). Before, the
+     * phone only watched its channels while the server was down and stayed apart from a PC it could reach. True when one
+     * now carries the page.
+     */
+    private boolean openDirect() {
+        if (stopped) return true;
+        List<String> order = order();
+        for (String fp : links.toOpen(order, fp -> !addressesOf(fp).isEmpty(), System.currentTimeMillis())) {
+            if (stopped) return true;
+            try { openChannel(fp, true); }
+            catch (IOException | RuntimeException error) { links.failed(fp, System.currentTimeMillis(), front); }
+        }
+        if (links.live() == 0) return false;
+        settle(order, link, null);
+        return true;
     }
 
     /** The pinned PCs' fingerprints in the phone's order, then (P5) the company's unpinned devices as a fallback (PhonePairing.order). */
