@@ -201,6 +201,12 @@ public final class TodoTest {
             int from = todo.indexOf(caller);
             check(from > 0 && todo.substring(from, todo.indexOf("\n    }", from)).contains("keepAboveKeyboard()"));
         }
+        { // Android 10 and older (S9 16.12.2026): the panel comes down however the keyboard closes – Back or its own close key
+            int from = todo.indexOf("private void watchKeyboard()");
+            String watch = todo.substring(from, todo.indexOf("\n    }", from));
+            check(watch.contains("service.keyboardVisible()") && watch.contains("else if (keyboardSeen) { typingEnded(); return; }"));
+            check(todo.contains("typing = true; keepAboveKeyboard(); keyboardSeen = false; keyboardLooks = 0; watchKeyboard();"));
+        }
         check(Arrays.equals(TodoPlace.shotSize(1080, 2400), new int[] {720, 1600}));
         check(Arrays.equals(TodoPlace.shotSize(2400, 1080), new int[] {1600, 720}));
         check(Arrays.equals(TodoPlace.shotSize(720, 1600), new int[] {720, 1600}) && Arrays.equals(TodoPlace.shotSize(800, 600), new int[] {800, 600}));

@@ -204,6 +204,8 @@ final class TodoButton {
     private boolean appFront;
     private boolean dodging;
     private boolean dodgeTouched;
+    /** The last pull found the bubble parked (✕ or the icon): its way back in parks it again (goBack). */
+    private boolean pulledParked;
     private final Runnable dodgeStep = this::settleDodge;
 
     private FrameLayout root;
@@ -294,6 +296,11 @@ final class TodoButton {
     /** The panel's y before the keyboard moved it up (-1: not moved); whether the person types in it now (BubbleTyping). */
     private int yBeforeKeyboard = -1;
     private boolean typing;
+    /** watchKeyboard (Android 10 and older): the keyboard showed since typing began; looks without it so far. */
+    private boolean keyboardSeen;
+    private int keyboardLooks;
+    private static final int KEYBOARD_LOOK_MS = 250, KEYBOARD_LOOKS = 12;
+    private final Runnable keyboardWatch = this::watchKeyboard;
     /** When the screen stays on (ScreenAwake); the window asks again every CHECK_MS while it does. */
     private final ScreenAwake awake = new ScreenAwake();
     private final Runnable awakeCheck = this::keepAwake;
@@ -654,11 +661,6 @@ final class TodoButton {
         if (appFront) main.postDelayed(dodgeStep, DotDodge.POLL_MS);
     }
 
-    /** The tab's side: the person's own tab's. */
-    private boolean tabLeft(int[] screen) {
-        return place.getBoolean("left", false);
-    }
-
     /** A window laid out in screen coordinates: the status bar, the navigation bar and a cutout move nothing. */
     private static void inScreen(WindowManager.LayoutParams at) {
         at.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
@@ -715,7 +717,7 @@ final class TodoButton {
         if (next == Look.PANEL) refreshHead(); // task_244tjyzf: update the separate call target
         int[] screen = screen();
         if (next == Look.TAB) {
-            boolean left = tabLeft(screen);
+            boolean left = place.getBoolean("left", false); // the person's own tab's side
             params.x = TodoPlace.sideX(left, dp(TAB_W_DP), screen[0]);
             View bar = tabBar;
             if (bar != null) { // the strip at the screen's edge of its touch area
@@ -892,7 +894,20 @@ final class TodoButton {
         typingEnded();
     }
 
+    /** Android 10 and older give the panel no keyboard insets: while the person types, the window list says when the
+     *  keyboard went – by Back or by its own close key alike (S9 16.12.2026: after the close key the panel stayed up).
+     *  A keyboard never seen within KEYBOARD_LOOKS looks ends the watch. */
+    private void watchKeyboard() {
+        main.removeCallbacks(keyboardWatch);
+        if (Build.VERSION.SDK_INT >= 30 || !typing || look != Look.PANEL) return;
+        if (service.keyboardVisible()) keyboardSeen = true;
+        else if (keyboardSeen) { typingEnded(); return; }
+        else if (++keyboardLooks >= KEYBOARD_LOOKS) return;
+        main.postDelayed(keyboardWatch, KEYBOARD_LOOK_MS);
+    }
+
     private void typingEnded() {
+        main.removeCallbacks(keyboardWatch);
         typing = false;
         if (params != null && yBeforeKeyboard >= 0) { params.y = yBeforeKeyboard; yBeforeKeyboard = -1; update(); }
     }
@@ -1129,12 +1144,21 @@ final class TodoButton {
     /** The app's pull: the dot comes out with its middle under the finger (screen px; x < 0: at its last place). */
     void comeOut(int x, int y) {
         dodgeTouched = true; // pulled out of the open app on purpose: it stays under the finger, not hidden
+        pulledParked = place.getBoolean(HIDDEN, false);
         SharedPreferences.Editor edit = place.edit().putBoolean(HIDDEN, false).putBoolean("tab", false);
         if (x >= 0) edit.putInt("x", x - dp(DOT_DP) / 2).putInt("y", y - dp(DOT_DP) / 2);
         edit.apply();
         sync();
         settleDodge(); // hidden in the open app: out now
         if (root == null) Toast.makeText(service, UseLink.UNLINKED, Toast.LENGTH_SHORT).show();
+    }
+
+    /** The header icon tapped while the bubble is out: it goes back to where the pull found it – parked if it was parked,
+     *  else hidden in the open app again (and at its place once the app is left). */
+    void goBack() {
+        dodgeTouched = false;
+        if (pulledParked) park(); else settleDodge();
+        pulledParked = false;
     }
 
     /** The finger moves on (screen px): the dot follows; `keep` stores the place (the drop). */
@@ -1356,7 +1380,7 @@ final class TodoButton {
         box.setCornerRadius(dp(8));
         field.setBackground(box);
         if (Build.VERSION.SDK_INT < 30) {
-            field.setOnClickListener(v -> { typing = true; keepAboveKeyboard(); });
+            field.setOnClickListener(v -> { typing = true; keepAboveKeyboard(); keyboardSeen = false; keyboardLooks = 0; watchKeyboard(); });
         }
         field.setText(draft);
         // A disabled editor may still receive an outstanding IME edit. Reject replacements,

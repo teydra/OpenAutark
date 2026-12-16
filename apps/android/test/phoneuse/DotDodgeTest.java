@@ -38,11 +38,16 @@ public final class DotDodgeTest {
         check(button.contains("DotDodge.docks(appFront, dodging || look != Look.PANEL, engaged(), dodgeTouched)"), "TodoButton asks DotDodge");
         check(button.contains("next == Look.PANEL || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE"), "the dodge hides the window");
         check(button.contains("boolean out() { return root != null && !dodging; }"), "the header icon shows a hidden button as in, so its pull brings it out");
-        String dodge = button.substring(button.indexOf("private void settleDodge()"), button.indexOf("private boolean tabLeft("));
+        String dodge = button.substring(button.indexOf("private void settleDodge()"), button.indexOf("private static void inScreen("));
         check(dodge.contains("BubblePull.changed(service)"), "the header icon hears every hide and return");
         check(!dodge.contains("place.edit()") && !dodge.contains("putInt(") && !dodge.contains("putBoolean("), "the dodge stores nothing");
         String pull = button.substring(button.indexOf("void comeOut("), button.indexOf("void follow("));
         check(pull.contains("settleDodge();"), "a pull in the open app brings the hidden button out at once");
+        // S9 16.12.2026: the header icon is the one switch – a second tap puts the bubble back where the pull found it
+        check(pull.contains("pulledParked = place.getBoolean(HIDDEN, false);") && pull.contains("dodgeTouched = false;")
+                && pull.contains("if (pulledParked) park(); else settleDodge();"), "the icon's second tap puts the bubble back in");
+        String bubblePull = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubblePull.java");
+        check(bubblePull.contains("if (todo != null && todo.out()) todo.goBack();"), "BubblePull.back hands the tap to the button");
         System.out.println("DotDodgeTest ok (" + assertions + " checks)");
     }
 }
