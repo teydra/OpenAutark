@@ -109,7 +109,8 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   if (input.doneWhen) task.doneWhen = input.doneWhen;
   if (input.widget) task.widget = armed?.widget ?? input.widget;
   if (input.files?.length) task.files = input.files.map((file) => ({ ...file })); // a quick task's files
-  if (input.waitingOn) { task.status = 'waiting'; task.waitingOn = { ...input.waitingOn, since: now }; }
+  const own = input.waitingOn?.on === 'who' && assigneeKind === 'agent' && input.waitingOn.who === input.assigneeId; // handed to the one it names: theirs to move (tasks/service.ts update)
+  if (input.waitingOn && !own) { task.status = 'waiting'; task.waitingOn = { ...input.waitingOn, since: now }; }
   checkLoop(t.repo, undefined, parent?.id, comesAfter(task));
   if (input.dependsOn?.length) applyDepends(t.repo, task, checkDepends(t.repo, undefined, parent?.id, input.dependsOn), now);
   if (parent) task.parentId = parent.id;

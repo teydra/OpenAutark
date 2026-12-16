@@ -356,7 +356,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
     draft.assignedBy = by;
     const givers = giversAfter(before, by);
     if (givers.length) draft.ledger = { ...draft.ledger, givers };
-    if (isPaused(draft) || (before.assigneeKind !== 'team' && receiver !== ownerOf(before))) endOldWait(t.repo, draft, now); // placing a new 'team' row hands nothing over
+    if (isPaused(draft) || draft.waitingOn?.who === receiver || (before.assigneeKind !== 'team' && receiver !== ownerOf(before))) endOldWait(t.repo, draft, now); // placing a new 'team' row hands nothing over, unless its wait names the pick
     if (toAgentFromPerson) { delete draft.widget; delete draft.private; } // an agent's work has no "Done" button of the person's
     if (to.kind === 'human' && before.assigneeKind === 'agent' && !draft.widget) draft.widget = { type: 'confirm', instructions: draft.title }; // the person's "Done"
     if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
