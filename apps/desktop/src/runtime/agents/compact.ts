@@ -52,7 +52,7 @@ Then call compact again with what should change, any of:
 - handover: a note to myself that replaces everything before now, under these headings:
   ## Goal – what and for whom, and how its result is checked
   ## Rules – the limits and ways of working I am under, word for word: what I must and must not do
-  ## Done and decided – with why
+  ## Done and decided – with why (a failed or cut-off command proves nothing)
   ## Open – the next step I can take now and how I check it; else the real blocker and what wakes me
   ## Exact – the paths, ids, commands and values I need again
   A page is enough. The person's words stay word for word by themselves (## The person's words to me).

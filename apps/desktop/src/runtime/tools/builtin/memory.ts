@@ -52,6 +52,8 @@ const write = defineTool<WriteArgs>({
         source: args.source ?? `run:${ctx.runId}`, by: ctx.agent.id,
       });
       const path = args.pinned === undefined ? written.path : ctx.services.knowledge.pin(memoryId(written.path), args.pinned).id.replace(/:/g, '/');
+      // The writer may never have read the note it replaced: show it, so nothing that still holds is lost unseen.
+      if (written.replaced !== undefined) return json({ ok: true, ...written, path, replaced: clip(written.replaced, 1500), hint: 'If something in replaced still holds, write it again with it.' });
       if (written.outcome !== 'created') return json({ ok: true, ...written, path });
       const similar = (await ctx.services.knowledge.search([args.title, ...(args.tags ?? [])].join(' '), 8, { agentId: ctx.agent.id }))
         .filter((hit) => hit.kind === 'note' && hit.id !== `note:${memoryId(path)}` && !hit.id.startsWith('note:chats:')).slice(0, 3)

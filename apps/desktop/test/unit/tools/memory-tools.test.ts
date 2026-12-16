@@ -50,6 +50,16 @@ test('a new note names similar notes, not itself', async (t) => {
   assert.equal((again.structured as { similar?: unknown }).similar, undefined);
 });
 
+test('an update shows the text it replaced, clipped', async (t) => {
+  const { run } = world(t);
+  const write = async (text: string) => (await run('memory.write', { title: 'Host', text, description: 'Deploying.' })).structured as { replaced?: string; hint?: string };
+  assert.equal((await write(`Port 22. ${'x'.repeat(2000)}`)).replaced, undefined);
+  const again = await write('Port 2222.');
+  assert.equal(again.replaced, `Port 22. ${'x'.repeat(1491)}…`);
+  assert.match(again.hint ?? '', /still holds/);
+  assert.equal((await write('Port 2222.')).replaced, undefined);
+});
+
 test('exactly these tools', () => {
   assert.deepEqual([...memoryTools, ...findTools].map((entry) => entry.name), ['memory.write', 'memory.forget', 'knowledge.find', 'knowledge.open']);
 });
