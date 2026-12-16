@@ -38,7 +38,7 @@ function openLines(s: RuntimeServices, agentId: string, out: string[]): Message[
     `SELECT x.* FROM members m JOIN messages x ON x.conversation_id = m.conversation_id AND x.seq <= m.read_seq
      WHERE m.member_id = ? AND m.left_at IS NULL AND x.author_kind = 'human' AND x.kind IN ('text', 'answer') AND x.state <> 'streaming'
        AND x.id NOT IN (SELECT value FROM json_each(?))
-     ORDER BY x.created_at DESC LIMIT ?`,
+     ORDER BY x.created_at DESC, x.conversation_id, x.seq DESC LIMIT ?`,
     [agentId, JSON.stringify(out), OPEN_LINES],
   ).map(toMessage);
 }
@@ -82,7 +82,8 @@ export function settleOrders(s: RuntimeServices, agentId: string, change: Orders
   const replaced = Object.entries(old.replaced);
   for (const { id, by } of change.replaced ?? []) {
     const [a, b] = [line(id), line(by)];
-    if (a && b && b.createdAt > a.createdAt) replaced.push([id, by]);
+    // On the same clock tick the sequence number decides, within one chat only: two chats count separately.
+    if (a && b && (b.createdAt > a.createdAt || (b.createdAt === a.createdAt && b.conversationId === a.conversationId && b.seq > a.seq))) replaced.push([id, by]);
     else if (a && b) wrong.push(`${by} (not newer than ${id})`);
   }
   if (change.done?.length || change.replaced?.length) {

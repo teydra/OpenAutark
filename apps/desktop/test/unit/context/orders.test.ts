@@ -14,6 +14,7 @@ import type { RouteDecision } from '../../../src/shared/model/providers.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
 import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
 import { originalItem } from '../../../src/runtime/context/items.ts';
+import { ordersSection } from '../../../src/runtime/context/orders.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -132,6 +133,38 @@ test('an open order stays however many newer chats and lines come after it', () 
     h.chats.markRead(chat.id, AGENT, line.seq);
   }
   assert.match(reads(h.services), new RegExp(`^${rule.id} .*${escape(RULE)}$`, 'm'), 'the old rule is still there, word for word');
+});
+
+test('a correction sent on the same clock tick reads after the order and can replace it, not the other way round', async () => {
+  const h = world();
+  const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+  const [order, correction] = ['Release now.', 'STOP the release.'].map((body) => h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body }));
+  h.chats.markRead(chat.id, AGENT, correction.seq);
+  assert.equal(order.createdAt, correction.createdAt, 'the same tick');
+  const text = reads(h.services);
+  assert.ok(text.indexOf(`${order.id} `) < text.indexOf(`${correction.id} `), 'oldest first, the correction last');
+  assert.match(JSON.stringify(await compact(h.services, { replaced: [{ id: correction.id, by: order.id }] })), /not newer/);
+  assert.doesNotMatch(JSON.stringify(await compact(h.services, { replaced: [{ id: order.id, by: correction.id }] })), /not newer/);
+  assert.match(reads(h.services), new RegExp(`^${correction.id} \\(replaces ${order.id}\\) `, 'm'));
+  assert.doesNotMatch(ordersSection(h.services, AGENT), new RegExp(`^${order.id} `, 'm'), 'the replaced order is no longer an order');
+});
+
+test('on the same tick, the sequence numbers of different chats order nothing between them', async () => {
+  const h = world();
+  const [a, b] = [1, 2].map(() => h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID }));
+  const say = (conversationId: string, body: string) => {
+    const line = h.chats.send({ conversationId, authorId: HUMAN_ID, body });
+    h.chats.markRead(conversationId, AGENT, line.seq);
+    return line;
+  };
+  const lines = [say(a.id, 'A one.'), say(b.id, 'B one.'), say(a.id, 'A two.'), say(b.id, 'B two.'), say(b.id, 'B three.')];
+  const text = reads(h.services);
+  const shown = [...lines].sort((x, y) => text.indexOf(`${x.id} `) - text.indexOf(`${y.id} `)).map((line) => line.body).join(' ');
+  assert.match(shown, /^(A one\. A two\. B one\. B two\. B three\.|B one\. B two\. B three\. A one\. A two\.)$/, 'each chat in its own order, not interleaved by number');
+  const [low, , , , high] = lines;
+  for (const pair of [{ id: low.id, by: high.id }, { id: high.id, by: low.id }]) {
+    assert.match(JSON.stringify(await compact(h.services, { replaced: [pair] })), /not newer/, 'neither chat\'s line counts as the newer one');
+  }
 });
 
 test('a line taken out stays out however many lines are settled after it; a chat I left drops its ids', async () => {
