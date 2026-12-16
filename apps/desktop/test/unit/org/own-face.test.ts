@@ -295,7 +295,8 @@ test('a hire gets face and voice in ONE task, once; an agent that picked its voi
 
 test('the skill leaves the voice to the app (agents.update voice "auto") – the list lives only in the catalog', () => {
   const skill = readFileSync(path.join(RESOURCES, 'skills', 'agent-portrait', 'SKILL.md'), 'utf8');
-  assert.match(skill, /`agents\.update` with `voice: \{ name: "auto" \}`/);
+  assert.match(skill, /`agents\.update` with `voice: \{ name: "auto", tone: "low" \}`/);
+  assert.match(skill, /`tone` is required.*`"high"`.*`"any"`/);
   assert.doesNotMatch(skill, /wf call/);
   assert.doesNotMatch(skill, /\bnever\b/i);
   for (const entry of VOICE_CATALOG) assert.doesNotMatch(skill, new RegExp(`\\b${entry.id}\\b`, 'i'), entry.id);
@@ -303,7 +304,7 @@ test('the skill leaves the voice to the app (agents.update voice "auto") – the
 
 // ----------------------------------------------------------------------- 10.12.2026: the first answer never waits on a face
 
-test('no step of the face and voice path needs a shell or a permission', async () => {
+test('no step of the face and voice path needs a shell or a permission', () => {
   const skill = readFileSync(path.join(RESOURCES, 'skills', 'agent-portrait', 'SKILL.md'), 'utf8');
   assert.doesNotMatch(skill, /shuf|Get-Random|shell roll|wf call|shell\.exec/i);
   // the dice the app rolls fit the lists the skill holds
@@ -319,21 +320,59 @@ test('no step of the face and voice path needs a shell or a permission', async (
   for (const [list, number] of dice) assert.ok(Number(number) >= 1 && Number(number) <= PORTRAIT_DICE[list as keyof typeof PORTRAIT_DICE], `${list} ${number}`);
   // its tools ask the gate for nothing
   const ctx = { services: h.services, agent: org.get(dev.id)!, conversationId: undefined } as never;
-  const calls: Array<[string, Record<string, unknown>]> = [['agents.list', {}], ['agents.update', { look: 'x', avatar: { fileId: 'c'.repeat(64) } }], ['agents.update', { voice: { name: 'auto' } }], ['media.image', { prompt: 'a face' }]];
+  const calls: Array<[string, Record<string, unknown>]> = [['agents.list', {}], ['agents.update', { look: 'x', avatar: { fileId: 'c'.repeat(64) } }], ['agents.update', { voice: { name: 'auto', tone: 'any' } }], ['media.image', { prompt: 'a face' }]];
   for (const [name, args] of calls) {
     const tool = [...agentTools, ...generationTools].find((entry) => entry.name === name)!;
     assert.deepEqual(needsOf(tool, args, tool.describe!(args as never, ctx), { agentId: dev.id }), [], name);
   }
-  // voice "auto": a real voice of the company's calls that no teammate has
+});
+
+function voiceRig() {
+  const { h, org, manager } = rig();
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
   org.update(manager.id, { voice: { name: 'cedar' } });
   Object.assign(h.services, { accounts: { list: () => [] }, modes: { get: () => ({ key: 'manager', name: 'Manager', tools: ['*'] }) }, permissions: { check: async () => ({ effect: 'allow' }) }, runs: { item: () => ({ id: 'ri_1' }), updateItem: () => undefined }, secrets: { redact: (text: string) => text } });
   const registry = new Registry({ services: () => h.services });
   for (const tool of agentTools) registry.register(tool);
-  const out = await registry.call('agents.update', { voice: { name: 'auto' } }, { agent: org.get(dev.id)!, runId: 'run_now', mode: 'manager', signal: new AbortController().signal, status: () => {} }, 'call_1');
+  const agent = () => org.get(dev.id)!;
+  const update = (args: unknown) => registry.call('agents.update', args, { agent: agent(), runId: 'run_now', mode: 'manager', signal: new AbortController().signal, status: () => {} }, 'call_1');
+  return { agent, update };
+}
+
+test('agents.update refuses voice "auto" without a tone and saves nothing', async () => {
+  const { agent, update } = voiceRig();
+  const out = await update({ role: 'Writer', voice: { name: 'auto' } });
+  assert.equal(out.isError, true);
+  assert.deepEqual(out.content, [{ type: 'text', text: 'For voice "auto", pick tone "low", "high" or "any" based on the agent\'s own name and look.' }]);
+  assert.equal(agent().voice, undefined);
+  assert.equal(agent().role, 'Developer');
+});
+
+test('agents.update voice "auto" with "low" picks a low voice even when the team has fewer high voices', async () => {
+  const { agent, update } = voiceRig();
+  const out = await update({ voice: { name: 'auto', tone: 'low' } });
   assert.ok(!out.isError, JSON.stringify(out.content));
-  const picked = VOICE_CATALOG.find((entry) => entry.id === org.get(dev.id)!.voice!.name);
+  const name = agent().voice?.name;
+  const picked = VOICE_CATALOG.find((entry) => entry.id === name);
+  assert.equal(picked?.tone, 'low');
+  assert.notEqual(picked?.id, 'cedar');
+});
+
+test('agents.update voice "auto" with "any" picks the tone the team has less of', async () => {
+  const { agent, update } = voiceRig();
+  const out = await update({ voice: { name: 'auto', tone: 'any' } });
+  assert.ok(!out.isError, JSON.stringify(out.content));
+  const name = agent().voice?.name;
+  const picked = VOICE_CATALOG.find((entry) => entry.id === name);
   assert.equal(picked?.provider, 'openai');
   assert.equal(picked?.tone, 'high', 'the tone the team has less of');
+});
+
+test('agents.update ignores tone for a named voice', async () => {
+  const { agent, update } = voiceRig();
+  const out = await update({ voice: { name: 'marin', tone: 'low', speed: 1.2 } });
+  assert.ok(!out.isError, JSON.stringify(out.content));
+  assert.deepEqual(agent().voice, { name: 'marin', speed: 1.2 });
 });
 
 test('a free voice is one nobody has; with all taken, one the fewest have', () => {

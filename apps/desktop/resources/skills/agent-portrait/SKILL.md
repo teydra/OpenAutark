@@ -6,6 +6,10 @@ metadata:
     - none
 ---
 
+<!--
+minApp: 0.3.61
+-->
+
 # Agent portrait
 
 Every agent of the company has its own face in one shared style, so the person tells the team apart at a glance on the PC,
@@ -65,10 +69,10 @@ Square, 512 x 512 px (a square 1024 image is fine too), PNG or JPEG. `agents.upd
 
 ## My voice
 Only when `agents.list` shows no `voice` for me - a voice that is set (the person's or an older one) stays.
-`agents.update` with `voice: { name: "auto" }` - plus `tone: "low"` when my name clearly reads as a man's, `tone: "high"`
-when it clearly reads as a woman's, so my voice matches what the person sees. The app picks one of the voices this company's
-calls can speak that no teammate has (the least used, when none is free), in my tone, or else in the tone the team has less of. No speed: the voice's own pace is the one
-people recognise.
+I call `agents.update` with `voice: { name: "auto", tone: "low" }` if my name or look clearly reads as a man's.
+With `"auto"`, `tone` is required. I use `"high"` for a woman's name or look and `"any"` otherwise.
+The app picks a free call voice or the least used one. With `"any"` it favours the tone the team has less of.
+I leave out `speed` so people recognise the voice's own pace.
 
 ## Pitfalls
 - A real person, a celebrity or the person themselves: each agent is an invented adult.

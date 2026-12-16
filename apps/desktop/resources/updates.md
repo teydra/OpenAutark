@@ -6,6 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.61
+- New agents must choose a low or high voice to match their name or look, or choose "any" if it is unclear. Existing voices stay as they are. Nothing from an older version needs repair.
 - Phone: when a smaller copy of a video plays, one short line explains why and how to get the full video. Where available, "Save to phone" saves the full file and says "Saved to Downloads" on Android. The player's broken "Download" option is gone. Nothing from an older version has to be repaired.
 
 ## 0.3.60
