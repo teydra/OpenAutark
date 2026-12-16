@@ -78,6 +78,11 @@ test('pushed pieces arrive in order and a piece out of order ends it; a sealed r
   assert.deepEqual(readdirSync(dir), ['x.part'], 'a memory pull writes nothing');
 });
 
+test('an agent\'s per-turn logs (context.md, last-run.md) stay on their PC; its other files travel', () => {
+  for (const rel of ['agents/1.1.1/context.md', 'agents/ag_1/last-run.md']) assert.equal(ROOTS.data.carries(rel), false, rel);
+  for (const rel of ['agents/1.1.1/SYSTEM.md', 'agents/1.1.1/notes/context.md', 'memory/context.md', 'agents/1.1.1/last-run.md.bak']) assert.equal(ROOTS.data.carries(rel), true, rel);
+});
+
 test('the roots are one table: each has its holders and its conflict rule, a secret is written 0600', async (t) => {
   assert.deepEqual(Object.fromEntries(Object.entries(ROOTS).map(([name, root]) => [name, root.conflict])), { data: 'newer', blobs: 'content', home: 'both', browser: 'cookies', logins: 'token', send: 'never' });
   for (const rel of ['agents/ag_1/SYSTEM.md', 'memory/notes/a.md', 'theme.css', 'skills/report/SKILL.md', 'connectors/mcp.json']) assert.equal(ROOTS.data.carries(rel), true, rel);

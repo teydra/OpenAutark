@@ -7,6 +7,7 @@
 // Never: reads or writes engine sessions (session-choice.ts decides which one a turn runs on), changes a message or a run.
 
 import type { Db } from '../db/database.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import { KvRepo } from '../store/kv.ts';
 
 /** From here on each turn asks the agent to compact. */
@@ -19,6 +20,8 @@ export const RUN_TOKENS = 120_000;
 const WINDOW_SHARE = 0.8;
 
 export const HANDOVER_CHARS = 12_000;
+/** A handover drops my whole history: one shorter than this is refused and the history stays. */
+export const MIN_HANDOVER_CHARS = 200;
 export const REWRITE_CHARS = 4_000;
 /** The most ids one fold keeps in each of its lists; the oldest go first. */
 const LIST = 500;
@@ -40,8 +43,14 @@ export function compactNudge(contextTokens: number | undefined, contextWindow: n
 }
 
 /** What the tool answers when called without arguments; my context items follow. */
-export const HOW_TO_COMPACT = `Call compact again with what should change, any of:
-- handover: a short note to myself that replaces everything before now – the goal and whom it is for, what I decided and why, what is done, what is open (next step first), and the exact paths, ids, commands and values I need again. A page is enough.
+export const HOW_TO_COMPACT = `First save what stays true beyond this work – a fact, a wish of the person, a way that worked – with memory.write; a handover is only for this work.
+Then call compact again with what should change, any of:
+- handover: a note to myself that replaces everything before now, under these headings:
+  ## Goal – what and for whom
+  ## Done and decided – with why
+  ## Open – next step first
+  ## Exact – the paths, ids, commands and values I need again
+  A page is enough. The person's latest words stay word for word by themselves.
 - hideBefore: an item id – everything older goes, except the ids in keep.
 - hide: ids, or ranges "id..id", that I no longer need.
 - rewrite: [{id, text}] – my short text in a long item's place (a long user message or tool output): every value that matters kept.
@@ -85,6 +94,9 @@ export function applyFold(db: Db, agentId: string, thread: string, change: FoldC
   let before = old?.before;
   let keep = old?.keep ?? [];
   const handover = change.handover?.trim().slice(0, HANDOVER_CHARS);
+  if (handover && handover.length < MIN_HANDOVER_CHARS) {
+    throw new WorkforceError('bad_request', `A handover replaces my whole history, so ${handover.length} characters are too few (at least ${MIN_HANDOVER_CHARS}): nothing changed. Write it under the four headings (compact without arguments shows them).`);
+  }
   if (handover) { before = now; keep = []; }
   if (change.hideBefore && known(change.hideBefore)) before = Math.max(before ?? 0, items[index.get(change.hideBefore)!].at);
   keep = lastOf([...keep, ...(change.keep ?? []).filter(known)]);
