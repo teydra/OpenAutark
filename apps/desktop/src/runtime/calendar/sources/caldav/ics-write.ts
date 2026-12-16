@@ -12,7 +12,7 @@ import { parseLine, unfold, type IcsProp } from '../ics-parse.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 
 const PRODID = '-//Autark//Calendar//EN';
-const ADDRESS = /^[^\s<>"',;:\\@]+@[^\s<>"',;:\\@]+$/;
+const ADDRESS = /^[^\s<>",;:\\@]+@[^\s<>",;:\\@]+$/;
 const PARTSTAT: Record<MeetingReply, string> = { accepted: 'ACCEPTED', tentative: 'TENTATIVE', declined: 'DECLINED' };
 
 /** TEXT escaping: backslash, semicolon, comma, line breaks. */
@@ -38,9 +38,12 @@ export function foldLine(line: string): string {
 
 const stamp = (at: number) => new Date(at).toISOString().replace(/[-:]|\.\d{3}/g, '');
 
-/** The addresses worth inviting: valid, lowercase, once, not the organizer. */
+/** The addresses to invite: lowercase, once, not the organizer; one this entry cannot carry refuses the write. */
 function addresses(list: readonly string[] | undefined, me?: string): string[] {
-  return [...new Set((list ?? []).map((value) => value.trim().replace(/^mailto:/i, '').toLowerCase()).filter((value) => ADDRESS.test(value) && value.length <= 254 && value !== me))];
+  const out = [...new Set((list ?? []).map((value) => value.trim().replace(/^mailto:/i, '').toLowerCase()).filter((value) => value !== me))];
+  const wrong = out.find((value) => !ADDRESS.test(value) || value.length > 254);
+  if (wrong !== undefined) throw new WorkforceError('bad_request', `"${wrong.slice(0, 80)}" cannot be invited through this calendar. Nothing was sent.`);
+  return out;
 }
 
 const attendeeLine = (address: string) => `ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${address}`;

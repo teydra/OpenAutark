@@ -165,7 +165,7 @@ for (const style of ['icloud', 'nextcloud'] as const) {
     const fake = new FakeCaldav(style, { user: me, address: me });
     const { caldav, source, state } = await connect(fake, { address: me, server: `https://${fake.entry}` });
     const notes = `Agenda: budget, hiring; and more\nSecond line with ünïcödé ${'x'.repeat(120)}`;
-    const answer = await caldav.put(source, { title: 'Review, Q4; "final"', startAt: vienna('2026-10-26', '14:00'), endAt: vienna('2026-10-26', '15:00'), notes, location: 'Café Central', attendees: ['Anna@Example.org', 'bad address', me, 'anna@example.org'], online: 'any' });
+    const answer = await caldav.put(source, { title: 'Review, Q4; "final"', startAt: vienna('2026-10-26', '14:00'), endAt: vienna('2026-10-26', '15:00'), notes, location: 'Café Central', attendees: ['Anna@Example.org', me, 'anna@example.org'], online: 'any' });
     const call = fake.calls.find((item) => item.method === 'PUT')!;
     assert.equal(call.headers['if-none-match'], '*');
     assert.equal(call.headers['content-type'], 'text/calendar; charset=utf-8');

@@ -341,7 +341,7 @@ const meeting = defineTool<MeetingArgs>({
       if (args.action !== 'change') await sources.freshen([HUMAN_ID]);
       const before = sources.row(id);
       // A change sends the whole entry. Read its own calendar now, and merge from that fresh copy.
-      if (args.action === 'change' && before && !before.readOnly && before.sourceId !== LOCAL_SOURCE_ID) {
+      if (args.action === 'change' && before && before.sourceId !== LOCAL_SOURCE_ID && !sources.whyNot(before.sourceId)) {
         if (!await sources.refreshForWrite(before.sourceId)) return failure("I couldn't refresh this event's calendar. Nothing was changed. Try again after the calendar syncs.");
       }
       const row = sources.row(id);
@@ -367,7 +367,9 @@ const meeting = defineTool<MeetingArgs>({
       if (args.action === 'answer') {
         if (!args.answer) return failure('Give answer: accepted, tentative or declined.');
         if (response === 'organizer') return failure('The person organizes this one: change or cancel it.');
-        const after = await sources.replyMeeting(id, args.answer, args.comment?.trim() || undefined);
+        const comment = args.comment?.trim() || undefined;
+        if (comment && sources.list(HUMAN_ID).some((source) => source.id === row.sourceId && source.kind === 'caldav')) return failure('This CalDAV calendar cannot send a message with an answer; answer again without a comment.');
+        const after = await sources.replyMeeting(id, args.answer, comment);
         return json(after ? { ok: true, entry: agentEntry(after, undefined, tz) } : { ok: true, note: 'It left the calendar.' });
       }
       if (response && response !== 'organizer') return failure(SOMEONE_ELSES);

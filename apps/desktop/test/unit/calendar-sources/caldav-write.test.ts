@@ -24,9 +24,10 @@ test('escaping and folding: ; , \\ and line breaks; lines of at most 75 octets, 
 });
 
 test('a new entry: reads back as the same entry; invitation lines only with an organizer; hostile text cannot add lines', () => {
-  const text = buildEvent({ ...input, notes: 'x\r\nATTENDEE:mailto:evil@x.org', attendees: ['A@x.org', 'a@x.org\r\nX:y', 'me@x.org'] }, 'autark-1', 'me@x.org', VIENNA, NOW);
+  const text = buildEvent({ ...input, notes: 'x\r\nATTENDEE:mailto:evil@x.org', attendees: ['A@x.org', 'me@x.org'] }, 'autark-1', 'me@x.org', VIENNA, NOW);
   assert.ok(!/\r\nATTENDEE:mailto:evil/.test(text));
-  assert.equal(text.match(/^ATTENDEE/gm)!.length, 1, 'only the one valid other address');
+  assert.equal(text.match(/^ATTENDEE/gm)!.length, 1, 'only the other address, not the organizer');
+  assert.throws(() => buildEvent({ ...input, attendees: ['a@x.org\r\nX:y'] }, 'autark-1', 'me@x.org', VIENNA, NOW), /cannot be invited/);
   const read = readIcs(text, input.startAt - 1, input.endAt + 1, VIENNA, 'me@x.org').occurrences;
   assert.equal(read.length, 1);
   assert.equal(read[0].title, 'Plan; "Q4", part 1');
