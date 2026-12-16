@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, harness } from '../chat/harness.ts';
+import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 
 function setup() {
   const h = harness();
@@ -96,4 +97,42 @@ test('a quest open again sends the request its close withdrew', () => {
   h.tasks.update(quest.id, { status: 'open' }, 'human');
   assert.equal(h.tasks.get(todo.id)!.status, 'waiting');
   assert.match(queued('ag_ava'), /waits on me for "Build"/);
+});
+
+test('giving a waiting task away takes the old request with it', async () => {
+  for (const to of ['ag_bob', 'human', 'team']) {
+    const s = setup();
+    const build = s.create('Build');
+    s.wait(build.id, 'ag_ava', 'review');
+    s.wait(s.create('Docs').id, 'ag_ava', 'proofread');
+    const given = await s.h.tasks.give(build.id, to, 'ag_tom');
+    assert.deepEqual([given.status, given.waitingOn], ['open', undefined], to);
+    assert.doesNotMatch(s.queued('ag_ava'), /waits on me for "Build"/, to);
+    assert.match(s.queued('ag_ava'), /waits on me for "Docs"/, to);
+  }
+});
+
+test('giving a task keeps what it comes after, and placing a new team task keeps its wait', async () => {
+  const s = setup();
+  const first = s.create('First');
+  const after = s.h.tasks.create({ title: 'After', assigneeId: 'ag_tom', createdBy: 'ag_tom', dependsOn: [first.id] });
+  assert.equal((await s.h.tasks.give(after.id, 'ag_bob', 'ag_tom')).waitingOn?.on, 'task');
+  const row = s.h.tasks.create({ title: 'Row', assigneeKind: 'team', createdBy: 'ag_tom', waitingOn: { on: 'who', who: 'ag_ava', why: 'the brief' } });
+  assert.equal((await s.h.tasks.give(row.id, 'ag_bob', 'ag_tom')).waitingOn?.who, 'ag_ava');
+});
+
+test('tasks.update with a new owner and a wait in one call keeps the new wait, asked in the new owner\'s name', async () => {
+  const s = setup();
+  const build = s.create('Build');
+  s.wait(build.id, 'ag_ava', 'review');
+  const update = taskTools.find((tool) => tool.name === 'tasks.update')!;
+  const ctx = { agent: s.h.org.get('ag_tom')!, runId: 'run_1', mode: 'general', services: s.h.services, signal: new AbortController().signal, status: () => {} };
+  await update.run({ id: build.id, for: 'ag_bob', doneWhen: 'Built', waiting: 'Ava: sign it off' } as never, ctx as never);
+  const after = s.h.tasks.get(build.id)!;
+  assert.deepEqual([after.assigneeId, after.status, after.waitingOn?.why], ['ag_bob', 'waiting', 'Ava: sign it off']);
+  assert.match(s.queued('ag_ava'), /Bob waits on me for "Build"/);
+  assert.doesNotMatch(s.queued('ag_ava'), /Tom waits on me/);
+  const docs = s.create('Docs'); // a wait that loops is refused before the task changes hands
+  await assert.rejects(async () => update.run({ id: docs.id, for: 'ag_bob', doneWhen: 'Written', waiting: `after ${docs.id}` } as never, ctx as never), /cannot come after itself/);
+  assert.equal(s.h.tasks.get(docs.id)!.assigneeId, 'ag_tom');
 });

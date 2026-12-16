@@ -26,7 +26,7 @@ import { dayZone } from '../day/clock.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import { taskSpace } from './space.ts';
-import { applyDepends, checkDepends } from './depends.ts';
+import { applyDepends, checkDepends, checkLoop, comesAfter } from './depends.ts';
 import { makeQuest, questFor } from './quests.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 
@@ -110,6 +110,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   if (input.widget) task.widget = armed?.widget ?? input.widget;
   if (input.files?.length) task.files = input.files.map((file) => ({ ...file })); // a quick task's files
   if (input.waitingOn) { task.status = 'waiting'; task.waitingOn = { ...input.waitingOn, since: now }; }
+  checkLoop(t.repo, undefined, parent?.id, comesAfter(task));
   if (input.dependsOn?.length) applyDepends(t.repo, task, checkDepends(t.repo, undefined, parent?.id, input.dependsOn), now);
   if (parent) task.parentId = parent.id;
   settleRing(task, undefined, now); // a time that came already counts as rung (tasks/timers.ts)
