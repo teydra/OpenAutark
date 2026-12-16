@@ -80,7 +80,7 @@ export class BridgeRepo {
   }
 
   find(conversationId: string, kind: BridgeKind, externalChatId: string): BridgeRecord | undefined {
-    const row = this.db.get<Row>('SELECT * FROM bridges WHERE conversation_id = ? AND kind = ? AND external_chat_id = ?', [conversationId, kind, externalChatId]);
+    const row = this.db.get<Row>('SELECT * FROM bridges WHERE conversation_id = ? AND kind = ? AND external_chat_id = ? COLLATE NOCASE', [conversationId, kind, externalChatId]);
     return row ? toRecord(row) : undefined;
   }
 
