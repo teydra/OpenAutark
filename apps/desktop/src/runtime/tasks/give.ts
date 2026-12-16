@@ -391,7 +391,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
  */
 export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const owner = ownerOf(task);
-  if (!owner || task.assigneeKind === 'team') return;
+  if (!owner || task.assigneeKind === 'team' || (task.status === 'waiting' && task.waitingOn?.on === 'task')) return; // after other tasks: they hear it once it is free (tasks/depends.ts)
   const title = excerpt(task.title, 120);
   if (task.assigneeKind === 'agent') {
     if (owner === by && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
