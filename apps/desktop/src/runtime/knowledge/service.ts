@@ -167,7 +167,7 @@ export class KnowledgeStore implements KnowledgeService {
     const fits = (item: KnowledgeItem) => (!scope || item.scope === scope) && (!scopeId || item.scopeId === scopeId)
       && (!filter.kind || item.kind === filter.kind) && (!filter.kinds?.length || filter.kinds.includes(item.kind))
       && (filter.pinned === undefined || item.pinned === filter.pinned) && (filter.before === undefined || item.recordedAt < filter.before);
-    const folder = !scope ? '' : scope === 'global' || !scopeId ? folderOfWholeScope(scope) : folderOfScope(scope, scopeId);
+    const folder = !scope || scope === 'global' ? '' : !scopeId ? folderOfWholeScope(scope) : folderOfScope(scope, scopeId);
     const out: KnowledgeItem[] = [];
     for (const { rel } of await this.tree.filesAsync([folder])) {
       if (out.length >= offset + limit) break;
