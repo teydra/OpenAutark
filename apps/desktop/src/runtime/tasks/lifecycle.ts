@@ -61,7 +61,6 @@ export class TaskLifecycle {
       this.changed({ ...task, status: 'open', waitingOn: undefined }, task, task.createdBy);
       if (task.assigneeKind === 'agent') return; // work created in an explicit wait doesn't start now
     }
-    if (task.status === 'waiting' && task.waitingOn?.on === 'task') return; // its owner hears it once it is free (tasks/depends.ts)
     tellGiven(this.t, task, task.createdBy);
   }
 

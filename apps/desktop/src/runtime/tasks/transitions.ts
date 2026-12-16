@@ -76,10 +76,10 @@ export function endWaitOn(t: TaskServiceImpl, parent: Task | undefined, piece: T
  * parts; any of its tasks when the chat is our 1:1 (`direct`); without `who`, the one waiting on a person there (undefined
  * for none or several). Rebuild tasks P2: no task lives in any other chat.
  */
-export function waitIn(tasks: Pick<TaskService, 'list' | 'get'>, conversationId: string, agentId: string, who?: string, direct = false): Task | undefined {
+export function waitIn(tasks: Pick<TaskService, 'openFor' | 'get'>, conversationId: string, agentId: string, who?: string, direct = false): Task | undefined {
   const mine = (task: Task) => task.assigneeKind === 'agent' && task.assigneeId === agentId && task.status === 'waiting';
   const room = direct && who ? undefined : tasks.get(conversationId);
-  const candidates = direct && who ? tasks.list({ assigneeKind: 'agent', assigneeId: agentId, status: ['waiting'], includeSteps: true, limit: 50 }) : room ? [room, ...room.steps] : [];
+  const candidates = direct && who ? tasks.openFor(agentId) : room ? [room, ...room.steps] : []; // all of them: a cut list could show one of two as the only one
   const waiting = candidates.filter((task) => mine(task) && task.waitingOn?.on === 'who' && !isPaused(task)
     && (who === undefined ? task.waitingOn.who === HUMAN_ID || isPersonId(task.waitingOn.who) : task.waitingOn.who === who));
   return waiting.length === 1 ? waiting[0] : undefined;
