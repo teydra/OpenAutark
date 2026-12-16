@@ -58,10 +58,12 @@ export function seePage(s: WatchDeps, watches: Array<WatchOf<'page'>>, text: str
     const key = `page:${watch.key}`;
     const old = kv.get<{ value: string }>(WATCH_NS, key)?.value;
     if (old === value) continue;
-    kv.set(WATCH_NS, key, { value }, s.clock.now());
-    if (old === undefined) continue; // the first read only keeps it
-    const [before, after] = part ? [old, value] : differ(old, value);
-    fireWatch(s, watch.id, `What changed on ${page.slice(0, 200)}${part ? ` after ${quoted(part, 60)}` : ''}: ${quoted(before, 200)} → ${quoted(after, 200)} ${UNTRUSTED}.`);
+    s.db.tx(() => { // what it saw and the wake are kept together, or neither
+      kv.set(WATCH_NS, key, { value }, s.clock.now());
+      if (old === undefined) return; // the first read only keeps it
+      const [before, after] = part ? [old, value] : differ(old, value);
+      fireWatch(s, watch.id, `What changed on ${page.slice(0, 200)}${part ? ` after ${quoted(part, 60)}` : ''}: ${quoted(before, 200)} → ${quoted(after, 200)} ${UNTRUSTED}.`);
+    });
   }
 }
 

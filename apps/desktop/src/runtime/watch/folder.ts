@@ -53,12 +53,15 @@ export async function seeFolder(s: WatchDeps, id: string, folder: string, list: 
   const kv = new KvRepo(s.db);
   const key = `folder:${watch.key}`;
   const old = kv.get<Seen>(WATCH_NS, key);
-  kv.set(WATCH_NS, key, now, s.clock.now());
-  if (!old) return; // the first listing only keeps it
+  const keep = () => kv.set(WATCH_NS, key, now, s.clock.now());
+  if (!old) return keep(); // the first listing only keeps it
   const added = Object.keys(now).filter((name) => !(name in old));
   const changed = Object.keys(now).filter((name) => name in old && old[name] !== now[name]);
-  if (!added.length && !changed.length) return;
+  if (!added.length && !changed.length) return keep();
   const names = (list: string[]) => `${list.slice(0, 10).map((name) => quoted(name, 120)).join(', ')}${list.length > 10 ? ` and ${list.length - 10} more` : ''}`;
   const parts = [added.length ? `added ${names(added)}` : '', changed.length ? `changed ${names(changed)}` : ''].filter(Boolean);
-  fireWatch(s, id, `What changed in ${folder}: ${parts.join('; ')} ${UNTRUSTED}.`);
+  s.db.tx(() => { // what it saw and the wake are kept together, or neither
+    keep();
+    fireWatch(s, id, `What changed in ${folder}: ${parts.join('; ')} ${UNTRUSTED}.`);
+  });
 }
