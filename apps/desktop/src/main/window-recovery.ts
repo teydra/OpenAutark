@@ -2,7 +2,9 @@
 // left alone (show() – tray "Open" – loads it again); any other crash reloads the page, at most MAX_RELOADS
 // times within WINDOW_MS – then main stops and tells the person (a dialog with "Try again"). The system refusing
 // the renderer's code (integrity-failure) is never retried: reloading cannot fix it.
-// PageReload is the one way the page is loaded or reloaded: a pending delayed reload is dropped by the next one and by close,\n// and the crash budget resets only on a fresh (asked-for) reload.\n// Owns: this decision, the reload timing and the dialog text. Never: imports electron or touches a window.
+// pageReload is the one way the page is loaded: each load and every close drops a waiting one, and only an
+// asked-for (fresh) load starts the crash count over.
+// Owns: this decision, the reload timing and the dialog text. Never: imports electron or touches a window.
 
 export type CrashStep =
   | { kind: 'ignore' }
@@ -38,30 +40,17 @@ export class RendererRecovery {
   }
 }
 
-export class PageReload {
-  private timer: ReturnType<typeof setTimeout> | null = null;
-  private readonly options: { recovery: RendererRecovery; load(): Promise<unknown>; alive(): boolean; log(line: string): void };
-
-  constructor(options: { recovery: RendererRecovery; load(): Promise<unknown>; alive(): boolean; log(line: string): void }) {
-    this.options = options;
-  }
-
-  /** Loads the page now, or after delayMs (a crash's reload). resh: the person asked – the crash count starts over. */
-  run({ delayMs = 0, fresh = false }: { delayMs?: number; fresh?: boolean } = {}): void {
-    this.cancel();
-    if (fresh) this.options.recovery.reset();
-    const go = () => {
-      this.timer = null;
-      if (this.options.alive()) void this.options.load().catch((error) => this.options.log(`window reload failed: ${(error as Error).message}`));
-    };
-    if (delayMs > 0) { this.timer = setTimeout(go, delayMs); this.timer.unref?.(); } else go();
-  }
-
-  /** The window is closed (or replaced): a waiting reload never happens. */
-  cancel(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-  }
+/** `load` returns undefined when there is no window. `delayMs`: a crash's reload; `fresh`: the person asked. */
+export function pageReload(recovery: RendererRecovery, load: () => Promise<unknown> | undefined, log: (line: string) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = (): void => clearTimeout(timer);
+  const run = ({ delayMs = 0, fresh = false } = {}): void => {
+    cancel();
+    if (fresh) recovery.reset();
+    const go = () => void load()?.catch((error) => log(`window reload failed: ${(error as Error).message}`));
+    if (delayMs > 0) { timer = setTimeout(go, delayMs); timer.unref?.(); } else go();
+  };
+  return { run, cancel };
 }
 
 /** The dialog main shows when it stops reloading (agents keep working meanwhile). */
