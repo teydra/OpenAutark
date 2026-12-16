@@ -22,6 +22,7 @@ test('L3: a missing Codex is installed before its account and sign-in; a fresh i
   const order = commands(h);
   const install = order.findIndex((line) => line.includes('install.ps1') || line.includes('install.sh'));
   assert.ok(install >= 0, 'the official installer ran');
+  assert.equal(order.filter((line) => /install\.(?:ps1|sh)/.test(line)).length, 1, 'exactly once');
   assert.ok(install < order.indexOf('login'), 'before the sign-in');
   assert.deepEqual([added.state, added.home, h.made], ['needs_login', path.join(ACCOUNTS, 'codex', added.id), [path.join(ACCOUNTS, 'codex', added.id)]]);
   await h.settle();
@@ -50,8 +51,9 @@ test('L3: the one install path – a second add while the program installs joins
   const second = h.service.add({ provider: 'codex' }); // "Start again" or a second click while it installs
   for (let i = 0; i < 50 && !finish; i += 1) await new Promise((resolve) => setImmediate(resolve));
   finish!();
-  await Promise.all([first, second]);
+  const [a, b] = await Promise.all([first, second]);
   assert.equal(commands(h).filter((line) => /install\.(?:ps1|sh)/.test(line)).length, 1, 'one installer run');
+  assert.deepEqual([a.id, h.service.list().length], [b.id, 1], 'the retry signs in to the same account, no second one');
   await h.service.dispose();
 });
 
