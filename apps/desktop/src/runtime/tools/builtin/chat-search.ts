@@ -21,6 +21,6 @@ export const searchChats = defineTool<{ query: string; chatId?: string; limit?: 
     if (args.chatId) resolveChat(ctx, args.chatId, { read: true });
     const hits = ctx.services.chats.search(args.query, { conversationId: args.chatId, memberId, limit: args.limit ?? 10 });
     if (!hits.length) return text('No matches.');
-    return text(hitLines(ctx, hits).join('\n'));
+    return text(hitLines(ctx, hits, args.query).join('\n'));
   },
 });

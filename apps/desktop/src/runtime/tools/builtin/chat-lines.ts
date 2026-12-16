@@ -9,9 +9,10 @@ import type { Message } from '../../../shared/model/chat.ts';
 import type { ToolContext } from '../types.ts';
 import { renderContext } from '../../context/delta.ts';
 import { changeNotice, lineIndex, renderMessages, type RenderContext } from '../../context/render.ts';
+import { matchAt } from '../../../shared/text/normalize.ts';
 import { clip } from './util.ts';
 
-const fileIds = (message: Message) => (message.attachments.length ? `[files: ${message.attachments.map((file) => `${file.name} (${file.fileId})`).join(', ')}]` : '');
+const fileIds = (message: Pick<Message, 'attachments'>) => (message.attachments.length ? `[files: ${message.attachments.map((file) => `${file.name} (${file.fileId})`).join(', ')}]` : '');
 
 /** One message as the context renders it ('' when the context shows nothing for it); `whole`: its body uncut. */
 function rendered(rctx: RenderContext, message: Message, whole = false): string {
@@ -32,11 +33,15 @@ export function readLines(ctx: ToolContext, messages: Message[], options: { full
   return out;
 }
 
-/** chat.search: each hit as its line (its label names chat and #seq) with the matching snippet for the body. */
-export function hitLines(ctx: ToolContext, hits: Array<{ message: Message; snippet: string }>): string[] {
+/** chat.search: each hit as its line (its label names chat and #seq) with the matching snippet for the body, then its files – the matching names first. */
+export function hitLines(ctx: ToolContext, hits: Array<{ message: Message; snippet: string }>, query: string): string[] {
   const rctx = renderContext(ctx.services, ctx.agent.id);
   return hits.map(({ message, snippet }) => {
-    const line = rendered(rctx, { ...message, body: clip(snippet, 400), attachments: [], meta: { ...message.meta, marks: undefined } }); // B-082: marks fit only the whole body
-    return line || `${message.conversationId} #${message.seq} ${clip(snippet, 400)}`;
+    const named = (file: Message['attachments'][number]) => Number(matchAt(file.name, query) >= 0);
+    const files = [...message.attachments].sort((a, b) => named(b) - named(a));
+    const body = clip(snippet, 400) || '(file)'; // without words the context renders no label
+    const line = rendered(rctx, { ...message, body, attachments: [], meta: { ...message.meta, marks: undefined } }); // B-082: marks fit only the whole body
+    const more = files.length > 5 ? ` +${files.length - 5} more` : '';
+    return [line || `${message.conversationId} #${message.seq} ${body}`, fileIds({ attachments: files.slice(0, 5) }) + more].filter(Boolean).join('\n');
   });
 }
