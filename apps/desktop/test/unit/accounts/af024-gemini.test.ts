@@ -106,6 +106,29 @@ test('gemini: two added accounts have homes of their own, and the second takes o
   await h.close();
 });
 
+/** Which of `asked` the account can still run after the provider's daily quota "on this model" for `exhausted`. */
+async function freeAfterDaily(exhausted: string, asked: string[]): Promise<string[]> {
+  const h = service();
+  const added = await h.accounts.add({ provider: 'gemini-cli' });
+  await h.settle();
+  const spent = limit('You have exhausted your daily quota on this model.', h.clock.now());
+  recordAccountFailure({ accounts: h.accounts, clock: h.clock }, h.accounts.get(added.id)!, exhausted, spent);
+  const free = asked.filter((model) => h.accounts.candidates('acp', model).length > 0);
+  await h.close();
+  return free;
+}
+
+test('quota: a daily quota on a model leaves one whose id extends it free', async () => {
+  const both = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  assert.deepEqual(await freeAfterDaily(both[0], both), [both[1]]);
+  assert.deepEqual(await freeAfterDaily(both[1], both), [both[0]]);
+});
+
+test('quota: a daily quota holds the model under every name it goes by', async () => {
+  const names = ['gemini-2.5-flash', 'models/gemini-2.5-flash', 'google/Gemini-2.5-Flash'];
+  for (const exhausted of names) assert.deepEqual(await freeAfterDaily(exhausted, names), [], exhausted);
+});
+
 test('gemini: Google\'s refusal of a personal account reaches the person in words', async () => {
   const h = service('This client is no longer supported for Gemini Code Assist for individuals. UNSUPPORTED_CLIENT');
   const added = await h.accounts.add({ provider: 'gemini-cli' });

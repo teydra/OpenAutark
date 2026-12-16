@@ -8,16 +8,22 @@ export function windowScope(name: string): string | undefined {
   return /^(?:weekly|\d+[dhm])-(.+)$/.exec(name)?.[1];
 }
 
+/** A model id as a window's scope: without the provider's path ("models/", "vendor/"), so every spelling of it is one. */
+export function modelScope(model: string): string {
+  return (model.toLowerCase().split('/').pop() ?? '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
 /**
- * True when a window limits turns on `model`: account-wide windows always; a model window only
- * when the model id contains its scope as whole words ("claude-opus-5-5" ↔ "opus",
- * "gpt-5.3-codex-spark" ↔ "gpt-5-3-codex-spark"). Without a model only account-wide windows bind;
- * scopes that name no model ("oauth-apps") never exclude anything.
+ * True when a window limits turns on `model`: account-wide windows always; a daily "1d-<model>" window that model
+ * only ("…-flash" is not "…-flash-lite"); any other model window when the model id contains its scope as whole words
+ * ("claude-opus-5-5" ↔ "opus", "gpt-5.3-codex-spark" ↔ "gpt-5-3-codex-spark"). Without a model only account-wide
+ * windows bind; scopes that name no model ("oauth-apps") never exclude anything.
  */
 export function windowApplies(name: string, model?: string): boolean {
   const scope = windowScope(name);
   if (!scope) return true;
   if (!model) return false;
+  if (name.startsWith('1d-')) return modelScope(model) === scope;
   return `-${model.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-`.includes(`-${scope}-`);
 }
 
