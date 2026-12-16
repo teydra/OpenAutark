@@ -84,8 +84,8 @@ export function copyTheme(oldDir: string, dataDir: string): boolean {
   return copyEach(oldDir, dataDir, ['theme.css']).copied === 1;
 }
 
-/** Old agents' own files: SYSTEM.md, HUMAN.md and skills/ in `<old>/agents/<folder>` (folder = id, or a number since 0.3.28). */
-export function agentFolders(oldDir: string): Array<{ folder: string; system: boolean; human: boolean; skills: number; label?: string }> {
+/** Old agents' own files: SYSTEM.md and skills/ in `<old>/agents/<folder>` (folder = id, or a number since 0.3.28). */
+export function agentFolders(oldDir: string): Array<{ folder: string; system: boolean; skills: number; label?: string }> {
   const root = path.join(oldDir, 'agents');
   let names: string[] = [];
   try { names = readdirSync(root).sort(); } catch { return []; }
@@ -94,7 +94,7 @@ export function agentFolders(oldDir: string): Array<{ folder: string; system: bo
     try { if (!statSync(dir).isDirectory()) return []; } catch { return []; }
     const label = labelOf(path.join(dir, 'agent.json'));
     return [{
-      folder, system: existsSync(path.join(dir, 'SYSTEM.md')), human: existsSync(path.join(dir, 'HUMAN.md')),
+      folder, system: existsSync(path.join(dir, 'SYSTEM.md')),
       skills: filesUnder(path.join(dir, 'skills')).filter((rel) => rel.endsWith('SKILL.md')).length, ...(label ? { label } : {}),
     }];
   });

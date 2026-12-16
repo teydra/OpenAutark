@@ -71,7 +71,7 @@ export function reportText(t: Takeover): string {
     ...(t.tasks ? [`- Open tasks as a readable list: ${t.tasks} in old-data/${TASKS_FILE}.`] : []),
   ];
   const agents = t.agents.map((agent) => {
-    const files = [...(agent.system ? ['SYSTEM.md'] : []), ...(agent.human ? ['HUMAN.md'] : []), ...(agent.skills ? [`${agent.skills} skills`] : [])];
+    const files = [...(agent.system ? ['SYSTEM.md'] : []), ...(agent.skills ? [`${agent.skills} skills`] : [])];
     const where = agent.folder ? ` – ${path.join(old, 'agents', agent.folder)}${files.length ? ` (${files.join(', ')})` : ''}` : '';
     return `  - ${agent.name}${agent.role ? ` (${agent.role})` : ''}${agent.archived ? ', archived' : ''}${where}`;
   });

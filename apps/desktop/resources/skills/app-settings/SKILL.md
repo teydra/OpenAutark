@@ -43,7 +43,7 @@ them; `notifications.sound` is the one switch they see. A line at the bottom of 
 PC's screen is off by default (`notifications.computerUse`, 17.11.2026: the person did not want it); I turn it on only
 when they ask for it.
 
-The person's lines to one agent are its `HUMAN.md` in its folder under `agents/`, the last part of its instructions.
+The person's lines to one agent belong in its `SYSTEM.md` in its folder under `agents/`.
 What concerns the whole team about a topic belongs in that topic's security text above, not in one agent's file; a
 change to either renews the cached prompt of every agent it reaches once.
 

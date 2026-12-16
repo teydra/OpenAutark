@@ -177,9 +177,9 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 6,
-   "sha256": "3a6fa6c863cd533855daf4a280e36252e3e4da81990f2285d49aaa5f04b02b21",
-   "minApp": "0.3.58"
+   "v": 7,
+   "sha256": "53d991762219b2888bd3de7f7c42cd4f07e8a0d73dd8303c722456d277dbfd4b",
+   "minApp": "0.3.61-dev.1"
   },
   "skills/bookkeeping-basics/SKILL.md": {
    "v": 1,
@@ -367,8 +367,8 @@
    "minApp": "0.3.48"
   },
   "skills/system-prompt/SKILL.md": {
-   "v": 5,
-   "sha256": "516b3481eae3c809451ba7f8178ae3edd936cf364b11bc8b115ebc15c481451d",
+   "v": 6,
+   "sha256": "529fa3871d1b89d8bf49bfadf785da0e44eaa89666497dc841ff61b51ecc9e51",
    "minApp": "0.3.61-dev.1"
   },
   "skills/task-ownership/SKILL.md": {
