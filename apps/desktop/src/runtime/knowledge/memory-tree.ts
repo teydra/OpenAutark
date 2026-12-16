@@ -286,24 +286,28 @@ export class MemoryTree {
     if (moved.kind === 'ok') this.writes?.wrote(target, moved.text);
   }
 
-  /** The file `title` belongs to in `folder`: the one holding it there or in the place's pinned/, else the first name free in both. */
+  /** The file `title` belongs to in `folder`: the note holding it there or in the place's pinned/, whatever its file is called,
+   *  else the first name free in both. Of two notes with the title none is picked. */
   slot(folder: string, title: string): string {
     const key = foldText(title);
     const base = slugOf(title);
     const at = (n: number) => [folder, `${base}${n === 1 ? '' : `-${n}`}.md`].filter(Boolean).join('/');
-    const name = new RegExp(`^${base}(?:-([2-9]|[1-9]\\d+))?\\.md$`, 'i'); // any case: Windows sees one file
-    const taken = new Set([folder, path.posix.dirname(withPinned(at(1), true))]
-      .flatMap((dir) => this.entries(dir)).flatMap((entry) => { const found = name.exec(entry.name); return found ? [Number(found[1] ?? 1)] : []; }));
-    for (const rel of [...taken].sort((a, b) => a - b).map(at)) {
-      // A topic folder shares the place's pinned/ with others: a note there is the folder's it came from.
-      const held = [rel, withPinned(rel, true)].find((found) => {
-        const entry = this.read(found);
-        return entry && foldText(entry.title) === key && unpinnedPath(found, entry) === withPinned(rel, false);
-      });
-      if (held) return held;
+    const taken = new Set<string>(); // lower case: Windows sees one file
+    const held: string[] = [];
+    for (const dir of new Set([folder, path.posix.dirname(withPinned(at(1), true))])) {
+      for (const entry of this.entries(dir)) {
+        taken.add(entry.name.toLowerCase());
+        if (!entry.isFile() || !/^[^._].*\.md$/i.test(entry.name)) continue;
+        const rel = dir ? `${dir}/${entry.name}` : entry.name;
+        const note = this.read(rel);
+        // A topic folder shares the place's pinned/ with others: a note there is the folder's it came from.
+        if (note && foldText(note.title) === key && unpinnedPath(rel, note) === withPinned([folder, entry.name].filter(Boolean).join('/'), false)) held.push(rel);
+      }
     }
+    if (held.length > 1) throw new WorkforceError('conflict', `Several notes are titled "${title}": ${held.sort().join(', ')}. Rewrite one by path and forget the others. Nothing was changed.`);
+    if (held.length) return held[0];
     let free = 1;
-    while (taken.has(free)) free++;
+    while (taken.has(path.posix.basename(at(free)))) free++;
     return at(free);
   }
 
