@@ -38,6 +38,12 @@ export function watchOf(s: Pick<WatchDeps, 'db'>, id: string): Watch | undefined
   return running(s, id)[0];
 }
 
+/** Whether a watch taken before an await is still the task's: a late answer for a replaced or handed-on one is dropped. */
+export function stillRuns(s: Pick<WatchDeps, 'db'>, watch: Watch): boolean {
+  const now = watchOf(s, watch.id);
+  return now?.key === watch.key && now.ownerId === watch.ownerId;
+}
+
 /** The watches of one kind that run on this PC. */
 export function watchesHere<K extends Kind>(s: WatchDeps, kind: K): Array<WatchOf<K>> {
   return running(s).filter((watch): watch is WatchOf<K> => {
