@@ -14,8 +14,3 @@ export function noteLabel(at: number, timezone: string | undefined, subject?: st
 export function taskSubject(task: Pick<TaskView, 'id' | 'title'>): string {
   return `${task.id} "${excerpt(task.title, 60)}"`;
 }
-
-/** A chat as a note's subject, as its lines name it: `ch_… "<title, at most 60 characters>"`. */
-export function chatSubject(id: string, title: string | undefined): string {
-  return title?.trim() ? `${id} "${excerpt(title, 60)}"` : id;
-}

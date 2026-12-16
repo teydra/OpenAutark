@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { agentEnv, codexRgDir, isProgram, pwshDir, pwshUserDir, shimDir, shimFiles, wfEntry, withShim, withTools } from '../../../src/runtime/engines/wf-shim.ts';
+import { agentEnv, codexRgDir, isProgram, pwshDir, pwshUserDir, shimDir, shimFiles, wfEntry, withShim, withTools, UNATTENDED } from '../../../src/runtime/engines/wf-shim.ts';
 import { createEngineRegistry } from '../../../src/runtime/engines/registry.ts';
 import { isCodeIntegrityBlock } from '../../../src/runtime/engines/posix-shell.ts';
 import { CodexServer } from '../../../src/runtime/engines/codex/server.ts';
@@ -94,7 +94,7 @@ test('agentEnv writes the shim once, rewrites it when the app moved, and writes 
   const entry = path.join(root, 'app', 'wf.mjs');
   const none = agentEnv(data, { entry, env: { PATH: '/usr/bin' }, platform: 'linux', executable: '/opt/a/autark' });
   assert.equal(existsSync(shimDir(data)), false, 'no wf.mjs: no bin folder');
-  assert.deepEqual(none, { PATH: '/usr/bin', AUTARK_DATA: data, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1' });
+  assert.deepEqual(none, { PATH: '/usr/bin', AUTARK_DATA: data, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1', ...UNATTENDED });
 
   mkdirSync(path.dirname(entry), { recursive: true });
   writeFileSync(entry, '');
@@ -141,7 +141,7 @@ test('B-080: Codex\'s rg goes last on PATH where no PATH entry holds an rg.exe; 
   assert.equal(agentEnv(data, { ...options, env: { PATH: 'C:\\x', PYTHONUTF8: '0' } }).PYTHONUTF8, '0', 'the person\'s value stays');
   assert.equal(agentEnv(data, { ...options, env: { PATH: 'C:\\x', LOCALAPPDATA: path.join(root, 'nowhere') } }).PATH, `${shimDir(data)};C:\\x`, 'no rg found: PATH as it was');
   assert.deepEqual(agentEnv(data, { entry: path.join(root, 'none.mjs'), platform: 'darwin', env: { PATH: '/usr/bin', LOCALAPPDATA: local } }),
-    { PATH: '/usr/bin', LOCALAPPDATA: local, AUTARK_DATA: data, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1' }, 'macOS: nothing but the Python and PowerShell variables');
+    { PATH: '/usr/bin', LOCALAPPDATA: local, AUTARK_DATA: data, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1', ...UNATTENDED }, 'macOS: nothing but the Python, PowerShell and unattended-shell variables');
 });
 
 test('B-080: the rg beside the codex.exe the app runs, else in a sibling folder under the same bin root, else the newest under LOCALAPPDATA', WINDOWS, (t) => {
@@ -161,14 +161,14 @@ test('B-080: the rg beside the codex.exe the app runs, else in a sibling folder 
   assert.equal(codexRgDir({ PATH: 'C:\\x' }, codex), h1, 'the remembered rg.exe is gone: looked for anew');
   assert.equal(codexRgDir({ PATH: `C:\\x;"${h1}"` }, codex), undefined, 'PATH holds one (quoted entries too)');
   assert.equal(codexRgDir({ PATH: 'C:\\x' }), undefined, 'no codex.exe and no LOCALAPPDATA: none');
-  assert.deepEqual(withTools({ PATH: 'C:\\x' }, 'win32', codex), { PATH: `C:\\x;${h1}`, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1' });
+  assert.deepEqual(withTools({ PATH: 'C:\\x' }, 'win32', codex), { PATH: `C:\\x;${h1}`, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1', ...UNATTENDED });
 });
 
 // B-080 wave 3 (live 08.–09.11.2026: Python jobs printed nothing until they ended and were taken for hung): Python's
 // output reaches the pipe as it happens.
 test('B-080 wave 3: PYTHONUNBUFFERED=1 is added when absent and kept when the env sets its own; the input stays as it was', () => {
   const base = { PATH: '/usr/bin' };
-  assert.deepEqual(withTools(base, 'linux'), { PATH: '/usr/bin', PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1' });
+  assert.deepEqual(withTools(base, 'linux'), { PATH: '/usr/bin', PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1', ...UNATTENDED });
   assert.deepEqual(base, { PATH: '/usr/bin' }, 'the input env is not changed');
   assert.equal(withTools({ PATH: '/usr/bin', PYTHONUNBUFFERED: '' }, 'darwin').PYTHONUNBUFFERED, '', 'the person\'s own value stays');
   const win = withTools({ Path: 'C:\\x', pythonunbuffered: '0' }, 'win32');
@@ -225,7 +225,7 @@ test('B-080 wave 3: withTools appends the PowerShell 7 folder – per-user, then
   assert.equal(withTools({ ...env, PATH: `${own};C:\\x` }, 'win32').PATH, `${own};C:\\x`, 'a pwsh on PATH wins: nothing added');
   assert.deepEqual(env, { PATH: 'C:\\x', LOCALAPPDATA: local, ProgramFiles: programs }, 'the input env is not changed');
   assert.deepEqual(withTools({ PATH: '/usr/bin', LOCALAPPDATA: local, ProgramFiles: programs }, 'linux'),
-    { PATH: '/usr/bin', LOCALAPPDATA: local, ProgramFiles: programs, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1' }, 'other platforms: PATH unchanged');
+    { PATH: '/usr/bin', LOCALAPPDATA: local, ProgramFiles: programs, PYTHONUTF8: '1', PYTHONUNBUFFERED: '1', POWERSHELL_TELEMETRY_OPTOUT: '1', ...UNATTENDED }, 'other platforms: PATH unchanged');
 });
 
 test('B-080: the Codex app-server starts with the rg of its codex.exe\'s bin root last on PATH', WINDOWS, async (t) => {

@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayWord, doneText, headTitle, joinSaid, minutesText, momentText, noteWhenText, phraseText, shiftDate, weekdayOf, whenOf } from '../../../src/ui/tasks/when-text.ts';
+import { dayWord, doneText, headTitle, joinSaid, momentText, noteWhenText, phraseText, shiftDate, weekdayOf, whenOf } from '../../../src/ui/tasks/when-text.ts';
 import { isDayOnly } from '../../../src/shared/model/day-settings.ts';
 
 const TZ = 'Europe/Berlin';
@@ -60,8 +60,6 @@ test('done times, day words, the page title, steps over months, lengths and dict
   assert.equal(shiftDate('2026-11-30', 1), '2026-12-01');
   assert.equal(shiftDate('2026-01-01', -1), '2025-12-31');
   assert.equal(weekdayOf('2026-11-20'), 5);
-  assert.equal(minutesText(95), '1 h 35 min');
-  assert.equal(minutesText(30), '30 min');
   assert.equal(joinSaid('Call Anna ', ' about the offer'), 'Call Anna about the offer');
   assert.equal(joinSaid('', 'said'), 'said');
 });

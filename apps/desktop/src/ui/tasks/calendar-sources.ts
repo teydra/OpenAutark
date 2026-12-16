@@ -15,8 +15,6 @@ import { liveList } from '../lib/use-load.ts';
 export const calendarSourceList = liveList<'calendar.sources', CalendarSource>({ method: 'calendar.sources', reread: ['calendar.sources'] });
 /** The connected calendars the Tasks page shows (a room's calendar is Settings' only). */
 export const sources = computed(() => calendarSourceList.items.value.filter((source) => !source.ownerId.startsWith('room:')));
-/** Sources the person switched off: their events are not shown. */
-export const hiddenSources = computed(() => new Set(sources.value.filter((source) => !source.visible).map((source) => source.id)));
 
 /** A view that shows the sources: holds the list until the returned release. */
 export const watchSources = calendarSourceList.hold;

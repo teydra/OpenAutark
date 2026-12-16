@@ -93,3 +93,11 @@ test("shell.exec's command names the calling agent, never a linked PC's", async 
   assert.equal(seen[0]!.AUTARK_AGENT, 'ag_ava');
   assert.equal(seen[1]!.AUTARK_AGENT, undefined);
 });
+
+test('agent shells never wait on a pager, an editor or a credential window; the person\'s own values are replaced', () => {
+  for (const platform of ['linux', 'win32'] as const) {
+    const env = agentEnv('/data', { env: { PATH: '/bin', PAGER: 'less', GIT_EDITOR: 'vim' }, platform, entry: '/nowhere/wf.mjs' });
+    const want = { PAGER: 'cat', GIT_PAGER: 'cat', GH_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_EDITOR: ':', NO_COLOR: '1' };
+    assert.deepEqual(Object.fromEntries(Object.keys(want).map((name) => [name, env[name]])), want, platform);
+  }
+});

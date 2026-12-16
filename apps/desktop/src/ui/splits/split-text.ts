@@ -163,13 +163,6 @@ export function groupForCall(ofRun: readonly SplitGroupView[], callAt: number, r
   return after ?? (resultText !== undefined ? ofRun[ofRun.length - 1] : undefined);
 }
 
-/** Running split runs per agent (live activity entries with `split`); the agent's main turn is not counted. */
-export function runningByAgent(active: readonly AgentActivity[]): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const entry of active) if (entry.split) out.set(entry.agentId, (out.get(entry.agentId) ?? 0) + 1);
-  return out;
-}
-
 /** Per agent, which split runs are live now (a key that changes when a split starts or ends – not with each step). */
 export function splitRunKeys(active: readonly AgentActivity[]): Map<string, string> {
   const ids = new Map<string, string[]>();

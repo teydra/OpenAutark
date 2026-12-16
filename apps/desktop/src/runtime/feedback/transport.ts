@@ -4,7 +4,6 @@
 // and the loopback origin a local test fake may stand in for Google with.
 // Never: follows a redirect, returns or logs a remote error body, or reaches a host other than Google or loopback.
 
-export const FIRESTORE_ORIGIN = 'https://firestore.googleapis.com';
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 export const REQUEST_TIMEOUT_MS = 20_000;
 

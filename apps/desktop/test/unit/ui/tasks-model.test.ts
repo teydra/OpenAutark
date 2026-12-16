@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { progressLabel, progressPercent } from '../../../src/ui/tasks/model.ts';
-import { askTargetOf, widgetIcon } from '../../../src/ui/tasks/todo-model.ts';
+import { askTargetOf } from '../../../src/ui/tasks/todo-model.ts';
 import { ownerOf } from '../../../src/ui/tasks/work-model.ts';
 
 const NOW = Date.UTC(2026, 9, 18, 12, 0, 0);
@@ -39,11 +39,3 @@ test('a to-do answer goes to the task', () => {
   const human = task({ assigneeKind: 'human', createdBy: 'ag_1', widget: { type: 'approve', action: 'Pay' } });
   assert.deepEqual(askTargetOf(human), { kind: 'task', taskId: human.id });
 });
-
-test('widget icons follow the widget type and record mode', () => {
-  assert.equal(widgetIcon({ type: 'record', mode: 'video' }), 'camera');
-  assert.equal(widgetIcon({ type: 'record', mode: 'audio' }), 'microphone');
-  assert.equal(widgetIcon({ type: 'timer', label: 'x' }), 'clock');
-  assert.equal(widgetIcon(undefined), 'check-circle');
-});
-

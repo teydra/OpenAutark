@@ -68,8 +68,7 @@ test('ledger: the newest entry per file, agent and kind; an older one is ignored
   assert.equal(changes[0].at, now());
   assert.equal(changes[0].runId, 'r1');
   assert.deepEqual(ledger.recentChanges('a'), [], 'without the asking agent');
-  assert.equal(ledger.changedBy(changes[0].key, 'b', 0)?.agentName, 'Ada');
-  assert.equal(ledger.changedBy(changes[0].key, 'b', now()), undefined, 'only after the given time');
+  assert.equal(changes[0].agentName, 'Ada');
   assert.deepEqual(ledger.touchedBy('b').map((item) => item.kind), ['read']);
 });
 
@@ -96,8 +95,9 @@ test('ledger: at most MAX_FILES files – the least recently touched go first', 
   const { ledger, entry } = setup();
   for (let i = 0; i <= MAX_FILES; i++) ledger.record(entry('a', `f${i}.ts`, 'edit', 'r1'));
   assert.equal(ledger.size, MAX_FILES);
-  assert.equal(ledger.changedBy(resolveFile('f0.ts', '/work', 'linux')!.key, 'b', -1), undefined, 'the first file went');
-  assert.ok(ledger.changedBy(resolveFile(`f${MAX_FILES}.ts`, '/work', 'linux')!.key, 'b', -1));
+  const kept = new Set(ledger.touchedBy('a').map((item) => item.key));
+  assert.equal(kept.has(resolveFile('f0.ts', '/work', 'linux')!.key), false, 'the first file went');
+  assert.ok(kept.has(resolveFile(`f${MAX_FILES}.ts`, '/work', 'linux')!.key));
 });
 
 test('ledger: a finished turn leaves a note when another agent changed one of its files during it – once, for that side only', () => {

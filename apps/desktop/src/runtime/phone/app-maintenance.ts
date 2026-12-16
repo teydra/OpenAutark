@@ -11,9 +11,6 @@ import { LOG_CHARS_MAX, LOG_LINES_MAX, logAsk, tailLines, type Maintenance } fro
 import type { PhoneStepOptions } from './driver.ts';
 import type { PhoneDevice } from './uiautomator.ts';
 
-/** The maintenance ops the Autark app answers over the link; every other kind still needs ADB. */
-export const LINK_OPS: ReadonlySet<Maintenance['kind']> = new Set(['status', 'logcat']);
-
 /** What the link route needs of AppPhones (app-driver.ts). */
 export interface LinkPhones {
   devices(): Promise<PhoneDevice[]>;

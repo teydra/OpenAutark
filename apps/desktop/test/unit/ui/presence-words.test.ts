@@ -1,12 +1,12 @@
 // The four words of presence in the UI (src/ui/lib/working.ts shownPresence, round 04.12.2026): the runtime's lists – the
 // running runs and the `open` list of agent.activity – map to Working · Not finished · Free · Paused, with a tooltip for
-// one that stopped with work open; the Team headline adds how many are not finished.
+// one that stopped with work open.
 // Owns: these assertions only. Never: renders.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { activity } from '../../../src/ui/lib/store.ts';
-import { openHeadline, openWork, presenceOfAgent, shownPresence } from '../../../src/ui/lib/working.ts';
+import { openWork, presenceOfAgent, shownPresence } from '../../../src/ui/lib/working.ts';
 
 test('a paused agent is Paused, a running one Working, whatever is open', () => {
   assert.deepEqual(shownPresence({ status: 'paused' }, true, { agentId: 'a', open: 2 }), { key: 'paused', label: 'Paused' });
@@ -31,16 +31,4 @@ test('the signals map each agent: running run, open list, paused', () => {
   } finally {
     [activity.value, openWork.value] = previous;
   }
-});
-
-test('the Team headline counts the not finished, not the working, paused or archived', () => {
-  const agents = [
-    { id: 'a', status: 'idle' }, { id: 'b', status: 'idle' }, { id: 'c', status: 'idle' }, { id: 'd', status: 'paused' },
-    { id: 'e', status: 'idle' }, { id: 'f', status: 'idle', archivedAt: 1 },
-  ];
-  const open = [
-    { agentId: 'a', open: 1 }, { agentId: 'd', open: 3 }, { agentId: 'e', open: 1 }, { agentId: 'f', open: 1 },
-  ];
-  assert.equal(openHeadline(agents, (id) => id === 'e', open), '1 not finished');
-  assert.equal(openHeadline(agents, () => false, []), '');
 });

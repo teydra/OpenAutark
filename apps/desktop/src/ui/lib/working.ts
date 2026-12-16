@@ -88,10 +88,3 @@ export function shownPresence(agent: { status: string }, working: boolean, open:
 export function presenceOfAgent(agent: { id: string; status: string }): ShownPresence {
   return shownPresence(agent, isWorking(agent.id), openByAgent.value.get(agent.id));
 }
-
-/** The Team headline's extra words: "2 not finished" ('' with none); agents that work or are paused count as such. */
-export function openHeadline(agents: ReadonlyArray<{ id: string; status: string; archivedAt?: number }>, working: (agentId: string) => boolean, open: readonly OpenWork[]): string {
-  const left = new Map(open.map((entry) => [entry.agentId, entry]));
-  const notFinished = agents.filter((agent) => !agent.archivedAt && shownPresence(agent, working(agent.id), left.get(agent.id)).key === 'open').length;
-  return notFinished ? `${notFinished} not finished` : '';
-}

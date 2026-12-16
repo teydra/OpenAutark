@@ -13,7 +13,6 @@ import type { TaskView } from './tasks.ts';
  * quick task only: she owns it – no chat, rebuild tasks P3) or 'me' (`id` = 'human': the person's own to-do).
  */
 export type QuickTargetKind = 'agent' | 'branch' | 'team' | 'person' | 'me';
-export const QUICK_TARGET_KINDS: readonly QuickTargetKind[] = ['agent', 'branch', 'team', 'person', 'me'];
 export interface QuickTaskTarget {
   kind: QuickTargetKind;
   id: string;
