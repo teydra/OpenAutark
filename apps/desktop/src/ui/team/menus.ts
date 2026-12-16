@@ -1,57 +1,25 @@
-// The right-click menus of the team (lib/context-menu.tsx): ONE section builder per object, used by the
-// sidebar rows, the agent page's name dropdown, a person's page and the org rows alike. Agent: Message ·
-// Browser · Open in side panel (its browser as a tab of the side pane) · Connect Telegram… · Duplicate… and
-// Change reports-to… (both "set up with AI": the Manager's chat opens with
-// the request, the skill agent-duplicate does the copy) · Export · Pause / Resume (agents.update status) · Archive; an archived agent offers Restore.
-// Person: Message · Edit · Devices and chats · Remove access – F14: for someone who never joined "Remove" instead
-// (people.remove: they leave the team for good); a company colleague on an employee's PC (Person.fromEmployer) offers
-// nothing: no chat here can hold them. identity-sync P5: no "Invite a device" – a device joins with a code (Settings ›
-// Devices) and Accept names whose it is. Text only, no icons.
-// Owns: which items an agent or a person offers and what they call. Never: draws a menu or a dialog (the
-// person dialogs are mounted by person-dialogs.tsx; Browser is shown by AgentView).
+// The right-click menus of the team (lib/context-menu.tsx): one builder per object, used by the team list's rows and the
+// agent page. Agent: Message · Browser · Open in side panel · Pause / Resume · Archive (archived: Restore). Person:
+// Message · Remove access – for someone who never joined "Remove" instead (people.remove: they leave for good).
+// Everything else about them is edited on their page.
+// Owns: which items an agent or a person offers, and removing a person. Never: draws a menu.
 
 import { signal } from '@preact/signals';
 import type { Agent } from '../../shared/model/org.ts';
 import { hasJoined, type Person } from '../../shared/model/people.ts';
 import type { MenuSection } from '../lib/popover.tsx';
 import { confirm } from '../lib/dialog.tsx';
-import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
-import { go, navigate, route } from '../lib/router.ts';
+import { go, navigate, personRemoved, route } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
-import { setChatPanel } from '../lib/shell-state.ts';
-import { allAgents, isMobile, upsertById, upsertChat } from '../lib/store.ts';
+import { allAgents, isMobile, upsertById } from '../lib/store.ts';
 import { dropPerson, upsertPerson } from '../lib/people.ts';
-import { pushToast, toastError } from '../lib/toasts.ts';
-import { directReachable, messageMember, openDirect } from '../chat/direct.ts';
+import { toastError } from '../lib/toasts.ts';
+import { directReachable, openDirect } from '../chat/direct.ts';
 import { openAgentBrowser } from '../workspace/pages.ts';
-import { personDialog } from './person-dialogs.tsx';
-import { duplicateRequest, reportsToRequest, setUpWithAi } from './set-up-with-ai.ts';
 
 /** The agent whose own browser the agent page shows instead of its profile (set by "Browser"). */
 export const agentBrowser = signal<string | null>(null);
-
-export async function exportAgent(agent: Agent): Promise<void> {
-  try {
-    const file = await rpc.call('agents.export', { id: agent.id, includeKnowledge: true });
-    await rpc.call('files.open', { id: file.id, reveal: true });
-    pushToast({ title: 'Exported', body: file.name });
-  } catch (error) {
-    toastError(error, 'Could not export');
-  }
-}
-
-/** "Connect Telegram…": the agent's 1:1 chat with its details open (the bridges are there). */
-async function connectTelegram(agent: Agent): Promise<void> {
-  try {
-    const chat = await rpc.call('chats.direct', { memberId: agent.id });
-    upsertChat(chat);
-    go.chat(chat.id);
-    setChatPanel(chat.id, 'details');
-  } catch (error) {
-    toastError(error, 'Could not open the chat');
-  }
-}
 
 async function archiveAgent(agent: Agent): Promise<void> {
   const ok = await confirm({ title: `Archive ${agent.name}?`, body: 'Its reports move up to its manager. Chats and history stay readable.', confirmLabel: 'Archive', danger: true });
@@ -60,7 +28,7 @@ async function archiveAgent(agent: Agent): Promise<void> {
     await rpc.call('agents.archive', { id: agent.id });
     upsertById(allAgents, { ...agent, archivedAt: Date.now() }); // archived at once; its 'agent.upserted' brings the PC's row
     const current = route.value;
-    if (current.view === 'team' && current.agentId === agent.id) navigate({ view: 'team' }, { replace: true });
+    if (current.view === 'team' && current.agentId === agent.id) navigate({ view: 'settings', section: 'team' }, { replace: true });
   } catch (error) {
     toastError(error, 'Could not archive');
   }
@@ -80,51 +48,39 @@ export function agentMenu(agent: Agent): MenuSection[] {
   const browserShown = agentBrowser.value === agent.id && route.value.view === 'team' && route.value.agentId === agent.id;
   return [
     { items: [
-      { label: 'Message', onSelect: () => messageMember(agent.id) },
+      ...(directReachable() ? [{ label: 'Message', onSelect: () => void openDirect(agent.id) }] : []),
       { label: browserShown ? 'Profile' : 'Browser', onSelect: () => { agentBrowser.value = browserShown ? null : agent.id; if (!browserShown) go.agent(agent.id); } },
       ...(!isMobile.value ? [{ label: 'Open in side panel', onSelect: () => openAgentBrowser(agent.id) }] : []),
-      { label: 'Connect Telegram…', onSelect: () => void connectTelegram(agent) },
-    ] },
-    { items: [
-      ...(can('agents.create') ? [{ label: 'Duplicate…', onSelect: () => void setUpWithAi(duplicateRequest(agent)) }] : []),
-      { label: 'Change reports-to…', onSelect: () => void setUpWithAi(reportsToRequest(agent)) },
-      ...(platform === 'desktop' ? [{ label: 'Export', onSelect: () => void exportAgent(agent) }] : []),
     ] },
     { items: [{ label: agent.status === 'paused' ? 'Resume' : 'Pause', onSelect: () => void setPaused(agent, agent.status !== 'paused') }] },
     { items: [{ label: 'Archive', danger: true, onSelect: () => void archiveAgent(agent) }] },
   ];
 }
 
-async function removeAccess(person: Person): Promise<void> {
-  if (!(await confirm({ title: `Remove ${person.name}'s access?`, body: 'Their devices are signed out at once, they leave their chats and their open work goes back to the team. Their messages stay.', confirmLabel: 'Remove access', danger: true }))) return;
-  try { upsertPerson(await rpc.call('people.revoke', { id: person.id })); } catch (error) { toastError(error, 'Could not remove the access'); }
+/** Whether removing is offered: never the owner, never a company colleague on an employee's PC, not twice. */
+export function removable(person: Person): boolean {
+  return can('people.save') && !person.owner && !person.fromEmployer && (!hasJoined(person) || person.status !== 'revoked');
 }
 
-/** F14: a person who never joined leaves the team for good (people.remove). */
-async function removePerson(person: Person): Promise<void> {
-  if (!(await confirm({ title: `Remove ${person.name}?`, body: 'No device of theirs ever joined: they leave the team. Anyone who reported to them moves up.', confirmLabel: 'Remove', danger: true }))) return;
+/** Someone who never joined leaves for good (F14); a member loses their access and keeps their messages. */
+export async function removePerson(person: Person): Promise<void> {
+  const joined = hasJoined(person);
+  if (!(await confirm(joined
+    ? { title: `Remove ${person.name}'s access?`, body: 'Their devices are signed out at once, they leave their chats and their open work goes back to the team. Their messages stay.', confirmLabel: 'Remove access', danger: true }
+    : { title: `Remove ${person.name}?`, body: 'No device of theirs ever joined: they leave the team. Anyone who reported to them moves up.', confirmLabel: 'Remove', danger: true }))) return;
   try {
+    if (joined) { upsertPerson(await rpc.call('people.revoke', { id: person.id })); return; }
     await rpc.call('people.remove', { id: person.id });
     dropPerson(person.id);
-    const current = route.value;
-    if (current.view === 'team' && current.personId === person.id) navigate({ view: 'team' }, { replace: true });
+    personRemoved(person.id);
   } catch (error) {
-    toastError(error, 'Could not remove');
+    toastError(error, joined ? 'Could not remove the access' : 'Could not remove');
   }
 }
 
 export function personMenu(person: Person): MenuSection[] {
-  const admin = can('people.save') && !person.fromEmployer; // Team-Call 21.11.2026: a company colleague on an employee's PC is read-only here
-  const others = admin && !person.owner;
-  const joined = hasJoined(person);
   return [
     { items: person.id !== 'human' && person.status === 'active' && !person.fromEmployer && directReachable() ? [{ label: 'Message', onSelect: () => void openDirect(person.id) }] : [] },
-    { items: [
-      ...(admin ? [{ label: 'Edit', onSelect: () => { personDialog.value = { kind: 'edit', id: person.id }; } }] : []),
-      ...(others ? [{ label: 'Devices and chats', onSelect: () => { personDialog.value = { kind: 'details', id: person.id }; } }] : []),
-    ] },
-    { items: !others ? []
-      : !joined ? [{ label: 'Remove', danger: true, onSelect: () => void removePerson(person) }]
-      : person.status !== 'revoked' ? [{ label: 'Remove access', danger: true, onSelect: () => void removeAccess(person) }] : [] },
+    { items: removable(person) ? [{ label: hasJoined(person) ? 'Remove access' : 'Remove', danger: true, onSelect: () => void removePerson(person) }] : [] },
   ];
 }

@@ -165,7 +165,7 @@ files, `files/store.ts`; the layout, the HTTP Range rule and the content types a
 `shared/files/serving.ts` and `shared/files/mime.ts`, Quests-Runde 20.11.2026), `accounts/<provider>/<id>/` (isolated CLI homes headless and in tests; the desktop app
 keeps them in the PC's shared `<Autark Companies>/logins/<provider>/<folder>`, §6), `browser-profiles/<agentId>/`, `logs/`,
 `tmp/`, `backups/`, `exports/`, `engine-cwd/` (empty folder CLI engines start in), `engine-prompts/`,
-`models/speech/` (local speech models and, on the same download rail, the local embedding model `embedding-minilm-l12-int8`, fetched on first need, §5.3), `engine-transcripts/` (rebuilt Claude Code sessions, §5.5), `runtime.json` ({port, token} while the app runs), `boot.json`,
+`models/speech/` (local speech models and, on the same download rail, the local search-by-meaning models `embedding-bekko-*`, fetched in the background after the start, §5.3), `engine-transcripts/` (rebuilt Claude Code sessions, §5.5), `runtime.json` ({port, token} while the app runs), `boot.json`,
 `run-state.json`, `next-due.json`, `window-state.json`, `bin/` (the agents' `wf` shim, below). The workspace for projects
 and artifacts is `<home>/Workforce` (`downloads/`, `inbox/`, shared skills in `skills/<name>/SKILL.md`); another
 company's is `<data>/workspace`.
@@ -1248,10 +1248,13 @@ re-embed queue (`runtime/vectors/*`, contract `contracts/vectors.ts`, shapes `sh
   `mtime`, the model `''` until embedded, the redacted text (≤ 1,800 characters) in `snippet`, the vector as int8 (384
   bytes with the local model). An in-memory mirror of keys, versions and vectors means a ranking reads no SQL. Old file
   rows from before keep answering with their 320-character snippet until `vector.embed` reads the file again.
-* **The model** (`models/embeddings.ts`, the use `embeddings` in `settings.json` › `routing`): only a model a person chose embeds.
-  - `local` is this PC's paraphrase-multilingual-MiniLM-L12-v2: int8 ONNX, 118 MB plus a 17 MB tokenizer, fetched on first need, run in a worker thread that ends after 2 minutes idle, about 0.4–0.5 GB while it runs.
+* **The model** (`models/embeddings.ts`, the use `embeddings` in `settings.json` › `routing`): by default (`auto`) this PC's own model embeds; a person can pick another, a connected one, or `off`.
+  - Search by meaning is on by default (`vectors/local-catalog.ts` is the one catalog): `auto` is this PC's own model, chosen by total RAM – `standard` (bekko-embedding-v1-a8m, fp32 ONNX 130 MB + Gemma BPE tokenizer 34 MB, 384 d, about 1 GB while it runs) from `STANDARD_MIN_RAM_MB` (7000, an 8 GB PC reports about 7.4 GB), else `small` (bekko-static-embedding-v1 int8 256 d, 52 MB, WordPiece). `vectors/auto.ts` (`SearchModelAuto`) downloads it by itself 30 s after the start (checked, resumable, same rail as the speech models) and then queues every note's meaning (`indexMeaning`; a changed note is queued by `memory-follow.ts`); until the files are here `embedder()` is undefined and finding goes by words alone. The MiniLM of 0.3.x is gone: once the new model is here its folders (135 MB) are deleted (`removeLegacyModels`). A running download ends when the choice stops being that model (Off, another model) and at the stop (`installModel` takes a `signal`; the part stays), and the disk is checked by `installModel` itself (`keepFree`, `LOW_DISK_BYTES` and `START_DELAY_MS` live in `voice/local/store.ts` for every automatic download). A worker thread (2 threads) ends after 2 minutes idle; the background queue rests as long as its last text took (about half the CPU), starts nothing while turns wait for memory (`services.memoryWaits`, checked before every text; queries still run) and its worker ends in the memory relief pass (`agents/memory-relief.ts` → `services.vectors.relieve`).
+  - Fusion (`meaning.ts` `fuse`) uses the best 50 hits on each side, dividing each score by that side's best. The combined score is (1 − w)·words + w·cosine. Each model sets its weight (Standard 0.7, Small 0.5). The default is `MEANING_WEIGHT`.
+    A word hit with a known vector outside the top 50 by meaning gets zero for meaning. That zero counts toward the average over word hits with known vectors. A hit awaiting its vector uses this average, or zero when no word hit has a vector.
+    A meaning hit can take first place. The final clamp keeps the top 5 word hits (`KEEP_WORDS`) within the first 8 results (`KEEP_WITHIN`), shrinking both counts to fit `limit`. Word hits that fell outside the window move to its end in word order. Displaced hits follow immediately after the window.
   - `<connection>:<model>` is a local server's or an API key's embedding model.
-  - `auto` (nothing chosen) and `off` embed nothing: finding goes by words alone (§5.2); the tools stay offered and say so (above).
+  - `off` (and `auto` on a PC that cannot run a model, or in an isolated test profile) embeds nothing: finding goes by words alone (§5.2); the tools stay offered and say so (above).
   - After 3 failures of the local model, this runtime stops offering it until the next start.
   - Kept from before: the local model runs on ONNX Runtime's WebAssembly build (the native package crashed the process on load); with a remote model, query and chunk texts are redacted of known secrets before they leave the PC, a failed call is repeated once and a redirect is never followed; Matryoshka vectors are cut short, Qwen3 queries get Qwen's instruction; a pay-per-use account's embedding is booked in the cost journal (`vectors/spend.ts`). Measured 01.11. on the 8 GB reference PC: load 2–3.5 s, a query 30–60 ms, a chunk of 1,800 characters 415–600 ms, 430–530 MB while loaded, 90 MB after the worker ended.
 * Neither tool is in the core set; both are found through `tools.find` (§5.1).
@@ -1657,10 +1660,10 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   (`routing/pool.ts` `newestOnly`, 16.11.): an entry leaves the pool while a newer version of its family can run, and a
   model an agent or its subconscious names runs as that newest one (`pool.entryFor`); the person's start pin and the Work
   model keep their exact model, and the older one runs when the newer cannot. B-083 (owner: a pick is "nur eine Empfehlung … ein kleiner Tipp"):
-  nothing a person picks is a hard pin – the composer writes `settings.modelHints` / `efforts` / `temperatures`, the agent
-  page the agent's start model with its origin (`ModelPolicy.pinBy`); the agent's own request beats both, also for the
-  effort (`routing/previous.ts` startEffort: requested → chat suggestion → fixed → previous → default). The route carries
-  `temperature` (the agent's own, else the chat's) to the engine; it is sent only where it costs no thinking (owner
+  (15.12.: the composer picker and the chat's `settings.modelHints` / `efforts` / `temperatures` are gone.) The agent
+  page sets the agent's start model with its origin (`ModelPolicy.pinBy`); the agent's own request beats it, also for the
+  effort (`routing/previous.ts` startEffort). The route carries
+  `temperature` (the agent's own) to the engine; it is sent only where it costs no thinking (owner
   09.11.: thinking is never turned off for a temperature – `engines/http/temperature.ts` `takesTemperature`,
   effort-aware): compatible servers beside their models' reasoning (not Gemini 3+, a gateway's Claude ids only at effort
   none), the OpenAI API to models without reasoning and to a step at effort none, the Anthropic API to the older Claude
@@ -1700,8 +1703,8 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   compaction, verification), `voice` (realtime conversation), `stt`, `tts`, `image`, `video`, `music`, `sound` (the media
   functions) and `embeddings` (B-064: the model that makes files and memory searchable by meaning, §5.3). Each is `auto`
   or `<provider>:<model>`; `work` can also name a plan (`codex`: that plan's best model each turn); the media uses and
-  `embeddings` can be `off`. `embeddings` `auto` (nothing chosen) embeds nothing, like `off` – finding goes by words (14.11.,
-  §5.2); `local` names the PC's own model, `<provider>:<model>` a local server's or an API key's; a chosen model that is unreachable says so
+  `embeddings` can be `off`. `embeddings` `auto` (nothing chosen) is this PC's own model (by default, §5.3); `off` embeds nothing – finding goes by words (14.11.,
+  §5.2); `local` reads as `auto`, `<provider>:<model>` a local server's or an API key's; a chosen model that is unreachable says so
   instead of falling to another (vectors of two models do not compare, `models/embeddings.ts`). They live in `settings.json` section `routing` (shown as "Models", one comment line
   per use) next to `costMode` and `allowPaidFallback` (no row in Settings; the AI sets it). Since 30.11.2026 (feedback
   3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – no
@@ -1715,7 +1718,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   flag any more since 08.12.2026). Not covered: billing behind a proxy or by a provider that Autark cannot see. True lets paid accounts
   compete with plans on every turn. **A stored `auto`
   is never shown as "auto"**: `runtime/models/uses.ts` (`models.uses`) names what runs per use – Work on a plan
-  "<model> · each turn", search by meaning "off" while nothing is chosen, with `local` "MiniLM-L12 multilingual" on this PC (`vectors/local-model.ts`), Voice on
+  "<model> · each turn", search by meaning "Auto: Standard (bekko-embedding-v1-a8m)" or "Auto: Small …" while nothing is chosen (this PC's own model, `vectors/local-catalog.ts`), Voice on
   this PC its hearing + speaking models, the ChatGPT plan's images "GPT Image"; `routing/helper-default.ts` `helperModel`
   names the model decisions would really run on (the plan's helper default, else the smallest and cheapest chat model an
   account can run now). Agents read the same as one line (`context/setup-facts.ts` `usesLine`: "- Decisions: <model> on
@@ -2759,39 +2762,14 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   and video through the function models (`generate.ts`: OpenAI-compatible, Gemini, ElevenLabs, fal.ai, images on the
   ChatGPT plan via Codex, local speech). Seeing and hearing: `media.view`, `look` (keyframes from main's analyzer
   window), `listen` (local hearing report with sound tagging – CED Mini, `sounds.ts`), `transcribe`.
-* **Feedback** (`ui/feedback`, `runtime/feedback`): the frame's feedback cell (on the phone on every top row,
-  `ui/feedback/cell.tsx`; drawn above open dialogs at the same spot, §11). A press – a click, Ctrl/Cmd+Shift+F
-  (`shared/api/workspace-browser-keys.ts` `FeedbackKey`, read by main in the app page and in every side-browser page,
-  IPC `feedback:key`, `ui/feedback/press.ts`) or in the Android app volume up + down together – takes a fresh snapshot
-  and freezes the window in the **snapshot overlay** (16.11.2026, `FeedbackOverlay.tsx`: a modal dialog above every
-  other, the side browser's native view hidden under it, the shot at 1:1 with a transparent canvas on top – Pen, Box,
-  Undo – and a slim dock at the bottom, `FeedbackPanel.tsx`: Screenshot box, Recording and crash rows, the field with the
-  mic, Send or Save, the privacy line); holding talks. The report image is the shot flattened with its marks at Send.
-  The Android app gives the shot natively over its port (`requestNativeShot`); the iPhone web app and
-  browsers lay the dock over the live screen with "Add photo". Dictation in the form keeps its recording (`recording.ts`,
-  WebM Opus 12 kbit/s, MP4 on the iPhone; up to 4 takes, sealed with the report when they fit, else the warning
-  `AUDIO_DROPPED`); an Android crash report rides as `clientDiagnostics`; every report carries its origin line `client`
-  (`ui/feedback/client.ts`). **One way** (Einfach-Runde 29.11.2026; owner: "es gibt nicht den PC" – every device is
-  equal): each device writes its own report as one new row into the team's Firestore mailbox, sealed for the team's key
-  (`ui/feedback/direct.ts`, the letter built by `shared/feedback/payload.ts`; rules: anyone may create, nobody reads,
-  changes or deletes). A report waits in the page's outbox (`ui/feedback/outbox.ts`, IndexedDB by `clientId`) until
-  its row exists and goes by itself; a refused one goes back into the form. No relay through another device, no
-  runtime-kept report list. An agent's `feedback.report` writes the same letter itself (`runtime/feedback/report.ts`);
-  agents send anonymous feedback without private data when something in Autark fails (skill `system-doctor`).
-  `/feedback <text>` in a chat sends the same way. A confirmed send
-  closes the form and shows "Feedback sent · No. XXXXXXXX" in the status line. **The mailbox keeps its letters**
-  (16.11.2026, `inbox.ts`): every PC and company holding the team key gets every letter – fetched at start, when the
-  inbox opens, on Refresh and by `wf feedback receive`, never on a timer – and stores it with its screenshot and
-  recordings in `<data>/feedback-inbox/`; a letter leaves the mailbox only when the team removes the report, its mark's
-  keep time passes, or it is older than `LETTER_TTL_MS` (30 days, by Google's createTime; an old letter not here yet is
-  stored first). A removed report leaves an `<id>.gone` tombstone, and letters this key cannot open stay (up to 20, a
-  copy under `unreadable/`). The team reads them in Settings › Feedback › Inbox (`FeedbackInbox.tsx`, owner-only
-  `feedback.inbox*`; `feedback.inboxAudio {id, index}` plays a recording; the meta line names PC, company folder and
-  "dictated") or with `wf feedback list [--open] | show <no> | mark <no> done|irrelevant|open`; opened letters are
-  checked by `letter.ts` `itemOf`. The form shows the data summary and full `FeedbackPrivacy.tsx` notice before Send.
-  Canvas export keeps the flattened JPEG within 600,000 image bytes; an oversized complete envelope stays local rather
-  than dropping its screenshot. A send that is not confirmed leaves the report saved on the PC, and the form's action
-  cell then reads "Send again" (the same saved report with its screenshot goes out again).
+* **Feedback** (`shared/feedback.ts`): one function, `sendFeedback`, used by the page (desktop, phone, browser) and by an
+  agent's `feedback.report` (Trust AI mode): plain fields – text, time, optional screenshot, app version, device, company –
+  as one new document in the maker's Firestore (`resources/feedback/{receiver.json,firestore.rules}`: anyone may create,
+  nobody reads through the rules). Not end-to-end encrypted. The page is Settings › Feedback (`ui/settings/FeedbackPage.tsx`,
+  state in `ui/feedback/feedback.ts`); the megaphone opens it with a picture of the window. A report stays in the page's
+  storage until Firebase has it; while it waits its real error shows and it is tried every minute. **Receiving**
+  (`runtime/feedback/receive.ts`): the company whose vault holds the secret `feedback-service-account` reads the mailbox
+  every five minutes, turns each report into one team task (screenshot attached) and deletes the document.
 * **The always-on bubble and calls that keep going (19.11.2026, `.local/blase-call-20261119/`):**
   * Windows bubble (`main/float-bar*.ts`, `float-bar-place.ts`): right-click → Hide (`float-bar.json` `hidden`), back
     with Ctrl+Alt+N or the tray. One automatic screenshot per draft (only while the draft has none). "Call" starts the
@@ -3155,20 +3133,15 @@ area). On the phone, files open with the system app.
   Chrome-like tabs for pages and panels – §10.
 * **"Set up with AI"** (`team/set-up-with-ai.ts`): for anything without a screen of its own, a menu item opens the
   Manager's 1:1 with a prepared request in the composer; the person adds the detail and sends.
-* **Composer** (`chat/Composer.tsx`): one action row of fixed cells [+] [spacer/waveform] [Ultra] [Model] [Mic] [Send].
-  Ultra is a small labelled switch beside the model chip (`UltraCell.tsx`); the model chip has a fixed width and shows
-  the short name ("Opus 5.5", `lib/model-name.ts`). With nothing chosen it reads "Auto" with the model `routing.preview`
-  routes the agent to in this chat as its muted second part ("Auto Opus 5.5", 16.11.; `ignorePin`,
-  `lib/route-preview.ts`; the last model the agent used here until it answers); its
-  menu's first item names that model ("Chosen per task", stored as `auto`), then one searchable list, effort. The agent
-  page's Model select names its unpinned option the same way (without a chat `ignorePin` also leaves out the agent's own
-  pin). The + menu (`composer/PlusMenu.tsx`: Files & folders, Photos & videos, Record audio, Record video – on a touch
+* **Composer** (`chat/Composer.tsx`): one action row of fixed cells [+] [spacer/waveform] [Ultra] [Mic] [Send].
+  There is no model or effort picker in a chat (15.12.): the agent's own model (agent page, `AgentModelPicker.tsx`) or
+  the AI's own choice decides. The + menu (`composer/PlusMenu.tsx`: Files & folders, Photos & videos, Record audio, Record video – on a touch
   device also Take photo – §9, Secret – the composer's secret mode, §7.4 –, Task, then the send items of
   `composer/slash.ts`) and the Send button's right-click (Send as important, Send
   silently, **Schedule…**) never grey an entry out: with nothing to send a level sets the draft's level and Task fills
   "/task ". No permission chip. **Schedule
   mode** (§4.6): one settings block over the text inside the frame, the text area grows, and the bottom edge of the
-  composer, Plus, Ultra, the model chip, Send and the header do not move (the window test measures them in light, dark,
+  composer, Plus, Ultra, Send and the header do not move (the window test measures them in light, dark,
   640×480 and phone width, and that the block's boxes do not change when switching Once/Repeat); Send turns into a round
   clock button "Schedule", the right-click menu then reads Schedule as important · Schedule silently · Schedule….
 * **Chat header** (`chat/ChatHeader.tsx`): the chat's avatar and two fixed lines (name; who is working – `LiveLine.tsx`
@@ -3199,10 +3172,7 @@ area). On the phone, files open with the system app.
   (`lib/dialog.tsx` `setDialogSlot`/`DialogSlot`, its own top layer via `top-layer.ts`) – the feedback cell at its fixed
   spot, left out where the dialog's own box covers that spot; popovers stay open on a press at an element marked
   `data-keeps-popovers`, so the snapshot shows an open menu (§9 Feedback).
-* **First run** (`ui/onboarding`, `ui/tour`): the tour (code-made, `ui/tour/timeline.ts` one tour per variant –
-  `TOURS.desktop`, `TOURS.phone`: the shipped feedback flow – press to freeze, paint, talk or type, send; "Connect to my
-  other PC" beside Skip opens the connect card, §8; the Android app shows the phone variant once before pairing, bundled by
-  `scripts/tour-page.mjs` from `ui/tour/phone-page.tsx` into the app's `assets/tour.html`) → the AI card (the model
+* **First run** (`ui/onboarding`, `ui/tour`): a choice card (new company, or connect to my other PC) → the AI card (the model
   setup; one usable AI is needed to continue) → About you (name and company only). `onboarding.start` then writes two
   lines into the Manager's first chat in one transaction (`prompts/onboarding.md`, fallback `onboarding/brief.ts`
   `setupLines`): the start line as the person's own ("Sent by Autark when I clicked Start: I've just set up my company
@@ -3458,11 +3428,11 @@ All paths below `code/apps/desktop/src` unless stated.
 | Voice, calls, media | `ui/lib/dictation.ts`, `ui/lib/ogg-opus.ts` (compact pieces), `ui/blocks/ui/live-words.ts` and `prompter.ts` (words while recording), `ui/chat/composer/RecordBar.tsx`, `shared/voice/*`, `runtime/voice/*`, `runtime/calls/*` (`call-log.ts` a call's row, `wiring.ts` start-up and shutdown, `ring.ts` an agent's ring), `runtime/tools/builtin/call-tool.ts` (`chat.call`), `shared/model/call.ts`, `runtime/media/*`, `main/media-*.ts` with `main/hidden-jobs.ts` (the one hidden-window runner), UI `ui/chat/composer/*`, `ui/chat/call/*` |
 | Browser | `main/workspace-*.ts` (one shown tab per space `workspace-shown.ts`, preview marks `workspace-marks.ts`), `main/side-driver/*` (`cursor-script.ts` the AI cursor's drawer, `pick-script.ts` the Pin picker), `runtime/browser/*`, `shared/model/{agent-cursor,page-pick}.ts`, UI `ui/workspace/*` (`pin.ts`, `view-zoom.ts`, `browser-pad.ts`), `ui/chat/ChatArea.tsx`, `ui/team/AgentBrowser.tsx` |
 | Shell, header, menus, settings | `ui/shell/*`, `ui/lib/{header,header-model,context-menu,dialog}.tsx`, `ui/lib/backdrop-dim.ts`, `ui/settings/*` (`SecurityPage.tsx`, `search-marks.ts`, `settings-words.ts`), `ui/styles/*`, `main/title-bar.ts` |
-| First run, feedback, repair | `ui/onboarding/*`, `ui/tour/*` (`phone-page.tsx` the phone tour, bundled by `scripts/tour-page.mjs`), `runtime/onboarding/*`, `ui/feedback/*` (`FeedbackOverlay.tsx` the snapshot overlay, `FeedbackPanel.tsx` its dock, `outbox.ts`, `press.ts`), `runtime/feedback/*`, `runtime/repair/*`, `ui/repair/*` |
+| First run, repair | `ui/onboarding/*`, `ui/tour/*` (the spotlight tour), `runtime/onboarding/*`, `runtime/repair/*`, `ui/repair/*` |
 | Rich answers | `shared/blocks/*`, `ui/blocks/*`, `ui/sandbox/wf.ts`, `ui/workspace/path-links.ts` (paths in messages) |
 | Updates, launcher, tray | `main/updates/*`, `main/updates-wiring.ts`, `main/launcher*.ts`, `main/tray.ts` |
 | wf terminal client | `runtime/wf-cli/*`, the agents' shim `runtime/engines/wf-shim.ts` |
-| Feedback mailbox and team inbox | `runtime/feedback/*` (`inbox.ts` the fetch and tombstones, `letter.ts` checks an opened letter), `runtime/wf-cli/feedback.ts` (`wf feedback list/show/mark`), `ui/feedback/FeedbackInbox.tsx`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
+| Feedback | `shared/feedback.ts`, `ui/feedback/*`, `ui/settings/FeedbackPage.tsx`, `runtime/feedback/*`, `runtime/tools/builtin/feedback.ts`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
 | Release environment | `code/scripts/desktop-release/` (tools and preflight only), `apps/desktop/scripts/package-desktop.mjs`, `scripts/nsis-build.mjs` |
 | Native release CI | `release-from-compiled.yml` packages Linux (AppImage and `.deb`; `linux-deb.yml` checks the `.deb` on pull requests that touch packaging) and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
 

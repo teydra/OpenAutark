@@ -72,11 +72,11 @@ export function chatSubtitle(chat: ChatMembers): string {
   return others.every((member) => member.kind === 'agent') ? `${others.length} agents` : `${others.length} members`;
 }
 
-/** The composer's empty-field line: "Message <partner or chat>" ("Scheduled message for …" while scheduling); in a
+/** The composer's empty-field line: "Message <partner or chat>"; in a
  *  task's room "Write in this task…" (rebuild tasks P5, plan §2.5: a line there goes to the task's owner, @name reaches
  *  anyone else in it – the person never picks whom to talk to). */
-export function composerPlaceholder(chat: ChatNaming & ChatMembers, scheduling = false): string {
+export function composerPlaceholder(chat: ChatNaming & ChatMembers): string {
   if (chat.task) return 'Write in this task…';
   const partner = chatPartner(chat);
-  return `${scheduling ? 'Scheduled message for' : 'Message'} ${(partner && memberName(partner.memberId)) || chatTitle(chat)}`;
+  return `Message ${(partner && memberName(partner.memberId)) || chatTitle(chat)}`;
 }

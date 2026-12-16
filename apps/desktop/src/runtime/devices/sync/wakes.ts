@@ -1,19 +1,19 @@
-// Wakes for an agent that runs on another device (moved from the row sync, identity-sync P6): whom a message wakes is
+// Wakes for an agent that runs on another device: whom a message wakes is
 // decided once, on the device where it was written; the due wakes of an agent whose turns run elsewhere (home.ts) go there
-// in that device's sync queue – after every unit queued before them, so a wake never overtakes the line it is for (before:
-// an "owed" catch-up ahead of each wake). A device this one does not know the home of gets them through every online CEO
-// device (one that knows it passes them on). No device online: they wait, and go once a device they are for is steady
-// again (engine onSteady) – or to the device that goes on with the agent (takeover.ts). A wake that arrives is stored for
+// that device first takes what this one has new, so a wake never overtakes the line it is for. A device this one does not know the home of gets them through every online CEO
+// device (one that knows it passes them on). No device online: they wait, and go once a device they are for was caught up
+// with (core.onPulled) – or to the device that goes on with the agent (takeover.ts). A wake that arrives is stored for
 // an agent that runs here, or for one at home on a CEO device linked here (not the sender); anything else is dropped. A
-// member's device sends no wakes (the company's device delivers their line itself, apply.ts).
+// member's device sends no wakes (the company's device delivers their line itself, pull.ts).
 // Owns: the hand-over and the arriving wake. Never: decides a wake (the dispatcher) or runs an agent.
 
 import type { RuntimeServices, Wake, WakeRequest } from '../../contracts.ts';
 import { chatWakeKey, deliverHandedOver } from '../../chat/delivery-route.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
 import { fromEmployer } from './employee.ts';
 import { homeElsewhere, isCeoPc, links, onEmployeePc, ownWake } from './home.ts';
 import { handOverTargets } from './takeover.ts';
-import type { SyncEngine } from './engine.ts';
+import type { DeviceSync } from './pull.ts';
 
 export const WAKES_METHOD = 'sync.wakes';
 
@@ -21,14 +21,14 @@ const request = (wake: Wake): WakeRequest => ({ agentId: wake.agentId, reason: w
 
 export class WakeHandOver {
   private readonly s: RuntimeServices;
-  private readonly engine: Pick<SyncEngine, 'after'>;
-  /** Agents whose wakes are on their way, and those whose hand-over failed (again when a device they go to is steady). */
+  private readonly core: Pick<DeviceSync, 'pull'>;
+  /** Agents whose wakes are on their way, and those whose hand-over failed (again when a device they go to is reached). */
   private readonly moving = new Set<string>();
   private readonly holding = new Set<string>();
 
-  constructor(s: RuntimeServices, engine: Pick<SyncEngine, 'after'>) {
+  constructor(s: RuntimeServices, core: Pick<DeviceSync, 'pull'>) {
     this.s = s;
-    this.engine = engine;
+    this.core = core;
   }
 
   /** Listens to the due wakes; returns the off switch. */
@@ -36,7 +36,7 @@ export class WakeHandOver {
     return this.s.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.handOver(id); });
   }
 
-  /** `peer` is steady (it holds what was queued for it): the wakes that wait for it go now. Without `peer`: every waiting wake. */
+  /** `peer` is reachable: the wakes that wait for it go now. Without `peer`: every waiting wake. */
   resume(peer?: string): void {
     if (peer === undefined) this.holding.clear();
     for (const id of new Set([...this.s.wakes.dueAgents(), ...this.holding])) this.handOver(id, peer);
@@ -56,17 +56,24 @@ export class WakeHandOver {
     if (!wakes.length) return;
     this.moving.add(agentId);
     const requests = wakes.map(request);
-    void Promise.all(targets.map((peer) => this.engine.after(peer, WAKES_METHOD, { wakes: requests }))).then((results) => {
+    void Promise.all(targets.map((peer) => this.send(peer, requests))).then((results) => {
       this.moving.delete(agentId);
       if (results.some(Boolean)) { this.s.wakes.done(wakes.map((wake) => wake.id)); return; }
       this.holding.add(agentId);
-      this.s.wakes.release(wakes.map((wake) => wake.id), undefined, true); // unannounced: back when a device they go to is steady
+      this.s.wakes.release(wakes.map((wake) => wake.id), undefined, true); // unannounced: back when a device they go to is reached
     });
   }
 
+  private async send(peer: string, wakes: WakeRequest[]): Promise<boolean> {
+    if (!this.s.devices.online(peer)) return false;
+    try { await this.s.devices.call(peer, WAKES_METHOD, { wakes }); return true; } catch { return false; }
+  }
+
   /** 'sync.wakes' from another device (see the header). */
-  receive(params: unknown, from: string): { ok: true } {
+  async receive(params: unknown, from: string): Promise<{ ok: true }> {
     if (!isCeoPc(this.s.db, from)) return { ok: true };
+    // The rows these wakes name come first; when they cannot, the sender keeps the wakes and sends them again.
+    if (!await this.core.pull(from)) throw new WorkforceError('unavailable', 'The rows of these wakes are not here yet.');
     const wakes = (params as { wakes?: unknown } | undefined)?.wakes;
     for (const wake of Array.isArray(wakes) ? wakes : []) this.wakeHere(wake, from);
     return { ok: true };

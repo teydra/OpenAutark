@@ -53,7 +53,7 @@ function boundary(h: Awaited<ReturnType<typeof working>>['h'], call: FakeCall) {
 
 test('model.set now on the turn\'s engine and account: switched inside the turn – no cut, a run note, the turn goes on', async () => {
   const { h, chat, first, asked } = await working(true);
-  setNextRoute(h.db, 'ag_tom', { modelId: 'claude:claude-sonnet-5', effort: 'high', at: 1 }); // model.set's own row
+  setNextRoute(h.db, 'ag_tom', { effort: 'high', at: 1 }); // model.set's own row
   const end = boundary(h, first);
   assert.equal(h.dispatcher.continueNow('ag_tom', first.request.runId, NOTE, { modelId: 'claude:claude-sonnet-5', effort: 'high' }), true);
   await flush();
@@ -64,7 +64,6 @@ test('model.set now on the turn\'s engine and account: switched inside the turn 
   assert.equal(h.executor.calls.length, 1, 'no second turn');
   const note = h.runItems.find((item) => item.kind === 'note' && item.data.modelSet === 'in-turn');
   assert.deepEqual(note?.data, { modelSet: 'in-turn', model: 'claude:claude-sonnet-5', effort: 'high', from: 'claude:claude-opus-5-5' }, 'from: the model the turn ran on before (a part\'s head names its start model)');
-  assert.equal(nextStep(h, chat.id)?.modelId, 'claude:claude-sonnet-5', 'FIXES-3 C1: the request stays until a request of the turn runs on it (turn-attempt.ts ends it then)');
   // The engine's 'model' event reaches the activity through the turn's onRoute (turn-attempt.ts):
   first.request.onRoute?.({ model: 'claude:claude-sonnet-5', modelName: 'Claude Sonnet 5', effort: 'high', engine: 'claude', accountId: 'acc_a' });
   assert.equal(h.dispatcher.activity()[0].model, 'claude:claude-sonnet-5');
@@ -76,7 +75,6 @@ test('model.set now on the turn\'s engine and account: switched inside the turn 
 test("model.set now on another engine, on a model the turn's account does not run, or refused: cut at the boundary and continued at once", async () => {
   for (const [target, answer] of [[{ modelId: 'codex:gpt-6.1-sol' }, true], [{ modelId: 'claude:claude-haiku-5' }, true], [{ modelId: 'claude:claude-sonnet-5' }, false], [{ modelId: 'claude:claude-sonnet-5' }, 'throw']] as const) {
     const { h, chat, first, asked } = await working(answer);
-    setNextRoute(h.db, 'ag_tom', { modelId: target.modelId, at: 1 });
     const end = boundary(h, first);
     assert.equal(h.dispatcher.continueNow('ag_tom', first.request.runId, NOTE, target), true);
     await flush();
@@ -89,7 +87,6 @@ test("model.set now on another engine, on a model the turn's account does not ru
     assert.notEqual(next, first);
     assert.equal(next.request.conversationId, chat.id);
     assert.deepEqual(next.request.notes.map((item) => item.text), [NOTE]);
-    assert.equal(nextStep(h, chat.id)?.modelId, target.modelId, `${target.modelId}: the request stays for the new turn`);
     next.finish();
     await flush();
   }
@@ -99,7 +96,7 @@ test('B-083: an in-turn switch the engine does not apply is logged once – then
   const { h, chat, first } = await working(false);
   const logged: Array<[string, unknown]> = [];
   Object.assign(h.services.log, { info: (message: string, data?: unknown) => { logged.push([message, data]); } });
-  setNextRoute(h.db, 'ag_tom', { modelId: 'claude:claude-sonnet-5', effort: 'high', at: 1 });
+  setNextRoute(h.db, 'ag_tom', { effort: 'high', at: 1 });
   const end = boundary(h, first);
   assert.equal(h.dispatcher.continueNow('ag_tom', first.request.runId, NOTE, { modelId: 'claude:claude-sonnet-5', effort: 'high' }), true);
   await flush();

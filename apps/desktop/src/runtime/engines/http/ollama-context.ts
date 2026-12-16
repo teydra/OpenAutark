@@ -13,10 +13,11 @@
 
 import { isRecord, num } from '../shared.ts';
 import { HttpEngineError, type FetchFn } from './common.ts';
-import { tokensOf } from '../../context/ledger/window.ts';
 
 /** The namespace of the derived models; model lists leave them out (they are this file's, not the person's). */
 export const CONTEXT_MODELS = 'autark-ctx/';
+/** A high estimate: numbers run 2.4 characters a token. */
+const tokensOf = (chars: number) => Math.ceil(chars / 2);
 const SMALLEST = 16_384;
 /** Room for the answer on top of the prompt – a thinking model's reasoning counts (gemma4: 1.8k for a one-word answer). */
 const ANSWER_TOKENS = 8192;

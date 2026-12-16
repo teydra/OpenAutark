@@ -3,8 +3,8 @@
 // Health: state, cooling and used-up limit windows (a window at 100 % with a future reset counts as cooling until then;
 // model windows such as weekly-opus only for matching models; a plan whose owner switched on its extra usage –
 // Account.extraUsage – is not held by a used-up window, only by cooling, and ranks behind every plan with quota left,
-// like a paying key). Order (compareAccounts): B-083 accounts that pay per use – charge.ts accountCharge 'paid' – behind
-// plans, keys holding a plan's monthly API credits and free ones, whatever their priority; then the plan whose current
+// like a paying key). Order (compareAccounts): plans and free ones first, then keys holding a plan's API credits, then
+// accounts that pay per use (charge.ts accountCharge 'paid'), whatever their priority; then the plan whose current
 // weekly reading resets first – `weeklyReset`, its quota left by then is lost (owner 09.11.2026) –, then priority, then
 // the largest remaining share of the windows that apply.
 // accountOrder: the list a person sees – the usable accounts in that order, then the ones that wait (paused, used up,
@@ -61,8 +61,9 @@ export function weeklyReset(account: Account, now: number): number {
 
 /** The router's comparator for usable accounts (see the header); negative = `a` runs first. */
 export function compareAccounts(a: Account, b: Account, now: number, model?: string): number {
-  // B-083: credits and plans before paying keys; 17.11.2026: a plan running on its extra usage counts as paying
-  const paid = Number(accountCharge(a) === 'paid' || inOverage(a, now, model)) - Number(accountCharge(b) === 'paid' || inOverage(b, now, model));
+  // plans, then plan API credits, then paying keys; a plan running on its extra usage counts as paying
+  const level = (account: Account) => (accountCharge(account) === 'paid' || inOverage(account, now, model) ? 2 : account.credits ? 1 : 0);
+  const paid = level(a) - level(b);
   if (paid) return paid;
   const ra = weeklyReset(a, now); // the plan whose week resets first goes first
   const rb = weeklyReset(b, now);

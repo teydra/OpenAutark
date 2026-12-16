@@ -94,7 +94,7 @@
 .browser-suggestion-note { overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------------------------------------------------------- history */
-.popover.browser-history { display: flex; flex-direction: column; max-height: min(70vh, 560px); padding: 0; overflow: hidden; }
+.browser-history { display: flex; flex-direction: column; min-height: 0; }
 .browser-history-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); color: var(--muted); }
 .browser-history-search { flex: 1 1 auto; min-width: 0; height: 30px; border: 0; background: transparent; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); outline: none; }
 .browser-history-list { flex: 1 1 auto; min-height: 120px; padding: 4px; overflow-y: auto; scrollbar-gutter: stable; }
@@ -108,9 +108,12 @@
 .browser-history-empty { margin: 0; padding: 24px 12px; color: var(--muted); text-align: center; }
 .browser-history-foot { display: flex; flex: none; justify-content: flex-end; padding: 6px 8px; border-top: 1px solid var(--line); }
 
-/* ---------------------------------------------------------------- Mark a region (in the paint dialog's stage) */
+/* ---------------------------------------------------------------- Mark a region (RegionDialog.tsx) */
 .region-frame { position: relative; overflow: hidden; line-height: 0; cursor: crosshair; touch-action: none; user-select: none; }
-.region-dialog .paint-stage { height: min(52vh, 640px); } /* with the dialog's fixed footer, the whole picture fits without a scrollbar */
+/* one definite track, so the frame is exactly as large as the picture (the drawn rectangle is placed in its percent) and
+   the whole picture fits above the panel's fixed foot without a scrollbar; flex: none – the panel's column must not shrink
+   the stage below the picture's own max-height, or the frame clips it and the rectangle lands beside the drag) */
+.paint-stage { flex: none; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; height: min(52vh, 640px); min-height: 160px; overflow: hidden; border-radius: var(--r-md); background: var(--sidebar); }
 .region-frame > img { display: block; max-width: 100%; max-height: min(52vh, 640px); }
 .region-box { position: absolute; box-sizing: border-box; border: 2px solid var(--focus); box-shadow: 0 0 0 9999px var(--backdrop); pointer-events: none; }
 

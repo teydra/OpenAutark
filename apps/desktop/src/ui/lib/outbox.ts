@@ -1,5 +1,5 @@
 // The page's one outbox (Schlank 26.11.2026): what the person wrote on this device and no PC holds yet – a chat line
-// (chat/pending-sends.ts), a feedback report (feedback/outbox.ts), a dictation piece whose upload failed
+// (chat/pending-sends.ts), a feedback report (feedback/feedback.ts), a dictation piece whose upload failed
 // (lib/take-store.ts). Each user keeps its entries under its own key prefix in this page's IndexedDB (pwa/idb.ts's one
 // store) and in memory, so an entry is there at once and survives a reload, a crash or a dead link; where IndexedDB is
 // blocked (private window, a test) it lives in memory only, until the page closes. Storage is per origin: an entry

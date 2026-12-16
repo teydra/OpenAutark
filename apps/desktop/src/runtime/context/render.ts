@@ -6,11 +6,7 @@
 // line, like a text –, task anchors as "[task <id>] title", attachments as file lines;
 // B-050 K5: the level (shared/model/chat.ts messageLevel) – an important line "(important) text", a quiet one
 // "… · Name (quiet) · …" (sent without a notification); a text
-// message about a task ends with " [task <id>]"; 13.11.2026 (owner: the model the person picks in the chat is "einfach nur
-// da, wird der KI so erklärt"): a person's new line (renderMessages `suggestions`, the steered line) names their
-// pick for me in its label (routing/policies.ts lineChoice; information, never a route – skill chats says how I read it);
-// 26.11.2026 (owner): the pick applies to ONE message and is read off that line (meta.modelHint) – "[… #57 · picked <catalog
-// name> · effort high · temperature 0.7 for this message – <PICK_HINT>]"; a pick that stayed does not exist any more;
+// message about a task ends with " [task <id>]"; 15.12.2026: a chat carries no model pick, so no line names one;
 // recordings (audio/video) as "[Audio: name]" / "[Video: name]" with duration, the media
 // library's description and tags and the transcript, marked as data (addition MM1); B-058 G10: images as "[Image: name]"
 // with the library's description and tags, and – rendered without their image input (earlier lines, chat.read,
@@ -51,10 +47,6 @@ import { tombstoneOf } from '../../shared/model/message-changes.ts';
 import { MediaRepo } from '../media/repo.ts';
 import { HELD, OWN_LABEL, quoteHeaders } from './projection.ts';
 import { isPersonId } from '../../shared/model/people.ts';
-import { HINT_ID } from '../../shared/model/model-guide.ts';
-import { asListed, resolvePin } from '../routing/pins.ts';
-import { lineChoice } from '../routing/policies.ts';
-import { temperatureText } from '../../shared/model/runs.ts';
 import { ultraNote } from './split-section.ts'; // B-057 S17: the note of a message that suggested Ultra
 import { chatTitleFor } from '../chat/titles.ts';
 import '../contracts/people.ts';
@@ -328,37 +320,6 @@ export function changeNotice(ctx: RenderContext, line: Message, byId: ReadonlyMa
   return note ? `${text} ${note}` : text;
 }
 
-/** A model by its catalog name, else its id without the provider prefix; '' for anything that is no model id. */
-function modelLabel(ctx: RenderContext, id: string): string {
-  if (!HINT_ID.test(id)) return ''; // only a model id ever reaches a prompt
-  let models: ReturnType<RuntimeServices['catalog']['list']> = [];
-  try { models = ctx.services.catalog.list(); } catch { /* catalog not wired: the id */ }
-  return (resolvePin(models, id, asListed)?.name ?? id.slice(id.indexOf(':') + 1)).replace(/[[\]\n]/g, ' ').trim(); // name only: every copy of a model shares it
-}
-
-/**
- * 26.11.2026 – the words the owner asked for ("this model might be good, for example for a part that executes the work, or
- * for you yourself if a switch pays off"), worded by Noah. It rides on the person's line behind what they picked, so the
- * model, effort or temperature reads as a hint for this one message that switched nothing, never as an order.
- */
-export const PICK_HINT = 'a suggestion for this one message only, nothing was switched by the pick; weigh it for a part you split off, or for yourself if the change is worth the full re-read of your context';
-
-/**
- * 13.11.2026: the person's pick for me on this line (the composer chip) as a label part of their line; '' on other lines, in
- * Auto, and on a line that addresses another agent. 26.11.2026: the pick applies to ONE message – it is read off the line
- * itself (meta.modelHint, stamped when the line was sent; the chat's chip is Auto again after it): "picked GPT-6.1 Sol ·
- * effort high · temperature 0.7 for this message – <PICK_HINT>".
- */
-export function suggestionTag(ctx: RenderContext, message: Pick<Message, 'conversationId' | 'authorKind' | 'authorId' | 'kind' | 'seq' | 'createdAt' | 'meta' | 'mentions'>): string {
-  if (message.authorKind !== 'human' || !isLine(message)) return '';
-  let choice: ReturnType<typeof lineChoice>;
-  try { choice = lineChoice(ctx.services, message, ctx.agentId); } catch { return ''; } // the line stands without it
-  const parts = [choice.pin ? modelLabel(ctx, choice.pin) : '', choice.effort ? `effort ${choice.effort}` : '',
-    choice.temperature !== undefined ? `temperature ${temperatureText(choice.temperature)}` : ''].filter(Boolean);
-  if (!parts.length) return '';
-  return `picked ${parts.join(' · ')} for this message – ${PICK_HINT}`;
-}
-
 /** One message's content without the author header ('' when there is nothing to show); `cap`: its body's (bodyText). */
 function content(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, Message>, cap = BODY_CAP): string {
   const reply = replyLine(ctx, message, byId);
@@ -397,7 +358,7 @@ const TITLES = new WeakMap<RenderContext, Map<string, string>>();
 
 /**
  * The label of a chat line: `[ch_… "Title" · Author · 14:05 #57]` – the owner as "Name (CEO)", a quiet line's author with
- * " (quiet)"; `author: false` leaves the author out (a system status line); `tag` closes it (suggestionTag).
+ * " (quiet)"; `author: false` leaves the author out (a system status line); `tag` closes it.
  */
 export function lineLabel(ctx: RenderContext, message: Pick<Message, 'conversationId' | 'authorId' | 'authorKind' | 'createdAt' | 'seq' | 'silent' | 'kind'> & { meta?: Message['meta'] }, author = true, tag = ''): string {
   const title = labelTitle(ctx, message.conversationId);
@@ -410,12 +371,12 @@ export function lineLabel(ctx: RenderContext, message: Pick<Message, 'conversati
 
 /**
  * Renders messages in seq order, each under its own label (lineLabel). Status lines are "· text" after a label without the
- * author (with it for agents' own status notes). `suggestions`: the turn's new lines – a person's names their model
- * suggestion for me (suggestionTag) and arrives whole, past BODY_CAP, up to WHOLE_CHARS (KI-Runde 17.11.2026: the ask in
+ * author (with it for agents' own status notes). `fresh`: the turn's new lines – a person's arrives whole,
+ * past BODY_CAP, up to WHOLE_CHARS (KI-Runde 17.11.2026: the ask in
  * the last paragraph of a 21,000-character dictation never reached the agent). `whole`: every body uncut (chat.read of
  * one line; its output is bounded in tools/outputs.ts).
  */
-export function renderMessages(ctx: RenderContext, messages: Message[], options: { texts?: AttachmentTexts; images: boolean; maxImages?: number; suggestions?: boolean; whole?: boolean }): RenderedLines {
+export function renderMessages(ctx: RenderContext, messages: Message[], options: { texts?: AttachmentTexts; images: boolean; maxImages?: number; fresh?: boolean; whole?: boolean }): RenderedLines {
   const { byId, latest } = lineIndex(messages);
   const lines: string[] = [];
   const images: RenderedLines['images'] = [];
@@ -435,11 +396,11 @@ export function renderMessages(ctx: RenderContext, messages: Message[], options:
     if (files.pending) pendingSeq = Math.min(pendingSeq ?? message.seq, message.seq);
     const marked = !legend && message.authorKind === 'human' && hasMarks(agentBody(message));
     if (marked) legend = true;
-    const cap = options.whole === true ? Infinity : options.suggestions === true && message.authorKind === 'human' ? WHOLE_CHARS : BODY_CAP; // the person's new line arrives whole
+    const cap = options.whole === true ? Infinity : options.fresh === true && message.authorKind === 'human' ? WHOLE_CHARS : BODY_CAP; // the person's new line arrives whole
     const text = [content(ctx, message, byId, cap), ...(marked ? [MARKS_LEGEND] : []), ...files.lines,
       ...secretLines(ctx.services, ctx.agentId, message.meta.secrets)].filter(Boolean).join('\n');
     if (!text) continue;
-    lines.push(`${lineLabel(ctx, message, true, options.suggestions ? suggestionTag(ctx, message) : '')} ${text}`);
+    lines.push(`${lineLabel(ctx, message)} ${text}`);
   }
   const max = options.maxImages ?? 8;
   return { lines, images: images.length > max ? images.slice(-max) : images, pendingSeq };

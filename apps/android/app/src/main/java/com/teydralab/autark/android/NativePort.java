@@ -9,8 +9,7 @@
 // phone's own meeting-server link, answered 'woken' {id} or {id, error}; 'status' says wake:true so the page knows) go to
 // the activity (Listener). App → page: send(), with the latest
 // 'companies' and 'status' sent again to every new page, a crash report the person chose to send ('crash' {text},
-// CrashReport's Report) once, to the first page that has its port – then the report's file goes –, and 'feedback'
-// {down} (16.11.2026: volume up and down pressed together, MainActivity/VolumePair – the feedback cell's press). Owner
+// CrashReport's Report) once, to the first page that has its port – then the report's file goes. Owner
 // 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected} – any voice capture of
 // the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), a page
 // that goes away ends it, and 'voice.stop' asks the page to end its voice (the voice notice's End). Owner 19.11.2026
@@ -36,7 +35,11 @@
 // goes to the page again when a headset comes or goes; 'status' says audioRoute:true so the page knows. An accepted ring's call:
 // 'voice.live' also tells CallSession (MainActivity.voiceLive) – the Accept's route, #/chat/<id>?answer=<call>&autoAudio=1, is the page's cue.
 // The page takes that cue only after asking {t:'call.accepted'}, answered {t:'call.accepted', callId} with the ring whose Accept was
-// tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026).
+// tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026). App → page
+// 'call.native' {ids}: the rings the app shows itself, to every new page and on every change.
+// 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc}; the app pins the page to that PC for
+// a minute (PhoneConnection.pageTo – it also returns there after a link flap) and answers {t:'call.pc', pc, on} once the page
+// rides it (on: true) or gives up after MOVE_MS (on: false); 'status' says callPc:true.
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -46,6 +49,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
@@ -122,6 +126,8 @@ final class NativePort {
     private String crash;
     /** The page reported live voice (and has not ended it yet). */
     private boolean voice;
+    /** The longest the page waits to be moved to the PC that rang (movePage); the page gives up a little later. */
+    private static final long MOVE_MS = 5_000;
     /** The page's dictation take with the phone's sound (main thread), and the latest 'mix.start' (an older answer is dropped). */
     private MixedMic mix;
     private int mixRound;
@@ -160,6 +166,7 @@ final class NativePort {
         if (companies != null) send(companies);
         if (status != null) send(status);
         sendUsage();
+        calls();
         attachLink(mine);
         sendPhoneAudio();
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
@@ -172,18 +179,39 @@ final class NativePort {
         try { send(new JSONObject().put("t", "usage").put("on", UsageCount.on(activity)).put("pending", UsageCount.pending(activity))); } catch (JSONException ignored) { /* never for these values */ }
     }
 
+    /** The rings the app shows itself (CallNotice.owned): the page shows no card and plays no tone for them. Main thread, and
+     *  posted at once – not queued like send() – so it reaches the page before a call list frame that waits behind it. */
+    void calls() {
+        if (port == null) return;
+        try { port.postMessage(new WebMessage(new JSONObject().put("t", "call.native").put("ids", new JSONArray(CallNotice.owned())).toString())); }
+        catch (JSONException | IllegalStateException ignored) { /* strings only; a closing port: the next page gets it */ }
+    }
+
     /** The ring whose Accept was tapped on this phone ('' when none): the page answers an accept address only for this call. */
     private void sendAccepted() {
         String id = CallSession.callId();
         try { send(new JSONObject().put("t", "call.accepted").put("callId", id == null ? "" : id)); } catch (JSONException ignored) { /* never for a string */ }
     }
 
+    /** The page answers a ring from another PC: the phone pins it there (PhoneConnection.pageTo) and the page hears
+     *  {t:'call.pc', pc, on} once it rides that PC (on: true), or after MOVE_MS without (on: false – this phone has no channel
+     *  to it: the page answers where it is). A page with live voice stays where it is. */
+    private void movePage(String pc, long until) {
+        PhoneConnection current = connection.get();
+        boolean there = current != null && !voice && current.pageTo(pc);
+        if (current == null || voice || there || !current.knows(pc) || SystemClock.uptimeMillis() >= until) {
+            try { send(new JSONObject().put("t", "call.pc").put("pc", pc).put("on", there)); } catch (JSONException ignored) { /* never for these values */ }
+            return;
+        }
+        main.postDelayed(() -> movePage(pc, until), 100);
+    }
+
     /** 28.11.2026: the phone's "Include phone audio" switch and its words to the page (Settings › General), in English like the page. */
     private void sendPhoneAudio() {
         try {
             send(new JSONObject().put("t", "phoneAudio").put("on", PhoneAudio.on(activity)).put("available", PhoneAudio.available())
-                    .put("title", PhoneAudioText.title(false))
-                    .put("text", PhoneAudio.available() ? PhoneAudioText.sentence(false) : PhoneAudioText.unavailable(false)));
+                    .put("title", PhoneAudioText.title())
+                    .put("text", PhoneAudio.available() ? PhoneAudioText.sentence() : PhoneAudioText.unavailable()));
         } catch (JSONException ignored) { /* never for these values */ }
     }
 
@@ -196,7 +224,7 @@ final class NativePort {
         PhoneAudioAsk.Done answer = (projection, why) -> {
             if (round != mixRound || port == null) { PhoneAudio.release(activity, projection); return; } // the take went meanwhile
             MixedMic source = new MixedMic(activity, projection, (reason) -> main.post(() -> {
-                if (round == mixRound) send(message("mix.alone", "id", id, "problem", PhoneAudioText.line(reason, false)));
+                if (round == mixRound) send(message("mix.alone", "id", id, "problem", PhoneAudioText.line(reason)));
             }));
             boolean opened = source.start((block, count) -> sendPcm(id, block, count), () -> main.post(() -> {
                 if (round != mixRound) return;
@@ -207,7 +235,7 @@ final class NativePort {
             mix = source;
             try {
                 JSONObject started = new JSONObject().put("t", "mix.started").put("id", id).put("phone", source.phoneOn());
-                String line = PhoneAudioText.line(why, false);
+                String line = PhoneAudioText.line(why);
                 if (line != null) started.put("problem", line);
                 send(started);
             } catch (JSONException ignored) { /* never for these values */ }
@@ -285,7 +313,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             if (limitUntil > 0) status.put("limit", limitUntil);
@@ -335,11 +363,6 @@ final class NativePort {
     private void syncReady(int probe) {
         if (attached == null || (probe != 0 && (probe != syncProbe || !listener.inFront()))) return;
         attached.pageState(syncGeneration, listener.inFront(), true);
-    }
-
-    /** Volume up and down together went down (true) or were let go (false): the page presses its feedback cell. */
-    void feedback(boolean down) {
-        try { send(new JSONObject().put("t", "feedback").put("down", down)); } catch (JSONException ignored) { /* never for these values */ }
     }
 
     /** The voice notice's End: the page ends its call or recording (and answers 'voice.live' off); false without a page. */
@@ -398,6 +421,7 @@ final class NativePort {
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
             case "call.accepted": sendAccepted(); break;
+            case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, SystemClock.uptimeMillis() + MOVE_MS); break; }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
             case "mix.start": mixStart(text(in, "id")); break;

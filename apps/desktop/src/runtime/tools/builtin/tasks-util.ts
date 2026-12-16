@@ -24,9 +24,6 @@ import { requestOf } from '../../../shared/model/kept-line.ts';
 import { clip, parseWhen } from './util.ts';
 import { namedMembers } from './chat-joins.ts';
 import { nameOf } from '../../tasks/names.ts';
-
-/** The refusal of a time on agent work (CONTRACT point 1). */
-export const AGENT_TIME = "My work and my colleagues' start now; a time belongs to the person's day, or it is a date the world sets – that goes into notes with its source.";
 /** The refusal of a time on a person's to-do that neither their words nor their assistant gave (it would ring). */
 export const PERSON_TIME = 'A time on their list comes from their words or their assistant; my suggestion goes into the notes.';
 /** The refusal of a time on a quest. */
@@ -123,7 +120,7 @@ export function timeOf(ctx: ToolContext, raw: string | undefined, name: string):
 
 /**
  * The quest a to-do goes into: its id, the quest of a to-do id, none ("none"), else the quest my turn is about (its lone
- * to-do becomes one) – when the turn began in the thread of that quest or one of its to-dos, or from a note or wake on it.
+ * to-do becomes one) – when the turn began in the thread of that quest or one of its to-dos, or from a wake on it.
  * A turn from a line in a chat has none: delivery ties such a turn to the work that waits on its writer (to resume it),
  * and a new ask there is not that work's (FIXREAL 4, real run D4).
  */
@@ -142,16 +139,16 @@ export function questOf(ctx: ToolContext, raw: string | undefined): string | und
 const questOfTask = (task: TaskView): string => (isQuest(task) ? task.id : task.parentId ?? task.id);
 
 /**
- * The task my turn is about – the default of an id in tasks.update and tasks.remind, and of the quest in tasks.add
+ * The task my turn is about – the default of an id in tasks.update, and of the quest in tasks.add
  * (FIXREAL second round): the turn's own task when the turn began in the thread of it, its quest or one of that quest's
- * to-dos, or from a note or wake on it; none for a turn from a line in a chat.
+ * to-dos, or from a wake on it; none for a turn from a line in a chat.
  */
 export function turnTask(ctx: ToolContext): TaskView | undefined {
   const turn = ctx.taskId ? ctx.services.tasks.get(ctx.taskId) : undefined;
   return turn && turnOn(ctx, questOfTask(turn)) ? turn : undefined;
 }
 
-/** My turn began in the thread of quest `questId` or one of its to-dos, or from a note or wake on it (not a chat line). */
+/** My turn began in the thread of quest `questId` or one of its to-dos, or from a wake on it (not a chat line). */
 function turnOn(ctx: ToolContext, questId: string): boolean {
   const thread = ctx.conversationId ? ctx.services.tasks.get(ctx.conversationId) : undefined; // a task's room: a task has its id
   if (thread) return thread.id === questId || thread.parentId === questId;

@@ -124,7 +124,7 @@ test('creation is shared in flight and ambiguous outcomes survive a new mirror i
 
 
 test('confirmed create stores the id and clears its crash journal (kept per Google account, not per source row)', async () => {
-  const { w, connect } = await setup();
+  const { w, google, connect } = await setup();
   const { source } = await connect();
   const repo = new SourcesRepo(w.db);
   repo.patch(source.id, { writeCalendarId: null });
@@ -133,7 +133,13 @@ test('confirmed create stores the id and clears its crash journal (kept per Goog
   assert.equal(key.includes('robin'), false, 'no address in it');
   assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), true);
   assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), false, 'a claim blocks a second insert');
-  repo.finishMirrorCreate(source.id, key, 'confirmed-id');
+  const original = repo.get(source.id)!;
+  repo.finishMirrorCreate(original, key, 'confirmed-id');
   assert.equal(repo.get(source.id)?.writeCalendarId, 'confirmed-id');
   assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), true);
+  google.calendars.set('confirmed-id', new Map());
+  assert.equal((await connect()).source.status, 'ok');
+  assert.throws(() => repo.finishMirrorCreate(original, key, 'late-id'), /connection changed/);
+  assert.equal(repo.get(source.id)?.writeCalendarId, 'confirmed-id');
+  assert.equal(repo.mirrorCreateAt(key), w.s.clock.now());
 });

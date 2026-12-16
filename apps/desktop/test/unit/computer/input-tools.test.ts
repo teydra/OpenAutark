@@ -124,14 +124,13 @@ async function recorded(f: ReturnType<typeof setup>) {
   const secret = /secret:\/\/[\w-]+/.exec(text(out))![0];
   return { out, secret, id: secret.slice('secret://'.length) };
 }
-// 3.4.9 (Stanislaus 08.12.2026 tapped ✕ on a bar he didn't understand): the bar speaks the Autark profile language, like the
-// phone's, never Windows' own; the agent's name is no longer on it.
-test('record: the bar is German exactly when the profile language is German', async () => {
-  for (const [language, german] of [['de-AT', true], ['de', true], ['en', false], ['fr', false]] as const) {
+// CEO 14.12.2026: English only – the bar is English whatever the profile language; the request carries no language.
+test('record: the bar request is the same for every profile language', async () => {
+  for (const language of ['de-AT', 'en']) {
     const f = setup({ language });
     await recorded(f);
     const args = f.spawned[0];
-    assert.equal(JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString('utf8')).german, german, language);
+    assert.deepEqual(Object.keys(JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString('utf8'))).sort(), ['rect', 'seconds'], language);
   }
 });
 
@@ -151,7 +150,7 @@ test('record: the recorder runs over the window, screenshots wait meanwhile, and
   const [command, ...args] = f.spawned[0];
   assert.equal(command, 'powershell.exe');
   assert.deepEqual(args.slice(-4), ['-File', 'C:\\app\\resources\\computer\\windows-record.ps1', '-Request', args[args.length - 1]]);
-  assert.deepEqual(JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString('utf8')), { seconds: RECORD_SECONDS, rect: [WX, WY, WW, WH], german: false });
+  assert.deepEqual(JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString('utf8')), { seconds: RECORD_SECONDS, rect: [WX, WY, WW, WH] });
   const value = await stored(f, id);
   assert.equal(value.surface, 'windows');
   assert.equal(value.device, 'dev_desk');

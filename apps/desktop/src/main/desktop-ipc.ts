@@ -25,7 +25,6 @@ export interface DesktopIpcParts<P extends PortLike> {
   clipboardWrite(text: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   titleBarLayout?(layout: TitleBarLayout): void;
-  titleBarDim?(dim: boolean): void;
   voiceLive?: IpcDeps['voiceLive']; // owner 19.11.2026: window.ts setVoiceLive
   bubbleCall?: IpcDeps['bubbleCall']; // owner 19.11.2026: float-bar.ts setCall
   bubbleHandle?: IpcDeps['bubbleHandle']; // 0.3.20: the rail icon pulls the floating bubble out (float-bar.ts handle)
@@ -62,7 +61,6 @@ export function desktopIpcDeps<P extends PortLike>(parts: DesktopIpcParts<P>): I
     clipboardWrite: parts.clipboardWrite,
     openExternal: parts.openExternal,
     titleBarLayout: parts.titleBarLayout,
-    titleBarDim: parts.titleBarDim,
     voiceLive: parts.voiceLive,
     bubbleCall: parts.bubbleCall,
     bubbleHandle: parts.bubbleHandle,

@@ -2,8 +2,8 @@
 // need to go off the screen and Android to hand the picture over, plus – when the person typed – the time the keyboard
 // needs to close (Mika, emulator API 34 and the S9, 29.11.2026: every first Send tap with the keyboard open said "no
 // screenshot", because the keyboard's closing took longer than the old 650 ms for everything together; the second tap, the
-// keyboard gone by then, always worked). Past the keyboard's limit the picture is taken all the same: a page with the
-// keyboard in it is what the person asked for, "no screenshot" is not. Pure, so a host test pins it. Never: Android classes.
+// keyboard gone by then, always worked). This budget only helps the page resize. Privacy depends on the capture
+// source, never on this timeout or a hidden keyboard. Pure, so a host test pins it. Never: Android classes.
 package com.teydralab.autark.android.phoneuse;
 
 final class ShotWait {
@@ -21,9 +21,14 @@ final class ShotWait {
         return now + HIDE_MS + (keyboardWasOpen ? KEYBOARD_MS : 0);
     }
 
+    /** Bound every wait by the original deadline, even when another capture held the lock. */
+    static long remaining(long now, long deadline, long limit) {
+        return Math.max(0, Math.min(limit, deadline - now));
+    }
+
     /** Until when the capture waits for the keyboard to go: the rest is for hiding the overlays and the screenshot. */
     static long keyboardLimit(long deadline) { return deadline - HIDE_MS; }
 
-    /** Whether the capture should stop waiting for the keyboard (it is still up at `limit`: the picture is taken with it). */
+    /** Whether the capture should stop waiting for the keyboard (capture still needs a safe source). */
     static boolean keyboardWaitOver(long now, long deadline) { return now >= keyboardLimit(deadline); }
 }

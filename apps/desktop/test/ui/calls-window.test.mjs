@@ -8,7 +8,7 @@
 //     "Listening: Cleo, Dan +8", one knocking agent, the engine badge and its details; Stop shows the banner, Continue ends
 //     it; the stopped and quiet-voice states; ▾ makes it the pill, which stays on other screens and opens it again;
 //   * an agent's ring with sound and display only; the Calls page with the running call and a missed one; the Calls tab
-//     in the phone's tab bar (reorderable); Settings → Calls;
+//     in the phone's tab bar (reorderable); Settings → Models;
 //   * screenshots light and dark, phone and PC width; no renderer errors.
 // Run: npm run test:ui (needs a fresh build). SCREENSHOTS=<dir> keeps the shots.
 
@@ -26,7 +26,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → Calls', { timeout: 300_000 }, async (t) => {
+test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → Models', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-calls-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -234,6 +234,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.equal(await inFaces.count(), 2, 'two agents in');
   assert.deepEqual((await panel.locator('.call-in-name').allTextContents()).map((name) => name.trim()), ['Ava · lead', 'Ben']);
   assert.equal((await inFaces.first().locator('.call-in-doing').textContent()).trim(), 'running tests · 2m', 'what each agent does, without a tap');
+  assert.equal(await inFaces.nth(1).locator('.call-in-why').textContent(), "it's about Instagram", '3.4.61: why it came in, without a model name');
   assert.match(await panel.locator('.call-listening').textContent(), /Listening: Cleo, Dan \+8/);
   assert.equal(await panel.locator('.call-knock').count(), 1, 'one agent knocks');
   assert.match(await panel.locator('.call-knock').textContent(), /Noel/);
@@ -298,6 +299,12 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.equal(await layer.locator('.call-in').count(), 2);
   assert.match(await layer.locator('.call-listening').textContent(), /Listening: Cleo, Dan \+8/);
   assert.equal(await layer.locator('.call-knock').count(), 1);
+  // + Add on the phone: the panel lies over the full-screen call, its switch takes the tap
+  await layer.getByRole('button', { name: 'Add to the call' }).click();
+  await wholeSwitch.click();
+  await shot('phone-add-group');
+  await addSheet.getByRole('button', { name: 'Close' }).click();
+  await addSheet.waitFor({ state: 'detached', timeout: 5_000 });
   // light means light (REVIEW U-2): the call screen follows the theme
   const background = async (scheme) => { await page.emulateMedia({ colorScheme: scheme }); await page.waitForTimeout(350); return layer.evaluate((el) => getComputedStyle(el).backgroundColor); };
   const darkBackground = await background('dark');
@@ -355,7 +362,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
     if (state === 'quiet') {
       assert.equal((await panel.locator('.call-engine-badge').textContent()).trim(), 'ChatGPT Live · quiet');
       assert.match(await panel.locator('.in-call-notice').textContent(), /listens quietly/);
-      assert.match(await panel.locator('.call-gate-line').textContent(), /Luna is listening/);
+      assert.match(await panel.locator('.call-gate-line').textContent(), /Checking who's needed/);
     }
     await shot(`pc-incall-${state}`);
     await size(...PHONE);
@@ -380,13 +387,14 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
     }
   }
 
-  // ---------------------------------------------------------------- Settings → Calls
+  // ---------------------------------------------------------------- Settings → Models
   await demo(null);
   for (const [width, height, kind] of [[...PC, 'pc'], [...PHONE, 'phone']]) {
     await size(width, height);
-    await go('#/settings/calls', '.settings-content[data-section="calls"]');
-    const section = page.locator('.settings-content[data-section="calls"]');
-    for (const words of ['Voice for calls', 'Ringing', 'At night', 'Stop words', 'Audio Port']) assert.match(await section.textContent(), new RegExp(words));
+    await go('#/settings/models', '.settings-content[data-section="models"]');
+    const section = page.locator('.settings-content[data-section="models"]');
+    assert.match(await section.textContent(), /Voice for calls/);
+    assert.doesNotMatch(await section.textContent(), /At night|Stop words|Ringing/);
     await shot(`${kind}-settings-calls`);
   }
 

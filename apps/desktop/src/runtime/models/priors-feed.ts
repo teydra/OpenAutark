@@ -1,4 +1,4 @@
-// The global model rating (14.11., Unterbewusstsein v1 point 4): once a day, with the catalog's daily price list
+// The global model rating (14.11., Unterbewusstsein v1 point 4): every 2 h, alongside the catalog's daily price list
 // (catalog.ts), one GET of https://openautark.com/model-priors.json – our judgement per model (tier, strengths, smarts,
 // notes) with Artificial Analysis list prices, built by scripts/model-priors/generate.mts – read with the priors parser
 // (Priors.parse) and kept in kv ('model-priors', 'feed') as the last good copy, raw, so a newer app parses it anew.
@@ -7,7 +7,7 @@
 // shipped resources/model-priors.json stays the fallback: without a copy, and when an app update ships newer priors than
 // the stored copy, the shipped ones are in use. A failed or odd answer is logged and skipped; what is stored and in use stays.
 // Owns: the fetch, the check, the stored copy and the version rule. Never: sends a key or anything about the person,
-// polls on its own (the catalog's daily cycle asks), or takes a copy older than the priors in use.
+// polls on its own (the catalog's relist cycle asks), or takes a copy older than the priors in use.
 
 import type { Db } from '../db/database.ts';
 import type { Clock, Logger } from '../contracts.ts';
@@ -15,10 +15,10 @@ import { KvRepo } from '../store/kv.ts';
 import { Priors } from './priors.ts';
 
 export const PRIORS_FEED_URL = 'https://openautark.com/model-priors.json';
-/** One fetch a day at most. */
-export const PRIORS_FEED_MS = 24 * 60 * 60_000;
+/** Check for a new daily copy every two hours. */
+export const PRIORS_FEED_MS = 2 * 60 * 60_000;
 /** After a failure, the next try waits this long. */
-const RETRY_MS = 6 * 60 * 60_000;
+const RETRY_MS = 60 * 60_000;
 const TIMEOUT_MS = 20_000;
 /** The generated file is ~20 kB; anything this large is not it. */
 const MAX_CHARS = 2_000_000;
@@ -57,7 +57,7 @@ export function useStoredCopy(db: Db, priors: Priors): boolean {
   return adoptCopy(priors, feedCopy(stored(db)?.copy));
 }
 
-/** Is a fetch due now (the last good copy is older than a day and the last failure lies 6 h back)? */
+/** Is a fetch due now (the last good copy is older than two hours and the last failure lies an hour back)? */
 export function priorsFeedDue(db: Db, now: number): boolean {
   const value = stored(db);
   if (!value) return true;

@@ -1,10 +1,10 @@
 // One ask as every view draws it away from its message (A3 rule 4, round 04.12.2026 – owner: "the user sees it but doesn't
-// really see it"): the waiting card, a list row, the task head. Built from the to-do's row alone (rule 2: title = the
+// really see it"): a list row, a held step, the task head. Built from the to-do's row alone (rule 2: title = the
 // question, notes = the context, widget = how to answer) – the asking agent's room line holds the same (runtime/tasks/
 // human.ts postAsk), a chat block's to-do gets its notes from its message (ingestBlocks). The question is the widget's own
 // question, else the title; the context is the notes, else the widget's `why`. Every ask has a line (the start gives one to
-// any that lacks it – tasks/watch.ts recover), so no view reads an ask without one.
-// Owns: that view-model (askView) and its two readings (fullQuestion, askContext – the waiting cards read them too).
+// any that lacks it – tasks/ownership.ts recover), so no view reads an ask without one.
+// Owns: that view-model (askView) and its two readings (fullQuestion, askContext).
 // Never: reads a store or a clock, cuts the question, or words an answer.
 
 import type { UiBlock } from '../blocks/catalog.ts';

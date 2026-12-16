@@ -74,7 +74,7 @@ test('a first start writes the whole file: every section and key with a comment 
   assert.equal(data.notifications.quietHours, null, 'a key not set reads null');
   assert.equal(data.notifications.sound, true, 'notifications sound by default');
   assert.match(above(body, 'sound'), /^\/\/ A sound with each notification .*Default: true$/, 'the first "sound" key is the notifications one');
-  assert.deepEqual(data.lifecycle, { retention: { traceDays: 0, historyDays: 0 } }, 'a section without defaults shows its defaults too');
+  assert.deepEqual(data.lifecycle, { retention: { traceDays: 0 } }, 'a section without defaults shows its defaults too');
   assert.deepEqual(settingsFrom(data, defaults, defaults).settings, h.settings.get(), 'what the file says is what applies');
   const schema = JSON.parse(readFileSync(path.join(h.temp.dir, SETTINGS_SCHEMA_FILE), 'utf8')) as { properties: Record<string, { properties: Record<string, Record<string, unknown>> }> };
   assert.deepEqual(Object.keys(schema.properties), ['$schema', ...SECTIONS.map((section) => section.key)]);
@@ -112,6 +112,18 @@ test('the meeting server: Autark\'s own by default (null in the file too), "" tu
   assert.equal(meetingAddress(DEFAULT_RELAY, {}), DEFAULT_RELAY);
   assert.equal(meetingAddress(DEFAULT_RELAY, { WORKFORCE_TEST_DATA: 'C:/tmp/x' }), '', 'a test profile never calls the real server by default');
   assert.equal(meetingAddress('ws://127.0.0.1:8790', { WORKFORCE_TEST_DATA: 'C:/tmp/x' }), 'ws://127.0.0.1:8790', 'its own address still works');
+});
+
+test('the extra Codex check requires a boolean opt-in and survives a restart', (t) => {
+  const h = setup();
+  t.after(h.done);
+  assert.equal(h.settings.get().preferences.relistCodexOnQuickRestart, false);
+  assert.throws(() => h.settings.update({ preferences: { relistCodexOnQuickRestart: 'true' as never } }), /preferences\.relistCodexOnQuickRestart/);
+  h.settings.update({ preferences: { relistCodexOnQuickRestart: true } });
+  h.settings.close();
+  const again = h.make();
+  t.after(() => again.close());
+  assert.equal(again.get().preferences.relistCodexOnQuickRestart, true);
 });
 
 test('update() writes the file whole and survives a restart', (t) => {

@@ -89,26 +89,12 @@ test('B-054: a typed line (tasks.addLine) makes a chat-free to-do; no hidden To-
   assert.ok((await f.owner.call<TaskView[]>('todos.list')).some((entry) => entry.id === todo.id), 'on For you');
 });
 
-test('todos.changeWidget switches the widget; tasks.delete removes a task', async (t) => {
+test('tasks.delete removes a task', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  const [todo] = (await f.owner.call<AddLineResult>('tasks.addLine', { text: 'Record the intro', clientId: 'l3', slotAt: slot(f.clock) })).tasks;
-  const switched = await f.owner.call<TaskView>('todos.changeWidget', { id: todo.id, type: 'confirm' });
-  assert.equal(switched.widget?.type, 'confirm');
   const b = f.tasks.create({ conversationId: f.chat.id, title: 'B', createdBy: 'human' });
   await f.owner.call('tasks.delete', { id: b.id });
   assert.equal(f.tasks.get(b.id), undefined);
-});
-
-test('schedules: list, update and delete for every phone and the owner', async (t) => {
-  const f = setup();
-  t.after(f.cleanup);
-  const schedule = f.scheduler.create({ ownerId: 'human', conversationId: f.chat.id, kind: 'message', title: 'Weekly recap', spec: { cron: '0 9 * * 1' }, payload: { body: 'Recap please' } });
-  assert.equal((await f.phone.call<unknown[]>('schedules.list', { conversationId: f.chat.id })).length, 1);
-  assert.equal((await f.phone.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: false })).active, false);
-  assert.equal((await f.owner.call<{ active: boolean }>('schedules.update', { id: schedule.id, active: true })).active, true);
-  await f.owner.call('schedules.delete', { id: schedule.id });
-  assert.equal((await f.owner.request('schedules.delete', { id: schedule.id })).error?.code, 'not_found');
 });
 
 test('runs: items, cancel interrupts only running runs; agents.activity comes from the dispatcher', async (t) => {
@@ -152,7 +138,7 @@ test('knowledge: list pages with a numeric cursor', async (t) => {
   (f.services as { knowledge: unknown }).knowledge = store;
   for (let i = 0; i < 3; i++) {
     f.clock.advance(1);
-    store.save({ title: `Fact ${i}`, body: `Body ${i}`, scope: 'global', kind: 'fact', createdBy: 'human' });
+    store.memoryWrite({ title: `Fact ${i}`, text: `Body ${i}`, kind: 'fact', by: 'human' });
   }
   const page1 = await f.owner.call<{ items: KnowledgeItem[]; next?: string }>('knowledge.list', { limit: 2 });
   assert.equal(page1.items.length, 2);

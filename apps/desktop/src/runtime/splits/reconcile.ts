@@ -22,6 +22,7 @@ import type { Dispatcher, RunJournal } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import { cutByShutdown } from '../runs/journal.ts';
 import type { SplitCore } from './core.ts';
+import { returned } from './gather.ts';
 import { releaseEnded } from './release.ts';
 import type { SplitRunner } from './runner.ts';
 import { runsBySplit } from './views.ts';
@@ -107,6 +108,7 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
       core.repo.updateSplit(split.id, { status: 'failed', endedAt: now, error: RESTART_FAILED });
       out.failed++;
     }
+    if (split.notify) returned(core, split.id);
     changed.add(split.groupId);
   }
 

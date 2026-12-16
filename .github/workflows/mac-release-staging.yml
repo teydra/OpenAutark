@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing release tag (vX.Y.Z)
+        description: Existing release tag (vX.Y.Z) or internal-mac-836f74bdf (signed test label only)
         required: true
         type: string
       signed_test:
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      tag_sha: ${{ steps.resolve.outputs.tag_sha }}
+      source_sha: ${{ steps.resolve.outputs.source_sha || steps.resolve.outputs.tag_sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -44,10 +44,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           WORKFLOW_SHA: ${{ github.sha }}
+          SIGNED_TEST: ${{ inputs.signed_test }}
+          EXTRACTION_TEST: ${{ inputs.extraction_test }}
+          NEGATIVE_ID: ${{ inputs.negative_wrong_run_artifact_id }}
         run: |
           set -euo pipefail
           protected=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.protected')
           test "$protected" = true || { echo 'main is not protected' >&2; exit 1; }
+          # One pinned source, not a Git tag or an operator-supplied ref.
+          if [[ "$RELEASE_TAG" == internal-mac-836f74bdf ]]; then
+            [[ "$SIGNED_TEST" == true && "$EXTRACTION_TEST" == false && -z "$NEGATIVE_ID" ]]
+            source_sha=836f74bdf8bfebbe4560a0895661ffcd9ae08c95
+            git fetch --no-tags origin "+refs/heads/main:refs/preflight/main"
+            main=$(git rev-parse --verify 'refs/preflight/main^{commit}')
+            [[ "$main" == "$WORKFLOW_SHA" ]]
+            git merge-base --is-ancestor "$source_sha" "$main"
+            git show "$source_sha:apps/desktop/package.json" | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["version"] != "0.3.57")'
+            printf 'source_sha=%s\nmain_sha=%s\n' "$source_sha" "$main" | tee -a "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           bash .github/release-ci/mac-release-preflight.sh "$RELEASE_TAG" "$WORKFLOW_SHA" | tee "$RUNNER_TEMP/mac-preflight.txt"
           cat "$RUNNER_TEMP/mac-preflight.txt" >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/mac-preflight.txt" >> "$GITHUB_OUTPUT"
@@ -60,13 +75,25 @@ jobs:
     permissions:
       contents: read
     outputs:
-      artifact-id: ${{ steps.upload.outputs.artifact-id }}
-      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+      artifact-id: ${{ steps.sealed.outputs.artifact-id || steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.sealed.outputs.artifact-digest || steps.upload.outputs.artifact-digest }}
+      wrapper-sha256: ${{ steps.seal.outputs.wrapper_sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ needs.preflight.outputs.tag_sha }}
+          ref: ${{ needs.preflight.outputs.source_sha }}
           persist-credentials: false
+      # SOURCE_SHA predates this helper. Use the reviewed workflow SHA for policy.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: inputs.release_tag == 'internal-mac-836f74bdf'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: mac-policy
+          sparse-checkout: .github/release-ci
+      - name: Pin the internal recipient and age tool before packaging
+        if: inputs.release_tag == 'internal-mac-836f74bdf'
+        run: cd mac-policy && python3 -I .github/release-ci/mac_internal_age.py install
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24.22.2'
@@ -74,7 +101,7 @@ jobs:
         id: source
         shell: bash
         env:
-          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
         run: |
           set -euo pipefail
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
@@ -96,7 +123,7 @@ jobs:
       - name: Select exactly one unsigned Mac ZIP
         shell: bash
         env:
-          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse --verify HEAD)" = "$SOURCE_SHA"
@@ -109,7 +136,23 @@ jobs:
           test "${#dmgs[@]}" -eq 0
           test -f "${files[0]}" && test ! -L "${files[0]}"
           cp -- "${files[0]}" "$RUNNER_TEMP/autark-staging.zip"
+      - name: Seal the internal unsigned wrapper before any artifact upload
+        if: inputs.release_tag == 'internal-mac-836f74bdf'
+        id: seal
+        run: cd mac-policy && python3 -I .github/release-ci/mac_internal_age.py seal
+      - name: Upload only the encrypted internal wrapper
+        if: inputs.release_tag == 'internal-mac-836f74bdf'
+        id: sealed
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-sealed-${{ github.run_id }}-1-${{ needs.preflight.outputs.source_sha }}
+          path: ${{ runner.temp }}/mac-sealed/autark-staging.zip.age
+          if-no-files-found: error
+          overwrite: false
+          compression-level: 0
+          retention-days: 1
       - name: Upload a single immutable Actions artifact
+        if: inputs.release_tag != 'internal-mac-836f74bdf'
         id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -124,6 +167,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      wrapper-sha256: ${{ needs.package.outputs.wrapper-sha256 }}
       artifact-id: ${{ steps.gate.outputs.artifact_id }}
       artifact-digest: ${{ steps.gate.outputs.artifact_digest }}
     permissions:
@@ -138,7 +182,8 @@ jobs:
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
+          MAC_INTERNAL_SEALED: ${{ inputs.release_tag == 'internal-mac-836f74bdf' }}
           PACKAGE_ID: ${{ needs.package.outputs.artifact-id }}
           NEGATIVE_ID: ${{ inputs.negative_wrong_run_artifact_id }}
           UPLOAD_DIGEST: ${{ needs.package.outputs.artifact-digest }}
@@ -178,7 +223,7 @@ jobs:
         id: archive
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
           UPLOAD_ID: ${{ needs.verify.outputs.artifact-id }}
           UPLOAD_DIGEST: ${{ needs.verify.outputs.artifact-digest }}
           RETAIN_VERIFIED_ARCHIVE: '1'
@@ -216,28 +261,120 @@ jobs:
         id: archive
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ needs.preflight.outputs.tag_sha }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
           UPLOAD_ID: ${{ needs.verify.outputs.artifact-id }}
           UPLOAD_DIGEST: ${{ needs.verify.outputs.artifact-digest }}
+          MAC_INTERNAL_SEALED: ${{ inputs.release_tag == 'internal-mac-836f74bdf' }}
           RETAIN_VERIFIED_ARCHIVE: '1'
         run: python3 .github/release-ci/mac-artifact-caller.py
+      - name: Prepare only the authenticated internal ciphertext on this fresh runner
+        if: inputs.release_tag == 'internal-mac-836f74bdf'
+        id: cipher
+        env:
+          VERIFIED_ARCHIVE: ${{ steps.archive.outputs.verified_archive }}
+          UPLOAD_DIGEST: ${{ needs.verify.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          python3 -I .github/release-ci/mac_internal_age.py install
+          python3 -I .github/release-ci/mac_internal_age.py prepare
+      - name: Decrypt only the internal handoff after mac-release approval
+        if: inputs.release_tag == 'internal-mac-836f74bdf'
+        id: clear
+        env:
+          CIPHER_SHA256: ${{ steps.cipher.outputs.cipher_sha256 }}
+          WRAPPER_SHA256: ${{ needs.verify.outputs.wrapper-sha256 }}
+          MAC_QA_UNSIGNED_AGE_IDENTITY_836F74BDF: ${{ secrets.MAC_QA_UNSIGNED_AGE_IDENTITY_836F74BDF }}
+        run: python3 -I .github/release-ci/mac_internal_age.py decrypt
+      - name: Extract the authenticated internal wrapper without secrets or execution
+        if: inputs.release_tag == 'internal-mac-836f74bdf'
+        env:
+          VERIFIED_WRAPPER: ${{ steps.clear.outputs.verified_wrapper }}
+          WRAPPER_SHA256: ${{ needs.verify.outputs.wrapper-sha256 }}
+        run: python3 -I .github/release-ci/mac_verified_extract.py "$VERIFIED_WRAPPER" "$WRAPPER_SHA256"
       - name: Extract verified archive without execution
+        if: inputs.release_tag != 'internal-mac-836f74bdf'
         env:
           VERIFIED_ARCHIVE: ${{ steps.archive.outputs.verified_archive }}
           UPLOAD_DIGEST: ${{ needs.verify.outputs.artifact-digest }}
         run: python3 .github/release-ci/mac_verified_extract.py "$VERIFIED_ARCHIVE" "$UPLOAD_DIGEST"
+      - name: Check internal bundle identity and universal binary before credentials
+        if: inputs.release_tag == 'internal-mac-836f74bdf'
+        shell: bash
+        run: |
+          set -euo pipefail
+          contents="$RUNNER_TEMP/mac-ci-sign/Autark.app/Contents"
+          plist="$contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.teydralab.workforce
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = 0.3.57
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")" = Autark
+          archs=$(/usr/bin/lipo -archs "$contents/MacOS/Autark")
+          [[ "$archs" == 'arm64 x86_64' || "$archs" == 'x86_64 arm64' ]]
       - name: Sign and notarize test DMG and ZIP (no publication)
         env:
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          # The local packager requires a v-prefixed version; no ref is created.
+          RELEASE_TAG: ${{ inputs.release_tag == 'internal-mac-836f74bdf' && 'v0.3.57' || inputs.release_tag }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
-        run: bash .github/release-ci/mac-ci-sign.sh
+          SIGN_MODE: ${{ startsWith(inputs.release_tag, 'v') && 'tag' || 'internal' }}
+        run: |
+          # The signer normally prints plaintext checksums and notary details.
+          if [ "$SIGN_MODE" != tag ]; then exec >/dev/null 2>&1; fi
+          unset SIGN_MODE
+          bash .github/release-ci/mac-ci-sign.sh
 
+      - name: Seal both checked files for Paris (internal only)
+        if: inputs.release_tag == 'internal-mac-836f74bdf'
+        shell: bash
+        env:
+          ARTIFACT_KEY: ${{ secrets.MAC_QA_PARIS_ARTIFACT_KEY_836F74BDF }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          export LC_ALL=C PATH=/opt/homebrew/opt/openssl@3/bin:/usr/local/opt/openssl@3/bin:/usr/bin:/bin
+          # Fresh secrets.generate(length=64, symbols=false) in mac-release.
+          [[ ${ARTIFACT_KEY:-} =~ ^[A-Za-z0-9]{64}$ ]]
+          unset seal_key
+          seal_key=$ARTIFACT_KEY
+          unset ARTIFACT_KEY
+          [[ "$(openssl version)" == 'OpenSSL 3.'* ]]
+          work="${RUNNER_TEMP:?}/mac-ci-sign"
+          [[ -d "$work" && ! -L "$work" && -d "$work/out" && ! -L "$work/out" ]]
+          cd "$work/out"
+          files=(Autark-0.3.57-mac-universal-notarized.dmg autark-mac-universal-notarized.zip)
+          for file in "${files[@]}" latest-mac.yml SHA256SUMS; do
+            [[ -f "$file" && ! -L "$file" && -s "$file" ]]
+          done
+          shasum -a 256 "${files[@]}" latest-mac.yml | cmp -s - SHA256SUMS
+          mkdir -m 700 ../sealed
+          # Paris must authenticate the exact Actions archive digest before decryption:
+          # CBC padding is not an integrity check. Keep default salt length for OpenSSL 3.0.
+          opts=(-aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -salt -pass env:ARTIFACT_KEY)
+          for file in "${files[@]}"; do
+            enc="../sealed/$file.enc"
+            ARTIFACT_KEY="$seal_key" openssl enc -e "${opts[@]}" -in "$file" -out "$enc"
+            [[ -f "$enc" && ! -L "$enc" && -s "$enc" ]]
+            ARTIFACT_KEY="$seal_key" openssl enc -d "${opts[@]}" -in "$enc" | cmp -s - "$file"
+          done
+          unset seal_key
+      - name: Retain only the encrypted Paris pair
+        if: inputs.release_tag == 'internal-mac-836f74bdf'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: internal-mac-836f74bdf
+          path: |
+            ${{ runner.temp }}/mac-ci-sign/sealed/Autark-0.3.57-mac-universal-notarized.dmg.enc
+            ${{ runner.temp }}/mac-ci-sign/sealed/autark-mac-universal-notarized.zip.enc
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: false
       - name: Retain the checked Mac release candidate
+        if: startsWith(inputs.release_tag, 'v')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mac-signed-release-candidate

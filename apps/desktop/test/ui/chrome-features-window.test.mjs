@@ -34,12 +34,14 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = `http://127.0.0.1:${server.address().port}`;
   let launchedAt = 0; // a restart reads the runtime.json of its own start (lib/runtime-info.mjs)
-  const launch = () => { launchedAt = Date.now(); return electron.launch({
+  const launch = (flags = []) => { launchedAt = Date.now(); return electron.launch({
     executablePath: path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
-    args: [root], cwd: root, timeout: 60_000,
+    args: [...flags, root], cwd: root, timeout: 60_000,
     env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1' }),
   }); };
-  let app = await launch();
+  // capturePage can fail with UnknownVizError under Xvfb on GitHub-hosted Linux.
+  const hostedLinux = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted';
+  let app = await launch(hostedLinux ? ['--disable-gpu'] : []);
   let rpc;
   t.after(async () => {
     await page?.screenshot({ path: path.join(out, 'last.png'), timeout: 5000 }).catch(() => {});
@@ -254,17 +256,25 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
   });
   assert.ok(colour[2] > 150 && colour[0] < 90, `the picture is the page, not an empty one: ${colour}`);
   assert.equal(await page.getByRole('button', { name: 'Add to message' }).isDisabled(), true, 'no region yet');
-  const box = await frame.boundingBox();
+  // The panel opens with a short scale animation: frame and picture are measured together until they agree (at most 3 s),
+  // not at two moments of it.
+  let box, picture;
+  for (const until = Date.now() + 3000; ; await page.waitForTimeout(100)) {
+    [box, picture] = await page.evaluate(() => [document.querySelector('.region-frame'), document.querySelector('.region-frame img')]
+      .map((element) => { const { x, y, width, height } = element.getBoundingClientRect(); return { x, y, width, height }; }));
+    if ((Math.abs(box.width - picture.width) <= 1 && Math.abs(box.height - picture.height) <= 1) || Date.now() > until) break;
+  }
+  assert.ok(Math.abs(box.width - picture.width) <= 1 && Math.abs(box.height - picture.height) <= 1, `the frame is the picture, so the rectangle lies where it was dragged (${JSON.stringify({ box, picture })})`);
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5, { steps: 6 });
   await page.mouse.up();
   await page.locator('.region-box').waitFor();
-  assert.equal(await page.evaluate(() => { const content = document.querySelector('.paint-dialog[open] .dialog-content'); return content.scrollHeight > content.clientHeight; }), false, 'the whole picture fits, nothing to scroll to');
+  assert.equal(await page.evaluate(() => { const content = document.querySelector('.panel-view.paint-dialog .dialog-content'); return content.scrollHeight > content.clientHeight; }), false, 'the whole picture fits, nothing to scroll to');
   await shot('06-region-light');
   await page.emulateMedia({ colorScheme: 'dark' }); await shot('07-region-dark'); await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('button', { name: 'Add to message' }).click();
-  await page.locator('.paint-dialog[open]').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  await page.locator('.panel-view.paint-dialog').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
   await until('the draft', async () => (await page.locator('.composer-input').inputValue()).includes(`${address}/Beta`));
   await page.locator('.composer-attachments').getByText('-region.png').waitFor();
   await shot('08-region-in-composer');
@@ -287,7 +297,7 @@ test('Chrome features: history, reopen, keys, zoom, mute, DevTools, Mark a regio
     await writeFile(path.join(profile, 'side-tabs.json'), `${JSON.stringify(tabs, null, 1)}\n`);
   };
   await openStored({ id: 'activity', panel: 'activity' });
-  await page.locator('.global-pane .tasks-page.in-pane').waitFor();
+  await page.locator('.global-pane .tasks-page').waitFor();
   assert.equal(await shownTitle(), 'Tasks');
   assert.equal(await strip().getByText('Activity', { exact: true }).count(), 0);
   await shot('09-retired-activity-opens-tasks');

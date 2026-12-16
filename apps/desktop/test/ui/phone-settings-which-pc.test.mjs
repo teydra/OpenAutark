@@ -1,5 +1,5 @@
-// Konrad 08.12.2026, phone Settings: the list's first line names the PC whose settings these are, and General says in one
-// line that companies are managed on the PC (no buttons there). A real renderer as the phone (no desktop bridge).
+// Phone Settings: the list names no PC (order 14.12.2026), and General says in one line that companies are managed on the
+// PC (no buttons there). A real renderer as the phone (no desktop bridge).
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 
 const root = path.resolve(import.meta.dirname, '../..');
 
-test('phone Settings: "Settings of <PC>" on top of the list; the companies are one line without buttons', { timeout: 60_000 }, async (t) => {
+test('phone Settings: the list names no PC; the companies are one line without buttons', { timeout: 60_000 }, async (t) => {
   const { outputFiles } = await build({
     absWorkingDir: root,
     stdin: { contents: `
@@ -38,10 +38,7 @@ test('phone Settings: "Settings of <PC>" on top of the list; the companies are o
 
   await page.evaluate(() => window.pcIs('Office-PC'));
   const nav = page.getByRole('navigation', { name: 'Settings pages' });
-  await nav.getByText('Settings of Office-PC', { exact: true }).waitFor({ timeout: 5000 });
-  assert.match((await nav.innerText()).trim(), /^Settings of Office-PC\n/, 'above the pages');
-  // the page moved to another PC of the company: the line follows
-  await page.evaluate(() => window.pcIs('Laptop'));
-  await nav.getByText('Settings of Laptop', { exact: true }).waitFor({ timeout: 5000 });
+  await nav.waitFor({ timeout: 5000 });
+  assert.doesNotMatch(await nav.innerText(), /Office-PC|Settings on PC/);
   assert.deepEqual(errors, [], 'no page errors');
 });

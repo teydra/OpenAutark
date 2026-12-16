@@ -25,11 +25,11 @@ export function personPlan(account: Pick<Account, 'provider' | 'auth'>): boolean
   return account.auth === 'cli' && isPlanProvider(account.provider) && ownHomes(account.provider);
 }
 
-/** Whether the link `link` to `peer` shares the plan `account` – a plan kept on this PC is no one's. */
+/** Whether the link `link` shares the plan `account`: a person's own PCs always (U14); others only when it is not kept to them. */
 export function sharesPlan(db: RuntimeServices['db'], link: Link | undefined, account: PlanFacts): boolean {
-  if (!link || account.thisPcOnly) return false;
+  if (!link) return false;
   if (link.kind === 'ceo') return true; // my own PCs
-  if (!personPlan(account)) return false;
+  if (account.thisPcOnly || !personPlan(account)) return false;
   const from = planFrom(db, account.id);
   // the company's plan goes back to the company's PCs, the person's own stays here; to an employee only this company's own
   return link.kind === 'employer' ? from !== undefined : from === undefined;
@@ -42,13 +42,12 @@ type Side = { user: { n: number; role: 'ceo' | 'member' } };
  * identity-sync P6b – the same rule by users, for the plan readings and logins units (access.ts): whether `account`'s plan
  * goes between `self` and `other`. A person's own devices and the CEO users' PCs share every plan of the company; between
  * the company and a member's device only a CLI plan with a login home of its own – the company's plan to it and back,
- * never the person's own; two members' devices nothing. A plan kept on its PC is no one's.
+ * never the person's own; two members' devices nothing. A plan not shared with others (thisPcOnly) stays with its user.
  */
 export function planShared(db: RuntimeServices['db'], account: PlanFacts | undefined, self: Side, other: Side): boolean {
-  if (account?.thisPcOnly) return false;
   // a plan whose row is not here (yet, or a twin of one here: accounts/twins.ts) still goes between the CEO users' PCs – its write finds the plan
   if (self.user.n === other.user.n || (self.user.role === 'ceo' && other.user.role === 'ceo')) return true;
-  if (!account || !personPlan(account)) return false;
+  if (!account || account.thisPcOnly || !personPlan(account)) return false;
   const from = planFrom(db, account.id);
   if (self.user.role === 'ceo') return from === undefined; // to and from a member's device: this company's own plan
   return other.user.role === 'ceo' && from !== undefined; // on the member's device: the company's plan goes back

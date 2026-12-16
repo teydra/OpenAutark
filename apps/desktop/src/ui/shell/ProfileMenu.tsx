@@ -18,6 +18,7 @@
 // itself (main does, through companies.open; on the phone the app, pwa/phone-companies.ts).
 
 import { useRef, useState } from 'preact/hooks';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CompanyEntry, CompanyStart } from '../../shared/model/companies.ts';
 import { companyDetail, companyMenuName } from '../../shared/model/companies.ts';
 import { HumanAvatar, IconButton, Menu, paletteIndex } from '../lib/ui.tsx';
@@ -29,7 +30,7 @@ import { comboLabel } from '../lib/hotkeys.ts';
 import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
-import { openFeedback } from '../feedback/popover-state.ts';
+import { openFeedback } from '../feedback/feedback.ts';
 import { DeleteDialog, exportCompany, importCompany, leaveCompany } from '../settings/CompaniesGroup.tsx';
 import { companyLine, companyMenu } from '../settings/company-actions.ts';
 import { companyList } from '../settings/settings-lists.ts';
@@ -39,7 +40,7 @@ import { addCompany, phoneCompanies, phoneStatus, statusLine, switchCompany } fr
 import type { PhoneCompany } from '../pwa/phone-companies.ts';
 import { QuotaRail } from './QuotaRail.tsx';
 
-/** The command palette's Feedback: the header cell's menu (after its screenshot). */
+/** The command palette's Feedback: a screenshot, then the feedback page. */
 export { openFeedback };
 
 const ITEMS: MenuItem[] = [
@@ -125,17 +126,18 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const desktopCompany = companies.value.find((company) => company.current);
   const headCompany = desktopCompany ? companyMenuName(desktopCompany.label, desktopCompany.folder) : companyMenuName(profile?.company);
   companyList.use(platform === 'desktop'); // a phone or browser belongs to the company it is paired with
+  const openOwnProfile = () => { setOpen(false); go.person(HUMAN_ID); };
   const head = phone ? (
-    <div class="profile-head-row phone-head">
+    <button type="button" class="profile-head-row phone-head" onClick={openOwnProfile}>
       <HumanAvatar size={40} />
       <div class="profile-head-text">
         <span class="profile-name">{name}</span>
         <span class="profile-status">{statusLine(companyMenuName(current?.name ?? profile?.company), phoneStatus.value)}</span>
       </div>
-    </div>
+    </button>
   ) : (
     <div class="profile-head-row">
-      <button type="button" class="profile-head" onClick={() => { setOpen(false); go.settings(); }}>
+      <button type="button" class="profile-head" onClick={openOwnProfile}>
         <span class="profile-name">{name}</span>
         {headCompany && <span class="profile-company">{headCompany}</span>}
       </button>

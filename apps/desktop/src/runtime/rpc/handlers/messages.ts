@@ -1,6 +1,6 @@
-// RPC handlers: messages (list/send/edit/delete/stop/retry/schedule), registered from chats.ts (split from it, Einfach-Runde
-// 2, point 22). Messages are sent as 'human' – B-050 K4 at a level: normal, important or silent, never both; K6 a `model` is
-// the addressed agent's hint, `pin: true` pins it – chat/sticky-model.ts is the one writer. B-085: messages.send from an
+// RPC handlers: messages (list/send/edit/delete/stop/retry), registered from chats.ts (split from it, Einfach-Runde
+// 2, point 22). Messages are sent as 'human' – B-050 K4 at a level: normal, important or silent, never both; a line carries
+// no model choice (15.12.2026). B-085: messages.send from an
 // agent's own wf (owner scope with agentId) posts as that agent (sendAsAgent). 16.11.2026: the person's messages.send and
 // messages.edit store a pasted key in the secrets catalog first and carry its handle (secrets/text-capture.ts addKeysSaved).
 // One handler for every caller where the rules are the same through who calls (point 22, rpc/actor.ts): messages.list (a
@@ -11,19 +11,15 @@
 // (people/rpc-chats.ts, bridges/external-rpc.ts).
 // 04.12.2026: an agent's wf send answers with `repair` – the notes for an ask block that became nothing (agents/repair-notes.ts).
 // Owns: param checks, scope rules and the human side of these flows. Never: business logic – it delegates to the chat
-// service, dispatcher, wake queue and scheduler.
+// service, dispatcher and wake queue.
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
 import type { Attachment, Message, SendMessageInput } from '../../../shared/model/chat.ts';
-import type { Effort } from '../../../shared/model/providers.ts';
-import type { ScheduleSpec } from '../../../shared/model/tasks.ts';
-import { HINT_ID } from '../../../shared/model/model-guide.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { POST_PRIORITIES, scheduledPost } from '../../schedules/post.ts';
-import { bad, id, input, notFound, optBool, optId, optIds, optMemberIds, optNum, optObj, optOneOf, optText, text, type Obj } from '../params.ts';
+import { bad, id, input, notFound, optBool, optId, optMemberIds, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { actorOf, pageRule, type Actor } from '../actor.ts';
 import { membership } from '../../people/access.ts';
@@ -36,17 +32,15 @@ import { todos } from '../../agents/chat-out.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
 import { repairNotesOf } from '../../agents/repair-notes.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
 
-const EFFORTS: readonly Effort[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 const MAX_BODY = 100_000;
 const MAX_ATTACHMENTS = 20;
 /** messages.send's params – the person's line (an agent's own wf posts with the same keys, sendAsAgent). */
 const SEND_PARAMS = {
-  type: 'object', description: "model: the addressed agent's hint and the message's model tag; pin: true pins it for the tag; secrets: catalog handles; marks: dictation marks (B-082); speech: a line said live (SM8); via: 'phone' for a line typed into the phone's use bubble.",
+  type: 'object', description: "A line carries no model choice (the agent's own model decides); secrets: catalog handles; marks: dictation marks (B-082); speech: a line said live (SM8); via: 'phone' for a line typed into the phone's use bubble.",
   properties: {
     conversationId: { type: 'string', maxLength: 128 }, body: { type: ['string', 'null'], maxLength: MAX_BODY },
     attachments: { type: ['array', 'null'], maxItems: MAX_ATTACHMENTS }, mentions: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
     priority: { enum: ['normal', 'important', null] }, silent: { type: ['boolean', 'null'] }, replyTo: { type: ['string', 'null'], maxLength: 128 },
-    model: { type: ['string', 'null'], maxLength: 200 }, effort: { enum: [...EFFORTS, 'auto', null] }, pin: { type: ['boolean', 'null'] },
     clientId: { type: ['string', 'null'], maxLength: 100 }, speech: { type: ['object', 'null'] }, secrets: {}, ultra: { type: ['boolean', 'null'] }, marks: {}, via: { enum: ['phone', null] },
   },
   required: ['conversationId'], additionalProperties: false,
@@ -108,13 +102,6 @@ export function levelOf(o: Obj): { priority?: 'normal' | 'important'; silent?: b
   return { ...(priority ? { priority } : {}), ...(silent ? { silent } : {}) };
 }
 
-/** K6: the model asked for with a message or a new task – a model id (it reaches prompts and the chat line) or 'auto'. */
-function modelOf(o: Obj): string | undefined {
-  const model = optText(o, 'model', { max: 200 });
-  if (model !== undefined && model !== 'auto' && !HINT_ID.test(model)) bad('model', 'a model id or auto');
-  return model;
-}
-
 /** The newest `limit` lines before `beforeSeq`; `settled`: without a run's live row (its answer comes when it is done) – the page then reads on past such rows, so it is full while older lines exist. */
 function linesBefore(s: RuntimeServices, conversationId: string, beforeSeq: number | undefined, limit: number, settled: boolean): Message[] {
   for (let take = limit; ;) {
@@ -126,7 +113,7 @@ function linesBefore(s: RuntimeServices, conversationId: string, beforeSeq: numb
 }
 
 /** What only the person's lines carry: an agent's own wf sends text, attachments, mentions, a level and replyTo. */
-const PERSON_ONLY = ['model', 'effort', 'pin', 'speech', 'secrets', 'ultra', 'marks'] as const;
+const PERSON_ONLY = ['speech', 'secrets', 'ultra', 'marks'] as const;
 
 /**
  * B-085: messages.send from an agent's own wf (owner scope with agentId, http/ws.ts) posts as that agent – its member
@@ -184,9 +171,6 @@ export function registerMessages(table: HandlerTable): void {
     const secrets = attachedSecrets(ctx.services, conversationId, o.secrets);
     if (!body.trim() && !attachments.length && !secrets.length) bad('body', 'text or an attachment');
     const level = levelOf(o);
-    const model = modelOf(o);
-    const pin = optBool(o, 'pin');
-    if (pin && model === undefined) bad('pin', 'pin: true only together with a model');
     const ultra = optBool(o, 'ultra'); // B-057 (owner 30.10.2026): Ultra suggested for this one message – a hint, the agent decides
     const via = optOneOf(o, 'via', ['phone'] as const); // the phone's use bubble: the agent reads where the line came from
     const mentions = optMemberIds(o, 'mentions', 50);
@@ -196,12 +180,12 @@ export function registerMessages(table: HandlerTable): void {
     const device = speech?.live === true && personCaller(ctx.scope) ? callDevice(ctx) : undefined;
     const log = device ? callLogOf(ctx.services) : undefined;
     const callId = device && log ? log.start(conversationId, device, ctx.signal, typeof speech?.call === 'string' ? speech.call : undefined) : undefined;
-    const talker = callId && body.trim() && !attachments.length && !secrets.length && !mentions?.length && !Object.keys(level).length && model === undefined && !ultra ? talkerOf(ctx.services) : undefined;
+    const talker = callId && body.trim() && !attachments.length && !secrets.length && !mentions?.length && !Object.keys(level).length && !ultra ? talkerOf(ctx.services) : undefined;
     const talks = talker?.serves(conversationId, callId) ? talker : undefined; // B-081: as the agent who rang this call
     const relay = talker && !talks && callId && log?.relays(conversationId, callId) ? true as const : undefined; // owner 19.11.2026: the voice of the PC that holds the call answers it
     const message = ctx.services.chats.send({
       conversationId, body, attachments, mentions, ...level, ...(talks || relay ? { silent: true } : {}),
-      replyTo: optId(o, 'replyTo'), model, effort: optOneOf(o, 'effort', [...EFFORTS, 'auto']), ...(pin ? { pin } : {}),
+      replyTo: optId(o, 'replyTo'),
       clientId: optText(o, 'clientId', { max: 100 }), authorId: HUMAN_ID, authorKind: 'human',
       speech: o.speech as SendMessageInput['speech'], // SM8: validated and capped by the chat service (chat/speech-meta.ts)
       marks: o.marks as SendMessageInput['marks'], // B-082: checked against the body there too (cleanMarks)
@@ -262,28 +246,5 @@ export function registerMessages(table: HandlerTable): void {
       note: `${ctx.services.settings.get().profile.name.trim() || 'The person'} asked me to try again: my answer ${why}.`, coalesceKey: `retry:${messageId}`,
     });
     return { ok: true };
-  });
-  table.add('messages.schedule', { agent: 'open', params: {
-    type: 'object',
-    description: '`priority` \'important\' posts it as important (B-050 K4: \'silent\' posts it quietly).',
-    properties: {
-      conversationId: { type: ['string', 'null'], maxLength: 128 },
-      body: { type: ['string', 'null'] },
-      spec: { type: ['object', 'null'] },
-      mentions: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
-      priority: { type: 'string', enum: ['normal', 'important', 'silent', null] },
-      ultra: { type: ['boolean', 'null'] },
-    },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    const conversationId = id(o, 'conversationId');
-    chatOrThrow(ctx.services, conversationId);
-    const body = text(o, 'body', { max: MAX_BODY, multiline: true });
-    const mentions = optIds(o, 'mentions', 50);
-    const spec = optObj(o, 'spec') ?? bad('spec', 'a schedule spec ({at} | {cron} | {everyMs} | {times})');
-    const post = scheduledPost(body, { mentions, priority: optOneOf(o, 'priority', POST_PRIORITIES), ultra: optBool(o, 'ultra') === true }); // B-050 K4: 'silent' too; B-057: Ultra suggested
-    // The scheduler validates the spec (times, cron syntax, limits).
-    return ctx.services.scheduler.create({ ownerId: HUMAN_ID, conversationId, spec: spec as ScheduleSpec, ...post });
   });
 }

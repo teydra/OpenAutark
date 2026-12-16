@@ -96,7 +96,6 @@ export interface HostServicesDeps extends TimerHooks {
   repairBringBack?(appSchema: number): void;
   repairRelaunch?(): void;
   repairDownloads?(): string;
-  userFolders?(): HostOps['user.folders']['result'];
   /** Default process.platform (tests set it). */
   platform?: NodeJS.Platform;
 }
@@ -168,6 +167,7 @@ export class HostServices {
       case 'keepAwake': return this.keepAwake(args as Args<'keepAwake'>);
       case 'releaseAwake': return this.releaseAwake(args as Args<'releaseAwake'>);
       case 'setBadge': return this.setBadge(args as Args<'setBadge'>);
+      case 'window.show': this.deps.window.show(); return { ok: true } satisfies Result<'window.show'>;
       case 'trash': return this.trash(args as Args<'trash'>); // 10.12.2026: files.delete
       case 'media.analyze': return this.analyze(args as Args<'media.analyze'>);
       // B-058 (T2): decoding any recording/video and normalizing images on the media analyzer.
@@ -212,9 +212,6 @@ export class HostServices {
         if (!this.deps.repairRelaunch) throw new WorkforceError('unavailable', 'Opening Autark again is not available here.');
         this.deps.repairRelaunch();
         return { ok: true } satisfies Result<'repair.relaunch'>;
-      case 'user.folders':
-        if (!this.deps.userFolders) throw new WorkforceError('unavailable', 'The folders are not available here.');
-        return this.deps.userFolders() satisfies Result<'user.folders'>;
       case 'repair.downloads':
         if (!this.deps.repairDownloads) throw new WorkforceError('unavailable', 'Downloads is not available here.');
         return { path: this.deps.repairDownloads() } satisfies Result<'repair.downloads'>;

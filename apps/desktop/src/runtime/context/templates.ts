@@ -2,8 +2,7 @@
 // KI-Texte 02.12.2026: every prompt text has three levels, one rule for all of them – the standard (the app's own file or a
 // newer copy from the feed on GitHub: texts/standard.ts, `standard` option), the company's own copy at <data>/prompts/<name>.md
 // (the open file system: it replaces the standard for the whole team) and an agent's own copy at
-// <data>/agents/<id>/prompts/<name>.md (it replaces both for that agent). A text may have variants of its standard
-// (`<name>.<variant>.md`, e.g. language.english.md) that a setting chooses; an own copy has no variant in its name.
+// <data>/agents/<id>/prompts/<name>.md (it replaces both for that agent).
 // Owns: reading those levels (HTML comments stripped, CRLF normalized) and rendering `{{key}}`, `{{#key}}...{{/key}}` (only
 // when the value is non-empty) and `{{^key}}...{{/key}}` (only when it is empty). Lines that become empty because a value or
 // section was empty are dropped, so optional lines leave no gaps. A company copy is read once and kept until the data folder
@@ -31,12 +30,12 @@ const GAP = '\u0000'; // marks text that rendered empty (dropped together with i
 /**
  * Every prompt text by name: the templates, the team's standard "How I work" (standard), the company's own lines that add
  * to it (company-how: its standard is empty, so only a company copy says something – context/prompt-stable.ts companyHow),
- * the language agreement (language, with its variants), the first chat's lines (onboarding), the subconscious's own prompt
+ * the language agreement (language), the first chat's lines (onboarding)
  * and the task router's (router/service.ts).
  */
-export type PromptName = TemplateName | 'standard' | 'company-how' | 'language' | 'onboarding' | 'subconscious' | 'router';
+export type PromptName = TemplateName | 'standard' | 'company-how' | 'language' | 'onboarding' | 'router';
 /** The prompts an own copy may replace: all of them. */
-export const OVERRIDABLE: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'language', 'onboarding', 'skills', 'standard', 'company-how', 'subconscious', 'router']);
+export const OVERRIDABLE: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'language', 'onboarding', 'skills', 'standard', 'company-how', 'router']);
 /** The prompts an agent may have its own copy of (the others belong to the whole team or to no agent). */
 export const AGENT_LEVEL: ReadonlySet<PromptName> = new Set<PromptName>(['identity', 'language', 'skills', 'standard']);
 /** An own prompt file is never larger. */
@@ -45,16 +44,16 @@ export const OVERRIDE_MAX_BYTES = 256 * 1024;
 /** Which copy of a text is in force for a reader. */
 export type TextLevel = 'standard' | 'company' | 'agent';
 
-/** Who reads: an agent (its own copy counts) and the variant of the standard a setting chose. */
-export interface TextFor { agentId?: string; variant?: string }
+/** Who reads: an agent (its own copy counts). */
+export interface TextFor { agentId?: string }
 
 /** Removes HTML comments, normalizes line ends and trims the result. */
 export function cleanTemplate(text: string): string {
   return text.replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '').trim();
 }
 
-/** The standard's file name of a prompt and variant ("language", "english" → "language.english.md"). */
-export const standardFile = (name: PromptName, variant?: string): string => `${name}${variant ? `.${variant}` : ''}.md`;
+/** The standard's file name of a prompt ("language" → "language.md"). */
+export const standardFile = (name: PromptName): string => `${name}.md`;
 
 function renderSections(template: string, values: Readonly<Record<string, string>>): string {
   return template.replace(SECTION, (_all, kind: string, key: string, inner: string) => {
@@ -153,15 +152,14 @@ export class PromptTemplates {
     if (mine) return { text: mine, level: 'agent' };
     const own = this.ownText(name);
     if (own) return { text: own, level: 'company' };
-    return { text: this.standardText(name, reader.variant), level: 'standard' };
+    return { text: this.standardText(name), level: 'standard' };
   }
 
-  /** The standard of a prompt and variant (cleaned; '' when none) – what a "back to the standard" brings. */
-  standardText(name: PromptName, variant?: string): string {
-    const file = standardFile(name, variant);
+  /** The standard of a prompt (cleaned; '' when none) – what a "back to the standard" brings. */
+  standardText(name: PromptName): string {
+    const file = standardFile(name);
     if (!this.standards.has(file)) this.standards.set(file, cleanTemplate(this.readStandard(file) ?? ''));
-    const text = this.standards.get(file) ?? '';
-    return text || (variant ? this.standardText(name) : ''); // a variant the standard lacks reads as the plain text
+    return this.standards.get(file) ?? '';
   }
 
   renderText(name: PromptName, values: Readonly<Record<string, string>>, reader: TextFor = {}): string {

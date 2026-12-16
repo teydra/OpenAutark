@@ -1,6 +1,4 @@
-// B-050 K4/K9 in the UI: the new-chat dialog's plan (always a new chat with agents, people and the topic,
-// also with one member and an empty or blank topic – regression 12.11.2026, src/ui/chat/new-chat.ts), who opens the default
-// 1:1 directly from "Message" on the owner's window, a phone link and a person's device (chats.direct from the real
+// Who opens the default 1:1 directly from "Message" on the owner's window, a phone link and a person's device (chats.direct from the real
 // handler table – src/ui/chat/direct.ts), and the
 // composer's /important and /silent (the level of the next message, or its text sent at that level –
 // src/ui/chat/composer/slash.ts).
@@ -12,37 +10,24 @@ import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { sessionInfo } from '../../../src/runtime/rpc/handlers/session.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { ConversationSummary, MessageLevel } from '../../../src/shared/model/chat.ts';
-import { newChatPlan } from '../../../src/ui/chat/new-chat.ts';
 import { directReachable } from '../../../src/ui/chat/direct.ts';
 import { parseSlash, runSlash } from '../../../src/ui/chat/composer/slash.ts';
 import { session } from '../../../src/ui/lib/session.ts';
-import { allAgents } from '../../../src/ui/lib/store.ts';
-import type { Agent } from '../../../src/shared/model/org.ts';
 
 const table = createHandlerTable();
-allAgents.value = [{ id: 'ag_mara', name: 'Mara', role: 'Research' } as Agent]; // direct.ts tells agents from people by the store
 const as = (scope: ClientScope): void => { session.value = sessionInfo(table, scope); };
 const device = (): ClientScope => ({ kind: 'device', deviceId: 'dv_phone', secure: true });
-const isAgent = (id: string) => id.startsWith('ag_');
-
-test('newChatPlan: "Start chat" always creates a new chat – an empty or blank topic never opens an existing 1:1 instead', () => {
-  assert.equal(newChatPlan([], 'Launch', isAgent), null, 'nothing chosen: nothing to start');
-  // Regression 12.11.2026 (owner): one member and no name made no new chat – it opened the default 1:1.
-  assert.deepEqual(newChatPlan(['ag_mara'], '', isAgent), { agentIds: ['ag_mara'], people: [] }, 'one agent, empty topic: a new untitled chat');
-  assert.deepEqual(newChatPlan(['per_anna0000001'], '   ', isAgent), { agentIds: [], people: ['per_anna0000001'] }, 'one person, blank topic: a new untitled chat');
-  assert.deepEqual(newChatPlan(['ag_mara'], ' \t\n ', isAgent), { agentIds: ['ag_mara'], people: [] }, 'whitespace only is no title');
-  assert.ok(!('title' in (newChatPlan(['ag_mara'], '  ', isAgent) ?? {})), 'a blank topic sends no title at all');
-  assert.deepEqual(newChatPlan(['ag_mara'], ' Video edit ', isAgent), { title: 'Video edit', agentIds: ['ag_mara'], people: [] },
-    'a topic: a new chat with that title, even with a member who has a 1:1');
-  assert.deepEqual(newChatPlan(['ag_mara', 'per_anna0000001', 'ag_tom'], '', isAgent), { agentIds: ['ag_mara', 'ag_tom'], people: ['per_anna0000001'] },
-    'a group without a topic: no title (each viewer sees the names)');
-});
 
 test('direct: the owner and a phone open the default 1:1 themselves', () => {
   as({ kind: 'owner' });
   assert.equal(directReachable(), true);
   as(device());
   assert.equal(directReachable(), true, 'chats.direct belongs to the chat capability');
+});
+
+test('direct: permission to create a meeting room does not enable Message without chats.direct', () => {
+  session.value = { ...sessionInfo(table, device()), allowedMethods: ['chats.create'] };
+  assert.equal(directReachable(), false);
 });
 
 /** A colleague's device (F-52): the session lists exactly the person variants. */
@@ -63,7 +48,7 @@ test('slash: /important and /silent set the next message\'s level, or send their
   const levels: MessageLevel[] = [];
   const sent: Array<{ body: string; level?: MessageLevel }> = [];
   const ctx = {
-    chat: { id: 'ch_1' } as ConversationSummary, openSchedule: () => undefined, openModelMenu: () => undefined,
+    chat: { id: 'ch_1' } as ConversationSummary, openSchedule: () => undefined,
     setLevel: (level: MessageLevel) => { levels.push(level); },
     send: async (body: string, options?: { level?: MessageLevel }) => { sent.push({ body, level: options?.level }); return true; },
   };

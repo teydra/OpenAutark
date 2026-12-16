@@ -16,7 +16,7 @@ import type { SecretGroupKind, SecretInfo } from '../../../../shared/model/secur
 import { fieldRows, groupRow } from '../../../secrets/groups.ts';
 import { newEntryId } from '../../../secrets/entry-id.ts';
 import { readUnit, type SecretUnit } from '../../../secrets/units.ts';
-import { hashOf } from '../units.ts';
+import { hashOf } from '../feed.ts';
 import { Refused, type Changed, type Ctx, type Kind, type State } from './kind.ts';
 
 /** A unit's id: a grouped field belongs to its group. */

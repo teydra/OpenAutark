@@ -124,6 +124,7 @@ export function setup(options: { decisions?: DecisionService; secrets?: Record<s
   bus.onAny((event, data) => events.push({ event, data }));
   const of = <E extends EventName>(event: E) => events.filter((e) => e.event === event).map((e) => e.data as EventMap[E]);
   const warnings: Array<{ message: string; data?: Record<string, unknown> }> = [];
+  const infos: Array<{ message: string; data?: Record<string, unknown> }> = [];
 
   // The rule tests run without a work plan: the Work use names a plan none of these accounts is (B-044's default –
   // agent work on Claude Code while its plan login is on, shared/model/model-guide.ts effectiveWorkPlan – is tested
@@ -180,7 +181,7 @@ export function setup(options: { decisions?: DecisionService; secrets?: Record<s
 
   const services = {
     db, bus, clock,
-    log: { debug() {}, info() {}, warn(message: string, data?: Record<string, unknown>) { warnings.push({ message, data }); }, error() {} },
+    log: { debug() {}, info(message: string, data?: Record<string, unknown>) { infos.push({ message, data }); }, warn(message: string, data?: Record<string, unknown>) { warnings.push({ message, data }); }, error() {} },
     settings: settingsService,
     org, chats,
     accounts,
@@ -194,7 +195,7 @@ export function setup(options: { decisions?: DecisionService; secrets?: Record<s
   const router = new RouterImpl({ services: () => services });
   services.router = router;
 
-  return { db, bus, clock, events, of, warnings, services, catalog, router, accounts, engine, agents, addChat, conversations, settings: settingsService, secretUses };
+  return { db, bus, clock, events, of, warnings, infos, services, catalog, router, accounts, engine, agents, addChat, conversations, settings: settingsService, secretUses };
 }
 
 /** Two plan accounts with two models each (the common "Codex + Claude Code" setup). */

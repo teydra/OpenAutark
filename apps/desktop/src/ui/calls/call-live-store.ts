@@ -191,7 +191,7 @@ export async function loadEngines(conversationId: string): Promise<{ engines: Vo
 }
 
 /**
- * The voice the person picked (null: Auto). One source of truth: the setting Settings → Calls shows (voice.engine), which the
+ * The voice the person picked (null: Auto). One source of truth: the setting Settings → Models shows (voice.engine), which the
  * runtime reads when the call connects – a pick in the sheet is that setting, not a copy of it.
  */
 export function pickedEngine(): VoiceEngineId | null {

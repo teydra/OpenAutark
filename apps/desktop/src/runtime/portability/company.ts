@@ -8,6 +8,7 @@
 // Owns: the export folder and the new company's folder with its staged restore. Never: writes into another company's
 // folder, starts a company itself (main does), or puts secrets.csv into a data folder (restore.ts leaves it out).
 
+import { requireReplacement, startupOwnership } from '../../host/company-ownership.ts';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -51,11 +52,13 @@ export async function importCompany(services: Pick<RuntimeServices, 'host' | 'cl
   if (!info || !host.openCompany) throw new WorkforceError('unavailable', 'Companies are imported only in the desktop app.');
   const folder = path.basename(target) === MANIFEST_FILE ? path.dirname(target) : path.resolve(target);
   checkBackup(folder);
+  requireReplacement();
   let taken: string[] = [];
   try { taken = readdirSync(info.dir); } catch { /* no other company yet */ }
   const id = nextCompanyId(taken);
   const dir = path.join(info.dir, id);
-  mkdirSync(dir, { recursive: true });
+  using lease = startupOwnership(dir);
+  mkdirSync(dir, { mode: 0o700 });
   stageRestore(dir, folder, services.clock.now());
   services.log.info('company import staged', { id, from: folder });
   await host.openCompany({ id });

@@ -14,12 +14,14 @@
 // Owns: the screen's markup and its clock. Never: starts or ends audio (the chat header's start and end), changes state
 // itself (call-live-store.ts actions).
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
-import { conversationMap } from '../lib/store.ts';
+import { messagesFor } from '../lib/chat-lines.ts';
+import { can } from '../lib/session.ts';
+import { conversationMap, settings, updateSettings } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
@@ -33,7 +35,7 @@ import { legConnecting, liveMiss } from '../chat/call/realtime-call.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { VoiceSwitch } from './EngineLine.tsx';
-import { captionView, knockingAgents, titleLine } from './in-call-model.ts';
+import { captionView, knockingAgents, paidOffNote, titleLine } from './in-call-model.ts';
 import { KnockChip } from './KnockChip.tsx';
 import { askPhoneRoutes, audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRoute } from './phone-route.ts';
 import { Roster } from './Roster.tsx';
@@ -54,7 +56,6 @@ export function useNow(): number {
 export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel'; onHangUp(): void; onMinimize?: () => void }) {
   const { state } = props;
   const now = useNow();
-  const addAnchor = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
   const chat = conversationMap.value.get(state.conversationId);
   const title = chat ? chatTitle(chat) : 'Call';
@@ -70,6 +71,8 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const word = phase === 'listening' || phase === 'speaking' ? statusLine(phase, undefined, now) : undefined;
   // 3.1.100: the live voice the person switched on did not start here – the one line why, under the voice (calls.voiceMiss)
   const miss = liveMiss.value?.conversationId === state.conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
+  // 3.4.69: no model can answer because paid use is off – the card's note (runtime/calls/no-lane.ts) with the Allow of the AI notice, until paid use is on
+  const paid = paidOffNote(messagesFor(state.conversationId).value, state.callId, settings.value?.routing.allowPaidFallback === true);
   useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the sound button's word
   const routes = phoneRoutes.value;
   const next = nextRoute(routes); // the sound button: one tap to the phone's next route (phone ⇄ speaker, Bluetooth when connected)
@@ -79,19 +82,20 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
         {props.onMinimize && <button type="button" class="icon-button small" aria-label="Shrink the call" title="Shrink the call" onClick={props.onMinimize}><Icon name="caret-down" size={18} /></button>}
         <span class="in-call-title tabular">{titleLine(title, state.startedAt, now, connecting)}</span>
         <VoiceSwitch conversationId={state.conversationId} voice={state.voice} ranMs={now - state.startedAt} conversation={conversation} />
-        <button ref={addAnchor} type="button" class="icon-button small" aria-label="Add to the call" title="Add to the call" onClick={() => setAdding(!adding)}>
+        <button type="button" class="icon-button small" aria-label="Add to the call" title="Add to the call" onClick={() => setAdding(!adding)}>
           <Icon name="plus" size={18} />
         </button>
       </header>
       {word && <p class="in-call-notice in-call-phase" role="status">{word}</p>}
       {miss && <p class="in-call-notice in-call-miss" role="status">{miss}</p>}
+      {paid && <p class="in-call-notice in-call-paid" role="status">{paid}{can('settings.update') && <> <button type="button" class="text-button" onClick={() => void updateSettings({ routing: { allowPaidFallback: true } })}>Allow</button></>}</p>}
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
       <ShareStrip conversationId={state.conversationId} />
       <div class="in-call-body">
         <Roster state={state} now={now} compact={props.layout === 'panel'} />
         {knocking.map((agent) => <KnockChip key={agent.agentId} callId={state.callId} agent={agent} />)}
-        <FloorQueue state={state} />
       </div>
+      <FloorQueue state={state} />
       <div class="in-call-caption" aria-live="polite">
         {stopped && <StopBanner state={state} />}
         {cannotSpeak.value && conversation && <p class="in-call-notice">{voiceLoadingLine(Object.values(speechPulls.value)) ?? CANNOT_SPEAK}</p>}
@@ -115,7 +119,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
           <Icon name="phone-disconnect" size={20} /><span>End</span>
         </button>
       </div>
-      <AddSheet state={state} open={adding} onClose={() => setAdding(false)} anchor={addAnchor.current} />
+      <AddSheet state={state} open={adding} onClose={() => setAdding(false)} />
     </section>
   );
 }

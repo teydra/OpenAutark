@@ -1,7 +1,7 @@
 // Rows between linked devices through the version-vector sync (devices/sync/engine.ts, apply.ts, kinds/rows.ts, tables.ts): two or three in-memory PCs (the chat harness each)
 // on a fake mesh that passes JSON like the real channel. A chat reaches the other PC through its repositories (index,
 // events, a seq of its own) and wakes the agent only on its home PC – through a CEO PC that knows that home; rows go
-// on to other CEO PCs and never back; the later change wins after a link-up; a chat's notes travel; schedules fire where
+// on to other CEO PCs and never back; the later change wins after a link-up; a chat's notes travel; task times ring where
 // their owner runs; an employee's PC gets its person's part in her ids (no secret handles either way; a removal and a
 // reassignment reach it) and sends back only her own lines and task changes, which the CEO's PC checks like a line
 // from her phone and delivers (anything else is left out quietly); the first link-up's history
@@ -12,11 +12,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
-import { compared, placeSchedules, readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
-import { hashOf } from '../../../src/runtime/devices/sync/units.ts';
+import { compared, readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
+import { hashOf } from '../../../src/runtime/devices/sync/feed.ts';
 import { getNotes, saveNotes } from '../../../src/runtime/notes/store.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
-import { link, makePc, Net, settle, unitCalls, type Pc } from './sync-net.ts';
+import { link, makePc, Net, settle, unitCalls, unitsIn, type Pc } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
 
@@ -53,33 +53,6 @@ test('a wake for an agent at home on a PC this one does not know goes there thro
   await settle();
   assert.deepEqual(c.h.chats.messages(chat.id).map((message) => message.body), ['Hello from B'], 'the message reached C through A');
   assert.deepEqual([a, b, c].map((pc) => pc.h.wakes.pending('ag_mara')), [0, 0, 1], 'she wakes once, on C');
-});
-
-test('an agent\'s schedule fires where it runs and a home that moves takes it along; the person\'s posts on every PC', async () => {
-  const net = new Net();
-  const a = makePc(net, 'dev_a');
-  const b = makePc(net, 'dev_b');
-  link(a, b);
-  const tom = agent('ag_tom', 'Tom', { deviceId: 'dev_a' });
-  for (const pc of [a, b]) pc.h.org.add({ ...tom });
-  const routine = a.h.scheduler.create({ ownerId: 'ag_tom', kind: 'reminder', title: 'Standup', spec: { everyMs: 3_600_000 }, payload: {} });
-  const tea = a.h.scheduler.create({ ownerId: 'human', kind: 'message', conversationId: 'ch_tea', title: 'Tea', spec: { everyMs: 3_600_000 }, payload: { body: 'Tea' } });
-  await settle();
-  const due = (pc: Pc, id: string) => pc.h.db.get<{ next_at: number | null }>('SELECT next_at FROM schedules WHERE id = ?', [id])?.next_at ?? null;
-  assert.deepEqual([due(a, routine.id) !== null, due(b, routine.id) !== null], [true, false], 'Tom\'s routine fires on his home, A');
-  assert.deepEqual([due(a, tea.id) !== null, due(b, tea.id) !== null], [true, true], 'the person\'s post is armed on every PC of theirs');
-  assert.equal(due(b, tea.id), due(a, tea.id), 'at the same due time: its interval is stored anchored');
-  // F06 (16.11.2026): B keeps no due time in the row, yet shows the next run wherever it is read.
-  assert.equal(b.h.scheduler.get(routine.id)?.nextAt, b.h.clock.now() + 3_600_000, 'B shows when it runs next');
-  assert.deepEqual(b.h.scheduler.list({ ownerId: 'ag_tom' }).map((schedule) => schedule.nextAt), [b.h.clock.now() + 3_600_000]);
-  assert.equal(due(b, routine.id), null, 'shown, never written to the row');
-
-  for (const pc of [a, b]) { pc.h.org.add({ ...tom, deviceId: 'dev_b' }); pc.h.bus.emit('agent.upserted', pc.h.org.get('ag_tom')!); }
-  assert.deepEqual([due(a, routine.id) !== null, due(b, routine.id) !== null], [false, true], 'his home moved to B: B fires it');
-
-  b.repo.patch('dev_a', { status: 'revoked', revokedAt: b.h.clock.now() });
-  placeSchedules(b.h.services);
-  assert.notEqual(due(b, tea.id), null, 'A was removed: B still fires the person\'s posts');
 });
 
 test('a wake for an agent whose home PC is away waits here and goes at the link-up', async () => {
@@ -132,12 +105,13 @@ test('B-087: a hand-over the link cut goes again at that PC\'s link-up; an agent
   for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara', { deviceId: 'dev_b' }));
   const devices = a.h.services.devices as { call(peer: string, method: string, params: unknown): Promise<unknown> };
   const call = devices.call;
-  const cut = () => { devices.call = async (peer, method, params) => { if ((params as { wakes?: unknown[] }).wakes?.length) { devices.call = call; throw new Error('The link dropped while the call ran.'); } return call(peer, method, params); }; };
+  const cut = () => { devices.call = async (peer, method, params) => { if ((params as { wakes?: unknown[] }).wakes?.length) throw new Error('The link dropped while the call ran.'); return call(peer, method, params); }; };
   cut();
   const chat = a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
   a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'First' });
   await settle();
   assert.equal(a.h.wakes.pending('ag_mara'), 1, 'back here, held');
+  devices.call = call;
   a.sync.resume('dev_b'); // B's link-up reached its wakes
   await settle();
   assert.deepEqual([a, b].map((pc) => pc.h.wakes.pending('ag_mara')), [0, 1], 'the cut hand-over went');
@@ -146,6 +120,7 @@ test('B-087: a hand-over the link cut goes again at that PC\'s link-up; an agent
   a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'Second' });
   await settle();
   a.h.wakes.cancel('ag_mara'); // its wake was withdrawn while it was held (a cancelled task)
+  devices.call = call;
   a.sync.resume('dev_b');
   await settle();
   a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'Third' });
@@ -153,35 +128,34 @@ test('B-087: a hand-over the link cut goes again at that PC\'s link-up; an agent
   assert.equal(a.h.wakes.pending('ag_mara'), 0, 'the next wake goes at once, not at the next link-up');
 });
 
-test('B-087: a catch-up whose link goes sends no further page – no dial for each; the next link-up owes the rest', async () => {
+test('a full resync is paged; a link that goes mid-way goes on where it was, no line twice', async () => {
   const net = new Net();
-  const a = makePc(net, 'dev_a');
+  const a = makePc(net, 'dev_a', { pageSize: 200 });
   const b = makePc(net, 'dev_b');
   for (const pc of [a, b]) pc.h.org.add(agent('ag_mara', 'Mara'));
   const chat = a.h.chats.create({ agentIds: ['ag_mara'], createdBy: 'human' });
-  for (let i = 0; i < 450; i++) a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: `line ${i}` }); // three pages
-  link(a, b);
-  const devices = a.h.services.devices as { call(peer: string, method: string, params: unknown): Promise<unknown> };
+  for (let i = 0; i < 450; i++) a.h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: `line ${i}` });
+  const devices = b.h.services.devices as { call(peer: string, method: string, params: unknown): Promise<unknown> };
   const call = devices.call;
-  const sent: string[][] = [];
-  devices.call = async (peer, method, params) => { // the link goes right after the first page of the 450 lines
-    const tables = ((params as { units?: Array<{ k: string }> }).units ?? []).map((unit) => unit.k);
-    sent.push(tables);
+  devices.call = async (peer, method, params) => { // the link goes right after the first page
     const answer = await call(peer, method, params);
-    if (tables.includes('messages')) net.up = false;
+    if (method === 'feed.pull') net.up = false;
     return answer;
   };
-  assert.equal(await a.sync.catchUp('dev_b', undefined), false, 'incomplete: the cursor stays');
-  assert.equal(sent.filter((tables) => tables.includes('messages')).length, 1, 'no second page of the lines, so none dials');
-  assert.ok(sent.at(-1)!.includes('messages'), 'and no call after it');
+  link(a, b);
+  await settle();
+  const lines = () => b.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?', [chat.id])!.n;
+  const first = lines();
+  assert.ok(first > 0 && first < 450, `one page is here (${first})`);
   devices.call = call;
   net.up = true;
-  assert.ok(await a.sync.catchUp('dev_b', undefined), 'the next link-up');
-  await settle();
-  assert.equal(b.h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?', [chat.id])?.n, 450);
+  assert.ok(await b.sync.catchUp('dev_a'), 'the next link-up');
+  assert.equal(lines(), 450);
+  const sent = net.calls.filter((one) => one.method === 'rows' && one.from === 'dev_a').flatMap((one) => unitsIn(one, 'messages').map((row) => row?.body));
+  assert.equal(sent.length, new Set(sent).size, 'no line was sent twice');
 });
 
-test('a row goes on to the other CEO PCs once and never back; an event without a change sends nothing', async () => {
+test('a row goes on to the other CEO PCs; what comes back to the PC that passed it on is left out there; an event without a change sends nothing', async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const b = makePc(net, 'dev_b');
@@ -191,7 +165,7 @@ test('a row goes on to the other CEO PCs once and never back; an event without a
   const chat = a.h.chats.create({ agentIds: [], createdBy: 'human', title: 'Plans' });
   await settle();
   assert.equal(c.h.chats.get(chat.id)?.title, 'Plans', 'C has it through B');
-  assert.deepEqual(unitCalls(net, 'conversations'), ['dev_a>dev_b', 'dev_b>dev_c'], 'nothing echoes back');
+  assert.deepEqual(unitCalls(net, 'conversations'), ['dev_a>dev_b', 'dev_b>dev_c', 'dev_c>dev_b'], 'never back to the PC that made it; the one back to B is left out there');
 
   const before = unitCalls(net).length;
   a.h.chats.update(chat.id, { pinned: false }, 'human'); // the chat's event fires, nothing that travels changed
@@ -331,9 +305,8 @@ test('the CEO\'s PC takes from an employee\'s PC only her own lines and her task
   a.h.db.run('UPDATE conversations SET archived_at = 1 WHERE id = ?', [old.id]);
   const now = a.h.clock.now() + 60_000;
   const line = { ...a.h.db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', [ceo.id])! };
-  let counter = 100;
-  const stamp = () => `${e.device.user}.${e.device.n}.${counter++}`; // her own stamps
-  const as = (id: string, row: Record<string, unknown>) => ({ k: 'messages', id, v: stamp(), at: now, s: { ...row, id } });
+  const newer = { l: 1_000_000, at: now, by: e.id }; // newer than anything here: only the access rules can leave them out
+  const as = (id: string, row: Record<string, unknown>) => ({ k: 'messages', id, ...newer, s: { ...row, id } });
   const forged = [
     as('msg_forged_owner', { ...line, author_id: 'owner', body: 'Signed as the CEO' }), // the CEO in her ids
     as('msg_forged_board', { ...line, conversation_id: board.id, author_id: 'human', body: 'Into a chat she is not in' }),
@@ -343,14 +316,14 @@ test('the CEO\'s PC takes from an employee\'s PC only her own lines and her task
     as('msg_forged_stream', { ...line, author_id: 'human', state: 'streaming', body: 'Never finished' }),
     as('msg_forged_archived', { ...line, conversation_id: old.id, author_id: 'human', body: 'Into an archived chat' }),
     as(answer.id, { ...line, author_id: 'human', body: 'Her answer turned into a text line' }),
-    { k: 'tasks', id: plan.id, v: stamp(), at: now, s: { ...a.h.db.get<Record<string, unknown>>('SELECT * FROM tasks WHERE id = ?', [plan.id])!, title: 'Taken over' } },
-    { k: 'conversations', id: theirs.id, v: stamp(), at: now, s: { ...a.h.db.get<Record<string, unknown>>('SELECT * FROM conversations WHERE id = ?', [theirs.id])!, title: 'Renamed' } },
-    { k: 'messages', id: ceo.id, v: stamp(), at: now, s: null },
-    { k: 'devices', id: String(a.device.n), v: stamp(), at: now, s: { ...a.device, name: 'Renamed by her' } }, // §3.2: only a CEO user renames another device
+    { k: 'tasks', id: plan.id, ...newer, s: { ...a.h.db.get<Record<string, unknown>>('SELECT * FROM tasks WHERE id = ?', [plan.id])!, title: 'Taken over' } },
+    { k: 'conversations', id: theirs.id, ...newer, s: { ...a.h.db.get<Record<string, unknown>>('SELECT * FROM conversations WHERE id = ?', [theirs.id])!, title: 'Renamed' } },
+    { k: 'messages', id: ceo.id, ...newer, s: null },
+    { k: 'devices', id: String(a.device.n), ...newer, s: { ...a.device, name: 'Renamed by her' } }, // §3.2: only a CEO user renames another device
   ];
   const before = net.calls.length;
-  const result = await a.handlers.get('sync.units')!({ units: forged }, 'dev_e') as { failed?: unknown };
-  assert.equal(result.failed, undefined, 'left out quietly – nothing failed, nothing to bring again');
+  const failed = await a.sync.receive(forged, 'dev_e');
+  assert.deepEqual(failed, [], 'left out quietly – nothing failed, nothing to ask for again');
   await settle();
   assert.deepEqual(a.h.chats.messages(theirs.id).map((message) => [message.body, message.authorId]), [['From the CEO', 'human'], ['Yes', LENA]]);
   assert.equal(a.h.chats.messages(board.id).length, 0);

@@ -4,11 +4,11 @@
 // MODE_ROWS; a choice changes only the rows' colour, nothing moves). Start writes settings.json `security` as that
 // mode's defaults (firstRunSecurity: Secure starts with much closed; Set up again keeps a company's own switches when
 // the mode stays) and ends the first run: onboarding.start has the runtime post the app's start text in the Manager's
-// chat as the person's own line, and the Manager answers it; then the short spotlight tour (ui/tour/Spotlight.tsx) runs
-// once over that chat. The mode can be changed later in Settings › Security.
+// chat as the person's own line, and the Manager answers it.
+// The mode can be changed later in Settings › Security.
 // No dictation button here: the app's dictation hooks belong to their own fields (chat, the Tasks page's line, feedback).
 // 17.11.2026 (owner 06.11.: sharing stays on by default; it must be seen and easy to turn off): under the mode rows one
-// box, "Public library" – a new company's first run finds it unticked (aboutDefaults); Start writes settings.library.publish false when unticked (Settings › Security has the switch).
+// box, "Public library" – ticked by default (CEO 14.12.2026; aboutDefaults); Start writes settings.library.publish false when unticked (Settings › Security has the switch).
 // The typed name, company, the mode choice and the tick survive a remount (desktop ↔ phone shell) and Back until Start.
 // 25.11.2026: below it the anonymous usage count; since 02.12.2026 it has no tick – one line says what is counted
 // (settings/usage-count.ts; README › What Autark counts).
@@ -16,22 +16,19 @@
 // the name, next to the library choice, under the question "How far may your team go?" – the welcome card points here
 // ("in step 2 you choose how much it may do without asking"). Trust AI is the settings default (owner 19.11.2026); a new company's first run preselects Secure (aboutDefaults); the Trust AI row says
 // concretely what it does without asking, with Secure right beside it (MODE_ROWS).
-// 08.12.2026 (Konrad, on Sara's first-setup test, task 3.1.83): a company in its first ever run finds Secure chosen and
-// "Public library" unticked; one that ran before sees what it has (first-run-model.ts aboutDefaults). Only the form:
-// the settings' defaults stay, so an update changes nothing.
-// 07.12.2026 (Vera, task 3.1.83): a language choice next to the name – the greeting's four languages (shared/text/welcome-languages.ts);
-// it writes only profile.language, the team's internal language stays in Settings › AI.
-// 10.12.2026 (Sara on 0.3.44, German system): people picked Deutsch and expected the app to switch. The app's own words
-// stay English (owner 15.11 + 18.11.2026: "immer Englisch"; the preselected language too), so the field says whose
-// language it is. And Start waits for nothing the person has to type: a grey button without a reason read as broken, so
-// the company is optional (unnamed until named in Settings › General).
+// 08.12.2026 (Konrad, on Sara's first-setup test, task 3.1.83): a company in its first ever run finds Secure chosen;
+// one that ran before sees what it has (first-run-model.ts aboutDefaults). Only the form: the settings' defaults stay,
+// so an update changes nothing.
+// 14.12.2026 (CEO: "es soll nur auf Englisch sein"): no language choice – the app is English only; agents still answer a
+// person in the language they write in (prompts/language.md). Start waits for nothing the person has to type: a grey
+// button without a reason read as broken, so the company is optional (unnamed until named in Settings › General).
 // 08.12.2026 (benchmark: a first reply came from a model nobody expected): the status line names the model the Manager
 // answers with – routing.preview, no turn and nothing spent. No answer, no line; Start never waits; a Start error takes it.
-// 09.12.2026 (task 3.4.38): Start no longer ends the layer – it saves these choices and goes on to the skippable
-// "Bring in your saved passwords?" card (BrowsersCard.tsx), which opens the Manager's chat and runs the tour.
+// 15.12.2026 (Stanislaus: "Das muss man nicht anklicken. Die Agenten können das selber"): Start ends the layer again – the
+// saved-passwords card after it is gone; it saves these choices and opens the Manager's chat (first-run.ts finishFirstRun).
 // 08.12.2026 (Stanislaus, task 3.4.14): Start with Secure preselected and untouched says once, in one line above the
 // buttons, what Secure means for the team, with a one-tap switch to Trust AI; Start then starts with Secure.
-// Owns: this card. Never: creates agents, changes a setting other than the profile (name, company, language), security and library.publish, or
+// Owns: this card. Never: creates agents, changes a setting other than the profile (name, company), security and library.publish, or
 // draws the tour.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -42,33 +39,28 @@ import { agents, conversations, models, settings, updateSettings } from '../lib/
 import { toastError } from '../lib/toasts.ts';
 import { AgentModelPicker } from '../team/AgentModelPicker.tsx';
 import { Button } from '../lib/ui.tsx';
-import { firstRunSecurity, MODE_ROWS } from '../settings/security-model.ts';
+import { firstRunSecurity, MODE_ROWS, SECURE_WEAKER } from '../settings/security-model.ts';
 import { USAGE_LINE } from '../settings/usage-count.ts';
-import { WELCOME_LANGUAGE_NAMES, welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { aboutDefaults, cannotUseTools, libraryPatch, noToolsLine, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
-import { goStep } from './first-run.ts';
+import { finishFirstRun, goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
 /** What the person typed and chose outlives a remount (the window switching between desktop and phone shell) until Start. */
-const draft: { name?: string; company?: string; language?: WelcomeLanguage; mode?: SecurityMode; share?: boolean; noted?: boolean } = {};
+const draft: { name?: string; company?: string; mode?: SecurityMode; share?: boolean; noted?: boolean } = {};
 
 /** The mode choice's heading (the website's words) and where it can be changed later. */
 export const MODE_QUESTION = 'How far may your team go?';
 export const MODE_LATER = 'You can change this later in Settings › Security.';
-
-/** The language field: it sets what the team writes and speaks, not the app's menus. */
-export const LANGUAGE_LABEL = 'Your team\'s language';
-export const LANGUAGE_HELP = 'Menus stay in English.';
 
 /** The tick's text (the README's "The public library" says the same in full). */
 export const SHARE_TITLE = 'Public library';
 export const SHARE_TEXT = 'Let agents share skills and notes anyone can reuse. Autark checks for private details first.';
 
 /** Said once when Start is pressed with Secure preselected and untouched (untouchedSecure). */
-export const SECURE_NOTE = 'Secure: your team asks you before many steps and can\'t do everything on its own. You can switch any time in Settings › Security.';
+export const SECURE_NOTE = `Secure: you have to approve many steps, and your team can't do everything on its own. ${SECURE_WEAKER} You can switch any time in Settings › Security.`;
 export const SECURE_SWITCH = 'Start with Trust AI';
 export const SECURE_START = 'Start with Secure';
 
@@ -76,13 +68,11 @@ export function AboutCard() {
   const profile = settings.value?.profile;
   const [name, setNameState] = useState(draft.name ?? profile?.name ?? '');
   const [company, setCompanyState] = useState(draft.company ?? profile?.company ?? '');
-  const [language, setLanguageState] = useState<WelcomeLanguage>(draft.language ?? welcomeLanguage(profile?.language));
   const defaults = aboutDefaults(settings.value, conversations.value); // read each render: the chats may arrive after the card
   const [chosenMode, setModeState] = useState<SecurityMode | undefined>(draft.mode);
   const mode = chosenMode ?? defaults.mode;
   const setName = (next: string) => { draft.name = next; setNameState(next); };
   const setCompany = (next: string) => { draft.company = next; setCompanyState(next); };
-  const setLanguage = (next: WelcomeLanguage) => { draft.language = next; setLanguageState(next); };
   const setMode = (next: SecurityMode) => { draft.mode = next; setModeState(next); };
   const [chosenShare, setShareState] = useState<boolean | undefined>(draft.share);
   const share = chosenShare ?? defaults.share;
@@ -109,18 +99,18 @@ export function AboutCard() {
     setBusy('start');
     setError(undefined);
     try {
-      const patch = profilePatch(settings.value?.profile, name, company, language);
+      const patch = profilePatch(settings.value?.profile, name, company);
       const library = libraryPatch(settings.value?.library, share);
       const security = firstRunSecurity(settings.value?.security, pick ?? mode);
       if (patch || library || security) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
-      await goStep('browsers'); // 09.12.2026: the safety choice is made; the last card offers the browsers' saved passwords (BrowsersCard.tsx), which ends the layer
-      delete draft.name; delete draft.company; delete draft.language; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
+      await finishFirstRun(); // the last card: the Manager's chat opens
+      delete draft.name; delete draft.company; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
     } catch (failure) { toastError(failure, 'Could not start'); setError('Could not start – try again.'); } finally { setBusy(null); }
   };
   const back = async () => {
     setBusy('back');
     try {
-      const patch = profilePatch(settings.value?.profile, name, company, language); // typed text is kept when going back; the mode is saved with Start
+      const patch = profilePatch(settings.value?.profile, name, company); // typed text is kept when going back; the mode is saved with Start
       await goStep(previousStep('about'), patch ? { profile: patch } : {});
     } catch (failure) { toastError(failure, 'Could not go back'); } finally { setBusy(null); }
   };
@@ -151,13 +141,6 @@ export function AboutCard() {
           <label class="field-label" for="first-run-company">Company <span class="first-run-access-note">(optional)</span></label>
           <input id="first-run-company" class="input" aria-describedby="first-run-company-help" autocomplete="organization" maxLength={200} placeholder="e.g. Studio North" value={company} onInput={(event) => setCompany(value(event))} />
           <small id="first-run-company-help" class="first-run-access-note">Your agents use this name to know who they work for.</small>
-        </div>
-        <div class="first-run-field">
-          <label class="field-label" for="first-run-language">{LANGUAGE_LABEL}</label>
-          <select id="first-run-language" class="select" aria-describedby="first-run-language-help" value={language} onChange={(event) => setLanguage((event.currentTarget as HTMLSelectElement).value as WelcomeLanguage)}>
-            {(Object.keys(WELCOME_LANGUAGE_NAMES) as WelcomeLanguage[]).map((code) => <option key={code} value={code}>{WELCOME_LANGUAGE_NAMES[code]}</option>)}
-          </select>
-          <small id="first-run-language-help" class="first-run-access-note">{LANGUAGE_HELP}</small>
         </div>
       </div>
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>

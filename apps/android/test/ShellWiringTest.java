@@ -1,11 +1,9 @@
 // Owns: the shell's wiring for the 16.11.2026 feedback round, read from the sources (the parts need Android to run):
 // the old company's link closes off the main thread with its entrance freed first (the S23 crash), the connection
 // notice is fixed and never re-posted, every notification carries the Autark mark, the camera capture and its files,
-// the page's 'shot'/'refused'/'crash' messages, the user agent's device group, the feedback video before pairing
-// (IntroTour over the pairing screens, "How feedback works", build.ps1 bundling assets/tour.html), the volume pair
-// (VolumePair in dispatchKeyEvent, the page's 'feedback') and, owner 27.11.2026, the interface in the APK (assets/ui)
+// the page's 'shot'/'refused'/'crash' messages, the user agent's device group and, owner 27.11.2026, the interface in the APK (assets/ui)
 // with the entrance screen as the only native screen left besides pairing.
-// Never: a device test (the screen, the camera, the notices and the keys are checked on a phone).
+// Never: a device test (the screen, the camera, the notices are checked on a phone).
 package com.teydralab.autark.android;
 
 import java.nio.charset.StandardCharsets;
@@ -77,17 +75,7 @@ public final class ShellWiringTest {
         check(main.contains("link.connection.front(true)") && main.contains("link.connection.front(false)"), "the link hears whether the app is in front");
         String web = source("PhoneWeb.java");
         check(web.contains("\" AutarkAndroid/\" + UpdateCheck.installedName(activity) + device()") && web.contains("\" (Android \" + release"), "the user agent names Android and the device");
-        // The feedback video before pairing: only from the link on the pairing screen (owner 26.11.2026: no start of its own), Back skips.
-        check(main.contains("else showPair(null, false);") && !main.contains("IntroTour.due") && !main.contains("showTour(); }"), "the first start shows the pairing screens only – no video of its own");
-        check(main.contains("PairScreens.tour(IntroTour.carried(this) ? this::showTour : null);"), "the pairing screen's link replays it where the build carries it");
-        check(main.contains("if (tour != null && tour.shown()) { closeTour(); return; }"), "Back skips the video");
-        check(main.indexOf("closeTour();", main.indexOf("private void showPair(")) < main.indexOf("leaveWeb();", main.indexOf("private void showPair(")), "a pair link closes the video first");
-        String intro = source("IntroTour.java");
-        check(intro.contains("\"file:///android_asset/\" + ASSET") && intro.contains("DONE = \"autark-tour:done\"") && intro.contains("host.post(tour::close)"), "the asset page, its done address, closed outside the WebView's call");
-        check(intro.contains("setAllowFileAccess(false)") && intro.contains("setBlockNetworkLoads(true)") && !intro.contains("addJavascriptInterface"), "no file system, no network, no bridge");
-        check(!intro.contains("SEEN") && !intro.contains("static boolean due("), "the video keeps no seen mark: it never starts by itself");
         String pair = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/pair/PairScreens.java")), StandardCharsets.UTF_8);
-        check(pair.contains("look.quiet(\"How feedback works\", look.link, play)"), "the first level's link");
         // 29.11.2026 (S9 1080x2220, display size large): the usage-count sentence pushed "Scan QR code" and "Enter the code instead"
         // off the first level, which did not scroll. It scrolls now: one ScrollView that fills the viewport (the spacers keep
         // the roomy look on a tall screen), and the two buttons stay inside the scrolled column.
@@ -119,16 +107,8 @@ public final class ShellWiringTest {
         check(!bar.contains("setMaxLines(") && !bar.contains("LayoutParams(-1, px(density, 52))") && bar.contains("row.setMinimumHeight(px(density, 52));") && bar.contains("row.setBaselineAligned(false);"), "the update line shows its whole sentence and keeps 52 dp for short ones");
         String gradle = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/build.gradle")), StandardCharsets.UTF_8);
         String build = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "build.ps1")), StandardCharsets.UTF_8);
-        check(gradle.contains("assets.srcDir('build/generated/tour')") && build.contains("'app/build/generated/tour/tour.html'") && build.contains("apps/desktop/scripts/tour-page.mjs") && build.contains("'assets/tour.html'"), "build.ps1 bundles the page into the assets and a release checks it");
         check(gradle.contains("assets.srcDir('build/generated/ui')") && build.contains("@('scripts/build.mjs', '--only', 'ui')") && build.contains("'app/build/generated/ui'")
                 && build.contains("(Join-Path $uiAssets 'ui')") && build.contains("'assets/ui/index.html'"), "build.ps1 bundles the interface as assets/ui and a release checks its index.html");
-        // Volume up + down together on the page: the feedback cell's press, one key alone the volume.
-        check(main.contains("@Override public boolean dispatchKeyEvent(KeyEvent event)") && main.contains("volume.key(code == KeyEvent.KEYCODE_VOLUME_UP ? VolumePair.UP : VolumePair.DOWN,"), "the activity reads both volume keys first");
-        check(main.contains("if (port == null || !pageUp || setup) { volumeStep(volume.reset()); return super.dispatchKeyEvent(event); }"), "only on the page; elsewhere the keys stay Android's");
-        check(main.contains("adjustSuggestedStreamVolume(step.volume > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)"), "a single key changes the volume as Android would");
-        check(main.contains("port.feedback(step.feedback > 0)") && main.contains("keys.postDelayed(() -> volumeStep(volume.expired(SystemClock.uptimeMillis())), step.waitMs)"), "the pair tells the page; the wait runs out on the main thread");
-        check(main.contains("if (!focused) volumeStep(volume.reset());"), "losing the keyboard lets a held pair go");
-        check(port.contains("put(\"t\", \"feedback\").put(\"down\", down)"), "the page's message {t:'feedback', down}");
         System.out.println(assertions + " shell wiring assertions passed.");
     }
 

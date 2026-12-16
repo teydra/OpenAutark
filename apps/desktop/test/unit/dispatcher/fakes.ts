@@ -36,7 +36,7 @@ export class FakeExecutor {
           if (call.done) return;
           call.done = true;
           this.running--;
-          resolve({ runId: request.runId, status: 'done', idle: true, ...outcome });
+          resolve({ runId: request.runId, status: 'done', ...outcome });
         },
       };
       this.calls.push(call);

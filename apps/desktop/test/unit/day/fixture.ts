@@ -37,8 +37,10 @@ export class FakeCalendar implements CalendarService {
   }
 
   list(ownerId: string, from: number, to: number): CalendarList {
-    return { events: this.events.filter((e) => e.ownerId === ownerId && e.startAt < to && e.endAt > from), tasks: [], agentRuns: [], tz: BERLIN, staleSources: [...this.stale] };
+    return { events: this.events.filter((e) => e.ownerId === ownerId && e.startAt < to && e.endAt > from), tasks: [], tz: BERLIN, staleSources: [...this.stale] };
   }
+
+  create(): CalendarEvent { throw new WorkforceError('unavailable', 'not in the fake'); }
 
   add(): Promise<{ event: CalendarEvent }> { return Promise.reject(new WorkforceError('unavailable', 'not in the fake')); }
 
@@ -71,7 +73,6 @@ export function fakeSources(sources: CalendarSource[]): CalendarSources & { sync
   return {
     syncs,
     list: () => sources,
-    listWithRooms: () => sources,
     addIcs: () => Promise.reject(new Error('no')),
     update: () => { throw new Error('no'); },
     remove: () => Promise.reject(new Error('no')),
@@ -91,7 +92,6 @@ export function fakeSources(sources: CalendarSource[]): CalendarSources & { sync
     putMeeting: () => Promise.reject(new Error('no')),
     removeMeeting: () => Promise.reject(new Error('no')),
     replyMeeting: () => Promise.reject(new Error('no')),
-    freeBusy: async (_owner: string, addresses: readonly string[]) => addresses.map((address) => ({ address, unknown: 'no' })),
   };
 }
 

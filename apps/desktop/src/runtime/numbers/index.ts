@@ -24,6 +24,7 @@ import type { DeviceEntry, Numbers, Renumbered } from './types.ts';
 
 export type { DeviceEntry, Numbers, Renumbered, UserEntry } from './types.ts';
 export { numberMissing } from './ensure.ts';
+export { selfNumbers } from './store.ts';
 export { mergeNumbers } from './merge.ts';
 export { LEGEND_DEVICES, LEGEND_USERS } from './legend.ts';
 
@@ -39,6 +40,12 @@ type Announce = (list: 'users' | 'devices', n: number) => void;
  */
 const wired = new WeakMap<Db, { stampIds: boolean; announce: Announce }>();
 const announceIn = (db: Db, list: 'users' | 'devices', n: number | undefined): void => { if (n !== undefined) wired.get(db)?.announce(list, n); };
+
+/** The user number of the human with this record id (the owner's is 'human'); undefined for agents or missing entries. */
+export function humanNumberOf(db: Db, ref: string): number | undefined {
+  const entry = userByRef(db, ref);
+  return entry?.kind === 'human' ? entry.n : undefined;
+}
 
 /** The user number of a person or agent that comes in now (idempotent: one that has a number keeps it). */
 export function giveUser(db: Db, ref: string, kind: 'human' | 'ai', at: number): number {

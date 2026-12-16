@@ -102,43 +102,15 @@ async function finished(text: string, patch: { tools?: Array<{ name: string; cat
   return { h, outcome, mine, journaled };
 }
 
-test('finishTurn: the mark is on the outcome, the person reads the text without it, the journal keeps no mark', async () => {
-  const { outcome, mine, journaled } = await finished('Yes – all four are filed.\n\n<idle/>');
-  assert.equal(outcome.idle, true);
-  assert.deepEqual(mine, ['Yes – all four are filed.']);
-  assert.deepEqual(journaled, ['Yes – all four are filed.'], 'the journaled Answer (a part\'s result reads it) has no mark');
-  assert.equal(outcome.unanswered, undefined, 'answered');
-  assert.equal(outcome.worked, undefined, 'no call ran');
-  const plain = await finished('Yes – all four are filed.');
-  assert.equal(plain.outcome.idle, undefined, 'no mark, no idle');
+test('finishTurn: the person reads the text without the mark, the journal keeps none', async () => {
+  for (const [text, said] of [['Yes – all four are filed.\n\n<idle/>', 'Yes – all four are filed.'], ['ok<idle/>', 'ok']]) {
+    const { mine, journaled } = await finished(text);
+    assert.deepEqual(mine, [said]);
+    assert.deepEqual(journaled, [said], 'the journaled Answer (a part\'s result reads it) has no mark');
+  }
+  assert.deepEqual((await finished('<idle/>')).mine, [], 'a text of only the mark sends nothing');
 });
 
-test('finishTurn: "ok<idle/>" reaches the person as "ok" and ends the turn idle', async () => {
-  const { outcome, mine, journaled } = await finished('ok<idle/>');
-  assert.equal(outcome.idle, true);
-  assert.deepEqual(mine, ['ok']);
-  assert.deepEqual(journaled, ['ok']);
-});
-
-test('finishTurn: a text of only the mark sends nothing – the person\'s line stays unanswered (an open loop)', async () => {
-  const { h, outcome, mine } = await finished('<idle/>');
-  assert.deepEqual(mine, []);
-  assert.equal(outcome.idle, true);
-  assert.equal(outcome.unanswered, h.chat.id);
-});
-
-test('finishTurn: an effectful call is worked, a look is not; a call turn says so', async () => {
-  const wrote = await finished('Filed.', { tools: [{ name: 'tasks.update', category: 'think', native: false, ok: true }] });
-  assert.equal(wrote.outcome.worked, true);
-  const looked = await finished('Filed.', { tools: [{ name: 'Read', native: true, ok: true }] });
-  assert.equal(looked.outcome.worked, undefined);
-  const failed = await finished('Filed.', { tools: [{ name: 'Bash', native: true, ok: false }] });
-  assert.equal(failed.outcome.worked, undefined, 'a failed call did nothing');
-  const call = await finished('Filed.', { callId: 'call_1' });
-  assert.equal(call.outcome.call, true);
-});
-
-// 09.12.2026 (task 24.4.47): chat.send's text is read by the same stripIdle – the mark never reaches a chat.
 test('chat.send strips the idle mark from its text and posts the rest; a text of only the mark sends nothing', async () => {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));

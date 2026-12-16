@@ -1,8 +1,8 @@
 // 08.12.2026 – a model named without its provider is taken the way the router would run it (routing/pins.ts routeOrder).
 // Live: agents.split with model "Claude Fable 5.2" stored anthropic:claude-fable-5-2, the pay-per-use key that stands first
 // in the catalog, while the Claude Code plan had quota and paid use was off – both parts ran on another model. A plan with
-// quota comes first, a key only while paid use is allowed; a provider-qualified id stays as asked, and agents.split then
-// says which model that part really gets and why; models.list marks the same copy a split of that name runs on.
+// quota comes first, a key only while paid use is allowed. A provider-qualified id is stored as asked; its turns run that
+// model on whichever account takes it (routing/router.ts).
 // Owns: these assertions only. Never: a real engine, account or network.
 
 import { test } from 'node:test';
@@ -10,10 +10,10 @@ import assert from 'node:assert/strict';
 import { T0, account, agent, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
+import { RouterImpl } from '../../../src/runtime/routing/router.ts';
 import { splitTools } from '../../../src/runtime/tools/builtin/agents-split.ts';
 import { modelTools } from '../../../src/runtime/tools/builtin/models.ts';
 import { pinFor } from '../../../src/runtime/tools/builtin/agent-pin.ts';
-import { modelList } from '../../../src/runtime/routing/model-list.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { Account, Effort, EngineId } from '../../../src/shared/model/providers.ts';
 import { PARENT, CHAT, part, world } from './fixture.ts';
@@ -45,7 +45,8 @@ async function live(options: { paid?: boolean; used?: number } = {}) {
   h.engine('claude').lists.set('claude', [fable, { model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts }]);
   await h.catalog.refresh({ force: true });
   const w = world();
-  Object.assign(w.services, { catalog: h.catalog, accounts: h.accounts, settings: h.settings, clock: h.clock });
+  Object.assign(w.services, { catalog: h.catalog, accounts: h.accounts, settings: h.settings, clock: h.clock, engines: h.services.engines });
+  Object.assign(w.services, { router: new RouterImpl({ services: () => w.services }) });
   const stored = (model: string) => w.splits.create(w.ctx(), { goal: 'Book', parts: [part('A', { model })] }).splits[0];
   return { h, w, stored };
 }
@@ -71,15 +72,6 @@ test('agents.split_tell, model.set and agents.update name alike', async () => {
   assert.equal(((await pinFor(ctx, NAME)) as { pin?: string }).pin, PLAN, 'agents.update');
 });
 
-test('models.list marks a bare start model on the copy a split of that name runs on', async () => {
-  const { h, stored } = await live();
-  const me = agent('ag_ava', { modelPolicy: { pin: NAME } });
-  const text = modelList({ services: h.services, agent: me, mode: mode('chat'), includeUnavailable: true });
-  const marked = text.split('\n').filter((line) => line.includes('my start model') && line.includes(':claude-fable-5-2'));
-  assert.equal(marked.length, 1, text);
-  assert.ok(marked[0].includes(stored(NAME).model!) && marked[0].includes(PLAN), marked[0]);
-});
-
 test('paid use on: the plan still first while it has quota, the key once the plan is used up', async () => {
   assert.equal((await live({ paid: true })).stored(NAME).model, PLAN);
   assert.equal((await live({ paid: true, used: 100 })).stored(NAME).model, KEY);
@@ -89,7 +81,7 @@ test('paid use off and the plan used up: it stays the plan, which comes back –
   assert.equal((await live({ used: 100 })).stored(NAME).model, PLAN);
 });
 
-test('a provider-qualified id stays as asked, and agents.split says what that part really runs on and why', async () => {
+test('a part naming the key copy of a model runs that model on the plan: nothing to say', async () => {
   const { h, w } = await live();
   const me = agent('ag_ava');
   const ctx = {
@@ -101,7 +93,6 @@ test('a provider-qualified id stays as asked, and agents.split says what that pa
   const result = await split.run({ goal: 'Book', parts: [part('Key', { model: KEY }), part('Plan', { model: NAME }), part('Needs')] }, ctx);
   const text = (result.content[0] as { text: string }).text;
   const answer = JSON.parse(text) as { parts: Array<{ idx: number; instead?: string }> };
-  assert.equal(answer.parts[0].instead, `Asked for ${NAME} – only a pay-per-use key runs it while paid use is off. It will run on Claude Opus 5.5 (${OPUS}).`);
-  assert.deepEqual(answer.parts.slice(1).map((item) => item.instead), [undefined, undefined], 'nothing to say where a part runs as asked or names no model');
-  assert.deepEqual(w.splits.list({ agentId: 'ag_ava' })[0].splits.map((item) => item.model), [KEY, PLAN, 'chain']);
+  assert.deepEqual(answer.parts.map((item) => item.instead), [undefined, undefined, undefined], 'the same model on another account is what was asked for');
+  assert.deepEqual(w.splits.list({ agentId: 'ag_ava' })[0].splits.map((item) => item.model), [KEY, PLAN, undefined]);
 });

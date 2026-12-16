@@ -96,7 +96,7 @@ export async function sendWake(waker: Waker | undefined, record: DeviceRecord | 
   if (!record || !ownPc(record)) throw new WorkforceError('not_found', 'That PC is not one of your linked PCs.');
   const pub = record.caps.wakeKey;
   if (!pub) throw unavailable(`${record.name} runs an Autark that cannot be woken yet – start it there once.`, record.id);
-  if (!waker) throw unavailable('Waking goes through the meeting server, and this PC is not connected to one (Settings › Devices › Connection).', record.id);
+  if (!waker) throw unavailable('Waking goes through the meeting server, and this PC is not connected to one.', record.id);
   const fp = wakeFpOf(pub);
   const entry = (await waker.find(remoteIdOf(fp))).find((found) => found.fp === fp && found.pub === pub);
   if (!entry) throw unavailable(`${record.name} is not waiting at the meeting server – the PC is off or asleep, has no internet, or its app was not closed from the app.`, record.id);

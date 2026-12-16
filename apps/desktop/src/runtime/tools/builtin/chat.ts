@@ -17,14 +17,15 @@ import { CHAT_ID_PROPERTY, json, text } from '../types.ts';
 import { noteTurnRead, readThrough } from '../../chat/turn-reads.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { directPair, type Message } from '../../../shared/model/chat.ts';
-import { authorName, clip, defineTool, internal, resolveChat, viewTitle } from './util.ts';
+import { authorName, defineTool, internal, resolveChat, viewTitle } from './util.ts';
 import { chatUpdateTools } from './chat-update.ts';
 import { chatRoomTools } from './chat-rooms.ts';
 import { chatMessageTools } from './chat-messages.ts';
 import { chatSendTools } from './chat-send.ts';
-import { hitLines, readLines } from './chat-lines.ts';
+import { readLines } from './chat-lines.ts';
+import { searchChats } from './chat-search.ts';
 import { whole } from '../outputs.ts';
-import { CHAT_DAYS } from '../../context/ledger/window.ts';
+import { CHAT_DAYS } from '../../context/delta.ts';
 
 /** What one read shows at most; the rest is named with where it goes on. */
 export const READ_CHARS = 12_000;
@@ -116,7 +117,9 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
 
 const listChats = defineTool<{ search?: string }>({
   name: 'chat.list',
-  description: "Lists the chats I am in with id, title, members and open tasks. archived: off the person's list, work goes on; direct: my default 1:1; parentId: the chat above.",
+  // 3.4.46 (11.12.2026): a Manager read "not in my list" as "does not exist" and cancelled a colleague's reminder to the
+  // person's 1:1 with that colleague – ten runs over one chat id. The person has a 1:1 with each of us.
+  description: "Lists the chats I am in with id, title, members and open tasks – only mine: a colleague's chats, also each colleague's own 1:1 with the person, are real and not listed. archived: off the person's list, work goes on; direct: my default 1:1; parentId: the chat above.",
   inputSchema: { type: 'object', properties: { search: { type: 'string', description: 'Words of the title.' } }, additionalProperties: false },
   category: 'read',
   needs: {},
@@ -131,21 +134,6 @@ const listChats = defineTool<{ search?: string }>({
       ...(chat.archivedAt !== undefined ? { archived: true } : {}), ...(directPair(chat.settings, chat.members.filter((member) => !member.leftAt))?.includes(ctx.agent.id) ? { direct: true } : {}),
       members: chat.members.filter((member) => !member.leftAt).map((member) => (member.memberId === HUMAN_ID ? 'human' : `${authorName(ctx, member.memberId)} (${member.memberId})`)),
     })));
-  },
-});
-
-const searchChats = defineTool<{ query: string; chatId?: string; limit?: number }>({
-  name: 'chat.search',
-  description: 'Searches the messages of all my chats; each hit comes back as its chat line.',
-  inputSchema: { type: 'object', properties: { query: { type: 'string', minLength: 1 }, chatId: { type: 'string', description: 'One chat; default all of mine.' }, limit: { type: 'integer', minimum: 1, maximum: 50 } }, required: ['query'], additionalProperties: false },
-  category: 'read',
-  needs: {},
-  describe: (args) => internal(`Search chats for "${clip(args.query, 60)}"`),
-  async run(args, ctx) {
-    if (args.chatId) resolveChat(ctx, args.chatId, { read: true });
-    const hits = ctx.services.chats.search(args.query, { conversationId: args.chatId, memberId: ctx.agent.id, limit: args.limit ?? 10 });
-    if (!hits.length) return text('No matches.');
-    return text(hitLines(ctx, hits).join('\n'));
   },
 });
 

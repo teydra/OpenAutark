@@ -134,11 +134,10 @@ test('fences the person or a bridge wrote, and apps without todo=true, become no
 });
 
 
-test('a mini-app to-do keeps its widget: no "Show as…", its own icon, and todos.changeWidget refuses', async () => {
+test('a mini-app to-do keeps its widget and its own icon', async () => {
   const h = setup();
   await finish(h, VOICE_APP, 'run_1');
   const [todo] = h.tasks.todos();
-  assert.throws(() => h.tasks.changeWidget(todo.id, 'confirm'), /keeps its mini-app/);
   assert.deepEqual(appFrameAttrs(appWidgetOf(todo.widget)!), { todo: true, expand: false, permissions: ['microphone'], title: 'Voice take' },
     'the list frame is always a to-do, so wf.complete works there');
 });

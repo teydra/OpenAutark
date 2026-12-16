@@ -55,9 +55,8 @@ test('start(): step done and completed, the Manager\'s first chat and its first 
   const [line] = managerLines(h, conversationId, manager.id);
   assert.ok(line.seq > opener[0].seq, 'the greeting below it');
   assert.match(line.body, /^Hi Lena Hess, I'm your Manager – your right hand in Autark\./);
-  assert.match(line.body, /whatever stays open I decide myself/, 'every question is optional');
-  assert.match(line.body, /set up a team for each real area of it/, 'B-078 structure, one sentence since 07.12.2026');
-  assert.match(line.body, /If I should wait, just say so/);
+  assert.match(line.body, /Whatever stays open, I decide\./, 'every question is optional');
+  assert.match(line.body, /ideas for how your team or projects should be built/, 'B-078 structure, one clause since 14.12.2026');
   assert.equal(PASSIVE.test(line.body), false, `no passive or holding-back line: ${line.body}`);
   assert.equal(/\{\{|<!--/.test(line.body), false, 'no placeholder or maintainer note left');
 

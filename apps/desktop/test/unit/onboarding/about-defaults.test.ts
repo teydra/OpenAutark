@@ -1,5 +1,5 @@
 // What the About card preselects (ui/onboarding/first-run-model.ts aboutDefaults; 08.12.2026, task 3.1.83): a company in
-// its first ever run finds Secure and an unticked public library. An existing company keeps its mode and library setting:
+// its first ever run finds Secure and a ticked public library (CEO 14.12.2026). An existing company keeps its mode and library setting:
 // the settings' defaults are unchanged (a stored file without these keys reads as before), and "Set up team again" shows
 // what is in force, so Start writes neither.
 
@@ -52,12 +52,12 @@ function companyOnThisPc() {
   return { ...h, settings, onboarding };
 }
 
-test('a new company: Secure and an unticked public library are preselected, and Start writes them', () => {
+test('a new company: Secure and a ticked public library are preselected (CEO 14.12.2026), and Start writes Secure', () => {
   const h = companyOnThisPc();
   const fresh = h.settings.get(); // as the window gets it: filled with the defaults, so no key is ever missing
   assert.deepEqual([fresh.security?.mode, fresh.library?.publish], ['trust', true], 'the settings defaults are unchanged');
-  assert.deepEqual(aboutDefaults(fresh, h.chats.list()), { mode: 'secure', share: false });
-  assert.deepEqual(untouchedStart(fresh, h.chats.list()), { security: securityDefaults('secure'), library: { publish: false } });
+  assert.deepEqual(aboutDefaults(fresh, h.chats.list()), { mode: 'secure', share: true });
+  assert.deepEqual(untouchedStart(fresh, h.chats.list()), { security: securityDefaults('secure'), library: undefined }, 'sharing is the stored default already');
 });
 
 test('"Set up team again" keeps an existing company\'s mode and library setting, though its settings look like a new one\'s', () => {

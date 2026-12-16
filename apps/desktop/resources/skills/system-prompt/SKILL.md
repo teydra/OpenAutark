@@ -47,10 +47,9 @@ those who lead others, `{{^leads}}…{{/leads}}` one only for those who don't; `
 - The company's copy of How I work or the language: `texts.setCompany` (`id` `how` or `language`) or the file; the
   security texts in Trust AI mode by editing `security/trust/<topic>.md` when the person clearly wants it, in Secure mode
   only the person changes them in Settings › Security.
-- The team's language: Settings › AI chooses the standard – the team writes in the person's language (`same`) or
-  English inside the team (`english`), `settings.update` `{ "ai": { "language": "english" } }`. When neither fits, the
-  company's `prompts/language.md` in the person's words: "Maria reads German well but not every technical term; keep
-  those in English and explain them once."
+- The team's language: the standard is English inside the team and the person's language toward the person. When that
+  does not fit, the company's `prompts/language.md` in the person's words: "Maria reads German well but not every
+  technical term; keep those in English and explain them once."
 - A change reaches me – and every agent it concerns – in the next turn as changed lines; nothing restarts. When my
   context is folded next, the new text stands in my prompt whole.
 

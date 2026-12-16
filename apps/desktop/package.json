@@ -2,7 +2,7 @@
   "name": "autark",
   "productName": "Autark",
   "desktopName": "autark.desktop",
-  "version": "0.3.54",
+  "version": "0.3.60",
   "private": true,
   "description": "Local-first AI workforce: agents, chats, tasks and a calm to-do list",
   "author": "Teydra",
@@ -156,7 +156,12 @@
       "artifactName": "autark-linux-x64.${ext}",
       "category": "Office",
       "icon": "assets/icon.png",
-      "extraFiles": [{ "from": "resources/linux/com.teydralab.workforce.metainfo.xml", "to": "usr/share/metainfo/com.teydralab.workforce.metainfo.xml" }]
+      "extraFiles": [
+        {
+          "from": "resources/linux/com.teydralab.workforce.metainfo.xml",
+          "to": "usr/share/metainfo/com.teydralab.workforce.metainfo.xml"
+        }
+      ]
     },
     "deb": {
       "maintainer": "Teydra Lab <official@teydralab.com>",

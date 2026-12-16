@@ -61,6 +61,15 @@ export const KEY_GONE = 'The saved key is gone.';
 /** The same for a connection whose check found no key at all (engines/http/base.ts). */
 export const KEY_MISSING = 'Add an API key for this connection.';
 
+/**
+ * 11.12.2026: whether `account` is switched on and is one of the accounts that serve `model` (its provider; when the catalog names
+ * accounts, one of them). Signed-out, cooling or failing accounts still serve it – they come back; off ones do not. The one rule
+ * for "a model has an account": the router (routing/router.ts, pins.ts) and the composer's model chip both call it.
+ */
+export function servesModel(account: Pick<Account, 'id' | 'provider' | 'enabled' | 'state'>, model: Pick<ModelInfo, 'provider' | 'accounts'>): boolean {
+  return account.enabled && account.state !== 'disabled' && account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id));
+}
+
 /** The provider refused this connection's key: nothing helps but a new one (routing, the waiting banner and Settings say it). */
 export function keyRefused(account: { auth: string; state: string; checkMessage?: string }): boolean {
   return account.state === 'key_refused' && (account.auth === 'api_key' || account.auth === 'env');
@@ -136,8 +145,6 @@ export interface Account {
   /** #504: this PC's owner attested that the exact direct Anthropic key uses credits and cannot bill.
    * Effective read bit only. It is an attestation, not provider enforcement. */
   prepaidOnly?: boolean;
-  /** Anthropic refused an approved key for lack of credit. Block regardless of paid mode until owner reconfirms. */
-  prepaidCreditHeld?: true;
   /** 17.11.2026: a plan (Claude Code, Codex) whose owner allows the provider's extra usage once its window is used up (Claude
    *  "usage credits", ChatGPT "credits" – switched on at the provider, billed by it): routing keeps the account instead of
    *  waiting for the reset, behind every plan that has quota left (runtime/accounts/candidates.ts inOverage). Off until the
@@ -218,6 +225,11 @@ export interface ModelInfo {
   smarts?: number;
   /** 08.12.2026: Artificial Analysis' intelligence index (the daily model rating feed), beside our smarts; undefined when AA lists no such model. */
   aaIndex?: number;
+  /** Artificial Analysis intelligence at explicitly measured reasoning levels only. */
+  aaByEffort?: Partial<Record<Effort, number>>;
+  /** USD per Artificial Analysis Intelligence Index task, not the cost of a user's task. */
+  aaCostByEffort?: Partial<Record<Effort, number>>;
+  aaTaskCost?: number; // only for an AA row without a named effort
   /** 08.12.2026: our own practice line for the model ("Good for: … Not for: …", the priors' note). */
   note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */
@@ -238,10 +250,11 @@ export interface ModelInfo {
 
 /** Agent/chat level preference. Router stays inside these bounds. */
 export interface ModelPolicy {
-  pin?: string; // B-083: the agent's start model (undefined = chosen per task); its own model.set and its subconscious change a turn's model
+  pin?: string; // the agent's model, set by the person or itself (model.set); undefined = the company default, else the best connected
   /** B-083: who set the start model last and when (the agent reads it in "## Now"; a person's choice on the agent page names that person). */
   pinBy?: { name: string; at: number; self?: boolean };
   effort?: Effort; // fixed effort
+  account?: string; // the account the agent chose to run on (model.set); used while it can run the model
   floorTier?: ModelInfo['tier'];
   ceilingTier?: ModelInfo['tier'];
   costMode?: 'economy' | 'balanced' | 'best';
@@ -256,9 +269,9 @@ export interface RouteDecision {
   effort: Effort;
   category: string;
   reason: string; // short human-readable explanation ("video animation · Opus strongest prior")
-  by: 'pin' | 'rules' | 'decision-model' | 'fallback' | 'previous' | 'hint'; // 'hint' (SG): the chat's model suggestion, shared/model/model-guide.ts
+  by: 'pin' | 'rules' | 'decision-model' | 'fallback' | 'previous';
   alternatives: string[]; // next candidates (failover order)
-  /** B-083: the temperature this turn asks for (the agent's own request, else the person's suggestion in the chat); undefined = the model's own. */
+  /** B-083: the temperature this turn asks for (the agent's own request); undefined = the model's own. */
   temperature?: number;
 }
 
@@ -368,3 +381,7 @@ export const ACP_PLAN_PROVIDERS: readonly ProviderId[] = ['gemini-cli', 'antigra
 export function isAcpPlan(provider: ProviderId): boolean {
   return ACP_PLAN_PROVIDERS.includes(provider);
 }
+
+/** Providers without an OpenAI-compatible /audio/transcriptions (plans, CLIs, media-only APIs; Google's answers 404 there,
+ *  12.12.2026): their models hear, where they can, as a chat turn (runtime decision/listener.ts). */
+export const NO_TRANSCRIPTION: ReadonlySet<string> = new Set(['codex', 'claude', 'anthropic', 'google', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli', 'elevenlabs', 'fal']);

@@ -2,7 +2,7 @@
 // store (no intermediate buffer). Up to 60 new lines within CHAT_DAYS before the newest of them (owner 13.11.2026: "ein kleines
 // Limit von wie viel Kontext und ein Limit von wie alt … dahinter nicht mehr" – older ones are named with their range and
 // chat.read finds them by date), each under its label (render.ts lineLabel: chat, author, time, #seq); the agent's own
-// messages are skipped. Never a chat's history: what an agent knew of a chat is in its own record (agents/history-text.ts).
+// messages are skipped. Never a chat's history: what a turn without a session reads of the past is context/fresh-start.ts.
 // The agent's own streaming draft never shows, nor a colleague's silent live row (a background run: it holds no text).
 // D15: what the agent's live voice said in a call (its own call lines a realtime session or the talker wrote,
 // render.ts liveVoiceLine) always shows – "(my live voice said: …)", the newest MAX_VOICE_LINES – so the
@@ -20,9 +20,10 @@ import type { Message } from '../../shared/model/chat.ts';
 import { displayZone } from './time.ts';
 import { humanLabel, liveVoiceLine, renderMessages, type RenderContext } from './render.ts';
 import type { AttachmentTexts } from './attachments.ts';
-import { CHAT_DAYS } from './ledger/window.ts';
 
 export const DELTA_LIMIT = 60;
+/** How far back chat lines reach, counted from the newest one. */
+export const CHAT_DAYS = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** D15: at most this many of the agent's own live-voice lines in one delta (the newest). */
 export const MAX_VOICE_LINES = 12;
@@ -93,7 +94,7 @@ export function buildDelta(services: RuntimeServices, texts: AttachmentTexts, in
   // D15: the own lines the agent's live voice said in a call (the newest few) – what the person was told.
   const voiced = new Set(settled.filter((message) => own(message) && liveVoiceLine(message)).slice(-MAX_VOICE_LINES));
   const visible = settled.filter((message) => !own(message) || voiced.has(message));
-  const freshLines = renderMessages(ctx, visible, { texts, images: true, suggestions: true }); // the person's suggestion rides on their new lines (render.ts suggestionTag)
+  const freshLines = renderMessages(ctx, visible, { texts, images: true, fresh: true }); // the person's new lines arrive whole
   // Same for a message whose attached file text is still being extracted: the next delta
   // shows it again with the text (a native session would otherwise never receive it).
   if (freshLines.pendingSeq !== undefined) lastSeq = Math.min(lastSeq, freshLines.pendingSeq - 1);

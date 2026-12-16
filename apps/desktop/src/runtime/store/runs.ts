@@ -9,6 +9,8 @@
 // (written by store/run-cost.ts after the finish), so agents.runs and splits.list show a plan turn's notional cost.
 // Owns: SQL and row↔Run/RunItem mapping. Never: lifecycle rules or events (runs/journal.ts).
 
+import type { RunInitiatorCandidate } from '../contracts.ts';
+import { matchesRunInitiator } from './run-initiator.ts';
 import { json, toJson, type Db, type Row } from '../db/database.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { cleanOrigin, type Origin } from '../../shared/model/origin.ts';
@@ -111,13 +113,32 @@ export class RunRepo {
     return this.db.all('SELECT * FROM runs WHERE status = ?', [status]).map(toRun);
   }
 
+  /** Only a successful fresh INSERT can reach capture. The write transaction orders both statements
+   * strictly, even if the clock stands still or moves backwards. */
+  create(run: Run, candidate?: RunInitiatorCandidate): boolean {
+    return this.db.tx(() => {
+      if (!this.write(run, 'insert')) return false;
+      if (candidate && matchesRunInitiator(this.db, run.id, candidate, 'capture')) {
+        // Isolate optional metadata failures from the run itself.
+        try {
+          this.db.tx(() => this.db.run(
+            `UPDATE runs SET initiator_person_id = ?, initiator_message_id = ?, initiator_message_seq = ?, initiator_content_hash = ?
+             WHERE id = ? AND initiator_person_id IS NULL`,
+            [candidate.memberId, candidate.messageId, candidate.messageSeq, candidate.contentHash, run.id],
+          ));
+        } catch { /* leave the run unattributed */ }
+      }
+      return true;
+    });
+  }
+
+  /** Ordinary inserts and later saves never supply or change private attribution. */
   save(run: Run): void {
-    this.db.run(
-      `INSERT INTO runs (id, agent_id, conversation_id, task_id, trigger, engine, model, effort, account_id, device_id, status,
-         started_at, ended_at, input_tokens, output_tokens, cost_usd, error, summary, route, source, source_label, split_id, mail_origin,
-         cached_tokens, model_calls, cache_write_tokens)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET conversation_id = excluded.conversation_id, task_id = excluded.task_id,
+    this.write(run, 'upsert');
+  }
+
+  private write(run: Run, mode: 'insert' | 'upsert'): boolean {
+    const conflict = mode === 'insert' ? 'NOTHING' : `UPDATE SET conversation_id = excluded.conversation_id, task_id = excluded.task_id,
          engine = excluded.engine, model = excluded.model, effort = excluded.effort, account_id = excluded.account_id,
          device_id = excluded.device_id, status = excluded.status, started_at = excluded.started_at,
          ended_at = excluded.ended_at, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
@@ -125,7 +146,13 @@ export class RunRepo {
          cost_usd = excluded.cost_usd, error = excluded.error, summary = excluded.summary, route = excluded.route,
          mail_origin = CASE WHEN runs.source IS NULL THEN excluded.mail_origin ELSE runs.mail_origin END,
          source = COALESCE(runs.source, excluded.source), source_label = CASE WHEN runs.source IS NULL THEN excluded.source_label ELSE runs.source_label END,
-         split_id = COALESCE(runs.split_id, excluded.split_id)`,
+         split_id = COALESCE(runs.split_id, excluded.split_id)`;
+    return this.db.run(
+      `INSERT INTO runs (id, agent_id, conversation_id, task_id, trigger, engine, model, effort, account_id, device_id, status,
+         started_at, ended_at, input_tokens, output_tokens, cost_usd, error, summary, route, source, source_label, split_id, mail_origin,
+         cached_tokens, model_calls, cache_write_tokens)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO ${conflict}`,
       [
         run.id, run.agentId, nul(run.conversationId), nul(run.taskId), run.trigger, nul(run.engine), nul(run.model),
         nul(run.effort), nul(run.accountId), nul(run.deviceId), run.status, nul(run.startedAt), nul(run.endedAt),
@@ -134,7 +161,7 @@ export class RunRepo {
         run.origin?.mailProvenance || run.origin?.mailScope ? toJson({ mailProvenance: run.origin.mailProvenance, mailScope: run.origin.mailScope }) : null,
         nul(run.cachedTokens), nul(run.modelCalls), nul(run.cacheWriteTokens), // B-089, package C
       ],
-    );
+    ).changes === 1;
   }
 
   /** running → interrupted for runs a crashed process left behind. Returns the affected ids. */
@@ -181,6 +208,10 @@ export class RunItemRepo {
   }
 
   update(id: string, patch: { data?: Record<string, unknown>; effectStatus?: RunItem['effectStatus'] }): void {
+    if (patch.data !== undefined && patch.effectStatus !== undefined) {
+      this.db.run('UPDATE run_items SET data = ?, effect_status = ? WHERE id = ?', [toJson(patch.data), patch.effectStatus, id]);
+      return;
+    }
     if (patch.data !== undefined) this.db.run('UPDATE run_items SET data = ? WHERE id = ?', [toJson(patch.data), id]);
     if (patch.effectStatus !== undefined) this.db.run('UPDATE run_items SET effect_status = ? WHERE id = ?', [patch.effectStatus, id]);
   }

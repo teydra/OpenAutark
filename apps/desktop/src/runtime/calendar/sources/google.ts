@@ -26,7 +26,7 @@ import { GOOGLE_AUTH_URL, GOOGLE_REVOKE_URL, GOOGLE_TOKEN_HOST, GOOGLE_TOKEN_URL
 import { occurrenceOf, type GoogleTime } from './google-events.ts';
 import { HttpFailure } from './http.ts';
 import { withJoinLink } from './ics.ts';
-import { AccountConsent, AccountTokens, revokeToken, type OAuthClient, type OAuthPreset } from './oauth-account.ts';
+import { AccountConsent, AccountTokens, ReconnectNeeded, revokeToken, type OAuthClient, type OAuthPreset } from './oauth-account.ts';
 import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
 import type { SourceRecord } from './repo.ts';
 
@@ -68,6 +68,10 @@ export class GoogleCalendar implements SignInProvider {
     this.tokens = new AccountTokens({
       fetch: d.fetch, clock: d.s.clock, secrets: d.s.secrets, preset: GOOGLE_PRESET,
       client: (sourceId) => this.client(this.d.repo.state(sourceId).clientId),
+      current: (id, generation, secretId) => {
+        const source = d.repo.get(id);
+        return source?.generation === generation && source.secretId === secretId;
+      },
     });
     this.consent = new AccountConsent({ d, preset: GOOGLE_PRESET, tokens: this.tokens, client: (clientId) => this.client(clientId), describe: async (grant) => ({ state: { account: accountOfIdToken(grant.idToken, grant.clientId) } }), builtIn: (clientId) => clientId === builtInClients(d.env).googleClientId });
   }
@@ -104,13 +108,27 @@ export class GoogleCalendar implements SignInProvider {
 
   /** The API of a connected source (its access token from memory, renewed from the vault). */
   api(source: SourceRecord): GoogleApi {
-    return new GoogleApi(this.d.fetch, (fresh) => this.tokens.access(source.id, source.secretId ?? '', fresh), () => this.d.writer.enter(this.d.repo.get(source.id) ?? source));
+    const secretId = source.secretId ?? '';
+    return new GoogleApi(this.d.fetch, async (fresh, send) => {
+      try {
+        const token = await this.tokens.access(source.id, secretId, fresh, source.generation);
+        this.tokens.check(source.id, secretId, source.generation);
+        return send(token);
+      } catch (error) {
+        // Even callers that wrap a failed request (e.g. ambiguous mirror creation) must lose the grant.
+        if (error instanceof ReconnectNeeded) {
+          if (!this.invalidate(source)) throw new WorkforceError('conflict', 'Calendar connection changed.');
+          this.d.changed();
+        }
+        throw error;
+      }
+    }, () => this.d.writer.enter(this.d.repo.get(source.id) ?? source));
   }
 
   /** Whether Google granted the app calendar (to-do blocks) for this source. */
   canWriteScope(source: SourceRecord): boolean {
     const scopes = this.d.repo.state(source.id).scopes;
-    return scopes === undefined || scopes.includes(SCOPE_APP_CALENDAR);
+    return !!source.generation && (scopes === undefined || scopes.includes(SCOPE_APP_CALENDAR));
   }
 
   /** Opens the consent in the browser; the source appears (or is renewed) once the person agreed there. */
@@ -157,7 +175,8 @@ export class GoogleCalendar implements SignInProvider {
     const scopes = this.d.repo.state(source.id).scopes;
     if (scopes && !scopes.includes(SCOPE_EVENTS_OWNED)) return 'Google Calendar was connected without permission to write events. Connect it again to allow it.';
     const writer = this.d.writer.canWrite(source); // one PC writes to a Google account (calendar/writer.ts)
-    return writer.ok ? undefined : writer.reason;
+    if (!writer.ok) return writer.reason;
+    return source.generation ? undefined : 'Connect Google Calendar again.';
   }
 
   /** Creates an event in the person's main calendar, or changes the one `row` is the copy of; Google sends the invitations. */
@@ -193,12 +212,20 @@ export class GoogleCalendar implements SignInProvider {
     return occurrenceOf(await api.patchEvent('primary', row.externalId, { attendees }, { sendUpdates: 'all' }), this.d.zone());
   }
 
-  /** Removing the connection: the token leaves memory and Google is told to drop the sign-in (best effort). */
+  invalidate(source: SourceRecord): boolean {
+    if (!source.generation || !this.d.repo.invalidateGoogle(source, 'Google sign-in expired. Connect again.', this.d.s.clock.now())) return false;
+    this.tokens.forget(source.generation);
+    return true;
+  }
+
+  /** Removing the connection: invalidate locally before waiting for a best-effort revoke. */
   async disconnect(source: SourceRecord): Promise<void> {
-    this.tokens.forget(source.id);
+    const invalidated = source.generation && this.invalidate(source);
+    if (!invalidated && !this.d.repo.googleRemovalCurrent(source)) return;
+    this.consent.stop();
     if (!source.secretId) return;
     const token = await this.tokens.refreshToken(source.secretId);
-    if (token) await revokeToken(this.d.fetch, GOOGLE_PRESET, token);
+    if (token && this.d.repo.googleRemovalCurrent(source)) await revokeToken(this.d.fetch, GOOGLE_PRESET, token);
   }
 
   stop(): void {

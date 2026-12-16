@@ -25,7 +25,7 @@ import { threadKey } from '../../../shared/model/origin.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { SPLIT_LIMITS, SPLIT_TERMINAL, TOLD_ORIGIN, type Split, type SplitGroupView, type SplitView } from '../../../shared/model/splits.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
-import { coalesceKey } from '../../splits/gather.ts';
+import { noteKey } from '../../splits/gather.ts';
 import { TEMPERATURE_MAX } from '../../splits/validate.ts';
 import { TOLD_ITEM } from '../../splits/results.ts';
 import { clip, defineTool, internal } from './util.ts';
@@ -52,7 +52,7 @@ export function myGroup(ctx: ToolContext, groupId?: string): SplitGroupView | un
   return mine.find((group) => group.thread === thread) ?? mine[0];
 }
 
-const DESCRIPTION = 'Talks with my split parts while they work, steers or stops them. From a part, a note wakes my origin for a whole turn – or rides in the call that waits for me – so I send one when I need its answer to go on; what I found goes in my last words.';
+const DESCRIPTION = 'Talks with my split parts while they work, steers or stops them. From a part, a note wakes my origin for a whole turn – or ends its wait with my note – so I send one when I need its answer to go on; what I found goes in my last words.';
 
 /**
  * A note for my origin: it rides in the result of the call that waits for me (decision 10) – else the origin's running
@@ -62,7 +62,7 @@ async function toOrigin(ctx: ToolContext, group: SplitGroupView, note: string): 
   const { dispatcher, wakes, splits } = ctx.services;
   if (ctx.split && splits?.tellWaiting?.(ctx.split.splitId, note)) return 'my origin reads it in the result of the call it waits in';
   const wake = () => wakes.wake({
-    agentId: ctx.agent.id, reason: 'child', note, coalesceKey: coalesceKey(group.id),
+    agentId: ctx.agent.id, reason: 'child', note, coalesceKey: noteKey(group.id),
     ...(group.conversationId ? { conversationId: group.conversationId } : {}), ...(group.taskId ? { taskId: group.taskId } : {}),
     ...(group.origin ? { origin: group.origin } : {}),
   });

@@ -9,7 +9,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { TaskRepo } from '../../../src/runtime/tasks/repo.ts';
 import { compared, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
-import { hashOf } from '../../../src/runtime/devices/sync/units.ts';
+import { hashOf } from '../../../src/runtime/devices/sync/feed.ts';
 import { ownerOf, type Task } from '../../../src/shared/model/tasks.ts';
 import { toTask } from '../../../src/shared/model/from-row.ts';
 
@@ -35,7 +35,7 @@ test('migration 131: the person\'s tasks lose the id \'human\' and keep their pl
   index('task_behind', 'an older state');
 
   assert.equal(toTask(raw('task_known')).assigneeId, undefined, 'read as the person\'s before and after');
-  migrate(db);
+  migrate(db, { until: 131 }); // the old unit index goes with a later migration (142)
 
   assert.equal(raw('task_known').assignee_id, null);
   assert.equal(unit('task_known'), syncHash('task_known'), 'the rewrite is no new change');

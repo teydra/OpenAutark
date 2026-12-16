@@ -65,7 +65,7 @@ function pushKind(s: RuntimeServices): Kind {
     listen: (changed: Changed) => {
       const look = () => {
         try {
-          const known = s.db.all<{ key: string }>("SELECT key FROM sync_units WHERE kind = 'push' AND gone = 0").map((row) => row.key);
+          const known = s.db.all<{ id: string }>("SELECT id FROM feed WHERE kind = 'push' AND gone = 0").map((row) => row.id);
           for (const endpoint of new Set([...ownSubs(s).keys(), ...known])) changed('push', endpoint, !ownRow(endpoint) && !held(endpoint));
         } catch (error) {
           s.log.warn('push subscriptions not looked at', { error: errorText(error) });

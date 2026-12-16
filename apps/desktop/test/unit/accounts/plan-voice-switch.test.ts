@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canPlanVoice, PLAN_VOICE_HINT, PLAN_VOICE_LABEL, planVoiceOffLine, planVoiceSwitchName } from '../../../src/shared/model/plan-voice.ts';
 import type { Account, AccountState } from '../../../src/shared/model/providers.ts';
-import { accountUsable, isUsableState } from '../../../src/shared/model/plan-roles.ts';
+import { accountUsable } from '../../../src/shared/model/plan-roles.ts';
 import { engineCandidates } from '../../../src/runtime/calls/voice/engine-choice.ts';
 
 test('canPlanVoice: only a Codex plan login (ChatGPT sign-in) – not an OpenAI key, not another plan', () => {
@@ -35,13 +35,13 @@ test('the voice offer without a usable plan says what is really missing, and whe
   };
   const login = { id: 'acc_codex', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', priority: 1, home: true };
   assert.equal(whyWith([]), 'needs a ChatGPT plan login in Settings › Models');
-  assert.equal(whyWith([{ ...login, planVoice: false }]), `turn on "${PLAN_VOICE_LABEL}" at your ChatGPT plan in Settings › Models`);
+  assert.equal(whyWith([{ ...login, planVoice: false }]), `turn on "${PLAN_VOICE_LABEL}" in Settings › Models`);
   // the switch is on but the login itself is off: never "turn on" a switch that is already on
-  assert.equal(whyWith([{ ...login, planVoice: true, enabled: false }]), 'Live voice can\'t run while this ChatGPT account is switched off – switch the account on.', 'the menu says it in the switch row\'s own words');
+  assert.equal(whyWith([{ ...login, planVoice: true, enabled: false }]), 'Live voice can\'t run while this ChatGPT account is switched off – switch it on under Models.', 'the menu says it in the switch row\'s own words');
   assert.equal(whyWith([{ ...login, planVoice: true, state: 'needs_login' }]), 'Live voice can\'t run while this ChatGPT account is signed out – sign in again.');
   // the paid voices point to where they go on – Settings › Voice does not exist
   const paid = engineCandidates({ accounts: [], realtime: 'off', mayBill: () => false, liveOn: () => 0 }).find((entry) => entry.offer.id === 'gpt-live');
-  assert.equal(paid?.offer.why, 'paid voices are off – pick one at Voice in Settings › Models');
+  assert.equal(paid?.offer.why, 'paid voices are off – ask the AI to allow paid use');
 });
 
 // 11.12.2026 (task 21.1.104, Sara on 0.3.53): the Live switch row says in one plain line why it is off, read from the rule the offer uses
@@ -64,14 +64,7 @@ test('the Live switch row says why it is off exactly when the voice offer is not
   }
   assert.equal(rows, 16);
   assert.equal(planVoiceOffLine({ enabled: false, state: 'ok' }), undefined, 'a switch that is off explains itself');
-  assert.equal(planVoiceOffLine({ enabled: false, state: 'ok', planVoice: true }), 'Live voice can\'t run while this ChatGPT account is switched off – switch the account on.');
+  assert.equal(planVoiceOffLine({ enabled: false, state: 'ok', planVoice: true }), 'Live voice can\'t run while this ChatGPT account is switched off – switch it on under Models.');
   assert.equal(planVoiceOffLine({ enabled: true, state: 'needs_login', planVoice: true }), 'Live voice can\'t run while this ChatGPT account is signed out – sign in again.');
   assert.match(planVoiceOffLine({ enabled: true, state: 'unreachable', planVoice: true })!, /does not work on this PC/);
-});
-
-test('a plan account held back for prepaid credit is still usable for a call – isUsableState adds only that (21.1.104)', () => {
-  const account = { enabled: true, state: 'ok', prepaidCreditHeld: true } as Account;
-  assert.equal(accountUsable(account), true);
-  assert.equal(isUsableState(account), false);
-  assert.equal(isUsableState({ ...account, prepaidCreditHeld: undefined }), true);
 });

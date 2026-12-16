@@ -62,7 +62,7 @@ export function deviceLines(devices: readonly DeviceFact[], homes: readonly Comm
     }
     if (fact.state === 'waiting') return line('waits', `${name}: waiting${since(fact)} – ${fact.kind === 'pc' ? 'work for it waits until it is back' : 'it links again when it is on'}`);
     if (fact.state === 'outdated') {
-      return line('needs you', `${name}: outdated${since(fact)} – runs ${fact.version ? `Autark ${fact.version}` : 'an older Autark'}, below the version floor, and links only for its update; update it (Settings › Devices › Update, or on that PC)`);
+      return line('needs you', `${name}: outdated${since(fact)} – runs ${fact.version ? `Autark ${fact.version}` : 'an older Autark'}, below the version floor, and links only for its update; update it on that PC (Settings › About)`);
     }
     return line('ok', `${name}: removed${since(fact)}`);
   });

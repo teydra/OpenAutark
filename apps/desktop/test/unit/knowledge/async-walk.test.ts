@@ -1,4 +1,4 @@
-// knowledge.list, memory.write and the word search walk a whole scope with the event loop free (at 100,000 files a sync walk
+// knowledge.list and the word search walk a whole scope with the event loop free (at 100,000 files a sync walk
 // stops the app), and the async walk finds what the sync one finds: entries only, newest first.
 // Owns: these assertions only. Never: real models.
 
@@ -12,7 +12,6 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { MemoryTree } from '../../../src/runtime/knowledge/memory-tree.ts';
 import { ManualClock } from '../fakes.ts';
-import { memoryTools } from '../../../src/runtime/tools/builtin/memory.ts';
 import { readTextAsync, readText } from '../../../src/runtime/root/text-doc.ts';
 
 const FILES = 240;
@@ -40,32 +39,19 @@ async function turnsDuring<T>(work: () => Promise<T>): Promise<{ turns: number; 
   return { turns, result };
 }
 
-test('knowledge.list and its kinds leave the event loop free', async (t) => {
+test('knowledge.list leaves the event loop free', async (t) => {
   const w = world(t);
   const list = await turnsDuring(() => w.store.list({ scope: 'global', limit: 500 }));
   assert.equal(list.result.length, FILES);
   assert.ok(list.turns > 20, `the loop came round ${list.turns} times`);
-  const kinds = await turnsDuring(() => w.store.kinds());
-  assert.deepEqual(kinds.result, ['fact']);
-  assert.ok(kinds.turns > 20, `the loop came round ${kinds.turns} times`);
 });
 
-test('the word search without an embedder leaves the event loop free', async (t) => {
+test('the search leaves the event loop free', async (t) => {
   const w = world(t);
-  const found = await turnsDuring(() => w.store.search({ text: 'Nummer 17 Angebot', limit: 5 }));
+  const found = await turnsDuring(() => w.store.search('Nummer 17 Angebot', 5, { agentId: 'ag_a' }));
   assert.equal(found.result.length, 5);
   assert.ok(found.turns > 20, `the loop came round ${found.turns} times`);
 });
-
-test('memory.write leaves the event loop free', async (t) => {
-  const w = world(t);
-  const write = memoryTools.find((tool) => tool.name === 'memory.write')!;
-  const ctx = { services: { knowledge: w.store, clock: new ManualClock() }, agent: { id: 'ag_a' }, runId: 'run_1' } as never;
-  const saved = await turnsDuring(() => write.run({ folder: 'company', title: 'Neu', text: 'Etwas ganz Neues.' }, ctx));
-  assert.equal((saved.result.structured as { outcome: string }).outcome, 'created');
-  assert.ok(saved.turns > 20, `the loop came round ${saved.turns} times`);
-});
-
 test('the async walk finds what the sync one finds: entries only, newest first, a cut list keeps the newest', async (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'wf-memory-walk-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

@@ -1,7 +1,7 @@
 // The `providers` section of settings.json: one entry per API connection, the one place a connection is written down
 // (the person's form, an agent and a text editor write the same thing; the accounts table keeps only state and limits).
 //   "deepinfra": { "name": "DeepInfra", "protocol": "openai-chat", "url": "https://…", "key": "secret://<id>",
-//                  "models": ["extra-model", { "id": "x", "uses": ["embeddings"] }] }
+//                  "models": ["extra-model", { "id": "x", "uses": ["image"] }] }
 // The entry's id is the account's id, and a value "deepinfra:model" names that account. Protocols: how the server is
 // spoken to; a known address (shared/model/providers-connect.ts) keeps its service's own provider and quirks, and an id of
 // that table may leave out what the table knows. `models` adds to what the server lists, and `uses` says what a model is
@@ -122,7 +122,7 @@ export function entryProblem(id: string, value: unknown): string | undefined {
   for (const model of (entry.models ?? []) as unknown[]) {
     const item = typeof model === 'string' ? { id: model } : model as ProviderModelEntry | null;
     if (typeof item?.id !== 'string' || !/^[^\s\u0000-\u001f]{1,200}$/.test(item.id)) return `${id}.models: a model name without spaces, or { "id": … }`;
-    if (item.uses !== undefined && (!Array.isArray(item.uses) || item.uses.some((use) => !MODEL_USES.includes(use)))) return `${id}.models: uses from ${MODEL_USES.join(', ')}`;
+    if (item.uses !== undefined && (!Array.isArray(item.uses) || item.uses.some((use) => !MODEL_USES.includes(use) && (use as string) !== 'embeddings' /* files of older versions */))) return `${id}.models: uses from ${MODEL_USES.join(', ')}`;
   }
   const connection = entryConnection(id, entry as ProviderEntry);
   return 'problem' in connection ? connection.problem : undefined;
@@ -137,7 +137,7 @@ export function modelOwner(account: Pick<Account, 'id' | 'provider'>, entries: P
 export function providerNotes(): string[] {
   const row = (service: ConnectService) => `  ${service.id} | ${service.base} | ${service.kind === 'media' ? 'its own (leave it out)' : protocolOfProvider(service.provider)}${service.keyPage ? ` | ${service.keyPage}` : ''}`;
   return [
-    'One entry per connection: "<id>": { "name": "…", "protocol": "…", "url": "…", "key": "secret://<id>", "models": ["extra", { "id": "x", "uses": ["embeddings"] }] }',
+    'One entry per connection: "<id>": { "name": "…", "protocol": "…", "url": "…", "key": "secret://<id>", "models": ["extra", { "id": "x", "uses": ["image"] }] }',
     'The id names the account: routing.<use> "<id>:<model>" takes that model on it, also one the server does not list. Skill ai-providers walks through it.',
     'An id of the table below may leave out its url and protocol. models adds names; uses says what a model is for when its name does not tell.',
     'Automatic routing respects the uses declared for each model – agent turns, decisions, media and realtime voice (an image key does not take agent turns); a use set to "<id>:<model>" takes that model all the same.',

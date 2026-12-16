@@ -5,15 +5,13 @@
 // reads the same everywhere through chat/live-text.ts doingText.
 // Owns: the per-chat and per-agent views of the running runs. Never: stores, keeps or guesses a working state of its own
 // (an agent works exactly while a run of it runs; nothing stays "working" once the runtime's list says otherwise).
-// 04.12.2026: the five words of presence (Working · Not finished · Stuck · Free · Paused – shownPresence): the running runs plus
+// 04.12.2026: the four words of presence (Working · Not finished · Free · Paused – shownPresence): the running runs plus
 // the runtime's `open` list (agent.activity, idle/presence.ts); the same pure map for the Team page, the tree and the agent page.
-// Nobody is told of a stuck agent (DESIGN-2 §3): its tooltip says its check-ins ended.
 // 08.12.2026: the same list says whose work waits for an AI model, and on which tasks (heldTask) – the task lines say it from here.
 
 import { computed, signal } from '@preact/signals';
 import { runsFor, type AgentActivity } from '../../shared/model/runs.ts';
 import type { OpenWork } from '../../shared/api/events.ts';
-import { time } from './format.ts';
 import { activity } from './store.ts';
 
 const NONE: readonly AgentActivity[] = [];
@@ -67,45 +65,33 @@ export function heldTask(task: { id: string; assigneeId?: string }): boolean {
   return !!task.assigneeId && !!openByAgent.value.get(task.assigneeId)?.held?.taskIds.includes(task.id);
 }
 
-export type PresenceKey = 'working' | 'open' | 'stuck' | 'idle' | 'paused';
+export type PresenceKey = 'working' | 'open' | 'idle' | 'paused';
 
 /** What the person reads for each state. */
-export const PRESENCE_LABELS: Record<PresenceKey, string> = { working: 'Working', open: 'Not finished', stuck: 'Stuck', idle: 'Free', paused: 'Paused' };
+export const PRESENCE_LABELS: Record<PresenceKey, string> = { working: 'Working', open: 'Not finished', idle: 'Free', paused: 'Paused' };
 
 export interface ShownPresence { key: PresenceKey; label: string; tip?: string }
 
 /**
- * The agent's state in the five words: paused (the person's switch) · working (a running run) · stuck (stopped with work open
- * and did not go on) · not finished (stopped with work open) · free. A pure map of the runtime's lists – nothing is kept here.
- * `at` writes a clock time for "Autark asks again at …".
+ * The agent's state in the four words: paused (the person's switch) · working (a running run) · not finished (stopped with
+ * work open) · free. A pure map of the runtime's lists – nothing is kept here.
  */
-export function shownPresence(agent: { status: string }, working: boolean, open: OpenWork | undefined, at?: (ms: number) => string): ShownPresence {
+export function shownPresence(agent: { status: string }, working: boolean, open: OpenWork | undefined): ShownPresence {
   if (agent.status === 'paused') return { key: 'paused', label: PRESENCE_LABELS.paused };
   if (working) return { key: 'working', label: PRESENCE_LABELS.working };
   if (open?.held) return { key: 'open', label: PRESENCE_LABELS.open, tip: `Waiting for an AI model. ${open.held.why}` };
-  if (open?.stuck !== undefined) return { key: 'stuck', label: PRESENCE_LABELS.stuck, tip: 'Stopped with work open and did not go on. Its check-ins ended.' };
-  if (open) {
-    const again = open.nextLookAt !== undefined && at ? ` Autark asks again at ${at(open.nextLookAt)}.` : '';
-    return { key: 'open', label: PRESENCE_LABELS.open, tip: `Stopped with work open.${again}` };
-  }
+  if (open) return { key: 'open', label: PRESENCE_LABELS.open, tip: 'Stopped with work open.' };
   return { key: 'idle', label: PRESENCE_LABELS.idle };
 }
 
 /** The agent's state now, from the signals above. */
 export function presenceOfAgent(agent: { id: string; status: string }): ShownPresence {
-  return shownPresence(agent, isWorking(agent.id), openByAgent.value.get(agent.id), time);
+  return shownPresence(agent, isWorking(agent.id), openByAgent.value.get(agent.id));
 }
 
-/** The Team headline's extra words: "2 not finished · 1 stuck" ('' with none); agents that work or are paused count as such. */
+/** The Team headline's extra words: "2 not finished" ('' with none); agents that work or are paused count as such. */
 export function openHeadline(agents: ReadonlyArray<{ id: string; status: string; archivedAt?: number }>, working: (agentId: string) => boolean, open: readonly OpenWork[]): string {
   const left = new Map(open.map((entry) => [entry.agentId, entry]));
-  let notFinished = 0;
-  let stuck = 0;
-  for (const agent of agents) {
-    if (agent.archivedAt) continue;
-    const key = shownPresence(agent, working(agent.id), left.get(agent.id)).key;
-    if (key === 'open') notFinished++;
-    else if (key === 'stuck') stuck++;
-  }
-  return [notFinished ? `${notFinished} not finished` : '', stuck ? `${stuck} stuck` : ''].filter(Boolean).join(' · ');
+  const notFinished = agents.filter((agent) => !agent.archivedAt && shownPresence(agent, working(agent.id), left.get(agent.id)).key === 'open').length;
+  return notFinished ? `${notFinished} not finished` : '';
 }

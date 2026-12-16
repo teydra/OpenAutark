@@ -4,9 +4,9 @@
 // over the end of the pane's tab strip, which keeps their room free; fixed 32 px cells in both states, so nothing
 // beside them moves.
 // Owns: sidebar/workspace toggles, the workspace and feedback cells. Never: view content, the pane itself or
-// the feedback menu.
+// the feedback page.
 
-import { FeedbackButton } from '../feedback/FeedbackButton.tsx';
+import { FeedbackButton } from '../feedback/cell.tsx';
 import { IconButton } from '../lib/ui.tsx';
 import { preferences, updatePreferences } from '../lib/store.ts';
 import { comboLabel } from '../lib/hotkeys.ts';

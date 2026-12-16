@@ -105,7 +105,7 @@ test('FX1 H5 and REVIEW-2 12: a security text goes out only while it is the app\
   assert.equal(new KvRepo(a.h.db).get<{ sha: string }>('sync.files', 'security/trust/publish.md')?.sha, createHash('sha256').update('I post drafts only.\n').digest('hex'));
 
   topics.reconcile(); // Trust AI mode takes a Trust text over
-  a.sync.engine.online(b.id); // the next link-up looks at every root again
+  a.sync.core.online(b.id); // the next link-up looks at every root again
   await until(async () => await read(b.data, 'security/trust/general.md') !== undefined);
   assert.equal(await read(b.data, 'security/trust/general.md'), 'Ask me about everything.\n');
   assert.equal(securityTopics(b.h.services).isAccepted('security/trust/general.md', 'Ask me about everything.'), true, 'accepted where it landed');
@@ -132,7 +132,7 @@ test('where Windows refuses the rename the pulled file is copied over; a pull th
   assert.equal(await read(b.data, 'agents/ag_1/agent.json'), '{"name":"Mara"}', 'the engine sent it again, and the copy put it in place');
   assert.deepEqual((await readdir(path.join(b.data, 'agents/ag_1'))).filter((name) => name.endsWith('.tmp')), [], 'no temp file stays');
   await settled();
-  assert.equal(b.sync.engine.holes.size, 0, 'nothing left out');
+  assert.deepEqual(new KvRepo(b.h.db).get<{ retry: unknown[] }>('sync.pos', 'dev_a')?.retry, [], 'nothing left to ask for again');
 });
 
 test('B-087: a file saved here while its pull ran stays and goes back; the same bytes written again later are no new version', async (t) => {
@@ -150,14 +150,14 @@ test('B-087: a file saved here while its pull ran stays and goes back; the same 
   // B saves (its watcher has not looked yet) while A's change is on its way: B's file stays – the later writer – and goes back.
   await writeFile(path.join(b.data, 'agents/ag_1/agent.json'), '{"name":"Mara on B"}');
   await put(a.data, 'agents/ag_1/agent.json', '{"name":"Mara on A"}', OLD);
-  a.sync.engine.online(b.id); // A's link-up looks again and sends its change; B finds its own save first
+  a.sync.core.online(b.id); // A's link-up looks again and sends its change; B finds its own save first
   await until(async () => await read(a.data, 'agents/ag_1/agent.json') === '{"name":"Mara on B"}');
   assert.equal(await read(b.data, 'agents/ag_1/agent.json'), '{"name":"Mara on B"}', 'the save here stays');
   assert.equal(await read(a.data, 'agents/ag_1/agent.json'), '{"name":"Mara on B"}', 'and went back');
 
   const before = unitCalls(net, 'file').length;
   await writeFile(path.join(a.data, 'agents/ag_1/agent.json'), '{"name":"Mara on B"}'); // the same bytes again, later
-  a.sync.engine.online(b.id);
+  a.sync.core.online(b.id);
   await settled();
   assert.equal(unitCalls(net, 'file').length, before, 'no new version');
 });

@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fixture, route, VIDEO_MODE } from './fixture.ts';
 import { Context } from '../../../src/runtime/context/service.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
-import { companyBlocks, setCompanyText } from '../../../src/runtime/texts/blocks.ts';
+import { agentPrompt, companyBlocks, setCompanyText } from '../../../src/runtime/texts/blocks.ts';
 
 const LINES = 'Opus leads; parts go to Codex while its week has quota.\nEvery invoice total is checked twice for {{user_name}}.';
 const SHOWN = 'Opus leads; parts go to Codex while its week has quota.\nEvery invoice total is checked twice for Alex.';
@@ -35,7 +35,7 @@ test('the company\'s own lines stand under How I work in the SYSTEM.md section, 
     assert.equal(block.level, 'company');
     assert.equal(readFileSync(path.join(t.data, 'prompts', 'company-how.md'), 'utf8'), `${LINES}\n`, 'one file, the store for every company text');
     const stable = t.stable();
-    const at = stable.indexOf(`## How we work here (Alex, Settings › AI)\n${SHOWN}`);
+    const at = stable.indexOf(`## How we work here (Alex)\n${SHOWN}`);
     assert.ok(at > stable.indexOf('# My SYSTEM.md'), 'inside my standing text');
     assert.ok(at > stable.indexOf('## Parts of me'), 'after the standard');
     assert.ok(at < stable.indexOf('## My environment'), 'before the environment');
@@ -63,5 +63,17 @@ test('Settings › AI lists the company texts in one order: How I work, the comp
   try {
     assert.deepEqual(companyBlocks(t.f.services).map((block) => block.id), ['how', 'company-how', 'language']);
     assert.throws(() => setCompanyText(t.f.services, 'identity', 'x'), /company-how/);
+  } finally { t.done(); }
+});
+
+test('an agent\'s profile lists the company\'s own lines right after How I work, as a company-wide text', () => {
+  const t = setup();
+  try {
+    setCompanyText(t.f.services, 'company-how', LINES);
+    Object.assign(t.f.services.paths, { data: t.data });
+    const blocks = agentPrompt(t.f.services, t.f.vid.id).blocks;
+    assert.deepEqual(blocks.slice(0, 3).map((block) => block.id), ['how', 'company-how', 'system']);
+    const own = blocks[1];
+    assert.deepEqual([own.level, own.levels, own.text], ['company', ['company'], LINES]);
   } finally { t.done(); }
 });

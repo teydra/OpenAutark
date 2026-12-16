@@ -17,7 +17,7 @@
 // (chat/addressed.ts; 15.11.2026 privacy fix: a colleague given a task in the person's chat had posted its closing text
 // there). Every final text (and a failed or stopped turn's partial text) is journaled as the run item 'Answer' (visibility
 // 'internal' when nothing of it reached a chat).
-// 09.12.2026 (task 3.4.32): a final text that is a written call (rebuild-text.ts writtenCall: "[ran …]", "<files.delete>…", its JSON)
+// 09.12.2026 (task 3.4.32): a final text that is a written call (engines/call-rules.ts writtenCall: "[ran …]", "<files.delete>…", its JSON)
 // is no answer – never posted; the person who waits gets one failed line with Retry (WRITTEN_CALL_LINE), the next turn MIMICKED_NOTE.
 // A turn the person stopped posts what it had written as a 'stopped' message (nothing when it wrote nothing); B-080: every
 // other interrupt (an important line, a shutdown) posts nothing, also with partial text – it stays in the run journal.
@@ -35,17 +35,14 @@
 // I am no member of) are keyed by the turn's thread. An interrupted run keeps why it was cut (its abort reason) as its error.
 // B-057 S9: a split's turn (plan.split) has no cursor, outage lines or ownership, no compaction pass; kept: its session under
 // `split:<id>`, the journal with its 'Answer', the cost on its parent agent; then the split service hears how it ended
-// (split-turn.ts). Unterbewusstsein v1 (14.11.2026): nothing of the subconscious runs after a turn.
+// (split-turn.ts).
 // B-083: the run names what the turn really ended on – its route after an in-turn switch – and its temperature; B-089: its
 // cached input, model calls and where the effort came from.
-// 04.12.2026 (idle mark, DESIGN B1): the outcome carries `idle` (the final text held the mark <idle/> – chatBlocks reads it,
-// so it never reaches a chat, a spoken answer or the journaled Answer), `worked` (an effectful call ran), `unanswered` (the
-// chat of the person's line the `silent` rule found unanswered – a text of only <idle/> counts as none) and `call`; the
-// dispatcher hands them to runtime/idle/turn-end.ts.
+// The mark <idle/> never reaches a chat, a spoken answer or the journaled Answer (chatBlocks).
 // Owns: those end-of-turn posts, repair notes, run status and outcome mapping.
 // Never: advances the cursor for failed/stopped turns (their input is delivered again), counts account limits,
 // sign-in/connection problems or user interrupts as model failures, lets a block that cannot become a to-do fail the turn
-// (logged), books a plan's notional cost as spend, or blocks the turn on the subconscious or a compaction.
+// (logged), books a plan's notional cost as spend, or blocks the turn on a compaction.
 
 import { isDeclined } from '../engines/shared.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -59,7 +56,7 @@ import { journalAnswer } from './publishing.ts';
 import { awaitedLine } from './awaited-line.ts';
 import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
 import { answeredAlready, MIMICKED_NOTE, silentNote, WRITTEN_CALL_LINE } from './net-repeat.ts';
-import { writtenCall } from '../engines/rebuild-text.ts';
+import { writtenCall } from '../engines/call-rules.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { sameFailure, stallLine } from './stall-watch.ts';
@@ -68,9 +65,9 @@ import { clockText, profileZone } from '../context/time.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { SessionStore } from './sessions.ts';
 import { recordTurn } from './native-turns.ts';
-import { recordStart } from './session-key.ts'; // S2
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
 import { forgetSent, recordSent } from './volatile-delta.ts'; // B-049 F6
+import { markApplied } from './compact.ts';
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
@@ -145,7 +142,6 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let finalMessage: Message | undefined;
   let wait: TurnOutcome['wait']; // Einfach-Runde 2 point 3: the wake goes back (dispatch-runs.ts)
   let paused = false; // an account outage: no failure, no line – the run is cut and its work goes on
-  let idle = false; // 04.12.2026: the final text held <idle/> (chatBlocks) – runtime/idle/turn-end.ts reads it
   let unanswered: string | undefined; // 04.12.2026: the person's line this turn left unanswered – an open loop
   // How far this turn's own chat reached the model (hadTo: a line only offered is read again); turn.lastSeq: the input that ran.
   const had = Math.max(turn.lastSeq, hadTo(request.control, conversationId, conversationId));
@@ -154,24 +150,18 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
 
   // Native session: keep it even for failed turns (the next turn resumes it with the same input).
   if (result.session && turn.engine.caps.sessions) {
-    // S2: a session that was there before its start record (accepted from an older version) takes this turn's prompt as its
-    // start only once a turn ran through on it, as its sent lines count; until then it keeps the key it was bound with. A session
-    // rebuilt in this turn is bound with this turn's key already: it has its start whatever the turn's end.
-    const unproven = turn.sessionStart !== undefined && stop !== 'done' && result.session.ref === turn.session?.ref && turn.session.promptKey !== turn.sessionStart.key;
     new SessionStore(services.db).save({
       agentId, conversationId: thread, engine: turn.engine.id, accountId: turn.account.id,
       ref: result.session.ref, generation: result.session.generation,
       cursorSeq: stop === 'done' ? Math.max(had, readTo) : plan.memberCursor,
       contextTokens: attempt.usage.contextTokens, model: turn.route.modelId, updatedAt: services.clock.now(),
-      promptKey: unproven ? turn.session?.promptKey ?? turn.promptKey : turn.promptKey, mode: plan.mode.key, // SES2: the prompt and tools this session runs with
+      promptKey: turn.promptKey, mode: plan.mode.key,
     });
     // Package C: the engine's running total of this session, kept with its binding – a session bound only now had no row to keep it in.
     if (attempt.costTotal?.ref === result.session.ref) new SessionStore(services.db).setCostTotal(agentId, thread, turn.engine.id, attempt.costTotal);
-    // S2: what this session holds from its start – written here, where its binding is saved, so a turn that ended without a
-    // session leaves the record of the session that still stands (agents/session-key.ts).
-    if (turn.sessionStart && !unproven) recordStart(services.db, { agentId, thread, engine: turn.engine.id }, turn.sessionStart, services.clock.now());
-    // The run's native turn on that session (a later rebuild that only sheds work can cut before it, agents/rebuild-revert.ts).
+    // The run's native turn on that session (a split's fork starts after it).
     if (result.session.turn) recordTurn(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, request.runId, result.session.turn, services.clock.now());
+    if (turn.foldAt && stop === 'done') markApplied(services.db, agentId, thread, turn.foldAt);
     if (result.compacted) forgetSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }); // B-049 F6: compacted by the engine – nothing certain
     else if (stop === 'done' && turn.volatileSent) recordSent(services.db, { agentId, conversationId: thread, engine: turn.engine.id }, result.session.ref, turn.volatileSent, services.clock.now());
   }
@@ -183,8 +173,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let answer = '';
   if (stop === 'done') {
     answer = result.text || attempt.streamed;
-    const { blocks, rest: written, idle: marked } = chatBlocks(answer, { final: true });
-    idle = marked;
+    const { blocks, rest: written } = chatBlocks(answer, { final: true });
     const mimicked = writtenCall(written, (name) => services.tools.get(name) !== undefined); // BEFUND §3 + 3.4.32: see the header
     const rest = mimicked ? '' : written;
     if (mimicked) { answer = WRITTEN_CALL_LINE; try { services.runs.item(request.runId, { kind: 'note', data: { writtenCall: mimicked, text: written.slice(0, 2000) }, effectStatus: 'none' }); } catch { /* journal is best effort */ } }
@@ -320,10 +309,9 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   }
 
   splitTurnEnded(services, plan, turn, request, attempt, status); // B-057: a split's end → the split service; the agent's own turn starts / gathers its groups
-  const worked = (attempt.tools ?? []).some(effectful); // 04.12.2026: a check-in turn that worked starts its count over
   return {
     runId: request.runId, status, messageId: finalMessage?.id, error: status === 'failed' || paused ? result.error?.message : undefined, ...(wait ? { wait } : {}),
-    ...(idle ? { idle: true } : {}), ...(worked ? { worked: true } : {}), ...(unanswered ? { unanswered } : {}), ...(plan.callId ? { call: true } : {}),
+    ...(unanswered ? { unanswered } : {}),
   };
 }
 

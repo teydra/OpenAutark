@@ -120,6 +120,19 @@ test('title: unnamed chat takes the first human message as title once; mentions 
   assert.equal(h.chats.messages(chat.id).at(-1)!.kind, 'status');
 });
 
+test('a line said in a call never names an untitled chat (3.4.61): the call room keeps its members\' names', () => {
+  const h = setup();
+  const room = h.chats.create({ agentIds: ['ag_tom', 'ag_mara'], createdBy: 'human' });
+  const call = { id: 'call_1', participant: 'device:desk', name: 'Desk' };
+  // as the call's voice stores the person's words, and as a device sends them (messages.send)
+  h.chats.send({ conversationId: room.id, body: 'Im Garten sitzt eine kleine Amsel.', authorId: 'human', silent: true, meta: { call: { ...call, voice: 'realtime' } } });
+  h.chats.send({ conversationId: room.id, body: 'Und sie singt.', authorId: 'human', meta: { call } });
+  assert.equal(h.chats.get(room.id)!.title, '');
+  assert.equal(chatTitleFor(h.services, room.id, 'human'), 'Mara, Tom');
+  h.chats.send({ conversationId: room.id, body: 'typed after the call', authorId: 'human' });
+  assert.equal(h.chats.get(room.id)!.title, '', 'and a later line does not rename it either');
+});
+
 test('members: add/remove posts quiet status lines; lead is reassigned when removed', () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
@@ -201,23 +214,13 @@ test('drafts, pin, archive, remove, list search', () => {
   assert.equal(h.of('conversation.removed').length, 1);
 });
 
-// B-050 K6 (deliberate change): a message's model is the addressed agent's hint, only pin: true pins it.
-// 26.11.2026 (owner): whatever a message picks applies to that message only – its line carries it (meta.modelHint) and the
-// chat is on Auto again afterwards (the composer's chip reads the chat's settings).
-test('model per chat from a human message: the line carries a hint (a pin only with pin: true); the chat is Auto again after it', () => {
+// 15.12.2026 (owner): a chat carries no model choice – a message has no model field and the chat settings keep none.
+test('a human message carries no model choice; the chat settings stay free of one', () => {
   const h = setup();
   const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
-  const hinted = h.chats.send({ conversationId: chat.id, body: '@Tom do it', authorId: 'human', model: 'gpt-6.1', effort: 'high' });
-  assert.deepEqual(hinted.meta.modelHint, { modelId: 'gpt-6.1', effort: 'high' }, 'a hint, no pin without pin: true');
-  const after = h.chats.get(chat.id)!.settings;
-  assert.deepEqual([after.modelHints, after.models, after.efforts, after.suggestedAt], [undefined, undefined, undefined, undefined], 'one message only: the chat is on Auto again');
-  const pinned = h.chats.send({ conversationId: chat.id, body: '@Tom always', authorId: 'human', model: 'gpt-6.1', pin: true });
-  assert.deepEqual(pinned.meta.modelHint, { modelId: 'gpt-6.1', pinned: true });
-  assert.equal(h.chats.get(chat.id)!.settings.models, undefined, 'a pin does not stay either');
-  const auto = h.chats.send({ conversationId: chat.id, body: '@Tom again', authorId: 'human', model: 'auto' });
-  assert.equal(auto.meta.modelHint, undefined);
-  assert.equal(h.chats.get(chat.id)!.settings.modelHints, undefined);
-  assert.equal(h.of('conversation.upserted').length > 0, true, 'the chip is told: the chat was announced again');
+  const line = h.chats.send({ conversationId: chat.id, body: '@Tom do it', authorId: 'human' });
+  assert.equal('modelHint' in line.meta, false);
+  assert.deepEqual(Object.keys(h.chats.get(chat.id)!.settings).filter((key) => /model|effort|temperature|suggest/i.test(key)), []);
 });
 test('summary: importantUnread counts the unread messages marked important (B-041 Home and briefing); left out when none', () => {
   const h = setup();

@@ -14,7 +14,6 @@ import { register as files } from './files.ts';
 import { register as filesPath } from './files-path.ts'; // the pane's file tab: read, write and list by path
 import { register as providers } from './providers.ts';
 import { register as security } from './security.ts';
-import { register as browserImport } from './browser-import.ts'; // 09.12.2026: Find browser passwords
 import { register as devices } from './devices.ts';
 import { register as app } from './app.ts';
 import { register as media } from './media.ts';
@@ -27,7 +26,6 @@ import { register as work } from './work.ts'; // 21.10. 17:09: the person's emer
 import { register as remote } from './remote.ts'; // a device joins with the Company ID or a My ID (identity-sync P5)
 import { register as relay } from './relay.ts'; // the meeting server's state (devices/rendezvous)
 import { register as taskCenter } from './task-center.ts'; // quick tasks and "Send to…"
-import { register as references } from './references.ts'; // "Remember why…" (references.remember)
 import { register as calls } from './calls.ts'; // realtime voice sessions
 import { register as callsLive } from './calls-live.ts'; // Calls rebuilt (P2): calls.state / stop / resume
 import { register as callsLook } from './calls-look.ts'; // screen share: calls.share / lookFrame
@@ -41,7 +39,6 @@ import { register as agentCore } from './agent-core.ts'; // wave 3: an agent's S
 import { register as calendar } from './calendar.ts'; // B-041: the Tasks page's calendar rows, connected calendars
 import { register as chatFiles } from './chat-files.ts'; // B-050: chats.direct (default 1:1), chats.export
 import { register as connectedApps } from './connected-apps.ts'; // apps.list / apps.reconnect (connectors are files)
-import { register as feedbackInbox } from './feedback-inbox.ts'; // B-055: the team's feedback inbox and wf feedback setup (owner only)
 import { register as splits } from './splits.ts'; // B-057: splits.list/get/stop – an agent split into parallel workers
 import { register as abilities } from './abilities.ts'; // B-058: abilities.status – the abilities overview
 import { register as rpcMethods } from './rpc-methods.ts'; // rpc.methods: what can be called, with its params
@@ -63,7 +60,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts also registers agents.export/derive and system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, orgVoice, chats, tasks, knowledge, files, filesPath, providers, security, browserImport, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, uiFiles, securityMode, securityApprovals, voicePlan, receipts, texts, github, rpcMethods, session];
+export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, orgVoice, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, splits, abilities, pages, companies, sideTabs, phoneUse, uiFiles, securityMode, securityApprovals, voicePlan, receipts, texts, github, rpcMethods, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

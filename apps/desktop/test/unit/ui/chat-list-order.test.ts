@@ -1,7 +1,7 @@
 // B-050 K1, Nachtrag Runde 4 in the window: every agent has the owner's default 1:1 from the hire on, so the chat
 // list (src/ui/chat/list-order.ts, ChatList.tsx) keeps an empty one below every chat with a line – newest first, then
 // by name; pinned stays first, a new chat that is not a default 1:1 keeps its place by creation, and a default 1:1
-// moves up with its first line – and Team's "Most used" (src/ui/team/model.ts interactionScores) counts no empty chat.
+// moves up with its first line.
 // The New task picker (byActivity) keeps the same rule – after the start-up backfill an empty default 1:1 sat above
 // older real chats there. F24 (owner 16.11.2026): the person's 1:1s with sub-agents nest under their top manager's 1:1
 // (list-order.ts orgParent, one level), a chat's own parent wins, groups stay where they were placed. In the list a parent
@@ -13,7 +13,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConversationSummary, Member } from '../../../src/shared/model/chat.ts';
 import { byActivity, emptyDirect, orderChats } from '../../../src/ui/chat/list-order.ts';
-import { interactionScores } from '../../../src/ui/team/model.ts';
 
 const NOW = Date.UTC(2026, 9, 29, 9);
 const HOUR = 3_600_000;
@@ -68,14 +67,6 @@ test('byActivity: an empty default 1:1 waits below every chat with a line there 
   assert.deepEqual([beaDm, cyDm, sources, old].sort(byActivity).map((chat) => chat.id), ['sources', 'old', 'bea', 'cy'], 'the New task picker');
 });
 
-test('interactionScores: an empty default 1:1 is no interaction ("Most used" stays what the person used)', () => {
-  const scores = interactionScores([
-    { members: [member('human'), member('ag_new')], createdAt: NOW },
-    { members: [member('human'), member('ag_used')], createdAt: NOW - 40 * 24 * HOUR, lastMessageAt: NOW - 20 * 24 * HOUR },
-  ], NOW);
-  assert.equal(scores.get('ag_new'), undefined, 'hired today, never written to');
-  assert.ok((scores.get('ag_used') ?? 0) > 0);
-});
 
 test('F24: the person\'s 1:1s with sub-agents sit under their top manager\'s 1:1; the chat\'s own parent wins; one level', async () => {
   const { directAgent, nestChats, orgParent } = await import('../../../src/ui/chat/list-order.ts');

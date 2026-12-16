@@ -15,7 +15,7 @@ test('a new skill leaves the stable prompt byte-identical; the line names no num
   const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: 'human' });
   const stable = () => f.context.prompt({ agent: f.vid, conversationId: chat.id, mode: VIDEO_MODE, route: route() }).stable;
   const before = stable();
-  assert.ok(/## Skills\n[\s\S]*Skills exist for most kinds of work/.test(before), before);
+  assert.ok(/## Skills\n[\s\S]*Skills hold the craft and typical mistakes/.test(before), before);
   assert.ok(!/## Skills\n\d/.test(before));
   index.push(skill('export-preset'), skill('upload-youtube'));
   assert.equal(stable(), before, 'two more skills, the same stable text');

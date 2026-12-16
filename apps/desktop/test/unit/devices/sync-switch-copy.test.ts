@@ -15,11 +15,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Db, json } from '../../../src/runtime/db/database.ts';
 import { record } from './sync-net.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { device, quiet, rowsOf, World } from './switch-rig.ts';
 
 const SOURCE = process.env.AUTARK_SWITCH_DB;
 /** Tables whose rows are per device or the sync's and numbers' own bookkeeping (they change by design). */
-const OWN = new Set(['users', 'devices', 'sync_units', 'sync_seen', 'kv', 'stamp_counters', 'meta', 'sqlite_sequence']);
+const OWN = new Set(['users', 'devices', 'feed', 'kv', 'stamp_counters', 'meta', 'sqlite_sequence']);
 
 function copyOf(source: string): Db {
   const dir = mkdtempSync(path.join(tmpdir(), 'switch-copy-'));
@@ -49,16 +50,15 @@ test('a copy of an employee\'s PC from before goes through the switch: the compa
   c.numbers.users();
   const self = e.repo.self()!;
   c.repo.upsert(record(self.id, { publicKey: self.publicKey, personId: person, pairedAt: employer!.pairedAt ?? 1, status: 'offline' }));
-  await e.engine.stamped;
   const before = new Map(dataTables(e.h.db).map((table) => [table, rowsOf(e.h.db, table)]));
   const ownUsers = e.numbers.users().filter((user) => user.ref !== 'human').map((user) => user.ref);
   const ownDevices = e.numbers.devices({ withRemoved: true }).filter((entry) => entry.ref !== self.id).map((entry) => entry.ref!);
 
   const switching = Date.now();
-  e.engine.online(employer!.id);
-  c.engine.online(self.id);
+  e.core.online(employer!.id);
+  c.core.online(self.id);
   await quiet(world);
-  for (let i = 0; i < 100 && !(e.engine.steady(employer!.id) && c.engine.steady(self.id)); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  for (let i = 0; i < 100 && !(new KvRepo(e.h.db).get('sync.pos', employer!.id) && new KvRepo(c.h.db).get('sync.pos', self.id)); i++) await new Promise((resolve) => setTimeout(resolve, 50));
   const took = Date.now() - switching;
 
   const alex = c.numbers.userOf(person)!.n;

@@ -14,9 +14,9 @@ import { ManualClock } from '../fakes.ts';
 import { ChatServiceImpl } from '../../../src/runtime/chat/service.ts';
 import { DeliveryServiceImpl } from '../../../src/runtime/chat/delivery.ts';
 import { TaskServiceImpl } from '../../../src/runtime/tasks/service.ts';
-import { TaskWatcher } from '../../../src/runtime/tasks/watch.ts';
+import { TaskOwnership } from '../../../src/runtime/tasks/ownership.ts';
 import { WakeQueueImpl } from '../../../src/runtime/wakes/queue.ts';
-import { SchedulerImpl } from '../../../src/runtime/schedules/scheduler.ts';
+import { RuntimeClock } from '../../../src/runtime/wakes/clock.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
@@ -24,7 +24,6 @@ import { FakeEngine } from '../../../src/runtime/engines/fake.ts';
 import { outputText } from '../../../src/runtime/engines/shared.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
-import { verifyResult } from '../../../src/runtime/subconscious/verify.ts';
 import type { NotificationService, RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
@@ -76,8 +75,8 @@ export function boot(options: { agents: Agent[]; db?: Db; clock?: ManualClock; b
   services.chats = new ChatServiceImpl(services);
   services.delivery = new DeliveryServiceImpl(services);
   services.tasks = new TaskServiceImpl(services);
-  services.ownership = new TaskWatcher(services, { set: () => 0, clear: () => {} });
-  services.scheduler = new SchedulerImpl(services, { timers });
+  services.ownership = new TaskOwnership(services);
+  services.scheduler = new RuntimeClock(services, { timers });
   services.runs = new Journal({ db, bus, clock });
 
   const acc = account('acc_demo', 'compatible');
@@ -114,9 +113,6 @@ export function boot(options: { agents: Agent[]; db?: Db; clock?: ManualClock; b
     paths: { workspace: 'workspace', temp: 'temp' },
     secrets: { redact: (value: string) => value },
     mcp: { lease: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'lease', release: () => {} }) },
-    subconscious: {
-      verify: (task: Parameters<typeof verifyResult>[1], result: Parameters<typeof verifyResult>[2]) => verifyResult(services, task, result),
-    },
     context: {
       prompt: () => ({ stable: 'You are an agent of the workforce.', volatile: '' }),
       prepare: async () => {},

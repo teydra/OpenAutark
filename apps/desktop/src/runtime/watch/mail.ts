@@ -18,7 +18,7 @@ export const has = (text: string | undefined, words: string | undefined) => !wor
 export function noticeMailWatches(s: WatchDeps, appId: string, where: string, mails: readonly NewMailSeen[] | undefined): void {
   if (!mails?.length) return;
   for (const watch of watchesHere(s, 'mail')) {
-    const { from, subject } = watch.spec.watch.mail;
+    const { from, subject } = watch.on.mail;
     const hits = mails.filter((mail) => has(mail.from, from) && has(mail.subject, subject));
     if (!hits.length) continue;
     const newest = hits[hits.length - 1];

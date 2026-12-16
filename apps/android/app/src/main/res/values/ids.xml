@@ -4,4 +4,19 @@
 <resources>
     <item type="id" name="autark_ai_bar" />
     <item type="id" name="autark_todo" />
+    <!-- Static action names for the explicit bubble tree. No editor or recipient labels. -->
+    <item type="id" name="autark_action_show_details" />
+    <item type="id" name="autark_action_call" />
+    <item type="id" name="autark_action_collapse" />
+    <item type="id" name="autark_action_attach" />
+    <item type="id" name="autark_action_dictate" />
+    <item type="id" name="autark_action_send_task" />
+    <item type="id" name="autark_action_screenshot" />
+    <item type="id" name="autark_action_photo" />
+    <item type="id" name="autark_action_audio" />
+    <item type="id" name="autark_action_file" />
+    <item type="id" name="autark_action_paste" />
+    <item type="id" name="autark_action_hide_details" />
+    <item type="id" name="autark_action_close_menu" />
+    <item type="id" name="autark_action_stop_and_attach" />
 </resources>

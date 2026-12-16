@@ -5,7 +5,7 @@
 // task once the store knows it is one; its unread lines are a dot on the task (hasThreadNews), read from the store's
 // summary once the store holds the thread.
 // 04.12.2026 (a task opens as the normal chat, DESIGN-2 §2): #/tasks/<id> shows the room as a chat (shell/views.ts
-// TaskChat, the quest column beside it); a part opens its top task's room (store.ts roomOf); the chat on screen is
+// TaskChat); a part opens its top task's room (store.ts roomOf); the chat on screen is
 // shownConversationId (the chat route's, or the open task's room); the header's resting line is the task's state
 // (waiting.ts roomLine); the room's menu is the task's (chat-actions.ts); a toast from the open room is seen already.
 // Owns: these assertions. Never: renders (the window tests do).
@@ -110,14 +110,13 @@ test('the room\'s resting line is the task\'s state: the person\'s own "Yours" (
   const face = read('lib/chat-face.tsx');
   assert.match(face, /const asking = task !== undefined && askFor\(task\.id\) !== undefined;/, 'the ask is read once');
   assert.match(face, /modelLimitLine\(task, .*, asking\)/, 'a pending ask wins over an old model-limit line');
-  assert.match(face, /return task \? roomLine\(task, agentName, Date\.now\(\), dayZone\.value, heldTask\(task\), asking && waitsForYou\(\)\) : membersLine\(chat\);/);
+  assert.match(face, /return task \? roomLine\(task, agentName, Date\.now\(\), dayZone\.value, heldTask\(task\), asking\) : membersLine\(chat\);/);
 });
 
-test('#/tasks/<id> is the room as a chat beside the quest column; the room\'s menu is the task\'s', () => {
+test('#/tasks/<id> is the room as a chat; the room\'s menu is the task\'s', () => {
   const views = read('shell/views.ts');
   assert.match(views, /default: return current\.task \? taskBody\(current\.task\) : tasksBody\(\);/);
   assert.match(views, /return \{ key: `task:\$\{room\}`, body: h\(TaskChat, \{ key: room, taskId: id \}\) \};/, 'keyed by the room: a part of the same task opens in place');
-  assert.match(views, /case 'tasks': return \{ key: 'tasks', body: h\(QuestNav, null\), header: questNavHeader \};/, 'the side zone keeps the quest column');
   assert.match(views, /if \(pushed && current\.task\) return \{ \.\.\.taskBody\(current\.task\), pushed, title: '', back: null, ownHeader: true \};/, 'the phone: pushed, the chat\'s own row with Back');
   const actions = read('chat/chat-actions.ts');
   assert.match(actions, /if \(isTaskRoom\(chat\)\) return roomMenu\(chat, options\.open === true\);/);

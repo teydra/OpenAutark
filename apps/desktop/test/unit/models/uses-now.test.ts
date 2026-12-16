@@ -70,19 +70,10 @@ test('Decisions without a decision model: the chat model that stands in, one ste
   assert.deepEqual([real.accountId, real.name, real.state, real.note, real.action], ['typesafe', 'jev-1', 'ready', undefined, undefined], 'a decision connection is the decision model');
 });
 
-test('Embeddings on this PC are named by their model', async () => {
-  const { h, read } = await setupUses();
-  h.settings.update({ routing: { embeddings: 'local' } });
-  const local = await read('embeddings');
-  if (local.kind === 'this-pc') assert.deepEqual([local.modelId, local.name, local.state], ['local', 'MiniLM-L12 multilingual', 'ready']);
-  else assert.equal(local.kind, 'none', 'a PC that cannot run the model (no ONNX runtime) has none');
-});
-
 test('a use turned off is off; a media use nothing serves is None', async () => {
   const { h, read } = await setupUses();
-  h.settings.update({ routing: { video: 'off', embeddings: 'off' } });
+  h.settings.update({ routing: { video: 'off' } });
   assert.deepEqual([(await read('video')).kind, (await read('video')).state], ['off', 'off']);
-  assert.equal((await read('embeddings')).kind, 'off');
   const music = await read('music');
   assert.equal(music.kind, 'none');
   assert.equal(music.action?.kind, 'ai');

@@ -21,7 +21,6 @@ import { WorkforceError, toErrorData } from '../../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../../shared/flow/pending.ts';
 import { BEAT, isCall, isReply, type SecureChannel } from '../../../shared/link/index.ts';
 import type { Bus } from '../../bus.ts';
-import { listsHop, phonePage, type PhonePageState } from './page-state.ts';
 import type { Logger } from '../../contracts.ts';
 import type { RpcAttach, RpcConnection } from '../../http/types.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
@@ -58,13 +57,10 @@ class PhoneLink {
   detach: (() => void) | undefined;
   readonly calls: PendingCalls<CallMeta>;
   private readonly closed: (link: PhoneLink) => void;
-  private readonly onPage: (page: PhonePageState) => void;
-  private page?: PhonePageState;
 
-  constructor(deviceId: string, timers: Timers, closed: (link: PhoneLink) => void, onPage: (page: PhonePageState) => void) {
+  constructor(deviceId: string, timers: Timers, closed: (link: PhoneLink) => void) {
     this.deviceId = deviceId;
     this.closed = closed;
-    this.onPage = onPage;
     this.calls = pendingCalls<CallMeta>({ timers, deadline: CALL_MS, timeout: () => new WorkforceError('timeout', 'The phone did not answer in time.') });
   }
 
@@ -117,22 +113,6 @@ class PhoneLink {
   }
 
   private receive(channel: SecureChannel, message: unknown): void {
-    if (message && typeof message === 'object' && 't' in message && message.t === 'sync.page') {
-      const { gen, front, ready } = message as Partial<PhonePageState>;
-      if (channel !== this.current() || typeof gen !== 'number' || !Number.isSafeInteger(gen) || gen < 1 ||
-          typeof front !== 'boolean' || typeof ready !== 'boolean' || gen < (this.page?.gen ?? 0)) return;
-      if (this.page?.gen === gen && this.page.front === front && this.page.ready === ready) return;
-      this.onPage(this.page = { gen, front, ready });
-      return;
-    }
-    if (message && typeof message === 'object' && 't' in message && message.t === 'sync.lists-hop') {
-      const { id, phase, gen, front } = message as Record<string, unknown>;
-      if (typeof id !== 'number' || (phase !== 'posted' && phase !== 'page') ||
-          typeof gen !== 'number' || !Number.isSafeInteger(gen) || gen < 1 || typeof front !== 'boolean') return;
-      const call = this.calls.metaOf(id);
-      if (call?.channel === channel && call.method === 'sync.lists' && call.signal) listsHop(call.signal, phase, { gen, front });
-      return;
-    }
     if (isCall(message)) { for (const listener of this.listeners) listener(message); return; }
     if (!isReply(message)) return; // enrol and beats are other parts' (rendezvous/phone.ts); an old app's rtc hello goes unanswered
     if ('error' in message && message.error) this.calls.refuse(message.id, new WorkforceError(message.error.code ?? 'conflict', String(message.error.message ?? 'The phone refused it.'), { details: message.error.details }));
@@ -178,9 +158,7 @@ export class PhoneLinks {
     let link = this.links.get(deviceId);
     const fresh = !link?.live;
     if (!link || !link.live) {
-      link = new PhoneLink(deviceId, this.timers, (gone) => this.closed(gone), (page) => {
-        try { phonePage(this.deps.bus, deviceId, page); } catch { /* a local sync listener cannot break the channel */ }
-      });
+      link = new PhoneLink(deviceId, this.timers, (gone) => this.closed(gone));
       this.links.set(deviceId, link);
     }
     link.add(channel, path);

@@ -1,11 +1,5 @@
-// Electron window check of Settings (B-066: pages with a left nav; the use rows replaced Abilities) with the demo engine in an
-// isolated test profile:
+// Electron window check of Settings (pages with a left nav) with the demo engine in an isolated test profile:
 //   * every page of the nav opens, its header has one cell that opens the file behind it, the search narrows the nav;
-//   * Models: a status up front, behind "Advanced" one fixed row per use, each with a state dot, the provider and model selects and the action slot, all of one
-//     height; the word Automatic and the words of the old list ("Use the PC") are gone;
-//   * a downloaded speech model that is not in use (seeded in the profile): Speech to text offers Use – the click chooses it
-//     (voice.localStt), the row turns ready, nothing above moves;
-//   * a use nothing serves (Video): None in both selects, "Set up with AI" opens the Manager's chat with the request typed in, nothing is sent;
 //   * Secrets (04.11.2026, no pop-up): one band above the catalog keeps its box whatever it shows; its hint fits two lines (also
 //     at phone width) and a right-click lists where each browser exports, every path whole, a row copying its address; a pasted .env splits into rows
 //     and Add stores them with kinds from the names; a login and a card are added and edited in the band, an empty input keeps
@@ -14,7 +8,7 @@
 //     entry starts selected, None, a row's box and All change only the boxes and the count, Delete asks once and removes the selected ones;
 //   * Security: the library switch, and its change in the history behind "Show history";
 //   * Apps: an MCP server added by address lands in mcp.json, its switch writes "disabled", Remove takes it out; the catalog's search keeps its box;
-//   * Feedback: the page without a report list; Voice: the model on this PC is removed; Devices: Accept join requests; Skills: New skill, Delete, the modes;
+//   * Feedback: the page without a report list; Models: the speech model on this PC is removed; Skills: New skill, Delete, the modes;
 //   * screenshots light, dark, 640×480 and phone width; no horizontal scroll; no renderer errors.
 // Nothing is downloaded here.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
@@ -30,14 +24,13 @@ import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { expectStable } from './lib/stable.mjs';
 import { localSpeechModel } from '../../src/shared/model/local-speech-models.ts';
-import { MODEL_USES, USE_LABELS } from '../../src/shared/model/models-uses.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
-const PAGES = ['General', 'Models', 'Calendar', 'Scheduled', 'Secrets', 'Security', 'AI', 'Apps', 'Skills & memory', 'Calls', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
+const PAGES = ['General', 'Team', 'Models', 'Calendar', 'Secrets', 'Security', 'Apps', 'Skills & memory', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
 
-test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, async (t) => {
+test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-settings-pages-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -80,59 +73,16 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
     await nav.nth(index).click();
     await page.locator('.settings-top h2', { hasText: title }).waitFor({ timeout: 10_000 });
     assert.ok(await page.locator('.settings-top button[aria-label^="Open "]').count() === 1, `${title} opens its file`);
+    if (title === 'General') {
+      // CEO 14.12.2026: English only – no team-language row.
+      assert.equal(await page.locator('[role="radiogroup"][aria-label="Team language"]').count(), 0, 'no language choice');
+    }
     await shot(`settings-page-${String(index + 1).padStart(2, '0')}-${title.replace(/\W+/g, '-').toLowerCase()}`);
   }
 
-  // Models: up front only the status; behind "Advanced" one row per use, no word of the old lists.
-  await page.evaluate(() => { location.hash = '#/settings/models'; });
-  const rows = page.locator('#settings-uses .use-row');
-  const advanced = page.locator('#settings-uses button', { hasText: 'Advanced' });
-  await advanced.waitFor({ timeout: 20_000 });
-  assert.equal(await advanced.getAttribute('aria-expanded'), 'false');
-  assert.equal(await rows.count(), 0, 'the use rows wait behind Advanced');
-  await advanced.click();
-  assert.equal(await advanced.getAttribute('aria-expanded'), 'true');
-  await rows.first().waitFor({ timeout: 20_000 });
-  await page.waitForFunction(() => document.querySelectorAll('#settings-uses .use-dot').length > 0 && document.querySelectorAll('#settings-uses .use-dot.pending').length === 0, undefined, { timeout: 60_000 });
-  assert.equal(await rows.count(), MODEL_USES.length);
-  const labels = (await rows.locator('.set-row-label > span:not(.dot):not(.sr-only)').allTextContents()).map((text) => text.trim());
-  assert.deepEqual(labels, MODEL_USES.map((use) => USE_LABELS[use]));
-  const heights = await rows.evaluateAll((list) => list.map((row) => Math.round(row.getBoundingClientRect().height)));
-  assert.equal(new Set(heights).size, 1, `every row has the same height (${heights.join(', ')})`);
-  const words = await page.locator('.settings-content').textContent();
-  for (const gone of ['Automatic', 'Use the PC', 'Abilities', 'Pay-per-use fallback']) assert.ok(!words.includes(gone), `"${gone}" is gone`); // B-072: no fallback row
-  await shot('settings-uses-light');
-
-  // Speech to text: the downloaded model is offered (Use); choosing it makes the row ready; nothing above moves.
-  const stt = rows.nth(MODEL_USES.indexOf('stt'));
-  const use = stt.locator('.account-slot button');
-  await use.waitFor({ timeout: 15_000 });
-  await stt.scrollIntoViewIfNeeded();
-  await expectStable(page, ['#settings-uses .use-row:first-child'], async () => {
-    await use.click();
-    for (let i = 0; i < 100 && (await rpc.call('settings.get')).voice.localStt !== fc.id; i += 1) await page.waitForTimeout(150);
-  });
-  assert.equal((await rpc.call('settings.get')).voice.localStt, fc.id, 'the downloaded model is in use');
-  await stt.locator('.use-dot.ready').waitFor({ timeout: 30_000 });
-
-  // Video (nothing serves it in the demo profile): None and "Set up with AI".
-  const video = rows.nth(MODEL_USES.indexOf('video'));
-  const setUp = video.getByRole('button', { name: 'Set up with AI' });
-  await setUp.waitFor({ timeout: 10_000 });
-  assert.match((await video.locator('.set-row-control').textContent()) ?? '', /None/);
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await shot('settings-uses-dark');
-  await page.emulateMedia({ colorScheme: 'light' });
-  await setUp.click();
-  await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 15_000 });
-  const composer = page.locator('textarea.composer-input');
-  await composer.waitFor({ timeout: 15_000 });
-  await page.waitForFunction(() => document.querySelector('textarea.composer-input')?.value.includes('Set up Video'), undefined, { timeout: 10_000 });
-  await composer.fill('');
-
   const open = async (name) => { await page.evaluate((hash) => { location.hash = hash; }, `#/settings/${name}`); await page.locator(`.settings-content[data-section="${name}"]`).waitFor({ timeout: 10_000 }); await page.waitForTimeout(300); };
-  const dialog = page.locator('dialog[open]').last();
-  const answer = (label) => page.locator('dialog[open]').last().locator('button.button').filter({ hasText: new RegExp(`^${label}$`) }).click();
+  const dialog = page.locator('.panel-view').last();
+  const answer = (label) => page.locator('.panel-view').last().locator('button.button').filter({ hasText: new RegExp(`^${label}$`) }).click();
   const row = (scope, label) => page.locator(`${scope} .set-row`, { has: page.locator('.set-row-label', { hasText: label }) });
   const pick = async (scope, label, option) => { await scope.getByRole('combobox', { name: label }).click(); await page.getByRole('option', { name: option, exact: true }).click(); };
   const until = async (check, what, ms = 20_000) => {
@@ -144,7 +94,7 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
   await open('secrets');
   const band = page.locator('.secret-band');
   await band.waitFor({ timeout: 10_000 });
-  assert.equal(await page.locator('dialog[open]').count(), 0, 'no dialog on the page');
+  assert.equal(await page.locator('.panel-view').count(), 0, 'no panel open on the page');
   const steady = ['.secret-band', '.settings-top'];
   const rowsMode = () => band.getByRole('textbox', { name: 'Name 1', exact: true }).waitFor({ timeout: 10_000 });
   const pasteInto = (locator, text) => locator.evaluate((field, value) => {
@@ -366,27 +316,6 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
   await here.waitFor({ state: 'detached', timeout: 15_000 });
   assert.equal((await rpc.call('settings.get')).voice.localStt, '', 'its choice went with it');
 
-  // Devices: the connection rows are the file's keys.
-  await open('devices');
-  const accept = row('#settings-connection', 'Accept join requests').getByRole('switch');
-  await accept.waitFor({ timeout: 10_000 });
-  await accept.click();
-  await until(async () => (await rpc.call('settings.get')).devices.findable === false, 'devices.findable off');
-  // the page is the clock (as for the Apps switch): the next click or entry only once the page shows the last one
-  await until(async () => (await accept.getAttribute('aria-checked')) === 'false', 'the switch shows off');
-  await accept.click();
-  await until(async () => (await rpc.call('settings.get')).devices.findable === true, 'devices.findable on');
-  const meeting = page.getByRole('textbox', { name: 'Meeting server', exact: true });
-  await meeting.fill('ws://LOCALHOST:9/');
-  await meeting.press('Enter');
-  await until(async () => (await rpc.call('settings.get')).devices.relay === 'ws://localhost:9', 'the address in its one spelling');
-  await until(async () => (await meeting.inputValue()) === 'ws://localhost:9', 'the field shows it'); // else an empty entry equals the old value
-  await meeting.fill('');
-  await meeting.press('Enter');
-  await until(async () => (await rpc.call('settings.get')).devices.relay === '', 'the meeting server off again');
-  await page.locator('#settings-connection').scrollIntoViewIfNeeded();
-  await shot('settings-devices-connection');
-
   // Skills & memory: New skill opens its file in the tab, right click deletes it; the modes are listed. About: both places of a backup.
   await open('skills');
   await page.locator('#settings-modes .set-row').first().waitFor({ timeout: 15_000 });
@@ -417,10 +346,10 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
 
   // 640×480 and phone width: no horizontal scroll; the phone's settings list and a page with Back.
   await page.evaluate(() => { location.hash = '#/settings/models'; });
-  for (const [width, height, name] of [[640, 480, 'settings-uses-640x480'], [420, 860, 'settings-uses-phone']]) {
+  for (const [width, height, name] of [[640, 480, 'settings-models-640x480'], [420, 860, 'settings-models-phone']]) {
     await size(width, height);
     await page.waitForTimeout(600);
-    await page.locator('#settings-uses').first().scrollIntoViewIfNeeded();
+    await page.locator('#settings-models').waitFor({ timeout: 10_000 });
     await shot(name);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, `no horizontal page scroll at ${width}×${height} (${overflow}px)`);

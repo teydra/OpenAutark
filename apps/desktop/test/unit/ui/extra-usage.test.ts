@@ -46,7 +46,7 @@ test('found text: what is on offer and what stays true until "Use"; a declined o
   const here: FoundLogin = { key: 'codex:default', provider: 'codex', where: 'this-pc' };
   assert.deepEqual(foundText(here, { method: 'ChatGPT' }), {
     label: 'Found: Codex (ChatGPT login) – use in this company?',
-    hint: 'Not used, and not shared with this company\'s other PCs, until you say Use.',
+    hint: 'Not used until you say Use',
   });
   assert.equal(foundText(here).label, 'Found: Codex (signed in on this PC) – use in this company?', 'no method known');
   const other: FoundLogin = { key: 'claude:acc_lena', provider: 'claude', where: 'other-company', email: 'lena@example.com' };

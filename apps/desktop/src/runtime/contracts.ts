@@ -14,20 +14,19 @@ import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, MessageMeta, SendMessageInput, StatusLine,
 } from '../shared/model/chat.ts';
 import type {
-  CreateTaskInput, Schedule, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
+  CreateTaskInput, Task, TaskFilter, TaskResult, TaskView, TodoRepeat,
 } from '../shared/model/tasks.ts';
 import type { FinishInput, TaskPatch } from './tasks/service.ts';
-import type { CardAnswer } from './tasks/cards.ts';
 import type { NextRoute } from './agents/next-route.ts';
-import type { Handoff, KnowledgeHit, KnowledgeItem, KnowledgeQuery, ModeInfo, SkillInfo } from '../shared/model/knowledge.ts';
+import type { Handoff, KnowledgeItem, ModeInfo, SkillInfo } from '../shared/model/knowledge.ts';
 import type {
   Account, AccountLimits, DetectionReport, Effort, EngineId, ModelInfo, ProviderId, RouteDecision, UsageSummary,
 } from '../shared/model/providers.ts';
 import type { SecretInfo } from '../shared/model/security.ts';
 import type { Device } from '../shared/model/devices.ts';
-import type { AgentActivity, Run, RunItem, WakeReason } from '../shared/model/runs.ts';
-import type { Origin } from '../shared/model/origin.ts';
-import type { SubconsciousTrace } from '../shared/model/subconscious.ts';
+import type { AgentActivity, Run, RunItem } from '../shared/model/runs.ts';
+import type { RunInitiatorEvidence, WakeInitiatorEvidence, WakeQueue } from './contracts/wakes.ts';
+export type * from './contracts/wakes.ts';
 import type { FileRef, Settings, SettingsPatch } from '../shared/model/system.ts';
 import type { UiBlock } from '../shared/blocks/catalog.ts';
 import type { ActionDescription } from './tools/types.ts';
@@ -42,7 +41,6 @@ export type * from './contracts/voice.ts';
 export type * from './contracts/skills.ts';
 export type * from './contracts/calendar.ts'; // B-041: the calendar and its sources (optional RuntimeServices members)
 export type * from './contracts/splits.ts'; // B-057: services.splits (SplitService), the dispatcher's split lanes
-export type * from './contracts/ledger.ts'; // services.ledger (the context ledger)
 
 export interface Clock {
   now(): number;
@@ -64,7 +62,6 @@ export interface Paths {
   logs: string;
   temp: string;
 }
-
 // ------------------------------------------------------------------ settings & org
 
 export interface SettingsService {
@@ -100,7 +97,6 @@ export interface OrgService {
   /** First run only: creates the single seed agent "Manager" (template `manager`); no spaces. */
   ensureSeed(): Agent | undefined;
 }
-
 // ------------------------------------------------------------------ chats
 
 export interface ChatService {
@@ -121,7 +117,7 @@ export interface ChatService {
   /** Persists a message (human or agent), updates seq/preview/unread, emits events, triggers delivery. */
   /** `runId` (B-047 D4): the agent run that posts it (a <chat> block, agents/chat-out.ts). `silent`: no unread or notification – mentioned agents are still reached. */
   /** `deliver: false` (runtime only, F07's start line): stored and shown, delivered to nobody – no wake, no notification. */
-  send(input: SendMessageInput & { authorId: string; authorKind?: Message['authorKind']; meta?: MessageMeta; kind?: Message['kind']; taskId?: string; silent?: boolean; runId?: string; deliver?: false }): Message;
+  send(input: SendMessageInput & { authorId: string; authorKind?: Message['authorKind']; meta?: MessageMeta; kind?: Message['kind']; taskId?: string; silent?: boolean; runId?: string; deliver?: false }, evidence?: RunInitiatorEvidence): Message;
   /** Quiet status line ("Mara → Opus 5.5 · high – …"). `runId`: the run it belongs to; `fromRun`: meta.fromRun of a line the runtime writes during a run. */
   status(conversationId: string, line: StatusLine, options?: { authorId?: string; taskId?: string; runId?: string; fromRun?: string }): Message;
   /** `files`: outputs the engine produced (e.g. Codex images) – stored and attached before the message is announced (MM2). */
@@ -138,7 +134,7 @@ export interface ChatService {
   messages(conversationId: string, options?: { afterSeq?: number; beforeSeq?: number; limit?: number }): Message[];
   /** Advance a member's cursor (agents: in the same transaction that integrates a turn result). */
   markRead(conversationId: string, memberId: string, seq: number): void;
-  search(text: string, options?: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[] }): Array<{ message: Message; snippet: string }>;
+  search(text: string, options?: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[]; ranked?: boolean }): Array<{ message: Message; snippet: string }>;
   draft(conversationId: string): { text: string; attachments: unknown[] } | undefined;
   saveDraft(conversationId: string, text: string, attachments?: unknown[], secrets?: string[]): void;
   // --- additions (A2)
@@ -150,13 +146,12 @@ export interface ChatService {
 
 /** Decides which agents a new message wakes (1:1, mentions, lead, decision model in groups). */
 export interface DeliveryService {
-  onMessage(message: Message): void;
+  onMessage(message: Message, evidence?: WakeInitiatorEvidence): void;
   /** Addition (C3), optional so simple fakes stay valid: startup sweep after wakes.reconcile() – the newest
    *  unanswered human/external message of a chat no agent has seen and nothing will wake for is delivered
    *  again (without notifying the person again). Returns how many messages were delivered. */
   recover?(): number;
 }
-
 // ------------------------------------------------------------------ tasks
 
 export interface TaskService {
@@ -174,8 +169,6 @@ export interface TaskService {
   give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; fact?: string }): Promise<TaskView>;
   /** Ends it: done with what came out, or dropped with why; the one verification step runs on a done one with doneWhen. */
   finish(id: string, input: FinishInput, by: string): TaskView;
-  /** Takes back the latest logged change of a task (or `changeId`) within 24 hours: the fields it changed come back (tasks/changes.ts). */
-  undo(id: string, by: string, changeId?: string): TaskView;
   remove(id: string, by: string): void;
   /** A person's open to-dos and those waiting for a ring (the calm "For you" list); `personId`: a colleague's instead of the owner's. */
   todos(limit?: number, personId?: string): TaskView[];
@@ -185,8 +178,6 @@ export interface TaskService {
   /** The person answered a widget/to-do: store, post their line, wake the author; {declined: true, reason?} with
    *  `decline` (todos.decline) drops it instead (tasks/decline.ts). A mini-app's data never declines. */
   answer(input: { taskId?: string; messageId?: string; blockIndex?: number; answer: unknown; by: string; clientId?: string; decline?: boolean }): TaskView | undefined;
-  /** "Show as" another widget; `repeat` (with 'timer') makes the to-do repeat at its time. */
-  changeWidget(id: string, type: string, repeat?: TodoRepeat): TaskView;
   /** A to-do waits until `until` and rings again (no receipt, nobody woken). */
   snooze(ref: string | { messageId: string; blockIndex: number }, until: number): TaskView;
   /** A repeating to-do stops repeating and is done. */
@@ -197,17 +188,9 @@ export interface TaskService {
   pause(id: string, by: string): TaskView;
   /** Ends a pause: open again, its owner goes on. */
   resume(id: string, by: string): TaskView;
-  /** P5: hands checklist item `itemId` of task `id` to `to` – a linked task of its own, ticked there when done (tasks/checklist.ts). */
-  handOverItem(id: string, itemId: string, to: string, by: string): Promise<TaskView>;
-  /** P5 "Run again": a finished task as a new one with its checklist, every tick reset, the same owners. */
-  runAgain(id: string, by: string, input?: { title?: string }): Promise<TaskView>;
-  /** P7: the person's one answer to a "Waiting on you" card – every task on it hears it and stops waiting (tasks/cards.ts). */
-  answerCard(input: CardAnswer, by: string): TaskView[];
-  /** P7 "Later": the card's waits rest with a follow-up at `until`; its ask moves there. */
-  laterCard(ids: readonly string[], until: number, by: string): TaskView[];
 }
 
-/** The follow-up of each turn of an owner on its task, and the start (tasks/watch.ts – the watcher). */
+/** An owner's turn on its task, placing a task and picking up after a restart (tasks/ownership.ts). */
 export interface OwnershipService {
   /** Places a 'team' row on this PC (row first, owner after – tasks/give.ts placeTask), once at a time per row; resolves when done or not this PC's. */
   place?(taskId: string): Promise<void>;
@@ -222,95 +205,25 @@ export interface OwnershipService {
     outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
     approach?: string; plan?: string[];
   }): void;
-  /** On startup: older rows converted, one pass of the watcher, cut-off chat turns woken; returns how many tasks go on. */
+  /** On startup: one pass over task owners and waits, cut-off turns woken; returns how many tasks go on. */
   recover(input?: { interruptedRuns?: readonly string[] }): number;
 }
+// ------------------------------------------------------------------ the clock & wakes
 
-// ------------------------------------------------------------------ schedules & wakes
-
-export interface WakeRequest {
-  agentId: string;
-  reason: WakeReason;
-  conversationId?: string;
-  taskId?: string;
-  note?: string;
-  dueAt?: number; // default now
-  coalesceKey?: string; // wakes with the same key for the same agent merge
-  /** B-054: what caused it (runtime-written; chat and task wakes may omit it). On a merge the older origin wins. */
-  origin?: Origin;
-}
-
-/** A stored wake (row of `wakes`). Added for the dispatcher's claim/done cycle. */
-export interface Wake {
-  id: string;
-  agentId: string;
-  reason: WakeReason;
-  conversationId?: string;
-  taskId?: string;
-  note?: string;
-  dueAt: number;
-  createdAt: number;
-  claimedAt?: number;
-  attempts: number;
-  origin?: Origin; // B-054 (wakes.source/source_label)
-}
-
-export interface WakeQueue {
-  wake(request: WakeRequest): void;
-  cancel(agentId: string, filter?: { taskId?: string; conversationId?: string }): void;
-  pending(agentId?: string): number;
-  // --- additions (A2): the dispatcher's side of the queue
-  /** Cancels unclaimed wakes of any agent for a task (optionally only some reasons). */
-  cancelTask(taskId: string, reasons?: WakeReason[]): void;
-  /** Atomically claims all due, unclaimed wakes of one agent (oldest first). */
-  claim(agentId: string, now?: number): Wake[];
-  /** Removes finished wakes. */
-  done(ids: string[]): void;
-  /**
-   * Un-claims wakes (e.g. admission refused); optionally postpones them. `notRun`: they were never run (B-054 P9: the claim
-   * is not an attempt). `restart`: a failed turn puts them back with this restart line (agents/dispatch-runs.ts).
-   */
-  release(ids: string[], dueAt?: number, notRun?: boolean, restart?: string): void;
-  /** Agents with due, unclaimed wakes (dispatcher start / resume). */
-  dueAgents(now?: number): string[];
-  /** Agents whose unclaimed wakes became due in (from, to] (scheduler timer). */
-  dueBetween(from: number, to: number): string[];
-  /** Earliest due time of unclaimed wakes strictly after `after` (scheduler timer). */
-  nextDueAfter(after: number): number | undefined;
-  /** Claimed wakes left by a crash become due again (startup). */
-  reconcile(): number;
-  /** Fires on every insert/merge/cancel (the scheduler re-arms its single timer). */
-  onChange(listener: (change: { agentId: string; dueAt?: number }) => void): () => void;
-  /** Addition (T01): all wakes of one agent, claimed or not (ownership.recover checks coverage). */
-  list(agentId: string): Wake[];
-  /** Addition (C3), optional so simple fakes stay valid: withdraws the unclaimed wake under a coalesce key
-   *  (a provisional wake); false when none waits there (already claimed or gone). */
-  cancelKey?(agentId: string, coalesceKey: string): boolean;
-  /** Optional as cancelKey: whether an unclaimed wake waits under a coalesce key. */
-  hasKey?(agentId: string, coalesceKey: string): boolean;
-}
-
+/** The one timer (wakes/clock.ts): due wakes, task times and the runtime's own jobs. */
 export interface Scheduler {
-  create(input: Omit<Schedule, 'id' | 'nextAt' | 'lastAt' | 'nextRuns' | 'recentRuns' | 'runs' | 'active' | 'pausedBy' | 'createdAt'> & { active?: boolean }): Schedule;
-  /** `by` ('human' or an agent id): a pause records it; an agent cannot resume what the person paused (B-044). */
-  update(id: string, patch: Partial<Pick<Schedule, 'conversationId' | 'title' | 'spec' | 'payload' | 'active'>>, by?: string): Schedule;
-  remove(id: string): void;
-  list(filter?: { conversationId?: string; ownerId?: string; taskId?: string }): Schedule[];
-  /** Re-arm the single timer (called after changes, resume, clock jumps). */
+  /** Re-arm it (a task time changed, resume, clock jumps). */
   arm(): void;
+  /** Does what is due now, then re-arms. */
+  tick(): void;
   /** A job of the runtime's own on that timer: first at `at`, then `everyMs` after each run ended. Returns its removal. */
   every(everyMs: number, at: number, run: () => Promise<unknown>): () => void;
-  /** Next fire time for a spec (pure; used by UI previews and validation). */
-  next(spec: Schedule['spec'], after: number): number | undefined;
-  // --- additions (A2)
-  /** Arms the timer, subscribes to power events and the wake queue; fires missed schedules. */
+  /** Arms the timer, subscribes to power events and the wake queue; does what came due while the app was closed. */
   start(): void;
-  stop(): void | Promise<void>; // B-044: SchedulerImpl resolves once next-due.json is settled
+  stop(): void | Promise<void>; // resolves once next-due.json is settled
   /** The dispatcher subscribes here: agent ids that have due wakes now. */
   onDueWakes(listener: (agentIds: string[]) => void): () => void;
-  get(id: string): Schedule | undefined;
 }
-
 // ------------------------------------------------------------------ agents at work
 
 export interface Dispatcher {
@@ -382,26 +295,6 @@ export interface ContextService {
   prepare?(input: { agentId: string; conversationId: string; sinceSeq: number }): Promise<void>;
 }
 
-/** One service for the subconscious: the routing call before a turn, the main AI's own call, and the small side-work around turns. */
-export interface Subconscious {
-  /** A running call reached its estimate: choose another interval in seconds or abort it. */
-  toolTimeout?(input: import('./tools/timeout.ts').ToolTimeoutInput & { agent: Agent; signal: AbortSignal }): Promise<import('./tools/timeout.ts').ToolTimeoutDecision>;
-  /** Verifies a task result against its done-condition (clean context). */
-  /** `checked` (addition, R3-C): false when no real check ran (no done-condition, no decision
-   * model, unsure or failed verifier) – then `ok` only means "do not reopen", not "verified".
-   * `fact` (addition, B-080): the failure is a runtime fact (a named file is missing, a link does not answer), not a
-   * model's doubt – only such a failure wakes the assignee (tasks/verification.ts). */
-  verify(task: Task, result: TaskResult): Promise<{ ok: boolean; reason: string; checked?: boolean; fact?: boolean }>;
-  /** Addition (01.11.2026), optional: what the main AI's history gets before this turn's model call – the trace kept for the thread; undefined = nothing. `said`: what people wrote for this turn; `woke` (v1, 14.11.2026): what other agents wrote for it; `taskText`: the turn's task as it reads it, its title and newest note (else its notes) – with content (`said` when a person wrote, else `woke` with content, else `taskText`), one call sets the turn's model and effort – not while a request of the agent's own or of its task (`taskId`) holds the turn –, opens the hits of the word search it chooses (first in the trace) and condenses context items whose job is done, and the turn waits for it, bounded (subconscious/service.ts, route-turn.ts, look.ts); `vision`: the turn shows an image (the call offers only models that see); `callId` (FIXES-3 D2): this turn answers a line of that running call (a task's turn too) – it does not wait for the call. `signal`: the turn's stop, which ends that call too. Never throws. */
-  beforeTurn?(input: { agent: Agent; thread: string; conversationId?: string; taskId?: string; mode?: string; said?: string; woke?: string; taskText?: string; vision?: boolean; callId?: string; signal?: AbortSignal }): Promise<SubconsciousTrace | undefined>;
-  /** Addition (01.11.2026), optional: a turn that never reached its engine gives back what beforeTurn gave it, a native turn the timeout decisions it could not take in (agents/native-timeout.ts); the next turn on the thread shows it. Never throws. */
-  putBack?(agentId: string, thread: string, trace: SubconsciousTrace): void;
-  /** Addition (01.11.2026), optional: the main AI's own call (tools/builtin/subconscious.ts): `ask` is any text; the answer is its tool output. Never throws. */
-  ask?(input: { agent: Agent; conversationId?: string; thread?: string; taskId?: string; mode?: string; ask: string; context?: 'none' | 'recent' | 'chat'; signal?: AbortSignal }): Promise<string>;
-  /** Addition (01.11.2026), optional: the person's Forget – a kept trace that mentions it goes. Never throws. */
-  forget?(match: (text: string) => boolean): void;
-}
-
 /** Everything a tool or module may reach. Filled by the composition root. */
 export interface RuntimeServices {
   clock: Clock;
@@ -422,7 +315,6 @@ export interface RuntimeServices {
   /** 08.12.2026: the turn gate's waits for memory now (agents/dispatch-memory.ts) – STATUS.md's Memory line reads it. */
   memoryWaits?: () => import('./agents/dispatch-memory.ts').MemoryWaitState | undefined;
   context: ContextService;
-  subconscious: Subconscious;
   decisions: DecisionService;
   catalog: ModelCatalog;
   router: Router;

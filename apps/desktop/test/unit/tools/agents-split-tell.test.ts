@@ -1,7 +1,7 @@
 // B-083 (Ultra as one being) – agents.split_tell and agents.split_results {steps} over the real split service (the split
 // test world) with a dispatcher that records tell / continueNow:
 // - a part → its origin: folded into the origin's running turn on the group's thread, else a 'child' wake there with the
-//   note (notes not yet read and the group's own fan-in join one wake);
+//   note (notes not yet read survive gathering the results);
 // - the origin → a working part: into its lane's turn; → a part not started yet: read with its input at its start;
 //   model / effort: the part's row from now on and a switch inside its running turn (continueNow with its run), the part
 //   is told; stop ends a part (to "all" without a group: every group of this thread); 'all' from a part: its other parts only; refusals in one line each;
@@ -79,9 +79,10 @@ test('a part tells its origin: into the origin\'s running turn on the group\'s t
   assert.match(wakes[0].note ?? '', /My part #1 “A” .* tells me: Found the cause\.[\s\S]*My part #2 “B” .* tells me: Half of the files are done\./);
   w.lanes.end(a, 'done', { answer: 'A' });
   w.lanes.end(b, 'done', { answer: 'B' });
+  w.splits.markGathered('run_other', [a, b]);
   const after = w.wakes.list('ag_ava');
-  assert.equal(after.length, 1, 'the group\'s fan-in joins the same wake');
-  assert.match(after[0].note ?? '', /Found the cause[\s\S]*My 2 parts for "Review the release" ended/);
+  assert.equal(after.length, 1, 'gathering results cannot cancel an unread question');
+  assert.match(after[0].note ?? '', /Found the cause/);
 
   const refused = await r.tell({ to: 'origin', text: 'x', model: 'cheap' }, r.turnOf(a));
   assert.ok(refused.failed && /My origin sets its own model/.test(refused.text));
@@ -167,7 +168,7 @@ test('review 08.11.: effort alone switches a working part on the model its turn 
 
   assert.deepEqual((await r.tell({ to: 2, effort: 'high' })).data?.told, [{ idx: 2, changed: 'from its next start (its running turn stays on what it runs)', note: 'it reads it at its next step' }], 'still routing: no model to switch on');
   assert.equal(r.told.at(-1)?.text, 'My origin set me to high from my next start.');
-  assert.deepEqual((await r.tell({ to: 1, model: 'cheap' })).data?.told[0].changed, 'from its next start (its running turn stays on what it runs)', 'a word is routed at its start');
+  assert.deepEqual((await r.tell({ to: 1, model: 'nothing-of-the-kind' })).data?.told[0].changed, undefined, 'an unknown name changes nothing');
   assert.deepEqual((await r.tell({ to: 1, temperature: 0.3 })).data?.told[0].changed, 'from its next start (its running turn stays on what it runs)');
   assert.equal(r.switched.length, 1, 'no other switch');
 });
@@ -205,4 +206,12 @@ test('agents.split_results {steps}: a working part\'s last commands, a failed on
   ].join('\n'));
   assert.equal((await r.call(results, { groupId, idx: 1, steps: 1 })).text, '### #1 A – still running\n- shell.exec: npm test (failed)');
   assert.ok((await r.call(results, { groupId: 'sgr_none', steps: 1 })).failed);
+});
+
+test('agents.split_results {steps}: the schema and its text agree – a number from 1 to 30', () => {
+  const results = splitTools.find((tool) => tool.name === 'agents.split_results')!;
+  const steps = (results.inputSchema.properties as Record<string, { type: string; minimum: number; maximum: number; description: string }>).steps!;
+  assert.deepEqual([steps.type, steps.minimum, steps.maximum], ['integer', 1, 30]);
+  assert.match(steps.description, /number/);
+  assert.match(steps.description, /\b30\b/);
 });

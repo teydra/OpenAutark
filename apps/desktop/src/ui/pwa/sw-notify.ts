@@ -49,7 +49,7 @@ export interface NotifyOptions {
 
 /** `clear`: the chat or to-do with this tag was read on some device (runtime/pwa/read-clear.ts); `ring`: an agent calls (B-081);
  *  `closeAfterMs`: the notice closes by itself after that long (the due notice). */
-export interface PushPayload { title?: string; body?: string; url?: string; tag?: string; kind?: string; silent?: boolean; id?: string; clear?: string; ring?: boolean; closeAfterMs?: number }
+export interface PushPayload { title?: string; body?: string; url?: string; tag?: string; kind?: string; silent?: boolean; id?: string; clear?: string; ring?: boolean; vibrate?: boolean; closeAfterMs?: number }
 
 /** B-081: how a ringing call vibrates (ms on, off, …). */
 export const RING_VIBRATE = [400, 200, 400, 200, 400];
@@ -110,7 +110,7 @@ export function wireNotifications(sw: NotifyScope, options: NotifyOptions): void
         url: payload.url ?? '/', ...(payload.id ? { id: payload.id } : {}), ...(count !== 1 ? { count } : {}), ...(stamp ? { stamp } : {}),
         ...(tag?.startsWith('chat:') && ids.size > 1 ? { ids: [...ids] } : {}),
       },
-      ...(ring ? { requireInteraction: true, vibrate: RING_VIBRATE } : {}),
+      ...(ring ? { requireInteraction: true, ...(payload.vibrate === false ? {} : { vibrate: RING_VIBRATE }) } : {}), // vibrate:false = the agent chose a ring without vibration (chat.call)
     };
     await sw.registration.showNotification(payload.title ?? 'Autark', shown);
   }

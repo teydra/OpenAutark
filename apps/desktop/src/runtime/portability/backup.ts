@@ -13,11 +13,13 @@
 // Owns: the snapshot folder, the copy, the manifest and the check of a backup folder. Never: keeps a half written
 // snapshot (a failed backup removes what it wrote).
 
+import { companyOwnership, REPLACING } from '../../host/company-ownership.ts';
 import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { forgetCreditApproval } from './machine-bound.ts';
+import { scrubInitiators } from './run-initiator.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { REMOVED_FILE, RUNTIME_FILE } from '../../shared/model/companies.ts';
 import { isElectronProfileEntry } from '../../shared/model/electron-profile.ts';
@@ -39,7 +41,7 @@ export const MACHINE_KEY_FILE = 'runtime.key';
 /** 16.11.2026: a company export's secrets file (portability/company.ts) – their values readable, never put into a data folder. */
 export const EXPORT_SECRETS = 'secrets.csv';
 /** Entries of <data> a backup never carries (the database is copied with VACUUM INTO). */
-const NOT_COPIED = new Set([DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, BACKUPS_DIR, 'pre-upgrade', 'accounts', 'logs', 'tmp', 'engine-cwd', 'engine-prompts', 'engine-transcripts', 'chats', 'custom', 'bin', 'workspace',
+const NOT_COPIED = new Set([DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, `${DB_FILE}-journal`, BACKUPS_DIR, 'pre-upgrade', 'accounts', 'logs', 'tmp', 'engine-cwd', 'engine-prompts', 'engine-transcripts', 'chats', 'custom', 'bin', 'workspace',
   'restore-from.json', 'restore-from.json.part', 'restore-failed.json', 'restore-result.json', REMOVED_FILE, // a removal mark never travels into another company
   RUNTIME_FILE, // the running runtime's port and owner token: never in an export, never another company's address
   MACHINE_KEY_FILE]); // this PC's own key (host-node.ts): another PC's key would make its carried-over identity unreadable
@@ -49,7 +51,7 @@ const NOT_COPIED = new Set([DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`, BACKUPS
  */
 export const isTempFile = (name: string): boolean => name.endsWith('.tmp') || name.endsWith('.part');
 /** An entry of <data> the backup leaves out: listed above, one of Electron's own (Chromium keeps them open: a copy fails on a locked file), or a temp file. */
-const leftOut = (entry: string): boolean => NOT_COPIED.has(entry) || isElectronProfileEntry(entry) || isTempFile(entry);
+const leftOut = (entry: string): boolean => NOT_COPIED.has(entry) || entry.endsWith('.workforce-lock') || entry.endsWith(REPLACING) || isElectronProfileEntry(entry) || isTempFile(entry);
 
 /**
  * Copies one entry (file or folder, recursively) into the snapshot without temp files or the folders in `skip`. A file
@@ -149,7 +151,10 @@ async function targetFolder(input: BackupInput): Promise<{ folder: string; creat
 /** Creates the snapshot folder; its path and size. */
 export async function createBackup(input: BackupInput): Promise<{ path: string; bytes: number; manifest: BackupManifest }> {
   const { folder, created } = await targetFolder(input);
-  await mkdir(folder, { recursive: true });
+  await mkdir(path.dirname(folder), { recursive: true });
+  using destination = companyOwnership(folder, 'exclusive');
+  if (created) await mkdir(folder);
+  else if ((await readdir(folder)).length) throw new WorkforceError('conflict', 'Choose an empty folder for the backup.');
   try {
     const dbFile = path.join(folder, DB_FILE);
     input.db.run('VACUUM INTO ?', [dbFile]);
@@ -157,6 +162,7 @@ export async function createBackup(input: BackupInput): Promise<{ path: string; 
     let schemaVersion = 0;
     try {
       forgetCreditApproval(copy);
+      scrubInitiators(copy);
       copy.exec('PRAGMA journal_mode = DELETE'); // one self-contained file
       schemaVersion = Number((copy.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: string } | undefined)?.value ?? 0);
     } finally {
@@ -167,7 +173,7 @@ export async function createBackup(input: BackupInput): Promise<{ path: string; 
     const skip = [path.join(input.paths.blobs ?? path.join(input.paths.data, 'blobs'), 'tmp')];
     for (const entry of await readdir(input.paths.data)) {
       const source = path.join(input.paths.data, entry);
-      if (leftOut(entry) || entry.startsWith('before-restore-') || path.resolve(source) === temp || isInside(folder, source)) continue;
+      if (leftOut(entry) || (entry.startsWith('before-restore-') || entry.startsWith('before-repair-')) || path.resolve(source) === temp || isInside(folder, source)) continue;
       await copyEntry(source, path.join(folder, entry), { skip, timestamps: true });
     }
     const skills = path.join(input.paths.workspace, 'skills');

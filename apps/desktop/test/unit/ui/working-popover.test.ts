@@ -46,10 +46,9 @@ test('22.11.2026: a context fold says "Folding its context" instead of its step 
 });
 
 test('one formatter: the bar, the Work page and Team say what a run does with doingText, never its raw note', () => {
-  for (const [file, dir] of [['LiveBar.tsx', 'chat'], ['WorkNow.tsx', 'team'], ['model.ts', 'team']] as const) {
+  for (const [file, dir] of [['LiveBar.tsx', 'chat'], ['model.ts', 'team']] as const) {
     assert.match(source(file, dir), file === 'LiveBar.tsx' ? /lineText\(/ : /doingText\(/, file);
   }
-  assert.doesNotMatch(source('WorkNow.tsx', 'team'), /noteText|\.note\b/, 'the Work page never shows the bare note');
 });
 
 test('wiring: the live line is a button for everyone that opens the chat\'s live bar lines; no popover draws them twice', () => {

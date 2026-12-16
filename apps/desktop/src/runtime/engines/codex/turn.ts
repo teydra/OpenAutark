@@ -208,7 +208,7 @@ export async function runCodexTurn(args: {
   const early: RpcNote[] = []; // notifications that arrive before turn/start answers
   // B-049 F9: exec/wait calls and nested marking. 0.3.19: an agent thread's script calls carry the row mark only under a CLI
   // version checked against the shell switches (verifiedCli) – under any other one Codex's own shell may still have run, so its
-  // rows stay legacy and are withheld from a rebuild, like the session mark that same version would not get trusted.
+  // rows stay legacy (call-rules.ts legacyNativeShell: their output is not handed on), as that version's session mark gets no trust.
   const code = new CodeCalls(emit, (wire) => names.ours(wire) !== undefined, !args.helper && verifiedCli('codex', server.cliVersion));
 
   let finish!: (status: string, error: unknown) => void;

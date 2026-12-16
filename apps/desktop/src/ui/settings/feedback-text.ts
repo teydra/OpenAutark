@@ -1,14 +1,8 @@
-// The words of Settings › Feedback and of the About page's restore line, pure: what happens to a report written here,
-// what the last start did with a restore.
-// Owns: these texts. Never: RPC or rendering.
+// The About page's restore line, pure: what the last start did with a restore.
+// Owns: that one line. Never: state or UI.
 
 import type { RestoreStatus } from '../../shared/model/restore.ts';
 import { fullDate } from '../lib/format.ts';
-
-/** What happens to a report written here, in one line: every device encrypts and sends its own (Einfach-Runde 29.11.2026). */
-export function reportsHint(): string {
-  return 'Reports are encrypted on this device and sent straight to the Teydra team. Only the team can read them.';
-}
 
 /** What the last start did with a restore, in one line. */
 export function lastRestoreText(last: NonNullable<RestoreStatus['last']>, when: (at: number) => string = fullDate): string {

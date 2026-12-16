@@ -14,7 +14,7 @@ import { EventEmitter } from 'node:events';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
-import { externalMemberLabel, externalSocketUrls } from '../../../src/shared/model/external-agents.ts';
+import { externalMemberLabel } from '../../../src/shared/model/external-agents.ts';
 import { authenticateExternal, externalAgentSockets, externalLabel, revokedExternal } from '../../../src/runtime/bridges/external-agents.ts';
 import { authorName } from '../../../src/runtime/context/render.ts';
 import { steerInput } from '../../../src/runtime/agents/dispatch-steer.ts';
@@ -99,7 +99,7 @@ test('the external scope reaches exactly six methods, and those only for its own
   const sent = await client.call<Message>('messages.send', { conversationId: s.chat.id, body: 'Report attached', attachments: [{ fileId: upload.id }] });
   assert.deepEqual([sent.authorId, sent.authorKind, sent.priority, sent.attachments[0].fileId], [memberId, 'external', 'normal', upload.id]);
   const listed = await client.call<Message[]>('messages.list', { conversationId: s.chat.id });
-  assert.ok(listed.every((m) => m.runId === undefined && Object.keys(m.meta).every((key) => key === 'status' || key === 'modelHint'))); // B-050 K6: the model tag reaches external agents
+  assert.ok(listed.every((m) => m.runId === undefined && Object.keys(m.meta).every((key) => key === 'status')));
   const done = s.f.chats.postAgentMessage(s.chat.id, 'ag_ada', 'run_ada', { body: 'Done.' });
   const ids = async () => (await client.call<Message[]>('messages.list', { conversationId: s.chat.id })).map((m) => m.id);
   assert.equal((await ids()).includes(done.id), true);
@@ -304,8 +304,3 @@ test('a steered line and the chat tools name an external agent as such; its body
   assert.equal(toolAuthorName({ services } as unknown as ToolContext, 'ext:tg:42:Ana (Telegram)'), 'Ana (Telegram) (external contact)');
 });
 
-test('the /ws addresses an external agent can use: this PC always, https and tailnet only with phone access, LAN never', () => {
-  const urls = ['https://desk.tail1234.ts.net', 'http://localhost:47811', 'http://192.168.1.5:47811', 'http://100.101.102.103:47811'];
-  assert.deepEqual(externalSocketUrls({ enabled: true, urls }), ['wss://desk.tail1234.ts.net/ws', 'ws://localhost:47811/ws', 'ws://100.101.102.103:47811/ws']);
-  assert.deepEqual(externalSocketUrls({ enabled: false, urls }), ['ws://localhost:47811/ws']);
-});

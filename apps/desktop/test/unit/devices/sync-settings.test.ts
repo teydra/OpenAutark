@@ -38,10 +38,10 @@ const profileOf = (pc: SettingsPc) => pc.store.current.profile as unknown as Rec
 const edit = (pc: SettingsPc, patch: Record<string, unknown>, later = 1) => { pc.h.clock.advance(later); pc.h.services.settings.update(patch as never); };
 const settled = async () => { for (let i = 0; i < 4; i++) await settle(); };
 /** A unit as `from` would send it (its stamp `c`, its time `later` ms after now). */
-const unit = (from: Pc, name: string, value: unknown, c: number, later: number) => ({ k: 'settings', id: name, v: `${from.device.user}.${from.device.n}.${c}`, at: from.h.clock.now() + later, s: { value } });
-const send = (to: Pc, from: Pc, units: unknown[]) => to.handlers.get('sync.units')!({ units }, from.id);
+const unit = (from: Pc, name: string, value: unknown, c: number, later: number) => ({ k: 'settings', id: name, l: c, by: from.id, at: from.h.clock.now() + later, s: { value } });
+const send = (to: Pc, from: Pc, rows: unknown[]) => to.sync.receive(rows, from.id);
 /** What `pc` holds of a unit (what goes on from it). */
-const heldOf = async (pc: Pc, name: string) => (await pc.sync.engine.kinds.get('settings')!.read(name))?.value;
+const heldOf = async (pc: Pc, name: string) => (await pc.sync.core.kinds.get('settings')!.read(name))?.value;
 
 test('a PC that joins as CEO adopts the company name, the owner and the picture – its own devices change stays', async () => {
   const net = new Net();
@@ -123,8 +123,8 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
   const notes = { profile: { name: 'Alex', notes: 'du' } } as unknown as Settings;
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': '' }, true), {}, 'at the first sync an empty notes text never replaces one');
   assert.deepEqual(settingsPatch(notes, { 'profile.notes': 'Sie' }), { profile: { notes: 'Sie' } });
-  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.notes': 'du', 'pointer.pace': null, 'ai.language': null, 'ai.partsAtOnce': null,
-    'calls.devices': null, 'calls.ringNight': null, 'calls.stopWords': null, 'calls.resumeWords': null, 'calls.floor': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
+  assert.deepEqual(syncedSettings({ profile: { name: 'Alex', notes: 'du' } } as unknown as Settings), { profile: { name: 'Alex' }, 'profile.notes': 'du', 'pointer.pace': null, 'ai.partsAtOnce': null,
+    'calls.stopWords': null, 'calls.resumeWords': null, 'calls.floor': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
 });
 
 test('the security section stays on each PC; units of an older PC for it change nothing here and travel on as they came', async () => {
@@ -180,9 +180,9 @@ test('22.11.2026: a kept unit this PC knows now (a later version) moves into set
   a.restart();
   assert.equal((store.current.profile as unknown as { notes?: string }).notes, 'du', 'in settings.json now');
   assert.deepEqual(new KvRepo(a.h.db).list('sync.settings', ''), [], 'no longer kept');
-  const before = a.sync.engine.units.get('settings', 'profile.notes');
+  const before = a.sync.core.feed.get('settings', 'profile.notes');
   a.h.services.settings.update({ voice: { realtime: 'auto' } } as never);
-  assert.deepEqual(a.sync.engine.units.get('settings', 'profile.notes'), before, 'the same version: no change of its own');
+  assert.deepEqual(a.sync.core.feed.get('settings', 'profile.notes'), before, 'the same version: no change of its own');
 });
 
 /** The pointer speed of a device (main 266c38ee: an optional section added after BASE, it travels as the unit pointer.pace). */
@@ -218,10 +218,10 @@ test('a joining PC keeps a pointer speed only it had', async () => {
  */
 const SECTION_FORM: Record<string, string[]> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
-  preferences: ['theme', 'enterSends', 'openAtLogin', 'autoDownloadUpdates'], // the window layout never travels
+  preferences: ['theme', 'enterSends', 'openAtLogin'], // the window layout never travels
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
   voice: ['ttsVoice', 'vocabulary', 'realtime', 'talker', 'localStt', 'localTts'],
-  routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'embeddings', 'costMode', 'allowPaidFallback'],
+  routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'costMode', 'allowPaidFallback'],
   day: ['workStart', 'workEnd', 'bufferMin', 'planAt', 'aiHelps'],
   calendar: ['googleClientId', 'googleSecretId'],
   lifecycle: ['retention'],
@@ -229,13 +229,14 @@ const SECTION_FORM: Record<string, string[]> = {
   library: ['publish'],
   onboarding: ['completed', 'step'],
 };
-const LOCAL_PREFERENCE_KEYS = ['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth', 'memoryAwareTurns'];
+const LOCAL_PREFERENCE_KEYS = ['sidebarOpen', 'sidebarWidth', 'workspaceOpen', 'workspaceWidth', 'memoryAwareTurns', 'relistCodexOnQuickRestart'];
 
 test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other key – a new one too – is its own unit', () => {
   const settings = Object.fromEntries(SECTIONS.map((section) => [section.key, section.free ? { prv_1: { kind: 'openai' } } : Object.fromEntries(section.keys.map((key) => [key.key, `${section.key}.${key.key}`]))]));
   const shared = syncedSettings(settings as unknown as Settings);
   assert.equal(shared['preferences.memoryAwareTurns'], undefined, 'the memory switch stays on each PC');
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'preferences.memoryAwareTurns': false }), {});
+  assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'preferences.relistCodexOnQuickRestart': true }), {});
   for (const key of ['calls.audioPort', 'calls.audioPortNumber', 'calls.phone']) assert.equal(shared[key], undefined, `${key}: a door into one PC stays there`);
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'calls.audioPort': true, 'calls.audioPortNumber': 5555 }), {}, "another PC's port switch is not taken");
   const units: string[] = [];
@@ -256,9 +257,9 @@ test('review 07.12.2026 P4-4: switching the Audio Port on here opens nothing on 
   const b = withStore(net, 'dev_b', { profile: { name: 'Alex' } });
   link(a, b);
   await settled();
-  edit(a, { calls: { audioPort: true, audioPortNumber: 5555, ringNight: 'sound' } });
+  edit(a, { calls: { audioPort: true, audioPortNumber: 5555, stopWords: ['halt'] } });
   await settled();
-  assert.deepEqual((b.store.current as unknown as { calls: Record<string, unknown> }).calls, { ringNight: 'sound' });
+  assert.deepEqual((b.store.current as unknown as { calls: Record<string, unknown> }).calls, { stopWords: ['halt'] });
   await send(b, a, [unit(a, 'calls.audioPort', true, 900, 99_000)]); // a PC on an older build still sends it
   assert.equal((b.store.current as unknown as { calls: Record<string, unknown> }).calls.audioPort, undefined);
   assert.equal(await heldOf(b, 'calls.audioPort'), undefined, 'and it goes no further');

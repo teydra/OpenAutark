@@ -36,10 +36,11 @@ import { Org } from '../org/service.ts';
 import { ChatServiceImpl } from '../chat/service.ts';
 import { DeliveryServiceImpl } from '../chat/delivery.ts';
 import { TaskServiceImpl } from '../tasks/service.ts';
-import { TaskWatcher } from '../tasks/watch.ts';
+import { TaskOwnership } from '../tasks/ownership.ts';
+import { TaskTimes } from '../tasks/due.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
-import { SchedulerImpl } from '../schedules/scheduler.ts';
-import { NextDueFile } from '../schedules/next-due.ts'; // B-044: the launcher's next-due.json
+import { RuntimeClock } from '../wakes/clock.ts';
+import { NextDueFile } from '../wakes/next-due.ts'; // B-044: the launcher's next-due.json
 import { Journal } from '../runs/journal.ts';
 import { KnowledgeStore } from '../knowledge/service.ts';
 import { profileZone } from '../context/time.ts'; // B-044: a hit's saved day in the person's zone
@@ -70,7 +71,7 @@ import { AccountServiceImpl } from '../accounts/service.ts';
 import { vaultReader } from '../accounts/connect.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { ExecutableFinder } from '../accounts/executables.ts';
-import { claudeTranscriptsDir, createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
+import { createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
 import { agyCli } from '../models/agy/cli.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
 import { selfId } from '../devices/sync/home.ts';
@@ -86,11 +87,8 @@ import { WorkPresence } from '../work-presence/service.ts'; // B-055 G (Q11)
 import '../work-presence/contract.ts'; // RuntimeServices.workPresence
 import { UsageCount } from '../usage/service.ts'; // 25.11.2026: the anonymous usage count
 import '../usage/contract.ts'; // RuntimeServices.usage
-import { SubconsciousImpl } from '../subconscious/service.ts';
-import { ContextLedgerService } from '../context/ledger/service.ts';
 import { startSecurityLog } from '../settings/security-log.ts';
 import { KvRepo } from '../store/kv.ts';
-import { SessionSweep, transcriptFiles } from '../agents/session-sweep.ts';
 import { Registry } from '../tools/registry.ts';
 import { registerBuiltinTools } from '../tools/builtin/index.ts';
 import { TurnExecutor } from '../agents/turn.ts';
@@ -115,13 +113,10 @@ import { withMediaHook } from '../media/hook.ts';
 import { createDecisionHub } from './decisions.ts';
 import { dialPeer } from './peer-dial.ts';
 import { Transcriber } from '../voice/transcribe.ts';
-import { createVectors } from '../vectors/create.ts';
 import { LocalSpeech } from '../voice/local/service.ts';
 import { LocalSpeechAuto } from '../voice/local/auto.ts'; // B-058 G1
 import '../contracts/relogin.ts';
 import { Relogin } from '../accounts/relogin.ts'; // B-047 D10: a sign-out becomes work
-import '../contracts/evidence.ts';
-import { createEvidenceChecker } from '../subconscious/verify-evidence.ts'; // B-047 D11: files exist, links answer – before the verifier
 import '../contracts/numbers.ts';
 import { createNumbers } from '../numbers/index.ts'; // identity-sync P4: s.numbers
 
@@ -144,7 +139,7 @@ export interface Core {
   engines: EngineRegistry;
   catalog: Catalog;
   dispatcher: DispatcherImpl;
-  scheduler: SchedulerImpl;
+  scheduler: RuntimeClock;
   mcp: Mcp;
   mesh: DeviceMesh;
   identity: DeviceIdentity;
@@ -214,7 +209,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const media = new MediaService({ services });
   // A file row that came from another of the person's PCs gets its bytes from there when it is first read (devices/sync/blobs.ts).
   const blobs = new Blobs({ db, blobs: paths.blobs, clock, log, pdfText: extractPdfText, missing: (id) => needBlob(s, id) });
-  const keepBlob = blobs.put.bind(blobs); // long tool outputs kept for the context ledger stay out of the media library
+  const keepBlob = blobs.put.bind(blobs); // long tool outputs stay out of the media library
   s.files = withMediaHook(blobs, (file) => media.onFileStored(file), log);
   onArrival(s.files, (id) => media.arrived(id)); // B-080 F4: bytes a pull brought later are probed then
 
@@ -246,8 +241,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.org = org;
   s.wakes = new WakeQueueImpl({ db, clock });
   s.runs = new Journal({
-    db, bus, clock, log, // a captured run's tool output over 4,000 characters is kept whole in a blob (the ledger restores it)
-    keepOutput: async (text, name, runId) => (s.ledger?.holds?.(runId) ? (await keepBlob(new TextEncoder().encode(text), `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`, 'text/plain')).id : undefined),
+    db, bus, clock, log, // a tool output over 4,000 characters is kept whole in a blob (context.restore reads it)
+    keepOutput: async (text, name) => (await keepBlob(new TextEncoder().encode(text), `${name.replace(/[^a-z0-9_.-]/gi, '_')}-output.txt`, 'text/plain')).id,
   });
   // C3: the chat's notification level and sound filter pushes and toasts (chats are built next; late-bound).
   // A notification that pushes here goes to the online CEO PCs too (the mesh is built below; late-bound).
@@ -259,14 +254,14 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.delivery = new DeliveryServiceImpl(s);
   // B-050 K4: the quiet pickup of a person's silent lines (chat/quiet-pickup.ts) runs from the dispatcher's idle moment (agents/dispatcher.ts).
   s.tasks = new TaskServiceImpl(s);
-  s.ownership = new TaskWatcher(s);
-  const scheduler = new SchedulerImpl(s, { nextDue: new NextDueFile(paths.data, { log }) }); // settled at the scheduler's stop
+  s.ownership = new TaskOwnership(s);
+  const scheduler = new RuntimeClock(s, { nextDue: new NextDueFile(paths.data, { log }) }); // settled at the clock's stop
   s.scheduler = scheduler;
 
-  const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), zone: () => profileZone(s), root: path.join(paths.data, 'memory'), vectors: () => s.vectors, writes: s.rootWatcher });
+  const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), root: path.join(paths.data, 'memory'), services: () => s, writes: s.rootWatcher });
   s.knowledge = knowledge;
-  // Retention of old knowledge versions and the provider histories (compose/data-lifecycle.ts).
-  createDataLifecycle(s, knowledge);
+  // Retention of tool traces and the provider histories (compose/data-lifecycle.ts).
+  createDataLifecycle(s);
   // Skills are plain folders with a SKILL.md (shipped, the workspace library, agents' own and Main Skills).
   const skillLibrary = new SkillLibrary({ paths, clock, log, ...mainSkillOptions(s) });
   s.skills = skillLibrary;
@@ -309,7 +304,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const engines = createEngineRegistry({
     supervisor, finder, paths, version: options.version, fake: options.fakeEngine,
     apiKey: (account) => accounts.apiKey(account.id),
-    creditRequest: (account, key, url) => accounts.creditOwner.request(account, key, url),
     security: () => s.security, // Sicher-Runde 19.11.2026: Secure mode routes native tools through the gate
     acp: accounts.acpLaunch, // PR8: an ACP plan runs the launch its detection confirmed (unavailable until then)
     warn: (message, data) => log.warn(message, data),
@@ -318,13 +312,6 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     onLimits: (accountId, limits) => { try { accounts.updateLimits(accountId, limits); } catch (error) { log.warn('limits update failed', { error: String(error) }); } },
   });
   s.engines = engines;
-  // Superseded native sessions the app created go after the successor's finished turn and 24 h – checked now and whenever a session binds (no timer);
-  // also the app's own rebuilt Claude transcripts no row binds (an hour after their last write).
-  new SessionSweep({
-    db, clock, log, accounts: () => accounts.list(), engine: (id) => { try { return engines.get(id); } catch { return undefined; } },
-    transcripts: transcriptFiles(claudeTranscriptsDir(paths.data)),
-  }).start();
-
   const refreshDetection = async (force = false): Promise<DetectionReport | undefined> => {
     try { return await accounts.detect(force); } catch (error) { log.warn('detection failed', { error: String(error) }); return undefined; }
   };
@@ -344,14 +331,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.workPresence.start();
   s.usage = new UsageCount({ services }); // 25.11.2026: README › What Autark counts – a count is a consequence of a person's line or an agent's turn, nothing polls
   s.usage.start();
-  s.ledger = new ContextLedgerService({ services }); // the context ledger: captures turns from the run journal, marks by item id (context/ledger)
-  s.ledger.start?.();
   startSecurityLog({ bus, settings, kv: new KvRepo(db), now: () => clock.now() }); // Settings › Security's change log (settings/security-log.ts)
   securityTopics(s); // Sicher-Runde: the topic files' watcher entry exists before the first turn (security/topics.ts)
-  s.subconscious = new SubconsciousImpl({ services });
-  s.evidence = createEvidenceChecker(); // B-047 D11: deterministic evidence checks of task results (subconscious/verify.ts)
-  s.vectors = createVectors(s); // meaning inside the one word search, vector.embed's files (runtime/vectors/create.ts)
-  knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher; stop step 'memory'
+  knowledge.startMemory(s.rootWatcher); // the memory tree follows the watcher, chats get tagged; stop step 'memory'
   const localSpeech = new LocalSpeech({ services });
   s.stt = new Transcriber({ services, local: localSpeech }); // dictation (RPC voice) and agents hearing recordings; B-047 D14: local speech models
   new LocalSpeechAuto({ services, local: localSpeech }).start(); // B-058 G1: the recommended local speech model downloads by itself once (voice/local/auto.ts)
@@ -403,7 +385,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   createCalendar(s); // B-041 the calendar (compose/calendar.ts; stopCalendar at shutdown)
   // The task watcher: hourly, at each planned look, on rows that change or arrive, and when an account or model comes
   // back (accounts and catalog exist now).
-  if (s.ownership instanceof TaskWatcher) s.ownership.start();
+  if (s.ownership instanceof TaskOwnership) s.ownership.start();
+  new TaskTimes(s).join(scheduler);
   // B-047 D10: a plan found signed out becomes a sign-in task (or the person's to-do), closed when the account works again.
   const relogin = new Relogin({ services });
   s.relogin = relogin;

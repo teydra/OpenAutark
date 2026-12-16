@@ -33,7 +33,8 @@ import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Allow, ApprovalAnswer, ApprovalPlace, JobScope, SecuritySettings, SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { effective, SECURITY_LABELS, webDomainsOf } from '../../shared/model/security-settings.ts';
-import { answerWords, askEndedWords, askStep, blockedWhy, blockedWords, detailOf, permissionLang, plainSentence, type PermissionLang } from '../../shared/text/permission-words.ts';
+import { commandPrograms } from './command-programs.ts';
+import { answerWords, ASK_ENDED, askStep, blockedWhy, blockedWords, detailOf, plainSentence } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -91,8 +92,7 @@ export class Security implements SecurityService {
     if (decision.verdict === 'closed') {
       const where = this.whereFrom(req);
       const secure = decision.why !== 'security' && this.bySecure(req, 'closed'); // Autark's own security setup: its text already says where it is changed
-      const lang = this.lang();
-      this.blockedLine(where.chatId, req.agentId, this.sentence(req, decision.capability, lang), blockedWhy({ closed: decision.capability, pc: this.pcName(), secure }, lang), req.agentName);
+      this.blockedLine(where.chatId, req.agentId, this.sentence(req, decision.capability), blockedWhy({ closed: decision.capability, pc: this.pcName(), secure }), req.agentName);
       const reason = secure ? ` ${this.reasonFor(req, decision.capability, name)}` : '';
       return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())}${reason} ${neverReportDone(name)}` };
     }
@@ -103,10 +103,10 @@ export class Security implements SecurityService {
     const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name, secure ? this.reasonFor(req, decision.capability, name) : undefined) };
-    if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), this.lang(), secure ? this.reasonFor(req, decision.capability, name) : undefined) };
+    if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), secure ? this.reasonFor(req, decision.capability, name) : undefined) };
     if (answer === 'spent' && req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true, held: true }; // a job's "once" is for every step of it
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
-    return { ok: true, held: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerWords(request, answer, this.lang())}"`) };
+    return { ok: true, held: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerWords(request, answer)}"`) };
   }
 
   fileScope(agentId: string): FileScope {
@@ -128,11 +128,10 @@ export class Security implements SecurityService {
   }
 
   requests(): ApprovalRequest[] {
-    const lang = this.lang();
     return this.approvals().list().map(({ fingerprint: _f, taskId: _t, bySecure: _b, step, scope: _p, noLateGrant: _n, ...shown }) => ({
       ...shown,
       // a request kept from before it had them (the kv table survives an update)
-      sentence: shown.sentence || plainSentence({ capability: shown.capability }, lang), detail: shown.detail || shown.summary,
+      sentence: shown.sentence || plainSentence({ capability: shown.capability }), detail: shown.detail || shown.summary,
       ...(step && this.trustVerdict({ agentId: shown.agentId, capability: shown.capability, ...step }) === 'open' ? { trustOpens: true as const } : {}),
     }));
   }
@@ -155,9 +154,8 @@ export class Security implements SecurityService {
     if (answer === 'once' && settled.waited && request.job && request.runId) store.allowJob(request.runId, request.agentId, request.capability, request.job, request.scope?.id);
     if (answer === 'once' && !settled.waited && allowsLateGrant(request)) store.grant(request.agentId, request.fingerprint);
     if (answer !== 'decline' && request.capability === 'computer' && request.place?.kind === 'app') this.onceApps.set(request.place.value, s.clock.now());
-    const lang = this.lang();
-    if (request.todoId) closeApprovalTodo(s, request.todoId, answer, answerWords(request, answer, lang));
-    if (answer === 'decline') this.blockedLine(request.chatId, request.agentId, request.sentence || request.summary, blockedWhy({ declined: this.personName() }, lang), request.agentName);
+    if (request.todoId) closeApprovalTodo(s, request.todoId, answer, answerWords(request, answer));
+    if (answer === 'decline') this.blockedLine(request.chatId, request.agentId, request.sentence || request.summary, blockedWhy({ declined: this.personName() }), request.agentName);
     if (!settled.waited) this.wake(request, answer);
   }
 
@@ -194,7 +192,7 @@ export class Security implements SecurityService {
   private endAsks(requests: readonly StoredRequest[]): void {
     if (!requests.length) return;
     const s = this.services();
-    const label = askEndedWords(this.lang());
+    const label = ASK_ENDED;
     for (const request of requests) if (request.todoId) closeApprovalTodo(s, request.todoId, 'ended', label);
     s.log.info('security requests ended with their job', { count: requests.length });
   }
@@ -245,7 +243,7 @@ export class Security implements SecurityService {
     const request: StoredRequest = {
       id: newId('apr', s.clock.now()), agentId: req.agentId, agentName: s.org?.get(req.agentId)?.name ?? req.agentName?.slice(0, 80) ?? req.agentId, at: s.clock.now(),
       capability, summary,
-      sentence: this.sentence(req, capability, this.lang(), isFolder, place),
+      sentence: this.sentence(req, capability, isFolder, place),
       detail: this.redact(detailOf(req.ask, summary)),
       ...(place ? { place } : {}), ...(where.chatId ? { chatId: where.chatId } : {}), fingerprint: req.fingerprint, ...(where.taskId ? { taskId: where.taskId } : {}),
       ...(req.noLateGrant ? { noLateGrant: true } : {}), ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}), ...(req.runId ? { runId: req.runId } : {}), ...(req.job ? { job: req.job } : {}), ...(req.scope ? { scope: req.scope } : {}),
@@ -262,14 +260,12 @@ export class Security implements SecurityService {
     return request;
   }
 
-  /** The language the person reads their asks in. */
-  private lang(): PermissionLang { try { return permissionLang(this.services().settings.get().profile.language); } catch { return 'en'; } }
-
   /** The one sentence the person reads about a step (shared/text/permission-words.ts askStep). */
-  private sentence(req: GateRequest, capability: SecuritySwitch, lang: PermissionLang, isFolder?: boolean, place?: ApprovalPlace): string {
+  private sentence(req: GateRequest, capability: SecuritySwitch, isFolder?: boolean, place?: ApprovalPlace): string {
     const folder = isFolder ?? (req.path ? folderExists(path.resolve(this.services().paths.workspace, req.path)) : false);
     const who = this.services().org?.get(req.agentId)?.name ?? req.agentName?.slice(0, 80) ?? req.agentId;
-    return this.redact(plainSentence(askStep({ ...req, who }, capability, folder, place), lang));
+    const programs = capability === 'commands' ? commandPrograms(req.ask?.detail) : undefined;
+    return this.redact(plainSentence({ ...askStep({ ...req, who }, capability, folder, place), ...(programs ? { programs } : {}) }));
   }
 
   /** The Secure reason for the agent: in full (with where to change it) the first time in a chat in this turn, a short reference after;
@@ -311,7 +307,7 @@ export class Security implements SecurityService {
     const name = this.personName();
     const note = answer === 'decline'
       ? declinedText(request.summary, name, request.bySecure ? this.reasonFor(request, request.capability, name) : undefined)
-      :`${name} answered my request "${request.summary}": ${answerWords(request, answer, this.lang())}. ${answer === 'once' && !allowsLateGrant(request)
+      :`${name} answered my request "${request.summary}": ${answerWords(request, answer)}. ${answer === 'once' && !allowsLateGrant(request)
         ? `The old Yes did not run or authorize the step. I ask again only if I still need it.`
         : `The same step goes through now${answer === 'once' ? ' – once' : ''}.`}`;
     try {
@@ -345,7 +341,7 @@ export class Security implements SecurityService {
 
   /**
    * A refused step as a quiet line in the chat it was asked from (Andrea Griffiths' test 25.11.2026: a declined command
-   * must be seen as blocked, not hidden behind the agent's "done"): "Blocked: <agent> – “<sentence>” This did not run (<why>)." in the person's language. Nothing without a chat or a chat service; never throws.
+   * must be seen as blocked, not hidden behind the agent's "done"): "Blocked: <agent> – “<sentence>” This did not run (<why>).". Nothing without a chat or a chat service; never throws.
    */
   private blockedLine(chatId: string | undefined, agentId: string, sentence: string, why: string, agentName?: string): void {
     if (!chatId) return;
@@ -354,7 +350,7 @@ export class Security implements SecurityService {
       const who = s.org?.get(agentId)?.name ?? agentName?.slice(0, 80) ?? agentId;
       const line = sentence.replace(/\s+/g, ' ').trim();
       const step = line.length > 360 ? `${line.slice(0, 359)}…` : line; // room for the app's sentence and the agent's purpose
-      s.chats?.status(chatId, { type: 'note', text: blockedWords(who, step, why, this.lang()), details: { blocked: true, agentId } });
+      s.chats?.status(chatId, { type: 'note', text: blockedWords(who, step, why), details: { blocked: true, agentId } });
     } catch (error) {
       s.log.warn('blocked line not posted', { chatId, error: String(error) });
     }

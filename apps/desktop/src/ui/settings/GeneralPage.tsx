@@ -4,8 +4,9 @@
 // notifications (the sound – to-dos, blockers and important
 // messages always arrive, notify/service.ts) and behaviour (start at login – desktop window only; closing the window
 // always keeps agents running in the tray, the tray's Quit ends them (20.11.2026: no second toggle for that) –, keep this
-// PC awake without keeping the screen on, Enter sends). Language and time zone come from the PC; the AI notices the
-// language the person speaks and keeps profile.language and profile.notes itself (skill app-settings). The removed rows'
+// PC awake without keeping the screen on, Enter sends). The app is English only (CEO 14.12.2026: no language choice); the
+// time zone comes from the PC; the AI notices the language the person speaks and keeps profile.language and
+// profile.notes itself (skill app-settings). The removed rows'
 // keys stay in settings.json for the AI. Every row is a view on settings.json. A securely paired owner phone
 // also edits profile and day, and (owner 12.11.2026) the PC's own start at login, marked as changing the PC (the automatic
 // update download sits in About, beside the version, on every device); colleagues and plain-LAN devices do not.

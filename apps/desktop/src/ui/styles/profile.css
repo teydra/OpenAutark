@@ -1,0 +1,76 @@
+/* Owns: the shared profile layout on an agent's or person's page and in the current chat. Never: styles group Details. */
+.chat-profile {
+  display: flex; flex: 0 0 min(360px, 100%); min-width: 0; min-height: 0;
+  background: var(--surface); border-inline-start: 1px solid var(--line);
+}
+@container chat-view (max-width: 699px) {
+  .chat-profile:not(.phone) { position: absolute; inset: 0 0 0 auto; z-index: 8; width: min(360px, 100%); box-shadow: var(--shadow-panel); }
+}
+.chat-view.profile-pushed > .chat-body,
+.chat-view.profile-pushed > .chat-header { visibility: hidden; }
+.chat-profile.phone {
+  position: absolute; inset: 0; z-index: 8; border: 0; padding-bottom: env(safe-area-inset-bottom);
+}
+.profile {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; width: 100%; max-width: 480px;
+  margin-inline: auto; font-size: calc(14px * var(--ui-text, 1));
+}
+.profile-top { flex: none; display: flex; justify-content: flex-end; align-items: center; padding: 8px 18px 0; min-height: 44px; }
+.profile-top.phone { justify-content: space-between; padding-inline: 12px 18px; min-height: 51px; }
+.profile-top.phone .icon-button { min-width: 42px; min-height: 42px; }
+.profile-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.chat-profile .profile-scroll { padding: 0 18px 16px; }
+.profile-identity { text-align: center; padding: 6px 0 14px; }
+.profile-identity h1 { margin: 4px 0 5px; font-size: calc(22px * var(--ui-text, 1)); line-height: 1.25; font-weight: 600; overflow-wrap: anywhere; }
+.profile-role { color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+.profile-row {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 4px 5px;
+  text-align: start; color: var(--text); border-radius: 6px; overflow-wrap: anywhere;
+}
+button.profile-row:hover, .profile-report:hover, .profile-portrait:hover { background: var(--hover); }
+.profile-state { margin: 0 0 8px; }
+.profile-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.profile-dot.status-working { background: var(--success); }
+.profile-dot.status-stuck { background: var(--danger); }
+.profile-end { color: var(--muted); margin-inline-start: auto; flex: none; }
+.profile-action { border: 1px solid var(--line); padding-inline: 11px; color: var(--muted); border-radius: 10px; }
+.profile-action + .profile-action { margin-top: 6px; }
+.profile-chats { margin-bottom: 8px; }
+.profile-divider { border-top: 1px solid var(--line); margin-top: 12px; }
+.profile-reports { padding: 12px 5px; color: var(--muted); }
+.profile-reports > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.profile-report { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
+.profile-search-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.profile-search-field .details-search { flex: 1 1 auto; }
+.profile .details-section { margin: 8px 0; }
+.mobile-shell .profile { font-size: calc(15px * var(--ui-text, 1)); }
+.mobile-shell .profile-identity { padding: 8px 0 19px; }
+.mobile-shell .profile-identity h1 { font-size: calc(24px * var(--ui-text, 1)); }
+.mobile-shell .profile-row { min-height: 44px; }
+.mobile-shell .profile-divider { margin-top: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-profile.phone { animation: profile-push .16s ease-out; }
+  @keyframes profile-push { from { transform: translateX(14px); opacity: .7; } }
+}
+/* who it is, edited where it stands: the fields look like text until hovered or focused */
+.profile-portrait { display: inline-block; padding: 4px; border-radius: 30%; }
+.profile-new-portrait { display: block; margin-inline: auto; }
+.input.inline { width: 100%; background: transparent; border-color: transparent; }
+.input.inline:hover:not([readonly]) { border-color: var(--line); }
+.input.inline:focus:not([readonly]) { border-color: var(--focus); }
+.input.inline.profile-name, .input.inline.profile-role { text-align: center; }
+.input.inline.profile-name { font-size: calc(22px * var(--ui-text, 1)); font-weight: 600; }
+.input.inline.profile-role { color: var(--muted); }
+textarea.input.inline { border-color: var(--line); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.5; }
+.profile-field { justify-content: space-between; }
+.profile-field small { color: var(--muted); }
+.profile-field .set-select { margin-inline-start: auto; min-width: 0; max-width: 70%; }
+.profile-fold > .profile-row { margin-top: 6px; }
+.profile-preview { margin: 0; padding: 0 5px 6px; color: var(--secondary); line-height: 1.55; overflow-wrap: anywhere; }
+.profile-text { padding: 6px 0; }
+.profile-text h3 { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 4px; font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; }
+.profile-file { display: block; margin-bottom: 4px; color: var(--muted); overflow-wrap: anywhere; }
+.profile-raw {
+  max-height: 60vh; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--line); border-radius: 8px;
+  font: calc(12px * var(--ui-text, 1))/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}

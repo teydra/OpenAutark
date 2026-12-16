@@ -74,10 +74,12 @@ export async function connection(input: ConnectionInput, deps: { env: NodeJS.Pro
     return { auth: 'env', envVar: input.envVar, detected: true }; // found on this PC; its provider's own endpoint only
   }
   const local = LOCAL_PROVIDERS.has(provider);
-  const baseUrl = input.baseUrl?.trim() || undefined;
+  let baseUrl = input.baseUrl?.trim() || undefined;
   if (baseUrl || provider === 'compatible' || provider === DECISION_PROVIDER || local) {
-    try { endpointFor({ provider, baseUrl }); }
-    catch (error) { throw new WorkforceError('bad_request', error instanceof Error ? error.message : 'Enter a valid server URL.'); }
+    try {
+      const checked = endpointFor({ provider, baseUrl });
+      if (local && baseUrl) baseUrl = checked; // 11.12.2026: a server on this PC is stored as endpointFor reads it (a root as its /v1) – the address a detected server has (adoption.ts compares them)
+    } catch (error) { throw new WorkforceError('bad_request', error instanceof Error ? error.message : 'Enter a valid server URL.'); }
   }
   if (!local && provider !== 'compatible' && provider !== DECISION_PROVIDER && !input.apiKey) throw new WorkforceError('bad_request', 'Enter an API key for this connection.');
   if (!input.apiKey) return { auth: local ? 'local' : 'none', baseUrl, detected: false };

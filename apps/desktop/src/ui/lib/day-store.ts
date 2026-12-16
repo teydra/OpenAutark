@@ -1,26 +1,25 @@
-// The calendar's data in the client (B-041 §6; Quests round 20.11.2026: the Tasks page's calendar): the window the
-// page shows (calendar.list for a range – connected calendars' events, the person's to-dos with a time and the ones
-// done in it, the agents' to-dos on the AI lane, the agents' notes as runs, the zone the runtime does day math in) and
-// the day clock. Loaded after every (re)connect by store.loadAll (today and the six days after it; the page loads its
-// week itself) and kept fresh by events (wireDay from store-events.wireEvents): calendar.upserted/removed, collected
-// and applied once per frame (a sync sends a burst). When the window comes to the front (focus, or the page turns
-// visible) the connected calendars are synced (calendar.sync; the runtime skips a source synced in the last 30 s)
-// and the window is loaded again. Every call is gated with can(): a connection that may not call a method gets an
-// empty value, never a refused call. The day clock is one timeout to the next block start or end or the next local
-// midnight in the day's zone, re-armed when the window changes – never an interval.
-// Owns: these signals, their loader (and listEvents, a range read beside the window), the event apply, the clock and
+// The calendar's data in the client: the window the Tasks page shows (calendar.list for a range – the person's own and
+// the company's entries, connected calendars' events, to-dos with a time, the zone the runtime does day math in) and the
+// day clock. After store.loadAll, Electron loads each mounted selection. Other clients load their shared window (today
+// and the six days after it by default). wireDay keeps them fresh with calendar.upserted/removed, collected and applied
+// once per frame (a sync sends a burst). When the window comes to the front (focus, or the page turns visible) the
+// connected calendars are synced (calendar.sync; the runtime skips a source synced in the last 30 s) and the window is
+// loaded again. Every call is gated with can(): a connection that may not call a method gets an empty value, never a
+// refused call. The day clock is one timeout to the next block start or end or the next local midnight in the day's
+// zone, re-armed when the window changes – never an interval.
+// Owns: these signals, their loader, the event apply, the clock and
 // the sync on coming to the front.
 // Never: renders, decides what the page shows (ui/tasks/calendar-model.ts), writes (the page's calls do), imports
 // the store (store.ts imports this) or polls.
 
-import { computed, effect, signal } from '@preact/signals';
+import { batch, computed, effect, signal } from '@preact/signals';
 import type { CalendarEvent, CalendarList } from '../../shared/model/calendar.ts';
 import type { EventMap, EventName } from '../../shared/api/events.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import type { LoadCall } from './load.ts';
-import { rpc } from './rpc.ts';
+import { desktopPort, rpc } from './rpc.ts';
 import { can } from './session.ts';
-import { NEXT_FRAME, calendarBuffer, type CalendarWindow, type DayRange } from './day-window.ts';
+import { NEXT_FRAME, calendarBuffer, inDayScope, withChanges, type CalendarWindow, type DayRange } from './day-window.ts';
 
 export type { CalendarWindow, DayRange };
 /** The window's pure updates (lib/day-window.ts). */
@@ -81,14 +80,99 @@ function readList(value: unknown, tz: string): CalendarList | null {
   const list = value as Partial<CalendarList> | null;
   if (!list || typeof list !== 'object' || !Array.isArray(list.events)) return null;
   return {
-    events: list.events, tasks: Array.isArray(list.tasks) ? list.tasks : [], agentRuns: Array.isArray(list.agentRuns) ? list.agentRuns : [],
+    events: list.events.filter(inDayScope),
+    tasks: Array.isArray(list.tasks) ? list.tasks : [],
     tz: knownZone(list.tz) ?? tz, staleSources: Array.isArray(list.staleSources) ? list.staleSources : [],
   };
 }
 
 // ------------------------------------------------------------------ loading
 
+// The shared offline window stays the default. Electron has one destination per mounted selection,
+// even for identical ranges. The destination itself is the lifetime of its loads and buffered frames.
+type DaySession = () => boolean;
+type DayOwner = { current: DaySession };
+export const daySession = desktopPort && signal<DayOwner | null>(null);
+const views = desktopPort && signal<DayView[]>([]);
+let flushFrame = NEXT_FRAME;
+
+export function setDaySession(current: DaySession | null): void {
+  if (!daySession || !views) return;
+  batch(() => {
+    for (const view of views.peek()) view.close();
+    daySession.value = current && { current };
+  });
+}
+
+export function setDayZone(tz?: string): void {
+  const next = knownZone(tz) ?? deviceZone();
+  if (!daySession || zone.peek() === next) return;
+  batch(() => {
+    // Keep the authentication check, but replace the owner even if the zone changes back before render.
+    setDaySession(daySession.peek()?.current ?? null);
+    zone.value = next;
+  });
+}
+
+export function createDayView(range: DayRange, owner: DayOwner | null) {
+  const window = signal<CalendarWindow | null>(null);
+  const tz = zone.peek();
+  let mounted = false;
+  const current = () => mounted && zone.peek() === tz && owner === daySession?.peek() && !!owner?.current() && can('calendar.list');
+  const newBuffer = () => calendarBuffer(() => current() ? window.peek() : null, (next) => { window.value = next; }, (apply) => flushFrame(apply));
+  let buffer = newBuffer();
+  // A delta can arrive and flush while the full answer is in flight. Replay it over that answer too.
+  let reading: { upserts: Map<string, CalendarEvent>; removed: Set<string> } | undefined;
+  const view = {
+    range, window, current,
+    mount() {
+      if (!views || !owner?.current() || owner !== daySession?.peek() || zone.peek() !== tz) return;
+      mounted = true;
+      views.value = [...views.peek(), view];
+      void loadDay(range, { view });
+      return view.close;
+    },
+    close() {
+      if (!mounted || !views) return;
+      mounted = false;
+      reading = undefined;
+      buffer.dispose();
+      views.value = views.peek().filter((other) => other !== view);
+      window.value = null;
+    },
+    begin() {
+      const request = { upserts: new Map<string, CalendarEvent>(), removed: new Set<string>() };
+      reading = request;
+      return (answer: CalendarWindow | null | undefined) => {
+        if (reading !== request || !current()) return;
+        reading = undefined;
+        if (answer === undefined) return; // a failed refresh of this same view
+        if (answer && answer.list.tz !== tz) { setDayZone(answer.list.tz); return; }
+        // Earlier queued frames predate this answer. Changes since the request are already folded in below.
+        buffer.dispose();
+        buffer = newBuffer();
+        window.value = answer && withChanges(answer, request.upserts, request.removed);
+      };
+    },
+    upsert(event: CalendarEvent) {
+      if (!current()) return;
+      reading?.removed.delete(event.id);
+      reading?.upserts.set(event.id, event);
+      buffer.upsert(event);
+    },
+    remove(id: string) {
+      if (!current()) return;
+      reading?.upserts.delete(id);
+      reading?.removed.add(id);
+      buffer.remove(id);
+    },
+  };
+  return view;
+}
+export type DayView = ReturnType<typeof createDayView>;
+
 export interface LoadDayOptions {
+  view?: DayView;
   /** The runtime's day zone when known before calendar.list answers (store.loadAll: settings.profile.timezone). */
   tz?: string;
   call?: LoadCall;
@@ -104,28 +188,24 @@ let lastRange: DayRange | undefined;
  * the day's zone); only the newest request is applied. Never rejects; what may not be read is empty.
  */
 export async function loadDay(range?: DayRange, options: LoadDayOptions = {}): Promise<void> {
+  const { view } = options;
+  if (desktopPort && !view?.current()) return; // never queue a read under the desktop's assumed owner
   const call = options.call ?? rpc.call;
   const known = knownZone(options.tz);
   if (known) zone.value = known;
   const now = options.now ?? Date.now();
   const tz = dayZone.peek();
-  if (range) lastRange = range;
-  const shown = range ?? lastRange ?? dayRange(localDate(now, tz), tz, DAY_DAYS);
-  const request = ++calendarRequest;
+  if (range && !view) lastRange = range;
+  const shown = view?.range ?? range ?? lastRange ?? dayRange(localDate(now, tz), tz, DAY_DAYS);
+  const request = view ? 0 : ++calendarRequest;
   if (!can('calendar.list')) { calendarWindow.value = null; return; }
+  const finish = view?.begin();
   try {
     const list = readList(await call('calendar.list', { from: shown.from, to: shown.to }), zone.peek());
-    if (request === calendarRequest) calendarWindow.value = list ? { ...shown, list } : null;
-  } catch { /* keep what is shown (no calendar service yet, or the connection went away) */ }
-}
-
-/**
- * calendar.list for a range beside the window – the small month's dots on the Tasks page: its events, or none. Never
- * touches the window the page shows; never rejects.
- */
-export async function listEvents(range: DayRange, call: LoadCall = rpc.call): Promise<CalendarEvent[]> {
-  if (!can('calendar.list')) return [];
-  try { return readList(await call('calendar.list', { from: range.from, to: range.to }), zone.peek())?.events ?? []; } catch { return []; }
+    const answer = list ? { ...shown, list } : null;
+    if (finish) finish(answer);
+    else if (request === calendarRequest) calendarWindow.value = answer;
+  } catch { finish?.(undefined); } // keep what is shown on a failed refresh
 }
 
 // ------------------------------------------------------------------ events and the clock
@@ -148,11 +228,15 @@ function wireDayClock(timers: DayTimers, now: () => number): () => void {
     if (timer !== undefined) timers.clear(timer);
     const at = now();
     dayClock.value = at;
-    const next = nextDayChange(calendarWindow.peek()?.list.events ?? [], at, dayZone.peek());
+    const events = views ? views.peek().flatMap((view) => view.window.peek()?.list.events ?? []) : calendarWindow.peek()?.list.events ?? [];
+    const next = nextDayChange(events, at, dayZone.peek());
     timer = timers.set(tick, Math.max(0, Math.min(next - at + 25, MAX_CLOCK_DELAY)));
   };
   const stop = effect(() => {
-    void calendarWindow.value; // re-armed at every change of the window
+    if (views) {
+      void dayZone.value;
+      for (const view of views.value) void view.window.value;
+    } else void calendarWindow.value; // re-armed at every change of the window
     tick();
   });
   return () => { stop(); if (timer !== undefined) timers.clear(timer); };
@@ -181,14 +265,21 @@ const FRONT_GAP_MS = 30_000;
 function wireFront(front: DayFront, call: () => LoadCall, now: () => number, connected: () => boolean): () => void {
   let last = -Infinity;
   let running = false;
+  let previous: DaySession | undefined;
   return front.on(() => {
+    const owner = daySession?.peek()?.current;
+    if (daySession && !owner?.()) return;
+    if (previous !== owner) { previous = owner; running = false; last = -Infinity; }
     const at = now();
     if (running || at - last < FRONT_GAP_MS || !connected()) return;
     last = at;
     running = true;
     const current = call();
+    const targets = views?.peek();
     const synced = can('calendar.sync') ? current('calendar.sync', {}).then(() => undefined, () => undefined) : Promise.resolve();
-    void synced.then(() => loadDay(undefined, { call: current })).finally(() => { running = false; });
+    void synced.then<unknown>(() => targets
+      ? Promise.all(targets.map((view) => loadDay(view.range, { view, call: current })))
+      : loadDay(undefined, { call: current })).finally(() => { if (previous === owner) running = false; });
   });
 }
 
@@ -208,7 +299,12 @@ export interface WireDayOptions {
 /** Called once from store-events.wireEvents: applies the calendar's events and starts the clock. Returns the disposer. */
 export function wireDay(source: DayEvents = rpc, options: WireDayOptions = {}): () => void {
   const now = options.now ?? Date.now;
-  const calendar = calendarBuffer(() => calendarWindow.peek(), (window) => { calendarWindow.value = window; }, options.flush ?? NEXT_FRAME);
+  if (views) flushFrame = options.flush ?? NEXT_FRAME;
+  const calendar = views ? {
+    upsert(event: CalendarEvent) { for (const view of views.peek()) view.upsert(event); },
+    remove(id: string) { for (const view of views.peek()) view.remove(id); },
+    dispose() { setDaySession(null); },
+  } : calendarBuffer(() => calendarWindow.peek(), (window) => { calendarWindow.value = window; }, options.flush ?? NEXT_FRAME);
   const offs = [
     source.on('calendar.upserted', (event) => calendar.upsert(event)),
     source.on('calendar.removed', ({ id }) => calendar.remove(id)),

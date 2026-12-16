@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AGENT_ENV, CORE_TOOLS, HUB_CALL_MS, LEAN_ENV, LEAN_SETTINGS, coreTools, promptArgs } from '../../../src/runtime/engines/claude/lean.ts';
-import { CLAUDE_AUTOCOMPACT } from '../../../src/runtime/agents/compaction-policy.ts';
+import { RUN_TOKENS } from '../../../src/runtime/agents/compact.ts';
 import { tick, turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup, until } from './claude-fixture.ts';
 
@@ -68,7 +68,7 @@ test('claude lean (Runde "Halb"): --autocompact once the CLI\'s --help lists it 
   await h.engine.run(input({ runId: 'run_3', tools: [] }).input);
   const [first, second, helper] = h.cli.of('turn');
   assert.equal(first.args.includes('--autocompact'), false, 'the first turn names the version; the look runs after it');
-  assert.equal(flag(second.args, '--autocompact'), String(CLAUDE_AUTOCOMPACT), 'the session compacts near the run ceiling, not at the window\'s edge');
+  assert.equal(flag(second.args, '--autocompact'), String(RUN_TOKENS + 33_000), 'the session compacts near the run ceiling, not at the window\'s edge');
   assert.equal(helper.args.includes('--autocompact'), false, 'a helper turn keeps Claude Code\'s own window');
   assert.equal(h.cli.of('help').length, 1, 'one look per CLI version');
 

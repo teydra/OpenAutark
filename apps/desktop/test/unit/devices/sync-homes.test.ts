@@ -17,7 +17,7 @@ import { Net, link, unitCalls } from './sync-net.ts';
 import { MARA, calm, cookie, homePc, profile, sessionOf, until, type HomePc } from './home-rig.ts';
 
 const names = async (pc: HomePc, dir = '') => (await readdir(path.join(pc.root, dir)).catch(() => [] as string[])).sort();
-const both = (net: Net, a: HomePc, b: HomePc) => { net.together(a, b); a.sync.engine.online(b.id); b.sync.engine.online(a.id); };
+const both = (net: Net, a: HomePc, b: HomePc) => { net.together(a, b); a.sync.core.online(b.id); b.sync.core.online(a.id); };
 
 /** A and B, Mara runs on A and is at home on B too; A's project holds `files`, and B got them. */
 async function mirrored(files: Record<string, string>) {
@@ -104,7 +104,7 @@ test('a project folder that goes deletes nothing on the other home; Mara hears i
   await calm();
   assert.equal(existsSync(b.root), false, 'a folder that went is not made again');
   await mkdir(b.root);
-  b.sync.engine.online('A'); // the next look (a link-up, a change of the agent or the rules) finds a folder there again
+  b.sync.core.online('A'); // the next look (a link-up, a change of the agent or the rules) finds a folder there again
   await until(async () => await b.read('a.txt') === 'one, later' && await b.read('docs/b.txt') === 'two', 'the folder filled again');
   assert.equal(await a.read('docs/b.txt'), 'two');
 });

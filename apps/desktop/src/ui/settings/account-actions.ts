@@ -40,8 +40,8 @@ export async function replaceKey(account: Pick<Account, 'id' | 'label'>): Promis
 /** What removing an account does (the confirm text); 17.11.2026: it also leaves this company's other PCs, where the account row travels to. */
 export function removeText(account: Account): string {
   const base = removeWhat(account);
-  // an environment key and a local server a PC found never travel, nor does a login kept on this PC
-  if (account.thisPcOnly || (account.detected && account.auth !== 'cli')) return base;
+  // an environment key and a local server a PC found never travel
+  if (account.detected && account.auth !== 'cli') return base;
   const copy = account.auth === 'cli' && account.home && !noSignIn(account) ? ' Their copy of the sign-in goes with it, unless another company on that PC uses it.' : '';
   return `${base} It also goes from this company's other PCs.${copy}`;
 }

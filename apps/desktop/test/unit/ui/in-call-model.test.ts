@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { fakeLive } from '../../../src/ui/calls/fake-live.ts';
 import {
   andList, captionView, costLine, digestLine, engineBadge, engineDetails, gateLine, inAgents, knockingAgents, listeningLine,
-  pillLine, resumeWordFor, runningLine, stopBanner, titleLine,
+  paidOffNote, pillLine, resumeWordFor, runningLine, stopBanner, titleLine, whyLine,
 } from '../../../src/ui/calls/in-call-model.ts';
 import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
 
@@ -56,11 +56,20 @@ test('the caption: the last three lines; a partial line greyed; a voice line cut
   assert.equal(captionView(fakeLive('normal', 'c1', NOW).caption, 1).length, 1);
 });
 
-test('Luna: "is listening…" while it decides, then nothing – its pick shows on the face (why), its bids in the floor queue', () => {
+test('the Gate: one quiet line while it decides, then nothing – its pick shows on the face (why), its bids in the floor queue', () => {
   const quiet = fakeLive('quiet', 'c1', NOW);
-  assert.equal(gateLine(quiet), 'Luna is listening…');
+  assert.equal(gateLine(quiet), 'Checking who\'s needed…');
   assert.equal(gateLine({ ...quiet, gate: { pending: false } }), undefined);
   assert.equal(gateLine({}), undefined);
+});
+
+test('the face says why an agent came in, without naming a model: a name said asks none, and which model picks is a setting', () => {
+  assert.equal(whyLine({ by: 'gate', why: 'named in the call' }), 'named in the call');
+  assert.equal(whyLine({ by: 'gate', why: "it's about Instagram" }), "it's about Instagram");
+  assert.equal(whyLine({ by: 'agent:agent-noel', why: 'I built that page' }), 'brought in – I built that page');
+  assert.equal(whyLine({ by: 'person', why: 'you asked' }), 'added – you asked');
+  assert.equal(whyLine({ by: 'start', why: 'picks up first' }), undefined);
+  assert.equal(whyLine({ by: 'gate' }), undefined);
 });
 
 test('the engine badge and its details: "unofficial" for the plan voice, the money so far for an API key', () => {
@@ -96,4 +105,13 @@ test('no voice named by the runtime: just "Voice" (the title says Connecting…)
 test('one name per voice: the badge and the fallback line say it alike', () => {
   assert.equal(engineBadge({ engine: 'gpt-realtime', mode: 'live' }), 'GPT Realtime');
   assert.equal(fallbackLine('gpt-realtime', 'talker'), 'GPT Realtime didn\'t connect – using the free voice.');
+});
+
+// 3.4.69 (c): the card's note that paid use is off carries the Allow – until paid use is on, and only for its own call
+test('the paid-off note of the call shows while paid use is off, the newest one, and goes when it is on', () => {
+  const note = (text: string, callId: string, allow?: string) => ({ kind: 'status' as const, meta: { status: { type: 'note' as const, text, details: { callId, ...(allow ? { allow } : {}) } } } });
+  const rows = [note('Paid use is off, so no model can answer in this call.', 'c1', 'paid'), note('Ava joined the call', 'c1'), note('Other call', 'c2', 'paid'), { kind: 'text' as const, meta: {} }];
+  assert.equal(paidOffNote(rows as never, 'c1', false), 'Paid use is off, so no model can answer in this call.');
+  assert.equal(paidOffNote(rows as never, 'c3', false), undefined, 'another call has none');
+  assert.equal(paidOffNote(rows as never, 'c1', true), undefined, 'paid use is on: no note, no button');
 });

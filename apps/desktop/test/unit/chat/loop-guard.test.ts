@@ -165,8 +165,6 @@ test('B-080, journalWorked: a write, a task step or a native edit is work; reads
   assert.equal(worked([{ name: 'read', own: true }, { name: 'grep', own: true }]), false, 'native looks');
   assert.equal(worked([]), false, 'no tool at all');
   assert.equal(worked([{ name: 'files.write', result: false }]), false, 'a failed write did nothing');
-  const subconscious: RunItem = { id: 'ri_s', runId: 'run_x', seq: 0, kind: 'tool_call', name: 'files.write', data: { callId: 'c', subconscious: true }, createdAt: 0 };
-  assert.equal(journalWorked([subconscious], (name) => categories[name]), false, 'the subconscious\'s lookups are not the turn\'s calls');
   assert.equal(journalWorked(items([{ name: 'files.write', category: undefined }]).map((item) => ({ ...item, data: { callId: item.data.callId } })), (name) => categories[name]), true, 'without a journaled category: the registry\'s');
 });
 

@@ -124,6 +124,15 @@ jobs:
         run: |
           "JAVA_HOME=$env:JAVA_HOME_17_X64" >> $env:GITHUB_ENV
           "GRADLE_USER_HOME=$(Join-Path $env:USERPROFILE '.gradle')" >> $env:GITHUB_ENV
+      - name: Test phone-use reattachment after renewed consent
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:JAVA_HOME 'bin'
+          $result = & python apps/android/test/phoneuse/reattach/run.py --java (Join-Path $bin 'java.exe') --javac (Join-Path $bin 'javac.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'ConsentReattachTest failed.' }
+          if ($result -cnotcontains 'ConsentReattachTest PASS (1 test, 12 checks)') { throw 'Missing ConsentReattachTest result.' }
+          $result
       - name: Resolve the libraries the host tests read from Gradle's cache
         shell: pwsh
         run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteReleaseJavaWithJavac --no-daemon --max-workers=1
@@ -193,7 +202,7 @@ jobs:
             } elseif (-not ($manifest -cmatch 'BIND_ACCESSIBILITY_SERVICE')) { throw "$name lacks phone use." }
             $zip = [IO.Compression.ZipFile]::OpenRead($apk)
             try { $entries = @($zip.Entries.FullName) } finally { $zip.Dispose() }
-            foreach ($asset in 'assets/tour.html', 'assets/ui/index.html', 'assets/ui/ui.json', 'assets/usage/receiver.json') {
+            foreach ($asset in 'assets/ui/index.html', 'assets/ui/ui.json', 'assets/usage/receiver.json') {
               if ($entries -cnotcontains $asset) { throw "$name lacks $asset." }
             }
             & $zipalign -c -P 16 4 $apk

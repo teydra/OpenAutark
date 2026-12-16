@@ -1,17 +1,17 @@
 // Command palette (Ctrl/Cmd+K; search icon on mobile): chats (main chats and Team activity rooms, never
 // the app-owned system chats), agents, Settings (F20: also the pages a query finds by their keywords or what they hold –
-// settings/settings-words.ts –, opened with the settings search set to it) and actions (new chat, new task in this chat, Tasks, feedback, "Keyboard
-// shortcuts" (not on a phone), the feedback tour's replay "Watch how it works", "Set up team again" for the owner while a Manager exists, "Stop all
+// settings/settings-words.ts –, opened with the settings search set to it) and actions (new task in this chat, Tasks, feedback, "Keyboard
+// shortcuts" (not on a phone), "Set up team again" for the owner while a Manager exists, "Stop all
 // agent work" / "Resume agent work"), and calls (Calls rebuilt 07.12.2026: "Call everyone", "Call <agent>"). Actions this connection may not call are left out (shell/gates.ts
 // paletteActions). Matching: a label that starts with or contains the query, then a hint; a loose subsequence only
-// for 3+ characters starting at a word ("nwc" → New chat); the matched words are marked. The list keeps one
+// for 3+ characters starting at a word ("tsb" → Toggle sidebar); the matched words are marked. The list keeps one
 // height, so typing never resizes it.
 // Phone: full screen with Back at the start of the search row.
 // Owns: the palette dialog, ranking and keyboard navigation. Never: implements the actions' business logic.
 
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { Icon, IconButton, Dialog } from '../lib/ui.tsx';
+import { Icon, Dialog } from '../lib/ui.tsx';
 import type { IconName } from '../lib/ui.tsx';
 import { Marked } from '../lib/mark.tsx';
 import { chatSection } from '../../shared/text/chat-sections.ts';
@@ -24,14 +24,13 @@ import { platform } from '../lib/platform.ts';
 import { searchSections, visibleSections } from '../settings/sections.ts';
 import { settingsWords, useSettingsWords } from '../settings/settings-words.ts';
 import { settingsSearch } from '../settings/SettingsNav.tsx';
-import { composerFill, newChatOpen, paletteOpen, shortcutsOpen } from '../lib/shell-state.ts';
+import { composerFill, paletteOpen, shortcutsOpen } from '../lib/shell-state.ts';
 import { shownConversationId } from '../lib/store.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { setupAgainAllowed, startSetupAgain } from '../onboarding/setup-again.ts';
 import { paletteActions } from './gates.ts';
 import type { PaletteActionId } from './gates.ts';
 import { openFeedback } from './ProfileMenu.tsx';
-import { openTour } from '../tour/open.ts';
 import { toggleSidebar } from './WindowBar.tsx';
 import { resumeAllWork, stopAllWork, watchWorkStop, workStop } from './work-stop.ts';
 import { comboLabel } from '../lib/hotkeys.ts';
@@ -52,7 +51,6 @@ function buildEntries(): Entry[] {
   const chatId = shownConversationId.value;
   const allowed = paletteActions(chatId);
   const own: Array<Entry & { id: PaletteActionId }> = [
-    { id: 'a:new-chat', group: 'Actions', label: 'New chat', icon: 'plus', run: () => { newChatOpen.value = {}; } },
     ...(chatId ? [{ id: 'a:new-task' as const, group: 'Actions', label: 'New task in this chat', icon: 'chat-text' as IconName, run: () => { composerFill.value = { conversationId: chatId, text: '/task ' }; /* only into an empty composer */ } }] : []),
     { id: 'a:tasks', group: 'Actions', label: DESTINATIONS.tasks, icon: 'list-checks', run: () => go.tasks() },
     ...(isMobile.value ? [] : [{ id: 'a:sidebar' as const, group: 'Actions', label: 'Toggle sidebar', icon: 'sidebar-simple' as IconName, run: toggleSidebar }]), // the phone stack has no sidebar
@@ -65,15 +63,12 @@ function buildEntries(): Entry[] {
   const setup: Entry[] = setupAgainAllowed() // the same confirmed flow as Team's Add › Start setup again
     ? [{ id: 'a:setup', group: 'Actions', label: 'Set up team again', icon: 'users-three', run: () => { void startSetupAgain(); } }]
     : [];
-  // B-055: the feedback tour's replay (ui/tour/TourDialog.tsx), also on Settings › Feedback
-  const tour: Entry = { id: 'a:tour', group: 'Actions', label: 'Watch how it works', icon: 'play', run: () => openTour() };
   const shortcuts: Entry[] = platform === 'desktop' || !isMobile.value // where there is a keyboard: not on a phone
     ? [{ id: 'a:shortcuts', group: 'Actions', label: 'Keyboard shortcuts', icon: 'command', run: () => { shortcutsOpen.value = true; } }] : [];
   const actions: Entry[] = [
     ...own.filter((entry) => allowed.has(entry.id)),
     ...setup,
     ...shortcuts,
-    tour,
   ];
   const chats: Entry[] = conversations.value
     .filter((chat) => !chat.archivedAt && chatSection(chat) !== 'system' && !isTaskRoom(chat)) // a task's room opens in its task
@@ -99,7 +94,7 @@ function callEntries(): Entry[] {
       .catch((error: unknown) => toastError(error, 'Call not started'));
   };
   return [
-    { id: 'k:everyone', group: 'Calls', label: 'Call everyone', hint: 'Luna brings in who\'s needed', icon: 'phone', run: call({ kind: 'system' }) },
+    { id: 'k:everyone', group: 'Calls', label: 'Call everyone', hint: 'Brings in who\'s needed', icon: 'phone', run: call({ kind: 'system' }) },
     ...agents.value.filter((agent) => !agent.archivedAt)
       .map((agent): Entry => ({ id: `k:${agent.id}`, group: 'Calls', label: `Call ${agent.name}`, hint: agent.role, icon: 'phone', run: call({ kind: 'pick', members: [agent.id] }) })),
   ];
@@ -113,7 +108,7 @@ function score(entry: Entry, query: string): number {
   if (words.some((word) => word.startsWith(query))) return 8;
   if (label.includes(query)) return 6;
   if (entry.hint?.toLowerCase().includes(query)) return 3;
-  // loose subsequence match ("nwc" → "new chat"): 3+ characters, from a word that starts with the
+  // loose subsequence match ("tsb" → "toggle sidebar"): 3+ characters, from a word that starts with the
   // first one – two letters scattered over a label ("la" in "Toggle sidebar") are no match
   const first = words.findIndex((word) => word.startsWith(query[0]));
   if (query.length < 3 || first < 0) return -1;
@@ -172,9 +167,9 @@ export function CommandPalette() {
 
   let lastGroup = '';
   return (
-    <Dialog open={open} onClose={close} class="palette" width={560}>
+    <Dialog open={open} onClose={close} title="Search" class="palette">
       <div class="palette-search">
-        {isMobile.value ? <IconButton icon="arrow-left" label="Close" iconSize={20} class="palette-back" onClick={close} /> : <Icon name="magnifying-glass" size={18} />}
+        <Icon name="magnifying-glass" size={18} />
         <input ref={inputRef} class="palette-input" placeholder="Search" value={query} aria-label="Search commands"
           role="combobox" aria-expanded="true" aria-controls="palette-list"
           onInput={(event) => setQuery((event.target as HTMLInputElement).value)} onKeyDown={onKeyDown} />

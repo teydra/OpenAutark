@@ -30,10 +30,9 @@
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
 import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
-import { CreditOwner } from './credit-owner.ts';
 import { newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
-import { detect as scan } from './detect.ts';
+import { detect as scan, programsChanged } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
 import { mergeLimits } from './limits.ts';
 import { AccountMonitor } from './monitor.ts';
@@ -81,7 +80,6 @@ export class AccountServiceImpl implements AccountServiceContract {
   private readonly readings: CheckReadings;
   /** settings.json's connections (absent without a settings service: tests). */
   private readonly file?: ProviderFile;
-  readonly creditOwner: CreditOwner;
   /** Set when the constructor is through: its own sync checks nothing (the engines come later; the monitor reads every account). */
   private checking = false;
   /** Throwaway account id → the typed key while an endpoint test runs (endpoint-test.ts). */
@@ -98,15 +96,6 @@ export class AccountServiceImpl implements AccountServiceContract {
   constructor(deps: AccountServiceDeps) {
     this.deps = deps;
     this.repo = new AccountRepo(deps.db, deps.log);
-    this.creditOwner = new CreditOwner({
-      db: deps.db, get: (id) => this.get(id), readKey: (id) => deps.secrets.read(id),
-      now: () => this.now(), env: () => this.env(),
-      notify: (id) => {
-        const account = this.get(id);
-        if (account) this.deps.bus.emit('account.upserted', account);
-        this.monitor.publish();
-      },
-    });
     this.dismissed = new DismissedLogins(deps.db, () => this.now(), deps.settings);
     this.monitor = new AccountMonitor({ accounts: this, bus: deps.bus, clock: deps.clock, log: deps.log });
     const { data, temp } = deps.paths;
@@ -123,7 +112,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     };
     this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, env: deps.env, homeDir: deps.homeDir, login: (id, away) => this.login(id, { page: true, away }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
-      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), checkOnce: (id) => this.monitor.checkOnce(id), env: () => this.env(), now: () => this.now(), demo: deps.demo,
+      ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
       scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
     });
@@ -205,8 +194,8 @@ export class AccountServiceImpl implements AccountServiceContract {
     return this.adoption.detect(force);
   }
 
-  /** 17.11.2026: "Use" for a plan login on offer (DetectionReport.found) – only now it is an account here, used and shared to this company's PCs. */
-  useFound(key: string, options: { thisPcOnly?: boolean } = {}): Promise<Account> { return this.adoption.useFound(key, options.thisPcOnly ?? false); } // 0.3.20 (Konrad #830): default "On all my PCs"
+  /** 17.11.2026: "Use" for a plan login on offer (DetectionReport.found) – only now it is an account here. */
+  useFound(key: string): Promise<Account> { return this.adoption.useFound(key); }
 
   /** "Not here": the offered plan login stays on the PC and unused in this company. */
   declineFound(key: string): Promise<void> { return this.adoption.declineFound(key); }
@@ -219,7 +208,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     const samePriority = accounts.filter((a) => a.provider === provider).length;
     return {
       id: newId('acc', this.now()), provider, label: PROVIDER_NAMES[provider] ?? provider, auth: 'none', state: 'unknown',
-      priority: samePriority, enabled: true, detected: false, createdAt: this.now(), ...patch,
+      priority: samePriority, enabled: true, detected: false, createdAt: this.now(),
+      // U14: a new plan is its user's alone (all of their PCs) until they switch "Share with team" on.
+      ...(patch.auth === 'cli' ? { thisPcOnly: true } : {}), ...patch,
     };
   }
 
@@ -251,7 +242,6 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** `credits` (B-083) marks a plan's monthly API credits; it grants no exemption from the paid lock. */
   update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>> & { planVoice?: boolean }): Account {
-    if (Object.hasOwn(patch, 'prepaidOnly')) throw new WorkforceError('bad_request', 'Credit-only approval is the owner’s confirmation in Settings › Models.');
     const account = this.require(id);
     const next: Account = { ...account };
     if (typeof patch.label === 'string' && patch.label.trim()) {
@@ -266,7 +256,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (account.state === 'disabled' && saved.enabled) void this.monitor.checkNow(id);
     return saved;
   }
-  replaceKey(id: string, apiKey: string): Promise<Account> { return newKey({ env: this.env(), secrets: this.deps.secrets, file: this.file, credit: this.creditOwner, get: (x) => this.require(x), save: (a) => this.save(a), check: (x) => void this.monitor.checkNow(x) }, id, apiKey); } // 24.4.82
+  replaceKey(id: string, apiKey: string): Promise<Account> { return newKey({ env: this.env(), secrets: this.deps.secrets, file: this.file, get: (x) => this.require(x), save: (a) => this.save(a), check: (x) => void this.monitor.checkNow(x) }, id, apiKey); } // 24.4.82
 
   /**
    * Starts the official sign-in under the account's home (Codex/Claude/Gemini CLI open the browser, Copilot CLI/Kimi Code/Grok Build a terminal).

@@ -386,6 +386,7 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
   const title = excerpt(task.title, 120);
   if (task.assigneeKind === 'agent') {
     if (owner === by && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
+    if (task.ledger.watch || (task.at !== undefined && task.at > t.s.clock.now())) return; // for later: its time or watch wakes its owner
     tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me "${title}".` }) });
     return;
   }

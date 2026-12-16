@@ -1,5 +1,5 @@
 // What settings.json names joins the catalog (runtime/models/catalog-named.ts, catalog-merge.ts) and the resolvers find it: a
-// connection's own id prefix, a free name on a use, an unknown embedding model with `uses`, the older "<provider>:<model>", two
+// connection's own id prefix, a free name on a use, the older "<provider>:<model>", two
 // connections on one provider kept apart, a decision connection serving decisions only.
 // Owns: nothing in production.
 
@@ -7,18 +7,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withNamedModels } from '../../../src/runtime/models/catalog-named.ts';
 import { buildModel, fromRow, toRowParams, type Listing, type ModelRow } from '../../../src/runtime/models/catalog-merge.ts';
-import { embeddingChoice } from '../../../src/runtime/models/embeddings.ts';
 import { asListed, resolvePin } from '../../../src/runtime/routing/pins.ts';
 import { servesUse } from '../../../src/shared/model/models-uses.ts';
 import { modelOwner } from '../../../src/shared/model/provider-entries.ts';
 import { functionCandidates, type Account, type ModelInfo, type ProviderId } from '../../../src/shared/model/providers.ts';
-import type { Priors } from '../../../src/runtime/models/priors.ts';
+import { Priors } from '../../../src/runtime/models/priors.ts';
 
-const priors = { forModel: () => undefined, forNewer: () => undefined, aaIndexOf: () => undefined } as unknown as Priors;
+const priors = Priors.empty();
 const account = (id: string, provider: ProviderId): Account => ({
   id, provider, label: id, auth: 'api_key', baseUrl: 'https://x.test/v1', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1,
 });
-const routing = (patch: object) => ({ work: 'auto', decision: 'auto', voice: 'auto', stt: 'auto', tts: 'auto', image: 'auto', video: 'auto', music: 'auto', sound: 'auto', embeddings: 'auto', costMode: 'balanced', allowPaidFallback: false, ...patch }) as never;
+const routing = (patch: object) => ({ work: 'auto', decision: 'auto', voice: 'auto', stt: 'auto', tts: 'auto', image: 'auto', video: 'auto', music: 'auto', sound: 'auto', costMode: 'balanced', allowPaidFallback: false, ...patch }) as never;
 
 function catalog(accounts: Account[], listings: Record<string, string[]>, settings: { providers?: object; routing?: object }): ModelInfo[] {
   const named = { providers: settings.providers as never, routing: routing(settings.routing ?? {}) };
@@ -56,16 +55,6 @@ test('a free name on a use is a model; a listed chat model stays free for the ot
   assert.ok((pick('deepinfra:my-artist').strengths.chat ?? 0) <= -1, 'and the router never chats with it');
 });
 
-test('a name that looks like something else: `uses` and the use decide', () => {
-  const list = catalog([account('mine', 'compatible')], { mine: [] }, { providers: { mine: { models: ['plain', { id: 'x-vec-2', uses: ['embeddings'] }] } }, routing: { work: 'mine:text-embedding-for-chat' } });
-  const pick = (id: string) => list.find((model) => model.id === id)!;
-  assert.ok(servesUse(pick('mine:x-vec-2'), 'embeddings'), 'no need to match the name');
-  assert.ok(!servesUse(pick('mine:x-vec-2'), 'work'));
-  assert.ok(servesUse(pick('mine:plain'), 'work'));
-  assert.ok(servesUse(pick('mine:text-embedding-for-chat'), 'work'), 'a name on Work is a chat model, whatever it says');
-  assert.ok((pick('mine:text-embedding-for-chat').strengths.chat ?? 0) > -0.95);
-});
-
 test('a decision connection: its models serve decisions only, and what is said survives the table', () => {
   const list = catalog([account('typesafe', 'decision-api')], {}, { providers: { typesafe: { models: ['jev-latest'] } } });
   assert.equal(list[0].id, 'typesafe:jev-latest');
@@ -79,14 +68,4 @@ test('a decision connection: its models serve decisions only, and what is said s
 test('a plan or an account outside the file gets no free name: its stale choice stays "not available"', () => {
   const list = catalog([account('acc_1', 'claude')], { acc_1: ['claude-opus-5-5'] }, { providers: {}, routing: { work: 'claude:claude-old' } });
   assert.equal(resolvePin(list, 'claude:claude-old', asListed), undefined);
-});
-
-test('embeddings: the value names the connection, listed or not', () => {
-  const accounts = [account('acc_1', 'compatible'), account('deepinfra', 'compatible')];
-  const services = (value: string) => ({
-    catalog: { list: () => [] }, accounts: { list: () => accounts },
-    settings: { get: () => ({ routing: routing({ embeddings: value, allowPaidFallback: true }) }) },
-  }) as never;
-  assert.equal((embeddingChoice(services('deepinfra:unknown-vectors'), false) as { accountId: string }).accountId, 'deepinfra');
-  assert.equal((embeddingChoice(services('compatible:unknown-vectors'), false) as { accountId: string }).accountId, 'acc_1', 'an older value: the first of that provider');
 });

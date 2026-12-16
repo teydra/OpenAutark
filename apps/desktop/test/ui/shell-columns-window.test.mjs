@@ -245,10 +245,12 @@ test('persistent desktop columns and real browser pane tabs', { timeout: 180_000
     contents.sendInputEvent({ type: 'keyDown', keyCode: 'k', modifiers: ['control'] });
     contents.sendInputEvent({ type: 'keyUp', keyCode: 'k', modifiers: ['control'] });
   }, current.id);
-  await page.locator('dialog[open]').waitFor();
+  const palette = page.locator('.panel-view.palette');
+  await palette.waitFor();
   // the page tells the main process, which hides the view: wait for it
   await wait(async () => (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.filter((view) => view.constructor.name === 'WebContentsView' && view.getVisible()).length)) === 0, 'the browser hides behind the palette');
   await page.keyboard.press('Escape');
+  await palette.waitFor({ state: 'detached' });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.evaluate(() => { location.hash = '#/settings'; }); await shot('05-columns-settings-dark');
   await page.getByRole('button', { name: 'Back to workspace', exact: true }).click();
@@ -289,7 +291,9 @@ test('persistent desktop columns and real browser pane tabs', { timeout: 180_000
   if (overlayOs) await wait(async () => (await caption())?.height === 47, 'column layout again: the controls fill the header row');
 
   // A chat: the details panel opens below the chat header row; the row's cells and the frame's Browser cell stay.
-  const chat = (await rpc.call('chats.list'))[0];
+  const [manager] = await rpc.call('agents.list');
+  const observer = await rpc.call('agents.create', { name: 'Observer', role: 'Observe group details' });
+  const chat = await rpc.call('chats.create', { title: 'Group details', agentIds: [manager.id, observer.id] });
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
   await page.locator('textarea.composer-input').waitFor(); await shot('11-chat-dark');
   await page.emulateMedia({ colorScheme: 'light' }); await shot('12-chat-light');

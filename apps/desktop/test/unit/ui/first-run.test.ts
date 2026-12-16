@@ -28,12 +28,12 @@ test('the layer shows on the owner\'s window until its step is done, never in a 
   assert.equal(firstRunShown(null, true, false), false, 'settings not loaded yet');
 });
 
-test('B-085 / 09.12.2026: the choice, then three cards in order – AI, About you, the saved passwords; AI goes back to the choice, the last leads to done', () => {
-  assert.deepEqual(CARDS, ['ai', 'about', 'browsers']);
+test('B-085 / 15.12.2026: the choice, then two cards in order – AI, About you; AI goes back to the choice, the last leads to done', () => {
+  assert.deepEqual(CARDS, ['ai', 'about']);
   assert.equal(TOUR_STEP, 'tour', 'the choice card keeps the stored step id: no migration');
-  assert.deepEqual([nextStep(TOUR_STEP), nextStep('ai'), nextStep('about'), nextStep('browsers'), nextStep('done')], ['ai', 'about', 'browsers', 'done', 'done']);
-  assert.deepEqual([previousStep('browsers'), previousStep('about'), previousStep('ai'), previousStep(TOUR_STEP)], ['about', 'ai', TOUR_STEP, TOUR_STEP]);
-  assert.deepEqual([stepText(TOUR_STEP), stepText('ai'), stepText('about'), stepText('browsers')], ['', 'Step 1 of 3', 'Step 2 of 3', 'Step 3 of 3'], 'no step text on the choice card');
+  assert.deepEqual([nextStep(TOUR_STEP), nextStep('ai'), nextStep('about'), nextStep('done')], ['ai', 'about', 'done', 'done']);
+  assert.deepEqual([previousStep('about'), previousStep('ai'), previousStep(TOUR_STEP)], ['ai', TOUR_STEP, TOUR_STEP]);
+  assert.deepEqual([stepText(TOUR_STEP), stepText('ai'), stepText('about')], ['', 'Step 1 of 2', 'Step 2 of 2'], 'no step text on the choice card');
 });
 
 const aboutCard = () => readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AboutCard.tsx'), 'utf8');
@@ -45,11 +45,9 @@ test('About you: Start never waits for something to type – the company is opti
   assert.doesNotMatch(about, /<input[^>]*\srequired\b/);
 });
 
-test('About you: the language field says whose language it sets – the app stays English (10.12.2026)', () => {
+test('About you: no language field – the app is English only (CEO 14.12.2026)', () => {
   const about = aboutCard();
-  assert.match(about, /LANGUAGE_LABEL = 'Your team\\'s language'/);
-  assert.match(about, /LANGUAGE_HELP = 'Menus stay in English\.'/);
-  assert.match(about, /aria-describedby="first-run-language-help"/);
+  assert.doesNotMatch(about, /LANGUAGE_LABEL|first-run-language|<select/);
 });
 
 test('About you writes the trimmed name and company, only what changed', () => {
@@ -57,8 +55,6 @@ test('About you writes the trimmed name and company, only what changed', () => {
   assert.deepEqual(profilePatch({ name: 'Ada', company: 'X' }, 'Ada', 'Y'), { company: 'Y' });
   assert.equal(profilePatch({ name: 'Ada', company: '' }, ' Ada', ''), undefined, 'nothing changed: no write');
   assert.equal(profilePatch(undefined, 'a'.repeat(300), '')?.name?.length, 120, 'within the setting\'s limit');
-  assert.deepEqual(profilePatch({ name: 'Ada', company: 'X', language: 'de-AT' }, 'Ada', 'X', 'fr'), { language: 'fr' }, 'a new language is written');
-  assert.equal(profilePatch({ name: 'Ada', company: 'X', language: 'de-AT' }, 'Ada', 'X', 'de'), undefined, "Deutsch left as it was keeps 'de-AT'");
 });
 
 test('the public-library tick writes only a change: left ticked nothing, unticked publish false', () => {
@@ -108,13 +104,12 @@ test('the first run has only the AI and About cards: the voice, team, key-dialog
   assert.ok(existsSync(path.join(root, 'AboutCard.tsx')));
 });
 
-test('B-085: the first screen is the choice card, not the feedback video; the video stays one click away', () => {
+test('B-085: the first screen is the choice card', () => {
   const root = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding');
   const firstRun = readFileSync(path.join(root, 'FirstRun.tsx'), 'utf8');
-  assert.ok(!/TourPlayer/.test(firstRun.replace(/^\/\/.*$/gm, '')), 'no player in the layer');
   assert.match(firstRun, /<ChoiceCard key="choice" onConnect=\{connect\} \/>/);
   const choice = readFileSync(path.join(root, 'ChoiceCard.tsx'), 'utf8');
-  for (const text of ['Set up my team', 'Connect to an existing company', 'Watch how it works', 'openTour']) assert.ok(choice.includes(text), text);
+  for (const text of ['Set up my team', 'Connect to an existing company']) assert.ok(choice.includes(text), text);
   assert.match(readFileSync(path.join(root, 'AiCard.tsx'), 'utf8'), /previousStep\('ai'\)[\s\S]*>Back</, 'the AI card has Back');
 });
 

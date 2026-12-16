@@ -1,28 +1,8 @@
-// One connection (plan, API key, local server): its name and state chip, whose login it is (its whole address on a line
-// of its own), one hint line (provider, plan, address, key source, when a paused plan is back, how many models it lists), the two limit bars of a Codex or Claude
-// Code plan, its models when shown, one fixed action slot (Sign in while it needs it, else Codex "Use reset (N)", else
-// B-083's "Plan credits" switch on a key that can hold a plan's monthly API credits – shared/model/charge.ts
-// creditsPossible –, its hint as a wrapped line under the hint line, there in both states and readable on the phone, else
-// empty) and a right-click menu: Rename (B-078), Show models, Sign in / Sign out, Move up / down
-// among accounts of one provider, Add another account (a plan with its own sign-in profile), Enable / Disable, Claude
-// Code's Delete histories, Remove.
-// 17.11.2026 (Konrad task_bgykyzcx): the row carries its On/Off switch (the right-click menu's Disable / Enable stays) and a
-// visible "Remove from this company" (3.1.96: with a visible "Sign out" before it while the login is signed in), and a plan login the switch "When the plan runs out: continue with paid extra usage" (Account.extraUsage;
-// settings/extra-usage.ts says the cost; where a plan has none there is no switch, only a quiet line saying so), and a plan login the
-// switch "On all PCs of this company" (Account.thisPcOnly: off = the account and its sign-in stay on this PC).
-// B-072: no plan roles or rotation switch here – every signed-in plan takes turns, the one whose week resets first runs
-// first (09.11.2026, accounts/candidates.ts); the order decides the rest. 06.12.2026: the rows stand in that order
-// (shared/model/account-order.ts) and a running account says "Running now · N turns" in place of its state chip; a
-// switched-off one says "Switched off" (never a quota) and its On/Off switch is the one way back (3.1.234: a "Switch on"
-// button beside it was a second control for the same thing), its action slot empty; one the provider refused says
-// why ("Off: payment problem", "Off: no licence") with a line of what the provider said (providers.ts billingHint).
-// 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Live voice with my ChatGPT plan" (Account.planVoice, on
-// by default since 09.12.2026, the person can turn it off; words in shared/model/plan-voice.ts) with its line that it is unofficial. It shows on the
-// first run's AI card too (Stanislaus 07.12.2026: switchable at setup and when a plan is added later) – the one switch.
-// 07.12.2026: the address is no longer masked – with two plans of a provider the mask did not say which login a row is, so a
-// person took the wrong one; this is their own settings page. Sign out asks first: it signs the login out for the whole PC.
-// #504: direct Anthropic credits require their owner's explicit confirmation in Settings.
-// AF-024 (Autark-Plus): why an agent's own sign-in was refused (until it works), and a used-up daily quota with its reset.
+// One connection (plan, API key, local server): its name and state chip, whose login it is, one hint line (provider, plan,
+// address, when a paused plan is back, models), a line only when something is wrong, a plan's two limit bars, its switches
+// (paid extra usage; "Share with team" where the company has other people – Account.thisPcOnly off = their PCs get it too, the
+// person's own PCs always do), one action slot (Sign in / Replace key / Use reset / Plan credits), On/Off and the "…" menu
+// (also the right-click menu). The ChatGPT Live voice switch lives in Settings › Models.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
@@ -31,10 +11,10 @@ import { PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
 import { creditsPossible } from '../../shared/model/charge.ts';
-import { canPlanVoice, PLAN_VOICE_HINT, PLAN_VOICE_LABEL, planVoiceOffLine, planVoiceSwitchName } from '../../shared/model/plan-voice.ts';
-import { isDashScopeBaseUrl } from '../../shared/model/dashscope-host.ts';
+import { openContextMenu } from '../lib/context-menu.tsx';
 import { askText, confirm } from '../lib/dialog.tsx';
 import { dailyLines, limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
+import { colleagues } from '../lib/people.ts';
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { models, signInFailures } from '../lib/store.ts';
@@ -44,20 +24,13 @@ import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { extraUsageView } from './extra-usage.ts';
-import { ApiCredits } from './ApiCredits.tsx';
 import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signInStarted, signOutText, startLogin } from './account-actions.ts';
 import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
 /** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Antigravity and Copilot CLI have one per PC. */
 const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli', 'kimi-cli', 'grok-cli']);
-/** B-083: the "Plan credits" switch's hint – routing spends them like a plan and before any paying key (accounts/candidates.ts,
- *  routing/pool.ts), not before a plan with quota left. */
-const CREDITS_HINT = 'Prepaid credits from a plan – used like a plan, before paying keys; they expire monthly';
-/** 3.4.47: the switch under Plan credits – the key's organisation cannot pay more than the credits it holds. */
-export const PREPAID_LABEL = 'Credit-only approval', PREPAID_HINT = 'This is your confirmation, not a spending limit enforced by Anthropic';
-/** 24.11.2026: a compatible key's plan credits are a subscription such as Alibaba's Qwen Token Plan, which runs here only as an agent tool – shown only for a DashScope address (dashscope-host.ts). */
-const COMPATIBLE_CREDITS_NOTE = 'Alibaba Qwen Token Plan covers agent tools such as Autark; direct API calls are excluded from its Personal plan';
+const CREDITS_HINT = 'This key spends a plan\'s prepaid credits: used once the plans are used up, before paying keys';
 
 /** The two fixed bars of a plan (5-hour limit, Weekly); other windows in the tooltip. */
 function LimitBars(props: { account: Account }) {
@@ -134,7 +107,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const [showModels, setShowModels] = useState(false);
   const notRunning = account.enabled && account.state === 'unreachable'; // 09.12.2026: its server does not answer – no model of it looks usable
   const listed = notRunning ? [] : modelsOf(account, models.value);
-  const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
+  const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
   const index = siblings.indexOf(account);
   // swap priorities with the neighbour so the order is explicit and stable
   const move = (dir: -1 | 1) => {
@@ -144,11 +117,6 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
       await rpc.call('accounts.update', { id: account.id, priority: other.priority === account.priority ? other.priority + dir : other.priority });
       await rpc.call('accounts.update', { id: other.id, priority: account.priority });
     });
-  };
-  // 17.11.2026 (Konrad #109): a plan login on all PCs of the company, or only on this PC (the other PCs then drop it – asked first)
-  const share = async (all: boolean) => {
-    if (!all && !(await confirm({ title: `Keep ${account.label} on this PC only?`, body: 'The company\'s other PCs drop this account and its sign\u2011in. Work there continues on their other accounts, if they have any.', confirmLabel: 'Only on this PC' }))) return;
-    update({ thisPcOnly: !all });
   };
   const remove = async () => {
     if (await confirmRemove(account)) await run(() => rpc.call('accounts.remove', { id: account.id }));
@@ -187,9 +155,6 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const cli = account.auth === 'cli';
   const signIn = cli && SIGN_IN[account.provider] !== undefined;
   const plan = cli && isPlanProvider(account.provider);
-  // 3.1.96 (Sara): Sign out stands in view beside Remove – Remove never signs out, and a menu-only Sign out was not found
-  const canSignOut = cli && SIGN_OUT.has(account.provider) && account.state !== 'needs_login';
-  const voiceOff = planVoiceOffLine(account);
   const newKey = keyHint(account); // 24.4.82: its own line and button
   const repair = (account.state === 'needs_login' || account.state === 'key_refused') && !signIn && !newKey ? repairText(account) : undefined;
   const title = props.planNames && account.auth === 'cli' ? planTitle(account.provider, account.label) ?? account.label : account.label;
@@ -214,7 +179,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     return [{ items: order }, { items: actions }, { items: danger }];
   };
   const now = Date.now();
-  const stateClass = account.prepaidCreditHeld ? 'error' : !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
+  const stateClass = !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
   const running = runningLabel(props.running);
   const billing = billingHint(account);
   const refused = rowRefusal(account, signInFailures.value, planFlow.value.view); // the card says it once when it holds the same line
@@ -223,74 +188,31 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
-      label={<><span>{title}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{account.prepaidCreditHeld ? 'Credits paused' : stateLabel(account, now)}</span>}</>}
+      label={<><span>{title}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span>}</>}
       hint={<>
-        {account.email && <div class="account-login">Login: {account.email}</div>}
+        {account.email && <div class="account-login">{account.email}</div>}
         <div class="account-hint" title={hint}>{hint}</div>
         {billing && <div class="account-billing-hint">{billing}</div>}
         {refused && <div class="account-billing-hint account-refused">{refused}</div>}
         {failing && <div class="account-billing-hint account-failing">{failing}</div>}
         {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class="account-credits-hint account-quota">{line}</div>)}
-        {credits && account.prepaidOnly !== true && <div class="account-credits-hint">{CREDITS_HINT}</div>}
-        {account.provider === 'anthropic' && account.auth === 'api_key' && account.credits === true &&
-          (!account.baseUrl || account.baseUrl === 'https://api.anthropic.com/v1') && (
-          <div class="account-prepaid">
-            {account.prepaidCreditHeld ? <div class="account-billing-hint account-failing">Paused: Anthropic reported no credits left.</div> :
-              account.prepaidOnly ? <div class="account-share-hint">Credit-only approved on this PC.</div> : null}
-            <ActionButton disabled={busy} label={account.prepaidCreditHeld ? 'Confirm new balance' : account.prepaidOnly ? 'Remove approval' : 'Confirm credit-only use'} onClick={() => void run(async () => {
-              if (account.prepaidOnly && !account.prepaidCreditHeld) {
-                await rpc.call('accounts.creditApproval', { id: account.id, action: 'revoke' });
-                return;
-              }
-              const { confirmation } = await rpc.call('accounts.creditApproval', { id: account.id, action: 'prepare' });
-              if (confirmation && await confirm({
-                title: `Confirm Anthropic credits for ${account.label}`,
-                body: 'In Anthropic Console, check that this exact API key belongs to the verified organization, has credits available, and has no payment method or automatic reload.',
-                note: PREPAID_HINT,
-                confirmLabel: 'I verified this key and balance',
-                careful: true,
-              })) await rpc.call('accounts.creditApproval', { id: account.id, action: 'confirm', confirmation });
-            })} />
-          </div>
-        )}
-        {credits && account.provider === 'compatible' && isDashScopeBaseUrl(account.baseUrl) && <div class="account-credits-hint">{COMPATIBLE_CREDITS_NOTE}</div>}
         {plan && signedIn && <LimitBars account={account} />}
         {showModels && listed.length > 0 && <div class="account-models">{listed.map((model) => shortModelName(model.name) || model.model).join(' · ')}</div>}
-        {extra && (
-          <div class="account-extra" data-possible={extra.possible}>
-            {extra.possible && (
-              <label class="account-extra-switch">
-                <Toggle label={extra.label} checked={account.extraUsage === true} disabled={busy} onChange={(extraUsage) => update({ extraUsage })} />
-                <span>{extra.label}</span>
-              </label>
-            )}
-            <div class="account-extra-hint">{extra.hint}</div>
-          </div>
-        )}
-        <ApiCredits account={account} />
-        {cli && (
-          <div class="account-share">
-            <label class="account-share-switch">
-              <Toggle label={`${account.label} on all PCs of this company`} checked={account.thisPcOnly !== true} disabled={busy} onChange={(all) => void share(all)} />
-              <span>On all PCs of this company</span>
+        {extra?.possible && (
+          <div class="account-extra">
+            <label class="account-switch" title={extra.hint}>
+              <Toggle label={extra.label} checked={account.extraUsage === true} disabled={busy} onChange={(extraUsage) => update({ extraUsage })} />
+              <span>{extra.label}</span>
             </label>
-            <div class="account-share-hint">{account.thisPcOnly === true ? 'Only this PC uses it' : 'The account and its sign-in go to every PC of this company'}</div>
+            {account.extraUsage === true && <div class="account-extra-hint">{extra.hint}</div>}
           </div>
         )}
-        {canPlanVoice(account) && (
-          <div class="account-voice">
-            <label class="account-share-switch">
-              <Toggle label={planVoiceSwitchName(account)} checked={account.planVoice === true} disabled={busy} onChange={(planVoice) => update({ planVoice })} />
-              <span>{PLAN_VOICE_LABEL}</span>
-            </label>
-            {voiceOff && <div class="account-share-hint account-voice-off" role="note">{voiceOff}</div>}
-            <div class="account-share-hint">{PLAN_VOICE_HINT}</div>
-          </div>
+        {cli && colleagues().length > 0 && (
+          <label class="account-switch account-share" title="Other people in this company can use it on their PCs. Your own PCs always have it.">
+            <Toggle label={`Share ${account.label} with the team`} checked={account.thisPcOnly !== true} disabled={busy} onChange={(shared) => update({ thisPcOnly: !shared })} />
+            <span>Share with team</span>
+          </label>
         )}
-        <div class="account-foot">
-          {canSignOut && <Button variant="ghost" class="small account-sign-out" disabled={busy} onClick={() => void signOut()}>Sign out</Button>}
-          <Button variant="ghost" class="small account-remove" onClick={() => void remove()}>Remove from this company</Button>
-        </div>
       </>}
     >
       <span class="account-slot">
@@ -300,16 +222,17 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
           : newKey ? <ActionButton class="account-replace-key" label="Replace key" disabled={busy} onClick={() => void replaceKey(account)} />
           : signIn && account.provider === 'codex' && (resetCount(account.limits?.resets) ?? 0) > 0 ? <ResetButton account={account} />
           : credits ? (
-            <label class="account-credits">
+            <label class="account-credits" title={CREDITS_HINT}>
               <span>Plan credits</span>
               <Toggle label="Plan credits" checked={account.credits === true} disabled={busy} onChange={(credits) => update({ credits })} />
             </label>
           ) : null}
       </span>
-      <label class="account-power" title={account.enabled ? 'On: this company uses this account. Other companies on this PC have their own switch.' : 'Off: this company does not use this account until you switch it on. Other companies on this PC have their own switch.'}>
-        <span>{account.enabled ? 'On' : 'Off'}</span>
+      <label class="account-power" title={account.enabled ? 'On in this company' : 'Off in this company'}>
         <Toggle label={`Use ${account.label} in this company`} checked={account.enabled} disabled={busy} onChange={(enabled) => update({ enabled })} />
       </label>
+      <button type="button" class="button ghost small account-more" aria-label={`More for ${account.label}`} aria-haspopup="menu" title="More"
+        onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, menu(), event.currentTarget); }}>…</button>
     </Row>
   );
 }

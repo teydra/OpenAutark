@@ -9,7 +9,7 @@
 // (an error, a quiet note, a try later) is the caller's, never the chain's.
 // Owns: trying the ways in order and recording the misses. Never: retries a way or decides what all misses mean.
 
-import { WorkforceError } from '../../shared/errors.ts';
+import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 
 export interface Way<T> {
   /** Names the way in the result's `by`, in the misses and in logs (e.g. 'plan', 'local'). */
@@ -41,7 +41,21 @@ export interface WaysOptions<T> {
   movesOn?(error: unknown, way: string): boolean;
   /** False: a soft miss – the next way is tried, and the first such answer is the answer when no way is accepted. */
   accept?(value: T, way: string): boolean;
+  /**
+   * The runtime log of the chain (3.4.73): one line for each way that ran – `<line(way)>` when it answered, `<line(way)>
+   * failed (<code>)` when it did not – written the moment the way ends: a way that hits its limit is logged `failed
+   * (timeout)` when the timer fires, before the next way starts, also when it ignores its signal. Only the error's code,
+   * never its text. Skipped ways write nothing (they never ran).
+   */
+  log?: {
+    /** The runtime log's `info` (a service stub may have none). */
+    info?(message: string, data?: Record<string, unknown>): void;
+    /** What the line says of a way, e.g. "image via codex" – never a prompt, a file name or an account. */
+    line(way: string): string;
+  };
 }
+
+type Report = (failure: { error: unknown } | undefined) => void;
 
 export interface WaysResult<T> {
   readonly value: T;
@@ -78,21 +92,24 @@ const STOP_GRACE_MS = 1_000;
  * Runs one way under the caller's signal and a limit. A way that ignores its signal still ends at its limit; after the
  * caller's stop it ends with its own error within STOP_GRACE_MS, else with the stop's reason.
  */
-function runWay<T>(way: Way<T>, outer: AbortSignal | undefined, limitMs: number | undefined): Promise<T> {
+function runWay<T>(way: Way<T>, outer: AbortSignal | undefined, limitMs: number | undefined, report: Report): Promise<T> {
+  let reported = false; // the first end of the way is the one that is logged: its answer, its error, its limit or the stop
+  const end: Report = (failure) => { if (!reported) { reported = true; report(failure); } };
   const control = new AbortController();
   const timers: Array<ReturnType<typeof setTimeout>> = [];
   let stop: (() => void) | undefined;
   const ended = new Promise<never>((_, reject) => {
     if (outer) {
-      stop = () => { control.abort(outer.reason); timers.push(setTimeout(() => reject(stopped(outer)), STOP_GRACE_MS)); };
+      stop = () => { control.abort(outer.reason); timers.push(setTimeout(() => { const error = stopped(outer); end({ error }); reject(error); }, STOP_GRACE_MS)); };
       outer.addEventListener('abort', stop, { once: true });
     }
     if (limitMs !== undefined) {
-      timers.push(setTimeout(() => { const error = timedOut(way.name, limitMs); control.abort(error); reject(error); }, Math.max(0, limitMs)));
+      timers.push(setTimeout(() => { const error = timedOut(way.name, limitMs); end({ error }); control.abort(error); reject(error); }, Math.max(0, limitMs)));
     }
   });
   ended.catch(() => undefined); // settled by the race below; never an unhandled rejection
   const work = Promise.resolve().then(() => way.run(control.signal));
+  work.then(() => end(undefined), (error: unknown) => end({ error }));
   return Promise.race([work, ended]).finally(() => {
     for (const timer of timers) clearTimeout(timer);
     if (outer && stop) outer.removeEventListener('abort', stop);
@@ -101,7 +118,7 @@ function runWay<T>(way: Way<T>, outer: AbortSignal | undefined, limitMs: number 
 
 /** Tries `ways` in order; the first answer that is accepted wins. Throws NoWay when none answers. */
 export async function tryWays<T>(ways: readonly Way<T>[], options: WaysOptions<T> = {}): Promise<WaysResult<T>> {
-  const { signal, perWayMs, totalMs, movesOn, accept } = options;
+  const { signal, perWayMs, totalMs, movesOn, accept, log } = options;
   const deadline = totalMs === undefined ? undefined : Date.now() + totalMs;
   const misses: Miss[] = [];
   let soft: { value: T; by: string; misses: number } | undefined;
@@ -114,7 +131,12 @@ export async function tryWays<T>(ways: readonly Way<T>[], options: WaysOptions<T
     const limit = perWayMs === undefined ? left : left === undefined ? perWayMs : Math.min(perWayMs, left);
     let value: T;
     try {
-      value = await runWay(way, signal, limit);
+      value = await runWay(way, signal, limit, (failure) => {
+        if (!log?.info) return;
+        if (!failure) { log.info(log.line(way.name)); return; }
+        const code = toErrorData(failure.error).code; // the code only, never the provider's text
+        log.info(`${log.line(way.name)} failed (${code})`, { code });
+      });
     } catch (error) {
       if (signal?.aborted) throw error; // the way's own words about the stop (or the stop's reason): no next way
       if (movesOn && !movesOn(error, way.name)) throw error;

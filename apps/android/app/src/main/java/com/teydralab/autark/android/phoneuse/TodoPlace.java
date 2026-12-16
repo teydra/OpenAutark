@@ -65,6 +65,11 @@ final class TodoPlace {
         return new int[] { clamp(startX + Math.round(dx), width, screenWidth), clamp(startY + Math.round(dy), height, screenHeight) };
     }
 
+    /** Height already excludes the bars. A floating keyboard reserves no bottom edge. */
+    static int keyboardRoom(int height, int barBottom, int imeBottom) {
+        return Math.max(1, height - Math.max(0, imeBottom - barBottom));
+    }
+
     /** While the person types: the panel's y with its bottom above the keyboard's likely top (unchanged when it already is). */
     static int aboveKeyboard(int y, int height, int screenHeight) {
         int bottom = Math.round(screenHeight * ABOVE_KEYBOARD);

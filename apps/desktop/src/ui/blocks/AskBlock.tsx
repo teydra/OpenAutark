@@ -5,7 +5,8 @@
 // question, its context), which hands this shell the block without what the card already says and words its own receipt.
 // Owns: submit flow (busy, error toast, receipt), the answered state per block, Snooze only
 // where a to-do stands behind the widget (blocks/snooze.ts), and beside a permission ask's answers "Switch to Trust
-// AI" (settings/trust-switch.tsx draws it, only where Secure mode alone holds the step).
+// AI" (settings/trust-switch.tsx draws it, only where Secure mode alone holds the step) – behind the choice's "More"
+// when it has one (11.12.2026).
 // Never: more than one subtle surface.
 
 import { useState } from 'preact/hooks';
@@ -20,6 +21,9 @@ import type { AskTarget } from './ask.ts';
 import { ASK_WIDGETS } from './registry.tsx';
 import { clearDrafts } from './host.ts';
 import { canSnooze } from './snooze.ts';
+
+/** A choice with options behind its "More" (ui/Choice.tsx). */
+const hasMore = (block: UiBlock): boolean => Array.isArray(block.options) && block.options.some((option) => (option as { more?: unknown } | null)?.more === true);
 
 export interface AskBlockProps {
   block: UiBlock;
@@ -36,6 +40,8 @@ export function AskBlock(props: AskBlockProps) {
   const [whyOpen, setWhyOpen] = useState(false);
   const key = targetKey(target);
   const Widget = ASK_WIDGETS[block.type];
+  const trust = block.type === 'choice' && target.kind === 'task' ? <TrustSwitch taskId={target.taskId} /> : null;
+  const behindMore = trust !== null && hasMore(block); // 11.12.2026: a permission ask shows Allow once, No, More
 
   if (receipt) {
     // In the chat the person's own line below says what they picked: the block keeps what it asked (B-076).
@@ -96,8 +102,8 @@ export function AskBlock(props: AskBlockProps) {
       )}
       {whyOpen && block.why && <p class="ask-why">{block.why}</p>}
       <div class="ask-answers">
-        <Widget block={block} draftKey={key} submit={submit} busy={busy} snooze={canSnooze(block, target) ? snooze : undefined} authorId={props.authorId} />
-        {block.type === 'choice' && target.kind === 'task' && <TrustSwitch taskId={target.taskId} />}
+        <Widget block={block} draftKey={key} submit={submit} busy={busy} snooze={canSnooze(block, target) ? snooze : undefined} authorId={props.authorId} more={behindMore ? trust : undefined} />
+        {!behindMore && trust}
       </div>
     </section>
   );

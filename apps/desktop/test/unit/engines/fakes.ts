@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream';
 import type { ChildLike, SpawnFn, SpawnOptions, OsLike } from '../../../src/runtime/system/supervisor.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
 import type { ExecutableFinder, Executable } from '../../../src/runtime/accounts/executables.ts';
-import { nodeFiles } from '../../../src/runtime/engines/claude/rebuild.ts';
+import { nodeFiles } from '../../../src/runtime/engines/claude/files.ts';
 
 let pids = 1000;
 

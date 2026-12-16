@@ -1,8 +1,6 @@
 // The fake mesh of the sync tests: in-memory devices (the chat harness each) whose calls pass JSON like the real channel,
-// each with the version-vector sync (devices/sync/engine.ts) and a small numbers island of its own (FakeNumbers: the
-// users and devices lists, this device's counter – the real one is P4's). `link` pairs two devices and brings their
-// link up (both sides' link-up), `up` takes every link down at once; `sync.catchUp(peer)` brings one link up again and
-// waits until its link-up is complete.
+// each with the sync (devices/sync/pull.ts) and a small numbers island of its own (FakeNumbers). `link` pairs two devices
+// and brings their link up, `settle` waits until nothing is under way. Rows answered to a pull are logged as 'rows'.
 // Owns: the rig. Never: a real channel or a real numbers island.
 
 import { EventEmitter } from 'node:events';
@@ -12,15 +10,11 @@ import path from 'node:path';
 import { harness } from '../chat/harness.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { SyncEngine, HAVE_METHOD, SEEN_METHOD, UNITS_METHOD } from '../../../src/runtime/devices/sync/engine.ts';
-import { receiveHave, receiveSeen, receiveUnits } from '../../../src/runtime/devices/sync/apply.ts';
-import { answerDigest, DIGEST_METHOD } from '../../../src/runtime/devices/sync/digest.ts';
+import { CHANGED_METHOD, DeviceSync, PULL_METHOD, type Page } from '../../../src/runtime/devices/sync/pull.ts';
 import { syncKinds, type KindOptions } from '../../../src/runtime/devices/sync/kinds/index.ts';
 import { servePiece } from '../../../src/runtime/devices/sync/kinds/files.ts';
 import { WakeHandOver, WAKES_METHOD } from '../../../src/runtime/devices/sync/wakes.ts';
-import { flushers } from '../../../src/runtime/devices/sync/ledger.ts';
 import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
-import { sweepTombstones } from '../../../src/runtime/devices/sync/tombstones.ts';
 import type { DeviceService } from '../../../src/runtime/contracts.ts';
 import type { Bus } from '../../../src/runtime/bus.ts';
 import type { DeviceEntry, Numbers, Renumbered, UserEntry } from '../../../src/runtime/numbers/types.ts';
@@ -82,12 +76,10 @@ export class Net {
   readonly pcs = new Map<string, Pc>();
   up = true;
   readonly calls: Array<{ from: string; to: string; method: string; params: unknown }> = [];
-  /** How many 'sync.seen' calls passed vectors on (not in `calls`). */
-  gossip = 0;
   /** Pairs of devices whose link is down ('a|b', both orders) while the rest of the net is up. */
   readonly apart = new Set<string>();
   /** Takes the link between two devices down (`together` brings it back; the link-ups are the test's to start). */
-  part(a: { id: string }, b: { id: string }): void { this.apart.add(`${a.id}|${b.id}`); this.apart.add(`${b.id}|${a.id}`); for (const [x, y] of [[a.id, b.id], [b.id, a.id]]) this.pcs.get(x)?.sync.engine.offline(y); }
+  part(a: { id: string }, b: { id: string }): void { this.apart.add(`${a.id}|${b.id}`); this.apart.add(`${b.id}|${a.id}`); for (const [x, y] of [[a.id, b.id], [b.id, a.id]]) this.pcs.get(x)?.sync.core.offline(y); }
   together(a: { id: string }, b: { id: string }): void { this.apart.delete(`${a.id}|${b.id}`); this.apart.delete(`${b.id}|${a.id}`); }
   readonly users = new Map<number, UserEntry>([[1, OWNER]]);
   readonly devices = new Map<string, DeviceEntry>();
@@ -109,8 +101,8 @@ export const quietWatch = () => Object.assign(new EventEmitter(), { close() {} }
 /** The kinds' options when a test gives none: no CLI's default home of this machine is ever read, written or watched. */
 const SAFE: KindOptions = { logins: { homeDir: path.join(os.tmpdir(), 'autark-rig-no-home'), env: {}, watch: quietWatch } };
 
-/** One device on `net`; `flushMs`: how long its changes gather (0: at once); `kind` 'phone' or 'web' keeps a window. */
-export function makePc(net: Net, id: string, flushMs = 0, options: { kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions } = {}) {
+/** One device on `net`; `kind` 'phone' or 'web' pulls only by itself. */
+export function makePc(net: Net, id: string, options: { kind?: DeviceEntry['kind']; user?: number; kinds?: KindOptions; pageSize?: number } = {}) {
   options = { ...options, kinds: { ...SAFE, ...options.kinds } };
   const h = harness();
   const repo = new DevicesRepo(h.db);
@@ -130,62 +122,55 @@ export function makePc(net: Net, id: string, flushMs = 0, options: { kind?: Devi
       const target = net.pcs.get(peer);
       if (!net.up || !target || net.apart.has(`${id}|${peer}`)) throw new WorkforceError('unavailable', 'offline');
       const copy = JSON.parse(JSON.stringify(params ?? null)) as unknown;
-      if (method !== SEEN_METHOD) net.calls.push({ from: id, to: peer, method, params: copy }); // vectors passed on are no traffic a test counts
-      else net.gossip++;
+      net.calls.push({ from: id, to: peer, method, params: copy });
       const handler = target.handlers.get(method);
       if (!handler) throw new WorkforceError('not_found', `Unknown peer method ${method}.`);
       inflight++;
       let answer: unknown;
       try { answer = await handler(copy, id); } finally { inflight--; }
       if (!net.up) throw new WorkforceError('unavailable', 'offline'); // the answer was lost on the way back
-      return JSON.parse(JSON.stringify(answer ?? null)) as unknown;
+      const back = JSON.parse(JSON.stringify(answer ?? null)) as unknown;
+      if (method === PULL_METHOD && (back as Page).rows.length) net.calls.push({ from: peer, to: id, method: 'rows', params: back });
+      return back;
     },
   } as unknown as DeviceService;
-  const started = startSync(h, numbers, handlers, flushMs, options.kinds);
+  const started = startSync(h, numbers, handlers, options.kinds, options.pageSize);
   h.scheduler.start();
   const pc = {
     id, h, repo, handlers, numbers, device, sync: started.sync, detach: started.detach,
     /** The device restarts: its sync stops and starts again on the same database (links come up when asked); a service a test added brings its kind. */
-    restart: (kinds: KindOptions | undefined = options.kinds) => { pc.detach(); const again = startSync(h, numbers, handlers, flushMs, kinds); pc.sync = again.sync; pc.detach = again.detach; return again.sync; },
+    restart: (kinds: KindOptions | undefined = options.kinds) => { pc.detach(); const again = startSync(h, numbers, handlers, kinds, options.pageSize); pc.sync = again.sync; pc.detach = again.detach; return again.sync; },
   };
   net.pcs.set(id, pc);
   nets.set(pc, net);
   return pc;
 }
 
-/** The sync of one device on its harness: the engine, the wakes' hand-over and the peer methods. */
-function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers: Map<string, (params: unknown, from: string) => Promise<unknown>>, flushMs: number, options?: KindOptions) {
-  const kinds = syncKinds(h.services, numbers, options);
-  const engine = new SyncEngine(h.services, numbers, kinds, { flushMs, tellMs: 0, retry: { first: 20, max: 80 } });
-  engines.add(engine);
-  flushers.set(h.db, () => engine.flush()); // a leave waits for its record's push, as service.ts sets it (ledger.ts flushLedger)
-  const wakes = new WakeHandOver(h.services, engine);
-  engine.onSeen = () => { sweepTombstones(engine.units, engine.vectors, numbers, (kind, key) => engine.kinds.get(kind)?.forget?.(key)); };
-  handlers.set(HAVE_METHOD, async (params, from) => receiveHave(engine, params, from));
-  handlers.set(UNITS_METHOD, async (params, from) => receiveUnits(engine, params, from));
-  handlers.set(SEEN_METHOD, async (params, from) => receiveSeen(engine, params, from));
-  handlers.set(DIGEST_METHOD, async (params, from) => answerDigest(engine, params, from));
+/** The sync of one device on its harness: the change list, the wakes' hand-over and the peer methods. */
+function startSync(h: ReturnType<typeof harness>, numbers: FakeNumbers, handlers: Map<string, (params: unknown, from: string) => Promise<unknown>>, options?: KindOptions, pageSize?: number) {
+  const core = new DeviceSync(h.services, numbers, syncKinds(h.services, numbers, options), { pokeMs: 0, ...(pageSize ? { pageSize } : {}) });
+  cores.add(core);
+  const wakes = new WakeHandOver(h.services, core);
+  handlers.set(PULL_METHOD, async (params, from) => core.serve(params, from));
+  handlers.set(CHANGED_METHOD, async (_params, from) => { void core.pull(from); return { ok: true }; });
   handlers.set(WAKES_METHOD, async (params, from) => wakes.receive(params, from));
-  handlers.set(LISTS_METHOD, async (params, from) => receiveLists(engine, params, from));
+  handlers.set(LISTS_METHOD, async (params, from) => receiveLists(core, params, from));
   handlers.set('sync.file', async (params, from) => servePiece(h.services, params, from));
+  const offs = [core.attach(), wakes.attach(), core.onPulled((peer) => wakes.resume(peer))];
   const sync = {
-    engine,
+    core,
     wakes,
-    /** Brings the link to `peer` up (again) and waits until its link-up is complete; true when it is. */
-    catchUp: async (peer: string, _since?: number): Promise<boolean> => {
-      engine.online(peer);
-      for (let i = 0; i < 200 && !engine.steady(peer) && engine.links.has(peer); i++) await new Promise((resolve) => setTimeout(resolve, 1));
-      return engine.steady(peer);
-    },
-    /** `peer`'s link-up reached its wakes (a wake for a device that is online but not linked brings its link up first, wakes.ts). */
+    /** Brings the link to `peer` up (again) and waits until what it has is here. */
+    catchUp: async (peer: string, _since?: number): Promise<boolean> => { core.online(peer); await core.pull(peer); await settle(); return h.services.devices.online(peer); },
+    /** `peer`'s link-up reached its wakes. */
     resume: (peer?: string) => wakes.resume(peer),
-    receive: async (params: unknown, from: string) => receiveUnits(engine, params, from),
+    /** Lines as `from` would answer them, applied here. */
+    receive: async (rows: unknown[], from: string) => core.apply(rows, core.peer(from)!, false),
     /** A stored file's row as it travels, and taking one (paths.ts FileRows). */
-    item: (fileId: string) => engine.unitOf('files', fileId),
-    take: (item: unknown, from: string) => receiveUnits(engine, { units: [item] }, from),
+    item: (fileId: string) => core.itemOf('files', fileId),
+    take: (item: unknown, from: string) => core.apply([item], core.peer(from)!, false),
   };
-  const offs = [engine.attach(), wakes.attach()];
-  return { sync, detach: () => { for (const off of offs) off(); engine.stop(); engines.delete(engine); } };
+  return { sync, detach: () => { for (const off of offs) off(); core.stop(); cores.delete(core); } };
 }
 
 const nets = new WeakMap<object, Net>();
@@ -202,39 +187,37 @@ export function link(a: Pc, b: Pc, person?: string): void {
   b.repo.upsert(record(a.id, { joinedAs: person ? 'employee' : 'ceo', pairedAt: b.h.clock.now() }));
   for (const pc of [a, b]) for (const other of [a, b]) pc.numbers.know({ list: 'devices', entry: other.device });
   if (net) for (const pc of [a, b]) for (const user of net.users.values()) pc.numbers.know({ list: 'users', entry: user });
-  a.sync.engine.online(b.id);
-  b.sync.engine.online(a.id);
+  a.sync.core.online(b.id);
+  b.sync.core.online(a.id);
 }
 
-/** Every link of every device goes down and – when `up` – comes up again (a fresh link-up each). */
+/** Every link of every device goes down and comes up again. */
 export function relink(net: Net): void {
-  for (const pc of net.pcs.values()) for (const peer of [...pc.sync.engine.links.keys()]) pc.sync.engine.offline(peer);
-  for (const pc of net.pcs.values()) for (const record of pc.repo.list({ kinds: ['pc'] })) if (!record.self && net.pcs.has(record.id)) pc.sync.engine.online(record.id);
+  for (const pc of net.pcs.values()) for (const other of net.pcs.keys()) if (other !== pc.id) pc.sync.core.offline(other);
+  for (const pc of net.pcs.values()) for (const record of pc.repo.list({ kinds: ['pc'] })) if (!record.self && net.pcs.has(record.id)) pc.sync.core.online(record.id);
 }
 
-/** The units calls that carried units (of `kind`, when given; 'rows': any but the numbers lists), as 'from>to'. */
+/** The pulls that brought rows (of `kind`, when given; 'rows': any but the numbers lists), as 'from>to' of the rows. */
 export function unitCalls(net: Net, kind?: string): string[] {
   const counts = (k: string) => !kind || (kind === 'rows' ? k !== 'users' && k !== 'devices' : k === kind);
-  return net.calls.filter((call) => call.method === UNITS_METHOD && ((call.params as { units?: Array<{ k: string }> }).units ?? []).some((unit) => counts(unit.k)))
-    .map((call) => `${call.from}>${call.to}`);
+  return net.calls.filter((call) => call.method === 'rows' && (call.params as Page).rows.some((row) => counts(row.k))).map((call) => `${call.from}>${call.to}`);
 }
 
-/** The units of `kind` one call carried (its states, in the order sent). */
+/** The rows of `kind` one answer carried (their states, in the order sent). */
 export function unitsIn(call: { params: unknown }, kind: string): Array<Record<string, unknown> | null> {
-  return ((call.params as { units?: Array<{ k: string; s: Record<string, unknown> | null }> }).units ?? []).filter((unit) => unit.k === kind).map((unit) => unit.s);
+  return ((call.params as { rows?: Page['rows'] }).rows ?? []).filter((row) => row.k === kind).map((row) => row.s);
 }
 
 /** Calls on their way on any net (settle waits until none is). */
 let inflight = 0;
 
-/** Every engine of the rig (settle waits while one of their link-ups runs: a kind's scan of files is no call). */
-const engines = new Set<SyncEngine>();
-const linkingUp = () => [...engines].some((engine) => [...engine.links.values()].some((link) => link.alive && !link.steady));
+/** Every sync of the rig (settle waits while one of them has something under way). */
+const cores = new Set<DeviceSync>();
 
-/** Until no call is on its way and no link-up runs for a few timer rounds (gathered pushes and passed-on vectors fire on 0 ms timers). */
+/** Until no call is on its way and nothing is under way for a few timer rounds. */
 export const settle = async (): Promise<void> => {
-  for (let i = 0, quiet = 0; i < 300 && (quiet < 4 || i < 6); i++) {
+  for (let i = 0, quiet = 0; i < 400 && (quiet < 4 || i < 6); i++) {
     await new Promise((resolve) => setTimeout(resolve, i < 20 ? 0 : 2));
-    quiet = inflight === 0 && !linkingUp() ? quiet + 1 : 0;
+    quiet = inflight === 0 && ![...cores].some((core) => core.busy) ? quiet + 1 : 0;
   }
 };

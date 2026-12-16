@@ -93,6 +93,42 @@ test('init primes redaction from stored ciphertexts; remove forgets', async () =
   await assert.rejects(fresh.use(info.id, 'human'), /not found/);
 });
 
+test('removal during decrypt rejects the stale value and does not restore its redaction entry', async (t) => {
+  const { db, vault } = setup();
+  t.after(() => db.close());
+  const value = 'invented-slot-value';
+  const { id } = await vault.save({ kind: 'token', label: 'Fixture', value });
+  assert.equal(vault.hasToken(id), true);
+  const pending = vault.use(id, 'human');
+  vault.remove(id);
+  await assert.rejects(pending, { code: 'not_found' });
+  assert.equal(vault.hasToken(id), false);
+  assert.equal(vault.redact(value), value);
+  await assert.rejects(vault.save({ id, kind: 'token', label: 'Fixture', value }, { updateOnly: true }), { code: 'not_found' });
+  assert.deepEqual(vault.list(), []);
+});
+
+for (const operation of ['decrypt', 'update-only renewal']) {
+  test(`a replacement in the same slot survives a pending ${operation}`, async (t) => {
+    const { db, vault } = setup();
+    t.after(() => db.close());
+    const { id } = await vault.save({ kind: 'token', label: 'Fixture', value: 'invented-original' });
+    const entry = { id, kind: 'token' as const, label: 'Fixture' };
+    const resume = Promise.withResolvers<void>();
+    const delayed = new SecretVault({ db, clock: new ManualClock(), host: {
+      encrypt: async (value) => { await resume.promise; return host.encrypt(value); },
+      decrypt: async (value) => { await resume.promise; return host.decrypt(value); },
+    } });
+    const pending = operation === 'decrypt' ? delayed.use(id, 'human')
+      : delayed.save({ ...entry, value: 'invented-late' }, { updateOnly: true });
+    await vault.save({ ...entry, value: 'invented-replacement' });
+    resume.resolve();
+    await assert.rejects(pending, { code: 'conflict' });
+    assert.equal(vault.list()[0].lastUsedAt, undefined);
+    assert.equal(await vault.use(id, 'human'), 'invented-replacement');
+  });
+}
+
 test('update keeps the value when none is given', async () => {
   const { vault } = setup();
   const info = await vault.save({ label: 'A', kind: 'note', value: 'remember-this-long' });

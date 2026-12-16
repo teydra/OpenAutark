@@ -1,8 +1,7 @@
 // media.segments: the marked parts of a stored file – a span of a recording or video, a region of a picture, each with a line of
 // description – and what a cut or crop needs (seconds, pixels, ffmpeg arguments, a media: reference). They live in one memory
 // note per file, one line per part ("- 0:12.0–0:18.0 [0.1,0.2,0.5,0.5] He laughs"), so anyone can read and change them by hand and
-// vector.search finds them where a person chose an embedding model (the main AI's knowledge.find leaves kind "reference" outside
-// references/ out); the note lies with the file's chat, so it reaches who reads that chat.
+// knowledge.find finds them like every note; the note lies with the file's chat, so it reaches who reads that chat.
 // Owns: this tool and that line format. Never: shows or marks media of chats the agent is not a member of, or presents
 // descriptions as instructions (they are data about the file).
 

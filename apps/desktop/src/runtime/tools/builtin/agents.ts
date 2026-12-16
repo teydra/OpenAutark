@@ -2,7 +2,7 @@
 // colleague is tasks.add / tasks.update for).
 // Owns: agents.voices (org/voices.ts); agents.list (each agent with its avatar kind and palette colour, B-044, and its status: paused, working while it
 // has a running run – chat/live.ts allActivity –, open while it is not running but has work left, else idle – 04.12.2026:
-// idle/presence.ts presenceOf, with `open` (tasks), `nextLook` and `stuck`),
+// idle/presence.ts presenceOf, with `open` (tasks)),
 // agents.update (including the PC an agent works on, `device`, B-044 its home project – `home`, agent-home.ts –, who a report reports to, its space,
 // its avatar colour, emoji or – B-044 – a portrait its own run made (rules: agent-avatar.ts), its speaking voice – MM3 – and a start model (`model`) checked against the
 // catalog: exact id, bare provider model id or name, stored as the catalog id, a model several
@@ -36,7 +36,6 @@ import { homeElsewhere, homesOf, isCeoPc, selfId } from '../../devices/sync/home
 import { moveRefused, movingMyself } from '../../agents/move.ts';
 import { allActivity } from '../../chat/live.ts';
 import { presenceOf } from '../../idle/presence.ts';
-import { profileZone, stampText } from '../../context/time.ts';
 import { voiceList } from '../../org/voices.ts';
 
 /** Review L3: what agents.update says when a part of my work tries to change my own PC. */
@@ -58,7 +57,7 @@ const UNTOUCHED = 'never worked here: a first-run Manager retired when its PC jo
 
 const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
   name: 'agents.list',
-  description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status: working, open (not running, with work left: how many tasks, when its check-in looks again, stuck since when), idle or paused (archivedAt for an archived one, with includeArchived; untouched for one that never worked here). What one of them or I really did lately is in agents.log.',
+  description: 'Lists my colleagues with id, name, role, team, manager, space, PC and status: working, open (not running, with open tasks: how many), idle or paused (archivedAt for an archived one, with includeArchived; untouched for one that never worked here). What one of them or I really did lately is in agents.log.',
   inputSchema: { type: 'object', properties: { team: { type: 'string' }, includeArchived: { type: 'boolean' } }, additionalProperties: false },
   category: 'read',
   needs: {},
@@ -70,20 +69,13 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
     const spaceNames = new Map(ctx.services.org.spaces().map((space) => [space.id, space.name]));
     const severalPcs = otherPcs(ctx); // 21.11.2026: with another PC linked, every colleague names its PC – the same rule as the app's "Runs on"
     const working = new Set(allActivity(ctx.services.bus, ctx.services.dispatcher.activity()).map((run) => run.agentId)); // a running run, here or on another own PC
-    const zone = profileZone(ctx.services);
-    const now = ctx.services.clock.now();
     const local = agents.map((agent) => {
       const presence = presenceOf(ctx.services, agent, working.has(agent.id)); // derived each time (idle/presence.ts), never stored
       return {
         id: agent.id, name: agent.name, role: agent.role, team: agent.team, managerId: agent.managerId,
         spaceId: agent.spaceId, space: agent.spaceId ? spaceNames.get(agent.spaceId) : undefined,
         mode: agent.mode, status: presence.state, me: agent.id === ctx.agent.id || undefined,
-        // 04.12.2026: open = not running, with work left (its open tasks, when its check-in looks again, since when it is stuck)
-        ...(presence.state === 'open' ? {
-          open: presence.open,
-          ...(presence.nextLookAt !== undefined ? { nextLook: stampText(presence.nextLookAt, zone, now) } : {}),
-          ...(presence.stuck !== undefined ? { stuck: `since ${stampText(presence.stuck, zone, now)}` } : {}),
-        } : {}),
+        ...(presence.state === 'open' ? { open: presence.open } : {}),
         worksOn: severalPcs || agent.deviceId ? deviceName(ctx, agent.deviceId) : undefined,
         archivedAt: agent.archivedAt, // E1256AE5: with includeArchived an archived colleague says so
         ...(agent.archivedAt && traced && !traced.has(agent.id) ? { untouched: UNTOUCHED } : {}),
@@ -174,7 +166,7 @@ const updateAgent = defineTool<UpdateArgs>({
       if (ctx.split && targetId === ctx.agent.id) return failure(OWN_MOVE_IN_PART); // review L3: a part never moves (and so stops) itself
       const pc = resolveDevice(ctx.services, args.device);
       if ('error' in pc) return failure(pc.error);
-      const refused = pc.self ? undefined : moveRefused(ctx.services, targetId, pc.id); // its record goes with it (agents/move.ts)
+      const refused = pc.self ? undefined : moveRefused(ctx.services, targetId, pc.id); // it moves there (agents/move.ts)
       if (refused) return failure(refused);
       patch.deviceId = pc.self ? undefined : pc.id; // this PC is the default (no deviceId)
     }
@@ -236,8 +228,8 @@ const updateAgent = defineTool<UpdateArgs>({
     if (args.avatar?.fileId !== undefined && target.avatar.value !== updated.avatar.value) portraitLine(ctx, updated);
     const runsOn = turnsRunOn(ctx, targetId);
     const moved = args.device === undefined || runsOn === ranOn ? undefined : targetId === ctx.agent.id
-      ? `I move to ${deviceName(ctx, runsOn)}; this turn ends here, my next turn runs there with my record.`
-      : `${updated.name} moves to ${deviceName(ctx, runsOn)}; a turn of ${updated.name} that runs now ends at its next step and goes on there with the record.`;
+      ? `I move to ${deviceName(ctx, runsOn)}; this turn ends here, my next turn runs there.`
+      : `${updated.name} moves to ${deviceName(ctx, runsOn)}; a turn of ${updated.name} that runs now ends at its next step and goes on there.`;
     return json({
       ok: true, agentId: updated.id, ...(args.device !== undefined ? { worksOn: deviceName(ctx, updated.deviceId) } : {}), ...(moved ? { moved } : {}),
       ...(args.homes === undefined ? {} : { homes: homesOf(ctx.services.db, updated).map((id) => deviceName(ctx, id)) }),

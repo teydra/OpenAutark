@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from '../../../src/runtime/agents/net-repeat.ts';
-import { writtenCall } from '../../../src/runtime/engines/rebuild-text.ts';
+import { writtenCall } from '../../../src/runtime/engines/call-rules.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { postLine } from '../../../src/runtime/agents/chat-line.ts';
 import type { ManualClock } from '../fakes.ts';

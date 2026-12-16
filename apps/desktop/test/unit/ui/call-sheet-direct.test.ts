@@ -23,6 +23,7 @@ const STUBS: Record<string, string> = {
   'lib/self-identity.ts': 'export const selfIdentity = () => undefined;',
   'lib/task-map.ts': `import { signal } from '@preact/signals'; export const taskViews = signal(new Map());`,
   'lib/back-layers.ts': 'export const addBackLayer = () => () => {};',
+  'lib/panel.tsx': 'export const Panel = (props) => props.children;',
   'lib/popover.tsx': 'export const Popover = (props) => props.children;',
   'lib/router.ts': 'export const navigate = () => {};',
   'lib/toasts.ts': 'export const toastError = () => {};',

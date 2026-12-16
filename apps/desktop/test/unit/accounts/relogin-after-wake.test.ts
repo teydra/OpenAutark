@@ -124,12 +124,19 @@ test('no linked PC sharing the plan: the work comes at once, as before', () => {
   assert.equal(r.work().length, 1);
 });
 
-test('a plan kept on this PC only waits for nobody', () => {
-  const r = rig();
-  r.set('acc_a', { thisPcOnly: true });
-  r.wake();
-  r.fail('acc_a');
-  assert.equal(r.work().length, 1);
+test('a plan not shared with others still waits for the person\'s own PC, never for another person\'s (U14)', () => {
+  const own = rig();
+  own.set('acc_a', { thisPcOnly: true });
+  own.wake();
+  own.fail('acc_a');
+  assert.equal(own.work().length, 0, 'the person\'s own PC may still bring the login');
+
+  const other = rig({ linked: false });
+  new DevicesRepo(other.db).upsert({ id: 'dev_her', name: 'hers', kind: 'pc', role: 'home', fingerprint: 'fp_her', addresses: [], caps: {}, status: 'online', self: false, personId: 'per_lena000001' });
+  other.set('acc_a', { thisPcOnly: true });
+  other.wake();
+  other.fail('acc_a');
+  assert.equal(other.work().length, 1);
 });
 
 test('a sign-out long after the wake comes at once, as before', () => {

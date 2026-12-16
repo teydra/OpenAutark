@@ -46,6 +46,7 @@ export const ENTRIES = [
   'src/preload/index.ts',
   'src/runtime/entry-electron.ts',
   'src/runtime/cli.ts',
+  'src/runtime/engines/codex/release.ts', // release validation imported by scripts/codex-watch.mjs
   'src/runtime/wf-cli/wf.ts',
   'src/ui/main.tsx',
   'src/ui/pwa/sw.ts',
@@ -55,14 +56,11 @@ export const ENTRIES = [
   'src/ui/hosted/shell.ts', // the iPhone web app's shell (apps/website/src/app/shell.js, scripts/hosted-bundle.mjs)
   'src/ui/hosted/sw.ts', // its service worker (apps/website/src/app/sw.js)
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
-  'src/ui/tour/phone-page.tsx', // the Android app's feedback video page (assets/tour.html, scripts/tour-page.mjs)
-  'src/ui/tour/phone-page.css', // its stylesheet, bundled into the same page
-  'src/shared/model/browser-export.ts', // the guided browser export driven for real on a throwaway profile (scripts/browser-export-guided.mjs)
-  'src/runtime/secrets/browser-export-guided.ts', // … the same wait the app runs
 ];
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
-export const KNOWN_ORPHANS = {};
+export const KNOWN_ORPHANS = {
+};
 
 const MODULE = /\.(?:ts|tsx|mjs|css)$/;
 // Statements only: an import or export at the start of a line, so import-like text in a string
@@ -243,7 +241,7 @@ export function checkTree(files, options = {}) {
   return { problems, warnings };
 }
 
-/** Reads every module and stylesheet under <root>/src into a tree keyed by posix path. */
+/** Read src. Tests cannot supply dependencies. */
 export async function readTree(root) {
   const files = new Map();
   for (const entry of await readdir(path.join(root, 'src'), { recursive: true, withFileTypes: true })) {

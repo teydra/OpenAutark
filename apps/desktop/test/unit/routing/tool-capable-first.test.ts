@@ -38,7 +38,7 @@ test('only gemma3:1b: it is still picked (never a refusal), and the card can say
   assert.equal(cannotUseTools(h.catalog.list(), undefined), false);
 });
 
-test('only the tool-capable model is limited: the no-tools gemma3:1b still answers (never a refusal)', async () => {
+test('only the tool-capable model is limited: the turn waits for it – the no-tools gemma3:1b never takes it over silently', async () => {
   const h = setup();
   h.accounts.upsert(fakeAccount('acc_ollama', 'ollama', { baseUrl: 'http://127.0.0.1:11434' }), false);
   h.accounts.upsert(fakeAccount('acc_or', 'openrouter', { baseUrl: 'https://openrouter.ai/api/v1' }), false);
@@ -47,23 +47,6 @@ test('only the tool-capable model is limited: the no-tools gemma3:1b still answe
   h.engine('compatible').lists.set('openrouter', [model('google/gemini-3.8-flash', true)]);
   await h.catalog.refresh({ force: true });
   h.addChat('ch_1', ['ag_1']);
-  h.accounts.markLimited('acc_or', h.clock.now() + 3600_000); // the only tool-capable model has no usable account now
-  assert.equal((await h.router.route({ agent: agent('ag_1'), mode: mode('chat') })).modelId, 'ollama:gemma3:1b');
-});
-
-test('a server that does not say (no capabilities) counts as able', async () => {
-  const { h, route } = await manager([model('gemma3:1b', false), model('mystery:7b')]);
-  assert.equal((await route()).modelId, 'ollama:mystery:7b');
-  assert.equal(cannotUseTools(h.catalog.list(), 'ollama:mystery:7b'), false);
-});
-
-test('Ollama\'s /api/show capabilities become the model list\'s tools flag; a server without them says nothing', async (t) => {
-  const caps: Record<string, string[] | undefined> = { 'gemma3:1b': ['completion', 'vision'], 'gemma4:12b': ['completion', 'tools', 'vision'], old: undefined };
-  const server = await serve((req, res) => {
-    if (req.path === '/v1/models') sendJson(res, 200, { data: Object.keys(caps).map((id) => ({ id })) });
-    else sendJson(res, 200, { model_info: {}, ...(caps[req.body?.model] ? { capabilities: caps[req.body.model] } : {}) });
-  });
-  t.after(() => server.close());
-  const listed = await new CompatibleEngine({ apiKey: async () => undefined }).listModels(engineAccount({ provider: 'ollama', baseUrl: `${server.url}/v1` }));
-  assert.deepEqual(listed.map((m) => [m.model, m.tools]), [['gemma3:1b', false], ['gemma4:12b', true], ['old', undefined]]);
+  h.accounts.markLimited('acc_or', h.clock.now() + 3600_000); // the only tool-capable one
+  await assert.rejects(h.router.route({ agent: agent('ag_1'), mode: mode('chat'), conversationId: 'ch_1' }), /Waiting for .*[Gg]emini/);
 });

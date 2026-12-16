@@ -189,7 +189,7 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
     const leftAt = Date.parse(left[0].t);
     assert.ok(Number(newOnB[0].started_at) >= leftAt, `B's turn started after A's leave was done (${Number(newOnB[0].started_at) - leftAt} ms after)`);
     assert.equal(logLines(dirB, 'agent moved here', mara.id).length, 1, 'B took Mara in once');
-    assert.equal(logLines(dirB, 'hand-over not answered, going on with the record here', mara.id).length, 0, 'A answered the hand-over');
+    assert.equal(logLines(dirB, 'hand-over not answered, going on with what is here', mara.id).length, 0, 'A answered the hand-over');
     t.diagnostic(`2: A's leave done ${leftAt - started} ms after the move, B's turn started ${Number(newOnB[0].started_at) - leftAt} ms after it`);
     assert.match(answer.body, /moved from/, 'the turn on B read the move line');
     t.diagnostic(`2: move line read: ${lineWith(answer.body, /moved from/)}`);

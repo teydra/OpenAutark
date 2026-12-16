@@ -13,8 +13,6 @@
 // when text waits is not run (NOT_RUN_STEERED as its result): the model decides it again with the
 // message – a call in flight always finishes. An `aside` (a note about the turn's own delivery)
 // joins the next request the same way and holds no call back.
-// The subconscious's trace (input.trace): each adapter's injectTrace appends real tool-call + tool-result messages before the
-// first request – the whole projection is one user message, so the calls follow it and the model's next turn follows them.
 // Never: stores keys, puts them in events/errors, or retries a tool call.
 
 import { KEY_MISSING } from '../../../shared/model/providers.ts';
@@ -23,7 +21,6 @@ import { promises as fsp } from 'node:fs';
 import type { Account, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, CacheTokens, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
-import { hasTrace, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { ToolNames, addCache, safeCall, outputText, isRecord } from '../shared.ts';
 import { localRuntime } from '../provider-outage.ts';
 import { streamFetch } from './stream-fetch.ts';
@@ -58,8 +55,6 @@ export interface HttpEngineDeps {
   fetch?: FetchFn;
   /** Decrypted key for an account (AccountService.apiKey). */
   apiKey: (account: Account) => Promise<string | undefined>;
-  /** #504: validate the actual resolved key and final URL, immediately before dispatch. */
-  creditRequest?: (account: Account, key: string | undefined, url: string) => (() => void) | undefined;
   readFile?: (path: string) => Promise<Uint8Array>;
 }
 
@@ -102,7 +97,7 @@ class TurnUsage {
 
 export abstract class HttpEngine implements Engine {
   abstract readonly id: EngineId;
-  readonly caps: EngineCaps = { sessions: false, dynamicTools: true, mcp: false, images: true, rebase: false, structured: true, ownTools: false, trace: true };
+  readonly caps: EngineCaps = { sessions: false, dynamicTools: true, mcp: false, images: true, rebase: false, structured: true, ownTools: false };
   protected readonly fetchFn: FetchFn;
   protected readonly deps: HttpEngineDeps;
   /** runId → steered text waiting for the next request (only while that turn runs). */
@@ -121,8 +116,6 @@ export abstract class HttpEngine implements Engine {
     addResults(results: Array<{ id: string; name: string; output: ToolOutput }>): void;
     /** Steering: one more user message before the next request. */
     addUserText?(text: string): void;
-    /** The subconscious's calls as real tool calls with their outputs, in this API's wire format. */
-    injectTrace(calls: readonly TraceCall[]): void;
   }>;
 
   /** Queues text for the running turn `runId` (its next request); false when that turn is not running here. */
@@ -237,11 +230,7 @@ export abstract class HttpEngine implements Engine {
     // Redact any echoed key from what reaches the UI.
     const safeEmit = (event: EngineEvent) => emit(event.type === 'text' || event.type === 'reasoning' ? { ...event, delta: redact(event.delta, key) } : event);
     try {
-      // A held account (even one edited to a different provider) cannot bypass the hold on the generic HTTP path.
-      // Anthropic validates again at its final request boundary, after beforeDispatch and any async setup.
-      this.deps.creditRequest?.(input.account, key, `${base}/messages`);
       const convo = await this.startConversation(input, names, base);
-      if (hasTrace(input.trace)) convo.injectTrace(input.trace.calls);
       if (convo.addUserText && !input.outputSchema) this.steering.set(input.runId, []); // helper decisions are never steered
       let paused = false; // the provider paused the turn: resume it unchanged
       const carried: Array<() => void> = []; // steered lines in the conversation that no request has answered yet

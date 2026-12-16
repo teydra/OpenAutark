@@ -8,14 +8,9 @@
    Owns: these looks. Never: colour values (tokens.css), the floating card and the call row (call.css). */
 
 /* ---------------------------------------------------------------- the call sheet */
-.call-sheet { display: flex; flex-direction: column; gap: 10px; color: var(--text); }
-.call-sheet.pc { padding: 12px; max-height: min(640px, calc(100vh - 120px)); overflow: auto; }
-.call-sheet-layer { position: fixed; z-index: 60; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; }
-.call-sheet-backdrop { position: absolute; inset: 0; background: var(--backdrop); animation: call-fade .15s ease-out; }
-.call-sheet.phone {
-  position: relative; box-sizing: border-box; max-height: 88dvh; overflow: auto; padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
-  border-radius: var(--r-sheet, 18px) var(--r-sheet, 18px) 0 0; background: var(--elevated); box-shadow: var(--shadow-sheet); animation: call-up .18s ease-out;
-}
+/* in the panel (lib/panel.tsx) the sheet's own head names and closes it; the panel's would say it twice */
+.call-sheet > .dialog-body > .dialog-header { display: none; }
+.call-sheet > .dialog-body > .dialog-content { display: flex; flex-direction: column; gap: 10px; color: var(--text); }
 .call-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: calc(15px * var(--ui-text, 1)); }
 .call-sheet-faces { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .call-face-stack { display: flex; }
@@ -33,7 +28,6 @@
 .call-search { flex: 1 1 140px; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
 
 .call-members { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; max-height: 280px; overflow: auto; }
-.call-sheet.phone .call-members { max-height: 40dvh; }
 .call-member {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 10px;
   background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
@@ -150,7 +144,8 @@
 .call-knock-actions { display: flex; gap: 6px; }
 .call-knock .button.ghost { color: var(--call-fg); }
 
-.in-call-caption { display: flex; flex-direction: column; gap: 4px; min-height: 66px; }
+.in-call-caption { display: flex; flex-direction: column; gap: 4px; flex: none; min-height: 66px; } /* never squeezed: its lines would overlap */
+.in-call.panel .in-call-body { min-height: 56px; } /* one face stays in view; the roster scrolls, the queue under it does not */
 .in-call-line { margin: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; }
 .in-call-line > strong { font-weight: 600; }
 .in-call-line[data-side=agent] > strong { color: var(--call-agent); }
@@ -261,14 +256,14 @@
 /* ---------------------------------------------------------------- the call bubble's summary (§2.7) */
 .call-summary { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 12px 8px 54px; list-style: none; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
 
-/* ---------------------------------------------------------------- Settings › Calls */
+/* ---------------------------------------------------------------- Settings › Models */
 .call-port-url, .call-port-token { padding: 2px 6px; border-radius: 6px; background: var(--hover); font-family: var(--mono); font-size: calc(12px * var(--ui-text, 1)); }
 
 @keyframes call-fade { from { opacity: 0; } }
 @keyframes call-up { from { transform: translateY(16px); opacity: 0; } }
 @keyframes call-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {
-  .call-sheet.phone, .in-call-layer, .incoming-call, .call-sheet-backdrop { animation: none; }
+  .in-call-layer, .incoming-call { animation: none; }
   .call-pill-dot, .call-in.speaking .call-in-face::after, .incoming-call .incoming-face { animation: none; }
 }
 

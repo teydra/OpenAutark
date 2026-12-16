@@ -1,6 +1,6 @@
 // The calendar's client data (src/ui/lib/day-store.ts, B-041 §6; the Tasks page 20.11.2026): local days and midnights
-// in the day's zone (DST included), events applied to the calendar window (the caller's and the agents' rows that
-// overlap it – never a colleague's), the next moment the day clock moves, loadDay gated by the session (no call it may
+// in the day's zone (DST included), events applied to the calendar window (the person's and the company's rows that
+// overlap it – never a colleague's or an agent's), the next moment the day clock moves, loadDay gated by the session (no call it may
 // not make), wireDay's one timeout and its calendar sync when the window comes to the front.
 
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ import type { EventMap, EventName } from '../../../src/shared/api/events.ts';
 import type { LoadCall } from '../../../src/ui/lib/load.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import {
-  calendarWindow, dayClock, dayRange, loadDay, localDate, nextDayChange, nextMidnight, wireDay, withEvent, withoutEvent,
+  calendarWindow, dayClock, dayRange, daySession, loadDay, localDate, nextDayChange, nextMidnight, wireDay, withEvent, withoutEvent,
 } from '../../../src/ui/lib/day-store.ts';
 import type { CalendarWindow, DayEvents } from '../../../src/ui/lib/day-store.ts';
 
@@ -25,7 +25,7 @@ function event(id: string, patch: Partial<CalendarEvent> = {}): CalendarEvent {
   };
 }
 
-const list = (events: CalendarEvent[]): CalendarList => ({ events, tasks: [], agentRuns: [], tz: TZ, staleSources: [] });
+const list = (events: CalendarEvent[]): CalendarList => ({ events, tasks: [], tz: TZ, staleSources: [] });
 
 test('local days in the day zone: the date, the next midnight across the DST change, a range of days', () => {
   assert.equal(localDate(D2410, TZ), '2026-10-24');
@@ -37,13 +37,14 @@ test('local days in the day zone: the date, the next midnight across the DST cha
   assert.deepEqual(dayRange('2026-10-24', TZ, 2), { from: D2410, to: D2410 + 49 * H });
 });
 
-test('withEvent / withoutEvent: the caller\'s and the agents\' rows that overlap the window, sorted; others leave it', () => {
+test('withEvent / withoutEvent: the person\'s and the company\'s rows that overlap the window, sorted; others leave it', () => {
   const window: CalendarWindow = { ...dayRange('2026-10-24', TZ), list: list([event('a')]) };
   const added = withEvent(window, event('b', { startAt: D2410 + 8 * H, endAt: D2410 + 9 * H }));
   assert.deepEqual(added.list.events.map((entry) => entry.id), ['b', 'a']);
   assert.equal(withEvent(window, event('x', { startAt: D2410 + 30 * H, endAt: D2410 + 31 * H })), window, 'outside the window: nothing changes');
   assert.equal(withEvent(window, event('y', { ownerId: 'per_anna0001' })), window, 'a colleague\'s row never enters the owner\'s window');
-  assert.deepEqual(withEvent(window, event('ai', { ownerId: 'ag_mara' })).list.events.map((entry) => entry.id), ['a', 'ai'], 'an agent\'s to-do: the AI lane');
+  assert.equal(withEvent(window, event('ai', { ownerId: 'ag_mara' })), window, 'the agents\' to-dos are not in the person\'s calendar');
+  assert.deepEqual(withEvent(window, event('all', { ownerId: 'company' })).list.events.map((entry) => entry.id), ['a', 'all'], 'the company calendar\'s are');
   const moved = withEvent(added, event('b', { startAt: D2410 + 26 * H, endAt: D2410 + 27 * H }));
   assert.deepEqual(moved.list.events.map((entry) => entry.id), ['a'], 'moved out of the window');
   assert.deepEqual(withoutEvent(added, 'a').list.events.map((entry) => entry.id), ['b']);
@@ -68,6 +69,7 @@ function fakeCall(answers: Record<string, unknown>): { call: LoadCall; calls: Ar
 }
 
 test('loadDay: nothing is asked for that the session does not allow; the owner gets the window', async () => {
+  assert.equal(daySession, undefined, 'the shared client has no Electron admission, even with owner grants');
   session.value = null; // a phone before session.info: allowed nothing
   calendarWindow.value = null;
   const none = fakeCall({});
@@ -83,9 +85,9 @@ test('loadDay: nothing is asked for that the session does not allow; the owner g
   assert.deepEqual(calendarWindow.peek()?.list.events.map((entry) => entry.id), ['a']);
 
   const failing = fakeCall({}); // no calendar service yet ('unavailable'): what is shown stays
+  const saved = calendarWindow.peek();
   await loadDay(undefined, { call: failing.call, now: D2410 + 9 * H });
-  assert.equal(calendarWindow.peek()?.list.events.length, 1);
-
+  assert.equal(calendarWindow.peek(), saved, 'keep the shared window through an offline refresh');
   const week = dayRange('2026-10-26', TZ, 7);
   const view = fakeCall({ 'calendar.list': list([]) });
   await loadDay(week, { call: view.call, tz: 'Not/A_Zone' });

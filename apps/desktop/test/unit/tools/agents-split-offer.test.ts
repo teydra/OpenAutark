@@ -12,7 +12,7 @@ import path from 'node:path';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
-import { BASE_CORE, coreReason } from '../../../src/runtime/tools/core-sets.ts';
+import { BASE_CORE } from '../../../src/runtime/tools/core-sets.ts';
 import { readFileSync } from 'node:fs';
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { ManualClock } from '../fakes.ts';
@@ -28,8 +28,8 @@ test('agents.split and split_tell are direct in every shipped mode; split_result
   for (const tool of tools) registry.register(tool);
   const modes = new ModeLibrary({ resources: path.resolve('resources'), clock: new ManualClock() });
   // KI-Runde 17.11.2026 (32 calls of agents.split and 209 of split_tell through tools.call, 49 lookups by name): both direct.
-  for (const name of ['agents.split', 'agents.split_tell']) assert.equal(Object.hasOwn(BASE_CORE, name), true, name);
-  assert.equal(Object.hasOwn(BASE_CORE, 'agents.split_results'), false, 'the results come back by themselves');
+  for (const name of ['agents.split', 'agents.split_tell']) assert.equal(BASE_CORE.includes(name), true, name);
+  assert.equal(BASE_CORE.includes('agents.split_results'), false, 'the results come back by themselves');
   for (const mode of modes.list()) {
     const info = modes.get(mode.key);
     const tom = agent(`ag_${mode.key}`, 'X', { mode: mode.key });
@@ -39,12 +39,11 @@ test('agents.split and split_tell are direct in every shipped mode; split_result
       assert.ok(!offer.includes('agents.split_results'), `${mode.key}: split_results through tools.call on ${JSON.stringify(engine)}`);
       assert.ok(offer.includes('tools.find') && offer.includes('tools.call'), `${mode.key}: reachable through the meta tools on ${JSON.stringify(engine)}`);
     }
-    assert.ok(coreReason(info, 'agents.split'), `${mode.key}: its core reason`);
     const all = registry.specsFor(tom, info).map((spec) => spec.name);
     for (const name of ['agents.split', 'agents.split_results', 'agents.split_tell']) assert.ok(all.includes(name), `${mode.key}: ${name}`);
   }
   const specs = tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
   assert.equal(rankTools(specs, 'split the work into parallel workers', 3)[0]?.name, 'agents.split');
   const how = standardFile('agent');
-  assert.match(how, /Parts of me \(people call this Ultra\) take pieces/, 'How I work says what parts are');
+  assert.match(how, /Parts of me \(`agents.split`\) take pieces/, 'How I work says what parts are');
 });

@@ -12,8 +12,6 @@
 // text. Without the agent core (tests) the text is kept while the org runs.
 // Emits 'agent.upserted', 'agent.removed' ('space.upserted' via spaces.ts). Whether an agent works is no part of it: an
 // agent works while it has a running run (agents/dispatch-live.ts, chat/live.ts) – its stored status is only the pause.
-// FIXES-3b F3: an edit that changes the start model (ModelPolicy.pin) ends the agent's older model.set request for another
-// model (agents/next-route.ts startModelSet) – the newest choice holds; an edit of any other field ends nothing.
 // identity-sync P9 (30.11.2026): a move or a new home onto a communication-only device is refused, and no agent is made on
 // one – it would run there (devices/comm-only.ts placeRefusal).
 // Never: runs agents, or gives the seed Manager a space – it spans all areas; spaces appear when the first agent of an
@@ -39,7 +37,6 @@ import { buildTree } from './tree.ts';
 import { cleanText } from './validate.ts';
 import { activePerson, personManagerId } from '../people/repo.ts';
 import { reportsUpTo } from '../people/manager.ts';
-import { startModelSet } from '../agents/next-route.ts';
 import { giveUser, syncedId } from '../numbers/index.ts';
 import { commOnlyHere, placeRefusal } from '../devices/comm-only.ts';
 
@@ -338,7 +335,6 @@ export class Org implements OrgService {
       if (this.coreFiles) this.coreFiles.write(id, text); else this.texts.set(id, text);
     });
     const saved = this.require(id);
-    if (agent.modelPolicy?.pin !== saved.modelPolicy?.pin) startModelSet(this.deps.db, id, saved.modelPolicy?.pin); // F3: the newest choice of a model holds
     this.deps.bus.emit('agent.upserted', saved);
     return saved;
   }

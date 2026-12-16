@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { int, toJson, type Db } from '../db/database.ts';
 import { CALL_ITEM_SQL, CALL_LINE_SQL } from '../../shared/model/call.ts';
 import { nul } from '../store/rows.ts';
-import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
+import { foldText, ftsQuery, ftsWordTerms } from '../../shared/text/normalize.ts';
 import { isId, newId } from '../../shared/ids.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { toMessage } from '../../shared/model/from-row.ts';
@@ -56,8 +56,8 @@ export class MessageRepo {
     return this.get(messageIdFor(conversationId, clientId, 0));
   }
 
-  insert(m: Message): void {
-    this.db.run(
+  insert(m: Message): boolean {
+    const { changes } = this.db.run(
       `INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, kind, body, attachments, mentions, priority,
          reply_to, run_id, task_id, state, silent, meta, created_at, edited_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -66,6 +66,7 @@ export class MessageRepo {
         m.createdAt, nul(m.editedAt)],
     );
     this.index(m);
+    return changes === 1;
   }
 
   /** Persists mutable fields (body/state/meta/edit, B-080: the time) and refreshes the index. */
@@ -173,25 +174,37 @@ export class MessageRepo {
     return Boolean(this.db.get('SELECT 1 FROM messages WHERE conversation_id = ? AND seq > ? AND id != ? LIMIT 1', [conversationId, seq, id]));
   }
 
-  /** bm25-ranked full-text search over folded text. */
-  search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[] }): Message[] {
-    const query = ftsQuery(text);
-    if (!query) return [];
-    const where = ['messages_fts MATCH ?'];
-    const params: Array<string | number> = [query];
+  /** Agent searches always require active membership, even with an explicit chat id. */
+  search(text: string, options: { conversationId?: string; memberId?: string; limit?: number; excludeConversations?: readonly string[] }, ranked = false): Message[] {
+    const { memberId } = options;
+    if ((ranked || 'memberId' in options) && (typeof memberId !== 'string' || !memberId.trim())) return [];
+    const query = ranked ? ftsWordTerms(text) : ftsQuery(text);
+    if (!query.length) return [];
+    const where = [ranked ? 'messages_fts MATCH term.value' : 'messages_fts MATCH ?'];
+    const params: Array<string | number> = [typeof query === 'string' ? query : JSON.stringify(query)];
     if (options.conversationId) { where.push('m.conversation_id = ?'); params.push(options.conversationId); }
-    if (options.memberId) {
+    if (memberId) {
       where.push('EXISTS (SELECT 1 FROM members mb WHERE mb.conversation_id = m.conversation_id AND mb.member_id = ? AND mb.left_at IS NULL)');
-      params.push(options.memberId);
+      params.push(memberId);
     }
     if (options.excludeConversations?.length) { where.push('m.conversation_id NOT IN (SELECT value FROM json_each(?))'); params.push(JSON.stringify(options.excludeConversations)); } // F-52: chats out of a turn's reach
     params.push(Math.min(Math.max(options.limit ?? 20, 1), 200));
-    return this.db
-      .all<Row>(
-        `SELECT m.* FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid
-         WHERE ${where.join(' AND ')} ORDER BY bm25(messages_fts) ASC, m.created_at DESC LIMIT ?`,
-        params,
-      )
-      .map(toMessage);
+
+    // BM25 uses statistics from every chat. Only unscoped searches may use it.
+    const memberOrder = 'm.created_at DESC, m.id';
+    const prefixOrder = memberId ? memberOrder : 'bm25(messages_fts) ASC, m.created_at DESC';
+    // One index lookup per distinct term (at most 12). Each eligible row contributes once per
+    // matched term, regardless of repetitions or the frequency of that term in other chats.
+    const sql = ranked
+      ? `WITH hits AS (
+           SELECT m.rowid AS rid, count(*) AS coverage
+           FROM json_each(?) term CROSS JOIN messages_fts JOIN messages m ON m.rowid = messages_fts.rowid
+           WHERE ${where.join(' AND ')} GROUP BY m.rowid
+         )
+         SELECT m.* FROM hits JOIN messages m ON m.rowid = hits.rid
+         ORDER BY hits.coverage DESC, ${memberOrder} LIMIT ?`
+      : `SELECT m.* FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid
+         WHERE ${where.join(' AND ')} ORDER BY ${prefixOrder} LIMIT ?`;
+    return this.db.all<Row>(sql, params).map(toMessage);
   }
 }

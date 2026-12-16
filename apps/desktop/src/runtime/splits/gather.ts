@@ -1,12 +1,7 @@
-// Fan-in of split parts (B-057 S6/S15; owner 13.11.2026: "die letzte Nachricht wird automatisch der Main-Sitzung
-// zurückgegeben" – a flowing split and merge): each part returns on its own. A part whose run ended for good wakes its
-// origin at once (returned – reason 'child', on the thread it split in, coalesceKey 'splits:<groupId>', a short note) while
-// its siblings may still work; when every split of a running group has ended the group is 'settled' and wakes it once more
-// (same key: a wake not yet claimed takes both). The results are not in the note: the origin's next turn on that thread
-// gets one "Split results" block (pendingResults – every part there that ended and has not reached it yet, with what it
-// did, digest.ts); when that turn ends 'done' those parts are gathered (markGathered – Split.gatheredAt; a settled group
-// whose parts all reached it is 'gathered' and its native sessions are released – release.ts; a fan-in wake not yet
-// claimed is withdrawn once nothing of its group waits to reach the origin).
+// Quiet parts return together when the group settles. A notify part can wake its origin earlier with just the
+// unread notify results. The wake queue keeps the earliest dueAt for the group, so finishes close together cost
+// one turn. Questions use a separate key: gathering a result must never withdraw an unread question.
+// A successful turn gathers only the results it saw. A settled group whose parts all reached it is 'gathered'.
 // A group the person stopped wakes nobody. agents.split_results reads the full texts (results); FIXES-3 A3 (18.11.2026,
 // measured: one extra quiet turn for results the agent had already read): the ended parts it showed are gathered when the
 // reading turn ends 'done', like an input block's.
@@ -25,6 +20,14 @@ import { partDigest } from './digest.ts';
 import type { WaitNote } from './wait.ts';
 
 export const coalesceKey = (groupId: string): string => `splits:${groupId}`;
+export const noteKey = (groupId: string): string => `split-notes:${groupId}`;
+export function cancelSplitWakes(core: SplitCore, group: SplitGroup): void {
+  for (const key of [coalesceKey, noteKey]) {
+    try { core.deps.wakes.cancelKey?.(group.agentId, key(group.id)); } catch { /* the group is stopped */ }
+  }
+}
+
+const BATCH_MS = 1_000;
 const NOTE_GOAL = 120;
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -42,21 +45,21 @@ export function returnNote(group: SplitGroup, split: Pick<Split, 'idx' | 'title'
   return `My part #${split.idx} "${cut(split.title, 80)}" (of "${cut(group.goal, NOTE_GOAL)}") ended (${split.status}). What it did and its last words are in this turn's input under "Split results": I merge them.`;
 }
 
-function wakeOrigin(core: SplitCore, group: SplitGroup, note: string): void {
+function wakeOrigin(core: SplitCore, group: SplitGroup, note: string, dueAt = core.now()): void {
   core.deps.wakes.wake({
-    agentId: group.agentId, reason: 'child', note, coalesceKey: coalesceKey(group.id),
+    agentId: group.agentId, reason: 'child', note, dueAt, coalesceKey: coalesceKey(group.id),
     ...(group.conversationId ? { conversationId: group.conversationId } : {}), ...(group.taskId ? { taskId: group.taskId } : {}),
     ...(group.origin ? { origin: group.origin } : {}),
   });
 }
 
-/** A part's run ended for good: its origin wakes at once, its siblings may still work (a stopped group wakes nobody). */
+/** A notify part ended for good: its origin wakes after the brief batching window, its siblings may still work (a stopped group wakes nobody). */
 export function returned(core: SplitCore, splitId: string): void {
   const split = core.repo.getSplit(splitId);
-  const group = split ? core.repo.getGroup(split.groupId) : undefined;
-  if (!split || !group || !isTerminal(split.status) || group.status !== 'running') return;
-  if (core.waits.waiting(splitId)) return; // decision 10: the turn that split it waits for it – its call returns it
-  try { wakeOrigin(core, group, returnNote(group, split)); } catch (error) {
+  if (!split?.notify || !isTerminal(split.status) || core.waits.waiting(splitId)) return;
+  const group = core.repo.getGroup(split.groupId);
+  if (group?.status !== 'running') return;
+  try { wakeOrigin(core, group, returnNote(group, split), core.now() + BATCH_MS); } catch (error) {
     core.deps.log.warn('a part\'s return did not wake its origin; its group\'s end will', { splitId, error: String(error) });
   }
 }
@@ -75,6 +78,7 @@ export function settle(core: SplitCore, groupId: string): boolean {
   return true;
 }
 
+export const visible = (group: SplitGroup, split: Split) => group.status !== 'running' || split.notify === true;
 const waiting = (split: Split) => isTerminal(split.status) && split.gatheredAt === undefined;
 
 /**
@@ -83,13 +87,16 @@ const waiting = (split: Split) => isTerminal(split.status) && split.gatheredAt =
  */
 export function wakeUnread(core: SplitCore, group: SplitGroup, notes: readonly WaitNote[] = []): void {
   if (group.status !== 'running' && group.status !== 'settled') return;
-  const unread = core.repo.listSplits({ groupId: group.id }).filter((split) => waiting(split) && !core.waits.waiting(split.id));
-  if (!unread.length) return;
-  wakeOrigin(core, group, [wakeNote(group, unread.map((split) => split.status)), ...notesText(notes)].join('\n'));
+  const unread = core.repo.listSplits({ groupId: group.id }).filter((split) => waiting(split) && visible(group, split) && !core.waits.waiting(split.id));
+  if (unread.length) wakeOrigin(core, group, wakeNote(group, unread.map((split) => split.status)));
+  if (notes.length) core.deps.wakes.wake({
+    agentId: group.agentId, conversationId: group.conversationId, taskId: group.taskId, origin: group.origin,
+    reason: 'child', note: notesText(notes).join('\n'), coalesceKey: noteKey(group.id),
+  });
 }
 
 /**
- * The origin's "Split results" block for its next turn on `thread`: every part there that ended and has not reached it
+ * The origin's "Split results" block for its next turn on `thread`: every visible part there that ended and has not reached it
  * yet (its group running or settled), groups oldest first; `splitIds` are those parts.
  */
 export function pendingResults(core: SplitCore, agentId: string, thread: string): { splitIds: string[]; text: string } | undefined {
@@ -98,7 +105,7 @@ export function pendingResults(core: SplitCore, agentId: string, thread: string)
   const splits = core.repo.listSplits({ groupIds: groups.map((group) => group.id) });
   const entries = groups.map((group) => {
     const all = splits.filter((split) => split.groupId === group.id).sort((a, b) => a.idx - b.idx);
-    return { group, splits: all, shown: all.filter(waiting) };
+    return { group, splits: all, shown: all.filter((split) => waiting(split) && visible(group, split)) };
   }).filter((entry) => entry.shown.length);
   if (!entries.length) return undefined;
   return { splitIds: entries.flatMap((entry) => entry.shown.map((split) => split.id)), text: resultsBlock(core.deps.runs, entries, undefined, (split) => digestOf(core, split)) };
@@ -107,7 +114,7 @@ export function pendingResults(core: SplitCore, agentId: string, thread: string)
 /** Decision 10: how many characters of my parts' notes while I waited ride in that call's result. */
 const NOTES_CHARS = 6_000;
 export const TOLD_WAITING = 'What my parts told me while I waited:';
-export const STILL_WORKING = 'My parts that still work come back to me on their own as soon as they end.';
+export const STILL_WORKING = 'My remaining results come back together, or earlier for parts marked notify.';
 
 /** The notes of a wait as lines, newest last, within NOTES_CHARS; [] when none came. */
 function notesText(notes: readonly WaitNote[]): string[] {
@@ -163,7 +170,7 @@ export function markGathered(core: SplitCore, runId: string, splitIds: readonly 
   for (const id of touched) {
     const group = core.repo.getGroup(id);
     const splits = core.repo.listSplits({ groupId: id });
-    if (!group || splits.some(waiting)) continue; // another part ended meanwhile: its wake brings it
+    if (!group || splits.some((split) => waiting(split) && visible(group, split))) continue; // another part ended meanwhile: its wake brings it
     // What ended reached the origin already: its fan-in wake (when not claimed yet) would bring nothing new.
     try { core.deps.wakes.cancelKey?.(group.agentId, coalesceKey(id)); } catch { /* the wake runs and finds no results */ }
     if (group.status !== 'settled') continue;

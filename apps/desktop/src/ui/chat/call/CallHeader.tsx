@@ -29,7 +29,7 @@ import { toastError } from '../../lib/toasts.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { conversationAvailable, stopVoice } from '../composer/voice.ts';
 import { CallCard } from './CallCard.tsx';
-import { joinCall, startCall } from './call-start.ts';
+import { answerRing, joinCall, startCall } from './call-start.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { CallSheet } from '../../calls/CallSheet.tsx';
 import { joinRoomPath } from '../../calls/join-room.ts';
@@ -51,7 +51,7 @@ export function callable(chat: ConversationSummary): boolean {
 
 /** B-081: takes the call `callId` on this device – answers a ring; `join`: joins a running one beside its devices. Call from the tap. */
 export function answerCall(conversationId: string, callId: string, join = false): Promise<void> {
-  return (join ? joinCall(conversationId, callId) : startCall(conversationId, callId)).catch((error: unknown) => toastError(error, join ? 'Call not joined' : 'Call not taken'));
+  return (join ? joinCall(conversationId, callId) : answerRing(conversationId, callId)).catch((error: unknown) => toastError(error, join ? 'Call not joined' : 'Call not taken'));
 }
 
 /** Join a running room beside its members, or start its first leg. */
@@ -90,14 +90,13 @@ const START_CLASS = cellClass({ id: CALL_CELL, icon: 'phone', label: 'Call', cla
 
 /** Calls rebuilt (DESIGN §2.1): the cell while no call runs here – a tap opens the call sheet, whose main button starts the call. */
 function CallStart(props: { chat: ConversationSummary }) {
-  const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button ref={button} type="button" class={`icon-button ${START_CLASS}`} aria-label="Call" title="Call" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" class={`icon-button ${START_CLASS}`} aria-label="Call" title="Call" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="phone" size={18} />
       </button>
-      <CallSheet open={open} onClose={() => setOpen(false)} anchor={button.current} chat={props.chat} />
+      <CallSheet open={open} onClose={() => setOpen(false)} chat={props.chat} />
     </>
   );
 }

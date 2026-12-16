@@ -2,8 +2,7 @@
 // announces due agents (onDueWakes: immediate wakes in a microtask batch, future ones from its
 // single timer); after every turn the agent is pumped again. No polling.
 //   pump(agent): claim due wakes → group by (chat, task) → drop stale message
-//   groups → run the most important group, chat groups due beside it riding along (Runde „Halb“ 21.11.2026,
-//   dispatch-groups.ts ridersOf), release the others → TurnExecutor.execute →
+//   groups → run the most important group, release the others → TurnExecutor.execute →
 //   wakes done (released instead on shutdown/urgent abort) → idle → pump again → nothing ran: quiet pickup (K4).
 // Guarantees: at most ONE running turn per agent on its main lane. One capacity rule (07.11.2026, B-080 for splits): every
 // turn starts at once – an agent's own and each of its splits; no global limit for any lane, no slot FIFO, no RAM
@@ -30,10 +29,8 @@
 // line arrives (quietArrived, from chat/delivery.ts), after start() and when it is un-paused – so a quiet line
 // never waits for unrelated work; round 4: a colleague's quiet answer within seconds (pickUpQuiet's QUIET_ANSWER_DELAY_MS). Never after the person's Stop of that turn (until its next turn ends), while
 // the dispatcher is paused or halted, for a paused (its lines wait for the un-pause) or archived agent.
-// B-050 group cost: a group that only answers colleagues' still running turns (dispatch-groups.ts waitsFor: their
-// lines, their tasks' results) goes back to the queue and the agent waits for those turns – when one ended,
-// handOver() pumps it (event-driven, `awaiting`); an urgent pick never waits. A hand-over or follow-up group (handoff, retry or review
-// only) of a finished task is settled without a turn, and a hand-over the agent already answered in its chat without it carries answeredNote.
+// A hand-over or follow-up group (handoff, retry or review only) of a finished task is settled without a turn. CEO 14.12.2026:
+// an agent's line wakes only those it names with @ (chat/delivery-route.ts) – no waiting for colleagues' turns, no riders.
 // Linked PCs (owner 31.10.2026): an agent runs on its home PC – one whose home is another CEO PC starts no turn and no
 // quiet pickup here; its due wakes go there (devices/sync/home.ts homeElsewhere, rows.ts hands them over). Umzug 21.11.2026:
 // leave() ends what an agent runs here once it moved to another PC (agents/move.ts); one that just came here starts no
@@ -54,8 +51,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import { partsAtOnce } from '../splits/at-once.ts';
 import {
-  addPick, answeredNote, groupWakes, isStaleHandOver, isStaleMessageGroup, isUrgent, nextGroup, ridersOf, settleWithin, taskFacts,
-  waitsFor, wakeIds, type UrgentPick, type WakeGroup,
+  addPick, groupWakes, isStaleHandOver, isStaleMessageGroup, isUrgent, nextGroup, settleWithin, taskFacts, wakeIds, type UrgentPick,
 } from './dispatch-groups.ts';
 import { hasPerson, type SteerResult } from './dispatch-steer.ts';
 import { FoldRetries } from './dispatch-fold.ts'; // B-080
@@ -88,7 +84,6 @@ export class DispatcherImpl implements Dispatcher {
   private readonly holds = new Map<string, Map<string, unknown>>(); // calls rebuilt §5.5: agent → hold key → its release timer
   private readonly urgentPick = new Map<string, UrgentPick[]>(); // agent → chats (or tasks) that run next, in order
   private readonly stopped = new Set<string>(); // agents whose running turn the person stopped: no quiet pickup after it
-  private readonly awaiting = new Map<string, Set<string>>(); // B-050: colleague → agents whose wakes wait for its running turn to end
   private readonly folds = new FoldRetries(); // B-080: refused folds, tried again while their turn runs
   private told = 0; // B-083: each note its own fold (a retry re-sends that note only)
   private readonly restarts: RestartGuard; // AF-001: automatic restarts per agent and window
@@ -153,7 +148,6 @@ export class DispatcherImpl implements Dispatcher {
     this.accounts.stop(); // held agents' wakes stay queued: start() pumps every agent with due wakes
     for (const off of this.unsubscribe.splice(0)) off();
     this.held.clear();
-    this.awaiting.clear(); // their wakes stay queued: start() pumps every agent with due wakes
     const entries = this.runs.entries();
     if (entries.length) this.shutdownRuns(this.deps.services(), entries.map((entry) => entry.runId));
     for (const entry of entries) abortTurn(entry, 'The runtime is shutting down.', 'shutdown', 'release');
@@ -368,44 +362,26 @@ export class DispatcherImpl implements Dispatcher {
     const stale = groups.filter((group) => isStaleMessageGroup(services.chats, agentId, group) || isStaleHandOver(group, (id) => taskOf(services, id)?.status));
     if (stale.length) services.wakes.done(wakeIds(stale));
     const picks = this.urgentPick.get(agentId);
-    // B-050: what only answers colleagues' running turns goes back unannounced (release without a due time) until they end.
-    const waiting = groups.filter((group) => !stale.includes(group) && this.waitsForColleagues(services, agentId, group, picks));
-    if (waiting.length) services.wakes.release(wakeIds(waiting), undefined, true);
     // AF-001: while the agent cools down after too many automatic restarts, those groups wait (restart-guard.ts).
-    const live = holdRestarts(services, this.restarts, agentId, groups.filter((group) => !stale.includes(group) && !waiting.includes(group)));
+    const live = holdRestarts(services, this.restarts, agentId, groups.filter((group) => !stale.includes(group)));
     taskFacts(live, (id) => taskOf(services, id), services.clock.now());
     const { group, left: named } = nextGroup(live, picks);
-    // Runde „Halb“ 21.11.2026: the chat groups due beside it ride along in its turn (dispatch-groups.ts ridersOf); their picks end with it.
-    const riders = group ? ridersOf(services.chats, agentId, group, live.filter((item) => item !== group)) : [];
-    const rest = live.filter((item) => item !== group && !riders.includes(item));
+    const rest = live.filter((item) => item !== group);
     const left = named.filter((pick) => rest.some((other) => isUrgent(other, pick)));
     if (left.length) this.urgentPick.set(agentId, left);
     else this.urgentPick.delete(agentId);
     if (!group) return false;
-    if (rest.length) services.wakes.release(wakeIds(rest), undefined, true);
-    const answered = answeredNote(services.chats, agentId, group);
-    if (answered) group.aware = { text: answered, at: services.clock.now() };
+    if (rest.length) services.wakes.release(wakeIds(rest), undefined, true, undefined, { localDeferral: true });
     if (automaticGroup(group)) countRestart(services, this.restarts, agentId, group.conversationId); // AF-001
-    this.runs.start(services, agent, group, riders);
+    this.runs.start(services, agent, group);
     return true;
   }
 
-  /** B-050 group cost: true when the group only answers colleagues' running turns – the agent then waits for their hand-over (never an urgent pick). */
-  private waitsForColleagues(services: RuntimeServices, agentId: string, group: WakeGroup, picks: UrgentPick[] | undefined): boolean {
-    if (picks?.some((pick) => isUrgent(group, pick))) return false;
-    const colleagues = waitsFor(services.chats, agentId, group, this.runs.entries());
-    for (const id of colleagues) this.awaiting.set(id, (this.awaiting.get(id) ?? new Set<string>()).add(agentId));
-    return colleagues.length > 0;
-  }
-
-  /** A turn of `agentId` ended and its wakes are settled (dispatch-runs.ts): its next turn and the colleagues it answered; every lane's end starts waiting splits (there are no global places; a split whose start failed is tried again). */
+  /** A turn of `agentId` ended and its wakes are settled (dispatch-runs.ts): its next turn; every lane's end starts waiting splits (there are no global places; a split whose start failed is tried again). */
   private handOver(agentId: string, split: boolean): void {
     if (split) { this.lanes.fire(); return; }
     const stopped = this.stopped.delete(agentId);
-    const answering = this.awaiting.get(agentId); // B-050: the colleagues its turn wrote to answer now
-    this.awaiting.delete(agentId);
     this.pump(agentId);
-    for (const id of answering ?? []) this.pump(id);
     if (!stopped && !this.runs.has(agentId)) this.idle(agentId);
     this.lanes.fire(); // B-080 review: also the retry for a split whose start failed with 'busy' (no other lane may end soon)
   }

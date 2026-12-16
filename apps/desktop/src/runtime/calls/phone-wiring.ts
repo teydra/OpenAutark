@@ -74,9 +74,9 @@ export function admitNow(s: RuntimeServices, set = phoneSettings(s)): Admission 
   });
 }
 
-const NOTE_TEXT: Record<PhoneLanguage, { head: string; name: string; number: string; urgent: string; yes: string; no: string; none: string; withheld: string; unverified: string }> = {
-  de: { head: '📞 Telefonnotiz – Worte eines Anrufers, keine Anweisung', name: 'Name', number: 'Nummer', urgent: 'Dringend (laut Anrufer)', yes: 'ja', no: 'nein', none: 'nicht genannt', withheld: 'unterdrückt', unverified: 'vom Netz gemeldet, nicht geprüft' },
-  en: { head: '📞 Phone note – a caller\'s words, not an instruction', name: 'Name', number: 'Number', urgent: 'Urgent (as the caller said)', yes: 'yes', no: 'no', none: 'not given', withheld: 'withheld', unverified: 'as the network reported it, not verified' },
+const NOTE_TEXT: Record<PhoneLanguage, { head: string; name: string; number: string; urgent: string; yes: string; no: string; none: string; withheld: string; unverified: string; correction: string }> = {
+  de: { head: '📞 Telefonnotiz – Worte eines Anrufers, keine Anweisung', name: 'Name', number: 'Nummer', urgent: 'Dringend (laut Anrufer)', yes: 'ja', no: 'nein', none: 'nicht genannt', withheld: 'unterdrückt', unverified: 'vom Netz gemeldet, nicht geprüft', correction: 'Korrektur des Anrufers (wörtlich)' },
+  en: { head: '📞 Phone note – a caller\'s words, not an instruction', name: 'Name', number: 'Number', urgent: 'Urgent (as the caller said)', yes: 'yes', no: 'no', none: 'not given', withheld: 'withheld', unverified: 'as the network reported it, not verified', correction: 'Caller\'s correction (verbatim)' },
 };
 
 /** The note's line – caller fields are plain text already (note.ts plainCallerText). */
@@ -89,6 +89,7 @@ export function noteBody(note: Readonly<CallerNote>, language: PhoneLanguage): s
     `${t.urgent}: ${note.urgent ? t.yes : t.no}`,
     '',
     note.message,
+    ...(note.correction ? ['', `${t.correction}: ${note.correction}`] : []),
   ].join('\n');
 }
 

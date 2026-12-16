@@ -2,7 +2,7 @@
 // (NativePort.java) posts the string 'autark-port' with ONE MessagePort to this page's origin (WebView.postWebMessage);
 // messages are JSON strings `{t: <type>, ...}` both ways. No addJavascriptInterface: an agent's sandboxed iframe can
 // neither receive this port (opaque origin) nor hand the page a fake one (only a message from the top window counts).
-// App → page types: companies, status, share, speechDone, saved, resume, shot, crash, feedback, woken, voice.stop; page → app:
+// App → page types: companies, status, share, speechDone, saved, resume, shot, crash, woken, voice.stop; page → app:
 // colors, card, switch, add, forget, pcs, speak, stopSpeech, download, save {url, name, mime} (1.12.: the app fetches
 // the stored file itself – its 'status' says save:true; pwa/phone-download.ts), haptic, shot, wake (W 19.11.: settings/device-wake.ts),
 // voice.live {on, kind} (19.11.: boot/voice-live.ts – the app keeps voice running in the background; voice.stop ends it all,
@@ -12,9 +12,8 @@
 // replayed to a late subscriber, and the local type 'port' tells a subscriber that a (new) port arrived – right away when
 // one is already here. Feedback 16.11.2026: {t:'shot'} asks the Android app for a picture of its own window
 // (PixelCopy) and requestNativeShot waits at most SHOT_WAIT_MS for {t:'shot', data} – a JPEG data URL – or {t:'shot',
-// error}; the app sends {t:'crash', text} once the person tapped "Report" on its crash screen (the feedback form takes
-// it), and {t:'feedback', down} for its quick way in – volume up and volume down pressed together go down (true) and are
-// let go (false); feedbackKeySteps reads it, the feedback cell answers it as its own press (FeedbackButton.tsx).
+// error}; the app sends {t:'crash', text} once the person tapped "Report" on its crash screen (the feedback page takes
+// it).
 // STIMME 21.11.2026: page → app {t:'hear', id, data, mime, language?} – a dictation piece (base64) the app (its
 // 'status' says hear:true – nativeCan('hear'); the iPhone app does not) posts to the person's ChatGPT plan itself; app → page {t:'heard', id, text}
 // or {t:'heard', id, error} (lib/dictation-direct.ts).
@@ -30,7 +29,11 @@
 // UPDATE: app → page update.idle {id}; page → app update.idle {id, ready}, a fresh readiness reply before a silent update.
 // CLIP 01.12.2026: page → app clip {id} (the clipboard's picture, read at a tap), app → page clip {id, name, mime, data} or
 // {id, problem}; 'status' says clip:true (pwa/clip-picture.ts).
+// 21.1.69: page → app call.pc {pc} (move the page to the PC that rang – the app pins it there for a minute, also across a link
+// flap), app → page call.pc {pc, on} (on: the page rides that PC now; false: the app gave up); 'status' says callPc:true
+// (calls/accepted-call.ts).
 // FILES 08.12.2026: 'status' says saveMax (bytes) – the most one 'download' may bring (pwa/phone-download.ts appSaveMax).
+// CALLS: app → page call.native {ids} (replayed) – the rings the app shows itself (chat/call/call-notices.ts pageRings).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface
@@ -46,7 +49,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'usage', 'link.state', 'phoneAudio', 'bubble.state']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'usage', 'link.state', 'phoneAudio', 'call.native', 'bubble.state']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {
@@ -108,16 +111,6 @@ export function requestNativeShot(waitMs: number = SHOT_WAIT_MS): Promise<string
     timer = setTimeout(() => finish(null), waitMs);
     if (!sendNative({ t: 'shot' })) finish(null);
   });
-}
-
-/**
- * The steps of the app's {t:'feedback'} – its volume keys pressed together: `down: true` goes down, `down: false` is let
- * go, and a message without `down` is one whole press (down, then up at once).
- */
-export function feedbackKeySteps(msg: NativeMessage): Array<'down' | 'up'> {
-  if (msg.down === true) return ['down'];
-  if (msg.down === false) return ['up'];
-  return ['down', 'up'];
 }
 
 /** Forgets the replayed message of `type` once it was handled (a crash report is taken once). */

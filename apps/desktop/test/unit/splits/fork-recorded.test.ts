@@ -10,15 +10,13 @@ import assert from 'node:assert/strict';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { recordTurn } from '../../../src/runtime/agents/native-turns.ts';
 import { seedSplitSession, type SeedArgs } from '../../../src/runtime/splits/fork.ts';
+import { applyFold } from '../../../src/runtime/agents/compact.ts';
 import { forkParams } from '../../../src/runtime/engines/codex/fork.ts';
 import type { Engine, EngineForkInput } from '../../../src/runtime/engines/types.ts';
 import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
 import type { Account, RouteDecision } from '../../../src/shared/model/providers.ts';
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
 import { CHAT, PARENT, T, part, world, type World } from './fixture.ts';
-
-/** 13.11.2026: the text seed carries my record (agents/history-text.ts) – one chat line in it. */
-const RECORD = { view: () => [{ itemId: 'm1', kind: 'message', role: 'user', text: '[09:00] Lena: Check the release notes.', origin: {}, order: 1, state: 'keep' }, { itemId: 'a2', kind: 'assistant', role: 'assistant', text: 'On it.', origin: {}, order: 2, state: 'keep' }] };
 
 const binding = (ref: string, at: number) => ({
   agentId: 'ag_ava', conversationId: CHAT, engine: 'codex' as const, accountId: 'acc_1', ref, generation: 1, cursorSeq: 0, contextTokens: 50_000, updatedAt: at,
@@ -29,6 +27,7 @@ function splitOnCodex(w: World) {
   const store = new SessionStore(w.db);
   const group = w.splits.create(w.ctx(), { goal: 'Check the release', parts: [part('Notes', { context: 'fork' })] });
   store.save(binding('thr_parent', T));
+  applyFold(w.db, 'ag_ava', CHAT, { handover: 'Check the release notes.' }, [], T);
   recordTurn(w.db, { agentId: 'ag_ava', conversationId: CHAT, engine: 'codex' }, 'thr_parent', 'run_older', 'turn_6', T);
   recordTurn(w.db, { agentId: 'ag_ava', conversationId: CHAT, engine: 'codex' }, 'thr_parent', PARENT, 'turn_7', T);
   w.runs.finish(PARENT, { status: 'done', endedAt: T, engine: 'codex', accountId: 'acc_1', model: 'codex:gpt-6.1-sol' });
@@ -42,7 +41,7 @@ function seed(w: World, split: SplitTurn, runId: string, on: { engine?: string; 
   const args: SeedArgs = {
     plan: { agent: { id: 'ag_ava' } } as unknown as TurnPlan, split,
     route: { route: { modelId: 'codex:gpt-6.1-sol' } as RouteDecision, engine, account: { id: on.account ?? 'acc_1' } as Account, model: 'gpt-6.1-sol', effort: 'medium' },
-    tools: [], toolNames: [], system: { stable: '', volatile: '' }, promptKey: 'pk', cwd: 'C:/work/repo', runId,
+    cwd: 'C:/work/repo', runId,
   };
   return { forks, result: seedSplitSession(w.services, args) };
 }
@@ -61,7 +60,7 @@ test('the parent renews or saves its binding again after the split: the part sti
     const { store, groupId, turn, runId } = splitOnCodex(w);
     if (later === 'renewed') store.save(binding('thr_renewed', T + 2_000)); // its next turn renewed the session (sessionRenewed: context)
     if (later === 'saved again') store.save(binding('thr_parent', T + 2_000)); // a later turn on the same session
-    if (later === 'removed') store.remove('ag_ava', CHAT, 'codex', T + 2_000); // an interrupted renewal left no binding
+    if (later === 'removed') store.remove('ag_ava', CHAT, 'codex'); // an interrupted renewal left no binding
     const { forks, result } = seed(w, turn, runId);
     const seeded = await result;
     assert.equal(seeded.how, 'native', later);
@@ -79,6 +78,7 @@ test('the parent renews or saves its binding again after the split: the part sti
  */
 function waitOn(w: World, engine: 'claude' | 'codex', boundAt: number) {
   new SessionStore(w.db).save({ ...binding('thr_parent', boundAt), engine });
+  applyFold(w.db, 'ag_ava', CHAT, { handover: 'Check the release notes.' }, [], T);
   recordTurn(w.db, { agentId: 'ag_ava', conversationId: CHAT, engine }, 'thr_parent', 'run_older', 'turn_6', boundAt);
   Object.assign(w.lanes, { activity: () => [{ agentId: 'ag_ava', runId: PARENT, note: '', startedAt: T, engine, model: 'codex:gpt-6.1-sol' }] });
   const group = w.splits.create(w.ctx(), { goal: 'Check the release', parts: [part('Notes', { context: 'fork' })], wait: true });
@@ -97,7 +97,6 @@ test('a waited part on Claude Code: the group records the session the running tu
 
 test('a waited part on Codex keeps the text seed: its fork in the middle of a turn read 0 and 16,768 of 34,980 tokens cached (measured 18.11.2026)', async () => {
   const w = world();
-  Object.assign(w.services, { ledger: RECORD });
   const { groupId, turn, runId } = waitOn(w, 'codex', T - 60_000);
   assert.equal(w.splits.list({ groupId })[0].parentSession, undefined);
   const { forks, result } = seed(w, turn, runId);
@@ -107,7 +106,6 @@ test('a waited part on Codex keeps the text seed: its fork in the middle of a tu
 
 test('a waited part whose running turn started its session (a first turn, a renewal): nothing finished to fork, the text seed', async () => {
   const w = world();
-  Object.assign(w.services, { ledger: RECORD });
   const { groupId, turn, runId } = waitOn(w, 'claude', T + 1_000); // bound during the turn
   assert.equal(w.splits.list({ groupId })[0].parentSession, undefined);
   assert.equal((await seed(w, turn, runId, { engine: 'claude' }).result).how, 'text');
@@ -115,7 +113,6 @@ test('a waited part whose running turn started its session (a first turn, a rene
 
 test('another engine or account, or a group without a recorded session, starts from the text seed', async () => {
   const w = world();
-  Object.assign(w.services, { ledger: RECORD });
   const { turn, runId } = splitOnCodex(w);
   const claude = await seed(w, turn, runId, { engine: 'claude' }).result;
   assert.equal(claude.how, 'text');
@@ -128,5 +125,5 @@ test('another engine or account, or a group without a recorded session, starts f
   const before = await seed(w, unrecorded, runId).result; // a group from before migration 092
   assert.equal(before.how, 'text');
   assert.deepEqual(before.fellBack, ["native: the parent's splitting turn left no session on this engine"]);
-  assert.match(before.inputPrefix ?? '', /Lena: Check the release notes\./);
+  assert.match(before.inputPrefix ?? '', /Check the release notes\./);
 });

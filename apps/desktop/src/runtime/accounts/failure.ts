@@ -89,6 +89,21 @@ export function accountFailure(result: EngineTurnResult): AccountFailure | undef
   return NOT_INSTALLED.test(result.error.message) ? 'missing' : 'overload';
 }
 
+/**
+ * 11.12.2026 (#620 leftover): a failed attempt's words for a person – its own message, then what the provider said when it
+ * refused the request (details.providerSaid: the HTTP engines, redacted and cut) – so "Could not reach the model" is never
+ * all a card or a test shows when the provider had more to say. One wording for the account test (try-turn.ts) and the
+ * "chosen model did not run" card (agents/turn.ts). A limit (HTTP 429) carries the provider's words too, after its own line.
+ */
+export function failureWhy(error: { message?: string; details?: Record<string, unknown> } | undefined): string {
+  return [error?.message, providerQuote(error?.details)].filter(Boolean).join(' ');
+}
+
+/** "The provider said: “…”" – the words of a refused request (details.providerSaid), '' when it said none. */
+export function providerQuote(details: Record<string, unknown> | undefined): string {
+  return typeof details?.providerSaid === 'string' && details.providerSaid ? `The provider said: “${details.providerSaid}”` : '';
+}
+
 export interface FailureDeps {
   accounts: Pick<AccountService, 'get' | 'markLimited' | 'markUnavailable'> & Partial<Pick<AccountService, 'setHold' | 'updateLimits'>>;
   clock: Clock;

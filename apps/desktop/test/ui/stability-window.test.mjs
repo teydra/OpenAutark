@@ -2,9 +2,9 @@
 // da irgendwas bewegt … Alles bleibt 100 Prozent gerade" – a click marks its button and nothing else
 // moves. Demo engine, isolated profile; every step measures the neighbours before and after
 // (test/ui/lib/stable.mjs expectStable):
-//   * Search chats and Search the team: the field takes the title's place in the side header row,
+//   * Search chats and Search settings: the field takes the title's place in the side header row,
 //     the magnifier keeps its cell, no row is inserted and the sidebar never scrolls sideways;
-//   * switching Tasks ↔ Team ↔ Chats in the rail: rail, side header row, main zone and the workspace
+//   * switching between Tasks, the legacy Team link and Chats: rail, side header row, main zone and the workspace
 //     cell keep their boxes;
 //   * the workspace cell and the chat's header cells: one place whether the pane is open or closed;
 //   * an open side panel keeps the message list at the newest message;
@@ -74,28 +74,32 @@ test('nothing moves: searches, rail, workspace cell, details panel, chat area, c
   await page.locator('.chat-header [data-cell="call"]').waitFor({ timeout: 15_000 });
   const sideScroll = () => page.evaluate(() => [document.querySelector('.sidebar').scrollLeft, document.querySelector('.sidebar-body').scrollLeft]);
 
-  // Search chats: the field replaces the title in place; the magnifier, "+ Chat" and the rows stay.
-  const side = ['.sidebar .frame-header', '.sidebar .frame-header-title', '.sidebar [data-cell="search"]', '.sidebar .sidebar-action', '.sidebar .chat-rows', '.main-slot .chat-header'];
+  // Search chats: the field replaces the title in place; the magnifier and the rows stay.
+  assert.equal(await page.locator('.sidebar').getByRole('button', { name: 'New chat' }).count(), 0);
+  await page.keyboard.press('ControlOrMeta+n');
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+  assert.equal(await page.getByRole('dialog', { name: 'New chat' }).count(), 0);
+  const side = ['.sidebar .frame-header', '.sidebar .frame-header-title', '.sidebar [data-cell="search"]', '.sidebar .chat-rows', '.main-slot .chat-header'];
   await expectStable(page, side, () => page.getByRole('button', { name: 'Search chats' }).click());
   const field = page.locator('.sidebar .frame-header-search');
   assert.ok(await field.evaluate((element) => element === document.activeElement), 'the field has the focus');
   assert.deepEqual(await sideScroll(), [0, 0], 'the focus scrolled nothing sideways');
   assert.equal(await page.locator('.sidebar [data-cell="search"] button').getAttribute('aria-pressed'), 'true', 'the magnifier is marked');
-  await expectStable(page, ['.sidebar .frame-header-title', '.sidebar [data-cell="search"]', '.sidebar .sidebar-action'], () => field.fill('Steady'));
+  await expectStable(page, ['.sidebar .frame-header-title', '.sidebar [data-cell="search"]'], () => field.fill('Steady'));
   await shot('stable-01-search-chats');
   await expectStable(page, side.filter((selector) => selector !== '.sidebar .chat-rows'), () => page.keyboard.press('Escape'));
   assert.equal(await page.locator('.sidebar .frame-header-search').count(), 0, 'Esc closes the field');
 
-  // Rail: Tasks ↔ Team ↔ Chats keep the rail, the side header row, the main zone and the workspace cell.
+  // Navigation: Tasks ↔ legacy Team link ↔ Chats keep the rail, the side header row, the main zone and the workspace cell.
   // (the side header's title track may differ between views: each view has its own cells; the title starts at one place)
   const frame = ['.rail', '.rail-header', '.sidebar', '.sidebar .frame-header', '.main-slot', '.main-slot .frame-header', '.frame-workspace-cell'];
   const rail = (name) => page.locator('.rail').getByRole('button', { name, exact: true });
   await expectStable(page, frame, async () => { await rail('Tasks').click(); await page.locator('.main-slot :is(.tasks-page, .first-run-view)').waitFor(); }); // the page, or the first run in its place
-  await expectStable(page, frame, async () => { await rail('Team').click(); await page.locator('.team-nav').waitFor(); });
+  await expectStable(page, frame, async () => { await page.evaluate(() => { location.hash = '#/team'; }); await page.locator('.team-nav').waitFor(); });
 
-  // Search the team: the same in-place swap.
-  await expectStable(page, ['.sidebar .frame-header-title', '.sidebar [data-cell="search"]', '.sidebar .team-nav'],
-    () => page.getByRole('button', { name: 'Search the team' }).click());
+  // Search Settings on the Team page: the same in-place swap.
+  await expectStable(page, ['.sidebar .frame-header-title', '.sidebar [data-cell="search"]', '.main-slot .team-nav'],
+    () => page.getByRole('button', { name: 'Search settings' }).click());
   assert.deepEqual(await sideScroll(), [0, 0], 'the focus scrolled nothing sideways');
   await page.keyboard.press('Escape');
   await expectStable(page, frame, async () => { await rail('Chats').click(); await page.locator('.chat-view').waitFor(); });
@@ -176,7 +180,9 @@ test('nothing moves: searches, rail, workspace cell, details panel, chat area, c
   await size(420, 860);
   await page.locator('.mobile-shell.pushed').waitFor();
   await page.locator('.chat-header [data-cell="back"]').getByRole('button', { name: 'Back', exact: true }).click();
-  await page.locator('.tab-bar').getByRole('button', { name: 'Chats', exact: true }).click();
+  await page.locator('.mobile-main .chat-view').waitFor({ state: 'detached' });
+  // Back can return to Settings, which has no tab bar; start the search check on the Chats list.
+  await page.evaluate(() => { location.hash = '#/chats'; });
   await page.locator('.mobile-main .chat-list').waitFor();
   const top = ['.mobile-top', '.mobile-top .frame-header-title', '.mobile-top [data-cell="search"]', '.mobile-top [data-cell="profile"]', '.mobile-main', '.tab-bar'];
   await expectStable(page, top, () => page.locator('.mobile-top').getByRole('button', { name: 'Search chats' }).click());

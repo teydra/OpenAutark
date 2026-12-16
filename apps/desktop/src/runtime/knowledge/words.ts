@@ -1,58 +1,35 @@
-// The word index (lane find, 14.11.2026): what knowledge.find, the memory search and the catalog find rank by. Measured on the live
-// data (.local/unterbewusstsein-20261113/bench/RESULTS.md, fts-decomp): it put the catalog entry the main AI then loaded first in 26 of
-// 95 turns, the shipped MiniLM in 7 and the two word searches before it in 9 and 2 – with no model, no download, milliseconds.
-// One SQLite FTS5 table in memory per corpus: title, description and body folded (ä→ae …, normalize.ts foldText), bm25 weighted
-// 10 / 4 / 1. The query: up to QUERY_WORDS salient words of the text (subconscious/text.ts queryTokens), each a prefix and a long one
-// light-stemmed (the app's one stem, shared/text/normalize.ts), a long compound also by its two parts where the index holds both, and the small DE/EN
-// vocabulary (query-rewrite.ts expandQuery), joined by OR. sync() makes the table hold exactly the given texts and rewrites only the
-// ones whose version changed, so a caller passes what it reads anyway and the index follows without a watcher of its own.
+// The one word index: an in-memory SQLite FTS5 table (title, description, body; folded ä→a, bm25 10 / 4 / 1) that the memory search,
+// the secrets search and the related-tasks search rank by. A query is the OR of its words, each a prefix (long ones stemmed); words
+// more than half the texts hold are left out, so no hand-made stop-word list is needed. sync() makes the table hold exactly the given
+// texts and rewrites only the ones whose version changed.
 // Owns: the table, the query and the ranking (score = bm25 relative to the best kept hit, 0..1). Never: decides which texts a caller
-// may see (`keep`), reads a file itself or calls a model.
+// may see (`keep`), reads a file or calls a model.
 
 import { Db } from '../db/database.ts';
-import { foldText } from './normalize.ts';
-import { expandQuery } from './query-rewrite.ts';
-import { stem } from '../../shared/text/normalize.ts';
-import { queryTokens } from '../subconscious/text.ts';
+import { foldText, stem } from '../../shared/text/normalize.ts';
 
-/** Words of a query at most (the bench: 48; the catalog's long German texts need them). */
+/** Words of a query at most (a find's text is often a whole message). */
 export const QUERY_WORDS = 48;
-/** A body is indexed up to this many characters (the bench's 32 KB). */
+/** A body is indexed up to this many characters. */
 export const BODY_CHARS = 32 * 1024;
-/** bm25 weights of title, description and body. */
-const WEIGHTS = '10.0, 4.0, 1.0';
-/** A compound is split only from this length, each part at least PART letters long. */
-const COMPOUND = 8;
-const PART = 4;
+/** From this many texts on, a word most of them hold says nothing. */
+const COMMON_FROM = 20;
 
 export interface WordText { title: string; description: string; body: string }
 /** One text of a corpus: its id, a version that changes with its text, and the text (read only when the version is new). */
 export interface WordDoc { id: string; version: string; text: () => WordText }
 export interface WordHit { id: string; score: number }
 
-const quote = (term: string): string => `"${term.replace(/"/g, '')}"*`;
-
-/** The OR query of `text` for an index whose words are `vocab`; undefined when nothing is searchable. */
-export function wordQuery(text: string, vocab: { has(word: string): boolean }): string | undefined {
-  const tokens = queryTokens(text, QUERY_WORDS);
-  const terms = new Set(tokens.map((token) => (token.length > 6 ? stem(token) : token)));
-  for (const token of tokens) {
-    if (token.length < COMPOUND) continue;
-    for (let cut = PART; cut <= token.length - PART; cut++) {
-      const head = token.slice(0, cut);
-      const tail = token.slice(cut);
-      if (vocab.has(head) && (vocab.has(tail) || vocab.has(stem(tail)))) { terms.add(head); terms.add(stem(tail)); }
-    }
-  }
-  for (const added of expandQuery(text, { maxTokens: QUERY_WORDS }).added) terms.add(added);
-  return terms.size ? [...terms].map(quote).join(' OR ') : undefined;
+/** The distinct folded words of a text, two letters or more, in order. */
+export function queryTerms(text: string, max = QUERY_WORDS): string[] {
+  return [...new Set(foldText(text).split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 1))].slice(0, max);
 }
 
 export class WordIndex {
   private readonly db = new Db(':memory:');
   /** id → the version and row of the text the table holds. */
   private readonly rows = new Map<string, { version: string; rowid: number }>();
-  /** term → how many texts hold it (fts5vocab), read again after a change. */
+  /** word → how many texts hold it (fts5vocab), read again after a change. */
   private vocab?: Map<string, number>;
 
   constructor() {
@@ -91,22 +68,21 @@ export class WordIndex {
 
   /** How many texts hold the (folded) word. */
   df(word: string): number {
-    return this.terms().get(word) ?? 0;
-  }
-
-  private terms(): Map<string, number> {
     this.vocab ??= new Map(this.db.all<{ term: string; doc: number }>('SELECT term, doc FROM words_vocab').map((row) => [row.term, Number(row.doc)]));
-    return this.vocab;
+    return this.vocab.get(word) ?? 0;
   }
 
   /** The best `limit` texts for `text` among those `keep` lets through, best first. */
   search(text: string, limit: number, keep: (id: string) => boolean = () => true): WordHit[] {
     if (!this.rows.size) return [];
-    const match = wordQuery(text, this.terms());
-    if (!match) return [];
+    const words = queryTerms(text);
+    const rare = this.size < COMMON_FROM ? words : words.filter((word) => this.df(word) <= this.size / 2);
+    const terms = new Set((rare.length ? rare : words).map((word) => (word.length > 6 ? stem(word) : word)));
+    if (!terms.size) return [];
+    const match = [...terms].map((term) => `"${term.replace(/"/g, '')}"*`).join(' OR ');
     let rows: Array<{ id: string; s: number }>;
     try {
-      rows = this.db.all<{ id: string; s: number }>(`SELECT id, bm25(words, ${WEIGHTS}) AS s FROM words WHERE words MATCH ? ORDER BY s`, [match]);
+      rows = this.db.all<{ id: string; s: number }>('SELECT id, bm25(words, 10.0, 4.0, 1.0) AS s FROM words WHERE words MATCH ? ORDER BY s', [match]);
     } catch { return []; }
     const kept = rows.filter((row) => keep(row.id)).slice(0, Math.max(1, limit));
     const best = kept.length ? -kept[0].s : 0;

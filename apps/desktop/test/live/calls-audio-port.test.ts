@@ -30,7 +30,7 @@ test('Audio Port: wf call pipe → port → codex-live → reply audio out of th
   const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava' });
   const account = { id: 'acc_test', provider: 'codex', label: 'Codex · test', auth: 'oauth', home: path.dirname(auth!), state: 'ok', priority: 1, enabled: true, detected: true, planVoice: true, createdAt: 0 } as unknown as Account;
   Object.assign(h.services, {
-    settings: { get: () => ({ profile: { name: 'Ben' }, voice: { realtime: 'off', vocabulary: [] }, calls: { audioPort: true, ringNight: 'display' } }) },
+    settings: { get: () => ({ profile: { name: 'Ben' }, voice: { realtime: 'off', vocabulary: [] }, calls: { audioPort: true } }) },
     accounts: { list: () => [account], get: () => account, apiKey: async () => undefined },
     catalog: { list: () => [] },
   });

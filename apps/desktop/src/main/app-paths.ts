@@ -86,3 +86,8 @@ export function appInfo(input: AppInfoInput): AppInfo {
 export function launchFlags(argv: readonly string[]): { background: boolean; launcher: boolean; restarted: boolean } {
   return { background: argv.includes('--background'), launcher: argv.includes('--launcher'), restarted: argv.includes('--restarted') };
 }
+
+/** Only the resolved test profile can opt into a startup failure. */
+export function shouldFailStart(testData: string | null, flag: string | undefined): boolean {
+  return testData !== null && flag === '1';
+}

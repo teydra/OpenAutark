@@ -52,7 +52,7 @@ export function noPhoneHere(named: string | undefined, services: Pick<RuntimeSer
 
 /** Whether a notification matches a watch's words (all that are given). */
 export function noticeMatches(watch: WatchOf<'notification'>, notice: PhoneNotice): boolean {
-  const { app, from, text } = watch.spec.watch.notification;
+  const { app, from, text } = watch.on.notification;
   return has(`${notice.label} ${notice.app}`, app) && has(notice.title, from) && has(`${notice.text} ${notice.big ?? ''}`, text);
 }
 
@@ -63,7 +63,7 @@ export function seeNotices(s: WatchDeps, serial: string, watches: Array<WatchOf<
   const kv = new KvRepo(s.db);
   const newest = notices.reduce((top, notice) => Math.max(top, notice.at), 0);
   for (const watch of watches) {
-    const key = `notice:${watch.id}:${serial}`;
+    const key = `notice:${watch.key}:${serial}`;
     const old = kv.get<{ since: number }>(WATCH_NS, key)?.since;
     kv.set(WATCH_NS, key, { since: Math.max(old ?? 0, newest) }, s.clock.now());
     if (old === undefined) continue; // the first look only keeps the baseline
@@ -92,13 +92,13 @@ export class NoticeReader {
       const byPhone = new Map<string, Array<WatchOf<'notification'>>>();
       for (const watch of watches) {
         if (phoneVerdict(this.s.security, watch.ownerId) !== 'open') continue;
-        const named = watch.spec.watch.notification.phone;
+        const named = watch.on.notification.phone;
         for (const serial of named ? here.filter((id) => id === named) : here) byPhone.set(serial, [...(byPhone.get(serial) ?? []), watch]);
       }
       await Promise.all([...byPhone].map(async ([serial, group]) => {
         if (phones.useOf(serial) !== 'on') return;
         const kv = new KvRepo(this.s.db);
-        const since = Math.min(...group.map((watch) => kv.get<{ since: number }>(WATCH_NS, `notice:${watch.id}:${serial}`)?.since ?? 0));
+        const since = Math.min(...group.map((watch) => kv.get<{ since: number }>(WATCH_NS, `notice:${watch.key}:${serial}`)?.since ?? 0));
         try { seeNotices(this.s, serial, group, (await phones.notices!(serial, since, AbortSignal.timeout(20_000))).notices); } catch (error) {
           this.s.log?.info('watch: notifications not read', { error: String(error).slice(0, 200) });
         }

@@ -36,7 +36,7 @@ export type Login = UseLogin & {
 };
 
 export type ImageLogin = Login & {
-  run(s: CodexImageServices & Partial<Pick<RuntimeServices, 'agy'>>, account: Account, request: Pick<GenerationRequest, 'prompt' | 'size'>, options: { signal?: AbortSignal; timeoutMs?: number; agentId?: string }): Promise<Generated & { model: string }>;
+  run(s: CodexImageServices, account: Account, request: Pick<GenerationRequest, 'prompt' | 'size'>, options: { signal?: AbortSignal; timeoutMs?: number; agentId?: string }): Promise<Generated & { model: string }>;
 };
 
 export type SttLogin = Login & {

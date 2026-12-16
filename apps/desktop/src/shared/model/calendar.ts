@@ -43,6 +43,9 @@ export interface CalendarEvent {
 /** The id of the local calendar (CalendarEvent.sourceId of everything made in the app). */
 export const LOCAL_SOURCE_ID = 'local';
 
+/** The owner id of the company calendar: entries everyone of the company sees. */
+export const COMPANY_CALENDAR = 'company';
+
 /** A to-do's length on the calendar when it names no minutes. */
 export const DEFAULT_MINUTES = 30;
 
@@ -102,9 +105,6 @@ export interface MeetingInput {
   online?: string;
 }
 
-/** One person's busy times by address, as their calendar told (`unknown`: it could not tell – a user-safe sentence). */
-export interface FreeBusy { address: string; busy?: Array<{ startAt: number; endAt: number }>; unknown?: string }
-
 /** A linked PC of the person as the calendar's writer record knows it: its public key, name, and whether it is on now. */
 export interface WriterPc { key: string; name: string; self: boolean; online: boolean }
 
@@ -161,14 +161,6 @@ export interface CalendarSource {
   meetingKinds?: MeetingKind[];
 }
 
-/** A planned run of an agent's schedule inside the listed window (computed, never stored). */
-export interface AgentRun {
-  scheduleId: string;
-  agentId: string;
-  title: string;
-  at: number;
-}
-
 /**
  * calendar.list: the window's rows (events, and a 'todo' row per to-do with a time – the person's, the agents' on the AI
  * lane, and finished ones at the time they were done), the tasks those rows show, the agents' runs, the zone all day math
@@ -177,7 +169,6 @@ export interface AgentRun {
 export interface CalendarList {
   events: CalendarEvent[];
   tasks: Task[];
-  agentRuns: AgentRun[];
   tz: string;
   staleSources: string[];
 }
@@ -190,29 +181,11 @@ export interface CalendarAddInput {
   startAt: number;
   endAt?: number;
   kind?: CalendarAddKind;
+  /** An entry of whole days. */
+  allDay?: boolean;
+  /** An appointment of the company calendar. */
+  company?: boolean;
   clientId?: string;
-}
-
-// ---------------------------------------------------------------- B-078 (D20): a person's calendar on their page
-
-/** One entry of a person's calendar as their page shows it (titles masked where they are private there). */
-export interface PersonCalendarEntry { title: string; startAt: number; endAt: number; allDay?: true; kind: 'event' | 'to-do' }
-
-/** calendar.person: what the owner sees of a person's next days – from their PC (calendar.ask) or this one. */
-export interface PersonCalendar {
-  /** false: no calendar of theirs is reachable now; `note` says why (offline, none connected). */
-  reachable: boolean;
-  note?: string;
-  /** The person's zone (their PC's). */
-  tz?: string;
-  entries: PersonCalendarEntry[];
-}
-
-declare module '../api/methods.ts' {
-  interface Methods {
-    /** Owner: a person's (per_…) calendar for [from, to) (at most 14 days) – asked on their own PC when it is linked here. */
-    'calendar.person': { params: { id: string; from: number; to: number }; result: PersonCalendar };
-  }
 }
 
 /** A local calendar day 'YYYY-MM-DD' that exists (2026-02-30 does not). */

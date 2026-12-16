@@ -11,7 +11,6 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { closeCatalogs } from '../../../src/runtime/library/catalog.ts';
 import { textHash } from '../../../src/runtime/library/hub.ts';
-import { generateReceiverKeys } from '../../../src/runtime/feedback/seal.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { CATALOG_ASSET, CATALOG_META, LIBRARY_CATALOG_URL, LIBRARY_INDEX_URL, type CatalogRow } from '../../../src/shared/model/library.ts';
@@ -74,7 +73,7 @@ export function world(options: { packaged?: boolean; endpoint?: boolean } = {}) 
   const dir = mkdtempSync(path.join(os.tmpdir(), 'library-'));
   const resources = path.join(dir, 'res');
   mkdirSync(path.join(resources, 'feedback'), { recursive: true });
-  const receiver = { publicKey: generateReceiverKeys().publicKey, project: 'autark-test', apiKey: 'AIzaTestKeyTestKeyTestKey000', ...(options.endpoint === false ? {} : { endpoint: 'http://127.0.0.1:9' }) };
+  const receiver = { project: 'autark-test', apiKey: 'AIzaTestKeyTestKeyTestKey000', ...(options.endpoint === false ? {} : { endpoint: 'http://127.0.0.1:9' }) };
   writeFileSync(path.join(resources, 'feedback', 'receiver.json'), JSON.stringify(receiver));
   const clock = new ManualClock(Date.UTC(2026, 11, 4));
   const db = new Db(':memory:');

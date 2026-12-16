@@ -50,7 +50,7 @@ test('the menu: Copy selection is offered only with a selection; no Select text 
   assert.doesNotMatch(actions, /Select text|selectText/, 'FCMWSYY3: the phone\'s own selection and copy bar');
   assert.match(read('src/ui/chat/MessageItem.tsx'), /const build = \(open: MenuOpen\) => messageMenu\(message, open, \{ edit: \(\) => setEditing\(true\) \}\);\s*const menu = useContextMenu\(build, \{ touchByButton: true \}\);/, '17.11.2026: a finger selects natively, the menu is the More button');
   const menu = read('src/ui/lib/context-menu.tsx');
-  assert.match(menu, /if \(touch\.current\) dropTouchSelection\(\);\s*openContextMenu\(x, y, build\(\{ touch: touch\.current, at \}\), container\);/, 'a touch open drops the browser\'s one-word pick: one menu');
+  assert.match(menu, /if \(touch\.current\) dropTouchSelection\(\);\s*openContextMenu\(x, y, build\(\{ touch: touch\.current, at \}\)\);/, 'a touch open drops the browser\'s one-word pick: one menu');
   assert.match(menu, /touch\.current = event\.pointerType === 'touch' \|\| event\.pointerType === '';/, 'adb\'s input events have an empty pointer type: a finger (S9 27.11.2026)');
   assert.equal(existsSync(new URL('../../../src/ui/chat/SelectText.tsx', import.meta.url)), false, 'the sheet is gone');
 });
@@ -82,7 +82,7 @@ test('the meta row: Copy and Reply on finished text messages only, after the tim
   assert.match(item, /<div class="message-actions">\s*\{props\.own && <MessageTools message=\{message\} menu=\{props\.menu\} \/>\}/, 'own bubble: before the markers, the time keeps the edge');
   // Owner 24.11.2026 (task_3x012n3a, "wie bei WhatsApp"): the own bubble's ticks come right after its time, at the edge.
   assert.match(item, /imported<\/span>\}\s*\{props\.own && props\.receipt && <ReceiptMark state=\{props\.receipt\} \/>\}\s*\{!props\.own && <MessageTools message=\{message\} menu=\{props\.menu\} \/>\}\s*<\/div>/, 'others: after the time');
-  assert.match(item, /<Actions message=\{message\} suggested=\{props\.suggested\} own=\{human\} menu=\{build\} receipt=\{props\.receipt\} \/>/);
+  assert.match(item, /<Actions message=\{message\} own=\{human\} menu=\{build\} receipt=\{props\.receipt\} \/>/);
 });
 
 test('the tools never move anything: always rendered, opacity only, 24 px inside the 26 px row, always seen on touch', () => {

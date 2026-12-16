@@ -2,8 +2,7 @@
 # will, dass die KI das sieht"). One short-lived Windows PowerShell 5.1 process per recording, started by the runtime
 # (runtime/computer/input-record.ts) – not the shared helper, whose other requests would time out behind a 60 s recording:
 #   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File windows-record.ps1 -Request <base64 JSON>
-# The request: {"seconds":60,"rect":[x,y,w,h],"german":true} (physical screen pixels of the window to record in; german: the
-# Autark profile language is German – Windows' own display language never switches it, as on the phone).
+# The request: {"seconds":60,"rect":[x,y,w,h]} (physical screen pixels of the window to record in). English only (CEO 14.12.2026).
 # It shows a red frame around that window (click-through) and a red bar "Enter your code now in the window with the red frame –
 # the AI sees none of it." with two buttons that carry their word, "✓ Done" and "✕ Cancel" (Stanislaus 08.12.2026 tapped ✕ on bare
 # icons), and records the person's own left-button presses, moves and releases that start inside the
@@ -144,14 +143,12 @@ namespace AutarkRecord
             return s.Append("]}").ToString();
         }
 
-        public static string Run(int seconds, int x, int y, int w, int h, bool german)
+        public static string Run(int seconds, int x, int y, int w, int h)
         {
             try { if (!Native.SetProcessDpiAwarenessContext(new IntPtr(-4))) Native.SetProcessDPIAware(); } catch (Exception) { try { Native.SetProcessDPIAware(); } catch (Exception) { } }
             target = new Rectangle(x, y, Math.Max(1, w), Math.Max(1, h));
-            string words = german
-                ? "Gib jetzt im rot umrandeten Fenster deinen Code ein \u2013 die KI sieht nichts davon."
-                : "Enter your code now in the window with the red frame \u2013 the AI sees none of it.";
-            string done = german ? "\u2713 Fertig" : "\u2713 Done", cancel = german ? "\u2715 Abbrechen" : "\u2715 Cancel";
+            string words = "Enter your code now in the window with the red frame \u2013 the AI sees none of it.";
+            string done = "\u2713 Done", cancel = "\u2715 Cancel";
 
             Screen screen = Screen.FromRectangle(target);
             float scale = 1f;
@@ -234,7 +231,7 @@ try {
   $rect = @($req.rect | ForEach-Object { [int]$_ })
   if ($rect.Count -ne 4) { throw 'rect must be [x, y, width, height].' }
   Add-Type -TypeDefinition $source -ReferencedAssemblies @('System.Windows.Forms', 'System.Drawing') -Language CSharp
-  $out = [AutarkRecord.Recorder]::Run($seconds, $rect[0], $rect[1], $rect[2], $rect[3], [bool]$req.german)
+  $out = [AutarkRecord.Recorder]::Run($seconds, $rect[0], $rect[1], $rect[2], $rect[3])
 } catch {
   $message = ([string]$_.Exception.Message) -replace '[^\x20-\x7e]', '?' -replace '["\\]', "'"
   $out = '{"result":"error","message":"' + $message.Substring(0, [Math]::Min(300, $message.Length)) + '"}'

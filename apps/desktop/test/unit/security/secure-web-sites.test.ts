@@ -31,10 +31,9 @@ test('a site is its host in one form; a listed site covers its subdomains, never
 
 test('the person\'s question for a new site is short and names the agent and the site', () => {
   // 3.4.26: the question is the agent's name and the plain sentence; a new site says so, the raw step stays behind Details
-  assert.equal(questionOf({ agentName: 'Tom', sentence: plainSentence({ capability: 'web', site: 'example.com', newSite: true }, 'en') }),
+  assert.equal(questionOf({ agentName: 'Tom', sentence: plainSentence({ capability: 'web', site: 'example.com', newSite: true }) }),
     'Tom: I want to open the website example.com for the first time.');
-  assert.equal(plainSentence({ capability: 'web', site: 'example.com', newSite: true }, 'de'), 'Ich möchte die Website example.com zum ersten Mal öffnen.');
-  assert.equal(questionOf({ agentName: 'Tom', sentence: plainSentence({ capability: 'commands' }, 'en') }), 'Tom: I want to run a command on this PC.', 'never the raw command');
+  assert.equal(questionOf({ agentName: 'Tom', sentence: plainSentence({ capability: 'commands' }) }), 'Tom: I want to run a command on this PC.', 'never the raw command');
 });
 
 test('settings.json: webDomains absent or null = none; entries kept as sites, each once; anything else refused', () => {

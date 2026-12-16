@@ -22,7 +22,7 @@ export function planVoiceOffLine(account: Pick<Account, 'enabled' | 'state' | 'p
   if (account.planVoice !== true || accountUsable(account)) return undefined;
   // The row sits on the account's own card (Settings › Models, the first run's AI card): the way out is on that card.
   // The voice menu (engine-choice planOffWhy) shows the same sentence, so it names no "it".
-  if (!account.enabled) return 'Live voice can\'t run while this ChatGPT account is switched off – switch the account on.';
+  if (!account.enabled) return 'Live voice can\'t run while this ChatGPT account is switched off – switch it on under Models.';
   if (account.state === 'needs_login') return 'Live voice can\'t run while this ChatGPT account is signed out – sign in again.';
   return 'Live voice can\'t run while this ChatGPT account does not work on this PC – see the account\'s line.';
 }

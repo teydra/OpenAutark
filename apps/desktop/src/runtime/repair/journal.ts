@@ -11,6 +11,7 @@
 
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { persistCompletion } from '../../host/replacement-durability.ts';
 import type { StartProblem, StartProblemCode } from '../../shared/model/repair.ts';
 import { redactText } from '../../shared/secrets/redact-text.ts';
 import { DeviceKeyUnavailable } from '../devices/identity.ts';
@@ -134,9 +135,11 @@ export class BootJournal {
   }
 
   /** The person's Retry or restore: the next start runs normally. */
-  clearRepair(): void {
+  clearRepair(durable = false): void {
     const current = this.read();
-    this.write({ version: current?.version ?? '', attempts: 0, phase: 'stopped', at: this.now() });
+    const cleared: JournalFile = { version: current?.version ?? '', attempts: 0, phase: 'stopped', at: this.now() };
+    if (durable) persistCompletion(this.file, cleared);
+    else this.write(cleared);
   }
 
   private mark(phase: Phase, reset = false): void {

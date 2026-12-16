@@ -263,7 +263,7 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
     await check();
   };
   // Quests 20.11.2026: the pane's Tasks tab is the one Tasks page, narrow; 04.12.2026: a task opened there is its chat in the main zone
-  await panel('Tasks', () => page.locator('.workspace-pane .tasks-page.in-pane').waitFor());
+  await panel('Tasks', () => page.locator('.workspace-pane .tasks-page').waitFor());
   assert.equal(await shown(), 'Tasks');
   assert.equal(await page.locator('.browser-strip-tab[data-tab^="web-"] ~ .browser-strip-tab', { hasText: 'New tab' }).count(), 0, 'no blank tab stays behind');
   assert.equal((await bar.locator('.browser-address').textContent()).trim(), 'Tasks');
@@ -276,7 +276,7 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
     await paneRow.click();
     await page.locator('.main-slot .chat-view .chat-header').waitFor();
     assert.match(await page.evaluate(() => location.hash), /^#\/tasks\/[^?]+/, 'the task opens as its chat in the main zone');
-    assert.equal(await page.locator('.workspace-pane .tasks-page.in-pane').count(), 1, 'the pane stays on its Tasks page');
+    assert.equal(await page.locator('.workspace-pane .tasks-page').count(), 1, 'the pane stays on its Tasks page');
     await shot('12-tasks-detail-light');
     await page.locator('.main-slot .chat-header').getByRole('button', { name: 'Back' }).click();
     // Back goes to where the person came from – here what the main zone showed before the pane's row opened the task –,
@@ -305,15 +305,16 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
 
   // ---- the agent's right-click menu opens the same tab
   await strip.locator('.browser-strip-tab.selected .browser-strip-close').click();
-  await page.evaluate((id) => { location.hash = `#/team/${id}`; }, agents[0].id);
-  const nameInTree = page.locator('.sidebar').getByText(agents[0].name, { exact: true }).first();
-  await nameInTree.click({ button: 'right' });
+  await page.evaluate(() => { location.hash = '#/settings/team'; }); // the team list lives in Settings
+  await page.locator('.settings-view .team-row', { hasText: agents[0].name }).first().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Open in side panel' }).click();
   await page.locator('.global-pane .browser-live-toolbar').waitFor();
   assert.equal(await shown(), `${agents[0].name}'s browser`);
 
-  // ---- the chat's own way in lands in its area above the messages (Chat details › Notes); the global pane keeps its tabs
-  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, first.id);
+  // ---- a group's Notes opens in its chat area; the global pane keeps its tabs
+  const observer = await rpc.call('agents.create', { name: 'Observer', role: 'Observe group details' });
+  const group = await rpc.call('chats.create', { title: 'Notes group', agentIds: [agents[0].id, observer.id] });
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, group.id);
   await page.locator('textarea.composer-input').waitFor();
   const paneTabs = () => page.locator('.global-pane .browser-strip-tab').evaluateAll((tabs) => tabs.map((tab) => tab.dataset.tab));
   const globalTabs = await paneTabs();
@@ -322,7 +323,7 @@ test('the side pane: tab strip, address row, panels as tabs, full view', { timeo
   await page.locator('.chat-title-button').click();
   await page.locator('.chat-panel .details-notes').click();
   await area.locator('.pane-notes-field').waitFor();
-  assert.equal(await area.locator('.browser-strip-tab.selected').getAttribute('data-tab'), `notes:${first.id}`);
+  assert.equal(await area.locator('.browser-strip-tab.selected').getAttribute('data-tab'), `notes:${group.id}`);
   assert.deepEqual(await paneTabs(), globalTabs, 'the global pane keeps its tabs');
   assert.equal(await areaCell.getAttribute('aria-pressed'), 'true', 'the chat\'s cell shows its area open');
   await page.locator('.chat-title-button').click();

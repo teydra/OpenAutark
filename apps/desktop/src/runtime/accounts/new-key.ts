@@ -10,7 +10,6 @@ interface KeyDesk {
   env: NodeJS.ProcessEnv;
   secrets: Parameters<typeof connection>[1]['secrets'] & { remove(id: string): void };
   file?: { has(id: string): boolean; setKey(id: string, secretId: string): void };
-  credit: { revoke(id: string): void };
   get(id: string): Account;
   save(account: Account): Account;
   check(id: string): void;
@@ -20,7 +19,6 @@ export async function newKey(desk: KeyDesk, id: string, apiKey: string): Promise
   const account = desk.get(id);
   if (account.auth !== 'api_key' || !apiKey.trim()) throw new WorkforceError('bad_request', 'Only a connection with an API key takes a new key.');
   const { secretId } = await connection({ provider: account.provider, label: account.label, apiKey, baseUrl: account.baseUrl }, { env: desk.env, secrets: desk.secrets });
-  if (account.prepaidOnly) desk.credit.revoke(id);
   const old = account.secretId;
   const inFile = desk.file?.has(id) === true;
   if (inFile) desk.file!.setKey(id, secretId!); // the file says which key; its sync moves the row

@@ -6,7 +6,7 @@
 // Owns: param checks and scope rules. Never: business logic.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { LINE_DEVICES, QUICK_TARGET_KINDS, type LineFrom, type QuickTaskTarget } from '../../../shared/model/task-center.ts';
+import { LINE_DEVICES, LINE_TEXT_MAX, QUICK_TARGET_KINDS, type LineFrom, type QuickTaskTarget } from '../../../shared/model/task-center.ts';
 import { addLine } from '../../tasks/line.ts';
 import { bad, id, input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
@@ -19,7 +19,7 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: 'the one task door – the raw text, one to-do per line, the time phrase rule of the Tasks page\'s line (runtime/tasks/line.ts).',
     properties: {
-      text: { type: ['string', 'null'], maxLength: 8000 },
+      text: { type: ['string', 'null'], maxLength: LINE_TEXT_MAX },
       clientId: { type: 'string', maxLength: 100 },
       attachments: { type: ['array', 'null'], maxItems: 20 },
       quest: { type: ['string', 'null'], maxLength: 128 },
@@ -57,7 +57,7 @@ export function lineOf(o: Obj): { text: string; clientId: string; slotAt?: numbe
   const dropped = optStrings(o, 'dropped', { maxItems: 20, max: 200 });
   const from = fromOf(o);
   return {
-    text: optText(o, 'text', { max: 8000, multiline: true, allowEmpty: true }) ?? '', clientId: text(o, 'clientId', { max: 100 }),
+    text: optText(o, 'text', { max: LINE_TEXT_MAX, multiline: true, allowEmpty: true }) ?? '', clientId: text(o, 'clientId', { max: 100 }),
     ...(slotAt !== undefined ? { slotAt } : {}), ...(picked ? { picked } : {}), ...(dropped ? { dropped } : {}), ...(from ? { from } : {}),
   };
 }

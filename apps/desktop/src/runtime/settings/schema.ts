@@ -8,8 +8,7 @@
 
 import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
-import type { Settings } from '../../shared/model/system.ts';
-import { ONBOARDING_STEPS, TEAM_LANGUAGES } from '../../shared/model/system.ts';
+import { ONBOARDING_STEPS, type Settings } from '../../shared/model/system.ts';
 import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
@@ -34,7 +33,6 @@ export const NAV_ORDER_MAX = 20;
 /** preferences.declinedLogins: the most keys kept, and the longest key. */
 export const DECLINED_LOGINS_MAX = 100;
 export const DECLINED_LOGIN_CHARS = 200;
-
 /** B-078: profile.notes, the AI's note on how the person wants to be spoken to. */
 export const NOTES_MAX = 600;
 
@@ -99,11 +97,11 @@ const num = (key: string, about: string, min: number, max: number, allowed?: str
 const text = (key: string, about: string, allowed: string, more: Partial<KeyDef> = {}): KeyDef => ({ key, about, type: 'string', allowed, ...more });
 const clock = (key: string, about: string, value: string): KeyDef => text(key, about, '"HH:MM"', { pattern: PATTERNS.clock, default: value });
 const fromPc = (name: keyof PcDefaults) => (pc: PcDefaults) => pc[name];
-/** One model use of the Models section (shared/model/models-uses.ts): "auto" (the app takes what is connected; Settings › Models and, for decision and embeddings the tool app.status, else wf call models.uses, name that model) or a model id; work also a plan, media also "off", tts, speech, embeddings and voice also "local", image also "codex"; speech "auto" = Text to speech's choice. */
+/** One model use of the Models section (shared/model/models-uses.ts): "auto" (the app takes what is connected; Settings › Models and, for decision the tool app.status, else wf call models.uses, name that model) or a model id; work also a plan, media also "off", tts, speech and voice also "local", image also "codex"; speech "auto" = Text to speech's choice. */
 const useKey = (use: ModelUse): KeyDef => {
-  const names = use === 'decision' || use === 'embeddings' ? 'Settings › Models and the tool app.status name that model' : 'Settings › Models and wf call models.uses name that model';
+  const names = use === 'decision' ? 'the tool app.status names that model' : 'wf call models.uses names that model';
   const auto = use === 'speech' ? '"auto" (speaks with what Text to speech takes)' : `"auto" (the app takes what is connected; ${names})`;
-  const local = use === 'voice' ? ', or "local" (calls on this PC\'s speech)' : use === 'tts' || use === 'speech' || use === 'embeddings' ? ', or "local" (this PC)' : '';
+  const local = use === 'voice' ? ', or "local" (calls on this PC\'s speech)' : use === 'tts' || use === 'speech' ? ', or "local" (this PC)' : '';
   return text(use, `${USE_LABELS[use]} – ${USE_ABOUT[use].charAt(0).toLowerCase()}${USE_ABOUT[use].slice(1)}`,
     use === 'work'
       ? `"auto" (the app takes what your plans, API keys and local servers offer; ${names}), a model "<connection>:<model>" (a connection of the section providers, also with a name its server does not list; wf call models.list lists the rest), or a plan such as "codex" (its best model for each turn)`
@@ -125,6 +123,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'apps', title: 'Apps – connected tools', keys: [
     flag('resultProjection', 'Keep only the locally approved fields from MCP connectors that declare a result projection', false),
   ] },
+  { key: 'chat', title: 'Agent chat search', keys: [flag('rankedSearch', 'Let agents find messages matching any meaningful query word and rank by the number of words matched', false)] },
   { key: 'preferences', title: 'Window and app', keys: [
     choice('theme', 'Colour scheme of the window', ['system', 'light', 'dark'], 'system'),
     flag('sidebarOpen', 'The sidebar on the left is open', true),
@@ -133,7 +132,7 @@ export const SECTIONS: readonly SectionDef[] = [
     int('workspaceWidth', 'Width of the side pane in pixels', 280, 1200, 420),
     flag('enterSends', 'Enter sends a message, Shift+Enter starts a new line (false: Ctrl+Enter sends)', true),
     flag('openAtLogin', 'Whether the app starts with the PC', false),
-    flag('autoDownloadUpdates', 'New versions download by themselves', false),
+    flag('relistCodexOnQuickRestart', 'Ask Codex for models on this PC even when Autark restarts within ten minutes of the last full refresh', false),
     flag('memoryAwareTurns', 'Hold additional turns when this PC is low on available memory or Autark itself is falling behind; never stop a running turn.', true),
     flag('keepPcAwake', 'Keep this PC awake while Autark runs on mains power, or for queued night work on battery. The screen can turn off.', true),
     // Feedback 20031F6D (owner 21.11.2026): the person's own order of the rail (ui/shell/nav-order.ts); keys a version
@@ -173,7 +172,7 @@ export const SECTIONS: readonly SectionDef[] = [
     choice('costMode', 'How models are chosen: economy saves, best takes the strongest', ['economy', 'balanced', 'best'], 'balanced'),
     // 30.11.2026 (feedback 3EF84743): a hard lock, until then "an API key runs only when no plan or local model can" (runtime/accounts/paid-lock.ts)
     flag('allowPaidFallback', 'Paid fallback: false blocks pay-per-use keys (including mixed credits) and starts plans only when reported quota is left. For absolute protection, turn off extra usage at the provider. True lets paid accounts compete with plans.', false),
-  ] },
+    flag('standIn', 'True: while the model an agent has cannot run, another model of the same maker and at least its tier takes the turn. False: the turn waits for its model.', false) ] },
   { key: 'providers', title: 'Providers – the API connections', optional: true, free: true, keys: [], notes: providerNotes() },
   { key: 'day', title: 'Your day – working hours and the Tasks line', keys: [
     clock('workStart', 'Start of your working hours', DEFAULT_DAY_SETTINGS.workStart),
@@ -203,7 +202,6 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'lifecycle', title: 'Data retention', optional: true, keys: [
     { key: 'retention', about: 'How long derived data is kept', type: 'object', keys: [
       int('traceDays', 'Days tool traces of finished runs are kept – a lower number deletes older ones', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.traceDays, '0 = keep'),
-      int('historyDays', 'Days corrected or expired knowledge versions are kept – a lower number deletes older ones', 0, MAX_RETENTION_DAYS, DEFAULT_RETENTION.historyDays, '0 = keep'),
     ] },
   ] },
   { key: 'feedback', title: 'Feedback reports', keys: [
@@ -214,8 +212,8 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('publish', 'Skills and notes worth sharing go to the public library (free for everyone, no sign-in), after the checks find nothing internal or secret', true),
   ] },
   // KI-Texte 02.12.2026: how the AI works (Settings › AI); the texts themselves are files (prompts/language.md beside this file).
-  { key: 'ai', title: 'How the AI works (Settings › AI)', optional: true, keys: [
-    choice('language', 'The language agreement every agent reads: same = the team writes in your language too, english = inside the team (notes, tasks, briefs, code) English and with you your language; a file prompts/language.md beside this one stands whatever this says', TEAM_LANGUAGES, 'same'),
+  // CEO 14.12.2026: English only – no team-language choice any more.
+  { key: 'ai', title: 'How the AI works', optional: true, keys: [
     // Owner 07.12.2026 ("Machen wir mal 100, dem Maximum"): how many parts of an agent run at once (shared/model/splits.ts PARTS_AT_ONCE)
     int('partsAtOnce', 'How many parts of itself an agent runs at once (agents.split); more wait for one to end. Each part is an engine of its own: while this PC is low on memory, a part waits for it before it starts', PARTS_AT_ONCE.min, PARTS_AT_ONCE.max, PARTS_AT_ONCE.default),
   ] },
@@ -295,8 +293,7 @@ const capital = (words: string): string => words.charAt(0).toUpperCase() + words
 
 /** The allowed values of `def` in words. */
 function allowedText(def: KeyDef): string | undefined {
-  if (def.type === 'number') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
-  if (def.type === 'integer') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
+  if (def.type === 'number' || def.type === 'integer') return `From ${def.min} to ${def.max}${def.allowed ? ` (${def.allowed})` : ''}`;
   if (def.options && def.type === 'array') return `Any of: ${def.options.join(', ')}`;
   if (def.options) return `Options: ${def.options.map(shown).join(' | ')}`;
   return def.allowed ? capital(def.allowed) : undefined;

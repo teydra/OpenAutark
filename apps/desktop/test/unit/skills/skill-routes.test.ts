@@ -1,6 +1,6 @@
 // B-066: skill routes (a viewer sees its own, each manager's up its chain, shared, built in; an own copy hides nothing
-// from anyone outside its tree), always-visible skills in the prompt section, skills from any folder (knowledge.find
-// with `in`, knowledge.open folder:<path>/<name>) and the shipped money and writing-skills descriptions.
+// from anyone outside its tree), always-visible skills in the prompt section, opening a skill by name and the shipped
+// money and writing-skills descriptions.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -13,7 +13,8 @@ import { SkillLibrary } from '../../../src/runtime/skills/service.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import { findTools } from '../../../src/runtime/tools/builtin/find.ts';
 import { lastPromptText, writeLastPrompt } from '../../../src/runtime/context/last-prompt.ts';
-import { RESOURCES } from '../store/helpers.ts';
+import { memoryDb, RESOURCES } from '../store/helpers.ts';
+import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 
 function writeSkill(dir: string, name: string, description: string, extra = '') {
@@ -95,32 +96,14 @@ test('saving: an own copy of a built-in or manager\'s skill keeps the always fla
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('knowledge.find with `in` and knowledge.open folder: read a folder of another provider as data', async () => {
-  const { root } = fixture();
-  try {
-    const project = path.join(root, 'project');
-    writeSkill(path.join(project, '.agents', 'skills'), 'deploy-steps', 'How this project deploys');
-    writeSkill(path.join(project, '.agent', 'skills'), 'review-style', 'How reviews read here');
-    const ctx = { services: { paths: { workspace: root } }, agent: agent('low') } as never;
-    const tool = (name: string) => findTools.find((entry) => entry.name === name)!;
-    const listed = JSON.stringify(await tool('knowledge.find').run({ in: [project] } as never, ctx));
-    assert.match(listed, /deploy-steps/);
-    assert.match(listed, /review-style/);
-    assert.match(listed, /written outside this app/);
-    assert.doesNotMatch(JSON.stringify(await tool('knowledge.find').run({ in: [project], query: 'reviews' } as never, ctx)), /deploy-steps/);
-    assert.match(JSON.stringify(await tool('knowledge.open').run({ id: `folder:${project}/deploy-steps` } as never, ctx)), /Body of How this project deploys/);
-    assert.equal((await tool('knowledge.open').run({ id: `folder:${project}/nothing` } as never, ctx) as { isError?: boolean }).isError, true);
-    assert.match(JSON.stringify(await tool('knowledge.find').run({ in: [path.join(root, 'workspace', 'nowhere')] } as never, ctx)), /plain text: read them/);
-    assert.equal((await tool('knowledge.find').run({ in: ['project'] } as never, ctx) as { isError?: boolean }).isError, true, 'a relative folder is neither memory nor a PC folder');
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
 test('knowledge.open loads a skill by its bare name on my route, with its folder; home: needs a home project', async () => {
   const skills = new SkillLibrary({ paths: { workspace: path.join(os.tmpdir(), 'wf-no-workspace'), resources: RESOURCES }, clock: new ManualClock(), home: '' });
-  const ctx = { services: { skills, modes: { get: () => GENERAL_MODE }, paths: { workspace: os.tmpdir() } }, agent: agent('any'), mode: 'general' } as never;
+  const services = { skills, modes: { get: () => GENERAL_MODE }, paths: { workspace: os.tmpdir() } } as Record<string, unknown>;
+  services.knowledge = new KnowledgeStore({ db: memoryDb(), clock: new ManualClock(), services: () => services as never });
+  const ctx = { services, agent: agent('any'), mode: 'general' } as never;
   const open = findTools.find((entry) => entry.name === 'knowledge.open')!;
   const text = JSON.stringify(await open.run({ id: 'writing-skills' } as never, ctx));
-  assert.match(text, /Skill loaded – how I work where it fits my task/);
+  assert.match(text, /Skill writing-skills, loaded – how I work where it fits my task/);
   assert.match(text, /\(folder: [^)]*writing-skills\)/);
   const home = await open.run({ id: 'home:deploy' } as never, ctx) as { isError?: boolean; content: Array<{ text: string }> };
   assert.equal(home.isError, true);

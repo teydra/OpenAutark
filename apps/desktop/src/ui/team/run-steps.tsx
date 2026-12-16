@@ -4,14 +4,12 @@
 // summary, the answer's text). Lines per kind: tool calls (step-view.ts callStep),
 // "Thought · <headline>" (muted, shimmering while written), plans ("Plan · 2 of 5 done"), errors, the final answer's branch ("Answer · Kept
 // internal / Posted quietly / Posted"); an agent's update stays its text; the runtime's own notes (a switched model, a
-// compacted session …) read as their line (shared/text/run-notes.ts). The activity log (AgentLog.tsx) opens answers
-// from the start (AnswersOpen), so an agent's words read there like its updates.
+// compacted session …) read as their line (shared/text/run-notes.ts).
 // Owns: this markup. Never: shows more than the runtime journaled (outputs are already truncated and
 // secret-redacted there) or invents a thought.
 
 import type { ComponentChildren } from 'preact';
-import { createContext } from 'preact';
-import { useContext, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { RunItem } from '../../shared/model/runs.ts';
 import { Icon, Spinner } from '../lib/ui.tsx';
 import type { IconName } from '../lib/icons.tsx';
@@ -24,7 +22,6 @@ import { SPLIT_TOOL } from '../splits/split-text.ts';
 import { systemNoteText } from '../../shared/text/run-notes.ts';
 
 /** True where answers start open (the activity log): the agent's words are read, not looked up. */
-export const AnswersOpen = createContext(false);
 
 function Data(props: { label: string; value: unknown }) {
   const text = previewData(props.value);
@@ -99,7 +96,7 @@ function ThoughtEntry(props: { item: RunItem; live: boolean }) {
 
 /** Where the final answer went (D4): "Kept internal", "Posted quietly" or "Posted"; opens to its text. */
 function AnswerEntry(props: { answer: NonNullable<ReturnType<typeof answerOf>> }) {
-  const [open, setOpen] = useState(useContext(AnswersOpen));
+  const [open, setOpen] = useState(false);
   const { answer } = props;
   return (
     <li class={`run-item answer ${answer.branch}`}>

@@ -1,26 +1,22 @@
-// Joining a company – the one door at the front (identity-sync §3.4, P5 30.11.2026), shared by Settings › Devices
-// (DevicesGroup.tsx) and the first run's "Connect to an existing company" card (onboarding/ConnectCard.tsx):
-// JoinCode is "Enter a code" – a Company ID, or a person's My ID to join as one of their devices, typed in groups of three
-// or pasted as its QR's link; a ninth digit that does not fit is said before anything is sent (remote.connect, my profile
-// name going with it as the name I propose for my person). While this device's own request runs the same place shows it:
-// the 4-digit code big (both screens show it), "Joining Dojo" / "Joining Dojo as a device of Anna", for a Company ID join
-// "Your name" (remote.name), Cancel – or Yes / Cancel while an agent's request waits for a person's yes (remote.confirm) –
-// and once it ended the outcome with Close (remote.cancel). IdRows are the Company ID and My ID with Copy and each code's
-// QR on demand (remote.qr), and on a CEO's device "New Company ID" (remote.newCompanyId, after a confirm). Plus the
+// Joining a company (identity-sync §3.4): IdRows are the Company ID and My ID on Settings › Devices, each with its QR on
+// show (remote.qr) and Copy. JoinCode is "Enter a code" for the first run's "Connect to an existing company" card
+// (onboarding/ConnectCard.tsx) – a Company ID, or a person's My ID to join as one of their devices, typed or pasted as its
+// QR's link (remote.connect, my profile name going with it as the name I propose for my person) – and, while this device's
+// own request runs, that request: the 4-digit code both screens show, "Your name" (remote.name), Cancel, or Yes / Cancel
+// while an agent's request waits for a person (remote.confirm), then the outcome with Close (remote.cancel). Plus the
 // live-state hooks they read (remote.state / remote.relay, kept current by their events).
 // Owns: these rows and hooks. Never: shows keys, accepts a device (connect-incoming.tsx), or names a device "the PC".
 
 import { useEffect, useState } from 'preact/hooks';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { RemoteOutgoing, RemoteSelf } from '../../shared/model/remote.ts';
-import { confirm } from '../lib/dialog.tsx';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { act, Row, TextField, useAsync, useBusy } from './controls.tsx';
-import { COMPANY_ID_HINT, ENTER_CODE_HINT, groupDigits, idHint, joinLine, MY_ID_HINT, NEW_COMPANY_ID_HINT, readCode, typedCode } from './connect-text.ts';
+import { COMPANY_ID_HINT, ENTER_CODE_HINT, groupDigits, idHint, joinLine, MY_ID_HINT, readCode, typedCode } from './connect-text.ts';
 
 /** A value kept current by an event (`on` returns its unsubscribe) and read again after every reconnect (useAsync). */
 export function useLive<T>(readable: boolean, load: () => Promise<T>, on?: (set: (next: T) => void) => () => void) {
@@ -99,51 +95,30 @@ function JoinRunning(props: { out: RemoteOutgoing }) {
   );
 }
 
-/** The Company ID and My ID (each once this device has it), each with Copy and its QR on demand; "New Company ID" on a CEO's device. */
+/** The Company ID and My ID (each once this device has it), each with its QR on show and Copy. */
 export function IdRows(props: { self?: RemoteSelf; relay?: RelayState }) {
   const self = props.self;
-  const [shown, setShown] = useState<'company' | 'mine' | null>(null);
-  const qr = useAsync(() => (shown && can('remote.qr') ? rpc.call('remote.qr') : Promise.resolve(undefined)), [shown !== null, self?.companyId, self?.myId]);
-  const toggle = (which: 'company' | 'mine') => setShown((now) => (now === which ? null : which));
-  const fresh = async () => {
-    const yes = await confirm({
-      title: 'Make a new Company ID?',
-      body: 'Only for someone who left on bad terms: every device of the company takes the new ID, the old one stops working. Devices in the company stay; give the new ID to anyone who should still join.',
-      confirmLabel: 'New Company ID', danger: true,
-    });
-    if (!yes) return;
-    const made = await act(() => rpc.call('remote.newCompanyId'), 'Could not make a new Company ID');
-    if (made) pushToast({ title: 'New Company ID', body: groupDigits(made.companyId) });
-  };
-  const box = (which: 'company' | 'mine') => (shown !== which ? undefined : { url: (which === 'company' ? qr.data?.companyId : qr.data?.myId)?.qrDataUrl, error: qr.error });
+  const qr = useAsync(() => (can('remote.qr') ? rpc.call('remote.qr') : Promise.resolve(undefined)), [self?.companyId, self?.myId]);
   return (
     <>
-      {self?.companyId && <IdRow label="Company ID" id={self.companyId} hint={idHint(props.relay, self.findable, COMPANY_ID_HINT)} qr={box('company')} onQr={() => toggle('company')} />}
-      {self?.myId && <IdRow label="My ID" id={self.myId} hint={MY_ID_HINT} qr={box('mine')} onQr={() => toggle('mine')} />}
-      {self?.ceo && self.companyId && can('remote.newCompanyId') && (
-        <Row label="New Company ID" hint={NEW_COMPANY_ID_HINT} reserve>
-          <Button variant="ghost" class="small danger" onClick={() => void fresh()}>New ID…</Button>
-        </Row>
-      )}
+      {self?.companyId && <IdRow label="Company ID" id={self.companyId} hint={qr.error ?? idHint(props.relay, self.findable, COMPANY_ID_HINT)} url={qr.data?.companyId?.qrDataUrl} />}
+      {self?.myId && <IdRow label="My ID" id={self.myId} hint={qr.error ?? MY_ID_HINT} url={qr.data?.myId?.qrDataUrl} />}
     </>
   );
 }
 
-/** One code: its digits in groups of three, Copy, and QR – which opens the code's QR in a fixed box (`qr`: shown; no url while it loads). */
-function IdRow(props: { label: string; id: string; hint: string; qr?: { url?: string; error: string | null }; onQr: () => void }) {
+/** One code: its digits in groups of three, Copy, and its QR in a fixed box (empty while it loads). */
+function IdRow(props: { label: string; id: string; hint: string; url?: string }) {
   const copy = () => {
     navigator.clipboard.writeText(groupDigits(props.id)).then(() => pushToast({ title: `${props.label} copied` }), (cause: unknown) => toastError(cause, 'Could not copy'));
   };
-  const { qr } = props;
-  const waiting = Boolean(qr && !qr.url && !qr.error);
   return (
-    <Row class={`remote-id-row${qr ? ' with-qr' : ''}`} label={props.label} hint={qr?.error ?? props.hint} reserve>
+    <Row class="remote-id-row with-qr" label={props.label} hint={props.hint}>
       <span class="remote-id">{groupDigits(props.id)}</span>
       <button type="button" class="button ghost small" onClick={copy}>Copy</button>
-      {can('remote.qr') && <button type="button" class="button ghost small" aria-pressed={Boolean(qr)} onClick={props.onQr}>QR</button>}
-      {qr && (
-        <div class={`remote-qr${waiting ? ' loading' : ''}`} aria-busy={waiting || undefined}>
-          {qr.url && <img class="remote-qr-code" src={qr.url} alt={`QR code of the ${props.label}`} width={96} height={96} />}
+      {can('remote.qr') && (
+        <div class={`remote-qr${props.url ? '' : ' loading'}`}>
+          {props.url && <img class="remote-qr-code" src={props.url} alt={`QR code of the ${props.label}`} width={96} height={96} />}
         </div>
       )}
     </Row>

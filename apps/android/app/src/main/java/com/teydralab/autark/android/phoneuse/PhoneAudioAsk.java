@@ -67,8 +67,8 @@ public final class PhoneAudioAsk extends Activity {
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
         WindowManager.LayoutParams at = window.getAttributes();
-        at.width = BubbleTyping.SIZE; // phone use takes a window this small for the bubble's own (UseService.front)
-        at.height = BubbleTyping.SIZE;
+        at.width = BubblePick.SIZE; // phone use takes a window this small for the bubble's own (UseService.front)
+        at.height = BubblePick.SIZE;
         at.gravity = Gravity.TOP | Gravity.START;
         window.setAttributes(at);
         MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);

@@ -1,7 +1,7 @@
 /* Composer (reference: Codex/ChatGPT desktop composer): compact auto-growing field on a 20 px rounded
-   surface and one action row of fixed cells – [+] [spacer: the dictation waveform] [model chip]
-   [mic] [send] –, the model menu (Auto, a searchable list, effort row), @/slash suggestions and the
-   attachment chips. Nothing in the row changes size on a click (schedule mode: the Send cell stays round, a clock).
+   surface and one action row of fixed cells – [+] [spacer: the dictation waveform]
+   [mic] [send] –, @/slash suggestions and the
+   attachment chips. Nothing in the row changes size on a click.
    04.12.2026 (A2): one composer, no variant – a task's room shows this same one (the slim line's rules went).
    Owns: these components. Never: message rendering (chat.css), generic menu/popover chrome
    (base.css), colors outside tokens.css. */
@@ -24,9 +24,6 @@
 }
 
 .composer-field { position: relative; }
-/* schedule mode (schedule.css has the settings block above the field): the field starts taller, the composer grows upwards */
-.composer.scheduling .composer-input { min-height: min(120px, 22vh); }
-
 /* D13: the level waveform – a canvas of fixed size at the spacer's right edge (the reserved slot
    next to the mic): absolutely placed and clipped by the spacer, so nothing in the row moves */
 .dictation-wave {
@@ -68,42 +65,15 @@
 }
 
 
-/* model chip: one fixed width (the name ends in an ellipsis), the model name in text colour, effort or the
-   last model muted */
+/* the agent's model chip (team/AgentModelPicker.tsx): one fixed width, the name ends in an ellipsis */
 .model-chip { width: 148px; justify-content: space-between; color: var(--text); }
-/* in a column too narrow for the whole row the chip gives way (by the column's width, never by what it shows), so Send
-   stays inside the composer */
-.composer-actions > .model-chip { flex: 0 1 148px; min-width: 56px; }
-.model-chip .sub { color: var(--muted); }
 .model-chip .chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.model-chip.placeholder { border-color: transparent; background: transparent; pointer-events: none; }
 .popover.model-menu { padding: 6px; }
 .menu-item.unavailable { color: var(--muted); }
 .menu-search.input { width: calc(100% - 8px); margin: 2px 4px 6px; padding: 7px 10px; border-radius: 8px; font-size: calc(13px * var(--ui-text, 1)); }
 .model-list { max-height: min(300px, 45vh); overflow-y: auto; overscroll-behavior: contain; }
-.effort-row { display: flex; gap: 4px; margin-top: 4px; padding: 6px 4px 2px; border-top: 1px solid var(--line); }
-.effort {
-  flex: 1 1 0; min-width: 0; min-height: 30px; padding: 4px 6px; border-radius: 8px;
-  color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); text-align: center; white-space: nowrap;
-}
-.effort:hover { background: var(--hover); color: var(--text); }
-.effort.on { background: var(--selected); color: var(--text); } /* B-044 §2: selection = colour only, never weight */
 
-/* ---- B-083 T2: the model menu's temperature row, directly above the effort row – label, a small native slider 0–1,
-   its value in a fixed cell ("0.3" / "Auto") and a text button "Auto" (no value); Auto dims the slider and the value
-   (colour only: nothing in the row moves) */
-.temp-row { display: flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 4px; padding: 6px 4px 2px 8px; border-top: 1px solid var(--line); }
-.temp-row .temp-label { flex: none; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
-.temp-row .temp-slider { flex: 1 1 auto; min-width: 0; height: 16px; margin: 0; accent-color: var(--secondary); cursor: pointer; }
-.temp-row .temp-value { flex: none; width: 32px; color: var(--text); font-size: calc(12px * var(--ui-text, 1)); font-variant-numeric: tabular-nums; text-align: right; }
-.temp-row .temp-auto { flex: none; min-height: 26px; padding: 4px 6px; border-radius: 8px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
-.temp-row .temp-auto:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.temp-row .temp-auto:disabled { color: var(--muted); }
-.temp-row.auto .temp-slider { opacity: .45; }
-.temp-row.auto .temp-value { color: var(--muted); }
-body:has(.mobile-shell) .popover .temp-row { min-height: 48px; }
-body:has(.mobile-shell) .popover .temp-row .temp-auto { min-height: 44px; padding-inline: 10px; }
-/* ---- end B-083 T2 */
+
 
 /* Primary round button: Send; empty or busy drafts are visibly disabled. */
 .send-button {
@@ -132,16 +102,14 @@ body:has(.mobile-shell) .popover .temp-row .temp-auto { min-height: 44px; paddin
 
 dialog textarea.input { resize: vertical; min-height: 72px; line-height: 1.5; }
 
-/* a narrow composer (phone, very small column): the model chip a little narrower, the cells closer */
+/* a narrow composer (phone, very small column): the cells closer */
 @container composer (max-width: 360px) {
-  .model-chip { width: 120px; }
-  .composer-actions > .model-chip { flex-basis: 120px; }
   .composer-actions { gap: 2px; }
 }
 .model-menu .menu-item .menu-hint { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 
-/* the secret chip; the secret mode (Plus › Secret, settings/SecretRows.tsx ChatSecretBar) sits above the text like the
-   schedule block – the rows and foot of the Secrets page's band (settings.css), two rows high and one line of words */
+/* the secret chip; the secret mode (Plus › Secret, settings/SecretRows.tsx ChatSecretBar) sits above the text
+   – the rows and foot of the Secrets page's band (settings.css), two rows high and one line of words */
 .secret-chip-label { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; }
 .secret-band.chat { margin: 0 0 10px; padding: 0 0 10px; }
 .secret-band.chat .secret-band-body { height: 74px; }
@@ -175,7 +143,7 @@ dialog textarea.input { resize: vertical; min-height: 72px; line-height: 1.5; }
 .mark-own-apply:disabled { opacity: var(--disabled-opacity); }
 /* ---- end B-082 marks */
 
-/* F23: the composer's recorder (composer/RecordBar.tsx) above the text like the schedule block – one row of fixed
+/* F23: the composer's recorder (composer/RecordBar.tsx) above the text – one row of fixed
    cells: [preview: video only] [status] [Retake | Photo] [primary, one width] [×]; audio one row high, video as high as
    its preview, so no state of it moves anything (the height is the content's: padding and line come on top) */
 .record-bar {

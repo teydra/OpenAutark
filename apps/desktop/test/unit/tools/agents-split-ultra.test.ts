@@ -13,10 +13,6 @@ import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
-import type { Schedule } from '../../../src/shared/model/tasks.ts';
-import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { scheduledPost } from '../../../src/runtime/schedules/post.ts';
-import { fireSchedule } from '../../../src/runtime/schedules/fire.ts';
 import '../../../src/shared/model/splits.ts'; // MessageMeta.ultra
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
@@ -51,26 +47,6 @@ test('the chat has no Ultra setting any more', async (t) => {
   const owner = new TestClient(f.server, OWNER);
   const refused = await owner.request('chats.update', { id: chat.id, settings: { ultra: true } });
   assert.equal(refused.error?.code, 'bad_request');
-});
-
-test('a scheduled message keeps its Ultra suggestion: stored with the post, set on the message when it fires', async (t) => {
-  const f = rpcFixture({ table: createHandlerTable() });
-  t.after(f.cleanup);
-  const post = scheduledPost('Review the six documents', { ultra: true });
-  assert.equal(post.payload.ultra, true);
-  assert.equal(scheduledPost('Plain').payload.ultra, undefined);
-  const sent: Array<{ meta?: Record<string, unknown>; authorKind: string }> = [];
-  const chats = { get: () => ({ id: 'ch_1' }), send: (input: { meta?: Record<string, unknown>; authorKind: string }) => { sent.push(input); return input; } };
-  const schedule = { id: 'sch_1', kind: 'message', ownerId: HUMAN_ID, conversationId: 'ch_1', title: post.title, payload: post.payload } as unknown as Schedule;
-  fireSchedule(schedule, 1, { chats } as never);
-  assert.equal(sent[0].meta?.ultra, true);
-  fireSchedule({ ...schedule, ownerId: 'ag_ava' } as Schedule, 2, { chats } as never);
-  assert.equal(sent[1].meta?.ultra, undefined, 'only a person\'s post suggests Ultra');
-  f.org.add(agent('ag_ava', 'Ava'));
-  const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human' });
-  const owner = new TestClient(f.server, OWNER);
-  const stored = await owner.call<Schedule>('messages.schedule', { conversationId: chat.id, body: 'Compare the drafts', spec: { at: Date.now() + 3_600_000 }, ultra: true });
-  assert.equal(stored.payload.ultra, true, 'messages.schedule takes it');
 });
 
 test('no agent tool takes an ultra argument', () => {

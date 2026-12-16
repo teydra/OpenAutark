@@ -56,13 +56,13 @@ test('R2 (was: the split result ran first): the person\'s line of 15:30 runs bef
   const groups = groupWakes(wakes);
   taskFacts(groups, (id: string) => (id === 'task_prio2' ? { priority: 2 } : undefined), t1618);
   assert.equal(nextGroup(groups, []).group?.conversationId, 'ch_1to1');
-  // A line riding along with a colleague's result in the same chat keeps the line's rank.
-  const along = groupWakes([
+  // A line and a colleague's result in the same chat stay two groups (CEO 14.12.2026: no riding along); the line runs first.
+  const both = groupWakes([
     { id: 'w3', agentId: 'jonas', conversationId: 'ch_team', reason: 'message' as const, dueAt: t1618, createdAt: t1618, attempts: 0 },
     { id: 'w4', agentId: 'jonas', conversationId: 'ch_team', taskId: 'task_prio2', reason: 'child' as const, dueAt: t1618, createdAt: t1618, attempts: 0 },
   ]);
-  assert.equal(along.length, 1);
-  assert.deepEqual([along[0].reason, along[0].rank], ['message', 0]);
+  assert.equal(both.length, 2);
+  assert.equal(nextGroup(both, []).group?.reason, 'message');
 });
 
 test('a normal line from another chat is folded into the running turn, framed; one status line there; that chat runs first after this turn', async () => {
@@ -144,11 +144,12 @@ test("B-080 wave 3: after the turn the chat where a person waits runs before a c
     call.finish();
     await flush();
     assert.equal(h.executor.last().request.conversationId, mine.id, "the person's chat first");
-    // Runde „Halb“ 21.11.2026: the colleague's chat rides along in that turn instead of a turn of its own.
-    assert.deepEqual(h.executor.last().request.riders?.map((rider) => rider.conversationId), [room.id], "the colleague's rides along");
     h.executor.last().finish();
     await flush();
-    assert.equal(h.executor.calls.length, 2, 'no third turn');
+    assert.equal(h.executor.last().request.conversationId, room.id, "then the colleague's, in a turn of its own (no riders)");
+    h.executor.last().finish();
+    await flush();
+    assert.equal(h.executor.calls.length, 3);
     assert.equal(openWakes(h.db).length, 0);
     await h.dispatcher.stop();
   }

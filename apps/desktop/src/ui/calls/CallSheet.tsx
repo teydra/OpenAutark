@@ -1,26 +1,23 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.1, owner 07.12.2026: "in a chat the call icon opens a call sheet: one more tap calls
-// everyone in this chat, or switch to calling anyone from the whole system"): the call sheet. On a phone a bottom sheet
-// whose main button sits at the bottom, where the thumb already is (calling stays two taps on the same spot); on a PC a
-// 360 px popover under the call cell, Enter = the main button, Esc closes. Inside: the faces of whom it calls, the Luna
+// everyone in this chat, or switch to calling anyone from the whole system"): the call sheet, in the window's
+// panel (lib/panel.tsx): Enter = the main button, Esc closes. Inside: the faces of whom it calls, the Luna
 // line when more than one agent would hear it, the members as rows to pick (an agent's ⓘ says what it does now, a
 // person's row says their devices ring), the Whole system switch with its search (agents first, then people), the audio
 // line and the engine line (which voice, whether it costs), and the main button ("Call Ava", "Call everyone here",
 // "Call 2", "Call everyone"). A private 1:1 has nothing to pick: only "Call <name>", the audio and engine lines and the
 // main button. The same body without the main button is + Add in a running call (AddSheet.tsx).
-// Owns: the sheet's frame (bottom sheet / popover), its body and what the main button starts. Never: the rules of who
+// Owns: the sheet's frame, its body and what the main button starts. Never: the rules of who
 // and which label (call-sheet-model.ts), the call's audio (the chat header's start).
 
 import type { ComponentChildren } from 'preact';
-import { createPortal } from 'preact/compat';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
-import { addBackLayer } from '../lib/back-layers.ts';
 import { chatPartner, chatTitle } from '../lib/chat-naming.ts';
 import { colleagues, peopleMap } from '../lib/people.ts';
-import { Popover } from '../lib/popover.tsx';
+import { Panel } from '../lib/panel.tsx';
 import { navigate } from '../lib/router.ts';
-import { accounts, activity, agents, isMobile, knownAgentMap } from '../lib/store.ts';
+import { accounts, activity, agents, knownAgentMap } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
@@ -31,37 +28,18 @@ import { Face } from './Roster.tsx';
 
 // ------------------------------------------------------------------ the frame
 
-/** A bottom sheet on a phone, a popover under `anchor` on a PC. */
-export function SheetFrame(props: { open: boolean; onClose(): void; anchor: HTMLElement | null; label: string; children: ComponentChildren; onEnter?: () => void }) {
-  const phone = isMobile.value;
-  const close = useRef(props.onClose);
-  close.current = props.onClose;
-  useEffect(() => (props.open && phone ? addBackLayer({ open: () => true, close: () => close.current() }) : undefined), [props.open, phone]);
+/** The sheet in the window's panel (lib/panel.tsx); Enter anywhere but on a button or a menu is the main button. */
+export function SheetFrame(props: { open: boolean; onClose(): void; label: string; children: ComponentChildren; onEnter?: () => void }) {
   useEffect(() => {
     if (!props.open || !props.onEnter) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (event.key === 'Enter' && !event.shiftKey && !target?.closest('button, [role="menu"]')) { event.preventDefault(); props.onEnter?.(); }
-      if (event.key === 'Escape' && phone) close.current();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [props.open, props.onEnter, phone]);
-  if (!props.open) return null;
-  if (phone) {
-    return createPortal(
-      <div class="call-sheet-layer">
-        <div class="call-sheet-backdrop" onClick={() => close.current()} />
-        <section class="call-sheet phone" role="dialog" aria-modal="true" aria-label={props.label}>{props.children}</section>
-      </div>,
-      document.body,
-    );
-  }
-  return (
-    <Popover anchor={props.anchor} open={props.open} onClose={props.onClose} placement="bottom-end" label={props.label} width={360} class="call-sheet pc">
-      {props.children}
-    </Popover>
-  );
+  }, [props.open, props.onEnter]);
+  return <Panel open={props.open} onClose={props.onClose} title={props.label} class="call-sheet">{props.children}</Panel>;
 }
 
 // ------------------------------------------------------------------ members
@@ -148,10 +126,10 @@ export function MemberList(props: { chat: SheetMember[]; wholeSystem: boolean; o
 export interface CallSheetProps {
   open: boolean;
   onClose(): void;
-  anchor: HTMLElement | null;
   /** The chat the sheet opened in; none: the Calls page (Whole system, nothing picked). */
   chat?: ConversationSummary;
   wholeSystem?: boolean;
+  onStarted?: (chatId: string) => void;
 }
 
 export function CallSheet(props: CallSheetProps) {
@@ -160,7 +138,7 @@ export function CallSheet(props: CallSheetProps) {
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [engines, setEngines] = useState<{ list: VoiceEngineOffer[]; auto?: VoiceEngineId; note?: string }>({ list: [] });
-  const enginePick = pickedEngine(); // the setting voice.engine (Settings → Calls shows the same one)
+  const enginePick = pickedEngine(); // the setting voice.engine (Settings → Models shows the same one)
   useEffect(() => {
     if (!props.open) return;
     setWhole(!!props.wholeSystem || !chat); setPicked([]);
@@ -183,12 +161,12 @@ export function CallSheet(props: CallSheetProps) {
     const params = startParams({ conversationId: chat?.id ?? '', wholeSystem: whole, picked });
     setBusy(true);
     void startScoped(params)
-      .then((home) => { props.onClose(); if (home && home !== chat?.id) navigate({ view: 'chat', id: home }); })
+      .then((home) => { props.onClose(); if (home && props.onStarted) props.onStarted(home); else if (home && home !== chat?.id) navigate({ view: 'chat', id: home }); })
       .catch((error: unknown) => toastError(error, 'Call not started'))
       .finally(() => setBusy(false));
   };
   return (
-    <SheetFrame open={props.open} onClose={props.onClose} anchor={props.anchor} label="Call" onEnter={start}>
+    <SheetFrame open={props.open} onClose={props.onClose} label="Call" onEnter={start}>
       <header class="call-sheet-head">
         <strong>{solo ? label : <>Call{chat && !whole ? <span class="muted"> · {chatTitle(chat)}</span> : null}</>}</strong>
         <button type="button" class="icon-button small" aria-label="Close" onClick={props.onClose}><Icon name="x" size={16} /></button>

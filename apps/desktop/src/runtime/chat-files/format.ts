@@ -7,7 +7,7 @@
 // redaction). Never: file access (export.ts) or database writes.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { messageLevel, type Attachment, type Conversation, type Member, type MemberKind, type Message, type MessageKind, type MessageLevel, type ModelTag } from '../../shared/model/chat.ts';
+import { messageLevel, type Attachment, type Conversation, type Member, type MemberKind, type Message, type MessageKind, type MessageLevel } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { chatTitleFor, type NameOf } from './names.ts';
@@ -61,7 +61,7 @@ export interface MessageLine {
   /** Absent = 'final'. */
   state?: 'failed' | 'stopped';
   /** imported: a line an earlier chat import brought to this PC. */
-  meta?: { model?: string; modelHint?: ModelTag; status?: { type: string; text: string }; imported?: true };
+  meta?: { model?: string; status?: { type: string; text: string }; imported?: true };
   createdAt: number;
   editedAt?: number;
 }
@@ -150,7 +150,6 @@ export function messageLine(message: Message, nameOf: NameOf, redact: (text: str
   if (message.state === 'failed' || message.state === 'stopped') line.state = message.state;
   const meta: NonNullable<MessageLine['meta']> = {};
   if (typeof message.meta.model === 'string') meta.model = message.meta.model;
-  if (message.meta.modelHint) meta.modelHint = message.meta.modelHint;
   if (message.meta.status) meta.status = { type: message.meta.status.type, text: redact(message.meta.status.text) };
   if (message.meta.imported === true) meta.imported = true;
   if (Object.keys(meta).length) line.meta = meta;

@@ -1,51 +1,25 @@
-// The Tasks page's one field (owner 19.11.2026: "nur diese eine Eingabezeile … dort kann man einfach reinsprechen"; rebuild
-// tasks P5, plan §2.4, 30.11.2026: "What should be done?"): type or dictate; as the person types, every time phrase
-// (shared/text/when.ts findTimes, in the person's zone) is marked blue in place – a mirror behind the field draws the
-// marks, the field's own text stays the person's. Under it one row that is always there (nothing moves): the files its +
-// added (LineExtras.tsx), the used time (a single phrase with a clock time is used at once, its × drops it; a day alone or
-// two phrases wait for a click – owner 20.11.2026: "morgen … dass am Freitag"), and a hint.
-// 08.12.2026: nothing to choose about who gets it (the owner: the task system is to be intelligent, not picked from) – the
-// field sends the words only and the runtime's one rule places each line (tasks/quick.ts); an owner is changed on the task
-// itself ("Give to…").
-// Enter gives the line – each non-empty line its own task (Shift+Enter: a new line; dictation stays one line and the
-// assistant splits it); a click into a calendar slot gives it at that time (submitLine with `slotAt`).
-// Einfach-Runde 29.11.2026: one task door – Enter sends the raw text and the person's time choice to tasks.addLine (the runtime
-// makes the tasks); the marks shown here come from the same shared rule (shared/model/task-line.ts).
-// 04.12.2026: the owner removed the "task with parts" mode of this field – whoever gets a line decides whether it needs parts.
-// A task opens as its chat now: a part is added there ("+ › Task"), so this field names no task to add to.
-// Owns: the field's markup and its submit. Never: decides who does what (the runtime does) or makes the tasks itself.
+// The Tasks page's one field ("What should be done?"): type or dictate; every time phrase (shared/text/when.ts findTimes,
+// in the person's zone) is marked in place. Under it the files its + added and the used time (a single phrase with a clock
+// time is used at once, its × drops it; a day alone or two phrases wait for a click). Nothing to choose about who gets it:
+// the runtime places each line (tasks/quick.ts); a line that went to someone else says so under the field. Enter gives the
+// line (Shift+Enter: a new line, each its own task).
+// Owns: the field's markup and its submit. Never: decides who does what or makes the tasks itself.
 
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { findTimes, type TimePhrase } from '../../shared/text/when.ts';
+import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
+import { drop, phraseKey, pick, usedPhrase } from '../../shared/model/task-line.ts';
 import { dayZone } from '../lib/day-store.ts';
-import { isMobile, todoClock } from '../lib/store.ts';
-import { pushToast } from '../lib/toasts.ts';
-import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { fitHeight } from '../lib/field/auto-height.ts';
 import { MicCell } from '../lib/field/MicCell.tsx';
-import { drop, phraseKey, pick, usedPhrase } from '../../shared/model/task-line.ts';
-import { lineHint } from './input-model.ts';
+import { agentName, isMobile, todoClock } from '../lib/store.ts';
+import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { FileChips, LinePlus } from './LineExtras.tsx';
 import { sendLine } from './page-actions.ts';
-import { doerOf, isMine } from './page-model.ts';
+import { isMine } from './page-model.ts';
 import { clearLine, lineOf, type PageScope } from './page-state.ts';
 import { useFieldDictation } from './use-dictation.ts';
 import { joinSaid, phraseText } from './when-text.ts';
-import { doerName } from './WorkRow.tsx';
-
-/** Gives the line's tasks (at `slotAt` for a calendar click). True when every line was given. */
-export async function submitLine(scope: PageScope, slotAt?: number): Promise<boolean> {
-  const line = lineOf(scope);
-  const text = line.text.peek();
-  if (!text.trim() && !line.files.peek().length) return false;
-  const sent = await sendLine(text, line.choice.peek(), line.files.peek(), slotAt);
-  if (!sent) return false; // the call failed whole: the line stays as it was
-  const given = sent.tasks.find((task) => !isMine(task));
-  if (given) pushToast({ title: `${sent.tasks.length > 1 ? `${sent.tasks.length} tasks` : 'Task'} → ${doerName(doerOf(given))}` }, 3000);
-  clearLine(line);
-  if (sent.failed.length) line.text.value = sent.failed.join('\n'); // what did not stand stays to try again
-  return !sent.failed.length;
-}
 
 /** The typed text in pieces, the found phrases marked (`used` the one that counts). */
 function Marks(props: { text: string; phrases: readonly TimePhrase[]; used: TimePhrase | undefined; mirror: { current: HTMLDivElement | null } }) {
@@ -65,6 +39,7 @@ export function TaskInput(props: { scope: PageScope }) {
   const text = line.text.value;
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState(0);
+  const [given, setGiven] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
   const micKey = `tasks:${props.scope}`;
@@ -84,8 +59,15 @@ export function TaskInput(props: { scope: PageScope }) {
     if (busy || uploads > 0) return;
     const said = await mic.settle();
     if (said) line.text.value = joinSaid(line.text.peek(), said);
+    if (!line.text.peek().trim() && !line.files.peek().length) return;
     setBusy(true);
-    await submitLine(props.scope);
+    const sent = await sendLine(line.text.peek(), line.choice.peek(), line.files.peek());
+    if (sent) {
+      const others = sent.tasks.filter((task) => !isMine(task));
+      setGiven(others.map((task) => `${task.title} → ${task.assigneeId ? agentName(task.assigneeId) : 'the team'}`).join(' · '));
+      clearLine(line);
+      if (sent.failed.length) line.text.value = sent.failed.join('\n'); // what did not stand stays to try again
+    }
     setBusy(false);
     field.current?.focus();
   };
@@ -99,7 +81,6 @@ export function TaskInput(props: { scope: PageScope }) {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !isMobile.value) { event.preventDefault(); void submit(); }
   };
   const has = text.trim().length > 0 || line.files.value.length > 0;
-  const placeholder = mic.active ? 'Listening…' : 'What should be done?';
   return (
     <form class="task-input" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <div class="task-input-row">
@@ -107,9 +88,9 @@ export function TaskInput(props: { scope: PageScope }) {
           : <LinePlus line={line} mic={mic} onBusy={(delta) => setUploads((count) => count + delta)} />}
         <div class="task-input-box">
           <Marks text={text} phrases={phrases} used={used} mirror={mirror} />
-          <textarea ref={field} class="task-input-field" rows={1} value={text} maxLength={4000} disabled={busy} placeholder={placeholder}
-            aria-label="New task"
-            onInput={(event) => { line.text.value = (event.currentTarget as HTMLTextAreaElement).value; }}
+          <textarea ref={field} class="task-input-field" rows={1} value={text} maxLength={LINE_TEXT_MAX} disabled={busy}
+            placeholder={mic.active ? 'Listening…' : 'What should be done?'} aria-label="New task"
+            onInput={(event) => { setGiven(''); line.text.value = (event.currentTarget as HTMLTextAreaElement).value; }}
             onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = (event.currentTarget as HTMLTextAreaElement).scrollTop; }}
             onKeyDown={onKeyDown} />
         </div>
@@ -131,7 +112,7 @@ export function TaskInput(props: { scope: PageScope }) {
             {phraseText(phrase, now, zone)}
           </button>
         ))}
-        <span class="task-input-hint">{lineHint(text, phrases, used)}</span>
+        {given && <span class="task-input-hint" role="status">{given}</span>}
       </div>
     </form>
   );

@@ -1,6 +1,7 @@
 // Team-Call 21.11.2026 (owner: "die sollten ja eigentlich ihr Audio wirklich hören, wie beim WhatsApp-Call … wenn zwei
 // Menschen in der Gruppe sind, müssen die joinen können"): a call between people on their own PCs goes over the mesh link of
 // those PCs (devices/mesh.ts – the pinned channel, direct or through the meeting server). One peer method 'calls.peer':
+//   ring   – pickup, decline or hangup on a member’s device, returned to the calling PC.
 //   note   – a device of the sending PC joined or left a call this PC holds (call-log.ts note). The sync of an employee's
 //            PC takes only the person's own lines back, so the join note travels this way; it is stored here as the same
 //            quiet note, and the row's devices follow it (call-log.ts noted).
@@ -14,7 +15,7 @@
 // of that chat. Audio never passes here: it goes straight between the devices (ui/chat/call/people-audio.ts).
 // calls.peers also says whose audio is live (`audio`, read from the row – shared/model/call-audio.ts): a device sends and
 // plays audio only while its own `audio` is true, and plays a peer's only while that peer's `audio` is true (no page or app reads it yet).
-// Owns: that method, the peers and who counts as another person. Never: audio, or writes of the call row (call-log.ts).
+// Owns: that method, the peers and who counts as another person. Never: audio or arbitrary employee row edits.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { AUDIO_PORT_LEG, callDevices, callHolder, callMember, callRecord, callSignal, callState, type CallJoin, type CallPeer, type CallRecord, type CallSignal } from '../../shared/model/call.ts';
@@ -25,7 +26,7 @@ import { membership } from '../people/access.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { isRoomChat as isRoom } from './live/calls-chat.ts';
 import type { CallLog } from './call-log.ts';
-import { callRowId, deviceNote, notedDevice, personOfPc, quiet, thisPc, type AudioHandoff } from './call-row.ts';
+import { writeCallRow, callRowId, deviceNote, notedDevice, personOfPc, quiet, thisPc, type AudioHandoff } from './call-row.ts';
 
 export const PEER_METHOD = 'calls.peer';
 /** How long a note or signal may take to reach the other PC. */
@@ -102,18 +103,47 @@ export async function sendSignal(s: RuntimeServices, conversationId: string, cal
   }
 }
 
+// An employee's system rows never sync back. Report only the call transition, not the row or its contents.
+export function sendRingReply(s: RuntimeServices, conversationId: string, record: CallRecord, data: 'running' | 'ended' | 'declined'): void {
+  const pc = record.ring?.callerPc;
+  if (!pc || !otherPerson(s, pc)) return;
+  void s.devices.call(pc, PEER_METHOD, { op: 'ring', conversationId, callId: record.id, data, device: record.participant.slice(7) }, undefined, SEND_MS)
+    .catch((error: unknown) => s.log.warn('call reply did not reach caller', { callId: record.id, error: String(error) }));
+}
+
 interface PeerParams { op?: unknown; conversationId?: unknown; callId?: unknown; device?: unknown; left?: unknown; hungUp?: unknown; handoff?: unknown; from?: unknown; to?: unknown; data?: unknown }
 
 /** 'calls.peer' from the linked PC `from` (see the header). */
 export function servePeer(s: RuntimeServices, params: unknown, from: string, log: LiveLegs): { ok: true } {
   const o = (params ?? {}) as PeerParams;
   if (typeof o.conversationId !== 'string' || typeof o.callId !== 'string') throw new WorkforceError('bad_request', 'A call and its chat are needed.');
-  const record = runningHere(s, o.conversationId, o.callId);
-  if (!record) throw new WorkforceError('not_found', 'That call does not run here.');
+  const record = o.op === 'ring' ? undefined : runningHere(s, o.conversationId, o.callId);
+  if (!record && o.op !== 'ring') throw new WorkforceError('not_found', 'That call does not run here.');
   const peer = quiet(() => links(s.db).find(({ record }) => record.id === from), undefined);
   const link = peer?.link;
   if (link?.kind === 'employee' && !quiet(() => membership(s.db, link.personId, o.conversationId as string), undefined)) throw new WorkforceError('forbidden', 'That person is not in this chat.');
   const pc = thisPc(s);
+  if (o.op === 'ring') {
+    const row = callRowId(s, o.conversationId, o.callId);
+    if (!row || !pc || link?.kind !== 'employee' || !peer) throw new WorkforceError('forbidden', 'Not a call to this member.');
+    const now = s.clock.now();
+    const replied = writeCallRow(s, row, (call) => {
+      const ring = call.ring;
+      if (ring?.callerPc !== pc || !ring.devices) return call;
+      const state = callState(call, now);
+      if (state === 'running' && call.pc === from && o.data === 'ended') return { ...call, endedAt: now };
+      if (state !== 'ringing') return call;
+      const own = (id: string) => id === from || (peer.record.user !== undefined && s.numbers?.deviceByRef(id)?.user === peer.record.user);
+      if (o.data === 'declined' && ring.devices.some(own)) return { ...call, endedAt: now, ring: { ...ring, declined: { at: now, name: peer.record.name } } };
+      const device = o.device === 'pc' ? from : o.device;
+      if ((o.data !== 'running' && o.data !== 'ended') || typeof device !== 'string' || !ring.devices.includes(device) || !own(device)) return call;
+      return { ...call, pc: from, participant: `device:${o.device}`, name: peer.record.name, personId: personOfPc(peer.record),
+        ring: { ...ring, answeredAt: now }, ...(o.data === 'ended' ? { endedAt: now } : {}) };
+    });
+    if (!replied) throw new WorkforceError('not_found', 'That call does not run here.');
+    return { ok: true };
+  }
+  if (!record) throw new WorkforceError('not_found', 'That call does not run here.');
   if (o.op === 'note') {
     const noted = notedDevice({ kind: 'status', meta: { status: { type: 'note', text: '', details: { callId: o.callId, device: o.device, left: o.left, hungUp: o.hungUp, handoff: o.handoff } } } } as unknown as Message);
     if (!noted || noted.device.pc !== from || record.pc !== pc) throw new WorkforceError('forbidden', 'Only the device\'s own PC tells its join, to the PC holding the call.');

@@ -128,9 +128,8 @@
 .chat-head { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; height: 36px; }
 /* 36 px for every chat (a 28 px avatar; its working ring lies inside it, base.css): the name starts at the same x in a 1:1 and a group */
 .chat-head-avatar { display: grid; flex: none; place-items: center; width: 36px; height: 36px; }
-/* a phone-wide window (Back and two cells in the row): no avatar cell, so the name and the live line keep
-   their words (the details panel – the name's button – lists who is in the chat); a width, never a state */
-@media (max-width: 519px) { .mobile-shell .chat-head-avatar { display: none; } }
+/* At narrow widths group Details still opens from the name; keep both targets for a 1:1 Profile. */
+@media (max-width: 519px) { .mobile-shell .chat-head:not(.has-profile) .chat-head-avatar { display: none; } }
 /* the two lines 2 px apart (38 px in the 36 px head, centred – the header row keeps its height) and the title's
    button 3 px past its line: a keyboard ring (base.css, inside the button) clears the title's descenders and the
    live line's ring below by 2 px or more (C3 fix) */
@@ -244,8 +243,6 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 /* 04.12.2026: a task's room starts with its start message (TaskStart.tsx, a message like any other); the person's own
    open to-do's tool stands under it at the column's width (tasks-detail.css .todo-tool) */
 .task-start-tool { margin: calc(var(--msg-gap) * -0.5) 0 var(--msg-gap); }
-/* the ask strip in a task's room: "· 2 more" asks of the task wait after this one (AskStrip.tsx) */
-.ask-strip-more { flex: none; color: var(--muted); }
 /* Owner 24.11.2026: ticks of an own message (Receipt.tsx) – a clock on its way, one tick sent, two delivered */
 .receipt { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); }
 .receipt svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -320,20 +317,6 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .file-chip-size { flex: none; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
 .file-chip > .icon-button.small { margin-right: 3px; }
 
-/* ---------------------------------------------------------------- new chat dialog */
-.new-chat .agent-choices { max-height: min(300px, 40vh); margin: 10px -8px 14px; padding: 0 2px; overflow-y: auto; overscroll-behavior: contain; }
-.agent-choice { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 8px; color: var(--text); text-align: left; }
-.agent-choice:hover { background: var(--hover); }
-.agent-choice-text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.35; }
-.agent-choice-text > span, .agent-choice-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-choice-text small { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
-.check-circle {
-  display: grid; place-items: center; flex: none; width: 20px; height: 20px;
-  border: 1.5px solid var(--field); border-radius: 50%; color: var(--surface);
-}
-.agent-choice.on .check-circle { border-color: var(--text); background: var(--text); }
-.new-chat .field-label { margin-top: 4px; }
-
 /* ---------------------------------------------------------------- catch-up
    the "New messages" divider and the "↓ N new" pill (UnreadDivider.tsx) */
 .unread-block { margin: 0 0 var(--msg-gap); scroll-margin-top: 8px; }
@@ -373,9 +356,6 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 @media (hover: none) { .message-edit-hint { display: none; } }
 @media (pointer: coarse) { .message-edit-actions .button { min-height: 44px; } .reply-quote .icon-button.small { width: 44px; height: 44px; } }
 .author-tag { flex: none; padding: 0 6px; border-radius: var(--r-xs); background: var(--hover); color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); }
-/* "Remember why…" (chat/RememberWhy.tsx): the quoted message, one text field */
-.remember-why .remember-quote { margin: 0 0 14px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--secondary); overflow-wrap: anywhere; }
-.remember-why .remember-why-text { width: 100%; resize: vertical; }
 /* A key still in a message's text (chat/message-keys.ts): masked, one quiet line – Show/Hide in a fixed cell, Save as secret */
 .message-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); }
 .message-keys .text-button { padding: 0 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }

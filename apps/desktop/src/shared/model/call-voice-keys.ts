@@ -33,5 +33,10 @@ export const SHARED_VOICE = '';
 /** How a session joins its call's hub: an agent's own mouth (else the shared voice), and whether it is the call's one ear. */
 export interface VoiceMouth { agentId: string; ear?: boolean }
 
+/**
+ * calls.voiceEvents event of a device that reads the free voice aloud: `{type, messageId}` – it read that line to its end,
+ * so the agent's turn on the call floor is over (calls/floor). Never sent to a provider.
+ */
+export const VOICE_READ_OUT = 'autark.read_out';
 /** How long a hung-up call's voice waits for the transcript of the last words (hand check 07.12.2026 F2: 1.0–1.3 s). */
 export const LAST_WORDS_MS = 2_500;

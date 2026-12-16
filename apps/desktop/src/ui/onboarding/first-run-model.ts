@@ -1,9 +1,9 @@
 // The first-run layer's pure rules (FirstRun.tsx and its cards, tested in test/unit/ui/first-run.test.ts):
 // when the layer shows (settings.onboarding.step not 'done', on the owner's window, never in a hidden
 // preview), the step order – B-085: the choice card first on a new install (ChoiceCard.tsx: set up my team or
-// connect to an existing one; stored step id 'tour' kept, no "Step n of 3"), then three cards: AI (AiCard.tsx, Back to the
-// choice), About you (AboutCard.tsx) and – 09.12.2026, after the safety choice, skippable – "Bring in your saved passwords?"
-// (BrowsersCard.tsx, the browser import panel) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
+// connect to an existing one; stored step id 'tour' kept, no "Step n of 2"), then two cards: AI (AiCard.tsx, Back to the
+// choice) and About you (AboutCard.tsx; 15.12.2026 the saved-passwords card after it is gone – agents import a browser's logins
+// themselves when they need them) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
 // whether the AI card asks for paid use (a key billed per use),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
 // what the About card preselects (aboutDefaults) and
@@ -11,7 +11,6 @@
 // which open old-data questions the Welcome card shows (oldDataChoices).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
-import { welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { MEDIA_ONLY_PROVIDERS, type Account, type AccountState, type ModelInfo } from '../../shared/model/providers.ts';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
@@ -21,7 +20,7 @@ import type { Task } from '../../shared/model/tasks.ts';
 import { isChatModel } from '../lib/model-fit.ts';
 
 /** The cards in order ('done' ends the layer; the choice before them is no numbered card). */
-export const CARDS = ['ai', 'about', 'browsers'] as const satisfies readonly OnboardingStep[];
+export const CARDS = ['ai', 'about'] as const satisfies readonly OnboardingStep[];
 /** The choice card's step (B-085; the id is the former feedback-tour step's, so stored settings need no migration). */
 export const TOUR_STEP: OnboardingStep = 'tour';
 /** The layer's title: the computer's header row and the phone's top row. */
@@ -107,27 +106,27 @@ export function asksPaidUse(accounts: readonly Account[], settings: Pick<Setting
   return Boolean(settings) && !settings!.routing.allowPaidFallback && usable.length > 0 && usable.every((account) => accountCharge(account) === 'paid');
 }
 
-/** The About card's profile write: trimmed name and company and the chosen language, only what changed. */
-export function profilePatch(current: Partial<Pick<Settings['profile'], 'name' | 'company' | 'language'>> | undefined, name: string, company: string, language?: WelcomeLanguage): Partial<Settings['profile']> | undefined {
+/** The About card's profile write: trimmed name and company, only what changed. */
+export function profilePatch(current: Partial<Pick<Settings['profile'], 'name' | 'company'>> | undefined, name: string, company: string): Partial<Settings['profile']> | undefined {
   const next = { name: name.trim().slice(0, 120), company: company.trim().slice(0, 200) };
   const patch: Partial<Settings['profile']> = {};
   if (next.name !== (current?.name ?? '')) patch.name = next.name;
   if (next.company !== (current?.company ?? '')) patch.company = next.company;
-  if (language && language !== welcomeLanguage(current?.language)) patch.language = language; // 'de-AT' left as Deutsch stays 'de-AT'
   return Object.keys(patch).length ? patch : undefined;
 }
 
 /**
  * 08.12.2026 (task 3.1.83): what the About card shows before the person chooses. Only a company in its first ever run
- * gets Secure and an unticked "Public library". The settings cannot tell: every read is filled with the defaults
- * (Trust AI, publish on), and those stay as they are, so an update changes no company. A company that ran before – its
- * first run is completed, or, after "Set up team again" cleared that flag, some chat has a line – sees what is in force.
+ * gets Secure preselected. "Public library" is ticked there too (CEO 14.12.2026: it should be on by default, as the
+ * setting's own default is). The settings cannot tell a first run: every read is filled with the defaults (Trust AI,
+ * publish on), and those stay as they are, so an update changes no company. A company that ran before – its first run is
+ * completed, or, after "Set up team again" cleared that flag, some chat has a line – sees what is in force.
  */
 export function aboutDefaults(
   settings: Pick<Settings, 'onboarding' | 'security' | 'library'> | null | undefined,
   chats: readonly { lastMessageAt?: number }[],
 ): { mode: SecurityMode; share: boolean } {
-  return ranBefore(settings, chats) ? { mode: securityOf(settings ?? undefined).mode, share: settings?.library?.publish !== false } : { mode: 'secure', share: false };
+  return ranBefore(settings, chats) ? { mode: securityOf(settings ?? undefined).mode, share: settings?.library?.publish !== false } : { mode: 'secure', share: true };
 }
 
 /** A company that ran before: its first run is completed, or some chat has a line (aboutDefaults). */

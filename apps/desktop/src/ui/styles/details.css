@@ -4,6 +4,10 @@
 
 .chat-details { display: flex; flex-direction: column; padding: 12px var(--panel-x, 16px) 28px; container-type: inline-size; } /* the side panels' one inset (chat.css .chat-panel) */
 
+.group-info-header { display: grid; justify-items: center; gap: 8px; padding: 16px 0; text-align: center; }
+.group-info-header h2 { min-width: 0; margin: 0; font-size: calc(20px * var(--ui-text, 1)); line-height: 1.25; overflow-wrap: anywhere; }
+.group-info-header p { margin: 0; color: var(--muted); }
+
 /* search */
 .details-search {
   display: flex; align-items: center; gap: 8px; height: 34px; margin-bottom: 4px; padding: 0 10px;
@@ -40,16 +44,6 @@
 .details-member-role { max-width: 100%; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .details-picker-list { max-height: 300px; overflow-y: auto; }
 .details-picker .menu-search { margin-bottom: 6px; }
-
-/* schedules */
-.details-schedules { margin: 0; padding: 0; list-style: none; }
-.details-schedule { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 0; }
-.details-schedule > .icon { flex: none; color: var(--secondary); opacity: .8; }
-.details-schedule-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
-.details-schedule-title { overflow: hidden; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
-.details-schedule-meta { overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
-.details-schedule.is-paused .details-schedule-title { color: var(--secondary); }
-.details-schedule .switch { flex: none; }
 
 /* message hits */
 .details-hits { margin: 0; padding: 0; list-style: none; }

@@ -1,8 +1,7 @@
-﻿// Skill tools: knowledge.find lists skills and knowledge.open loads one (find.ts); a skill is a plain folder with SKILL.md
+// Skill tools: knowledge.find lists skills and knowledge.open loads one (find.ts); a skill is a plain folder with SKILL.md
 // (skills/service.ts) an agent may also write or change like any file.
 // Owns: skills.save (its security need: over a shared skill, setup for that folder; with the skill's modes; main: true writes one of the agent's own main skills; a built-in name becomes
-// an own copy; from: a public library entry's files written beside it and derived-from "library:<id>@<version>" recorded) and
-// loadedSkillText (a skill's text as the subconscious's own skill opener gives it).
+// an own copy; from: a public library entry's files written beside it and derived-from "library:<id>@<version>" recorded).
 // 04.12.2026: from: carries documents only; scripts and code only with scripts: true (the gate's setup, each file's sha256
 // answered, what was left out always listed – keepFiles); a library skill's own front matter is never written; the entry
 // counts as "used" for the later rating (library/used.ts).
@@ -19,7 +18,6 @@ import { failure, json } from '../types.ts';
 import { skillInstallTool } from './skill-install.ts';
 import { defineTool, internal } from './util.ts';
 import { fallbackDescription, stripInvisible } from '../../../shared/text/external.ts';
-import { catalogChanged } from '../../knowledge/catalog.ts';
 import { entryVersion, isDocumentFile, type CatalogRow } from '../../../shared/model/library.ts';
 import { catalogEntry } from '../../library/catalog.ts';
 import { readText } from '../../library/hub.ts';
@@ -27,11 +25,6 @@ import { markUsed } from '../../library/used.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-
-/** A library skill's whole text – the subconscious's skill opener (subconscious/tools.ts). */
-export function loadedSkillText(skill: { info: SkillInfo; body: string }): string {
-  return `# Skill: ${skill.info.name}\n(folder: ${skill.info.path})\n\n${skill.body}`;
-}
 
 /**
  * The shared library folder a skills.save writes over – a skill of that name that is neither mine nor read-only, saved
@@ -96,7 +89,6 @@ const saveSkill = defineTool<{ name: string; description?: string; body: string;
     });
     const files = entry ? await keepFiles(entry.files, (file) => readText(entry, file), info.path, args.scripts === true) : undefined;
     if (entry) markUsed(ctx.services, ownerAgentId, entry.id);
-    catalogChanged(ctx.services);
     return json({
       ok: true, name: info.name, modes: info.modes, folder: info.path,
       ...(entry && files ? {

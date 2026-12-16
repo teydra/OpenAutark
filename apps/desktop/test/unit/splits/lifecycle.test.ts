@@ -13,7 +13,7 @@ import { CHAT, PARENT, part, splitAndEnd, world } from './fixture.ts';
 
 test('a group waits for the end of the turn that split, then its parts run on lanes', () => {
   const w = world({ ultra: true });
-  const view = w.splits.create(w.ctx(), { goal: 'Review the release', parts: [part('Tests'), part('Docs', { context: 'fork', model: 'cheap', effort: 'low' })] });
+  const view = w.splits.create(w.ctx(), { goal: 'Review the release', parts: [part('Tests'), part('Docs', { context: 'fork', model: 'codex:gpt-6.1-sol', effort: 'low' })] });
   assert.equal(view.status, 'pending');
   assert.equal(view.ultra, true, 'the person\'s latest message suggested Ultra');
   const plain = world().splits.create(w.ctx(), { goal: 'Plain', parts: [part('A')] });
@@ -34,7 +34,7 @@ test('a group waits for the end of the turn that split, then its parts run on la
   assert.equal(first.turn.context, 'brief', 'owner 15.11.2026: a part starts fresh from its brief unless it asks for fork');
   assert.equal(first.turn.firstTurn, true);
   assert.equal(first.turn.cwd, 'C:/work/repo', 'parts share the parent folder by default');
-  assert.deepEqual([second.turn.model, second.turn.effort, second.turn.context], ['cheap', 'low', 'fork']);
+  assert.deepEqual([second.turn.model, second.turn.effort, second.turn.context], ['codex:gpt-6.1-sol', 'low', 'fork']);
   assert.equal(first.notes[0].text, 'I have just split myself: this session starts fresh with my brief.\nMy part #1 of 2 – Tests\nDo tests.\nI bring back: a concise result my origin can merge');
   const running = w.splits.get(w.lanes.started[0])!;
   assert.equal(running.split.status, 'running');
@@ -43,13 +43,13 @@ test('a group waits for the end of the turn that split, then its parts run on la
   assert.equal(running.split.run?.status, 'running', 'the view joins the split run');
 });
 
-test('each part wakes its origin as it ends (one coalesced wake while unclaimed); settled once every part ended, cost summed', () => {
+test('notify parts wake their origin as they end (one coalesced wake while unclaimed); settled once every part ended, cost summed', () => {
   const w = world();
-  const groupId = splitAndEnd(w, [part('A'), part('B'), part('C')]);
+  const groupId = splitAndEnd(w, [part('A', { notify: true }), part('B', { notify: true }), part('C')]);
   const [a, b, c] = w.lanes.started;
   w.lanes.end(a, 'done', { answer: 'Result A', costUsd: 0.01 });
   w.lanes.end(b, 'failed', { error: 'The model refused.' });
-  assert.equal(w.wakes.list('ag_ava').length, 1, 'the first part to end wakes its origin at once (owner 13.11.2026)');
+  assert.equal(w.wakes.list('ag_ava').length, 1, 'both notify parts queue just one wake');
   const runC = w.lanes.end(c, 'done', { answer: 'Result C', costUsd: 0.02 });
   const wakes = w.wakes.list('ag_ava');
   assert.equal(wakes.length, 1, 'still one wake: unclaimed, the returns and the group end coalesce');

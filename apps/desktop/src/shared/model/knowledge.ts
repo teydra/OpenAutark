@@ -1,10 +1,9 @@
-// Knowledge model: bi-temporal memory items, skills and modes.
+// Knowledge model: memory notes, what a search finds, skills and modes.
 // Owns: shapes for what agents know and how they are configured for a kind of work.
 // Never: treats retrieved knowledge as an instruction or a permission (it is a hint).
 
 // 'mode' (CTX3): a mode's knowledge area (scopeId = mode key) – every agent reads it, tips prefer the turn's own mode.
-// 'reference' (F-52): a person's references (scopeId = subject: 'human' or a person's 'per_…') – no agent reads them through
-// knowledge search, tips or pins; runtime/references/* checks its own per-principal rights.
+// 'reference': a person's own words, reasons and corrections (scopeId = 'human' or a person's 'per_…'); every agent finds them.
 export type KnowledgeScope = 'global' | 'space' | 'agent' | 'conversation' | 'website' | 'app' | 'mode' | 'reference';
 
 export type KnowledgeKind =
@@ -14,7 +13,7 @@ export type KnowledgeKind =
   | 'procedure' // a reusable way of doing something (may become a skill)
   | 'plan' // explicit project knowledge / plans
   | 'note' // free note
-  | 'reference'; // F-52: a person's words, reasons or corrections (scope 'reference', runtime/references/*)
+  | 'reference'; // a person's words, reasons or corrections
 
 export interface KnowledgeSource {
   kind: 'user' | 'message' | 'run' | 'web' | 'file' | 'agent' | 'import';
@@ -38,26 +37,7 @@ export interface KnowledgeItem {
   validFrom?: number; // world time the fact starts being true
   validTo?: number; // world time it stops being true
   recordedAt: number; // when we learned it
-  expiredAt?: number; // when a correction superseded it (row kept for history)
-  supersedes?: string; // id of the item this one corrected
   createdBy: string;
-  uses: number;
-  lastUsedAt?: number;
-}
-
-export interface KnowledgeQuery {
-  text: string;
-  agentId?: string; // limits to what this agent may see (global + its space + own + its chats)
-  conversationId?: string;
-  /** The memory folders searched, as the caller names them ("company", "memory/company/kunden"); '' or "memory" = the whole tree. Overrides agentId's folders. */
-  folders?: string[];
-  scopes?: KnowledgeScope[];
-  kinds?: KnowledgeKind[];
-  at?: number; // validity time, default now
-  includeExpired?: boolean;
-  limit?: number;
-  /** B-044: only items saved before this time (Settings › Knowledge "Older than"). */
-  before?: number;
 }
 
 /** Filter of the paged knowledge list (current rows only, newest first). */
@@ -72,12 +52,22 @@ export interface KnowledgeListFilter {
   before?: number;
 }
 
-export interface KnowledgeHit {
-  item: KnowledgeItem;
+/** Who searches: the agent, and the chat it is in. */
+export interface SearchBy {
+  agentId: string;
+  conversationId?: string;
+}
+
+/** One find of the one search (runtime/knowledge/search.ts); knowledge.open opens its id. */
+export interface SearchHit {
+  id: string;
+  kind: 'note' | 'skill' | 'document' | 'secret' | 'chat' | 'turn';
+  title: string;
+  /** Its summary line, or the words around the match. */
+  line: string;
+  /** When it was written. */
+  when?: number;
   score: number;
-  why: string; // short reason ("matches 'YouTube upload' · 3 weeks old")
-  /** B-044 (knowledge.search rank: true, runtime/find/rank-hits.ts): the decision model that put this hit first – its display name. */
-  rankedBy?: string;
 }
 
 /** A skill in the agentskills.io format (SKILL.md with name + description front matter). */
@@ -170,12 +160,4 @@ export interface ModeSaveResult {
 /** Addition (CTX5, merged here by CTX3): `kinds` narrows the list to several kinds. */
 export interface KnowledgeListFilter {
   kinds?: readonly string[];
-}
-
-/**
- * Addition (CTX3): merged into KnowledgeQuery above – `mode` keeps, of the modes' knowledge areas,
- * only that mode's ('' keeps none); other scopes are not affected. Absent = every area the ACL admits.
- */
-export interface KnowledgeQuery {
-  mode?: string;
 }

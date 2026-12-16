@@ -2,17 +2,18 @@
 // (one line on its folder, then my whole standing text: the file without its comments – my role, what I have here – and
 // after it the shipped standard's "# How I work" of my kind – read here, every time, org/standard.ts – unless the file
 // has its own, which then stands there instead); (3) "## My environment" (environment.ts);
-// (4) "## Skills" (skills.md and my main skills); (5) "## More tools": a shortlist of tools my mode offers beyond the engine's
-// direct ones, one line each (tools-meta.ts moreToolsSection); (6) "## Rich answers" (shared/blocks/prompt.ts); (7) the
+// (4) "## Skills" (skills.md and my main skills); (5) "## More tools": one line on the kinds of tools tools.find reaches
+// beyond the direct ones (tools-meta.ts moreToolsSection); (6) "## Rich answers" (shared/blocks/prompt.ts); (7) the
 // mode; (8) "## What <the person> and I agreed": the security mode and its texts (owner 19.11.2026,
 // security/agreements.ts – the texts are files, security/topics.ts); (9) last, "## From <the person>": the agent's
 // HUMAN.md (agent-core/human.ts – owner 15.11.2026: the person's lines, "unten angehängt"); the person and the agent
 // change it, no update does. The mode is always the agent's own (agents/turn-prepare.ts).
 // Nothing here moves by itself: it changes only with the agent's or the person's own act (SYSTEM.md, settings, org,
-// mode, skills index empty ↔ not, a learned tool at a fresh session) or with this PC or app version. What follows the
+// mode, skills index empty ↔ not) or with this PC or app version. What follows the
 // tools that can work here (`offered`, the More-tools list – tools/registry.ts) moves also when a phone is paired or
 // unpaired, adb is installed on this PC, or an embedding model becomes able to serve or stops – never with a cable.
-// The text knows no model tier: the rich-answer line is 'lite' only for a local model (the one tier that runs elsewhere),
+// The text knows no model tier: the rich-answer line is 'lite' only for a model that runs on the person's own machine
+// (runsHere – its account, not the catalog tier),
 // so a turn that moves between small, strong and frontier models keeps the same text (S2 17.11.2026).
 // Each section has a fixed name (stableSections): a resumed session keeps the text it started with, and only a section that
 // changed reaches it, as changed lines in its live block (agents/volatile-delta.ts stableDelta).
@@ -38,10 +39,11 @@ import { standardHow } from '../org/standard.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { environmentSection, languageName, offeredTools } from './environment.ts';
 import { moreToolsSection } from '../tools/builtin/tools-meta.ts';
+import { runsHere } from './lean.ts';
 import { offeredTools as engineTools } from '../agents/session-key.ts';
 import path from 'node:path';
 import { SECURITY_DIR, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
-import { aiOf, securityOf } from '../../shared/model/system.ts';
+import { securityOf } from '../../shared/model/system.ts';
 import { securityTopics } from '../security/topics.ts';
 import { agreementsSection } from '../security/agreements.ts';
 
@@ -87,14 +89,14 @@ export function identityValues(services: RuntimeServices, agent: Agent): Record<
 }
 
 /**
- * Block-prompt options: 'lite' only for a local model, 'full' (mini-apps included) for every other, and the ui.help tool
+ * Block-prompt options: 'lite' only when the turn's account runs its model on this PC (runsHere, the same decision as the lean
+ * standing text – never the catalog tier, which says what kind of model it is, not where it runs), 'full' (mini-apps included) for every other, and the ui.help tool
  * under the name engines see – only when this agent's mode really offers it (the same rule as the turn's tool offer), so
  * the prompt never names a missing tool.
  */
 export function blockOptions(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision }): PromptOptions {
-  const tier = safe(() => services.catalog.get(input.route.modelId)?.tier, undefined);
   const offered = safe(() => services.tools.specsFor(input.agent, input.mode).some((spec) => spec.name === UI_HELP_TOOL), false);
-  return { tier: tier === 'local' ? 'lite' : 'full', ...(offered ? { helpTool: toWireName(UI_HELP_TOOL) } : {}) };
+  return { tier: runsHere(services.accounts, input.route.accountId) ? 'lite' : 'full', ...(offered ? { helpTool: toWireName(UI_HELP_TOOL) } : {}) };
 }
 
 /** Mode instructions without a leading "# <Mode> mode" heading (the section has its own). */
@@ -142,11 +144,10 @@ export function humanSection(services: RuntimeServices, agent: Agent, name: stri
 
 /**
  * KI-Texte 02.12.2026: "## Language" – the language agreement (prompts/language.md: my own copy, the company's, else the
- * standard of the variant Settings › AI chose – the team writes in the person's language, or English inside the team).
+ * standard – CEO 14.12.2026, English only: English inside the team, with the person their language).
  */
-export function languageSection(services: RuntimeServices, templates: PromptTemplates, agent: Agent, values: Readonly<Record<string, string>>): string {
-  const variant = safe(() => (aiOf(services.settings.get()).language === 'english' ? 'english' : undefined), undefined);
-  const text = safe(() => templates.renderText('language', values, { agentId: agent.id, ...(variant ? { variant } : {}) }), '');
+export function languageSection(templates: PromptTemplates, agent: Agent, values: Readonly<Record<string, string>>): string {
+  const text = safe(() => templates.renderText('language', values, { agentId: agent.id }), '');
   return text ? ['## Language', text].join('\n') : '';
 }
 
@@ -173,13 +174,13 @@ export function systemMdText(services: RuntimeServices, templates: Pick<PromptTe
 }
 
 /**
- * Owner 07.12.2026: the company's own lines on how agents work (Settings › AI, the company's copy of the text company-how
+ * Owner 07.12.2026: the company's own lines on how agents work (the company's copy of the text company-how
  * at <data>/prompts/company-how.md) – under "# How I work", the standard's or the agent's own, for every agent; they add
  * to it, so the standard keeps coming with updates. Its standard is empty: '' when the company wrote none.
  */
 export function companyHow(templates: Pick<PromptTemplates, 'renderText'>, values: Readonly<Record<string, string>>): string {
   const text = safe(() => templates.renderText('company-how', values), '');
-  return text ? [`## How we work here (${values.user_name || 'the person'}, Settings › AI)`, text].join('\n') : '';
+  return text ? [`## How we work here (${values.user_name || 'the person'})`, text].join('\n') : '';
 }
 
 /** One section of the stable prompt under its fixed name (identity, system-md, environment, skills, more-tools, rich-answers, mode, security, human). */
@@ -200,7 +201,7 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
     { name: 'rich-answers', text: blockLine(blockOptions(services, { agent, mode, route })) }, // one line; the quick reference is ui.help "blocks"
     { name: 'mode', text: modeSection(mode) },
     { name: 'security', text: securitySection(services, values.user_name, agent.id) }, // owner 19.11.2026: Trust AI mode or Secure mode
-    { name: 'language', text: languageSection(services, templates, agent, values) }, // KI-Texte 02.12.2026: how the team writes
+    { name: 'language', text: languageSection(templates, agent, values) }, // KI-Texte 02.12.2026: how the team writes
     { name: 'human', text: humanSection(services, agent, values.user_name) }, // owner 15.11.2026: the person's own lines stand last
   ];
   return sections.filter((section) => section.text.trim());

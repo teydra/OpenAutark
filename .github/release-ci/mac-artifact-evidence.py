@@ -58,7 +58,7 @@ def verify(artifact, *, repository, repository_id, run_id, workflow_head_sha,
 
 
 def verify_metadata(artifact, *, repository, repository_id, run_id, workflow_head_sha,
-                    source_sha, upload_id, upload_digest):
+                    source_sha, upload_id, upload_digest, sealed=False):
     """Validate API evidence before any archive bytes are requested."""
     # Reuse the metadata portion of verify without touching a filesystem.
     def req(ok, message):
@@ -70,7 +70,9 @@ def verify_metadata(artifact, *, repository, repository_id, run_id, workflow_hea
     req(isinstance(artifact, dict) and type(artifact.get('size_in_bytes')) is int and 0 < artifact['size_in_bytes'] <= MAX_ARCHIVE_BYTES, 'invalid artifact size')
     run = artifact.get('workflow_run')
     req(isinstance(run, dict) and type(artifact.get('id')) is int and artifact['id'] == upload_id, 'artifact id mismatch')
-    req(artifact.get('name') == f'mac-staging-{run_id}-1-{source_sha}' and artifact.get('expired') is False and artifact.get('digest') == upload_digest, 'artifact metadata mismatch')
+    req(type(sealed) is bool, 'invalid artifact schema')
+    prefix = 'mac-sealed' if sealed else 'mac-staging'
+    req(artifact.get('name') == f'{prefix}-{run_id}-1-{source_sha}' and artifact.get('expired') is False and artifact.get('digest') == upload_digest, 'artifact metadata mismatch')
     req(type(run.get('id')) is int and run['id'] == run_id and type(run.get('repository_id')) is int and run['repository_id'] == repository_id and type(run.get('head_repository_id')) is int and run['head_repository_id'] == repository_id and run.get('head_branch') == 'main' and run.get('head_sha') == workflow_head_sha, 'artifact workflow context mismatch')
 
 def authenticated_size(artifact):

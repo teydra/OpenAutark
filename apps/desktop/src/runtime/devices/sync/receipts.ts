@@ -1,14 +1,14 @@
-// The delivery receipt of a chat line (identity-sync §3.5, P6; owner: "the vector is the receipt – no timeouts, no 'not
-// sent'"): a line is on device n when device n's version vector holds the stamp of the line's newest change (vector.ts).
-// For the chat's ticks (ui/chat/receipts.ts): per line the other devices that hold it (by name) and the members whose
-// device holds it – an agent where it runs (its home device; none = this device, which holds every line it shows), a
-// person on any of their devices. Read from this device's own store only (sync_units, sync_seen, the numbers lists).
-// Owns: that reading. Never: guesses – a device whose vector is not known here does not count.
+// The delivery receipt of a chat line: a line is on device n when n has asked for what comes after it (kv 'sync.has',
+// pull.ts) – no timeouts, no 'not sent'. For the chat's ticks (ui/chat/receipts.ts): per line the other devices that hold
+// it (by name) and the members whose device holds it – an agent where it runs (its home device; none = this device, which
+// holds every line it shows), a person on any of their devices. Read from this device's own store only.
+// Owns: that reading. Never: guesses – a device whose position is not known here does not count.
 
 import type { RuntimeServices } from '../../contracts.ts';
 import { DevicesRepo } from '../repo.ts';
-import { Units } from './units.ts';
-import { Vectors } from './vector.ts';
+import { KvRepo } from '../../store/kv.ts';
+import { Feed } from './feed.ts';
+import { HAS_NS, type Has } from './pull.ts';
 
 /** What the ticks read of one line: the devices (names) that hold it besides this one, and the members it reached. */
 export interface LineReceipt { on: string[]; members: string[] }
@@ -20,10 +20,11 @@ export function lineReceipts(s: Pick<RuntimeServices, 'db' | 'org' | 'numbers'>,
   const numbers = s.numbers;
   const me = numbers?.self();
   if (!numbers || !me) return {};
-  const units = new Units(s.db);
-  const vectors = new Vectors(s.db);
+  const feed = new Feed(s.db, () => 0);
+  const kv = new KvRepo(s.db);
   const devices = numbers.devices().filter((device) => device.n !== me.device);
   const repo = new DevicesRepo(s.db);
+  const taken = new Map(devices.map((device) => [device.n, kv.get<Has>(HAS_NS, String(device.n))?.after ?? 0]));
   /** An agent's home device by its number (the mesh knows devices by their key until P4 numbers them everywhere). */
   const numberOf = (meshId: string): number | undefined => { const key = repo.get(meshId)?.publicKey; return key ? numbers.deviceByKey(key)?.n : undefined; };
   const members = s.db.all<{ member_id: string; kind: string }>('SELECT member_id, kind FROM members WHERE conversation_id = ? AND left_at IS NULL', [conversationId]);
@@ -38,9 +39,9 @@ export function lineReceipts(s: Pick<RuntimeServices, 'db' | 'org' | 'numbers'>,
   }
   const out: Record<string, LineReceipt> = {};
   for (const id of ids.slice(0, MAX_LINES)) {
-    const version = units.get('messages', id);
-    if (!version || version.gone || !s.db.get('SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?', [id, conversationId])) continue; // only this chat's own lines
-    const holds = new Set(devices.filter((device) => vectors.holds(device.n, version.v)).map((device) => device.n));
+    const line = feed.get('messages', id);
+    if (!line || line.gone || !s.db.get('SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?', [id, conversationId])) continue; // only this chat's own lines
+    const holds = new Set(devices.filter((device) => taken.get(device.n)! >= line.seq).map((device) => device.n));
     const reached = members.filter((member) => {
       if (member.kind === 'agent') {
         const n = pcOf.get(member.member_id);

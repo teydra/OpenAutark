@@ -2,6 +2,7 @@
 // A notification channel gets the notification's id, the same on every one of the owner's PCs that pushes it.
 // Owns: interface shapes only. Keep methods few and meaningful; add, never silently change.
 
+import type { RunInitiatorCandidate } from './wakes.ts';
 import type { Guest, GuestCall, ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
@@ -19,6 +20,8 @@ export interface SpendLedger {
 
 export interface SecretService {
   list(): SecretInfo[];
+  /** Synchronous presence check for a standalone token slot. No decryption or use recorded. */
+  hasToken(id: string): boolean;
   /**
    * X05: `groupId` + `field` add a field to a group. Every secret is for every agent.
    * `description` is the secret's purpose; `createdBy` the agent that stores a new one (browser.save_secret,
@@ -26,8 +29,9 @@ export interface SecretService {
    * from – provenance only, never a restriction; kept on edits. Owner 29.10.2026 (a catalog like a skill): `route`
    * the catalog area (absent: kept, or chosen automatically – autoSecretRoute), `tags` usage tags (information only).
    * There is no site restriction of any kind: nobody – neither the app nor the person – ties a secret to sites.
+   * In-process renewal uses `updateOnly` to replace an existing standalone entry without ever creating one.
    */
-  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }): Promise<SecretInfo>;
+  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }, options?: { updateOnly: true }): Promise<SecretInfo>;
   remove(id: string): void;
   /**
    * Decrypts for in-process use by a tool at the last moment; never logged. Owner 29.10.2026: a secret works everywhere – any site, command, header or app; `domain` (where it
@@ -79,7 +83,7 @@ export interface ToolRegistry {
    * offered directly – the mode's core set (tools/core-sets.ts), the `learned` tools and tools.find / tools.call –
    * out of specsFor (same order). Everything else in specsFor stays reachable through tools.call.
    */
-  offerFor?(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }, learned?: readonly string[]): ToolSpec[];
+  offerFor?(agent: Agent, mode: ModeInfo, engine: { ownTools: boolean; via: 'mcp' | 'native' }): ToolSpec[];
   get(name: string): ToolDef | undefined;
   /** Validates args, executes (locally or on a device), journals the call. */
   call(name: string, args: unknown, ctx: Omit<ToolContext, 'services'>, callId: string): Promise<ToolOutput>;
@@ -155,7 +159,7 @@ export interface NotificationService {
 }
 
 export interface RunJournal {
-  start(run: Omit<Run, 'status' | 'startedAt'>): Run;
+  start(run: Omit<Run, 'status' | 'startedAt'>, candidate?: RunInitiatorCandidate): Run;
   /** Einfach-Runde 2, point 24 (addition; optional so simple fakes stay valid): the run that journals a guest's tool calls
    *  (tools/guest.ts) – written 'done', never 'running'; its id again returns it. */
   guestRun?(run: Omit<Run, 'status' | 'startedAt' | 'endedAt'>): Run;

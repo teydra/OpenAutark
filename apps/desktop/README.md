@@ -13,6 +13,12 @@ The runtime keeps everything in one data folder `<data>` and an SQLite database.
 
 The README in the data folder lists every file and what editing it changes. The AI changes the app by editing these files (skills `app-settings`, `app-look`, `connect-apps`) or through the running app: `wf call <method>` (`npm run wf -- call <method>` in the source tree) or `POST /rpc` with the token from `runtime.json` ([EXTERNAL_PROTOCOL](../../docs/EXTERNAL_PROTOCOL.md)).
 
+## Sensitive recovery export
+
+In repair mode, only the owner can use **Export my data**. This saves a raw `Autark-data-*.zip` in Downloads. The ZIP preserves the database, write-ahead log (WAL) and safety copies, which can identify who initiated runs. Portable backups and company exports clear run attribution from the copied database.
+
+Keep the ZIP private. Use the separate redacted diagnostics report for support.
+
 ## Settings
 
 One page with five groups: **Models** (the plans found on this PC, plus four fixed buttons: Claude plan, Codex plan, API key, Local server), **Abilities** (what the AI can see, hear and make, each with a one-line explanation and "Set up with AI"), **Voice**, **Devices** (Remote ID, phone QR code, PCs on the network, connect by Remote ID or address as CEO or employee) and **Advanced** (open the data folder or `settings.json`, version and update, back up and restore, start with Windows). Everything else is done by telling the AI.

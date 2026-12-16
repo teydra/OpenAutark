@@ -22,10 +22,10 @@ import { isSettingsSection, isStoredVoiceName, unknownKeys } from '../../setting
 /** The keys each section carries as one unit – what PCs since 0.3.13 send in it (frozen 22.11.2026: never changed). */
 const BASE: Readonly<Record<string, readonly string[]>> = {
   profile: ['name', 'company', 'avatarFileId', 'language', 'timezone'],
-  preferences: ['theme', 'enterSends', 'openAtLogin', 'autoDownloadUpdates'],
+  preferences: ['theme', 'enterSends', 'openAtLogin'],
   notifications: ['enabled', 'sound', 'quietHours', 'pushFor'],
   voice: ['ttsVoice', 'vocabulary', 'realtime', 'talker', 'localStt', 'localTts'],
-  routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'embeddings', 'costMode', 'allowPaidFallback'],
+  routing: ['work', 'decision', 'voice', 'stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'costMode', 'allowPaidFallback'],
   day: ['workStart', 'workEnd', 'bufferMin', 'planAt', 'aiHelps'],
   calendar: ['googleClientId', 'googleSecretId'],
   lifecycle: ['retention'],
@@ -42,6 +42,7 @@ const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security
 /** Keys of a travelling section that stay on each PC. */
 const LOCAL_KEYS: ReadonlySet<string> = new Set([
   'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth', 'preferences.memoryAwareTurns',
+  'preferences.relistCodexOnQuickRestart',
   'calls.audioPort', 'calls.audioPortNumber', 'calls.phone',
 ]);
 export const FREE: ReadonlySet<string> = new Set(SECTIONS.filter((section) => section.free).map((section) => section.key));

@@ -256,8 +256,6 @@ test('PWA on a phone-sized browser: the own token, the task lists, chat, badge, 
   await page.keyboard.press('Escape');
   await plus.waitFor({ state: 'detached' });
 
-  await page.locator('.composer-actions .model-chip').tap();
-  await page.getByRole('menu', { name: 'Model' }).waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.composer-actions .permission-chip').count(), 0, 'no permission chip');
   await delay(800); // answers of calls the tour started
@@ -301,7 +299,7 @@ test('PWA on a phone-sized browser: the own token, the task lists, chat, badge, 
   // one calm status line says the PC is away; no read-only screen, no Forget.
   await item(note).waitFor({ timeout: 30_000 });
   assert.equal(await item(choice).count(), 0, 'the answered item is not in the offline copy');
-  assert.equal(await page.locator('.mobile-shell .tab-bar .tab').count(), 3, 'the three tabs stay (Tasks · Chats · Team)');
+  assert.deepEqual(await page.locator('.mobile-shell .tab-bar .tab-label').allTextContents(), ['Tasks', 'Chats', 'Meetings'], 'the primary tabs stay available offline');
   const line = page.locator('.status-note[data-notice="connection"]');
   await line.waitFor({ timeout: 30_000 });
   assert.match(await line.locator('.status-text').textContent(), /not reachable · reconnecting by itself · as of /);

@@ -81,7 +81,7 @@ test('router: old stored chat values do not make specialists routable', async ()
   // Only specialists connected: still a clear error.
   h.engine('openai').lists.set('openai', [listed('whisper-1'), listed('gpt-image-1')]);
   await h.catalog.refresh({ force: true });
-  await assert.rejects(h.router.route({ agent: agent('ag_1'), mode: mode('chat') }), (error: unknown) => error instanceof WorkforceError && /suitable for/.test(error.message));
+  await assert.rejects(h.router.route({ agent: agent('ag_1'), mode: mode('chat') }), (error: unknown) => error instanceof WorkforceError && /No model is connected/.test(error.message));
 });
 
 test('automatic speech-to-text pick: free server before an API key, keys only as spill-over', async () => {

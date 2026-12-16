@@ -1,11 +1,10 @@
-// Electron window check of the one switch "Live voice with my ChatGPT plan" (Account.planVoice, calls rebuilt P4b; 07.12.2026
-// Stanislaus: switchable at setup, and again when a plan is added later). Three places, one switch and one value:
-//   * the first run's AI card: a Codex plan row shows it – visible, not hidden like the card's other switches –, off by
-//     default, with its one line (voice limit, unofficial); a Claude plan row has none; a tap asks
-//     accounts.update {planVoice: true} and the row shows it on;
+// Electron window check of the one switch "Live voice with my ChatGPT plan" (Account.planVoice, calls rebuilt P4b). It stands
+// in Settings › Models only (ui/settings/CallVoice.tsx), one per ChatGPT plan login – not on the account rows any more:
+//   * the first run's AI card and Settings › Models show the plan rows without it;
+//   * Settings › Models: a Codex plan has its row with the switch and its one line (voice limit, unofficial); a Claude plan has
+//     none; a tap asks accounts.update {planVoice: true} and the row shows it on; a second tap turns it off again;
 //   * a Codex plan added later (its account event, as after "Add another account" or the Codex plan button): its row
-//     comes with the switch, off;
-//   * Settings › Models: the same rows show the same values (the first plan on, the new one off); a tap turns it off again.
+//     comes with the switch, off, and the first keeps its choice.
 // The demo engine has no plan accounts, so accounts.list / detect / running / update are answered from a small in-page
 // state (as accounts-view-window.test.mjs does); nothing reaches a provider. Screenshots: PC and phone width, light and dark.
 // Run: npm run build && node --test test/ui/plan-voice-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
@@ -23,7 +22,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 const LABEL = 'Live voice with my ChatGPT plan';
-const HINT = /^Calls use your ChatGPT plan's voice limit\. Unofficial – OpenAI does not offer this; it may stop working any day\.$/;
+const HINT = /Calls use your ChatGPT plan's voice limit\. Unofficial – OpenAI does not offer this; it may stop working any day\.$/;
 
 /** Page init script: one Codex plan and one Claude plan (made-up e-mails); window.__wfVoice.calls records the updates, add() brings a new plan. */
 const FAKE = `(() => {
@@ -65,7 +64,7 @@ const FAKE = `(() => {
   };
 })();`;
 
-test('"Live voice with my ChatGPT plan": at setup, on a plan added later, and in Settings › Models – one switch, off by default', { timeout: 300_000 }, async (t) => {
+test('"Live voice with my ChatGPT plan": one switch per ChatGPT plan in Settings › Models, also on a plan added later; none on the account rows', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-plan-voice-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -108,50 +107,48 @@ test('"Live voice with my ChatGPT plan": at setup, on a plan added later, and in
   await page.locator('button.first-run-choice', { hasText: 'Set up my team' }).click();
   const ai = page.locator('.first-run-card[data-card="first-run-ai"]');
   await ai.waitFor({ timeout: 15_000 });
-  const setupCodex = ai.locator('.account-row.provider-codex').first();
-  await setupCodex.waitFor({ timeout: 15_000 });
-  const setupVoice = setupCodex.locator('.account-voice');
-  assert.ok(await setupVoice.isVisible(), 'the switch shows at setup');
-  assert.equal(await setupCodex.locator('.account-share').isVisible(), false, 'the "all PCs" switch stays out of the first run');
-  assert.equal((await setupVoice.locator('.account-share-switch > span').textContent())?.trim(), LABEL);
-  assert.match((await setupVoice.locator('.account-share-hint').textContent())?.trim() ?? '', HINT);
-  assert.equal(await switchOf(ai, 'Codex').getAttribute('aria-checked'), 'false', 'off until the person turns it on');
-  assert.equal(await ai.locator('.account-row.provider-claude .account-voice').count(), 0, 'only a Codex plan can speak in calls');
-  await shot(ai, 'setup-pc-voice-off');
-  await switchOf(ai, 'Codex').click();
+  await ai.locator('.account-row.provider-codex').first().waitFor({ timeout: 15_000 });
+  assert.equal(await ai.getByRole('switch', { name: /Live voice/ }).count(), 0, 'the voice switch lives in Settings › Models, not on the setup card');
+
+  // 2. Settings › Models: the plan rows carry no voice switch either.
+  await page.evaluate(() => { location.hash = '#/settings/models'; });
+  const models = page.locator('#settings-models');
+  await models.locator('.account-row.provider-codex').first().waitFor({ timeout: 15_000 });
+  assert.equal(await models.locator('.account-row').getByRole('switch', { name: /Live voice/ }).count(), 0, 'the voice switch lives in Settings › Models, not on the account row');
+
+  // 3. Settings › Models: the Codex plan's switch, off until the person turns it on (the fake account carries no planVoice).
+  await page.evaluate(() => { location.hash = '#/settings/models'; });
+  const calling = page.locator('.settings-content[data-section="models"]');
+  await calling.waitFor({ timeout: 15_000 });
+  const rowOf = (label) => calling.locator('.set-row', { has: switchOf(page, label) });
+  await switchOf(calling, 'Codex').waitFor({ timeout: 10_000 });
+  assert.equal((await rowOf('Codex').locator('.set-row-label').textContent())?.trim(), LABEL);
+  const hint = (await rowOf('Codex').locator('.set-row-hint').textContent())?.trim() ?? '';
+  assert.match(hint, HINT);
+  assert.match(hint, /ava@example\.org/, 'the row says which login it is');
+  assert.equal(await switchOf(calling, 'Codex').getAttribute('aria-checked'), 'false', 'the switch shows the account\'s value – off for this fake plan');
+  assert.equal(await calling.getByRole('switch', { name: /Live voice/ }).count(), 1, 'only a Codex plan can speak in calls');
+  await shot(calling, 'calls-pc-voice-off');
+  await switchOf(calling, 'Codex').click();
   await waitChecked('Codex', true);
   assert.deepEqual(await calls(), [{ method: 'accounts.update', params: { id: 'acc-codex', planVoice: true } }]);
-  await shot(ai, 'setup-pc-voice-on');
-  await size(420, 860);
-  await setupCodex.scrollIntoViewIfNeeded();
-  await shot(setupCodex, 'setup-phone-voice-on');
-  await size(1280, 900);
+  await shot(calling, 'calls-pc-voice-on');
 
-  // 2. A Codex plan added later: its row comes with the switch, off.
+  // 4. A Codex plan added later: its row comes with the switch, off; the first keeps its choice.
   await page.evaluate(() => window.__wfVoice.add());
-  await switchOf(ai, 'Codex 2').waitFor({ timeout: 10_000 });
-  assert.equal(await switchOf(ai, 'Codex 2').getAttribute('aria-checked'), 'false', 'a new plan starts off');
-  assert.equal(await switchOf(ai, 'Codex').getAttribute('aria-checked'), 'true', 'the first keeps its choice');
-  await shot(ai.locator('.account-row.provider-codex').nth(1), 'added-pc-voice-off');
+  await switchOf(calling, 'Codex 2').waitFor({ timeout: 10_000 });
+  assert.equal(await switchOf(calling, 'Codex 2').getAttribute('aria-checked'), 'false', 'the later plan shows its own value – off');
+  assert.equal(await switchOf(calling, 'Codex').getAttribute('aria-checked'), 'true', 'the first keeps its choice');
+  await shot(calling, 'added-pc-voice-off');
 
-  // 3. Settings › Models: the same rows, the same values; a tap turns it off again.
-  await page.evaluate(() => { location.hash = '#/settings/models'; });
-  const group = page.locator('#settings-models');
-  const codex = group.locator('.account-row.provider-codex').first();
-  await codex.waitFor({ timeout: 15_000 });
-  const toggle = switchOf(group, 'Codex');
-  if (!(await toggle.isVisible().catch(() => false))) await codex.locator('.set-row-label').first().click(); // the row's details open
-  await toggle.waitFor({ timeout: 10_000 });
-  assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'Settings shows what setup chose');
-  assert.equal(await switchOf(group, 'Codex 2').getAttribute('aria-checked'), 'false');
-  assert.equal(await group.locator('.account-row.provider-claude .account-voice').count(), 0);
-  await shot(codex, 'settings-pc-voice-on');
-  await toggle.click();
+  // 5. A second tap turns it off again; at phone width the row still shows.
+  await switchOf(calling, 'Codex').click();
   await waitChecked('Codex', false);
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-codex', planVoice: false } });
   await size(420, 860);
-  await codex.scrollIntoViewIfNeeded();
-  await shot(codex, 'settings-phone-voice-off');
+  await switchOf(calling, 'Codex').scrollIntoViewIfNeeded();
+  assert.ok(await switchOf(calling, 'Codex').isVisible(), 'the switch shows at phone width');
+  await shot(rowOf('Codex'), 'calls-phone-voice-off');
   t.diagnostic(`screenshots: ${shots}`);
   assert.deepEqual(errors, [], 'no renderer errors');
 });

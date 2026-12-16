@@ -10,7 +10,6 @@
 import type { EngineId, Effort } from '../../../shared/model/providers.ts';
 import type { EngineEvent, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
-import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
 import { HttpEngine, splitInput, type LoopStep } from './base.ts';
 import { HttpEngineError, postJson, readSse } from './common.ts';
@@ -137,12 +136,6 @@ export class OpenAiEngine extends HttpEngine {
       if (images.length) items.push({ role: 'user', content: [{ type: 'input_text', text: 'Images returned by the tool calls above:' }, ...images] });
     };
     const addUserText = (text: string) => { items.push({ role: 'user', content: [{ type: 'input_text', text }] }); }; // steering (base.ts)
-    const injectTrace = (calls: readonly TraceCall[]) => {
-      calls.forEach((call, index) => {
-        const id = traceCallId(input.runId, index);
-        items.push({ type: 'function_call', call_id: id, name: names.wire(call.tool), arguments: JSON.stringify(call.args) }, { type: 'function_call_output', call_id: id, output: call.output });
-      });
-    };
-    return { step, addResults, addUserText, injectTrace };
+    return { step, addResults, addUserText };
   }
 }

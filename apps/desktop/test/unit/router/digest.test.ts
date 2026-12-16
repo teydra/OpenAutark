@@ -11,7 +11,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { collectDigestInput, shared, DIGEST_LIMITS } from '../../../src/runtime/router/digest-input.ts';
 import { pictureText, startCompanyPicture, writeCompanyPicture, PICTURE_EVERY_MS, PICTURE_FIRST_MS, PICTURE_SYSTEM, type DigestDeps, type PictureAsk } from '../../../src/runtime/router/digest.ts';
-import { SchedulerImpl, type SchedulerDeps } from '../../../src/runtime/schedules/scheduler.ts';
+import { RuntimeClock, type ClockDeps } from '../../../src/runtime/wakes/clock.ts';
 import { readCompanyPicture } from '../../../src/runtime/router/picture.ts';
 import { formatPicture, loadPicture, parsePicture, pictureFile, PICTURE_MAX } from '../../../src/runtime/router/picture-file.ts';
 
@@ -288,7 +288,7 @@ test('the schedule: a job of the one timer – first when the last picture is as
   c.say('ch_one', 'human', 'work');
   const armed: Array<{ run: () => void; ms: number }> = [];
   const reported: Array<number | undefined> = [];
-  const scheduler = new SchedulerImpl({ db: c.deps.db, clock: c.deps.clock, wakes: { onChange: () => () => {}, dueAgents: () => [], dueBetween: () => [], nextDueAfter: () => undefined } } as unknown as SchedulerDeps,
+  const scheduler = new RuntimeClock({ clock: c.deps.clock, wakes: { onChange: () => () => {}, dueAgents: () => [], dueBetween: () => [], nextDueAfter: () => undefined } } as unknown as ClockDeps,
     { timers: { set: (run: () => void, ms: number) => armed.push({ run, ms }), clear: () => {} }, nextDue: { report: (at?: number) => reported.push(at) } });
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const fire = async () => { c.later(armed.at(-1)!.ms); armed.at(-1)!.run(); await settle(); };

@@ -26,10 +26,9 @@ public final class BubbleSettings extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        boolean german = UiLang.german(this);
         KeyguardManager keyguard = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
         if (keyguard != null && keyguard.isKeyguardLocked()) {
-            Toast.makeText(this, german ? "Entsperre das Handy, um das zu ändern." : "Unlock the phone to change this.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Unlock the phone to change this.", Toast.LENGTH_LONG).show();
             finish();
             return;
         }
@@ -39,16 +38,16 @@ public final class BubbleSettings extends Activity {
         int checked = 0;
         for (int i = 0; i < items.length; i++) {
             String value = BubbleLock.ORDER[i];
-            items[i] = BubbleLock.label(value, german) + "\n" + BubbleLock.explain(value, german);
+            items[i] = BubbleLock.label(value) + "\n" + BubbleLock.explain(value);
             if (value.equals(now)) checked = i;
         }
         dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(BubbleLock.title(german))
+                .setTitle(BubbleLock.title())
                 .setSingleChoiceItems(items, checked, (shown, which) -> {
                     place.edit().putString(BubbleLock.KEY, BubbleLock.ORDER[which]).putBoolean(BubbleLock.ASKED, true).apply();
                     shown.dismiss();
                 })
-                .setNegativeButton(german ? "Schließen" : "Close", (shown, which) -> shown.dismiss())
+                .setNegativeButton("Close", (shown, which) -> shown.dismiss())
                 .setOnDismissListener((shown) -> finish())
                 .create();
         dialog.show();

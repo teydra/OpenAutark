@@ -116,8 +116,6 @@ test('all S2 methods are registered once with the specified scopes', () => {
   const expected = [
     'accounts.list', 'accounts.detect', 'accounts.add', 'accounts.update', 'accounts.login', 'accounts.logout', 'accounts.remove', 'accounts.install',
     'accounts.loginCode', // B-091: the Claude page's code from the phone (handler: rpc/phone-access.test.ts)
-    'accounts.setupCredits', // 23.11.2026: "Let the AI set it up" for a plan's API credits (accounts/api-credits.test.ts)
-    'accounts.creditApproval', // #504: the owner's credit-only approval of one exact Anthropic key – never an agent (accounts/credit-owner.test.ts)
     'accounts.useFound', 'accounts.declineFound', // 17.11.2026: the person's "Use" / "Not here" for a found plan login (accounts/consent.test.ts)
     'usage.list', 'models.list', 'models.setPolicy', 'routing.preview',
     'models.runnable', // 3.4.60: what the router could run now, for the "too small" card (routing/runnable-now.test.ts)
@@ -137,7 +135,6 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'devices.bye', 'devices.wake', // P5: communication only; 19.11.2026: the goodbye (main) and Wake
     'pwa.state', 'pwa.enable', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
-    'feedback.status', 'feedback.context',
     'theme.get', 'voice.transcribe', 'voice.retranscribe', // B-082: Transcribe again on a sent recording
     'onboarding.reset', 'onboarding.start', // B-044 first run
     'onboarding.movedData', // 04.12.2026: where an old profile was set aside (main/old-profile.ts)
@@ -147,20 +144,19 @@ test('all S2 methods are registered once with the specified scopes', () => {
   // Einfach-Runde 2 (one statement per method): every paired phone calls all of these; the rest is `secure` – plans, keys
   // and sign-ins, secrets and spend, devices, the voice download, and what was the owner's alone (B-078, B-084).
   const PLAIN = new Set(['pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'usage.list', 'models.list', 'models.runnable', 'models.setPolicy',
-    'routing.preview', 'computer.activity', 'computer.stop', 'computer.resume', 'feedback.status', 'feedback.context', 'voice.transcribe',
+    'routing.preview', 'computer.activity', 'computer.stop', 'computer.resume', 'voice.transcribe',
     'voice.retranscribe', 'voice.localModels', 'voice.speak']);
   for (const method of expected) {
     const want = method === 'theme.get' ? { person: 'member' } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
     assert.deepEqual(table.get(method)!.rule, want, method);
   }
-  assert.equal(table.needOf('accounts.creditApproval'), 'person', "#504: an agent's wf never approves a key, also in Trust AI");
 });
 
 test('a phone on plain LAN http reaches the plain methods; secrets and accounts need a secure transport', async () => {
   const { call, data } = setup();
   await rejectsCode(call('secrets.list', undefined, PHONE), 'forbidden');
   await rejectsCode(call('accounts.list', undefined, PHONE), 'forbidden');
-  assert.ok(await call('feedback.status', undefined, PHONE));
+  assert.ok(await call('usage.list', {}, PHONE));
   assert.deepEqual(await call('theme.get', undefined, BROWSER), { css: '' }, 'no theme.css yet');
   writeFileSync(path.join(data, 'theme.css'), ':root { --accent: teal; }');
   assert.deepEqual(await call('theme.get', undefined, PHONE), { css: ':root { --accent: teal; }' }, 'every device reads the look');
@@ -327,7 +323,7 @@ test('DEV2: the permissions tier needs a secure transport; a secure owner device
   await rejectsCode(call('spend.list', undefined, FULL_LAN), 'forbidden');
 });
 
-test('B-083 models.setPolicy: an agent\'s start model names who set it; an unchanged pin keeps its origin, a chat choice and Auto carry none', async () => {
+test('B-083 models.setPolicy: an agent\'s start model names who set it; an unchanged pin keeps its origin, Auto carries none', async () => {
   const { call, named, agent, profile } = setup();
   const AGENT = 'ag_01jab3k9z7mx2c4q';
   const stored = () => named('policies.set').at(-1)?.slice(1);
@@ -340,8 +336,6 @@ test('B-083 models.setPolicy: an agent\'s start model names who set it; an uncha
   assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol', pinBy: { name: 'Alex', at: 1_000 } }, 'a new one names the person');
   await call('models.setPolicy', { agentId: AGENT, policy: {} });
   assert.deepEqual(stored()?.[1], {}, 'Auto: no start model, no origin');
-  await call('models.setPolicy', { agentId: AGENT, conversationId: 'cv_01jab3k9z7mx2c4q', policy: { pin: 'codex:gpt-6.1-sol' } });
-  assert.deepEqual(stored()?.[1], { pin: 'codex:gpt-6.1-sol' }, 'a chat choice is no start model');
   profile.name = '  ';
   agent.modelPolicy = undefined;
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' } });
@@ -360,7 +354,6 @@ test('B-083 models.setPolicy: an agent\'s start model names who set it; an uncha
   await call('models.setPolicy', { agentId: AGENT, policy: { pin: 'codex:gpt-6.1-sol' } });
   assert.equal(named('policies.set').at(-1)?.[3], undefined, '"From next context": no options');
   await rejectsCode(call('models.setPolicy', { policy: { effort: 'high' }, now: true }), 'bad_request');
-  await rejectsCode(call('models.setPolicy', { agentId: AGENT, conversationId: 'cv_01jab3k9z7mx2c4q', policy: { pin: 'codex:gpt-6.1-sol' }, now: true }), 'bad_request');
 });
 
 test('every phone reads usage and models with a refresh and sets an agent\'s policy; phone access over a secure transport', async () => {
@@ -374,9 +367,8 @@ test('every phone reads usage and models with a refresh and sets an agent\'s pol
   for (const method of ['accounts.list', 'accounts.install']) await rejectsCode(call(method, method === 'accounts.install' ? { provider: 'codex' } : undefined, FULL_LAN), 'forbidden');
 });
 
-test('feedback and dictation from every device; the voice download and onboarding over a secure transport', async () => {
+test('dictation from every device; the voice download and onboarding over a secure transport', async () => {
   const { call, named } = setup();
-  assert.deepEqual(await call('feedback.status', undefined, BROWSER), { sending: true, receiving: false });
   assert.deepEqual(await call('voice.transcribe', { fileId: 'c'.repeat(64) }, BROWSER), { text: 'hallo' });
   await rejectsCode(call('voice.pullLocal', { id: 'kokoro' }, FULL_LAN), 'forbidden'); // B-084: the secure phone may download, plain LAN not
   for (const method of ['onboarding.reset', 'onboarding.start', 'onboarding.movedData']) {

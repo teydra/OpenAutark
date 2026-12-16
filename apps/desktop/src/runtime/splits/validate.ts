@@ -1,8 +1,7 @@
 // The checks of a new split group (B-057 S8/S10/S11/S16), all before anything is written: the agent exists and is active
 // (not archived, not paused by the person – S13), a goal, 1–100 parts with a title, a brief and an optional 'returns'
-// within SPLIT_LIMITS, context fork|brief, model same|cheap|strong|a known and usable catalog model – Halb 21.11.2026: a
-// fresh part without one names its needs check|chain|judgment, stored as its model word –, an effort of the
-// Effort scale, a temperature 0..2 (B-083), for a fork part the items of my context it starts without (hide, hideBefore + keep: ids, 29.11.2026), `after` naming only lower parts, a worktree part only with a working folder,
+// within SPLIT_LIMITS, context fork|brief, model same|a known and usable catalog model, an effort of the
+// Effort scale, a temperature 0..2 (B-083), `after` naming only lower parts, a worktree part only with a working folder,
 // at most SPLIT_LIMITS.activeGroupsPerAgent groups of the agent pending or running.
 // B-083 (owner 08.11.2026: parts are the agent): a part's own call adds parts to its group – depth stays 1, the group holds
 // at most partsPerCall parts, the new parts are numbered after the group's and their `after` names group numbers.
@@ -13,7 +12,7 @@
 
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
-import { SPLIT_LIMITS, SPLIT_NEEDS, type SplitContext, type SplitGroup, type SplitNeeds, type SplitPartInput, type SplitPick } from '../../shared/model/splits.ts';
+import { SPLIT_LIMITS, type SplitContext, type SplitGroup, type SplitPartInput } from '../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../contracts/splits.ts';
 import { EFFORT_ORDER } from '../models/efforts.ts';
 import { catalogModel } from '../agents/next-route.ts';
@@ -25,7 +24,7 @@ export const TEMPERATURE_MAX = 2;
 
 /** A part as stored: trimmed, defaults applied ('same' model = none named). */
 export interface CheckedPart {
-  title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number; after: number[]; worktree: boolean; chat?: string; pick?: SplitPick;
+  title: string; brief: string; returns?: string; context: SplitContext; model?: string; effort?: Effort; temperature?: number; after: number[]; notify?: boolean; worktree: boolean; chat?: string;
 }
 
 /** What agents.split_tell changes on a part; a key that is present changes it (model undefined = 'same' again). */
@@ -45,60 +44,23 @@ function textOf(value: unknown, what: string, max: number, required: boolean): s
 }
 
 /**
- * 'cheap' | 'strong' | a catalog id; undefined for 'same' or nothing. B-080: a name resolves through the one model lookup
- * (agents/next-route.ts catalogModel – model.set, tasks.add and tasks.update use it too), so a part and a delegation name a model alike.
+ * A catalog id; undefined for 'same' or nothing. B-080: a name resolves through the one model lookup
+ * (agents/next-route.ts catalogModel – model.set uses it too).
  */
 function modelOf(core: SplitCore, given: unknown, part: string): string | undefined {
   if (given === undefined || given === null || given === '') return undefined;
-  if (typeof given !== 'string') return no(`${part}: model must be same, cheap, strong or a model id from models.list.`);
+  if (typeof given !== 'string') return no(`${part}: model must be same or a model id from models.list.`);
   const name = given.trim();
-  const word = name.toLowerCase();
-  if (word === 'same') return undefined;
-  if (word === 'cheap' || word === 'strong') return word;
+  if (name.toLowerCase() === 'same') return undefined;
   let found: ModelInfo | string | undefined;
   try {
     const services = core.services();
     found = services?.catalog ? catalogModel(services.catalog, name, routeOrder(services)) : undefined;
   } catch { found = undefined; }
-  if (found === undefined) return no(`${part}: unknown model "${name.slice(0, 80)}" – use same, cheap, strong or a model id from models.list.`, 'not_found');
-  if (typeof found === 'string') return no(`${part}: ${found} It also takes same, cheap or strong.`); // unknown, or no usable account
+  if (found === undefined) return no(`${part}: unknown model "${name.slice(0, 80)}" – use same or a model id from models.list.`, 'not_found');
+  if (typeof found === 'string') return no(`${part}: ${found} It also takes same.`); // unknown, or no usable account
   return found.id;
 }
-
-/** The needs line an old call or a wrong value gets (the model calls again with one of the three). */
-export const NEEDS_TEXT = 'needs says what its hardest step asks: check (its result can be held line by line against what is given), chain (a long way over many sources, cases or steps) or judgment (meaning, tone, a decision or edge cases that must hold).';
-
-/**
- * Halb 21.11.2026: a fresh part without a model of its own names its needs, stored as its model word (the router maps it,
- * routing/split-route.ts); a fork part runs on my model and context, so its needs plays no part.
- */
-function needsOf(given: unknown, context: SplitContext, part: string): SplitNeeds | undefined {
-  if (context === 'fork') return undefined;
-  if (given === undefined || given === null || given === '') return no(`${part} starts fresh: ${NEEDS_TEXT}`);
-  if (typeof given === 'string' && (SPLIT_NEEDS as readonly string[]).includes(given)) return given as SplitNeeds;
-  return no(`${part}: ${NEEDS_TEXT}`);
-}
-
-/** The most item ids one list of a part's pick names. */
-export const PICK_IDS = 100;
-
-function idsOf(given: unknown, what: string, part: string): string[] | undefined {
-  if (given === undefined || given === null) return undefined;
-  if (!Array.isArray(given) || given.some((id) => typeof id !== 'string' || !id.trim() || id.length > 40)) return no(`${part}: ${what} must be a list of item ids as context.list shows them.`);
-  if (given.length > PICK_IDS) return no(`${part}: ${what} names ${given.length} items; at most ${PICK_IDS}.`);
-  return given.map((id: string) => id.trim());
-}
-
-/** 29.11.2026: what a 'fork' part starts without (hide, hideBefore + keep); only a fork part has a copy of my record. */
-function pickOf(given: SplitPartInput, context: SplitContext, part: string): SplitPick | undefined {
-  if (context !== 'fork') return undefined;
-  const hide = idsOf(given.hide, 'hide', part);
-  const keep = idsOf(given.keep, 'keep', part);
-  const before = given.hideBefore === undefined || given.hideBefore === null ? undefined : textOf(given.hideBefore, `${part}'s hideBefore`, 40, false);
-  const pick: SplitPick = { ...(hide?.length ? { hide } : {}), ...(before ? { hideBefore: before } : {}), ...(keep?.length ? { keep } : {}) };
-  return Object.keys(pick).length ? pick : undefined;
-}
-
 function effortOf(given: unknown, part: string): Effort | undefined {
   if (given === undefined || given === null || given === '') return undefined;
   if (typeof given === 'string' && (EFFORT_ORDER as readonly string[]).includes(given)) return given as Effort;
@@ -132,17 +94,17 @@ function partOf(core: SplitCore, cwd: string | undefined, given: SplitPartInput,
   const returns = textOf(given.returns, `${part}'s returns`, SPLIT_LIMITS.returnsChars, false);
   const context = given.context === undefined || given.context === null ? 'brief' : given.context; // owner 15.11.2026: a part starts fresh unless it needs what I know now
   if (context !== 'fork' && context !== 'brief') no(`${part}: context must be fork or brief.`);
+  if (given.notify != null && typeof given.notify !== 'boolean') no(`${part}: notify must be true or false.`);
   if (given.worktree !== undefined && given.worktree !== null && typeof given.worktree !== 'boolean') no(`${part}: worktree must be true or false.`);
   const worktree = given.worktree === true;
   if (worktree && !cwd) no(`${part} asks for its own worktree, but this turn has no working folder (a git repository in the workspace).`, 'conflict');
-  const model = modelOf(core, given.model, part) ?? needsOf(given.needs, context, part);
+  const model = modelOf(core, given.model, part);
   const effort = effortOf(given.effort, part);
   const temperature = temperatureOf(given.temperature, part);
   const chat = textOf(given.chat, `${part}'s chat`, 80, false);
-  const pick = pickOf(given, context, part);
   return {
     title, brief, ...(returns ? { returns } : {}), context, ...(model ? { model } : {}), ...(effort ? { effort } : {}),
-    ...(temperature !== undefined ? { temperature } : {}), after: afterOf(given.after, idx, part), worktree, ...(chat ? { chat } : {}), ...(pick ? { pick } : {}),
+    ...(temperature !== undefined ? { temperature } : {}), after: afterOf(given.after, idx, part), ...(given.notify ? { notify: true } : {}), worktree, ...(chat ? { chat } : {}),
   };
 }
 

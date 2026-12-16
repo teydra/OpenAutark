@@ -35,6 +35,6 @@ test('call card: its foot line shows the notice whatever the call does, in its o
 test('Android: the incoming call notice and the "Call running" notice carry the same words', () => {
   const note = read(`${ANDROID}CallVoiceNote.java`);
   assert.ok(note.includes(`public static final String TEXT = "${AI_VOICE_NOTICE}";`), 'the same words as the page');
-  assert.match(read(`${ANDROID}CallNotice.java`), /\.setSubText\(withLine == null \? CallVoiceNote\.TEXT : CallVoiceNote\.TEXT \+ " · " \+ withLine\)/, 'the ring notice: its header line (the notice always first, "who rings along" after it)');
+  assert.match(read(`${ANDROID}CallNotice.java`), /String voice = with == null \? CallVoiceNote\.TEXT : CallVoiceNote\.TEXT \+ " · " \+ with;[\s\S]*\.setSubText\(label \+ " · " \+ voice\)/, 'the ring notice: its header line ("AI call" first, then the notice, "who rings along" after it)');
   assert.match(read(`${ANDROID}KeepAlive.java`), /if \(call\) builder\.setContentText\(CallVoiceNote\.TEXT\)/, 'the call notice: its line while the call runs');
 });

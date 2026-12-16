@@ -1,11 +1,13 @@
 // The runtime composition root: builds all services (compose/services.ts) and the client-
 // facing network (compose/network.ts), runs crash/restart reconciliation, starts the event-
 // driven parts (scheduler timer, account monitor, peer listener, sync and mesh, catalog, chat bridges, the owner's default
-// 1:1 with every agent – chat/direct.ts keepOwnerDirects – and, B-080, last of all the dispatcher, right before 'ready')
+// 1:1 with an archived agent kept in step – chat/direct.ts keepArchivedDirects – and, B-080, last of all the dispatcher, right before 'ready')
 // and shuts everything down in order. A staged restore is applied before the database opens. Used by the Electron utility process (entry-electron.ts) and the
 // headless CLI (cli.ts) alike. The restore call and the stop steps live in compose/lifecycle.ts.
 // Owns: the start order, what a host power event restarts (afterPower) and when the stop runs. Never: business logic; never polls.
 
+import { startupOwnership } from '../host/company-ownership.ts';
+import { adoptSchedules } from './tasks/old-schedules.ts';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ClientScope } from '../shared/api/protocol.ts';
@@ -14,13 +16,12 @@ import type { RuntimeServices } from './contracts.ts';
 import type { Host } from './host.ts';
 import type { RpcConnection } from './rpc/connection.ts';
 import { createPaths, ensurePaths } from './system/paths.ts';
-import { clearBrowserTmp } from './secrets/browser-copy.ts';
 import { FileLogger } from './system/log.ts';
 import { systemClock } from './system/clock.ts';
 import { createCore, type Core } from './compose/services.ts';
 import { createNetwork, type Network } from './compose/network.ts';
 import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts';
-import { keepOwnerDirects } from './chat/direct.ts';
+import { firstDirect, keepArchivedDirects } from './chat/direct.ts';
 import { recordStart } from './system/install-record.ts';
 import { sendUpdateNote } from './system/update-note.ts';
 import { giveTeamFaceTasks } from './org/own-face.ts';
@@ -35,15 +36,13 @@ import { loginsFolder } from './root/companies.ts';
 import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
-import { clearStoredHomes } from './bridge/homes-follow.ts';
 import { endCallsLeftOpen } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
 import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
 import { planFrom } from './devices/sync/employee.ts'; // 22.11.2026: a plan that came from the company this PC works for
 import { warmCatalog } from './library/catalog.ts'; // 04.12.2026: the public library's local catalogue
-import { armIfOpen } from './idle/turn-end.ts';
-import { PACE } from '../shared/flow/again.ts';
+
 import { startCompanyPicture } from './router/digest.ts';
 import { pictureModel } from './router/digest-model.ts';
 import { Watches } from './watch/service.ts';
@@ -78,7 +77,11 @@ export interface Runtime {
 export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const startedAt = Date.now();
   // The plans' homes: this PC's one logins folder beside its companies, shared by all of them (16.11.2026).
-  const paths = ensurePaths(createPaths({ data: options.dataDir, resources: options.resourcesDir, workspace: options.workspaceDir, accounts: loginsFolder(options.host.app) }));
+  const paths = createPaths({ data: options.dataDir, resources: options.resourcesDir, workspace: options.workspaceDir, accounts: loginsFolder(options.host.app) });
+  {
+    using startup = startupOwnership(paths.data);
+    ensurePaths(paths);
+  }
   const log = new FileLogger({ dir: paths.logs, clock: systemClock, console: options.consoleLog ?? false });
   log.info('runtime starting', { version: options.version, host: options.host.kind });
   // task_ss5jx8n6: which bash works on this Windows PC (Git Bash, else WSL, else none – engines/posix-shell.ts), once per
@@ -91,7 +94,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // A restore staged by system.restore replaces the data now – before createCore opens the
   // database; a v2 backup's skills go back into the workspace (MM8).
   await restoreAtStart(paths, log, options.host);
-  clearBrowserTmp(paths.temp); // a Login Data copy a crash left behind (secrets/browser-copy.ts)
+  using startupLease = startupOwnership(paths.data);
 
   let port = 0;
   const core = await createCore({ host: options.host, paths, log, version: options.version, fakeEngine: options.fakeEngine, launchToken: options.launchToken, baseUrl: () => `http://127.0.0.1:${port}` });
@@ -116,18 +119,15 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes, asks });
   // C3: human/external messages a crash left without a wake (e.g. during the responder decision) are delivered once more.
   try { log.info('redelivered unanswered messages', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
-  // 04.12.2026: an agent with work open and nothing queued (an app closed mid-turn) gets its check-in, 30 minutes on (idle/turn-end.ts).
-  for (const agent of s.org.list()) armIfOpen(s, agent.id, s.clock.now() + PACE.quiet.first);
-  // First run: the Manager. B-050 K1 (Nachtrag Runde 4): the owner's default 1:1 with every active agent – the Manager's
-  // is the first chat (untitled: named after the agent), so the person can start talking right away – is made now for
-  // those without one (one transaction; empty, unread nothing, wakes nobody), and for a hire as the org announces it.
+  // First run: the Manager. Rebuild B step 1 (12.12.2026): the Manager's 1:1 – untitled, named after the agent, so the person can
+  // start talking right away – is the one default 1:1 made here (chat/direct.ts firstDirect; empty, unread nothing, wakes
+  // nobody). Every other one is found or made on first open or first line (chats.direct), never at a hire or a start.
   // F14 / Eine-ID 22.11.2026: a company started to connect with an ID ('join') gets its agents with the link – no Manager
   // of its own (a later start without the flag still seeds an empty company).
-  if (options.host.app.start !== 'join') s.org.ensureSeed();
-  const offDirects = keepOwnerDirects(s);
-  const offHomes = clearStoredHomes(s, sync.engine); // bridge 0.3.40: once every PC of mine runs it – no stored list means all of my PCs now
-  const reloginClaims = (peer: string) => s.relogin?.claimed?.(peer); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins
-  sync.engine?.claims.add(reloginClaims);
+  const seeded = options.host.app.start !== 'join' ? s.org.ensureSeed() : undefined;
+  if (seeded) firstDirect(s, seeded.id);
+  const offDirects = keepArchivedDirects(s);
+  const offClaims = sync.core?.onPulled((peer) => s.relogin?.claimed?.(peer)); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
   giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
@@ -149,6 +149,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   }
   // B-057: a split's cut run is its part's (put back by splits/reconcile.ts) – no recovery note wakes its main self.
   const continued = s.ownership.recover({ interruptedRuns: recoveryRuns(s.runs, runs.runIds) });
+  try { adoptSchedules(s); } catch (error) { log.warn('old schedules not taken over', { error: String(error) }); }
   sendUpdateNote(s, options.version); // before recordStart advances the version marker
   try { giveTeamFaceTasks(s); } catch (error) { log.warn('face tasks not made', { error: String(error) }); } // 3.4.24: every agent without a face gets its own quiet task, once (org/own-face.ts)
   // RC1: one notice after an update or a crash ("Updated to X · N tasks continued"), read by system.info.
@@ -177,9 +178,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   void network.announceCaps().catch((error: unknown) => log.warn('device caps not announced', { error: String(error) }));
   // Detection runs CLI status commands – in the background, then the model catalog follows.
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.
-  void core.refreshDetection().then(() => { core.accountMonitor.activity(); return core.catalog.refresh(); }).catch((error) => log.warn('initial catalog refresh failed', { error: String(error) }));
+  void core.refreshDetection().then(() => { core.accountMonitor.activity(); return core.catalog.refresh({ startup: true }); }).catch((error) => log.warn('initial catalog refresh failed', { error: String(error) }));
 
-  // Claude Code and Codex learn new models with new versions: each updates shortly after start and every 6 h, then the catalog lists again.
+  // Plan CLIs learn new models with new versions: each checks shortly after start and every 2 h, then the catalog lists again.
   const offCliUpdate = keepClisCurrent({
     supervisor: core.supervisor, finder: core.finder, log, demo: options.fakeEngine, cwd: paths.temp,
     // A plan row that came from the company this PC's person works for (employee PC) is no use of the person's own CLI here: that
@@ -201,13 +202,11 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     attach: (connection, scope = { kind: 'owner' }) => network.rpc.attach(connection, scope),
     shutdown: (reason) => (closing ??= (async () => {
       log.info('runtime stopping', { reason });
-      clearBrowserTmp(paths.temp);
       powerOff();
       offCliUpdate();
       s.texts?.stop();
       offDirects();
-      offHomes();
-      sync.engine?.claims.delete(reloginClaims);
+      offClaims?.();
       offPeerOpened();
       sync.stop();
       offBackWake();

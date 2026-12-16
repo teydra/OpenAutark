@@ -10,33 +10,19 @@
 // with nothing unseen any more (e.g. the message was steered into the previous turn) are stale and
 // need no paid turn – so is a pure quiet pickup whose lines another turn read meanwhile; the quiet pickup's note
 // travels only on a pure review turn (B-050 K4). Plus small time helpers (B-080: no capacity default – no lane has a global limit).
-// B-050 group cost (live scenario 4: an AI-only work group answered twice and polled for replies):
-//  - a chat's plain message wakes ride along with a colleague's result ('child') in that
-//    chat: one turn reads the line and takes the work (rideAlong), as 'message' – its answer reaches the other
-//    member of a room of two (K3) – at the better of both ranks (the line's);
-//  - a group that only answers colleagues' still running turns – every unseen line was posted by such a turn, its
-//    'child' results are their tasks – waits for them to end (waitsFor; the dispatcher pumps it when they ended):
-//    a line and a task of one turn reach the colleague in one turn, and its reply comes as the sender's next turn anyway;
-//    Nachtrag Runde 5: a quiet pickup too (a quiet answer sent mid-turn waits for that turn; one waits while any colleague answers there);
-//  - a hand-over or a follow-up (handoff, retry or review only) whose task is finished needs no turn (isStaleHandOver,
-//    B-080 wave 3: follow-ups too); a hand-over that arrives after the agent already wrote in that chat without it carries
-//    a note naming those lines (answeredNote) instead of a second answer.
-// Runde „Halb“ 21.11.2026: chat groups due beside the group that runs ride along in its turn (ridersOf) – 459 turns in 42 h
-// started within 30 s of the same agent's previous one, each reading the whole context again.
+// B-050: a hand-over or a follow-up (handoff, retry or review only) whose task is finished needs no turn (isStaleHandOver).
+// CEO 14.12.2026: an agent's line wakes only those it names with @ (chat/delivery-route.ts), so the agent-to-agent cost
+// machinery (lines riding along with a result, waiting for colleagues' running turns, riders, the answered note) is gone.
 // Owns: those rules. Never: claims/releases wakes or runs turns (dispatcher.ts does).
 
 import { mailPartition } from '../tools/mail-scope.ts';
 import type { ChatService, Wake } from '../contracts.ts';
-import type { Message } from '../../shared/model/chat.ts';
-import { isHumanActor } from '../../shared/model/people.ts';
-import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { Task, TaskStatus } from '../../shared/model/tasks.ts';
 import { isQuietWake } from '../chat/quiet-pickup.ts';
 import { rankOf } from '../wakes/rank.ts'; // Einfach-Runde 2 point 25: the one rank of the wake reasons
 import { GROUP_NOTE } from '../chat/group-wake.ts';
-import { heldBack } from './dispatch-steer.ts';
 import { isRestartNote } from './restart-note.ts';
 
 export interface WakeGroup {
@@ -55,15 +41,6 @@ export interface WakeGroup {
   /** T10 (taskFacts): the task's priority (0 without a task) and whether its due time has passed. */
   priority: Task['priority'];
   overdue: boolean;
-  /** B-050: a note the dispatcher adds for this turn (answeredNote), after the wakes' own notes. */
-  aware?: { text: string; at: number };
-}
-
-/** A running turn as waitsFor sees it (dispatch-runs.ts RunEntry). */
-export interface RunningTurn {
-  agentId: string;
-  runId: string;
-  taskId?: string;
 }
 
 /** What runs next after urgent(): a chat, or one task in it (a task made urgent, T10). */
@@ -74,9 +51,6 @@ export interface UrgentPick {
   person?: boolean;
 }
 
-/** What a chat's plain message wakes ride along with (B-050): a colleague's result in that chat. */
-const CARRIERS: ReadonlySet<WakeReason> = new Set<WakeReason>(['child']);
-
 /**
  * A note that keeps a message wake plain: none, or the un-addressed group line's (chat/group-wake.ts GROUP_NOTE) – beside a
  * restart line a failed turn left (Einfach-Runde 2 point 3: its wake went back; once the chat moved on, it is stale too).
@@ -86,39 +60,11 @@ const plainNote = (wake: Wake): boolean => {
   return !own || own === GROUP_NOTE;
 };
 
-/** A plain message wake: a line to answer, no task and no note but the pick's (the shape isStaleMessageGroup checks). */
-const plainMessage = (wake: Wake): boolean => wake.reason === 'message' && !wake.taskId && plainNote(wake);
-
 /**
  * A quiet pickup (chat/quiet-pickup.ts: a 'review' wake with the quiet origin, no task) – it too answers the chat's unseen
  * lines. Einfach-Runde 2 point 25: known by its origin, a field – never by its note's words (a reworded note changed routing).
  */
 const quietPickup = (wake: Wake): boolean => wake.reason === 'review' && !wake.taskId && isQuietWake(wake);
-
-/** What waitsFor checks against the chat's unseen lines: a plain line or a quiet pickup. */
-const answersLines = (wake: Wake): boolean => plainMessage(wake) || quietPickup(wake);
-
-/**
- * B-050 group cost: the plain message group of a chat joins a hand-over or a colleague's result in the same chat,
- * so one turn reads the line and takes the work – before, one turn answered the line and the next the task (the
- * colleague answered twice). The joined group runs as 'message' (K3: its answer reaches the other member of a
- * room of two; an answer or approval in it stays the reason) at the better of both ranks (07.11.2026: the line's).
- */
-function rideAlong(groups: WakeGroup[]): WakeGroup[] {
-  const out = [...groups];
-  for (const lines of groups) {
-    if (lines.taskId || !lines.conversationId || !lines.wakes.every(plainMessage)) continue;
-    const carrier = out.find((group) => group.taskId && mailPartition(group.origin) === mailPartition(lines.origin) && group.conversationId === lines.conversationId && group.wakes.some((wake) => CARRIERS.has(wake.reason)));
-    if (!carrier) continue;
-    carrier.wakes.push(...lines.wakes);
-    if (CARRIERS.has(carrier.reason)) carrier.reason = 'message';
-    carrier.rank = Math.min(carrier.rank, lines.rank);
-    carrier.dueAt = Math.min(carrier.dueAt, lines.dueAt);
-    carrier.createdAt = Math.min(carrier.createdAt, lines.createdAt);
-    out.splice(out.indexOf(lines), 1);
-  }
-  return out;
-}
 
 /**
  * B-054: the group a wake joins – its chat and task as before; only a wake with neither also by its origin's source,
@@ -135,7 +81,7 @@ function eventNote(wake: Wake): { originNote?: string } {
   return wake.origin && wake.reason === 'event' && wake.note?.trim() ? { originNote: wake.note } : {};
 }
 
-/** Groups wakes by groupKey, plain lines riding along with a hand-over of their chat; keeps the input order inside a group. */
+/** Groups wakes by groupKey; keeps the input order inside a group. */
 export function groupWakes(wakes: Wake[]): WakeGroup[] {
   const groups = new Map<string, WakeGroup>();
   for (const wake of wakes) {
@@ -158,7 +104,7 @@ export function groupWakes(wakes: Wake[]): WakeGroup[] {
     group.dueAt = Math.min(group.dueAt, wake.dueAt);
     group.createdAt = Math.min(group.createdAt, wake.createdAt);
   }
-  return rideAlong([...groups.values()]);
+  return [...groups.values()];
 }
 
 /** Fills each task group's priority and overdue flag from its task (an unknown task counts as normal). */
@@ -217,34 +163,6 @@ export function nextGroup(live: WakeGroup[], picks: UrgentPick[] = []): { group?
   return { group, left: picks.filter((item) => item !== pick && live.some((other) => other !== group && isUrgent(other, item))) };
 }
 
-/** A line of a person – a person's chat answers it in a turn of its own: a plain final text reaches only that turn's chat. */
-const byPerson = (message: Message): boolean => message.authorKind === 'human' || isHumanActor(message.authorId)
-  || (message.authorKind === 'external' && !isExternalAgent(message.authorId)); // a bridged contact is a person too
-
-/**
- * Runde „Halb“ 21.11.2026 (one turn takes what is due at its start): the groups of `rest` whose lines and notes ride along in
- * `group`'s turn, each under its chat's label (agents/turn-riders.ts) – instead of a turn of their own that reads my whole
- * context again. `group` still decides what the turn is about. Only a chat group without task and outside source rides: a
- * task brings its own route, pause and ownership; a mail, a schedule or an event its own origin; a retry, a manual retry or a
- * review other than the quiet pickup its own handling; a chat with a call, a live voice or a recording still to be heard is
- * answered from a turn of its own (dispatch-steer.ts heldBack). Round 2 (e2e runtime-footprint): only agents' lines ride – a
- * chat with an unseen line of a person, or a person's answer ('answer'), keeps its own turn, so its final text lands there
- * (a plain final text reaches one chat only). A mail's own turn carries nothing.
- */
-export function ridersOf(chats: Pick<ChatService, 'get' | 'members' | 'messages'>, agentId: string, group: WakeGroup, rest: readonly WakeGroup[]): WakeGroup[] {
-  if (mailPartition(group.origin)) return [];
-  return rest.filter((other) => {
-    if (!other.conversationId || other.taskId || other.origin || !other.wakes.every((wake) => (wake.reason === 'message' && !wake.taskId) || quietPickup(wake))) return false;
-    try {
-      if (!chats.get(other.conversationId)) return false;
-      const member = chats.members(other.conversationId).find((item) => item.memberId === agentId && !item.leftAt);
-      return Boolean(member) && !chats.messages(other.conversationId, { afterSeq: member!.readSeq, limit: 200 }).some((message) => message.authorId !== agentId && (byPerson(message) || heldBack(message)));
-    } catch {
-      return false;
-    }
-  });
-}
-
 export function wakeIds(groups: WakeGroup[]): string[] {
   return groups.flatMap((group) => group.wakes.map((wake) => wake.id));
 }
@@ -253,15 +171,14 @@ export function wakeIds(groups: WakeGroup[]): string[] {
  * The group's wake notes for the turn input (labelled per note in agents/turn-prepare.ts noteLines). The quiet
  * pickup's note ("nobody waits on an answer") only on a pure review turn: merged
  * with other work (a person's new line, a task) it would silence an answer someone waits for – the
- * quiet lines still read "(quiet)" in the context. The dispatcher's own note for the turn (`aware`) comes last.
+ * quiet lines still read "(quiet)" in the context.
  */
 export function notesOf(group: WakeGroup): Array<{ text: string; at: number; reason?: WakeReason }> {
   const review = group.wakes.every((wake) => wake.reason === 'review');
-  const notes = group.wakes
+  return group.wakes
     .filter((wake) => wake.note && wake.note.trim() && (review || !isQuietWake(wake)))
     .map((wake) => ({ text: wake.note!, at: wake.createdAt, reason: wake.reason }))
     .sort((a, b) => a.at - b.at);
-  return group.aware ? [...notes, group.aware] : notes;
 }
 
 /**
@@ -284,46 +201,6 @@ export function isStaleMessageGroup(chats: Pick<ChatService, 'members' | 'messag
   }
 }
 
-/**
- * B-050 group cost: the colleagues whose still running turns this group only answers – every unseen line from
- * others in its chat was posted by such a turn (message.runId), and each 'child' result is the task of such a
- * turn. The group waits for them to end: that turn may still add to its request (another line, a task for the
- * same thing), and its sender reads the reply only in a turn of its own anyway. Nachtrag Runde 5: a quiet pickup counts
- * like a plain line – a colleague's quiet answer sent mid-turn is picked up once that turn ended, not 5 s
- * after the line while it still runs (the asker then needed a second turn for what followed). Live round 5: a pure pickup
- * also waits beside lines of finished runs (a colleague still answers there). Empty: it runs now – any other wake, a
- * person's line, a line of a finished run (a pickup: only such lines), nothing unseen, or unknown state.
- */
-export function waitsFor(chats: Pick<ChatService, 'members' | 'messages'>, agentId: string, group: WakeGroup, running: readonly RunningTurn[]): string[] {
-  const colleagues = new Set<string>();
-  for (const wake of group.wakes) {
-    if (answersLines(wake)) continue;
-    const turn = wake.reason === 'child' && wake.taskId ? running.find((item) => item.taskId === wake.taskId && item.agentId !== agentId) : undefined;
-    if (!turn) return [];
-    colleagues.add(turn.agentId);
-  }
-  if (group.wakes.some(answersLines)) {
-    if (!group.conversationId) return [];
-    try {
-      const member = chats.members(group.conversationId).find((item) => item.memberId === agentId && !item.leftAt);
-      if (!member) return [];
-      // B-080: a colleague's silent streaming row (background work, a follow row of work elsewhere) is no answer here.
-      const unseen = chats.messages(group.conversationId, { afterSeq: member.readSeq, limit: 200 })
-        .filter((message) => message.authorId !== agentId && message.kind !== 'status' && !(message.silent && message.state === 'streaming'));
-      if (!unseen.length) return [];
-      const pickup = group.wakes.every(quietPickup); // live round 5: a pure pickup also waits for colleagues still answering there
-      for (const message of unseen) {
-        const turn = message.runId ? running.find((item) => item.agentId === message.authorId && item.runId === message.runId) : undefined;
-        if (turn) colleagues.add(turn.agentId);
-        else if (!pickup) return [];
-      }
-    } catch {
-      return [];
-    }
-  }
-  return [...colleagues];
-}
-
 /** The wakes that only carry the task itself on – a look back (retry, review). */
 const FOLLOW_UPS: ReadonlySet<WakeReason> = new Set<WakeReason>(['retry', 'review']);
 
@@ -335,29 +212,6 @@ export function isStaleHandOver(group: WakeGroup, statusOf: (taskId: string) => 
   if (!group.taskId || !group.wakes.every((wake) => FOLLOW_UPS.has(wake.reason))) return false;
   const status = statusOf(group.taskId);
   return status === 'done' || status === 'dropped';
-}
-
-/**
- * The agent already wrote in this chat after the task was given to it (the newest give line "X → agent" about it,
- * tasks/give.ts), in a turn that did not have it – its wake on the task still waited, e.g. it answered the colleague's
- * line while the task arrived. The note names those lines, so a reply that already does what the task asks finishes the
- * task instead of being said again. Undefined: nothing of the kind (or unknown state).
- */
-export function answeredNote(chats: Pick<ChatService, 'messages'>, agentId: string, group: WakeGroup): string | undefined {
-  if (!group.taskId || !group.conversationId || !group.wakes.some((wake) => wake.taskId === group.taskId && wake.reason === 'task')) return undefined;
-  try {
-    const recent = chats.messages(group.conversationId, { limit: 100 });
-    // the task reached me with its anchor (tasks.add for me) or a give line naming me – the newest of them
-    const since = recent.filter((message) => message.taskId === group.taskId
-      && (message.kind === 'task' || (message.meta.status?.type === 'handoff' && message.meta.status.details?.to === agentId))).at(-1)?.seq;
-    if (since === undefined) return undefined;
-    const own = recent.filter((message) => message.seq > since && message.authorId === agentId && message.kind === 'text' && message.state !== 'streaming');
-    if (!own.length) return undefined;
-    const seqs = own.map((message) => `#${message.seq}`).join(', ');
-    return `I already wrote in this chat after this task reached me (${seqs}), in a turn that did not have the task yet. If that already does what it asks, I close it with tasks.update (status done, evidence: ${seqs}) instead of saying it again; otherwise I continue the task.`;
-  } catch {
-    return undefined;
-  }
 }
 
 /** Resolves when all promises settled or after `ms` (whichever comes first). */

@@ -1,7 +1,7 @@
 // Parts that answer inside the turn that split them (KI-Runde 17.11.2026, decision 10; measured: leads did their
 // finding-out by hand because a part only started when their turn ended, while 15 % of runs held 76 % of all tool calls
 // at 340k–430k tokens per call): the parts of an `agents.split {wait: true}` start at once and the call that split them
-// holds – until every one of them ended, until the wait's bound, until a line for that turn arrives (a person's line, an
+// holds – until a notify part ends, a part asks, all end, the bound, until a line for that turn arrives (a person's line, an
 // important line, a call voice's 'now' – the dispatcher ends the run's wait, so the turn reaches its next step and reads
 // it) or until the call is cut. While a wait is open no part's end wakes the origin and a part's note to it goes into
 // that call's result (gather.ts, service.ts).
@@ -50,6 +50,7 @@ export class SplitWaits {
     for (const entry of this.open) {
       if (!entry.ids.has(splitId)) continue;
       entry.notes.push({ splitId, text });
+      entry.end('early');
       taken = true;
     }
     return taken;
@@ -66,9 +67,9 @@ export class SplitWaits {
     return ids;
   }
 
-  /** Every wait whose parts have all ended is over (runner.ts calls this after a part ended or was stopped). */
+  /** A notify part ends the wait early (runner.ts calls this after a part ended or was stopped). */
   look(): void {
-    for (const entry of [...this.open]) if (this.allEnded(entry)) entry.end('parts');
+    for (const entry of [...this.open]) this.check(entry);
   }
 
   /** Run `runId` holds while those parts work: ends when they have all ended, after `limit`, through end() or when `signal` aborts. */
@@ -86,7 +87,7 @@ export class SplitWaits {
         stopped = () => entry.end('stopped');
         if (signal.aborted) stopped();
         else signal.addEventListener('abort', stopped, { once: true });
-        if (this.allEnded(entry)) entry.end('parts');
+        this.check(entry);
       });
       return { ended, notes: entry.notes };
     } finally {
@@ -96,11 +97,16 @@ export class SplitWaits {
     }
   }
 
-  private allEnded(entry: Open): boolean {
+  private check(entry: Open): void {
+    let working = false;
+    let notify = false;
     for (const id of entry.ids) {
       const split = this.read(id);
-      if (split && !SPLIT_TERMINAL.includes(split.status)) return false;
+      if (!split) continue;
+      if (!SPLIT_TERMINAL.includes(split.status)) working = true;
+      else if (split.notify) notify = true;
     }
-    return true;
+    if (!working) entry.end('parts');
+    else if (notify) entry.end('early');
   }
 }

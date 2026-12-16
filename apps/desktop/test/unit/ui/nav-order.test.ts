@@ -12,14 +12,14 @@ import { DEFAULT_NAV_ORDER, dropNav, isDefaultNav, moveNav, navToSave, orderNav 
 /** The order rules, shown on three destinations. */
 const KEYS = ['tasks', 'chats', 'team'] as const;
 
-test('the default order is Tasks, Chats, Calls, Team (Calls rebuilt 07.12.2026)', () => {
-  assert.deepEqual([...DEFAULT_NAV_ORDER], ['tasks', 'chats', 'calls', 'team']);
-  assert.deepEqual(orderNav(DEFAULT_NAV_ORDER, []), ['tasks', 'chats', 'calls', 'team']);
+test('the default primary order is Tasks, Chats, Meetings', () => {
+  assert.deepEqual([...DEFAULT_NAV_ORDER], ['tasks', 'chats', 'calls']);
+  assert.deepEqual(orderNav(DEFAULT_NAV_ORDER, []), ['tasks', 'chats', 'calls']);
 });
 
-test('an order saved before Calls existed keeps its order, Calls comes after it', () => {
-  assert.deepEqual(orderNav(DEFAULT_NAV_ORDER, ['team', 'tasks', 'chats']), ['team', 'tasks', 'chats', 'calls']);
-  assert.deepEqual(moveNav(orderNav(DEFAULT_NAV_ORDER, ['team', 'tasks', 'chats']), 'calls', -1), ['team', 'tasks', 'calls', 'chats'], 'and it can be moved like the others');
+test('old saved orders keep their other entries but no longer show Team', () => {
+  assert.deepEqual(orderNav(DEFAULT_NAV_ORDER, ['team', 'chats', 'tasks']), ['chats', 'tasks', 'calls']);
+  assert.deepEqual(moveNav(orderNav(DEFAULT_NAV_ORDER, ['team', 'chats', 'tasks']), 'calls', -1), ['chats', 'calls', 'tasks'], 'and it can be moved like the others');
 });
 
 test('nothing saved shows the default order', () => {

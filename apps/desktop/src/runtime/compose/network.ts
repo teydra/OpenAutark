@@ -1,6 +1,6 @@
 // Composition root, part 2: everything that serves clients – the devices (phone/browser access + web push,
 // connecting PCs, the meeting server, the peer listener, the device tools: devices/connect.ts), the people of the
-// organisation, the RPC surface (RpcExtras), the HTTP server, feedback/onboarding, the live screen preview and the
+// organisation, the RPC surface (RpcExtras), the HTTP server, onboarding, the live screen preview and the
 // browser live view, the media library, agent export/backup and chat bridges (telegram.connect).
 // Owns: wiring and the small system/restart adapter (B-080: it keeps an update's version for the next start). Never: business logic.
 
@@ -20,7 +20,7 @@ import { RpcServer } from '../rpc/server.ts';
 import { HttpServer } from '../http/server.ts';
 import { DEFAULT_PORT, bindHostFor } from '../http/listen.ts';
 import type { PeerMode, PeerServer } from '../http/peer-server.ts';
-import { FeedbackService } from '../feedback/service.ts';
+import { startFeedbackReceiver } from '../feedback/receive.ts';
 import { Onboarding } from '../onboarding/service.ts';
 import { createTeamStart } from './team-start.ts';
 import { ComputerService } from '../computer/service.ts';
@@ -112,8 +112,7 @@ export function createNetwork(options: NetworkOptions): Network {
 
   const onboarding = new Onboarding({ services });
   createTeamStart(s, services); // F-51: team patterns
-  const feedback = new FeedbackService({ services });
-  feedback.start(); // B-055: on the team's PC one inbox fetch shortly after start (no timer after it)
+  startFeedbackReceiver(services); // the developer company only: new reports become tasks
   const portability = new Portability({ services });
   const bridges = new Bridges({ services });
   for (const tool of [...core.media.tools(), ...bridges.tools()]) s.tools.register(tool); // media.* and telegram.connect
@@ -130,7 +129,6 @@ export function createNetwork(options: NetworkOptions): Network {
     bridges,
     pwa: devices.pwa,
     mesh: core.mesh,
-    feedback,
     onboarding,
     system: {
       info: (): SystemInfo => ({

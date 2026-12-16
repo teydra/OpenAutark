@@ -21,28 +21,26 @@
 // none; a `pinBy` the caller sends (the stored policy sent back with one field edited) is ignored. accounts.update takes `credits` (an
 // API key holding a plan's monthly credits; the account service refuses it where no plan credits exist) and `extraUsage`.
 // 17.11.2026 (Konrad task_bgykyzcx): what makes a plan login usable or lets a plan spend – accounts.useFound, accounts.declineFound,
-// accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` (which PCs get the login) – is the person's click:
+// accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` (whether the team gets the plan too) – is the person's click:
 // the desktop window or the phone (secure, 'settings'); an agent's `wf`, a script with the launch token and a `wf` by hand are refused.
 // Never: business logic, and never echoes or logs API keys –
 // `accounts.add` hands the key straight to the account service, which stores it encrypted (an
 // environment key arrives as its variable's name only).
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import { securityOf } from '../../../shared/model/system.ts';
 import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import { asCaller, byThePerson, callingAgent } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { returnChoice } from '../../agents/next-route.ts';
-import { boundaryOf } from '../../agents/boundary.ts';
+import { SessionStore } from '../../agents/sessions.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
-import { registerCreditApproval } from './credit-approval.ts';
-import { setupCredits } from '../../accounts/credits-setup.ts';
 import { modelUses } from '../../models/uses.ts';
 import { setUse } from '../../models/set-use.ts';
 import { runnableNow } from '../../routing/pool.ts';
@@ -63,8 +61,6 @@ const TIERS = ['local', 'small', 'strong', 'frontier'] as const;
 const COST_MODES = ['economy', 'balanced', 'best'] as const;
 /** Model ids look like `codex:gpt-6.1-sol` or `openrouter:anthropic/claude-…`. */
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@/+-]{0,199}$/;
-/** Runs a routing preview reads for the choice to return to (agents/turn-prepare.ts RETURN_WINDOW). */
-const PREVIEW_RUNS = 50;
 
 function modelId(o: Obj, key: string): string {
   const value = text(o, key, { max: 200 });
@@ -90,9 +86,10 @@ function baseUrlOf(o: Obj): string | undefined {
 /** Only known policy fields; tier bounds must be ordered. */
 export function policyOf(o: Obj): ModelPolicy {
   // pinBy is the runtime's (withOrigin); a sent one is ignored
-  onlyKeys(o, ['pin', 'effort', 'floorTier', 'ceilingTier', 'costMode', 'prefer', 'avoid', 'pinBy'], 'policy');
+  onlyKeys(o, ['pin', 'account', 'effort', 'floorTier', 'ceilingTier', 'costMode', 'prefer', 'avoid', 'pinBy'], 'policy');
   const policy: ModelPolicy = {};
   if (o.pin !== undefined && o.pin !== null) policy.pin = modelId(o, 'pin');
+  if (o.account !== undefined && o.account !== null) policy.account = text(o, 'account', { max: 128 });
   const effort = optOneOf(o, 'effort', EFFORTS);
   if (effort) policy.effort = effort;
   const floorTier = optOneOf(o, 'floorTier', TIERS);
@@ -109,13 +106,9 @@ export function policyOf(o: Obj): ModelPolicy {
   return policy;
 }
 
-function policyScope(o: Obj): { agentId?: string; conversationId?: string } {
-  const scope: { agentId?: string; conversationId?: string } = {};
+function policyScope(o: Obj): { agentId?: string } {
   const agentId = optId(o, 'agentId');
-  if (agentId) scope.agentId = agentId;
-  const conversationId = optId(o, 'conversationId');
-  if (conversationId) scope.conversationId = conversationId;
-  return scope;
+  return agentId ? { agentId } : {};
 }
 
 /**
@@ -150,8 +143,12 @@ async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
   return result;
 }
 
+/** The person's own click – and, in Trust AI mode, an agent of this company (order 14.12.2026: the AI edits every setting there). */
 function personOnly(ctx: HandlerContext, what: string): void {
-  if (!byThePerson(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click – an agent or a script cannot do it for them.`);
+  if (byThePerson(ctx.scope)) return;
+  const settings = ctx.services.settings?.get();
+  if (ctx.scope.kind === 'owner' && ctx.scope.agentId && settings && securityOf(settings).mode === 'trust') return;
+  throw new WorkforceError('forbidden', `${what} is the person's own click – in Secure mode an agent or a script cannot do it for them.`);
 }
 
 /** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
@@ -160,7 +157,6 @@ function mayRefresh(params: unknown): boolean {
 }
 
 export function register(table: HandlerTable): void {
-  registerCreditApproval(table);
   // ---------------------------------------------------------------- accounts
   table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
   table.add('accounts.running', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.dispatcher.accountsInUse?.() ?? {});
@@ -233,28 +229,16 @@ export function register(table: HandlerTable): void {
     if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
     return ctx.services.accounts.update(id(o), patch);
   });
-  // 23.11.2026 (task_pkzytj9m): "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits
-  table.add('accounts.setupCredits', { agent: 'accounts', secure: true, params: {
-    type: 'object',
-    description: '"Let the AI set it up" – the personal manager\'s to-do for a Claude plan\'s monthly API credits (one open per plan). Only the person.',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 } },
-    additionalProperties: false,
-  } }, (params, ctx) => {
-    const o = input(params);
-    personOnly(ctx, 'Handing the API credits of a plan to the manager');
-    const { task, assignee } = setupCredits(ctx.services, id(o));
-    return { taskId: task.id, assignee };
-  });
   // 17.11.2026: a plan login on offer (accounts.detect → found) is used here only after the person's "Use"; "Not here" keeps it out
   table.add('accounts.useFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: '"Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; only the person (a window, the phone, a `wf` by hand), never an agent.',
-    properties: { key: { type: ['string', 'null'], maxLength: 300 }, thisPcOnly: { type: ['boolean', 'null'] } },
+    properties: { key: { type: ['string', 'null'], maxLength: 300 } },
     additionalProperties: false,
   } }, (params, ctx) => {
     personOnly(ctx, 'Using a found sign-in');
     const o = input(params);
-    return ctx.services.accounts.useFound?.(text(o, 'key', { max: 300 }), { thisPcOnly: optBool(o, 'thisPcOnly') ?? false }) ?? notFound('Found sign-ins');
+    return ctx.services.accounts.useFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins');
   });
   table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -355,7 +339,7 @@ export function register(table: HandlerTable): void {
   table.add('models.runnable', { agent: 'open', params: { type: 'object', properties: {}, additionalProperties: false } }, (_params, ctx) => runnableNow(ctx.services));
   table.add('models.uses', { agent: 'open', secure: true, params: {
     type: 'object',
-    description: 'Owner: what each model use resolves to right now (MODEL_USES order); Settings › Models shows it.',
+    description: 'Owner: what each model use resolves to right now (MODEL_USES order).',
     properties: {},
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -375,7 +359,6 @@ export function register(table: HandlerTable): void {
     description: '`now` (agent scope): the new start model also runs the agent\'s next turn at once – it reads its whole conversation again on it; else it applies from its next context.',
     properties: {
       agentId: { type: ['string', 'null'] },
-      conversationId: { type: ['string', 'null'] },
       policy: { type: ['object', 'null'] },
       now: { type: ['boolean', 'null'] },
     },
@@ -385,23 +368,23 @@ export function register(table: HandlerTable): void {
     const scope = policyScope(o);
     const policy = policyOf(obj(o, 'policy'));
     const now = optBool(o, 'now') === true;
-    if (now && (!scope.agentId || scope.conversationId)) bad('now', 'only with an agent\'s start model');
+    if (now && !scope.agentId) bad('now', 'only with an agent\'s start model');
     // The global cost mode and default model are Settings.routing.costMode / routing.work (policies.ts): the same rule as
     // settings.update's routing section (B-084: the owner's phone with 'settings' on a secure transport may, every other
-    // device not). Agent/chat choices stay 'manage'.
-    const global = !scope.agentId && !scope.conversationId;
+    // device not). An agent's choice stays 'manage'.
+    const global = !scope.agentId;
     const securePhone = ctx.scope.kind === 'device' && ctx.scope.secure === true;
     if (global && (policy.costMode || policy.pin) && ctx.scope.kind !== 'owner' && !securePhone) {
-      throw new WorkforceError('forbidden', 'The model choice for all agents can only be changed on the PC (Settings › Models).', { details: { key: policy.costMode ? 'costMode' : 'pin' } });
+      throw new WorkforceError('forbidden', 'The model choice for all agents can only be changed on the PC.', { details: { key: policy.costMode ? 'costMode' : 'pin' } });
     }
-    const stored = scope.agentId && !scope.conversationId ? withOrigin(ctx, scope.agentId, policy) : policy;
+    const stored = scope.agentId ? withOrigin(ctx, scope.agentId, policy) : policy;
     if (now) ctx.extras.policies.set(scope, stored, { now: true });
     else ctx.extras.policies.set(scope, stored);
     return { ok: true };
   });
   table.add('routing.preview', { agent: 'open', params: {
     type: 'object',
-    description: 'like a turn, the chat\'s last done run is the previous choice (a chat\'s model choice is information for the AI, never a route); `ignorePin` = as on the agent page\'s "nothing chosen" option: without a chat the agent\'s own pin does not answer…',
+    description: 'like a turn, the chat\'s last done run is the previous choice; `ignorePin` = as on the agent page\'s "nothing chosen" option: without a chat the agent\'s own pin does not answer…',
     properties: {
       agentId: { type: ['string', 'null'], maxLength: 128 },
       conversationId: { type: ['string', 'null'], maxLength: 128 },
@@ -415,23 +398,17 @@ export function register(table: HandlerTable): void {
     const agent = ctx.services.org.get(id(o, 'agentId')) ?? notFound('Agent');
     const mode = ctx.services.modes.get(optText(o, 'mode', { max: 80 }) ?? agent.mode);
     const conversationId = optId(o, 'conversationId');
-    // RT5: like a turn (agents/turn-prepare.ts), the model the agent is on (its session's, else its last done run's – any
-    // chat, one context) is where the preview starts, and – 17.11.2026, the model settles – it asks like the turn whether
-    // the agent's context starts anew anyway (agents/boundary.ts): in a live session the next turn stays on that model (a
-    // pending model.set request is not consumed by a preview); a chat's model choice never routes (13.11.2026), so a
-    // chat's preview is what Auto runs. `ignorePin` = what the agent page's "nothing chosen" option would run: without a
-    // chat the agent's own pin does not answer. 0.3.20 (no PC outranks another): the answer is for the PC this connection is to –
-    // its accounts, its limits, its cooling-down plans; a turn that runs on another PC routes with that PC's own.
+    // RT5: like a turn (agents/turn-prepare.ts), a live session's model is what runs while nothing names one. `ignorePin` = what the agent page's "nothing chosen" option would run: without a chat the
+    // agent's own model does not answer. The answer is for the PC this connection is to – its accounts, its limits, its
+    // cooling-down plans; a turn that runs on another PC routes with that PC's own.
     const ignorePin = optBool(o, 'ignorePin');
     const { pin: _pin, ...unpinned } = agent.modelPolicy ?? {};
-    const boundary = conversationId ? boundaryOf(ctx.services, agent.id, MAIN_THREAD) : undefined;
-    const previous = conversationId ? returnChoice(ctx.services.runs.list(agent.id, PREVIEW_RUNS), undefined, { on: boundary?.on?.modelId }) : undefined;
+    const live = conversationId ? new SessionStore(ctx.services.db).newest(agent.id, MAIN_THREAD) : undefined;
     return ctx.services.router.route({
       agent: ignorePin && !conversationId ? { ...agent, modelPolicy: unpinned } : agent,
       conversationId,
       mode,
-      text: optText(o, 'text', { max: 20_000, multiline: true, allowEmpty: true }),
-      ...(previous ? { previous } : {}), ...(boundary ? { boundary: boundary.at } : {}),
+      ...(live?.model ? { on: live.model } : {}),
     });
   });
 }

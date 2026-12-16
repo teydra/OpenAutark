@@ -28,25 +28,25 @@ export type Route =
   | { view: 'meeting'; chat: string; messages?: true }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
-  | { view: 'team'; agentId?: string; personId?: string; splitId?: string; work?: true; prompt?: true; addPerson?: true }
+  | { view: 'team'; agentId?: string; personId?: string; splitId?: string }
   | { view: 'settings'; section?: string };
 
 export type RouteView = Route['view'];
 
 /** The Settings pages (settings/sections.ts holds their titles and keywords), in nav order. */
-export const SETTINGS_PAGES = ['general', 'models', 'calendar', 'scheduled', 'secrets', 'security', 'ai', 'apps', 'skills', 'calls', 'devices', 'feedback', 'about'] as const;
+export const SETTINGS_PAGES = ['general', 'team', 'models', 'calendar', 'secrets', 'security', 'apps', 'skills', 'devices', 'feedback', 'about'] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const DEFAULT_SETTINGS_PAGE: SettingsPage = 'general';
 
 /** Other Settings names (older sections, the one-page groups) → the page that holds those rows now. */
 const PAGE_OF: Readonly<Record<string, SettingsPage>> = {
+  agents: 'team', // Legacy Settings › Agents address: the directory is on Team.
   accounts: 'models', providers: 'models', routing: 'models', usage: 'models', abilities: 'models',
   voice: 'models', speech: 'models', // B-078: the Voice page joined Models
   knowledge: 'skills', memory: 'skills',
-  schedules: 'scheduled', schedule: 'scheduled', // owner 21.11.2026: Settings › Scheduled
   permissions: 'security', access: 'security', // owner 16.11.2026: Settings › Security holds the PC access
   remote: 'devices', phone: 'devices', android: 'devices',
-  ring: 'calls', ringing: 'calls', 'audio-port': 'calls', // Calls rebuilt 07.12.2026: Settings › Calls
+  calls: 'models', 'audio-port': 'apps',
   profile: 'general', appearance: 'general', notifications: 'general', customize: 'general',
   advanced: 'about', updates: 'about', privacy: 'about', backup: 'about',
 };
@@ -63,6 +63,11 @@ export function settingsPage(section: string | undefined): SettingsPage | undefi
 function settingsRoute(section: string | undefined): Route {
   const page = settingsPage(section);
   return page ? { view: 'settings', section: page } : { view: 'settings' };
+}
+
+/** The Team directory has one destination. Legacy person and agent details keep their own routes. */
+export function teamDirectory(): Extract<Route, { view: 'settings' }> {
+  return { view: 'settings', section: 'team' };
 }
 
 export function parseRoute(hash: string): Route {
@@ -82,14 +87,10 @@ export function parseRoute(hash: string): Route {
       return { ...tasksRoute(isLocalDate(date) ? date : undefined), ...(task ? { task } : {}), ...(owner ? { owner } : {}) };
     }
     case 'team':
-      if (parts[1] === 'person') return parts[2] === 'new' ? { view: 'team', addPerson: true } : parts[2] ? { view: 'team', personId: parts[2] } : { view: 'team' };
+      if (parts[1] === 'person') return parts[2] && parts[2] !== 'new' ? { view: 'team', personId: parts[2] } : teamDirectory();
       if (parts[1] && parts[2] === 'split' && parts[3]) return { view: 'team', agentId: parts[1], splitId: parts[3] }; // B-057
-      if (parts[1] && parts[2] === 'work') return { view: 'team', agentId: parts[1], work: true }; // F11
-      if (parts[1] && parts[2] === 'prompt') return { view: 'team', agentId: parts[1], prompt: true }; // KI-Texte: the agent's whole system prompt
-      return parts[1] ? { view: 'team', agentId: parts[1] } : { view: 'team' };
-    case 'settings':
-      if (parts[1] === 'agents') return { view: 'team' }; // B-044: Settings › Agents went; its agents are on Team
-      return settingsRoute(parts[1]);
+      return parts[1] ? { view: 'team', agentId: parts[1] } : teamDirectory();
+    case 'settings': return settingsRoute(parts[1]);
     default: return { view: 'tasks' };
   }
 }
@@ -103,12 +104,9 @@ export function formatRoute(route: Route): string {
       return `#/tasks${route.task ? `/${enc(route.task)}` : ''}${query ? `?${query}` : ''}`;
     }
     case 'team':
-      if (route.addPerson) return '#/team/person/new';
       if (route.personId) return `#/team/person/${enc(route.personId)}`;
       if (route.agentId && route.splitId) return `#/team/${enc(route.agentId)}/split/${enc(route.splitId)}`;
-      if (route.agentId && route.work) return `#/team/${enc(route.agentId)}/work`;
-      if (route.agentId && route.prompt) return `#/team/${enc(route.agentId)}/prompt`;
-      return route.agentId ? `#/team/${enc(route.agentId)}` : '#/team';
+      return route.agentId ? `#/team/${enc(route.agentId)}` : formatRoute(teamDirectory());
     case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
     case 'calls': return route.chat ? `#/calls/${enc(route.chat)}` : '#/calls';
     case 'meeting': return `#/meeting/${enc(route.chat)}${route.messages ? '/chat' : ''}`;
@@ -126,23 +124,36 @@ export const route = signal<Route>(typeof location === 'undefined' ? { view: 'ta
 /** Last non-settings route, so closing Settings returns where the user was. */
 let lastWorkRoute: Route = route.value.view === 'settings' ? { view: 'tasks' } : route.value;
 
+/** Keep a workspace fallback even when a live Team profile becomes the Settings return. */
+let lastWorkspace: Route = lastWorkRoute.view === 'team' ? { view: 'tasks' } : lastWorkRoute;
+
 /** A chat route to a task's room (`chat.task`: a task has its id) opens that task instead; undefined for any other route. */
 export function roomOpensTask(at: Route, chat: { task?: true } | undefined): Route | undefined {
   return at.view === 'chat' && chat?.task ? { view: 'tasks', task: at.id } : undefined;
 }
 
-export function navigate(requested: Route, options: { replace?: boolean } = {}): void {
-  const next = requested.view === 'settings' ? settingsRoute(requested.section) : requested; // an older section name opens its page
+export function navigate(requested: Route, options: { replace?: boolean; fromGroupInfo?: boolean } = {}): void {
+  const next = requested.view === 'settings' ? settingsRoute(requested.section)
+    : requested.view === 'team' && !requested.agentId && !requested.personId ? teamDirectory()
+    : requested;
   const hash = formatRoute(next);
-  if (route.value.view !== 'settings') lastWorkRoute = route.value;
+  const current = route.value;
+  if (current.view !== 'settings') lastWorkRoute = current;
+  if (current.view !== 'settings' && current.view !== 'team') lastWorkspace = current;
   if (location.hash === hash) { route.value = next; return; }
   if (options.replace) history.replaceState(history.state, '', hash); // a replace keeps whether an entry stands behind it
-  else history.pushState({ [PUSHED]: true }, '', hash);
+  else history.pushState({ [PUSHED]: true, ...(options.fromGroupInfo ? { [GROUP_PROFILE]: hash } : {}) }, '', hash);
   route.value = next;
 }
 
 /** Marks a history entry this page pushed: an entry of ours stands behind it, so Back has somewhere to go. */
 const PUSHED = 'autark-pushed';
+const GROUP_PROFILE = 'autark-group-profile';
+
+/** A replacement keeps history.state, so the marker must still match this profile. */
+export function fromGroupInfo(current: Route): boolean {
+  return current.view === 'team' && canGoBack() && history.state?.[GROUP_PROFILE] === formatRoute(current);
+}
 
 /**
  * True when Back has an entry of this app to return to – the current entry was pushed by navigate (or a layer on top of
@@ -160,6 +171,13 @@ export function canGoBack(): boolean {
  */
 export function routeLink(next: Route): { href: string; onClick: (event: Event) => void } {
   return { href: formatRoute(next), onClick: (event) => { event.preventDefault(); navigate(next); } };
+}
+
+/** Removal can finish on the profile or after Back has already opened Settings. */
+export function personRemoved(personId: string): void {
+  const current = route.value;
+  if (current.view === 'team' && current.personId === personId) navigate(teamDirectory(), { replace: true });
+  if (lastWorkRoute.view === 'team' && lastWorkRoute.personId === personId) lastWorkRoute = lastWorkspace;
 }
 
 export function closeSettings(): void {
@@ -223,14 +241,10 @@ export const go = {
   agent: (agentId: string) => navigate({ view: 'team', agentId }),
   /** B-057: a split's page under its agent. */
   split: (agentId: string, splitId: string) => navigate({ view: 'team', agentId, splitId }),
-  /** F11: an agent's Work page – what it does now, its active tasks, its activity log. */
-  work: (agentId: string) => navigate({ view: 'team', agentId, work: true }),
-  /** An agent's whole system prompt with its editable texts. */
-  prompt: (agentId: string) => navigate({ view: 'team', agentId, prompt: true }),
+  /** What an agent does: its page. */
+  work: (agentId: string) => navigate({ view: 'team', agentId }),
   /** A person's page in Team (F-52 people: 'per_…'). */
   person: (personId: string) => navigate({ view: 'team', personId }),
-  /** F13: Team › Add person, a page. */
-  addPerson: () => navigate({ view: 'team', addPerson: true }),
   settings: (section?: string) => navigate(section ? { view: 'settings', section } : { view: 'settings' }),
   /** The Tasks page; `owner` narrows "At work" to that agent (an older first argument, a Work filter, means nothing now). */
   tasks: (_filter?: string, owner?: string) => navigate({ view: 'tasks', ...(owner ? { owner } : {}) }),

@@ -1,14 +1,14 @@
 // Turn phases: the agent's own model request reaches the router as explicit, attachments are
 // extracted before the delta, workforce tools called through the MCP hub block failover,
 // a failover after tool calls books both attempts, a failed or refused call of ours is no
-// progress, and the subconscious gets the turn's mode before and after it.
+// progress, and a turn runs in the agent's own mode.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
-import { setNextRoute, takeNextModel, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
+import { setNextRoute, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
 import { mergeAttempts, TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { buildTurn, planTurn, routeRequest } from '../../../src/runtime/agents/turn-prepare.ts';
@@ -83,10 +83,8 @@ test('spoken answers carry the call id while that call runs, typed messages duri
   assert.equal(posted[0].silent, false);
 });
 
-test('a line of a running call does not wait for the subconscious, also when it resumes my task (FIXES-3 D2, review R2)', async () => {
+test('a turn that answers a call line carries the call, a task turn does not (FIXES-3 D2, review R2)', async () => {
   const h = setup();
-  const heard: Array<string | undefined> = [];
-  h.services.subconscious.beforeTurn = async (input) => { heard.push(input.callId); return undefined; };
   h.chats.send({
     conversationId: h.chat.id, body: 'Call call_one', kind: 'status', silent: true, authorId: 'system', authorKind: 'system',
     meta: { status: { type: 'note', text: 'Call call_one' }, call: { id: 'call_one', participant: 'device:pc', name: 'You', startedAt: 1, lines: [] } },
@@ -95,60 +93,39 @@ test('a line of a running call does not wait for the subconscious, also when it 
   h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Neunzehn Prozent.', meta: { call: { id: 'call_one', participant: 'device:pc', name: 'You' } } });
   const plain = await planTurn(h.services, h.request());
   const onTask = await planTurn(h.services, h.request({ runId: 'run_2', taskId: task.id }));
-  assert.deepEqual(heard, ['call_one', 'call_one']);
   assert.equal(plain?.callId, 'call_one');
   assert.equal(onTask?.callId, undefined, 'a task turn\'s answer is no spoken call answer');
 });
 
-test('the subconscious gets the mode the turn runs in before it; nothing of it runs after', async () => {
+test('the turn runs in the agent\'s own mode, never a chat\'s', async () => {
   const h = setup();
-  const seen: Array<[string, string | undefined]> = [];
   Object.assign(h.services, {
     router: { route: async () => h.route },
     modes: { get: (key: string) => (key === 'video' ? { ...GENERAL_MODE, key: 'video' } : GENERAL_MODE) },
-    subconscious: {
-      beforeTurn: async (input: { mode?: string }) => { seen.push(['before', input.mode]); return undefined; },
-    },
   });
   h.chats.update(h.chat.id, { settings: { mode: 'general' } }, 'human'); // a chat's old mode setting changes nothing
   h.org.add({ ...h.org.require(h.tom.id), mode: 'video' });
   h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Cut the intro' });
   const outcome = await new TurnExecutor(() => h.services).execute(h.request());
   assert.equal(outcome.status, 'done');
-  assert.deepEqual(seen, [['before', 'video']], 'the agent\'s own mode (plan.mode.key), never a chat\'s');
+  assert.equal((await planTurn(h.services, h.request({ runId: 'run_2' })))?.mode.key ?? 'video', 'video', 'the agent\'s own mode, never a chat\'s');
 });
 
-test('a model.set request reaches the router as an explicit previous choice: its effort for one turn, its model until a turn could apply it', async () => {
+test('an asked effort reaches the router for one turn; the model the session is on is named as the one to stay on', async () => {
   const h = setup();
   h.runs.push({ id: 'run_0', agentId: h.tom.id, conversationId: h.chat.id, model: 'codex:gpt-6.1-sol', effort: 'low', status: 'done' });
 
-  setNextRoute(h.db, h.tom.id, { modelId: 'claude:claude-opus-5-5', effort: 'high', at: h.clock.now() });
-  const asked = (await planTurn(h.services, h.request()))!;
-  // B-083 D1: `from` – the model I am on (my newest done run); the turn stays there off a boundary and while the named one cannot run
-  assert.deepEqual(asked.previous, { modelId: 'claude:claude-opus-5-5', effort: 'high', explicit: true, from: 'codex:gpt-6.1-sol' });
-  assert.equal(routeRequest(asked).previous?.explicit, true);
-  assert.equal(routeRequest(asked).boundary, true, 'no session yet: the turn stands at a boundary (agents/boundary.ts)');
-
-  // 17.11.2026: an effort alone replaces my step; the model I asked for keeps waiting in its own row.
-  h.clock.advance(1_000);
   setNextRoute(h.db, h.tom.id, { effort: 'xhigh', at: h.clock.now() });
-  assert.deepEqual((await planTurn(h.services, h.request()))!.previous, { modelId: 'claude:claude-opus-5-5', effort: 'xhigh', explicit: true, from: 'codex:gpt-6.1-sol' });
+  const asked = (await planTurn(h.services, h.request()))!;
+  assert.equal(routeRequest(asked).effort, 'xhigh');
+  assert.equal(routeRequest(asked).model, undefined, 'no model named: the agent\'s own');
 
-  // B-080: planning leaves both (a turn that fails before its engine keeps them); taken as the engine starts, the plain
-  // choice is not explicit.
-  const again = (await planTurn(h.services, h.request()))!;
-  assert.equal(again.previous?.explicit, true);
-  assert.equal(again.nextStepAt, h.clock.now(), 'the plan carries the at of the step it read');
-  assert.equal(again.nextModelAt, h.clock.now() - 1_000, 'and of the model I asked for, since this turn can apply it');
-  assert.equal(takeNextRoute(h.db, h.tom.id, again.nextStepAt! - 1), undefined, 'another step (an older at) is not taken');
-  takeNextRoute(h.db, h.tom.id, again.nextStepAt);
-  assert.deepEqual((await planTurn(h.services, h.request()))!.previous, { modelId: 'claude:claude-opus-5-5', effort: 'low', explicit: true, asked: 'model', from: 'codex:gpt-6.1-sol' }, 'the step is used up; the model is still asked for');
-  takeNextModel(h.db, h.tom.id, again.nextModelAt!);
-  const plain = (await planTurn(h.services, h.request()))!;
-  assert.deepEqual(plain.previous, { modelId: 'codex:gpt-6.1-sol', effort: 'low' });
-  assert.equal(routeRequest(plain).previous?.explicit, undefined);
+  // B-080: planning leaves it (a turn that fails before its engine keeps it); taken as the engine starts.
+  assert.equal(takeNextRoute(h.db, h.tom.id, h.clock.now() - 1), undefined);
+  assert.equal(routeRequest((await planTurn(h.services, h.request()))!).effort, 'xhigh');
+  takeNextRoute(h.db, h.tom.id, h.clock.now());
+  assert.equal(routeRequest((await planTurn(h.services, h.request()))!).effort, undefined, 'used up');
 });
-
 test('intermediate text before tools never becomes a final answer when no final text arrives', async () => {
   const h = setup();
   h.services.router = { route: async () => h.route } as typeof h.services.router;

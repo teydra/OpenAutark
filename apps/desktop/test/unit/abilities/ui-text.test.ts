@@ -14,7 +14,7 @@ const offer = (extra: Partial<LocalSpeechOffer> = {}): LocalSpeechOffer => ({
   licence: 'CC-BY-4.0', licenceUrl: '', note: '', fit: 'good', recommended: true, installed: false, ...extra,
 });
 const READY = { ready: true };
-const base = { chosen: false, canPull: true, canChoose: true } as const;
+const base = { chosen: false } as const;
 const pull = (state: LocalSpeechPull['state'], done: number, extra: Partial<LocalSpeechPull> = {}): LocalSpeechPull => ({ id: FC.id, state, done, total: 200, ...extra });
 
 test('languages and progress in words', () => {
@@ -27,35 +27,21 @@ test('languages and progress in words', () => {
   assert.equal(pullPercent({ done: 300, total: 200 }), 100);
 });
 
-test('a speech model row: Download → progress → Use → In use', () => {
-  const fresh = speechRowView({ ...base, model: FC, offer: offer(), engine: READY });
-  assert.deepEqual(fresh.primary, { kind: 'download', label: 'Download', disabled: false });
-  assert.equal(fresh.recommended, true);
-  assert.equal(fresh.hint, 'Dictation · German · 108 MB download');
+test('a speech model row: its progress, then "In use"; the hint says what keeps it from working', () => {
   const loading = speechRowView({ ...base, model: FC, offer: offer(), engine: READY, pull: pull('downloading', 84) });
-  assert.deepEqual(loading.primary, { kind: 'progress', label: '42 %', disabled: true });
+  assert.equal(loading.state, '42 %');
+  assert.equal(loading.recommended, true);
   assert.match(loading.hint, /^Downloading 42 % · Dictation/);
   assert.match(speechRowView({ ...base, model: FC, offer: offer(), engine: READY, pull: pull('unpacking', 200) }).hint, /^Unpacking…/);
   const there = speechRowView({ ...base, model: FC, offer: offer({ installed: true }), engine: READY, pull: pull('done', 200) });
-  assert.deepEqual([there.primary.kind, there.primary.disabled], ['use', false]);
-  assert.equal(there.hint, 'Dictation · German · 140 MB on this PC');
-  const used = speechRowView({ ...base, model: FC, offer: offer({ installed: true }), engine: READY, chosen: true });
-  assert.deepEqual([used.primary.label, used.primary.disabled], ['In use', true]);
+  assert.deepEqual([there.state, there.hint], ['', 'Dictation · German · 140 MB on this PC']);
+  assert.equal(speechRowView({ ...base, model: FC, offer: offer({ installed: true }), engine: READY, chosen: true }).state, 'In use');
   const failed = speechRowView({ ...base, model: FC, offer: offer(), engine: READY, pull: pull('failed', 10, { error: 'FastConformer German could not be downloaded.' }) });
-  assert.deepEqual([failed.primary.label, failed.primary.disabled], ['Download', false], 'a failed download offers Download again');
   assert.match(failed.hint, /^FastConformer German could not be downloaded\./);
-});
-
-test('a speech model row: nothing to download while unknown, too big, without the engine or the right to', () => {
-  assert.equal(speechRowView({ ...base, model: FC }).primary.disabled, true, 'voice.localModels has not answered');
   assert.equal(speechRowView({ ...base, model: FC }).hint, 'Dictation · German · 108 MB download', 'the catalog fills the row meanwhile');
-  const big = speechRowView({ ...base, model: FC, offer: offer({ fit: 'too-big', recommended: false }), engine: READY });
-  assert.deepEqual([big.primary.disabled, big.hint.startsWith('Too big for this PC')], [true, true]);
+  assert.match(speechRowView({ ...base, model: FC, offer: offer({ fit: 'too-big' }), engine: READY }).hint, /^Too big for this PC/);
   const engine = speechRowView({ ...base, model: VOICE, offer: offer({ id: VOICE.id, purpose: 'tts' }), engine: { ready: false, error: 'no sherpa' } });
-  assert.deepEqual([engine.primary.disabled, engine.hint.startsWith('Cannot run on this PC · Reading voice')], [true, true]);
-  const phone = speechRowView({ ...base, model: FC, offer: offer({ installed: true }), engine: READY, canChoose: false });
-  assert.equal(phone.primary.disabled, true);
-  assert.equal(speechRowView({ ...base, model: FC, offer: offer(), engine: READY, canPull: false }).primary.disabled, true);
+  assert.match(engine.hint, /^Cannot run on this PC · Reading voice/);
 });
 
 test('the band: the runtime\'s own download as one line with Open; a failed one can be dismissed; a click\'s download is not shown', () => {
@@ -71,6 +57,7 @@ test('the band: the runtime\'s own download as one line with Open; a failed one 
   assert.equal(speechPullNotice([pull('done', 200, { auto: true })], 20, actions), null, 'done: the line goes');
   const failed = speechPullNotice([pull('failed', 3, { auto: true, error: 'No internet connection.' })], 20, actions)!;
   assert.deepEqual([failed.tone, failed.text], ['warn', 'No internet connection.']);
+  assert.equal(failed.actions, undefined, 'nothing to open: no row for a failed download');
   failed.onDismiss!();
   assert.deepEqual(calls, ['open', `dismiss:${FC.id}`]);
   const both = speechPullNotice([pull('failed', 3, { auto: true }), { id: VOICE.id, state: 'unpacking', done: 9, total: 9, auto: true }], 20, actions)!;

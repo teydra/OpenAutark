@@ -11,7 +11,6 @@ import { restoredAgent } from '../../../src/runtime/org/restore.ts';
 import { avatarFiles, checkAvatar } from '../../../src/runtime/org/avatar-files.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { PALETTE_SIZE, paletteIndex } from '../../../src/runtime/org/avatar.ts';
-import { draftOf, editorPatch } from '../../../src/ui/team/editor-model.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
@@ -93,17 +92,14 @@ test('restore: a name taken meanwhile gets a unique variant, generated initials 
   assert.deepEqual(org.restore(emoji.id).avatar, { kind: 'emoji', value: '🎬', color: 2 }, 'custom avatars stay');
 });
 
-test('a rename from the editor keeps the picked initials color; the letters follow the name', () => {
+test('a rename keeps the picked initials color; the letters follow the name', () => {
   const { org } = setup();
   org.ensureSeed();
   const ada = org.create({ name: 'Ada', createdBy: 'human' });
   const picked = ((ada.avatar.color ?? 0) + 2) % PALETTE_SIZE;
-  const text = org.instructions(ada.id);
-  const colored = org.update(ada.id, editorPatch(ada, text, { ...draftOf(ada, text), avatar: { ...ada.avatar, color: picked } }) as Partial<Agent>);
+  const colored = org.update(ada.id, { avatar: { ...ada.avatar, color: picked } } as Partial<Agent>);
   assert.deepEqual(colored.avatar, { kind: 'initials', value: 'A', color: picked });
-  const patch = editorPatch(colored, text, { ...draftOf(colored, text), name: 'Grace' });
-  assert.deepEqual(patch, { name: 'Grace' }, 'the editor leaves the generated avatar out of a rename');
-  assert.deepEqual(org.update(ada.id, patch).avatar, { kind: 'initials', value: 'G', color: picked }, 'the runtime keeps the color');
+  assert.deepEqual(org.update(colored.id, { name: 'Grace' }).avatar, { kind: 'initials', value: 'G', color: picked }, 'the runtime keeps the color');
   const legacy = org.create({ name: 'Lin', createdBy: 'human' });
   org.update(legacy.id, { avatar: { kind: 'initials', value: 'L' } });
   assert.equal(org.get(legacy.id)!.avatar.color, undefined);

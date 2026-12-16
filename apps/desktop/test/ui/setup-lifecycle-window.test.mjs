@@ -3,7 +3,7 @@
 //   * the first-run layer goes card by card (AI → About you) and each card writes its step; "Back" goes to the card
 //     before; another window moving the step on is followed;
 //   * About you's Start is enabled without a company name (the company is optional), then creates nobody, completes the onboarding and opens the Manager's first chat with the app's
-//     start text as the person's line, once (the spotlight tour over it is skipped); the Tasks page shows no setup line;
+//     start text as the person's line, once; the Tasks page shows no setup line;
 //   * Team's Add menu offers "Start setup again" (its confirm's Cancel changes nothing); the command palette's
 //     "Set up team again" asks the same confirm, then resets onboarding (step 'ai', not completed) and shows the layer
 //     on the Tasks page from its first card;
@@ -62,12 +62,12 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   const ai = page.locator('.first-run-card[data-card="first-run-ai"]');
   const about = page.locator('.first-run-card[data-card="first-run-about"]');
   await ai.waitFor({ timeout: 30_000 });
-  assert.equal(await step(), 'Step 1 of 3');
+  assert.equal(await step(), 'Step 1 of 2');
   await ai.getByRole('button', { name: 'Continue' }).waitFor({ timeout: 60_000 }); // the demo model answers
   await ai.getByRole('button', { name: 'Continue' }).click();
   await about.waitFor({ timeout: 15_000 });
   assert.equal((await onboarding()).step, 'about');
-  assert.equal(await step(), 'Step 2 of 3');
+  assert.equal(await step(), 'Step 2 of 2');
   await shot('lifecycle-01-about-light');
 
   // Back to the AI card; another window moving on is followed; Back and Continue again.
@@ -92,11 +92,6 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await about.getByRole('checkbox', { name: /^Public library/ }).check();
   const before = (await rpc.call('agents.list')).length;
   await startButton.click();
-  const browsers = page.locator('.first-run-card[data-card="first-run-browsers"]');
-  await browsers.waitFor({ timeout: 15_000 }); // the passwords card: skippable, the onboarding is not complete before it
-  assert.equal((await onboarding()).step, 'browsers');
-  assert.equal((await rpc.call('agents.list')).length, before, 'nobody created yet');
-  await browsers.getByRole('button', { name: 'Skip for now' }).click();
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
   assert.equal((await rpc.call('agents.list')).length, before, 'nobody created');
@@ -105,11 +100,6 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   assert.equal(human.length, 1, "the start text, once, as the person's line");
   // F07: the start line says the app sent it at Start (resources/prompts/onboarding.md, in the profile's language)
   assert.match(human[0].body, /^(Sent by Autark when I clicked Start|Von Autark gesendet, als ich auf Start geklickt habe|Envoyé par Autark quand j'ai cliqué sur Start|Enviado por Autark cuando hice clic en Start) ?: /);
-  // B-085 T2: the spotlight tour opens over that chat once (a modal dialog over the window); Skip ends it
-  const spotlight = page.locator('dialog.spotlight');
-  await spotlight.waitFor({ timeout: 15_000 });
-  await spotlight.getByRole('button', { name: 'Skip' }).click();
-  await spotlight.waitFor({ state: 'detached', timeout: 5_000 });
 
   // The Tasks page: no "is setting up your team with you" line.
   await go('#/tasks');
@@ -121,31 +111,26 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await shot('lifecycle-03-home-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // Team's Add › Start setup again asks first (Cancel keeps everything).
-  await go('#/team');
-  const add = page.locator('.sidebar [data-cell="add"]');
-  await add.waitFor({ timeout: 15_000 });
-  await add.getByRole('button', { name: 'Add' }).click();
-  const addMenu = page.getByRole('menu', { name: 'Add' });
-  assert.equal(await addMenu.getByRole('menuitem', { name: 'Set up with AI…', exact: true }).count(), 1);
-  assert.equal(await addMenu.getByRole('menuitem', { name: /Import an agent team|Agent from a folder/ }).count(), 0);
-  await addMenu.getByRole('menuitem', { name: 'Start setup again' }).click();
+  // "Set up team again" asks first (Cancel keeps everything).
   const ask = page.getByRole('dialog', { name: 'Start setup again?' });
-  await ask.waitFor({ timeout: 5_000 });
+  const setUpAgain = async () => {
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+K' : 'Control+K');
+    const palette = page.locator('.palette-input');
+    await palette.waitFor({ timeout: 10_000 });
+    await palette.fill('Set up team');
+    await page.locator('.palette-row', { has: page.locator('.palette-label', { hasText: exactly('Set up team again') }) }).click();
+    await ask.waitFor({ timeout: 5_000 });
+  };
+  await setUpAgain();
   await ask.getByRole('button', { name: 'Cancel', exact: true }).click();
   await ask.waitFor({ state: 'hidden', timeout: 5_000 });
   assert.deepEqual(await onboarding(), { completed: true, step: 'done' }, 'Cancel changes nothing');
-  // The palette's "Set up team again" is the same confirmed flow: it brings the layer back on the Tasks page.
-  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+K' : 'Control+K');
-  const palette = page.locator('.palette-input');
-  await palette.waitFor({ timeout: 10_000 });
-  await palette.fill('Set up team');
-  await page.locator('.palette-row', { has: page.locator('.palette-label', { hasText: exactly('Set up team again') }) }).click();
-  await ask.waitFor({ timeout: 5_000 });
+  // Confirmed, it brings the layer back on the Tasks page.
+  await setUpAgain();
   await ask.getByRole('button', { name: 'Start setup', exact: true }).click();
   await page.locator('.first-run-view').waitFor({ timeout: 20_000 });
   assert.match(await page.evaluate(() => location.hash), /^#\/(tasks)?$/, 'on the Tasks page');
-  assert.equal(await step(), 'Step 1 of 3');
+  assert.equal(await step(), 'Step 1 of 2');
   assert.deepEqual(await onboarding(), { completed: false, step: 'ai' });
   await shot('lifecycle-04-again-light');
 

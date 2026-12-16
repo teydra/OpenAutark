@@ -15,8 +15,7 @@
 // 08.12.2026: a part that will not run on the model it names says so in the answer (`instead`, insteadOf).
 // KI-Runde 17.11.2026 (managers' briefs lacked their parts, parts ran on the origin's model): the brief's description names
 // what a brief carries and the model's names the piece; a note from a part wakes the origin for a whole turn (nextText).
-// Halb 21.11.2026 (0 of 23 parts named a model live): a fresh part says its `needs` – what its hardest step asks – and the
-// router picks its model from that (splits/validate.ts requires it, routing/split-route.ts maps it).
+// A part runs on my model unless it names one (routing/router.ts).
 // Decision 10 (a lead needs a look-up inside its own turn): with `wait` the parts start at the call and it answers with
 // what each of them brought back – one tool call of the origin, the same brief, model, journal and cost as every part
 // (splits/wait.ts, splits/service.ts waitFor); a line for that turn ends the wait early, and the parts are gathered when
@@ -27,14 +26,13 @@
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { PARTS_AT_ONCE, SPLIT_LIMITS, SPLIT_NEEDS, type SplitGroupView, type SplitPartInput } from '../../../shared/model/splits.ts';
+import { PARTS_AT_ONCE, SPLIT_LIMITS, type SplitGroupView, type SplitPartInput } from '../../../shared/model/splits.ts';
 import type { SplitCreateContext } from '../../contracts/splits.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { turnCwd } from '../../git/records.ts';
 import { STEPS_MAX, stepsText } from '../../splits/results.ts';
-import { PICK_IDS, TEMPERATURE_MAX } from '../../splits/validate.ts';
-import { splitPrevious } from '../../agents/split-turn.ts';
-import { preview } from './models.ts';
+import { TEMPERATURE_MAX } from '../../splits/validate.ts';
+import { NAMED_TEXT } from '../../routing/router.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { myGroup, ownThread, tellTool } from './agents-split-tell.ts';
 
@@ -45,7 +43,7 @@ const UNAVAILABLE = 'Splitting is not available here. I do the parts myself, one
 export function nextText(parts: number, fromPart = false): string {
   if (fromPart) return `My ${parts === 1 ? 'new part starts' : `${parts} new parts start`} now beside me in my group; like mine, ${parts === 1 ? 'its notes and last words go' : 'their notes and last words go'} to my origin.`;
   const start = parts === 1 ? 'My part starts' : `My ${parts} parts start`;
-  return `${start} as soon as this turn ends, so I end it now (a short line to the person fits). Each part comes back to me on its own as soon as it ends – its last words and what it did; a note from a part wakes me for a whole turn in between.`;
+  return `${start} as soon as this turn ends, so I end it now (a short line to the person fits). I get their last words together. Parts marked notify come back early; questions reach me right away.`;
 }
 
 const PART_SCHEMA = {
@@ -55,14 +53,11 @@ const PART_SCHEMA = {
     brief: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.briefChars, description: 'All the part knows, in plain sentences: for whom and why, what good looks like, what is known and decided, how it checks its result itself.' },
     returns: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.returnsChars, description: 'What I want back.' },
     context: { type: 'string', enum: ['brief', 'fork'], description: 'brief (default): starts fresh from its brief; fork: starts as me up to now, for a piece needing what I just learned.' },
-    hide: { type: 'array', items: { type: 'string' }, maxItems: PICK_IDS, description: 'fork: my context items (context.list ids) it starts without.' },
-    hideBefore: { type: 'string', description: 'fork: everything older than this item, but keep.' },
-    keep: { type: 'array', items: { type: 'string' }, maxItems: PICK_IDS },
-    needs: { type: 'string', enum: [...SPLIT_NEEDS], description: 'What the piece\'s hardest step asks of whoever does it. check: its result can be held line by line against what is given. chain: a long way over many sources, cases or steps, each needing care. judgment: it hangs on meaning, tone, a decision or edge cases that must hold.' },
-    model: { type: 'string', minLength: 1, maxLength: 200, description: 'A model by name or family (grok, gemini) instead; unset, needs decides.' },
+    model: { type: 'string', minLength: 1, maxLength: 200, description: 'A model by name or family (grok, gemini); unset: mine.' },
     effort: { type: 'string', enum: [...EFFORT_ORDER] },
     temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
     after: { type: 'array', items: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall - 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'Parts it waits for.' },
+    notify: { type: 'boolean', description: 'true: wake me or end my wait with this result before the rest finish.' },
     worktree: { type: 'boolean', description: 'true: its own git worktree for file changes (agents.split_merge).' },
     chat: { type: 'string', minLength: 1, maxLength: 80, description: 'The chat its work is for.' },
   },
@@ -70,10 +65,10 @@ const PART_SCHEMA = {
 };
 
 const DESCRIPTION = 'Splits my work into parts of me that run in parallel and come back into me. '
-  + 'They start when my turn ends, so I end it; each comes back with its last words; a note from one wakes me for a whole turn. '
-  + 'A fresh part runs on the model its needs asks for, not on mine. '
-  + 'With wait they start at once and this call brings their last words back inside my turn; a new line for me ends the wait. '
-  + `Up to ${SPLIT_LIMITS.partsPerCall} parts; as many run at once as Settings › AI allows (${PARTS_AT_ONCE.default} unless set), more wait.`;
+  + 'They start when my turn ends, so I end it; I get their last words together unless I mark a part notify; a note from one wakes me for a whole turn. '
+  + 'A part runs on my model unless I name one. '
+  + 'With wait they start now and answer here; a new line or part question ends the wait. '
+  + `Up to ${SPLIT_LIMITS.partsPerCall} parts; as many run at once as the parts-at-once setting allows (${PARTS_AT_ONCE.default} unless set), more wait.`;
 
 /** The turn's working folder (agents/turn-attempt.ts: turnCwd of its task and agent). */
 function cwdOf(ctx: ToolContext): string | undefined {
@@ -99,25 +94,20 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 
 /**
  * 08.12.2026 (live: two parts asked for Fable ran on Opus and only their ended results said so): for a part that names a
- * model it will not run on, one line with the model it gets and why – the router's own preview of its first turn (no state
- * changes; its reason leads with the why, routing/unfit.ts askedMiss). Nothing to say: no model named, it runs as asked,
- * or no route right now (the part's status says that).
+ * model it will not run on, one line with the model it gets and why – the router's own answer for it (no state changes).
  */
 async function insteadOf(ctx: ToolContext, part: SplitGroupView['splits'][number]): Promise<string | undefined> {
-  if (!part.model?.includes(':')) return undefined; // a needs word, cheap or strong names no model
+  if (!part.model?.includes(':')) return undefined; // no model named
+  const { services } = ctx;
   try {
-    const { services } = ctx;
-    const previous = splitPrevious(services, { parentRunId: ctx.runId, model: part.model, effort: part.effort }, undefined, ctx.modelId);
-    const route = await preview(ctx, { conversationId: ctx.conversationId, mode: ctx.mode, taskId: ctx.taskId, split: { splitId: part.id } }, previous, true);
-    if (route.modelId === part.model) return undefined;
-    const name = (id: string) => services.catalog.get(id)?.name ?? id;
+    const route = await services.router.route({ agent: ctx.agent, conversationId: ctx.conversationId, taskId: ctx.taskId, mode: services.modes.get(ctx.mode), model: part.model, ...(part.effort ? { effort: part.effort } : {}) });
+    if (route.modelId === part.model || route.reason.startsWith(NAMED_TEXT)) return undefined; // it, or its copy elsewhere
     const [why] = route.reason.split(' · ');
-    return `${why.charAt(0).toUpperCase()}${why.slice(1)}. It will run on ${name(route.modelId)} (${route.modelId}).`;
-  } catch {
-    return undefined;
+    return `${why.charAt(0).toUpperCase()}${why.slice(1)}. It will run on ${services.catalog.get(route.modelId)?.name ?? route.modelId} (${route.modelId}).`;
+  } catch (error) {
+    return error instanceof WorkforceError ? error.message : undefined;
   }
 }
-
 const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean }>({
   name: SPLIT_TOOL,
   description: DESCRIPTION,
@@ -126,7 +116,7 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
     properties: {
       goal: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.goalChars, description: 'The whole job.' },
       parts: { type: 'array', items: PART_SCHEMA, minItems: 1, maxItems: SPLIT_LIMITS.partsPerCall },
-      wait: { type: 'boolean', description: 'true: they start now and this call answers with what each of them brought back.' },
+      wait: { type: 'boolean', description: 'true: start now and return results in this call.' },
     },
     required: ['goal', 'parts'], additionalProperties: false,
   },
@@ -150,16 +140,16 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
       throw error;
     }
     const added = ctx.split ? group.splits.slice(-args.parts.length) : group.splits;
-    const parts = await Promise.all(added.map(async (part) => {
-      const instead = waits ? undefined : await insteadOf(ctx, part); // a waiting call's results name it (splits/results.ts)
-      return { idx: part.idx, title: part.title, id: part.id, ...(instead ? { instead } : {}) };
-    }));
     // Decision 10: this call holds while they work and answers with what they brought back (splits/wait.ts).
     if (waits) {
-      ctx.status(`Waiting for ${plural(parts.length, 'part')} of me`);
-      const waited = await splits.waitFor!({ agentId: ctx.agent.id, runId: ctx.runId, splitIds: parts.map((part) => part.id), signal: ctx.signal });
+      ctx.status(`Waiting for ${plural(added.length, 'part')} of me`);
+      const waited = await splits.waitFor!({ agentId: ctx.agent.id, runId: ctx.runId, splitIds: added.map((part) => part.id), signal: ctx.signal });
       return text(waited.text);
     }
+    const parts = await Promise.all(added.map(async (part) => {
+      const instead = await insteadOf(ctx, part);
+      return { idx: part.idx, title: part.title, id: part.id, ...(instead ? { instead } : {}) };
+    }));
     return json({ ok: true, groupId: group.id, parts, next: nextText(parts.length, Boolean(ctx.split)) });
   },
 });
@@ -172,7 +162,7 @@ const results = defineTool<{ groupId?: string; idx?: number; steps?: number }>({
     properties: {
       groupId: { type: 'string', minLength: 1, maxLength: 80, description: "Default my newest group, this thread's first; any chat's." },
       idx: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall, description: 'One part.' },
-      steps: { type: 'integer', minimum: 1, maximum: STEPS_MAX, description: 'Instead, the last n commands of each working part.' },
+      steps: { type: 'integer', minimum: 1, maximum: STEPS_MAX, description: `A number from 1 to ${STEPS_MAX}, e.g. 5 (not true): instead, the last n commands of each working part.` },
     },
     additionalProperties: false,
   },

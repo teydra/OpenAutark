@@ -14,7 +14,7 @@ const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..
 const read = (file: string) => readFileSync(path.join(app, file), 'utf8');
 
 test('no fallback knobs in Settings › Models; the order stays, every plan takes turns', () => {
-  const ui = ['src/ui/settings/AccountRow.tsx', 'src/ui/settings/account-actions.ts', 'src/ui/settings/ModelUses.tsx', 'src/ui/settings/sections.ts'].map(read).join('\n');
+  const ui = ['src/ui/settings/AccountRow.tsx', 'src/ui/settings/account-actions.ts', 'src/ui/settings/sections.ts'].map(read).join('\n');
   for (const gone of ['Use in rotation', 'Used first', 'Backup – used', 'Not used automatically', 'Pay-per-use fallback', 'ROLE_TEXT', "'pay-per-use'", "'paid fallback'"]) {
     assert.ok(!ui.includes(gone), `"${gone}" is gone`);
   }

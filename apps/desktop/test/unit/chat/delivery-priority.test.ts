@@ -1,6 +1,6 @@
 // Tests for priority in chat delivery (T10: src/runtime/chat/delivery.ts, loop-guard.ts
-// ImportantBrake): an important message of anyone – a person's or an agent's push line – reaches every other agent of
-// the chat at once (wake plus urgent, idle ones too), whoever is mentioned; a normal one wakes the top agents; the brake:
+// ImportantBrake): a person's important message reaches every other agent of the chat at once (wake plus urgent, idle ones
+// too), whoever is mentioned; an agent's push line only the agents it names with @ (CEO 14.12.2026); the brake:
 // the 6th important message of one agent in one chat within 10 minutes counts as normal (no wake
 // without mention, no urgent, notified as a reply) with exactly one status line, per author and
 // chat, until the window has room again; the owner is never braked; a person of the organisation
@@ -41,12 +41,14 @@ function pair() {
   return { ...h, chat, post, statusLines };
 }
 
-test("a manager's urgent message in a 1:1 with its report wakes and steers the report; a normal one only wakes with the group note", () => {
+test("a manager's urgent message to its report in their room with the person wakes and steers the report; a normal one only wakes", () => {
   const p = pair();
   p.post('ag_mia', 'How is the upload going?');
+  assert.deepEqual(p.wakeRows(), [], 'CEO 14.12.2026: a line naming nobody wakes nobody – the person is a member too');
+  p.post('ag_mia', '@Tom how is the upload going?');
   assert.deepEqual(p.wakeRows().map((row) => row.agent_id), ['ag_tom'], 'a normal manager line wakes its report, not urgently');
   assert.deepEqual(p.urgent, []);
-  p.post('ag_mia', 'Stop the upload, the file is wrong.', { priority: 'important' });
+  p.post('ag_mia', '@Tom stop the upload, the file is wrong.', { priority: 'important' });
   assert.deepEqual(p.wakeRows().map((row) => [row.agent_id, row.reason, row.conversation_id]), [['ag_tom', 'message', p.chat.id]]);
   assert.deepEqual(p.urgent, [{ agentId: 'ag_tom', conversationId: p.chat.id }]);
 });
@@ -62,16 +64,19 @@ test('a two-agent room without the person works the same way', () => {
   assert.deepEqual(h.notified, [], 'an agent-only room never notifies');
 });
 
-test("an agent's push line reaches every other agent of the group at once; a normal one wakes the top agents, not its author", () => {
+test("CEO 14.12.2026: an agent's push line reaches at once only the agents it names; one naming nobody wakes nobody", () => {
   const t = team();
   t.clear();
   t.post('ag_mara', 'The build is broken for everyone.', { priority: 'important' });
-  assert.deepEqual(t.woken(), ['ag_lin', 'ag_tom'], 'every other agent');
-  assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_lin', 'ag_tom'], 'into their running turns at once');
+  assert.deepEqual(t.woken(), [], 'named nobody: the others read it at their next turn');
+  assert.equal(t.urgent.length, 0);
   assert.equal(t.notified.at(-1)?.kind, 'important', 'the person gets a push');
+  t.post('ag_mara', '@Lin @Tom the build is broken for everyone.', { priority: 'important' });
+  assert.deepEqual(t.woken(), ['ag_lin', 'ag_tom']);
+  assert.deepEqual(t.urgent.map((item) => item.agentId).sort(), ['ag_lin', 'ag_tom'], 'into their running turns at once');
   t.clear();
   t.post('ag_mara', 'The build is green again.');
-  assert.deepEqual(t.woken(), ['ag_lin', 'ag_tom'], 'a normal line: the other top agents, with no urgency');
+  assert.deepEqual(t.woken(), [], 'a normal line naming nobody wakes nobody');
   assert.deepEqual(t.urgent, []);
   t.clear();
   t.post('ag_mara', '@Lin the build is green again.');
@@ -95,11 +100,11 @@ test("the person's important message wakes and steers every agent of the chat �
 
 test('important brake: the 6th important message of one agent in a chat within 10 minutes counts as normal, with one status line', () => {
   const p = pair();
-  for (let i = 0; i < 5; i++) { p.post('ag_mia', `Now ${i}`, { priority: 'important' }); p.clock.advance(MIN); }
+  for (let i = 0; i < 5; i++) { p.post('ag_mia', `@Tom now ${i}`, { priority: 'important' }); p.clock.advance(MIN); }
   assert.equal(p.urgent.length, 5);
   assert.deepEqual(p.notified.map((item) => item.kind), ['important', 'important', 'important', 'important', 'important']);
   p.db.run('DELETE FROM wakes');
-  p.post('ag_mia', 'Now 5', { priority: 'important' });
+  p.post('ag_mia', '@Tom now 5', { priority: 'important' });
   assert.equal(p.urgent.length, 5, 'no steering');
   assert.deepEqual(p.wakeRows().map((row) => row.agent_id), ['ag_tom'], 'treated as a normal line: the report, no steering');
   assert.equal(p.notified.at(-1)?.kind, 'reply', 'the person is notified as for a normal reply');
@@ -109,15 +114,15 @@ test('important brake: the 6th important message of one agent in a chat within 1
   assert.equal(p.urgent.length, 5);
   assert.equal(p.statusLines().length, 1, 'the line is said once');
 
-  p.post('ag_tom', 'Need the new key now.', { priority: 'important' });
+  p.post('ag_tom', '@Mia need the new key now.', { priority: 'important' });
   assert.deepEqual(p.urgent.at(-1), { agentId: 'ag_mia', conversationId: p.chat.id }, 'another author is not braked');
   const other = p.chats.create({ agentIds: ['ag_mia', 'ag_tom'], createdBy: HUMAN_ID, lead: 'ag_mia' });
-  p.chats.send({ conversationId: other.id, authorId: 'ag_mia', body: 'Here: stop.', priority: 'important' });
+  p.chats.send({ conversationId: other.id, authorId: 'ag_mia', body: '@Tom here: stop.', priority: 'important' });
   assert.deepEqual(p.urgent.at(-1), { agentId: 'ag_tom', conversationId: other.id }, 'nor the same author in another chat');
 
   p.clock.advance(10 * MIN); // the window has room again
   const before = p.urgent.length;
-  p.post('ag_mia', 'Stop again', { priority: 'important' });
+  p.post('ag_mia', '@Tom stop again', { priority: 'important' });
   assert.equal(p.urgent.length, before + 1, 'important again');
 });
 

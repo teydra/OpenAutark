@@ -1,23 +1,14 @@
-// RingPolicy (src/runtime/calls/live/ring-policy.ts, Calls rebuilt DESIGN 07.12.2026 §5.7) as a pure table – day and
-// night, device setting, alert, urgent and "phone may ring for urgent calls"; knock while the person is in a call; join a
-// running ring, queue behind a ring of two; the limits; 'auto' and named devices – and proof (b) end to end: an agent rings
-// the person on one chosen device, display only or with sound (chat.call → ring.ts → the ring row, the PC's notice, the
-// phones' pushes and the notify event the Android app rings from).
-//   Review 07.12.2026: P3-2 – at night a phone the plan cannot place (no device id, a row another PC planned) is never
-//   rung with sound; P3-1 – ringing a colleague follows the same night, device settings and limits.
-// Owns: these assertions only. Never: a real phone (no ring tests on the person's phones – an emulator or this PC only).
-
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createECDH, randomBytes } from 'node:crypto';
 import { HUMAN_ID, SYSTEM_ID } from '../../../../src/shared/ids.ts';
 import { callRecord } from '../../../../src/shared/model/call.ts';
-import { CALL_SETTINGS_DEFAULT, type CallSettings } from '../../../../src/shared/model/call-live.ts';
+import { liveForDevice, ringForDevice } from '../../../../src/runtime/rpc/ring-device.ts';
 import type { RuntimeServices } from '../../../../src/runtime/contracts.ts';
 import { ringTargets, type RingTarget } from '../../../../src/runtime/calls/live/presence.ts';
 import { useCallHub } from '../../../../src/runtime/calls/live/hub-of.ts';
 import { ringColleague } from '../../../../src/runtime/calls/live/ring-person.ts';
-import { deviceAlert, isNight, planRing, type RingAsk, type RingWorld } from '../../../../src/runtime/calls/live/ring-policy.ts';
+import { planRing, type RingAsk, type RingWorld } from '../../../../src/runtime/calls/live/ring-policy.ts';
 import { createCalls, stopCalls } from '../../../../src/runtime/calls/wiring.ts';
 import { DevicesRepo } from '../../../../src/runtime/devices/repo.ts';
 import type { PushFetch } from '../../../../src/runtime/pwa/push.ts';
@@ -45,32 +36,16 @@ const PC: RingTarget = { device: 'dev_pc', name: 'Office PC', n: 1, kind: 'pc', 
 const LAPTOP: RingTarget = { device: 'dev_laptop', name: 'Laptop', n: 2, kind: 'pc', inUse: false };
 const PHONE: RingTarget = { device: 'dev_pixel', name: 'Pixel phone', n: 3, kind: 'phone', inUse: false };
 
-const world = (extra: Partial<RingWorld> = {}, settings: Partial<CallSettings> = {}): RingWorld => ({
-  now: NOW, night: false, settings: { ...CALL_SETTINGS_DEFAULT, ...settings }, targets: [PC, LAPTOP, PHONE], ...extra,
+const world = (extra: Partial<RingWorld> = {}): RingWorld => ({
+  targets: [PC, LAPTOP, PHONE], ...extra,
 });
-const ask = (extra: Partial<RingAsk> = {}): RingAsk => ({ agentId: 'ag_ava', devices: 'auto', alert: 'sound', urgent: false, ...extra });
+const ask = (extra: Partial<RingAsk> = {}): RingAsk => ({ agentId: 'ag_ava', devices: 'auto', alert: 'sound', ...extra });
 
-test('deviceAlert: the table of day/night × setting × alert × urgent × ringNight', () => {
-  type Row = [night: boolean, kind: 'pc' | 'phone', setting: 'sound' | 'display' | 'never' | undefined, alert: 'sound' | 'display', urgent: boolean, ringNight: 'display' | 'phone-sound', expected: string];
-  const rows: Row[] = [
-    [false, 'phone', undefined, 'sound', false, 'display', 'sound'],
-    [false, 'phone', undefined, 'display', false, 'display', 'display'],
-    [false, 'pc', 'display', 'sound', false, 'display', 'display'],
-    [false, 'pc', 'never', 'sound', true, 'phone-sound', 'why'],
-    [true, 'pc', undefined, 'sound', true, 'phone-sound', 'display'],
-    [true, 'phone', undefined, 'sound', false, 'phone-sound', 'display'],
-    [true, 'phone', undefined, 'sound', true, 'display', 'display'],
-    [true, 'phone', undefined, 'sound', true, 'phone-sound', 'sound'],
-    [true, 'phone', 'display', 'sound', true, 'phone-sound', 'display'],
-    [true, 'phone', undefined, 'display', true, 'phone-sound', 'display'],
-  ];
-  for (const [night, kind, setting, alert, urgent, ringNight, expected] of rows) {
-    const out = deviceAlert({ alert, kind, ...(setting ? { setting } : {}), night, urgent, ringNight });
-    assert.equal('why' in out ? 'why' : out.alert, expected, JSON.stringify({ night, kind, setting, alert, urgent, ringNight }));
+test('all includes idle PCs; matching is exact and ambiguous names do not choose arbitrarily', () => {
+  assert.deepEqual(planRing(ask({ devices: 'all' }), world()).devices.map((one) => one.device), ['dev_pc', 'dev_laptop', 'dev_pixel']);
+  for (const name of ['Pixel', 'Office PC']) {
+    assert.equal(planRing(ask({ devices: [name] }), world({ targets: [PC, { ...PC, device: 'other' }, PHONE] })).outcome, 'refused');
   }
-  assert.equal(isNight(Date.UTC(2026, 11, 7, 23, 0), 'UTC'), true);
-  assert.equal(isNight(Date.UTC(2026, 11, 7, 12, 0), 'UTC'), false);
-  assert.equal(isNight(Date.UTC(2026, 11, 7, 12, 0), 'UTC', { from: '11:00', to: '13:00' }), true, 'the person\'s quiet hours');
 });
 
 test('planRing: auto rings the phones and a PC in use; named devices by id, number or name; unknown names are skipped', () => {
@@ -80,28 +55,13 @@ test('planRing: auto rings the phones and a PC in use; named devices by id, numb
   assert.deepEqual(auto.skipped, [{ device: 'dev_laptop', name: 'Laptop', why: 'not in use now' }]);
   const nobody = planRing(ask(), world({ targets: [{ ...PC, inUse: false }, LAPTOP] }));
   assert.deepEqual(nobody.devices.map((one) => one.device), ['dev_pc', 'dev_laptop'], 'nobody at a PC and no phone: every PC');
-  for (const name of ['dev_pixel', '3', 'device 3', '#3', 'Pixel phone', 'pixel']) {
+  for (const name of ['dev_pixel', '3', 'device 3', '#3', 'Pixel phone', 'pixel phone']) {
     assert.deepEqual(planRing(ask({ devices: [name] }), world()).devices.map((one) => one.device), ['dev_pixel'], name);
   }
   const unknown = planRing(ask({ devices: ['Fridge', 'Laptop'] }), world());
   assert.deepEqual(unknown.devices.map((one) => one.device), ['dev_laptop'], 'a named PC rings even when not in use');
   assert.equal(unknown.skipped[0].device, 'Fridge');
   assert.equal(planRing(ask({ devices: ['Fridge'] }), world()).outcome, 'refused');
-});
-
-test('planRing: loudness – display only by setting or at night, said in skipped; never-devices refuse', () => {
-  const display = planRing(ask({ devices: ['Pixel phone'], alert: 'display' }), world());
-  assert.deepEqual(display.devices, [{ device: 'dev_pixel', name: 'Pixel phone', alert: 'display' }]);
-  assert.deepEqual(display.skipped, []);
-  const capped = planRing(ask({ devices: ['Pixel phone'] }), world({}, { devices: { dev_pixel: 'display' } }));
-  assert.deepEqual([capped.devices[0].alert, capped.skipped[0]?.why], ['display', 'its setting: display only']);
-  const night = planRing(ask(), world({ night: true }));
-  assert.deepEqual(night.devices.map((one) => one.alert), ['display', 'display']);
-  assert.ok(night.skipped.some((one) => one.why === 'night: display only'));
-  const urgentNight = planRing(ask({ urgent: true }), world({ night: true }, { ringNight: 'phone-sound' }));
-  assert.deepEqual(urgentNight.devices.map((one) => [one.device, one.alert]), [['dev_pc', 'display'], ['dev_pixel', 'sound']]);
-  const never = planRing(ask({ devices: ['Pixel phone'] }), world({}, { devices: { dev_pixel: 'never' } }));
-  assert.equal(never.outcome, 'refused');
 });
 
 test('planRing: knock in the person\'s call; join a running ring; queue behind two; one ring at a time per agent, no other limit', () => {
@@ -111,8 +71,8 @@ test('planRing: knock in the person\'s call; join a running ring; queue behind t
   const own = planRing(ask(), world({ ringing: { callId: 'call_r', agents: ['ag_ava'] } }));
   assert.deepEqual([own.outcome, own.callId, own.devices], ['refused', 'call_r', []], 'my own ring runs: no second ring');
   assert.match(own.why ?? '', /still running; its answer .* comes as my result/);
-  // 09.12.2026 (Stanislaus): no 3-per-hour cap and no 30-minute gap – ring after ring, urgent or not.
-  for (let n = 0; n < 6; n += 1) assert.equal(planRing(ask({ urgent: n % 2 === 0 }), world()).outcome, 'ring');
+  // No 3-per-hour cap and no 30-minute gap – ring after ring, urgent or not.
+  for (let n = 0; n < 6; n += 1) assert.equal(planRing(ask(), world()).outcome, 'ring');
 });
 
 test('ringTargets: the person\'s own devices, this PC first, in use by idle time and last request; another person\'s and revoked devices never', async () => {
@@ -186,11 +146,18 @@ const pushed = async (pushes: unknown[], count: number) => { for (let i = 0; i <
 test('proof (b): an agent rings the person on one chosen phone, display only – only that phone gets the push, silent; this PC stays quiet', async (t) => {
   const h = ringSetup();
   t.after(h.stop);
-  const result = await h.call({ why: 'Build is green', devices: ['Pixel'], alert: 'display' });
+  const result = await h.call({ to: 'human', why: 'Build is green', devices: ['Pixel'], alert: 'display' });
   assert.equal(result.ok, true);
   assert.deepEqual(result.ringing, [{ device: 'dev_pixel', name: 'Pixel', alert: 'display' }]);
   assert.deepEqual(result.skipped, []);
   assert.match(result.note, /Ringing: Pixel \(display only\)\./);
+  const live = h.of('calls.live').at(-1)!.calls;
+  for (const deviceId of ['dev_tab', 'dev_pixel']) {
+    const scope = { kind: 'device' as const, deviceId };
+    assert.equal(liveForDevice(h.services, scope, live).length, deviceId === 'dev_pixel' ? 1 : 0);
+    assert.equal(ringForDevice(h.services, scope, live[0].phoneRing), deviceId === 'dev_pixel');
+  }
+  assert.deepEqual(liveForDevice(h.services, { kind: 'owner', person: true }, live), []);
   const record = h.row(result.callId);
   assert.deepEqual([record.ring?.alert, record.ring?.devices, record.ring?.urgent], ['display', ['dev_pixel'], undefined]);
   await pushed(h.pushes, 1);
@@ -204,7 +171,7 @@ test('proof (b): an agent rings the person on one chosen phone, display only –
 test('proof (b): an agent rings the person on this PC with sound – the PC\'s notice sounds; no phone is pushed', async (t) => {
   const h = ringSetup();
   t.after(h.stop);
-  const result = await h.call({ why: 'Quick decision', devices: ['Office PC'], alert: 'sound' });
+  const result = await h.call({ to: 'human', why: 'Quick decision', devices: ['Office PC'], alert: 'sound' });
   assert.deepEqual(result.ringing, [{ device: 'dev_pc', name: 'Office PC', alert: 'sound' }]);
   assert.equal(h.alerts.length, 1);
   assert.equal(h.alerts[0].silent, undefined, 'with sound');
@@ -217,29 +184,29 @@ test('proof (b): an agent rings the person on this PC with sound – the PC\'s n
 /** The settings with the clock (09:00 UTC) inside the person's quiet hours. */
 const atNight = (services: RuntimeServices) => Object.assign(services, { settings: { get: () => ({ profile: { name: 'Gerd', timezone: 'UTC' }, notifications: { quietHours: { from: '08:00', to: '10:00' } } }) } });
 
-test('P3-2: at night a phone the plan cannot place is never rung with sound – not by the push, not by the notice', async (t) => {
+test('quiet hours do not override the chosen alert for local or synced calls', async (t) => {
   const h = ringSetup();
   t.after(h.stop);
   atNight(h.services);
   const kept = h.db.get<{ data: string }>('SELECT data FROM push_subscriptions WHERE device_id = ?', ['dev_tab'])!;
   const endpoint = 'https://fcm.googleapis.com/fcm/send/browser';
   h.db.run('INSERT INTO push_subscriptions (id, device_id, endpoint, data, created_at) VALUES (?, NULL, ?, ?, 1)', ['ps_browser', endpoint, JSON.stringify({ ...JSON.parse(kept.data), endpoint })]);
-  const result = await h.call({ why: 'Server down', alert: 'sound' });
+  const result = await h.call({ to: 'human', why: 'Server down', alert: 'sound' });
   await pushed(h.pushes, 3);
   assert.deepEqual(h.pushes.map((one) => [one.endpoint.split('/').at(-1), one.payload.alert, one.payload.silent]).sort(),
-    [['browser', 'display', true], ['dev_pixel', 'display', true], ['dev_tab', 'display', true]]);
+    [['browser', 'sound', undefined], ['dev_pixel', 'sound', undefined], ['dev_tab', 'sound', undefined]]);
   const notice = h.of('notify').find((event) => event.call?.id === result.callId);
-  assert.equal(notice?.call?.alert, 'display', 'what a phone with an id the PC does not know reads');
-  assert.deepEqual([...new Set(notice?.call?.devices?.map((one) => one.alert))], ['display']);
-  // a ring another PC planned, arriving by sync: the same devices, capped by the same rule
+  assert.equal(notice?.call?.alert, 'sound', 'what a phone with an id the PC does not know reads');
+  assert.deepEqual([...new Set(notice?.call?.devices?.map((one) => one.alert))], ['sound']);
+  // a ring another PC planned, arriving by sync: the same devices, same alert
   const now = h.clock.now();
   const record = { id: 'call_synced01', participant: 'agent:ag_ava', name: 'Ava', pc: 'dev_server', startedAt: now, lines: [], agents: ['ag_ava'], ring: { by: 'ag_ava', why: 'x', until: now + 45_000, alert: 'sound', devices: ['dev_pixel'] } };
   h.chats.send({ conversationId: h.chat.id, body: 'Ava calls: x', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'x' }, call: record } as never });
   const synced = h.of('notify').find((event) => event.call?.id === 'call_synced01');
-  assert.deepEqual([synced?.call?.alert, synced?.call?.devices], ['display', [{ device: 'dev_pixel', name: 'dev_pixel', alert: 'display' }]]);
+  assert.deepEqual([synced?.call?.alert, synced?.call?.devices], ['sound', [{ device: 'dev_pixel', name: 'dev_pixel', alert: 'sound' }]]);
 });
 
-test('P3-1: ringing a colleague keeps the night, their device\'s setting and the limits; the call shows their name', async (t) => {
+test('inviting a colleague ignores obsolete night and device settings', async (t) => {
   const h = ringSetup();
   t.after(h.stop);
   const subscription = JSON.parse(h.db.get<{ data: string }>('SELECT data FROM push_subscriptions WHERE device_id = ?', ['dev_tab'])!.data);
@@ -273,15 +240,15 @@ test('P3-1: ringing a colleague keeps the night, their device\'s setting and the
   assert.deepEqual(await ring('ag_ava'), { person: 'per_ben', devices: ['dev_col'] }, 'no limits: the same agent may ring again');
   settings({ notifications: { quietHours: { from: '08:00', to: '10:00' } }, calls: { ringNight: 'phone-sound' } });
   await ring('ag_theo');
-  assert.deepEqual(sent.at(-1), { alert: 'display', silent: true }, 'night: display only');
+  assert.deepEqual(sent.at(-1), { alert: 'sound', silent: undefined });
   settings({});
   await ring('ag_mia', { alert: 'display' });
   assert.deepEqual(sent.at(-1), { alert: 'display', silent: true });
   assert.equal('person' in await ring('ag_ava', { byPerson: true }), true, 'the person\'s own tap is not limited');
   settings({ calls: { ringNight: 'display', devices: { dev_col: 'never' } } });
   const count = sent.length;
-  assert.deepEqual(await ring('ag_ava', { byPerson: true }), { why: 'their devices are set to never ring' });
-  assert.equal(sent.length, count);
+  assert.deepEqual(await ring('ag_ava', { byPerson: true }), { person: 'per_ben', devices: ['dev_col'] });
+  assert.equal(sent.length, count + 1);
 });
 
 test('P3-6: Autark\'s own mouse and keyboard never make the person "at this PC" – another company\'s runtime\'s neither', async () => {

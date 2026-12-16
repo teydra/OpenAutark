@@ -15,21 +15,21 @@
 // Owns: the data signals, loaders and small upsert helpers.
 // Never: renders, or polls – freshness comes from events and reconnect reloads only.
 
-import { batch, computed, signal } from '@preact/signals';
+import { batch, computed, effect, signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Account, ModelInfo, UsageSummary } from '../../shared/model/providers.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Preferences, Settings, SettingsPatch, SystemInfo, UpdateState } from '../../shared/model/system.ts';
-import { rpc, RpcError } from './rpc.ts';
+import { desktopPort, rpc, RpcError } from './rpc.ts';
 import { route } from './router.ts';
 import { isMobile } from './platform.ts';
 import { loadSnapshots } from './load.ts';
 import { can, loadSession, session } from './session.ts';
 import { countNow } from '../../shared/model/todo-later.ts';
 import { loadPeople, personName } from './people.ts';
-import { loadDay } from './day-store.ts';
+import { loadDay, setDaySession, setDayZone } from './day-store.ts';
 import { selfIdentity } from './self-identity.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { isSending, newestStoredSeq } from './chat-order.ts';
@@ -173,20 +173,57 @@ export function ensureConversation(id: string): Promise<ConversationSummary | un
  * reconnect does not unmount an open hidden chat. Its summary is refreshed in the background
  * and dropped when it no longer exists.
  */
-function keepOpenChat(list: ConversationSummary[]): ConversationSummary[] {
+function keepOpenChat(list: ConversationSummary[], current?: () => boolean): ConversationSummary[] {
   const open = shownConversationId.value;
   const held = open && !list.some((chat) => chat.id === open) ? conversationMap.value.get(open) : undefined;
   if (!held) return list;
-  rpc.call('chats.get', { id: held.id }).then((chat) => { upsertChat(chat, false); }, (error: unknown) => {
+  rpc.call('chats.get', { id: held.id }).then((chat) => { if (!current || current()) upsertChat(chat, false); }, (error: unknown) => {
+    if (current && !current()) return;
     if (error instanceof RpcError && (error.code === 'not_found' || error.code === 'forbidden')) removeById(conversations, held.id);
   });
   return [...list, held];
 }
 
-export async function loadModels(refresh = false): Promise<ModelInfo[]> {
+export async function loadModels(refresh = false, current?: () => boolean): Promise<ModelInfo[]> {
   const list = await rpc.call('models.list', refresh ? { refresh: true } : undefined);
-  models.value = list;
+  if (!current || current()) models.value = list;
   return list;
+}
+
+// Each Electron load, including a refresh on the same port, retires the last one before session.info.
+// The retained session still drives can() as before. It cannot admit a calendar or revive an old attempt.
+let retireLoad: (() => void) | undefined;
+function beginDesktopLoad(port: NonNullable<typeof desktopPort>) {
+  retireLoad?.();
+  const connection = port.peek();
+  let expected = session.peek();
+  let live = true;
+  let stopZone: (() => void) | undefined;
+  const current = () => live && !!connection && port.peek() === connection && rpc.status.peek() === 'open' && session.peek() === expected;
+  const retire = () => {
+    if (!live) return;
+    live = false;
+    stopZone?.();
+    setDaySession(null);
+  };
+  const stop = effect(() => {
+    if (!connection || port.value !== connection || rpc.status.value !== 'open' || session.value !== expected) retire();
+  });
+  retireLoad = () => { stop(); retire(); };
+  return {
+    current,
+    accept(answer: typeof expected) {
+      if (!current()) return false;
+      expected = answer;
+      return true;
+    },
+    admit() {
+      if (!current() || !expected) return;
+      const timezone = computed(() => settings.value?.profile?.timezone);
+      stopZone = effect(() => setDayZone(timezone.value));
+      if (can('calendar.list')) setDaySession(current);
+    },
+  };
 }
 
 /**
@@ -200,17 +237,22 @@ export async function loadModels(refresh = false): Promise<ModelInfo[]> {
  * without waiting: the calendar window, each chat's newest line into its list, system.info and the model catalog.
  */
 export async function loadAll(): Promise<void> {
+  const attempt = desktopPort && beginDesktopLoad(desktopPort);
+  const current = attempt?.current;
+  if (current && !current()) return;
   newEpoch(); // a (re)connect: the lines held here may carry another PC's seqs now
   const local = readsLocal(); // a phone app: chats, lines, tasks, agents and people are its local store's
   clearTimeout(retryLoad); retryLoad = undefined;
   try {
-    await loadSession(rpc.call);
-    void loadPeople(); // F-52: people of the organisation (only when this connection may read them; a phone app's are its units')
+    await loadSession(rpc.call, attempt?.accept);
+    if (current && !current()) return;
+    void loadPeople(current); // F-52: people of the organisation (only when this connection may read them; a phone app's are its units')
     const snapshot = await loadSnapshots({ call: rpc.call, optional: can, scoped: (method) => session.peek() === null || can(method), finishedSince: finishedWindow(), local });
+    if (current && !current()) return;
     batch(() => {
       settings.value = snapshot.settings;
       if (!local) {
-        conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row)); // `last` goes into the chat's list below
+        conversations.value = keepOpenChat(snapshot.chats.map(({ last: _last, ...row }) => row), current); // `last` goes into the chat's list below
         allAgents.value = snapshot.agents;
         replaceTasks([snapshot.tasks, snapshot.todos, snapshot.finished ?? []], snapshot.finished !== undefined); // the one task map's one reload
       }
@@ -224,7 +266,9 @@ export async function loadAll(): Promise<void> {
       cachedAt.value = null;
     });
     // The Tasks page's calendar window (lib/day-store.ts; only what this connection may read).
-    void loadDay(undefined, { tz: snapshot.settings.profile?.timezone });
+    if (current && !current()) return;
+    if (attempt) attempt.admit();
+    else void loadDay(undefined, { tz: snapshot.settings.profile?.timezone });
     // Each chat's `last` goes into its list; lists lacking it catch up – the open chat first, then at most CATCH_UP_MAX.
     const open = shownConversationId.value;
     if (open && messages.has(open)) refreshSoon(open); // none in a phone app (chat-lines.ts)
@@ -234,12 +278,17 @@ export async function loadAll(): Promise<void> {
       putMessage(last, true, false);
       if (missing && caught < CATCH_UP_MAX) { refreshSoon(chat.id); caught += 1; }
     }
-    void rpc.call('system.info').then((info) => { systemInfo.value = info; }).catch(() => undefined);
+    void rpc.call('system.info').then((info) => { if (!current || current()) systemInfo.value = info; }).catch(() => undefined);
     // The model catalog every picker and model name reads (models.updated keeps it fresh between connects).
-    if (can('models.list')) void loadModels().catch(() => undefined);
+    if (can('models.list')) void loadModels(false, current).catch(() => undefined);
   } catch (error) {
+    if (current && !current()) return;
     loadError.value = error instanceof Error ? error.message : 'Could not load data.';
-    if (rpc.status.peek() === 'open') retryLoad = setTimeout(() => { retryLoad = undefined; if (rpc.status.peek() === 'open') void loadAll(); }, againIn(++loadFailures, PACE.page));
+    if (rpc.status.peek() === 'open') retryLoad = setTimeout(() => {
+      if (current && !current()) return;
+      retryLoad = undefined;
+      if (rpc.status.peek() === 'open') void loadAll();
+    }, againIn(++loadFailures, PACE.page));
   }
 }
 
@@ -278,7 +327,7 @@ export const updatePreferences = (patch: Partial<Preferences>): Promise<void> =>
 
 export const preferences = computed<Preferences>(() => settings.value?.preferences ?? {
   theme: 'system', sidebarOpen: true, sidebarWidth: 288,
-  workspaceOpen: false, workspaceWidth: 360, enterSends: true, openAtLogin: false, autoDownloadUpdates: false, keepPcAwake: true, memoryAwareTurns: true, navOrder: [],
+  workspaceOpen: false, workspaceWidth: 360, enterSends: true, openAtLogin: false, keepPcAwake: true, memoryAwareTurns: true, navOrder: [],
 });
 
 /** Whether Enter itself sends here; Shift+Enter stays a line break. */

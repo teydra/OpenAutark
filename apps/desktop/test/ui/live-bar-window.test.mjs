@@ -192,11 +192,10 @@ test('live bar: who works for the chat, above the composer; nothing in the histo
   await quillRow.locator('.live-bar-more').waitFor({ state: 'detached' });
   assert.equal(await caret.getAttribute('aria-expanded'), 'false', 'the ▾ closes it again');
 
-  // A line opens the agent's Work page with its activity log (the log lives there since F11, 16.11.2026).
+  // A line opens the agent's page.
   await bar.locator('.live-bar-line', { has: page.locator('.live-bar-name', { hasText: 'Quill' }) }).click();
-  await page.waitForFunction((id) => location.hash === `#/team/${encodeURIComponent(id)}/work`, quill.id, { timeout: 10_000 });
-  await page.locator('.agent-log').waitFor({ timeout: 10_000 });
-  await shot('live-bar-08-agent-log');
+  await page.waitForFunction((id) => location.hash === `#/team/${encodeURIComponent(id)}`, quill.id, { timeout: 10_000 });
+  await page.locator('.agent-view .profile').waitFor({ timeout: 10_000 });
 
   t.diagnostic(`screenshots: ${shots}`);
   const relevant = errors.filter((entry) => !/Autofill|DevTools|Electron Security Warning/i.test(entry));

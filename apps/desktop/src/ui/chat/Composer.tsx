@@ -3,15 +3,12 @@
 // waveform sits in the action row's spacer) and one primary button: Send, disabled without content – a take that records or
 // is transcribed counts (feedback FCMWNZ0H 20.11.2026: Send stops it, waits for its words and sends them, an empty field too);
 // while it runs the + is an × that cancels it (composer/PlusCancel.tsx), the mic cell only shows its state.
-// Action row, fixed cells: [+] [spacer] [Model] [Mic] [Send] – nothing in it moves on a click (B-083: no Ultra cell –
+// Action row, fixed cells: [+] [spacer] [Mic] [Send] – nothing in it moves on a click (B-083: no Ultra cell –
 // the agent splits itself when it pays, owner 08.11.).
-// 04.12.2026 (A2): one composer, no variant – a task's room gets this whole composer with its frame, "+" menu and model
-// cell (the pick reaches the room's agent: its line carries the model hint, runtime/chat/service.ts); "+ › Task" there
+// 04.12.2026 (A2): one composer, no variant – a task's room gets this whole composer with its frame and "+" menu; "+ › Task" there
 // makes a part of the task (composer/slash.ts). Only the first caret differs: a task's room never takes it from its view.
 // How a message goes out: /important, /silent, or the Plus menu's and the Send button's right-click menu's "Send as important",
-// "Send silently" (with nothing to send yet: the draft's level) and "Schedule…": that switches the composer into schedule
-// mode (composer/ScheduleBar.tsx above the text, the field taller, Send = Schedule; Esc or × leaves; text only – a draft
-// with files cannot be scheduled and says so). Plus › Secret opens the secret mode the same way (settings/SecretRows.tsx
+// "Send silently" (with nothing to send yet: the draft's level). Plus › Secret opens the secret mode (settings/SecretRows.tsx
 // ChatSecretBar above the text: each row becomes a chip).
 // A reply shows its quote chip above the field (X or Esc cancels it) and goes out as `replyTo`.
 // A one-shot fill ("/task ") goes only into an empty composer – it never overwrites the person's draft.
@@ -50,20 +47,15 @@ import { newId } from '../../shared/ids.ts';
 import { createTaskFromText, parseSlash, runSlash, sendMenuItems } from './composer/slash.ts';
 import { findToken, suggestionsFor, SuggestionList, useSuggestions } from './composer/Suggestions.tsx';
 import type { Suggestion } from './composer/Suggestions.tsx';
-import { ModelChip } from './composer/ModelChip.tsx';
 import { PlusMenu } from './composer/PlusMenu.tsx';
 import { useRecordSlot } from './composer/RecordBar.tsx';
 import { isMedia, uploadMedia } from './composer/record-take.ts';
-import { ScheduleBar } from './composer/ScheduleBar.tsx';
-import { leaveScheduleMode, openScheduleMode, patchForm, scheduleDraft, scheduleModeFor } from './composer/schedule-mode.ts';
-import { scheduleSpec } from './composer/schedule-form.ts';
-import { useNextRun } from './composer/schedule-next.ts';
 import { clearDraftSpeech, dictateIntoDraft, dictating, retryTake, settleTake, startDictation, transcribing } from './composer/voice.ts';
 import { useAutoHeight } from '../lib/field/auto-height.ts';
 import { MicCell, targetOf, useDictationField } from '../lib/field/MicCell.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { Wave, WAVE_FIELD, waveState } from '../lib/field/Wave.tsx';
-import { mentionsIn, targetAgent } from './composer/target.ts';
+import { mentionsIn } from './composer/target.ts';
 import { composerControls } from './composer/controls.ts';
 import type { SpanMark } from '../../shared/voice/marks.ts';
 import { markAt } from './composer/draft-marks.ts';
@@ -98,9 +90,6 @@ export function Composer(props: { chat: ConversationSummary }) {
   const preparingSend = useRef(false);
   const [dragOver, setDragOver] = useState(false);
   const [secretOpen, setSecretOpen] = useState(false);
-  const [modelSignal, setModelSignal] = useState(0);
-  const mode = scheduleModeFor(chat.id).value; // schedule mode (null = a normal composer)
-  const scheduling = mode !== null;
   const suggest = useSuggestions();
   const record = useRecordSlot(chat.id, (files) => void addFiles(files)); // F23: the RecordBar, the camera input
   const isDictating = dictating.value === chat.id;
@@ -110,8 +99,7 @@ export function Composer(props: { chat: ConversationSummary }) {
   const setText = (value: string) => updateDraft(chat.id, { text: value });
   useDictationField(chat.id, fieldRef, setCaret); // D13: the caret after a dictated take
 
-  useAutoHeight(fieldRef, [text, scheduling], 'window'); // up to ~40 % of the window, then scroll (schedule mode: from a taller minimum, composer.css)
-  useEffect(() => { if (scheduling) fieldRef.current?.focus(); }, [scheduling]); // opened from a menu: write the message
+  useAutoHeight(fieldRef, [text], 'window'); // up to ~40 % of the window, then scroll
 
   useEffect(() => {
     if (!isMobile.value && !isTaskRoom(chat)) fieldRef.current?.focus(); // a task's room never takes the caret from its view
@@ -221,7 +209,6 @@ export function Composer(props: { chat: ConversationSummary }) {
         const originalText = draft.peek().text;
         const clear = await runSlash(slash, {
           chat,
-          openModelMenu: () => setModelSignal(Date.now()),
           setLevel: (next) => updateDraft(chat.id, { level: next }),
           send: (rest, options) => { sent = true; return dispatch(rest, options?.level ?? draft.peek().level); },
         });
@@ -235,29 +222,14 @@ export function Composer(props: { chat: ConversationSummary }) {
     }
   };
 
-  /** Schedule mode's Send: posts the draft at the settings' time(s) – also at another level (the right-click menu). */
-  const scheduleNow = async (sentLevel?: MessageLevel) => {
-    if (sending) return;
-    setSending(true);
-    try {
-      if (!(await settleTake(chat.id))) return;
-      if (sentLevel) updateDraft(chat.id, { level: sentLevel });
-      await scheduleDraft(chat);
-    } finally {
-      setSending(false);
-      fieldRef.current?.focus();
-    }
-  };
-
   const onKeyDown = (event: KeyboardEvent) => {
     if (openMark) { setOpenMark(null); if (event.key === 'Escape') { event.preventDefault(); return; } } // typing closes the mark menu
     if (suggest.onKeyDown(event, visibleItems, accept)) { event.preventDefault(); return; }
-    if (event.key === 'Escape' && scheduling) { event.preventDefault(); leaveScheduleMode(chat.id); return; }
     if (event.key === 'Escape' && draft.peek().replyTo) { event.preventDefault(); setReply(chat.id, null); return; }
     if (event.key !== 'Enter' || event.isComposing) return;
     const mod = event.ctrlKey || event.metaKey;
     const enterSends = enterSendsHere();
-    if ((enterSends && !event.shiftKey && !mod) || (!enterSends && mod)) { event.preventDefault(); void (scheduling ? scheduleNow() : send()); }
+    if ((enterSends && !event.shiftKey && !mod) || (!enterSends && mod)) { event.preventDefault(); void send(); }
   };
 
   const onPaste = (event: ClipboardEvent) => {
@@ -277,35 +249,24 @@ export function Composer(props: { chat: ConversationSummary }) {
     else if (await createTaskFromText(chat, body)) updateDraft(chat.id, { text: '', replyTo: undefined }); // in a task's room: a part of it
   };
 
-  const agentId = targetAgent(text, chat, replyTo);
-  const placeholder = composerPlaceholder(chat, scheduling); // a task's thread: "Write about <task>…"
+  const placeholder = composerPlaceholder(chat); // a task's thread: "Write about <task>…"
 
   const controls = composerControls({ hasContent, dictating: isDictating, transcribing: transcribingHere });
-  // A scheduled message is text only: files and secrets in the draft would be left behind, so the mode says so (note)
-  const heavy = [attachments.length ? 'files' : '', secrets.length ? 'secrets' : ''].filter(Boolean).join(' and ');
-  const note = scheduling && heavy ? `A scheduled message is text only – remove the ${heavy} to schedule it.` : undefined;
-  const built = mode ? scheduleSpec(mode.form, Date.now()) : null;
-  const next = useNextRun(built && 'spec' in built ? built.spec : null);
-  const scheduleReady = !!built && 'spec' in built && !next.error && !note && (!!text.trim() || isDictating || transcribingHere);
   const sendActions = {
-    sendAs: scheduling ? (scheduleReady ? (sentLevel: MessageLevel) => void scheduleNow(sentLevel) : undefined) : controls.primary === 'send' ? (sentLevel: MessageLevel) => void send(sentLevel) : undefined,
+    sendAs: controls.primary === 'send' ? (sentLevel: MessageLevel) => void send(sentLevel) : undefined,
     level, setLevel: (next: MessageLevel) => updateDraft(chat.id, { level: next }),
-    schedule: () => openScheduleMode(chat.id),
-    scheduling,
   };
   const sendMenu = useContextMenu(() => [{ items: sendMenuItems(sendActions) }]);
-  // Schedule mode: the same round cell with a clock (a wider label would move the model and the mic)
-  const primary = <button type="button" class="send-button" aria-label={scheduling ? 'Schedule' : 'Send'} title={scheduling ? 'Schedule' : undefined} {...sendMenu}
-    disabled={(scheduling ? !scheduleReady : controls.primary === 'send-disabled') || sending || uploading.length > 0 || record.held}
-    onClick={() => void (scheduling ? scheduleNow() : send())}><Icon name={scheduling ? 'clock' : 'arrow-up'} size={19} /></button>;
+  const primary = <button type="button" class="send-button" aria-label="Send" {...sendMenu}
+    disabled={controls.primary === 'send-disabled' || sending || uploading.length > 0 || record.held}
+    onClick={() => void send()}><Icon name="arrow-up" size={19} /></button>;
 
   return (
     <div class="composer-area">
-      <div class={`composer${dragOver ? ' drag-over' : ''}${level === 'important' ? ' important' : ''}${scheduling ? ' scheduling' : ''}`}
+      <div class={`composer${dragOver ? ' drag-over' : ''}${level === 'important' ? ' important' : ''}`}
         onDragOver={(event) => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); setDragOver(true); } }}
         onDragLeave={() => setDragOver(false)} onDrop={onDrop}>
         <SuggestionList items={visibleItems} active={suggest.active} onPick={accept} onHover={suggest.setActive} />
-        {mode && <ScheduleBar form={mode.form} editing={!!mode.edit} next={next} note={note} onChange={(patch) => patchForm(chat.id, patch)} onLeave={() => leaveScheduleMode(chat.id)} />}
         {secretOpen && <ChatSecretBar key={chat.id} conversationId={chat.id} room={20 - secrets.length} onLeave={() => { setSecretOpen(false); fieldRef.current?.focus(); }}
           onAttach={(id) => updateDraft(chat.id, { secrets: [...(draft.peek().secrets ?? []), id] })} />}
         {record.bar}
@@ -348,7 +309,6 @@ export function Composer(props: { chat: ConversationSummary }) {
             ...sendActions,
           }} />
           <div class="composer-spacer"><Wave state={waveState(chat.id)} look={WAVE_FIELD} class="dictation-wave" /></div>
-          <ModelChip chat={chat} agentId={agentId} openSignal={modelSignal} />
           <MicCell draftKey={chat.id} onToggle={() => void (dictating.peek() === chat.id ? dictateIntoDraft() : startDictation(chat.id, targetOf(fieldRef.current)))} />
           {primary}
         </div>

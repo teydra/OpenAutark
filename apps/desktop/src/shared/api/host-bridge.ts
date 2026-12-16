@@ -59,6 +59,8 @@ export interface HostOps {
   keepAwake: { args: { reason: string }; result: { id: number } };
   releaseAwake: { args: { id: number }; result: { ok: true } };
   setBadge: { args: { count: number }; result: { ok: true } };
+  /** Brings Autark's window to the front (restored, focused) – after a guided export, when the browser covers it. */
+  'window.show': { args: Record<string, never>; result: { ok: true } };
   /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
   'repair.fresh': { args: { schema?: number }; result: { ok: true } };
   /** The old-data to-do's "Bring back all my old data" (bridge, main/old-profile.ts stageBringBack): main answers, stages the token, quits and opens this company again. */
@@ -66,8 +68,6 @@ export interface HostOps {
   /** Repair only: main answers, then quits and opens this company again. */
   'repair.relaunch': { args: Record<string, never>; result: { ok: true } };
   'repair.downloads': { args: Record<string, never>; result: { path: string } };
-  /** The person's own Downloads and Documents as the OS names them (redirected to OneDrive, localized): where a browser's password export lands (secrets/browser-export-guided.ts). */
-  'user.folders': { args: Record<string, never>; result: { downloads: string; documents: string; desktop: string } };
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
   /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };
@@ -79,10 +79,9 @@ export interface HostOps {
   'media.audio': { args: { fileId: string; mime?: string; startMs?: number; maxMs?: number }; result: DecodedAudio };
   /**
    * B-058 G10: a stored image (blob id) normalized by main's media analyzer – JPEG/PNG, longest edge ≤ maxPx, optionally a region (IMAGE_LIMITS).
-   * 21.11.2026: `cover` – rectangles of the whole image (fractions) painted solid black after it is drawn (an agent's feedback,
-   * nothing private leaves the PC); `maxBytes` – a smaller byte limit than IMAGE_LIMITS.maxBytes (a PNG over it becomes a JPEG).
+   * 21.11.2026: `maxBytes` – a smaller byte limit than IMAGE_LIMITS.maxBytes (a PNG over it becomes a JPEG).
    */
-  'media.image': { args: { fileId: string; mime?: string; maxPx?: number; region?: ImageRegion; cover?: ImageRegion[]; maxBytes?: number }; result: NormalizedImage };
+  'media.image': { args: { fileId: string; mime?: string; maxPx?: number; region?: ImageRegion; maxBytes?: number }; result: NormalizedImage };
   /** 17.11.2026: a light copy of a stored video (blob id) made by main's hidden preview window (main/media-preview.ts) – H.264/MP4, short edge ≤ 720, ≈ 2.5 Mbit/s, index in front (PREVIEW_LIMITS); the result names a temp file the runtime stores and removes. */
   'media.preview': { args: { fileId: string; mime?: string }; result: VideoPreview };
   /** B-072: opens a company on this PC (main/companies.ts; create: a new folder first); this window stays open beside it. */
@@ -153,8 +152,6 @@ export interface DecodedAudio { sampleRate: 16_000; pcm: Uint8Array; durationMs:
  */
 export const IMAGE_LIMITS = { maxPx: 1568, maxBytes: 3_750_000, jobMs: 20_000, waiting: 8 } as const; // maxBytes: Anthropic's 5 MB as base64 (B-058 i1), so a big PNG copy becomes a JPEG in the page
 
-/** 21.11.2026: covering rectangles one `media.image` request carries at most. */
-export const IMAGE_COVER_MAX = 50;
 
 /** B-058 G10: a part of an image as fractions 0..1 of its width and height (x, y = top left). */
 export interface ImageRegion { x: number; y: number; w: number; h: number }
@@ -166,9 +163,8 @@ export type HostOp = keyof HostOps;
 
 export const HOST_OPS: readonly HostOp[] = [
   'storage.ready', 'encrypt', 'decrypt', 'notify', 'openExternal', 'openPath', 'screenshot', 'displays', 'idleSeconds',
-  'keepAwake', 'releaseAwake', 'setBadge',
+  'keepAwake', 'releaseAwake', 'setBadge', 'window.show',
   'repair.fresh', 'repair.bringBack', 'repair.relaunch', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
-  'user.folders',
   'media.analyze', // MM4
   'sideBrowser', // B-055
   'media.audio', 'media.image', // B-058

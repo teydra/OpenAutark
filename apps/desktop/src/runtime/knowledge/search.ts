@@ -1,81 +1,205 @@
-// The search of memory (Quests 20.11.2026: one search): the word index (words.ts) over the tree's texts ranks, a file holding an exact
-// ID the query names comes first; where a person chose an embedding model, the word hits are re-ranked by meaning and a note the
-// words missed may come by its meaning (services.vectors.rank, vectors/meaning.ts – words and meaning in equal parts). Also the short
-// `why` of every hit – it ends with the day the note was saved and its age ("saved 2026-10-04, 3 weeks ago", age.ts; the day in
-// the person's `zone`).
-// Owns: the mapping of the index's hits to notes, a note's meaning text and the `why` text. Never: decides which files a turn reads
-// (acl.ts) or calls a model itself.
+// The one search: a word search over everything an agent may find again – memory notes (title, summary line, tags, text), skills,
+// the home project's instructions and skills, the secrets catalog's names, the chats it is in and its own earlier answers, split
+// parts marked as parts with the model that ran them. Knowledge comes first (two thirds of the places), history after it; either
+// side fills what the other leaves. Nothing is copied or stored: the indexes live in memory and follow the files and rows as they
+// are read. open.ts opens a hit.
+// Owns: the sources, their ids and the ranking. Never: calls a model, grants anything or keeps a query.
 
-import { createHash } from 'node:crypto';
-import type { KnowledgeHit, KnowledgeItem } from '../../shared/model/knowledge.ts';
-import type { VectorService } from '../contracts/vectors.ts';
-import { savedText } from './age.ts';
-import { MEMORY_ENTRY } from './memory-tree.ts';
-import { foldText } from './normalize.ts';
-import { exactId, expandQuery } from './query-rewrite.ts';
-import { meaningDoc, meaningText } from '../vectors/meaning.ts';
-import type { WordDoc, WordIndex } from './words.ts';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Clock, RuntimeServices } from '../contracts.ts';
+import type { Db } from '../db/database.ts';
+import type { SearchBy, SearchHit } from '../../shared/model/knowledge.ts';
+import { foldText } from '../../shared/text/normalize.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
+import { MessageRepo } from '../chat/message-repo.ts';
+import { handleText, secretFinds } from '../secrets/metadata.ts';
+import '../contracts/agent-core.ts';
+import { reaches, teammates } from './acl.ts';
+import { itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
+import { WordIndex, queryTerms, type WordDoc, type WordText } from './words.ts';
 
-/** What memory needs of services.vectors. */
-export type MemoryVectors = Pick<VectorService, 'available' | 'rank' | 'forget'>;
+export const MAX_LIMIT = 20;
+/** Notes and earlier turns indexed at most (the newest). */
+const NOTES_MAX = 20_000;
+const TURNS_MAX = 2000;
+const LINE_CHARS = 200;
+/** A teammate's note ranks a little below one's own or the company's. */
+const TEAMMATE = 0.8;
 
-/** Word hits a ranking by meaning looks at (meaning may lift one from below the first `limit`). */
-const WORD_HITS = 30;
+interface Note { mtime: number; text: WordText; line: string; updated: number; validTo?: number }
+interface Doc extends WordDoc { line?: string; kind: SearchHit['kind'] }
 
-/** A note's key in the vector store: "memory/<its path>". */
-export const noteKey = (item: Pick<KnowledgeItem, 'id'>): string => `${MEMORY_ENTRY}/${item.id.replace(/:/g, '/')}`;
-
-/** A note as a text of the word index (its version: a hash of what is indexed). */
-export function noteDoc(item: KnowledgeItem): WordDoc {
-  const text = { title: item.title, description: item.description ?? '', body: item.body };
-  return { id: item.id, version: createHash('sha1').update(`${text.title}\0${text.description}\0${text.body}`).digest('base64'), text: () => text };
+/** A short excerpt of `body` around the first query word it holds. */
+export function lineOf(body: string, query: string): string {
+  const flat = body.replace(/\s+/g, ' ').trim();
+  const folded = foldText(flat);
+  const at = queryTerms(query).map((word) => folded.indexOf(word)).filter((index) => index >= 0).sort((a, b) => a - b)[0] ?? 0;
+  const from = Math.max(0, at - 60);
+  return excerpt(`${from ? '…' : ''}${flat.slice(from)}`, LINE_CHARS);
 }
 
-/** The `items` that hold the query's exact IDs, and the others ranked by the index, best first. */
-function byWords(index: WordIndex, corpus: readonly KnowledgeItem[], items: readonly KnowledgeItem[], text: string, limit: number) {
-  index.sync(corpus.map(noteDoc));
-  const byId = new Map(items.map((item) => [item.id, item]));
-  const expanded = expandQuery(text);
-  const exact = expanded.ids.length ? items.filter((item) => exactId(expanded.ids, `${item.title} ${item.body}`)) : [];
-  const first = new Set(exact.map((item) => item.id));
-  const ranked = index.search(text, limit, (id) => byId.has(id) && !first.has(id)).map(({ id, score }) => ({ item: byId.get(id)!, score }));
-  return { exact, ranked, tokens: expanded.tokens };
+/** The text of a turn's final answer. */
+export function answerOf(db: Db, runId: string): string {
+  return db.all<{ data: string }>(`SELECT data FROM run_items WHERE run_id = ? AND kind = 'note' AND name = 'Answer' ORDER BY seq`, [runId])
+    .map((row) => { try { return String((JSON.parse(row.data) as { text?: unknown }).text ?? ''); } catch { return ''; } }).join('');
 }
 
-/** The `items` of `corpus` that hold a word of `text`, best first; `corpus` is what the index holds (the tree's texts). */
-export function wordHits(index: WordIndex, corpus: readonly KnowledgeItem[], items: readonly KnowledgeItem[], text: string, limit: number, now: number, zone: string | undefined): KnowledgeHit[] {
-  const { exact, ranked, tokens } = byWords(index, corpus, items, text, limit);
-  return [...exact.map((item) => ({ item, score: 1 })), ...ranked].slice(0, limit).map(({ item, score }) => ({ item, score, why: wordWhy(item, tokens, now, zone) }));
+/** What a split part's turn was: "part 2 "title" of <goal>". */
+export function partOf(db: Db, splitId: string): string | undefined {
+  const row = db.get<{ idx: number; title: string; goal: string }>('SELECT s.idx, s.title, g.goal FROM splits s JOIN split_groups g ON g.id = s.group_id WHERE s.id = ?', [splitId]);
+  return row && `part ${row.idx} "${row.title}" of the split "${excerpt(row.goal, 80)}"`;
 }
 
-/** The word hits re-ranked by meaning where a person chose an embedding model (exact IDs stay first); else the word hits. */
-export async function noteHits(vectors: MemoryVectors | undefined, index: WordIndex, corpus: readonly KnowledgeItem[], items: readonly KnowledgeItem[], text: string, limit: number, now: number, zone: string | undefined): Promise<KnowledgeHit[]> {
-  if (!vectors?.available()) return wordHits(index, corpus, items, text, limit, now, zone);
-  const { exact, ranked, tokens } = byWords(index, corpus, items, text, Math.max(limit, WORD_HITS));
-  const first = new Set(exact.map((item) => item.id));
-  const byKey = new Map(items.filter((item) => !first.has(item.id)).map((item) => [noteKey(item), item]));
-  let found: Awaited<ReturnType<MemoryVectors['rank']>>;
-  try {
-    found = await vectors.rank({
-      query: text, limit,
-      words: ranked.map(({ item, score }) => ({ key: noteKey(item), score })),
-      docs: [...byKey].map(([key, item]) => meaningDoc(key, key, meaningText({ title: item.title, description: item.description, body: item.body }))),
+export class Searcher {
+  private readonly db: Db;
+  private readonly clock: Clock;
+  private readonly tree: MemoryTree;
+  private readonly services?: () => RuntimeServices;
+  private readonly notes = new Map<string, Note>();
+  /** Notes, skills and the home project's texts in one index, so their scores compare. */
+  private readonly knowledge = new WordIndex();
+  /** One index of earlier answers per agent. */
+  private readonly turns = new Map<string, WordIndex>();
+
+  constructor(deps: { db: Db; clock: Clock; tree: MemoryTree; services?: () => RuntimeServices }) {
+    this.db = deps.db;
+    this.clock = deps.clock;
+    this.tree = deps.tree;
+    this.services = deps.services;
+  }
+
+  async search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]> {
+    const max = Math.max(1, Math.min(limit, MAX_LIMIT));
+    if (!queryTerms(query).length) return [];
+    const known = [...(await this.knowledgeHits(query, max, by)), ...quiet(() => this.secretHits(query))].sort((a, b) => b.score - a.score);
+    const history = [...quiet(() => this.chatHits(query, max, by)), ...quiet(() => this.turnHits(query, max, by))].sort((a, b) => b.score - a.score);
+    const share = Math.min(known.length, Math.max(Math.ceil(max * 2 / 3), max - history.length));
+    return [...known.slice(0, share), ...history.slice(0, max - share)];
+  }
+
+  /** Reads the notes that are new or changed since the last search. */
+  private async refresh(): Promise<void> {
+    const files = await this.tree.filesAsync([''], NOTES_MAX);
+    const there = new Set(files.map((file) => file.rel));
+    for (const rel of this.notes.keys()) if (!there.has(rel)) this.notes.delete(rel);
+    for (const { rel, mtime } of files) {
+      if (this.notes.get(rel)?.mtime === mtime) continue;
+      const entry = await this.tree.readAsync(rel);
+      if (!entry) continue;
+      const item = itemOfEntry(entry);
+      this.notes.set(rel, {
+        mtime, updated: item.recordedAt, validTo: item.validTo, line: item.description ?? item.body,
+        text: { title: item.title, description: `${item.description ?? ''} ${item.tags.join(' ')}`, body: item.body },
+      });
+    }
+  }
+
+  private async knowledgeHits(query: string, limit: number, by: SearchBy): Promise<SearchHit[]> {
+    await this.refresh();
+    const now = this.clock.now();
+    const mates = teammates(this.db, by.agentId);
+    const reach = reaches(this.db, by.agentId, mates);
+    const docs: Doc[] = [...this.notes].map(([rel, note]) => ({ id: `note:${rel}`, kind: 'note', version: String(note.mtime), text: () => note.text, line: note.line }));
+    const mine = new Map<string, { id: string }>(); // doc id → the id a hit gets, for what this agent reaches beside notes
+    this.addSkills(by.agentId, docs, mine);
+    this.addHome(by.agentId, docs, mine);
+    this.knowledge.sync(docs);
+    const byId = new Map(docs.map((doc) => [doc.id, doc]));
+    const keep = (id: string) => {
+      if (mine.has(id)) return true;
+      if (!id.startsWith('note:')) return false;
+      const rel = id.slice(5);
+      const note = this.notes.get(rel)!;
+      return reach(rel) && !(note.validTo !== undefined && note.validTo <= now);
+    };
+    return this.knowledge.search(query, limit, keep).map(({ id, score }) => {
+      const doc = byId.get(id)!;
+      const text = doc.text();
+      if (doc.kind !== 'note') return { id: mine.get(id)!.id, kind: doc.kind, title: text.title, line: excerpt(text.description || text.body, LINE_CHARS), score };
+      const rel = id.slice(5);
+      const [top, owner] = rel.split('/');
+      const mate = top === 'agents' ? mates.get(owner) : undefined;
+      return {
+        id: `note:${memoryId(rel)}`, kind: 'note' as const, title: mate ? `${text.title} (${mate}'s note)` : text.title,
+        line: excerpt(doc.line!.replace(/\s+/g, ' '), LINE_CHARS), when: this.notes.get(rel)!.updated, score: mate ? score * TEAMMATE : score,
+      };
     });
-  } catch { return wordHits(index, corpus, items, text, limit, now, zone); } // the words stand alone
-  const meant = found.hits.flatMap((hit) => {
-    const item = byKey.get(hit.key);
-    return item ? [{ item, score: hit.score, why: hit.byMeaning ? vectorWhy(item, now, zone) : wordWhy(item, tokens, now, zone) }] : [];
-  });
-  return [...exact.map((item) => ({ item, score: 1, why: wordWhy(item, tokens, now, zone) })), ...meant].slice(0, limit);
+  }
+
+  private addSkills(agentId: string, docs: Doc[], mine: Map<string, { id: string }>): void {
+    const skills = this.services?.().skills;
+    if (!skills) return;
+    const routed = new Map(skills.list(agentId).map((info) => [info.path, info.name]));
+    for (const info of skills.every?.() ?? skills.list(agentId)) {
+      const id = `skill:${info.path}`;
+      docs.push({
+        id, kind: 'skill', version: String(info.updatedAt),
+        text: () => {
+          let body = '';
+          try { body = readFileSync(path.join(info.path, 'SKILL.md'), 'utf8'); } catch { /* its name and description still count */ }
+          return { title: info.name, description: info.description, body };
+        },
+      });
+      if (routed.has(info.path)) mine.set(id, { id: `skill:${info.name}` });
+    }
+  }
+
+  private addHome(agentId: string, docs: Doc[], mine: Map<string, { id: string }>): void {
+    const homes = this.services?.().agentCore?.homes;
+    let home: string | undefined;
+    try { home = homes?.usable(agentId); } catch { home = undefined; }
+    if (!homes || !home) return;
+    const add = (id: string, opens: string, version: string, text: WordText) => {
+      docs.push({ id, kind: 'document', version, text: () => text });
+      mine.set(id, { id: opens });
+    };
+    for (const file of homes.instructionsIn(home)) add(`doc:${home}/${file.route}`, `doc:${file.route}`, file.sha256, { title: file.route, description: file.description, body: file.text });
+    for (const skill of homes.skillsIn(home).skills) add(`home:${home}/${skill.name}`, `home:${skill.name}`, skill.sha256, { title: skill.name, description: skill.description, body: '' });
+  }
+
+  private secretHits(query: string): SearchHit[] {
+    const services = this.services?.();
+    if (!services?.secrets) return [];
+    return secretFinds(services, query).map((hit) => ({
+      id: `secret:${hit.entry.id}`, kind: 'secret' as const, title: services.secrets.redact(hit.entry.label),
+      line: excerpt(services.secrets.redact(`${handleText(hit.entry)} ${hit.entry.description ?? ''}`), LINE_CHARS), score: hit.exact ? 1 : hit.score * 0.9,
+    }));
+  }
+
+  /** Lines of the chats the agent is in, the ones that hold the most query words first. */
+  private chatHits(query: string, limit: number, by: SearchBy): SearchHit[] {
+    return new MessageRepo(this.db).search(query, { memberId: by.agentId, limit }, true).map((message, index) => ({
+      id: `chat:${message.conversationId}:${message.seq}`, kind: 'chat' as const, title: `chat line #${message.seq}`,
+      line: lineOf(message.body, query), when: message.createdAt, score: 1 - index / (limit + 1),
+    }));
+  }
+
+  /** The agent's own earlier answers, split parts among them. */
+  private turnHits(query: string, limit: number, by: SearchBy): SearchHit[] {
+    let index = this.turns.get(by.agentId);
+    if (!index) this.turns.set(by.agentId, index = new WordIndex());
+    const runs = this.db.all<{ id: string; ended_at: number; model: string | null; split_id: string | null }>(
+      `SELECT r.id, r.ended_at, r.model, r.split_id FROM runs r WHERE r.agent_id = ? AND r.ended_at IS NOT NULL
+         AND EXISTS (SELECT 1 FROM run_items i WHERE i.run_id = r.id AND i.kind = 'note' AND i.name = 'Answer')
+       ORDER BY r.started_at DESC LIMIT ?`, [by.agentId, TURNS_MAX]);
+    const byId = new Map(runs.map((run) => [run.id, run]));
+    index.sync(runs.map((run) => ({
+      id: run.id, version: String(run.ended_at),
+      text: () => ({ title: (run.split_id && partOf(this.db, run.split_id)) || '', description: '', body: answerOf(this.db, run.id) }),
+    })));
+    return index.search(query, limit).map(({ id, score }) => {
+      const run = byId.get(id)!;
+      const part = run.split_id ? partOf(this.db, run.split_id) : undefined;
+      return {
+        id: `turn:${id}`, kind: 'turn' as const, title: `${part ?? 'my earlier answer'}${run.model ? ` · ${run.model}` : ''}`,
+        line: lineOf(answerOf(this.db, id), query), when: run.ended_at, score,
+      };
+    });
+  }
 }
 
-function wordWhy(item: KnowledgeItem, tokens: readonly string[], now: number, zone: string | undefined): string {
-  const haystack = foldText(`${item.title} ${item.description ?? ''} ${item.body}`);
-  const matched = tokens.filter((token) => haystack.includes(token)).slice(0, 4);
-  return [...(matched.length ? [`matches '${matched.join(' ')}'`] : []), savedText(item.recordedAt, now, zone)].join(' · ');
-}
-
-/** The `why` of a note found by its meaning alone. */
-export function vectorWhy(item: KnowledgeItem, now: number, zone: string | undefined): string {
-  return `similar meaning · ${savedText(item.recordedAt, now, zone)}`;
+/** A source that cannot be read gives nothing; the others still answer. */
+function quiet<T>(work: () => T[]): T[] {
+  try { return work(); } catch { return []; }
 }

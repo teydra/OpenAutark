@@ -26,22 +26,6 @@ test('People: labels, manager choices, scopes and reports', () => {
   assert.deepEqual(managerOptions('per_a', people, agents).map((option) => option.value), ['', 'human', 'ag_1']);
 });
 
-test('F14: invited people are not in the org chart until they join; the owner always is', async () => {
-  const { peopleOrg, splitInvited } = await import('../../../src/ui/team/people-model.ts');
-  const people = [
-    person('human', 'Mara', { title: 'CEO' }), person('per_a', 'Anna', { joinedAt: 5, managerId: 'human' }),
-    person('per_h', 'huhu', { status: 'invited', managerId: 'human' }), person('per_r', 'Rex', { status: 'revoked' }),
-    person('per_g', 'Gone', { status: 'revoked', joinedAt: 3 }), person('per_o', 'Old', { status: 'active' }),
-  ];
-  const { members, invited } = splitInvited(people);
-  assert.deepEqual(members.map((entry) => entry.id), ['human', 'per_a', 'per_g', 'per_o'], 'joined (also one whose access ended; an active row without a date)');
-  assert.deepEqual(invited.map((entry) => entry.id), ['per_h', 'per_r'], 'never joined: invited, or their invite ended before');
-  const chart = peopleOrg(members, []);
-  const ids = (entries: typeof chart.people): string[] => entries.flatMap((entry) => [entry.person.id, ...ids(entry.people)]);
-  assert.ok(!ids(chart.people).includes('per_h'), 'huhu is no node and no report of the owner');
-  assert.deepEqual(chart.people[0].people.map((entry) => entry.person.id), ['per_a']);
-});
-
 test('F13: the person the person fields name (Team › Add person, and Accept of a device that entered the Company ID)', async () => {
   const { newPersonOf } = await import('../../../src/ui/team/people-model.ts');
   assert.equal(newPersonOf({ name: '  ', title: 'Designer', managerId: 'human' }), undefined, 'no name, nothing to add or accept');
@@ -57,32 +41,24 @@ test('F13: a second CEO – the role choice, its line for either role, and the r
   assert.match(roleHint('ceo'), /^Like you: .*not your plans, keys, secrets, Settings or 1:1s$/);
   assert.ok(roleHint('ceo').length <= 110 && roleHint('member').length <= 110, 'two lines at phone width at most (the hint keeps two lines\' room)');
   const read = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
-  assert.match(read('team/PersonNew.tsx'), /const fresh = newPersonOf\(form\);/);
   assert.match(read('team/person-fields.tsx'), /\{isOwner\(\) && \(/, 'only the owner gives the role');
   assert.match(read('team/person-fields.tsx'), /role === 'ceo' && form\.role !== 'ceo' \? \{ role, managerId: '' \}/, 'choosing CEO puts them at the top');
-  assert.match(read('team/PersonDialog.tsx'), /const roles = isOwner\(\) && !owner;/);
+  assert.match(read('team/PersonView.tsx'), /\{isOwner\(\) && /, 'the role on a person\'s page is the owner\'s to give');
   assert.match(read('styles/people.css'), /\.person-role-hint \{[^}]*min-height: calc\(2 \* 1\.4em\)/);
 });
 
-test('F13/F14 wiring: Add › Person is a page (a pushed screen on the phone), a never-joined person offers Remove, the tree leaves invited people out', () => {
+test('F14 wiring: a person is added by name and opens their page; a never-joined person offers Remove', () => {
   const read = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
-  assert.match(read('team/TeamNav.tsx'), /label: 'Person', onSelect: \(\) => go\.addPerson\(\)/);
-  assert.doesNotMatch(read('team/person-dialogs.tsx'), /'new'/, 'no Add person dialog any more');
-  const views = read('shell/views.ts');
-  assert.match(views, /if \(current\.addPerson\) return \{ key: 'person-new', body: h\(PersonNew, null\) \};/);
-  assert.match(views, /current\.agentId \|\| current\.personId \|\| current\.addPerson/, 'pushed on the phone, with its own Back row');
+  assert.match(read('team/TeamNav.tsx'), /upsertPerson\(person\);\s*go\.person\(person\.id\);/, 'Add opens their page');
   const menus = read('team/menus.ts');
-  assert.match(menus, /!joined \? \[\{ label: 'Remove', danger: true, onSelect: \(\) => void removePerson\(person\) \}\]/);
+  assert.match(menus, /label: hasJoined\(person\) \? 'Remove access' : 'Remove'/);
   assert.match(menus, /rpc\.call\('people\.remove', \{ id: person\.id \}\)/);
-  assert.match(read('team/org-state.ts'), /peopleOrg\(split\.value\.members, /);
-  assert.match(read('team/PersonNew.tsx'), /navigate\(\{ view: 'team', personId: person\.id \}, \{ replace: true \}\)/, 'Add opens their page');
   assert.match(read('lib/people.ts'), /rpc\.on\('person\.removed', \(\{ id \}\) => \{ if \(!fromStore\) dropPerson\(id\); \}\)/); // phone-local: a phone app's people are its store's
 });
 
 test('identity-sync P5: no invite on a person\'s page or menu – a device joins with a code and Accept names whose it is', () => {
   const read = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
   assert.doesNotMatch(read('team/PersonView.tsx'), /PersonJoin|inviteOpen|closeInvite/);
-  assert.doesNotMatch(read('team/person-dialogs.tsx'), /'invite'|inviteOpen/);
   assert.doesNotMatch(read('team/menus.ts'), /inviteDevice|'Invite a device'|'Invite again'/);
 });
 

@@ -29,7 +29,7 @@ const plan = (patch: Partial<Account>): Account => ({ id: 'acc', provider: 'kimi
 test('remove text: a plan row that never signed in has nothing to sign out and no sign-in to keep or take along', () => {
   assert.equal(removeText(plan({})),
     'This company stops using this account. It is not signed in, so there is nothing to sign out. You can add it again under Settings › Models. It also goes from this company\'s other PCs.');
-  assert.doesNotMatch(removeText(plan({ thisPcOnly: true })), /other PCs|stays on this PC/);
+  assert.match(removeText(plan({ thisPcOnly: true })), /other PCs/, 'not shared with others still travels to the own PCs');
 });
 
 test('remove text: a signed-in plan (and one whose login ran out) keeps the words about its sign-in', () => {

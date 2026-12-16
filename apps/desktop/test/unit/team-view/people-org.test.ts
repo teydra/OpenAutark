@@ -1,6 +1,6 @@
 // B-041 §8 – humans and AI in one org chart (src/ui/team/people-model.ts): people as nodes with the
 // agents that report to them (peopleOrg on top of buildOrg), the top's own agents staying in the
-// space-grouped tree, cycles in damaged data, report counts and "reports to" for the top; whom an
+// space-grouped tree, cycles in damaged data, the team list (teamRows) and "reports to" for the top; whom an
 // agent reports to from this connection's side (managerOf: the AgentProfile bug where a person
 // manager read "You"); and which side a chat message is drawn on (messageSide: the MessageItem bug
 // where every human's words were the caller's own bubble), plus the source wiring of both fixes.
@@ -16,7 +16,7 @@ import type { Person } from '../../../src/shared/model/people.ts';
 import { buildOrg } from '../../../src/ui/team/model.ts';
 import type { OrgEntry } from '../../../src/ui/team/model.ts';
 import type { PersonEntry } from '../../../src/ui/team/people-model.ts';
-import { countPersonReports, managerOf, messageSide, peopleOrg, topPersonId } from '../../../src/ui/team/people-model.ts';
+import { managerOf, messageSide, peopleOrg, teamRows, topPersonId } from '../../../src/ui/team/people-model.ts';
 
 const person = (id: string, name: string, extra: Partial<Person> = {}): Person => ({
   id, name, title: '', avatar: { kind: 'initials', value: name[0] }, status: 'active', owner: id === 'human',
@@ -48,8 +48,6 @@ test('peopleOrg: the owner on top, people under whom they report to, each with t
   const anna = chart.people[0].people[0];
   assert.deepEqual(agentIds(anna.agents), [['ag_design', ['ag_junior']]], 'the whole branch moves under the person');
   assert.deepEqual(agentIds(chart.agents).sort(), [['ag_mgr', ['ag_res']], 'ag_mine'].sort(), 'the top\'s agents stay in the agent tree');
-  assert.equal(countPersonReports(chart.people[0]), 5, 'the owner: Anna, Ben, her two agents and Cara (the top\'s own agents are the tree below)');
-  assert.equal(countPersonReports(anna), 3, 'Anna: Ben and her two agents');
 });
 
 test('peopleOrg: on a person\'s device the CEO (\'owner\') is the top; unknown managers and cycles never lose anyone', () => {
@@ -65,6 +63,13 @@ test('peopleOrg: on a person\'s device the CEO (\'owner\') is the top; unknown m
   assert.deepEqual(names(loop.people), [['Mara'], ['Ann'], ['Bob']], 'a cycle becomes roots, the top first');
   const revoked = peopleOrg([person('per_z', 'Zoe', { status: 'revoked' }), person('per_y', 'Yan'), person('human', 'Mara')], []);
   assert.deepEqual(names(revoked.people), [['Mara'], ['Yan'], ['Zoe']], 'removed access last');
+});
+
+test('teamRows: one list, each under whom they report to; the owner\'s own agents under the owner; archived left out', () => {
+  const people = [person('human', 'Mara'), person('per_anna', 'Anna', { managerId: 'human' })];
+  const rows = teamRows(people, [agent('ag_res', { managerId: 'ag_mgr' }), agent('ag_mgr', { name: 'Manager' }), agent('ag_design', { managerId: 'per_anna' }), agent('ag_old', { archivedAt: 1 })]);
+  assert.deepEqual(rows.map((row) => [row.depth, row.person?.name ?? row.agent!.id]), [[0, 'Mara'], [1, 'Anna'], [2, 'ag_design'], [1, 'ag_mgr'], [2, 'ag_res']]);
+  assert.deepEqual(teamRows([], [agent('ag_a')]).map((row) => row.depth), [0], 'no directory: agents at the top');
 });
 
 test('managerOf: an agent\'s manager from this connection\'s side', () => {
@@ -97,9 +102,9 @@ test('source: MessageItem and ReplyQuote use the side rule; AgentProfile resolve
   const quote = read('chat/ReplyQuote.tsx');
   assert.match(quote, /messageSide\(message\)/);
   assert.doesNotMatch(quote, /authorKind === 'human'\) return 'You'/, '"You" only for one\'s own words');
-  const profile = read('team/AgentProfile.tsx');
+  const profile = read('team/Profile.tsx');
   assert.match(profile, /managerOf\(agent\.managerId/);
-  assert.match(profile, /go\.person\(manager\.id\)/);
+  assert.match(profile, /go\.person\(id\)/);
   const avatar = read('lib/avatar.tsx');
   assert.match(avatar, /working=\{props\.working\} onClick=\{props\.onClick\} agent \/>/, 'AgentAvatar draws agents as rounded squares');
   assert.match(read('styles/base.css'), /\.avatar\.agent, \.avatar\.agent img \{ border-radius: 30%; \}/, 'images too');

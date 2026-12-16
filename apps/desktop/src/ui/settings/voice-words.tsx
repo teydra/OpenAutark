@@ -1,7 +1,7 @@
 // Settings › Models › Voice (B-078: was the Voice page): the reading voice (this device's own pick among its voices for the profile language, voice-list.ts) and
 // the learned words (voice.vocabulary; Edit opens
 // the list in a dialog of fixed height: the field on top, the list filling the rest, Done – adding a word moves nothing).
-// A word is added by the one rule the subconscious's voice.words follows too (shared/voice/vocabulary.ts withWords): a full list drops its oldest.
+// A word is added by the one shared rule (shared/voice/vocabulary.ts withWords): a full list drops its oldest.
 // Owns: these two rows and the dialog. Never: keeps a voice that is not offered here as if it were.
 
 import { useEffect, useState } from 'preact/hooks';
@@ -38,10 +38,15 @@ export function ReadingVoiceRow() {
   const reading = voiceChoice(voices, current.profile.language, name);
   const options: Array<Option<string>> = [{ value: '', label: 'Default' }, ...reading.offered.map((entry) => ({ value: entry.name, label: entry.name }))];
   if (name && !options.some((option) => option.value === name)) options.push({ value: name, label: name });
+  // Nothing to pick (the phone's WebView has no voices): "Default" as plain text and the hint whole – a dropdown with one entry looks pickable and is not.
+  // A one-off for this row on purpose, not a pattern for every Select: other drop-downs with one option stay drop-downs.
+  const nothingToPick = options.length === 1;
+  const hint = reading.missing ? <Note>Not on this device – the default voice is used</Note>
+    : reading.otherLanguage ? <Note>Not a voice for the profile language – replies are read with it anyway</Note>
+    : phoneVoice() ? 'No voice to pick here – the phone’s own voice follows Android’s text-to-speech settings' : 'Reads replies aloud on this device';
+  if (nothingToPick) return <Row label="Reading voice" hint={hint}><Note tone="muted">Default</Note></Row>;
   return (
-    <Row label="Reading voice" reserve hint={reading.missing ? <Note>Not on this device – the default voice is used</Note>
-      : reading.otherLanguage ? <Note>Not a voice for the profile language – replies are read with it anyway</Note>
-      : phoneVoice() ? 'No voice to pick here – the phone’s own voice follows Android’s text-to-speech settings' : 'Reads replies aloud on this device'}>
+    <Row label="Reading voice" reserve hint={hint}>
       <Select label="Reading voice" value={name} options={options} onChange={pickReadingVoice} />
     </Row>
   );

@@ -51,33 +51,6 @@ export function freeGaps(busy: readonly Span[], from: number, to: number, minute
   return out;
 }
 
-/** One member's side of a common slot: their busy spans and the window they are there (UTC epoch ms; B-078 D20). */
-export interface MemberWindow { busy: readonly Span[]; from: number; to: number; bufferMin?: number }
-
-/**
- * Gaps of at least `minutes` that every member has free (each within their own window, with their own buffer) –
- * the intersection of freeGaps per member, by start. No members: none.
- */
-export function commonGaps(members: readonly MemberWindow[], minutes: number): Span[] {
-  if (!members.length) return [];
-  let common: Span[] | undefined;
-  for (const member of members) {
-    const gaps = freeGaps(member.busy, member.from, member.to, minutes, member.bufferMin ?? 0);
-    if (!common) { common = gaps; continue; }
-    const next: Span[] = [];
-    for (const a of common) {
-      for (const b of gaps) {
-        const startAt = Math.max(a.startAt, b.startAt);
-        const endAt = Math.min(a.endAt, b.endAt);
-        if (endAt - startAt >= minutes * MIN) next.push({ startAt, endAt });
-      }
-    }
-    common = next.sort((a, b) => a.startAt - b.startAt);
-    if (!common.length) return [];
-  }
-  return common ?? [];
-}
-
 /** Who placed a row made by `by`: a person ('person', pinned) or an agent. */
 export function setByOf(by: string): CalendarSetBy {
   return isHumanActor(by) ? 'person' : 'agent';

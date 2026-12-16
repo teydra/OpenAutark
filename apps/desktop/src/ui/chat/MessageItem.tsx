@@ -7,11 +7,11 @@
 // their short error and Retry. A person's line kept whole in a task's thread (a status line with details.quote) is a
 // quoted block of its own (KeptLine.tsx).
 // The meta row every message reserves holds the markers (important, silent, Ultra, scheduled, voice, from a
-// messenger), the model tag (model-tag-view.ts), the time and "edited"/"imported" – nothing moves on hover. The time's
+// messenger), the time and "edited"/"imported" – nothing moves on hover. The time's
 // title names what an agent's answer was written on (B-083: the model and effort the turn ended on, and its temperature).
 // 13.11.2026: only real messages are here – who works shows in the live bar above the composer (LiveBar.tsx); a row an
 // older version left (meta.live / meta.lines, a stopped or streaming state) renders as its body.
-// Right-click (long press) opens the message's menu (MessageActions.tsx: Reply, Copy selection, Edit,
+// Right-click (long press) opens the message's menu (MessageActions.tsx: Copy selection, Edit,
 // Delete); Edit swaps the body for the inline editor; a finger's long press selects text natively (FCMWSYY3). F30: the meta row
 // also holds Copy and Reply as two small icons (MessageTools) – after the time on the left, before the markers in the own
 // bubble, so the time keeps its edge. A reply shows its quote line above the body (ReplyQuote).
@@ -26,12 +26,12 @@
 
 import { memo } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
-import { messageLevel, type Message, type ModelTag as PickTag } from '../../shared/model/chat.ts';
+import { messageLevel, type Message } from '../../shared/model/chat.ts';
 import { fromBridgeOwner } from '../../shared/model/bridges.ts';
 import { isAutomaticSender, isExternalAgent } from '../../shared/model/external-agents.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
-import { agentMap, agentName } from '../lib/store.ts';
+import { agentMap, agentName, models } from '../lib/store.ts';
 import { taskTitle } from '../lib/chat-naming.ts';
 import { go } from '../lib/router.ts';
 import { fullDate, plainPreview, time } from '../lib/format.ts';
@@ -49,22 +49,20 @@ import { useContextMenu } from '../lib/context-menu.tsx';
 import type { MenuOpen } from '../lib/context-menu.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
-import { ScheduledLine } from './ScheduledLine.tsx';
 import { statusText } from './status-text.ts';
 import { burstView, isWaitLine, quoteOf } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
-import { answeredTag, messageModelTag } from './model-tag-view.ts';
 import { temperatureTitle } from './live-text.ts';
-import { ModelTagMark } from './ModelTagMark.tsx';
 import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './message-keys.ts';
 import { ReceiptMark } from './Receipt.tsx';
 import type { Receipt } from './receipts.ts';
 import { pendingOf, sendingText } from './pending-sends.ts';
-import { modelLimitOf, modelLimitTitle, modelMissedOf } from './model-limit.ts';
+import { modelLimitOf, modelLimitTitle, modelMissedOf, sizeLine } from './model-limit.ts';
+import { biggerModels } from '../lib/model-fit.ts';
 import { AgentModelPicker } from '../team/AgentModelPicker.tsx';
 import { can } from '../lib/session.ts';
 
-function Failure(props: { message: Message }) {
+function Failure(props: { message: Message; superseded?: boolean }) {
   const { message } = props;
   const [busy, setBusy] = useState(false);
   const retry = async () => {
@@ -78,16 +76,24 @@ function Failure(props: { message: Message }) {
   const missed = modelMissedOf(message);
   const pin = agent?.modelPolicy?.pin;
   const chosen = pin && pin !== 'auto' && pin !== message.meta.modelContextRejected ? modelShortName(pin) : undefined;
+  // the picker's own list (biggerModels, the catalog's word until it is opened): none big enough → the card sends to Settings instead
+  const bigger = required ? biggerModels(models.value, required, message.meta.modelContextRejected).length > 0 : true;
+  const size = sizeLine(message, models.value);
   if (required) return (
     <div class="message-failure model-limit state-failed">
       <div role="status">
         <strong><Icon name="warning-circle" size={14} />{modelLimitTitle(message)}</strong>
+        {size && <div>{size}</div>}
         {missed && <div>{missed}</div>}
-        <div>{canChoose ? `Pick ${missed ? 'another' : 'a bigger'} model – Autark retries with it.` : 'Ask for a bigger model, then press Retry.'}</div>
+        <div>{canChoose ? (bigger ? `Pick ${missed ? 'another' : 'a bigger'} model – Autark retries with it.` : 'No connected model is big enough.') : 'Ask for a bigger model, then press Retry.'}</div>
       </div>
       <div class="model-limit-actions">
-        {canChoose && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label={chosen ?? 'Choose model'} className="button secondary small model-limit-pick" onPicked={() => void retry()} />}
-        <button type="button" class="text-button" disabled={busy} onClick={() => void retry()}>Retry</button>
+        {canChoose && bigger && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label={chosen ?? 'Choose model'} className="button secondary small model-limit-pick" onPicked={() => void retry()} />}
+        {canChoose && !bigger && <button type="button" class="button secondary small model-limit-pick" onClick={() => go.settings('models')}>Add a bigger model</button>}
+        {(() => {
+          const stale = props.superseded && !bigger; // a newer card failed the same way and nothing bigger exists: Retry would fail again
+          return <button type="button" class="text-button" disabled={busy || stale} title={stale ? 'A newer try failed the same way. Add a bigger model first.' : undefined} onClick={() => void retry()}>Retry</button>;
+        })()}
       </div>
       {message.meta.error && <details><summary>Details</summary>{message.meta.error}</details>}
     </div>
@@ -103,12 +109,7 @@ function Failure(props: { message: Message }) {
 
 const bridgeKind = (message: Message): unknown => (message.meta.bridge as { kind?: unknown } | undefined)?.kind;
 
-/** K6: the model a person's message asked for or an agent's message recommended – its short name, a pin when pinned; nothing for Auto. */
-function ModelTag(props: { message: Message; suggested?: PickTag }) {
-  return <ModelTagMark tag={messageModelTag(props.message, modelShortName) ?? answeredTag(props.message, props.suggested, modelShortName)} />;
-}
-
-function Actions(props: { message: Message; suggested?: PickTag; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt }) {
+function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt }) {
   const { message } = props;
   const warmth = temperatureTitle(message.meta.temperature); // B-083
   const via = message.meta.model ? ` · ${message.meta.model}${message.meta.effort ? ` ${message.meta.effort}` : ''}${warmth ? ` · ${warmth}` : ''}` : '';
@@ -122,7 +123,6 @@ function Actions(props: { message: Message; suggested?: PickTag; own: boolean; m
       {message.meta.via === 'schedule' && <Icon name="clock" size={12} title="Scheduled" />}
       {message.meta.via === 'voice' && <Icon name={message.meta.call ? 'phone' : 'microphone'} size={12} title={message.meta.call ? `Said in the call · ${message.meta.call.name}` : 'Voice'} />}
       {fromBridgeOwner(message) && <Icon name="chat-text" size={12} title={bridgeKind(message) === 'telegram' ? 'Sent from Telegram' : 'Sent from a linked messenger'} />}
-      <ModelTag message={message} suggested={props.suggested} />
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
       {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
       {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
@@ -171,7 +171,7 @@ function SendingLine(props: { message: Message }) {
   );
 }
 
-function MessageItemInner(props: { message: Message; suggested?: PickTag; receipt?: Receipt }) {
+function MessageItemInner(props: { message: Message; receipt?: Receipt; superseded?: boolean }) {
   const { message } = props;
   const [editing, setEditing] = useState(false);
   const build = (open: MenuOpen) => messageMenu(message, open, { edit: () => setEditing(true) });
@@ -215,8 +215,8 @@ function MessageItemInner(props: { message: Message; suggested?: PickTag; receip
         {message.attachments.length > 0 && <AttachmentList attachments={message.attachments} conversationId={message.conversationId} message={human ? message : undefined} />}
         <SecretAttachments ids={message.meta.secrets} />
       </div>
-      {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} />}
-      <Actions message={message} suggested={props.suggested} own={human} menu={build} receipt={props.receipt} />
+      {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} superseded={props.superseded} />}
+      <Actions message={message} own={human} menu={build} receipt={props.receipt} />
     </article>
   );
 }
@@ -251,7 +251,6 @@ export function StatusGroup(props: { messages: Message[] }) {
   const last = list[list.length - 1];
   const byId = new Map(list.map((message) => [message.id, message]));
   const row = (message: Message) => {
-    if (message.meta.status?.type === 'schedule_created') return <ScheduledLine key={message.id} message={message} />; // B-044: "Scheduled · <when>" → Chat details › Scheduled
     return <StatusLineRow key={message.id} message={message} text={statusText(message)} />; // a cut-off call in the run line's words (status-text.ts)
   };
   const fold = (key: string, expanded: boolean, label: string) => (

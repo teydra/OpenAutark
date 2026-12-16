@@ -122,7 +122,7 @@ test('mini-app to-dos hand a generated WAV and a fake-microphone take back to th
   await chatFrame.scrollIntoViewIfNeeded();
   await chatFrame.hover();
   await chatFrame.getByRole('button', { name: 'Activity' }).click();
-  const activity = page.locator('.popover.app-activity');
+  const activity = page.locator('.panel-view .app-activity'); // the list shows in the window's one fixed area
   await activity.waitFor({ timeout: 10_000 });
   const listed = (await activity.textContent()) ?? '';
   assert.ok(listed.includes('Stored a file for the agent') && listed.includes('wf_upload'), listed.slice(0, 300));

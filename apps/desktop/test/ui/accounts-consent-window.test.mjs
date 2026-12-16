@@ -1,12 +1,14 @@
-// Electron window check of the account rows in Settings › Models (settings/ModelSetup.tsx, AccountRow.tsx, extra-usage.ts) for
-// Konrad's task_bgykyzcx (17.11.2026): (1) a plan login this PC found – or another company on it made – is a row "Found: Codex
-// (ChatGPT login) – use in this company?" with Use / Not here, no account until Use; (2) every account row carries its On/Off
-// switch and a visible "Remove from this company" (no right-click, no search; 3.1.96: "Sign out" beside it for a login Autark can sign out); (3) a plan login has the switch "When the plan is
-// empty: use extra usage" with its cost line – off by default, and where the provider has none the switch is off and says why.
+// Electron window check of the account rows in Settings › Models (settings/ModelSetup.tsx, AccountRow.tsx, extra-usage.ts):
+// (1) a plan login this PC found – or another company on it made – is a row "Found: … – use in this company?" with
+// Use / Not here, no account until Use; Use is one click; (2) every account row carries its On/Off switch and a visible "…"
+// button whose menu holds Sign in / Sign out and Remove (one confirm); (3) a plan login has the switch for the provider's
+// paid extra usage – off by default, its cost line shows once on; (4) with other people in the company it has "Share with
+// team" (off = only the person's own PCs).
 // The demo engine never scans this PC and has no plan accounts, so the page's answers are replaced (as accounts-detect-window.test.mjs
 // and away-sign-in-window.test.mjs do): an init script answers accounts.list / detect / update / useFound / declineFound / remove
-// from a small in-page state and pushes the runtime events (account.upserted / account.removed); every other call reaches the
-// runtime. The runtime rules themselves are unit-tested (test/unit/accounts/consent.test.ts). Nothing is signed in or removed.
+// and people.list from a small in-page state and pushes the runtime events (account.upserted / account.removed); every other
+// call reaches the runtime. The runtime rules themselves are unit-tested (test/unit/accounts/consent.test.ts). Nothing is
+// signed in or removed.
 // Screenshots at 1280 and 390 px (light, dark); no horizontal scroll; every control inside the window; no renderer errors.
 // Run: npm run build && node --test test/ui/accounts-consent-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -22,7 +24,7 @@ import { _electron as electron } from 'playwright-core';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-/** Page init script: the fake accounts and offers, answered and changed in the page; window.__wfConsent.calls records every faked call. */
+/** Page init script: the fake accounts, offers and people, answered and changed in the page; window.__wfConsent.calls records every faked write. */
 const FAKE = `(() => {
   const post = MessagePort.prototype.postMessage;
   const dispatch = EventTarget.prototype.dispatchEvent;
@@ -49,13 +51,14 @@ const FAKE = `(() => {
     deliver({ event: 'account.upserted', data: account });
   };
   Object.defineProperty(window, '__wfConsent', { value: { calls, state } });
-  const FAKED = new Set(['accounts.list', 'accounts.detect', 'accounts.update', 'accounts.useFound', 'accounts.declineFound', 'accounts.remove']);
+  const FAKED = new Set(['accounts.list', 'accounts.detect', 'accounts.update', 'accounts.useFound', 'accounts.declineFound', 'accounts.remove', 'people.list']);
   MessagePort.prototype.postMessage = function (frame, ...rest) {
     const method = frame && typeof frame === 'object' ? frame.method : undefined;
     if (!FAKED.has(method)) return post.call(this, frame, ...rest);
     port = this;
     const params = frame.params ?? {};
     const answer = (result) => setTimeout(() => deliver({ id: frame.id, result }), 0);
+    if (method === 'people.list') return answer([{ id: 'per_lena', name: 'Lena', role: 'member', status: 'active', createdAt: 1 }]);
     if (method !== 'accounts.list' && method !== 'accounts.detect') calls.push({ method, params });
     if (method === 'accounts.list') return answer(state.accounts);
     if (method === 'accounts.detect') {
@@ -76,7 +79,7 @@ const FAKE = `(() => {
       const offer = state.found.find((entry) => entry.key === params.key);
       state.found = state.found.filter((entry) => entry !== offer);
       const account = { id: 'acc-new-' + offer.provider, provider: offer.provider, label: offer.provider === 'codex' ? 'Codex' : 'Claude Code 2', auth: 'cli', state: 'ok', plan: offer.provider === 'codex' ? 'pro' : 'max',
-        priority: 5, enabled: true, detected: offer.where === 'this-pc', createdAt: Date.now(), ...(offer.email ? { email: offer.email } : {}), ...(params.thisPcOnly ? { thisPcOnly: true } : {}) };
+        priority: 5, enabled: true, detected: offer.where === 'this-pc', createdAt: Date.now(), ...(offer.email ? { email: offer.email } : {}) };
       upsert(account);
       return answer(account);
     }
@@ -90,7 +93,7 @@ const FAKE = `(() => {
   };
 })();`;
 
-test('Settings › Models: a found plan login is offered (Use / Not here); On/Off and Remove are in the row; the extra-usage switch says its cost or why not', { timeout: 240_000 }, async (t) => {
+test('Settings › Models: a found plan login is offered (Use / Not here); On/Off and the "…" menu are in the row; the extra-usage and share switches', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-consent-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -112,7 +115,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   const calls = () => page.evaluate(() => window.__wfConsent.calls);
   /** The controls of the models page lie inside the window and the page does not scroll sideways. */
   const probe = () => {
-    const outside = [...document.querySelectorAll('#settings-models .found-row .button, #settings-models .account-power, #settings-models .account-remove, #settings-models .account-extra .switch')]
+    const outside = [...document.querySelectorAll('#settings-models .found-row .button, #settings-models .account-power, #settings-models .account-more, #settings-models .account-switch')]
       .filter((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.left < -1 || box.right > window.innerWidth + 1); })
       .map((el) => el.className);
     return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, outside };
@@ -136,14 +139,13 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   const found = group.locator('.found-row');
   await found.first().waitFor({ timeout: 15_000 });
 
-  // ---- (1) the offers: no account behind them, texts and buttons as agreed
+  // ---- (1) the offers: no account behind them
   assert.equal(await found.count(), 2);
   const codexOffer = found.filter({ hasText: 'Codex' });
   // #232 (07.12.2026): a plan login's address shows whole – with two plans of a provider a mask did not say which login it is
   const lenaOffer = found.filter({ hasText: 'lena@example.com' });
   assert.equal((await codexOffer.locator('.set-row-label').textContent())?.trim(), 'Found: Codex (ChatGPT login) – use in this company?');
   assert.equal((await lenaOffer.locator('.set-row-label').textContent())?.trim(), 'Found: Claude Code (lena@example.com) – use in this company?');
-  assert.match((await codexOffer.locator('.set-row-hint').textContent()) ?? '', /^Not used, and not shared with this company's other PCs, until you say Use\.$/);
   assert.deepEqual(await codexOffer.locator('.button').allTextContents(), ['Use', 'Not here']);
   assert.equal(await group.locator('.account-row.provider-codex').count(), 0, 'no Codex account: it is only offered');
   assert.deepEqual(await calls(), [], 'nothing was used, declined or changed by looking');
@@ -152,142 +154,97 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await size(390, 844);
   await fits('390');
   await shot('02-found-390-light');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await shot('03-found-390-dark');
-  await page.emulateMedia({ colorScheme: 'light' });
   await size(1280, 820);
 
-  // ---- (2) On/Off and Remove sit in the row, no menu
-  // the rows stand in the router's order (7baba3d8, 06.12.2026), so each is found by its name, not its place
+  // ---- (2) On/Off in the row; Sign out and Remove in the "…" menu
+  // the rows stand in the router's order, so each is found by its name, not its place
   const claude = group.locator('.account-row.provider-claude').filter({ hasNotText: 'Claude Code 2' });
   const gemini = group.locator('.account-row.provider-gemini-cli');
+  const power = (row) => row.locator('.account-power [role="switch"]');
   for (const row of [claude, gemini]) {
-    assert.equal(await row.locator('.account-power .switch').getAttribute('role'), 'switch');
-    assert.equal(await row.locator('.account-power .switch').getAttribute('aria-checked'), 'true');
-    assert.equal((await row.locator('.account-power').textContent())?.trim(), 'On');
-    assert.equal((await row.locator('.account-remove').textContent())?.trim(), 'Remove from this company');
-    assert.ok(await row.locator('.account-remove').isVisible(), 'visible without a right-click');
+    assert.equal(await power(row).getAttribute('aria-checked'), 'true');
+    assert.ok(await row.locator('.account-more').isVisible(), 'visible without a right-click');
   }
-  // 3.1.96 (Sara): Remove never signs out – Sign out stands beside it where the login can sign out (Claude Code, Codex)
-  assert.equal((await claude.locator('.account-foot > .button').allTextContents()).map((text) => text.trim()).join(' | '), 'Sign out | Remove from this company');
-  assert.ok(await claude.locator('.account-sign-out').isVisible(), 'Sign out visible without a right-click');
-  assert.equal(await gemini.locator('.account-sign-out').count(), 0, 'no Sign out where Autark cannot sign the login out');
-  await claude.locator('.account-power .switch').click();
-  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-power')?.textContent?.trim() === 'Off');
+  await power(claude).click();
+  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-power [role="switch"]')?.getAttribute('aria-checked') === 'false');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', enabled: false } });
-  assert.equal(await claude.locator('.account-power .switch').getAttribute('aria-checked'), 'false');
-  await claude.locator('.account-power .switch').click();
-  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-power')?.textContent?.trim() === 'On');
+  await power(claude).click();
+  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-power [role="switch"]')?.getAttribute('aria-checked') === 'true');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', enabled: true } });
+  const menu = page.locator('.menu[aria-label="Context menu"]');
+  const items = async (row) => {
+    await row.locator('.account-more').click();
+    await menu.waitFor({ timeout: 5_000 });
+    const labels = (await menu.getByRole('menuitem').allTextContents()).map((text) => text.trim());
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached', timeout: 5_000 });
+    return labels;
+  };
+  const claudeItems = await items(claude);
+  assert.ok(claudeItems.includes('Sign out') && claudeItems.includes('Remove'), claudeItems.join(' | '));
+  assert.ok(!(await items(gemini)).includes('Sign out'), 'no Sign out where Autark cannot sign the login out');
 
-  // ---- (3) the extra-usage switch: off with its cost line; none where the provider has none
+  // ---- (3) the extra-usage switch: off without a line; its cost once on; none where the provider has none
   const extra = claude.locator('.account-extra');
-  assert.equal((await extra.locator('.account-extra-switch').textContent())?.trim(), 'When the plan runs out: continue with paid extra usage');
-  assert.equal(await extra.locator('.switch').getAttribute('aria-checked'), 'false', 'off by default');
-  assert.match((await extra.locator('.account-extra-hint').textContent()) ?? '', /^Billed by Claude at API rates \("usage credits"\).*claude\.ai › Settings › Usage.*Off: the plan waits for its reset\.$/);
-  const none = gemini.locator('.account-extra');
-  assert.equal(await none.locator('.switch').count(), 0, 'where the provider has none there is no switch to set');
-  assert.equal((await none.locator('.account-extra-hint').textContent())?.trim(), 'No paid extra usage for this plan – it waits for its reset.');
-  await fits('1280 rows');
-  await shot('04-rows-1280-light');
-  await extra.locator('.switch').click();
-  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-extra .switch')?.getAttribute('aria-checked') === 'true');
+  assert.equal((await extra.locator('.account-switch').textContent())?.trim(), 'When the plan runs out: continue with paid extra usage');
+  assert.equal(await extra.locator('[role="switch"]').getAttribute('aria-checked'), 'false', 'off by default');
+  assert.equal(await extra.locator('.account-extra-hint').count(), 0);
+  assert.equal(await gemini.locator('.account-extra').count(), 0, 'where the provider has none there is no switch');
+  await shot('03-rows-1280-light');
+  await extra.locator('[role="switch"]').click();
+  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-extra [role="switch"]')?.getAttribute('aria-checked') === 'true');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', extraUsage: true } });
   assert.match((await extra.locator('.account-extra-hint').textContent()) ?? '', /^On: costs money once the plan is used up – billed by Claude at API rates from your usage credits\./);
-  await shot('05-extra-on-1280-light');
+
+  // ---- (4) Share with team: on for an account that exists; off and on again without a question
+  const share = claude.getByRole('switch', { name: 'Share Claude Code with the team', exact: true });
+  assert.equal(await share.getAttribute('aria-checked'), 'true');
+  await share.click();
+  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-share [role="switch"]')?.getAttribute('aria-checked') === 'false');
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', thisPcOnly: true } });
+  await share.click();
+  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-share [role="switch"]')?.getAttribute('aria-checked') === 'true');
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', thisPcOnly: false } });
   await size(390, 844);
   await fits('390 rows');
-  await shot('06-rows-390-light');
+  await shot('04-rows-390-light');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await shot('07-rows-390-dark');
+  await shot('05-rows-390-dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await size(1280, 820);
 
-  // ---- (4) where the login goes (Konrad #109): the row's switch – shared by default for an account that exists; keeping it here asks first
-  const share = claude.locator('.account-share');
-  assert.equal((await share.locator('.account-share-switch').textContent())?.trim(), 'On all PCs of this company');
-  assert.equal(await share.locator('.switch').getAttribute('aria-checked'), 'true', 'an account that exists stays shared');
-  assert.equal((await share.locator('.account-share-hint').textContent())?.trim(), 'The account and its sign-in go to every PC of this company');
-  await share.locator('.switch').click();
-  const keep = page.locator('dialog[open]');
-  await keep.waitFor({ timeout: 5_000 });
-  assert.match((await keep.textContent()) ?? '', /Keep Claude Code on this PC only\?.*The company's other PCs drop this account and its sign.in\. Work there continues on their other accounts, if they have any\./);
-  assert.match((await keep.textContent()) ?? '', /sign\u2011in/, 'the hyphen never breaks the line');
-  await shot('09-keep-here-dialog-1280-light');
-  await keep.getByRole('button', { name: 'Cancel' }).click();
-  assert.equal((await calls()).filter((call) => call.params.thisPcOnly !== undefined).length, 0, 'cancelled: nothing changed');
-  await share.locator('.switch').click();
-  await keep.waitFor({ timeout: 5_000 });
-  await keep.getByRole('button', { name: 'Only on this PC' }).click();
-  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-share .switch')?.getAttribute('aria-checked') === 'false');
-  assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', thisPcOnly: true } });
-  assert.equal((await share.locator('.account-share-hint').textContent())?.trim(), 'Only this PC uses it', 'the line changes with the state');
-  await shot('10-only-this-pc-1280-light');
-  await share.locator('.switch').click(); // back to all PCs: no question, the label says it
-  await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-share .switch')?.getAttribute('aria-checked') === 'true');
-  assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', thisPcOnly: false } });
-
-  // ---- Not here: another company's login stays on offer as declined (only Use); Use: the account row appears
+  // ---- Not here: another company's login stays on offer as declined (only Use); Use: one click, the account row appears
   await lenaOffer.getByRole('button', { name: 'Not here' }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('#settings-models .found-row .set-row-label')].some((el) => /Not used here/.test(el.textContent ?? '')));
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.declineFound', params: { key: 'claude:acc_lena' } });
   const declined = group.locator('.found-row', { hasText: 'Not used here' });
   assert.equal((await declined.locator('.set-row-label').textContent())?.trim(), 'Not used here: Claude Code (lena@example.com)');
   assert.deepEqual(await declined.locator('.button').allTextContents(), ['Use']);
-
-  // "Use" on the declined login of another company: asks where; the default is all PCs of the company (0.3.20, 70dff381:
-  // they are the person's own PCs)
   await declined.getByRole('button', { name: 'Use' }).click();
-  const where = page.locator('dialog[open]');
-  await where.waitFor({ timeout: 5_000 });
-  assert.equal((await where.locator('h2').textContent())?.trim(), 'Use Claude Code in this company?');
-  assert.deepEqual((await where.locator('.dialog-choice-text > span').allTextContents()).map((text) => text.trim()), ['On all PCs of this company', 'Only on this PC']);
-  assert.equal(await where.locator('.dialog-choice', { hasText: 'On all PCs of this company' }).locator('input').isChecked(), true, 'the default');
-  assert.equal(await where.locator('.dialog-choice', { hasText: 'Only on this PC' }).locator('input').isChecked(), false);
-  assert.match((await where.textContent()) ?? '', /Login: lena@example\.com\. The sign.in is on this PC\./, 'the question names the login');
-  await shot('11-use-asks-1280-light');
-  await size(390, 844);
-  await page.waitForTimeout(500);
-  await shot('12-use-asks-390-light');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await shot('13-use-asks-390-dark');
-  await page.emulateMedia({ colorScheme: 'light' });
-  await size(1280, 820);
-  await where.getByRole('button', { name: 'Cancel' }).click();
-  assert.equal((await calls()).filter((call) => call.method === 'accounts.useFound').length, 0, 'cancelled: not used');
-  await declined.getByRole('button', { name: 'Use' }).click();
-  await where.waitFor({ timeout: 5_000 });
-  await where.getByRole('button', { name: 'Use', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('#settings-models .account-row.provider-claude').length === 2);
-  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'claude:acc_lena', thisPcOnly: false } });
+  assert.equal(await page.locator('.panel-view').count(), 0, 'no question');
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'claude:acc_lena' } });
   const second = group.locator('.account-row.provider-claude').filter({ hasText: 'Claude Code 2' });
-  assert.equal(await second.locator('.account-share .switch').getAttribute('aria-checked'), 'true', 'the default: on all PCs of the company');
-  assert.equal((await second.locator('.account-login').textContent())?.trim(), 'Login: lena@example.com', 'the row says which login it is');
+  assert.equal((await second.locator('.account-login').textContent())?.trim(), 'lena@example.com', 'the row says which login it is');
 
-  // "Use" on this PC's own login: the person picks only this PC
   await codexOffer.getByRole('button', { name: 'Use' }).click();
-  await where.waitFor({ timeout: 5_000 });
-  await where.locator('.dialog-choice', { hasText: 'Only on this PC' }).click();
-  await where.getByRole('button', { name: 'Use', exact: true }).click();
-  await group.locator('.account-row.provider-codex').waitFor({ timeout: 10_000 });
-  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'codex:default', thisPcOnly: true } });
+  const codex = group.locator('.account-row.provider-codex');
+  await codex.waitFor({ timeout: 10_000 });
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.useFound', params: { key: 'codex:default' } });
   // the offer leaves with the page's next look at the PC (it rescans when an account comes), which may follow the row
   await group.locator('.found-row', { hasText: 'Found: Codex' }).waitFor({ state: 'detached', timeout: 10_000 });
-  const codex = group.locator('.account-row.provider-codex');
-  assert.equal(await codex.getByRole('switch', { name: 'Codex on all PCs of this company', exact: true }).getAttribute('aria-checked'), 'false', 'the person chose only this PC');
-  // calls P4b (8642c9a0): a Codex plan also has "Live voice with my ChatGPT plan" – off until the person turns it on
-  assert.equal(await codex.getByRole('switch', { name: 'Live voice with my ChatGPT plan: Codex', exact: true }).getAttribute('aria-checked'), 'false', 'plan voice is off by default');
-  assert.equal((await codex.locator('.account-extra-switch').textContent())?.trim(), 'When the plan runs out: continue with ChatGPT credits');
-  assert.match((await codex.locator('.account-extra-hint').textContent()) ?? '', /ChatGPT account \(Codex Settings › Usage › Credits\).*Off: the plan waits for its reset\./);
+  assert.equal(await codex.getByRole('switch', { name: /Live voice/ }).count(), 0, 'the voice switch lives in Settings › Calls');
+  assert.equal((await codex.locator('.account-extra .account-switch').textContent())?.trim(), 'When the plan runs out: continue with ChatGPT credits');
   assert.equal(await codex.locator('.account-limit').count(), 0, 'no bars before a first reading – an empty bar would read as used up');
   assert.equal((await codex.locator('.account-limit-pending').textContent())?.trim(), 'Limits show once they have been read.');
   assert.equal(await claude.locator('.account-limit').count(), 2, 'a plan with a reading keeps both bars');
   assert.match((await claude.locator('.account-hint').textContent()) ?? '', /^Max plan/, 'the plan tier as the person knows it');
-  await shot('08-used-1280-light');
+  await shot('06-used-1280-light');
 
-  // ---- Remove: visible button, the confirm names the company's other PCs
-  await gemini.locator('.account-remove').click();
-  const dialog = page.locator('dialog[open]');
+  // ---- Remove: from the menu, one confirm that names the company's other PCs
+  await gemini.locator('.account-more').click();
+  await menu.getByRole('menuitem', { name: 'Remove' }).click();
+  const dialog = page.locator('.panel-view'); // the question shows in the window's one fixed area
   await dialog.waitFor({ timeout: 5_000 });
   assert.match((await dialog.textContent()) ?? '', /It also goes from this company's other PCs\./);
   assert.match((await dialog.textContent()) ?? '', /Nothing is signed out: the sign-in stays on this PC/, 'Remove never signs the PC out (#232)');
@@ -302,7 +259,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
     await size(390, 844);
     await page.waitForFunction(() => matchMedia('(pointer: coarse)').matches);
-    const targets = group.locator('.account-power, .account-extra-switch, .account-share-switch, .account-remove');
+    const targets = group.locator('.account-power, .account-switch, .account-more');
     assert.ok(await targets.count() > 0);
     const tooSmall = await targets.evaluateAll((nodes) => nodes.filter((node) => {
       const box = node.getBoundingClientRect();

@@ -35,6 +35,15 @@ def main():
     e = os.environ
     repo = e['GITHUB_REPOSITORY']
     if repo != 'teydra/OpenAutark': raise ValueError('unexpected repository')
+    sealed = e.get('MAC_INTERNAL_SEALED', 'false')
+    if sealed not in ('true', 'false'):
+        raise ValueError('invalid artifact schema')
+    if sealed == 'true' and (
+            e['GITHUB_RUN_ATTEMPT'] != '1' or e['GITHUB_REF'] != 'refs/heads/main'
+            or e['GITHUB_WORKFLOW_REF'] != repo + '/.github/workflows/mac-release-staging.yml@refs/heads/main'
+            or e['GITHUB_WORKFLOW_SHA'] != e['GITHUB_SHA']
+            or e['SOURCE_SHA'] != '836f74bdf8bfebbe4560a0895661ffcd9ae08c95'):
+        raise ValueError('invalid sealed workflow context')
     ids = [e[k] for k in ('GITHUB_REPOSITORY_ID', 'GITHUB_RUN_ID', 'UPLOAD_ID')]
     if not all(re.fullmatch(r'[1-9][0-9]*', x) for x in ids): raise ValueError('invalid id')
     repo_id, run_id, upload_id = map(int, ids)
@@ -57,7 +66,7 @@ def main():
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
     module.verify_metadata(artifact, repository=repo, repository_id=repo_id, run_id=run_id,
                   workflow_head_sha=e['GITHUB_SHA'], source_sha=e['SOURCE_SHA'], upload_id=upload_id,
-                  upload_digest='sha256:' + digest)
+                  upload_digest='sha256:' + digest, sealed=sealed == 'true')
     # GitHub shuffles storage accounts. Trust only exact current hosts published by
     # GitHub's authenticated Meta API, never a shared Azure suffix or a naming pattern alone.
     with request('https://api.github.com/meta', headers) as response:

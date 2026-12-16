@@ -30,14 +30,13 @@ keys have no row in the window (language, time zone, notification categories and
 work the same, and I change them here when the person wants something different.
 
 ## The person's language and how they want to be spoken to
-`profile.language` starts as this PC's language. I answer in the language the person writes or speaks in; when that
-is another one for good, I set `profile.language` to its code (`"de"`, `"en"` …) so every colleague and the app's own
-texts follow. Anything more special – German for business, English for code reviews, "du" rather than "Sie", a name
+`profile.language` starts as English. The app itself is English only; I answer in the language the person writes or
+speaks in, and when that is another one for good, I set `profile.language` to its code (`"de"`, `"en"` …) so every
+colleague, calls and dictation follow. Anything more special – German for business, English for code reviews, "du" rather than "Sie", a name
 they like to be called – I write as one short line into `profile.notes` (up to 600 characters). Every agent reads both
 in "My environment" of its prompt, so I keep the note short and change it only when something really changed: each
-change renews every agent's cached prompt once. Which language the team writes among itself is Settings › AI:
-`ai.language` `"same"` (the person's language for everything) or `"english"` (English inside the team, the person's
-language toward them); when neither fits, the team's own words go into `prompts/language.md` (skill system-prompt). The person's
+change renews every agent's cached prompt once. The team writes English among itself and the person's language toward
+them; when that does not fit, the team's own words go into `prompts/language.md` (skill system-prompt). The person's
 own rules for agents (which model leads, what the team always checks) go into `prompts/company-how.md`
 (Settings › AI): they add to the standard in every prompt. Tasks for the person, blockers and important messages always reach
 them; `notifications.sound` is the one switch they see. A line at the bottom of the window while an agent uses this

@@ -91,23 +91,26 @@ function wakesOn(a: Pc, chatId: string): string[][] {
   return seen;
 }
 
-/** B's first call with the chat's lines fails as a link swap cuts it: they do not arrive. */
-function cutRows(b: Pc): void {
-  const devices = b.h.services.devices as { call(peer: string, method: string, params: unknown): Promise<unknown> };
+/** A's pulls of the chat's lines fail as a link swap cuts them, until the link is mended: they do not arrive. */
+function cutRows(a: Pc): () => void {
+  const devices = a.h.services.devices as { call(peer: string, method: string, params: unknown): Promise<unknown> };
   const call = devices.call;
   devices.call = async (peer, method, params) => {
-    if (!(params as { units?: Array<{ k: string }> }).units?.some((unit) => unit.k === 'messages')) return call(peer, method, params);
-    devices.call = call;
+    const answer = await call(peer, method, params);
+    if (!(answer as { rows?: Array<{ k: string }> }).rows?.some((row) => row.k === 'messages')) return answer;
     throw new Error('The link dropped while the call ran.');
   };
+  return () => { devices.call = call; };
 }
 
 test('a link-up whose rows were cut does not let the wake overtake its line: the rows go first, then the wake', async () => {
   const { a, b, chat } = await apart();
   const arrived = wakesOn(a, chat.id);
-  cutRows(b);
-  assert.equal(await b.sync.catchUp('dev_a'), false, 'the link-up broke at its lines: incomplete');
+  const mend = cutRows(a);
+  await b.sync.catchUp('dev_a');
   assert.deepEqual(arrived, [], 'no wake went without its line');
+  assert.equal(b.h.wakes.pending(JONAS), 1, 'B keeps it');
+  mend();
   b.sync.resume('dev_a'); // the wakes that wait for A: its link-up comes first
   for (let i = 0; i < 5; i++) await settle();
   assert.deepEqual(arrived, [['while A is gone']], 'the wake arrived once, with its line there');
@@ -131,11 +134,12 @@ test('after a restart a waiting wake goes with the rows that PC lacks; a catch-u
   const { a, b, chat } = await apart();
   const arrived = wakesOn(a, chat.id);
   const sync = b.restart(); // B restarts: no link is up, its vectors and units are where they were
-  cutRows(b);
+  const mend = cutRows(a);
   sync.resume('dev_a');
   for (let i = 0; i < 3; i++) await settle();
   assert.deepEqual(arrived, [], 'the rows did not go: no wake either');
   assert.equal(b.h.wakes.pending(JONAS), 1, 'it waits on B');
+  mend();
   sync.resume('dev_a'); // the next link-up reaches its wakes
   for (let i = 0; i < 3; i++) await settle();
   assert.deepEqual(arrived, [['while A is gone']]);
