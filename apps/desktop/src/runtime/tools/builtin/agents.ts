@@ -88,9 +88,12 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
   },
 });
 
+const VOICE_TONES = ['low', 'high', 'any'] as const;
+type VoiceTone = typeof VOICE_TONES[number];
+
 type UpdateArgs = {
   agentId?: string; name?: string; role?: string; instructions?: string; mode?: string; skills?: string[]; team?: string; effort?: Effort | 'auto'; model?: string; device?: number; homes?: number[];
-  managerId?: string; spaceId?: string; avatar?: AvatarArgs; look?: string; voice?: { name?: string; speed?: number; tone?: 'low' | 'high' }; home?: string; reason?: string;
+  managerId?: string; spaceId?: string; avatar?: AvatarArgs; look?: string; voice?: { name?: string; speed?: number; tone?: VoiceTone }; home?: string; reason?: string;
 };
 
 /** Who an agent reports to and where it works. */
@@ -107,9 +110,9 @@ function placementPatch(args: UpdateArgs, ctx: ToolContext): Partial<Agent> | st
 }
 
 /** A voice of this company's calls for `agentId` that no teammate has (shared/model/voice-catalog.ts freeVoice). */
-function pickVoice(ctx: ToolContext, agentId: string, tone?: 'low' | 'high'): string | undefined {
+function pickVoice(ctx: ToolContext, agentId: string, tone: VoiceTone): string | undefined {
   const team = ctx.services.org.list().filter((agent) => agent.id !== agentId).map((agent) => agent.voice?.name);
-  return freeVoice(offeredVoices(ctx.services.accounts.list()), team, Math.random, tone)?.id;
+  return freeVoice(offeredVoices(ctx.services.accounts.list()), team, Math.random, tone === 'any' ? undefined : tone)?.id;
 }
 
 const updateAgent = defineTool<UpdateArgs>({
@@ -132,7 +135,11 @@ const updateAgent = defineTool<UpdateArgs>({
         description: "emoji ('' = initials), color, or fileId of a portrait my run made; a photo the person chose stays.",
       },
       look: { type: 'string', maxLength: 240, description: "My look line: at least two things visible at thumbnail size (hair outline, face shape or age, collar). '' clears it. Skill agent-portrait." },
-      voice: { type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 }, tone: { type: 'string', enum: ['low', 'high'] } }, additionalProperties: false, description: 'Voice name and speed; name "auto": the app picks one no teammate has, with tone "low" for a name that clearly reads as a man\'s, "high" for a woman\'s; {} restores defaults. Names depend on the engine. Speed is supported by OpenAI Realtime (0.25–1.5, clamped); Live, Gemini and Talker ignore it. Shared voices speak with the session owner’s settings.' }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
+      voice: {
+        type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 }, tone: { type: 'string', enum: VOICE_TONES } }, additionalProperties: false,
+        description: 'With name "auto", tone is required. Choose "low" when the agent\'s name or look clearly reads as a man\'s, "high" for a woman\'s, and "any" otherwise. The app picks a free voice or the least used one. With "any" it favours the tone the team has less of. Other names ignore tone. {} restores defaults. Names depend on the engine. OpenAI Realtime supports speed (0.25–1.5, clamped). Live, Gemini and Talker ignore it. Shared voices speak with the session owner’s settings.',
+      },
+      home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
     },
     additionalProperties: false,
   },
@@ -161,6 +168,16 @@ const updateAgent = defineTool<UpdateArgs>({
     const target = ctx.services.org.get(targetId);
     if (!target) return failure('Agent not found.');
     const patch: AgentPatch = {};
+    if (args.voice !== undefined) {
+      const { tone, ...voice } = args.voice;
+      if (voice.name === 'auto') {
+        if (tone === undefined) return failure('For voice "auto", pick tone "low", "high" or "any" based on the agent\'s own name and look.');
+        const picked = pickVoice(ctx, targetId, tone);
+        if (!picked) return failure('No call voice is offered here yet – the task waits on a speech model.');
+        voice.name = picked;
+      }
+      patch.voice = voice;
+    }
     const ranOn = turnsRunOn(ctx, targetId); // Umzug 21.11.2026: undefined = its turns run here
     if (args.device !== undefined) {
       if (ctx.split && targetId === ctx.agent.id) return failure(OWN_MOVE_IN_PART); // review L3: a part never moves (and so stops) itself
@@ -192,12 +209,6 @@ const updateAgent = defineTool<UpdateArgs>({
     if (args.skills !== undefined) patch.skills = args.skills;
     if (args.team !== undefined) patch.team = args.team;
     if (args.look !== undefined) patch.look = args.look;
-    if (args.voice !== undefined) {
-      const { tone, ...voice } = args.voice; // tone only steers "auto"; it is not stored
-      const picked = voice.name === 'auto' ? pickVoice(ctx, targetId, tone) : undefined;
-      if (voice.name === 'auto' && !picked) return failure('No call voice is offered here yet – the task waits on a speech model.');
-      patch.voice = picked ? { ...voice, name: picked } : voice; // OrgService validates the name
-    }
     let pin: { pin?: string; note?: string } | undefined;
     if (args.effort !== undefined || args.model !== undefined) {
       const checked = args.model === undefined ? undefined : await pinFor(ctx, args.model);
