@@ -11,12 +11,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { RemoteOutgoing, RemoteSelf } from '../../shared/model/remote.ts';
-import { errorText, rpc } from '../lib/rpc.ts';
+import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
-import { act, Row, useAsync, useBusy } from './controls.tsx';
+import { act, Row, useAsync, useBusy, useSubmit } from './controls.tsx';
 import { COMPANY_ID_HINT, ENTER_CODE_HINT, groupDigits, idHint, joinLine, MY_ID_HINT, readCode, typedCode } from './connect-text.ts';
 
 /** A value kept current by an event (`on` returns its unsubscribe) and read again after every reconnect (useAsync). */
@@ -43,30 +43,20 @@ export function JoinCode(props: { outgoing?: RemoteOutgoing }) {
 
 function EnterCode() {
   const [typed, setTyped] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const form = useSubmit();
   const code = readCode(typed);
-  const problem = error ?? code.problem;
-  const join = async () => {
-    if (!code.digits || busy) return;
-    setBusy(true);
-    setError(null);
+  const problem = form.error || code.problem;
+  const join = () => code.digits && void form.submit(async () => {
     const name = profileName();
-    try {
-      await rpc.call('remote.connect', { code: code.digits, ...(name ? { name } : {}) }); // remote.updated brings the request
-      setTyped('');
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
+    await rpc.call('remote.connect', { code: code.digits!, ...(name ? { name } : {}) }); // remote.updated brings the request
+    setTyped('');
+  });
   return (
     <Row class="remote-enter-row" label="Enter a code" reserve hint={<span class={problem ? 'remote-error' : undefined} role="status" title={problem ?? ENTER_CODE_HINT}>{problem ?? ENTER_CODE_HINT}</span>}>
       <input class="set-input remote-code-input" aria-label="Company ID or My ID" placeholder="482 913 076" value={typed} autoComplete="off" inputMode="numeric"
-        onInput={(event) => { setTyped(typedCode((event.currentTarget as HTMLInputElement).value)); setError(null); }}
-        onKeyDown={(event) => { if (event.key === 'Enter') void join(); }} />
-      <Button variant="primary" class="small" busy={busy} disabled={!code.digits} onClick={() => void join()}>Join</Button>
+        onInput={(event) => { setTyped(typedCode((event.currentTarget as HTMLInputElement).value)); form.clear(); }}
+        onKeyDown={(event) => { if (event.key === 'Enter') join(); }} />
+      <Button variant="primary" class="small" busy={form.busy} disabled={!code.digits} onClick={join}>Join</Button>
     </Row>
   );
 }
