@@ -81,7 +81,8 @@ export function createApps(services: RuntimeServices, deps: CreateAppsDeps = {})
     onNewMail: (id, info) => {
       waker.notice(id, info);
       const connector = apps?.connected(id); // 3.4.53: a watch on mail sees every new message (watch/mail.ts)
-      try { noticeMailWatches(services, id, connector?.mail?.address || connector?.name || 'a mailbox', info.mails); } catch (error) { services.log.warn('mail watches failed', { error: String(error) }); }
+      // A failure here reaches the IDLE watcher (mail/idle.ts): its mark stays, the reconnect reports these mails again.
+      noticeMailWatches(services, id, connector?.mail?.address || connector?.name || 'a mailbox', info.mails);
     },
   });
   const stop = apps.stop.bind(apps);

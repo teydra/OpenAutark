@@ -46,18 +46,14 @@ export function watchesHere<K extends Kind>(s: WatchDeps, kind: K): Array<WatchO
   });
 }
 
-/** Wakes the owner of watch `id` with `changed` (cleaned, clipped, untrusted parts quoted). False when it does not run. */
+/** Wakes the owner of watch `id` with `changed` (cleaned, clipped, untrusted parts quoted). False when it does not run.
+ * A wake the queue does not take throws: a source moves its cursor in the same transaction, so the change is seen again. */
 export function fireWatch(s: WatchDeps, id: string, changed: string): boolean {
   const watch = watchOf(s, id);
   const task = watch ? s.tasks.get(id) : undefined;
   if (!watch || !task || isPaused(task)) return false;
-  try {
-    s.wakes.wake({ agentId: watch.ownerId, reason: 'schedule', taskId: id, coalesceKey: `watch:${id}`, note: `What I watch for "${excerpt(task.title, 80)}" (${id}) changed. ${changed} Nothing that matters in it: I post nothing – its history keeps that I ran.` });
-    return true;
-  } catch (error) {
-    s.log?.error('watch fire failed', { taskId: id, error: String(error) });
-    return false;
-  }
+  s.wakes.wake({ agentId: watch.ownerId, reason: 'schedule', taskId: id, coalesceKey: `watch:${id}`, note: `What I watch for "${excerpt(task.title, 80)}" (${id}) changed. ${changed} Nothing that matters in it: I post nothing – its history keeps that I ran.` });
+  return true;
 }
 
 /** Text from outside (a page, a file name, a mail, a caller) as quoted data: one line, clipped, no quotes of its own. */
