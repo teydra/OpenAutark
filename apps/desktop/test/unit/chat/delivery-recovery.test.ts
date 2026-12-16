@@ -7,6 +7,7 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import { deliveryMessage, queueDelivery } from '../../../src/runtime/chat/delivery-recovery.ts';
 import { agent, harness } from './harness.ts';
 
 const T0 = Date.UTC(2026, 9, 17, 9, 0, 0);
@@ -82,6 +83,28 @@ test('restart routes only pending ids, not later lines, explicit no-wake decisio
   h.chats.send({ ...write, authorId: 'per_anna', authorKind: 'human', mentions: [HUMAN_ID] });
   assert.equal(h.delivery.recover(), 0);
   assert.deepEqual(h.wakeRows(), []);
+});
+
+test('a scoped company line is admitted while unread and last visible; status lines after it are no reason to drop it', () => {
+  const h = harness();
+  h.org.add(agent('ag_tom', 'Tom'));
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
+  const scoped = (body: string) => {
+    const { id } = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body, deliver: false });
+    queueDelivery(h.db, id, h.clock.now());
+    return id;
+  };
+  const kept = scoped('Still open?');
+  for (let i = 0; i < 60; i++) h.chats.status(chat.id, { type: 'note', text: `step ${i}` }); // more than the old 50-line page
+  assert.equal(deliveryMessage(h, kept, true)?.id, kept);
+  const older = scoped('First');
+  h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: 'Second', deliver: false });
+  assert.equal(deliveryMessage(h, older, true), undefined, 'a newer visible line takes its place');
+  const read = scoped('Seen already');
+  h.db.run("UPDATE members SET read_seq=? WHERE conversation_id=? AND member_id='ag_tom'", [h.chats.message(read)!.seq, chat.id]);
+  assert.equal(deliveryMessage(h, read, true), undefined, 'an agent has read it');
+  const rows = h.db.all<{ message_id: string; scoped: number }>('SELECT message_id, scoped FROM pending_deliveries');
+  assert.deepEqual(rows.map(r => [r.message_id, r.scoped]), [[kept, 0]], 'admitted: a plain pending id now');
 });
 
 test('143 → 144 imports legacy unanswered lines once, never stopped, seen, queued, answered or old ones', () => {
