@@ -181,6 +181,20 @@ test('a file\'s bytes on a slow link: no probe and no cut under them for up to f
   assert.equal(socket.closed, true, 'no file on the way: a silent minute replaces the socket again');
 });
 
+test('a resume or a pull-down under a file\'s bytes: no probe, no cut; the pull reloads at once', async (t) => {
+  const { mod, rpc, opened, reloads } = await page(t);
+  const socket = await opened();
+  const big = rpc.call('files.uploadChunk', { uploadId: 'u1', index: 0, dataBase64: '' } as never);
+  void big.catch(() => undefined);
+  mod.checkAlive(); // the person switched back to the app mid-upload
+  mod.refresh(); // and pulled down
+  assert.equal(socket.probes().length, 0, 'the probe\'s answer would wait behind the file: none is sent');
+  assert.equal(reloads(), 2, 'the pull still reloads what the screen shows');
+  mock.timers.tick(10_000);
+  assert.equal(socket.closed, false, 'the upload is not cut');
+  assert.equal(FakeSocket.all.length, 1);
+});
+
 test('a socket that closed leaves no wait behind: the next socket keeps its own minute', async (t) => {
   const { opened } = await page(t);
   const first = await opened();

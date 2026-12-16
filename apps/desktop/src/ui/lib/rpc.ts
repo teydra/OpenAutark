@@ -18,8 +18,8 @@
 // phone tunnel would leave it 'connecting' for minutes). When the phone/browser page comes back (visible, pageshow,
 // online, a push, the Android app's `resume`, the iPhone shell's new channel – autarkResume), checkAlive connects a
 // socket that is not open at once (replacing an attempt older than OPEN_LIMIT_MS, whose timer a sleeping phone froze)
-// and gives an open one 3 s to answer a ping (events.subscribe of no topic), else replaces it as half-open. refresh()
-// (pull-down) does the same and reloads everything once a live socket answers. A call made while not open waits up to 8 s
+// and gives an open one 3 s to answer a ping (events.subscribe of no topic), else replaces it as half-open – never one
+// under a file's bytes (MOVING). refresh() (pull-down) does the same and reloads everything once a live socket answers. A call made while not open waits up to 8 s
 // for the connection (rpc-queue.ts; the desktop window's before its runtime first answered: until it does), then rejects
 // 'unavailable' with NOT_SENT – none of it went out (D6, 19.11.).
 // Liveness of an open socket (browser, Android, iPhone): the PC sends it a frame at least every 15 s (its beat,
@@ -162,10 +162,10 @@ function onOpen(next: Transport): void {
   emitLocal('rpc.open');
 }
 
-/** A call went out (phone/browser): unless the one deadline already runs, the socket is probed when no frame at all comes in for ANSWER_QUIET_MS. */
+/** A call went out (phone/browser): unless the one deadline already runs, no frame at all for ANSWER_QUIET_MS runs the health entry. */
 function watchAnswer(): void {
   if (bridge || answerDue) return;
-  answerDue = setTimeout(() => { answerDue = undefined; if (pending.size && status.peek() === 'open' && !probing && !moving()) probe(); }, ANSWER_QUIET_MS);
+  answerDue = setTimeout(() => { answerDue = undefined; if (pending.size) health(false); }, ANSWER_QUIET_MS);
 }
 
 function onClosed(): void {
@@ -340,17 +340,18 @@ function watchRuntime(): void {
 }
 
 /**
- * The one health entry. A socket that is not open connects now – a resume leaves an attempt younger than OPEN_LIMIT_MS
- * alone, a pull starts over. An open one answers a ping within 3 s (events.subscribe
+ * The one health entry. A socket that is not open connects now, unless an attempt younger than OPEN_LIMIT_MS is under
+ * way (a resume and a pull alike: one reopen). An open one answers a ping within 3 s (events.subscribe
  * of no topic: every session may call it and the answer is a few bytes – session.info lists every method), or it is
  * half-open (events stopped, calls hang) and is replaced at once; one probe at a time. `reload` (pull-down): the answer
- * reloads everything; the desktop port, which reports its own end, only reconnects or reloads then.
+ * reloads everything; the desktop port, which reports its own end, and a socket under a file's bytes (MOVING: never
+ * probed, the silence wait holds it to account) only reload then.
  */
 function health(reload: boolean): void {
   if (!started) { if (reload) start(); return; }
   if (bridge && !reload) return;
-  if (status.peek() !== 'open') { if (reload || !connecting || Date.now() - attemptAt >= OPEN_LIMIT) reconnectNow(); return; }
-  if (bridge) { emitLocal('rpc.open'); return; }
+  if (status.peek() !== 'open') { if (!connecting || Date.now() - attemptAt >= OPEN_LIMIT) reconnectNow(); return; }
+  if (bridge || moving()) { if (reload) emitLocal('rpc.open'); return; }
   reloadOnAnswer ||= reload;
   if (!probing) probe();
 }
