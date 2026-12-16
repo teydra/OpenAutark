@@ -105,7 +105,7 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
       messages = inReach;
     }
     const forward = afterSeq !== undefined;
-    const read = readLines(ctx, messages);
+    const read = readLines(ctx, messages, { room: forward ? Infinity : READ_CHARS });
     let cut = 0;
     const lines = within(read, forward, (left) => {
       cut = left;

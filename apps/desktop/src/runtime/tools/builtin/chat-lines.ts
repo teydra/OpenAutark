@@ -19,18 +19,18 @@ function rendered(rctx: RenderContext, message: Message, whole = false): string 
   return renderMessages(rctx, [message], { images: false, whole }).lines.join('\n');
 }
 
-/** chat.read: the page in seq order; `full`: each message with its whole body (chat.read of one line by its seq). */
-export function readLines(ctx: ToolContext, messages: Message[], options: { full?: boolean } = {}): string[] {
+/** chat.read: the page in seq order; `full`: each message with its whole body (chat.read of one line by its seq).
+ *  `room`: the characters the caller keeps, newest first – a longer page tells every change: its line may be the one cut. */
+export function readLines(ctx: ToolContext, messages: Message[], options: { full?: boolean; room?: number } = {}): string[] {
   const rctx = renderContext(ctx.services, ctx.agent.id);
   const { byId, latest } = lineIndex(messages);
-  const out: string[] = [];
-  for (const message of messages) {
-    if (message.kind === 'status' && changeNotice(rctx, message, byId, latest) === null) continue; // as in the context
+  const page = (held: ReadonlyMap<string, Message>) => messages.flatMap((message) => {
+    if (message.kind === 'status' && changeNotice(rctx, message, held, latest) === null) return []; // as in the context
     const line = rendered(rctx, message, options.full === true);
-    if (!line) continue;
-    out.push([line, fileIds(message)].filter(Boolean).join('\n'));
-  }
-  return out;
+    return line ? [[line, fileIds(message)].filter(Boolean).join('\n')] : [];
+  });
+  const lines = page(byId);
+  return lines.join('\n').length < (options.room ?? Infinity) ? lines : page(new Map());
 }
 
 /** chat.search: each hit as its line (its label names chat and #seq) with the matching snippet for the body, then its files – the matching names first. */

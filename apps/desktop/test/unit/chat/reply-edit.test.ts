@@ -15,6 +15,8 @@ import { asSaid, fixture } from '../context/fixture.ts';
 import { renderMessages } from '../../../src/runtime/context/render.ts';
 import { renderContext } from '../../../src/runtime/context/delta.ts';
 import { steerInput } from '../../../src/runtime/agents/dispatch-steer.ts';
+import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
+import { localAgentTurn, type ToolContext } from '../../../src/runtime/tools/types.ts';
 import { isAgentNotice, personalText, quotedIn, tombstoneOf } from '../../../src/shared/model/message-changes.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { receiptFor } from '../../../src/ui/chat/receipts.ts';
@@ -193,4 +195,25 @@ test('an edit that changes whom a line addresses moves its mentions and receipt,
   assert.deepEqual(to('Shorter'), [f.vid.id]);
   const line = f.say('@Mia done', f.vid.id);
   assert.deepEqual(f.chats.edit(line.id, 'done', f.vid.id).mentions, [], "an agent's own line too");
+});
+
+test('chat.read cut for space still tells the edit or delete of a line that fell off the page; a page that fits tells it once', async () => {
+  for (const [change, size] of [['edit', 100], ['edit', 6000], ['delete', 100], ['delete', 6000]] as const) {
+    const f = setup();
+    f.say('Topic');
+    const mine = f.say('Budget is 5k');
+    f.say('x'.repeat(size));
+    f.say('y'.repeat(size));
+    if (change === 'edit') for (const body of ['Budget is 6k', 'Budget is 7k']) f.chats.edit(mine.id, body, 'human');
+    else f.chats.removeMessage(mine.id, 'human');
+    const ctx = { ...localAgentTurn(f.services, f.vid, 'run_read'), conversationId: f.group.id, mode: 'general', services: f.services, signal: new AbortController().signal, status: () => {} } as ToolContext;
+    const out = await chatTools.find((tool) => tool.name === 'chat.read')!.run({} as never, ctx);
+    const read = (out.content[0] as { text: string }).text;
+    const notices = read.match(/Alex (edited #2; it now reads: "[^"]*"|deleted their message from)/g) ?? [];
+    const cut = size === 6000;
+    const told = change === 'edit' ? 'Alex edited #2; it now reads: "Budget is 7k"' : 'Alex deleted their message from';
+    assert.deepEqual(notices, cut ? [told] : [], `${change}, ${size} characters`);
+    assert.equal(read.includes('older lines left out for space'), cut);
+    if (!cut) assert.equal(read.match(change === 'edit' ? /Budget is 7k/g : /· Message deleted/g)?.length, 1, 'the line itself says it');
+  }
 });
