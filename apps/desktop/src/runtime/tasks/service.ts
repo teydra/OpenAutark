@@ -16,7 +16,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
-import { giverOf, isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TaskWatch } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TaskWatch } from '../../shared/model/tasks.ts';
 import { nextRepeat } from '../../shared/model/repeat.ts';
 import type { RuntimeServices, TaskService } from '../contracts.ts';
 import { ActivityTracker } from '../chat/activity.ts';
@@ -161,7 +161,6 @@ export class TaskServiceImpl implements TaskService {
       const armed = prepareWidget(patch.widget, this.s.clock.now(), by, dayZone(this.s));
       patch = { ...patch, widget: armed.widget, ...(armed.at !== undefined && (patch.at === undefined || armed.deadline) ? { at: armed.at } : {}) };
     }
-    if (patch.status === 'open' && isPaused(current)) return this.resume(id, by);
     if (patch.status !== undefined && isFinished(current.status)) {
       if (patch.status !== 'open' || !isHumanActor(by)) throw new WorkforceError('conflict', 'This task is finished; new work is a new task (tasks.add).', { details: { taskId: id } });
       checkReopen(this, current);

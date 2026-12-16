@@ -325,14 +325,13 @@ const updateTool = defineTool<UpdateArgs>({
       if (target && target.kind !== 'quest') ctx.services.tasks.update(target.id, { kind: 'quest' }, ctx.agent.id); // a lone to-do named as the place becomes a quest, as on add
       patch.parentId = into ?? null;
     }
-    if (args.waiting !== undefined || args.status === 'waiting') {
-      const line = args.waiting ?? current.waitingOn?.why;
-      if (!line) return failure('A wait names what it waits on, in one line (waiting).');
-      const wait = waitOf(ctx, line);
+    if (args.waiting !== undefined) {
+      const wait = waitOf(ctx, args.waiting);
       if (typeof wait === 'string') return failure(wait);
       patch.status = 'waiting';
       patch.waitingOn = wait;
-    } else if (args.status === 'open') patch.status = 'open';
+    } else if (args.status === 'waiting' && current.status !== 'waiting') return failure('A wait names what it waits on, in one line (waiting).');
+    else if (args.status === 'open' || args.status === 'waiting') patch.status = args.status; // the wait it has stays: its why is a label, not a new line
     if (Object.keys(patch).length) current = ctx.services.tasks.update(current.id, patch, ctx.agent.id);
     let given: string | undefined;
     if (typeof to === 'string' && to !== ownerOf(current)) {
