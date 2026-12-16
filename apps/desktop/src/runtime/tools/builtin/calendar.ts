@@ -45,20 +45,22 @@ function rangeOf(args: { from?: string; to?: string }, now: number, tz: string):
   const end = args.to?.trim();
   const to = !end ? wallTime(addDays(wallOf(from, tz).date, 2), 0, tz) : isLocalDate(end) ? wallTime(addDays(end, 1), 0, tz) : parseWhen(end, now, tz);
   if (to === undefined || to <= from) return 'Give to as a time after from.';
-  if (to - from > MAX_LIST_DAYS * DAY) return `Read at most ${MAX_LIST_DAYS} days at once.`;
+  const start = wallOf(from, tz);
+  if (to > wallTime(addDays(start.date, MAX_LIST_DAYS), start.minutes, tz) + from % 60_000) return `Read at most ${MAX_LIST_DAYS} days at once.`; // local days, not 24 h each: clocks change
   return { from, to };
 }
 
-/** The person's free gaps of `minutes` within working hours, per day of the range (up to MAX_GAP_DAYS). */
+/** The person's free gaps of `minutes` inside the range and working hours, from now on, per day (up to MAX_GAP_DAYS). */
 function gapsOf(ctx: ToolContext, range: { from: number; to: number }, minutes: number, tz: string) {
   const calendar = ctx.services.calendar!;
   const now = ctx.services.clock.now();
   const settings = ctx.services.settings.get();
+  const { bufferMin } = daySettingsOf(settings), pad = bufferMin * 60_000; // busy is read this much wider: what touches an edge keeps its buffer
   const days: Array<{ date: string; free: Array<{ start: string; end: string; when: string }> }> = [];
   for (let date = wallOf(range.from, tz).date; wallTime(date, 0, tz) < range.to && days.length < MAX_GAP_DAYS; date = addDays(date, 1)) {
     const hours = workHours(settings, date, tz);
-    const from = Math.max(now, hours.from);
-    const free = from < hours.to ? freeGaps(calendar.busy(HUMAN_ID, from, hours.to), from, hours.to, minutes, daySettingsOf(settings).bufferMin) : [];
+    const from = Math.max(now, hours.from, range.from), to = Math.min(hours.to, range.to);
+    const free = from < to ? freeGaps(calendar.busy(HUMAN_ID, from - pad, to + pad), from, to, minutes, bufferMin) : [];
     days.push({ date, free: free.slice(0, MAX_FREE).map((gap) => ({ start: new Date(gap.startAt).toISOString(), end: new Date(gap.endAt).toISOString(), when: spanText(gap.startAt, gap.endAt, tz) })) });
   }
   return days;
