@@ -96,6 +96,8 @@ export function recoverDepends(t: TaskServiceImpl, task: Task): void {
 function stepOn(t: TaskServiceImpl, id: string, ended: Task): Task | undefined {
   const task = t.repo.get(id);
   if (!task || isPaused(task) || !waitsOnTasks(task)) return undefined; // a pause, or a wait on something else, stays
+  const quest = task.parentId ? t.repo.get(task.parentId) : undefined;
+  if (quest && isFinished(quest.status)) return undefined; // its quest is closing it: that close keeps this wait, a reopen brings it back
   const left = unfinished(t.repo, [...new Set([...(task.dependsOn ?? []), ...(task.waitingOn!.ids ?? [])])]).filter((item) => item.id !== ended.id);
   const now = t.s.clock.now();
   if (left.length) {

@@ -199,6 +199,7 @@ export class TaskServiceImpl implements TaskService {
         draft.status = 'open';
         delete draft.waitingOn;
         delete draft.completedAt;
+        if (isFinished(current.status)) delete draft.result; // open again claims no result; thread and change log keep it
         if (isFinished(current.status)) draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []), `Reopened by ${nameOf(this.s, by)}.`].slice(-20) };
         moved = true;
       } else if (patch.waitingOn && draft.status === 'waiting') {
