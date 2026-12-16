@@ -93,11 +93,12 @@ export function applyDepends(repo: Repo, draft: Task, ids: readonly string[], no
  */
 export function waitsEnded(t: TaskServiceImpl, ended: Task, how: 'done' | 'dropped' | 'removed', alreadyTold?: string): void {
   const rows = t.s.db.all<{ id: string }>(
-    `SELECT id FROM tasks WHERE status IN ('open', 'waiting') AND (depends_on LIKE ? OR (status = 'waiting' AND waiting_on LIKE ?))`,
+    `SELECT id FROM tasks WHERE depends_on LIKE ? OR (status = 'waiting' AND waiting_on LIKE ?)`,
     [`%"${ended.id}"%`, `%"${ended.id}"%`]);
   const owners = new Map<string, Task[]>();
   for (const { id } of rows) {
     try {
+      if (how === 'removed') unlist(t, id, ended.id);
       const opened = stepOn(t, id, ended);
       if (opened?.assigneeKind === 'agent' && opened.assigneeId) owners.set(opened.assigneeId, [...(owners.get(opened.assigneeId) ?? []), opened]);
       else if (opened?.assigneeKind === 'human') tellReady(t, opened, ended, how);
@@ -106,6 +107,12 @@ export function waitsEnded(t: TaskServiceImpl, ended: Task, how: 'done' | 'dropp
     }
   }
   for (const [owner, opened] of owners) if (owner !== alreadyTold) tellOpened(t, owner, ended, how, opened);
+}
+
+/** A removed task leaves every list that named it: recovery wants each listed one. A row only missing here (not synced yet) stays listed. */
+function unlist(t: TaskServiceImpl, id: string, gone: string): void {
+  const list = t.repo.get(id)?.dependsOn;
+  if (list?.includes(gone)) t.emit(t.mutate(id, (draft) => { draft.dependsOn = list.filter((item) => item !== gone); }));
 }
 
 /** A synced completion may bypass local finish(); let the waiting task's home repair that edge. */
