@@ -154,7 +154,7 @@ export class ModeLibrary implements ModeService {
       const file = path.join(root.dir, name);
       try {
         const fileKey = name.replace(/\.md$/i, '');
-        const text = readFileSync(file, 'utf8');
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)); // not UTF-8: skipped, never read with U+FFFD
         if (root.source === 'builtin') {
           const parsed = parseMode(fileKey, text);
           builtins.add(parsed.key);

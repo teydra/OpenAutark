@@ -22,3 +22,14 @@ test('S2 fix: a mode whose file has only a heading shows nothing in the prompt; 
   assert.ok(!prompt.stable.includes('## Mode:'), 'the stable prompt has no empty mode heading');
   assert.ok(!(prompt.stableSections ?? []).some((section) => section.name === 'mode'));
 });
+
+test('only a heading that repeats the mode title is dropped: an instruction written as the first heading reaches the prompt', () => {
+  const body = (instructions: string) => modeSection({ ...BARE, key: 'writing', name: 'Editorial', instructions }).replace('## Mode: Editorial\n', '');
+  for (const title of ['# Editorial mode', '# Editorial', '# Writing mode', '#  writing MODE  ']) {
+    assert.equal(body(`${title}\n\nUse the house style.`), 'Use the house style.', title);
+  }
+  for (const rule of ['# Never send drafts to clients', '# Writing mode for clients', '## Editorial mode', '#Editorial']) {
+    assert.equal(body(`${rule}\nUse the house style.`), `${rule}\nUse the house style.`, rule);
+  }
+  assert.equal(body('# Never send drafts to clients'), '# Never send drafts to clients', 'a single line is an instruction too');
+});

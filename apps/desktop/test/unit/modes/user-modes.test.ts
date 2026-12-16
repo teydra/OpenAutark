@@ -157,6 +157,23 @@ test('user mode files must pass save()\'s rules: anything else is skipped with a
   } finally { f.cleanup(); }
 });
 
+test('a user file that is not UTF-8 is skipped and kept as it is, never read with replacement characters; a UTF-8 umlaut reads whole, with or without a BOM', () => {
+  const f = rig();
+  try {
+    const text = '---\nname: Billing\ndescription: Bill clients\n---\nUse Müller.';
+    const latin1 = Buffer.from(text, 'latin1');
+    f.userFile('billing.md', text);
+    writeFileSync(path.join(f.data, 'modes', 'billing.md'), latin1);
+    assert.equal(f.library().get('billing').key, 'general');
+    assert.deepEqual(f.warnings, ['mode file skipped']);
+    assert.ok(readFileSync(path.join(f.data, 'modes', 'billing.md')).equals(latin1));
+    for (const bom of ['', '\uFEFF']) {
+      f.userFile('billing.md', `${bom}${text}`);
+      assert.equal(f.library().get('billing').instructions, 'Use Müller.');
+    }
+  } finally { f.cleanup(); }
+});
+
 test('save validates the given fields, keeps the left-out ones, copies from, reports unknown skills and reads back exactly', () => {
   const f = rig();
   try {
