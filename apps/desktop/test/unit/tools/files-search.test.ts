@@ -12,7 +12,7 @@ import path from 'node:path';
 import { searchTool } from '../../../src/runtime/tools/builtin/files-search.ts';
 import type { ToolOutput } from '../../../src/runtime/tools/types.ts';
 
-function world(options: { workspaceInHome?: boolean; noHome?: boolean } = {}) {
+function world(options: { workspaceInHome?: boolean; noHome?: boolean; redact?: (value: string) => string } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-files-search-'));
   const home = path.join(dir, 'home');
   const workspace = options.workspaceInHome === false ? path.join(dir, 'workspace') : path.join(home, 'Workforce');
@@ -31,7 +31,7 @@ function world(options: { workspaceInHome?: boolean; noHome?: boolean } = {}) {
   put(path.join('.config', 'google-chrome', 'Default', 'alpha-cookies'), 'Alpha target in cookies\n');
   put(path.join('snap', 'firefox', 'common', 'alpha-snap-profile.txt'), 'Alpha target in a snap profile\n');
   const tool = searchTool({ resolve: async (_ctx, given) => path.resolve(workspace, given ?? '.'), home: () => (options.noHome ? path.join(dir, 'missing') : home) });
-  const ctx = { services: { paths: { workspace }, secrets: { redact: (value: string) => value } }, signal: new AbortController().signal } as never;
+  const ctx = { services: { paths: { workspace }, secrets: { redact: options.redact ?? ((value: string) => value) } }, signal: new AbortController().signal } as never;
   const run = async (args: Record<string, unknown>) => {
     const out = await tool.run(args as never, ctx) as ToolOutput;
     return { error: out.isError === true, lines: out.content.map((part) => ('text' in part ? part.text : '')).join('').split('\n') };
@@ -117,5 +117,19 @@ test('without a path and without a home folder: the workspace alone, with the hi
     assert.equal(lines[0], 'No name matches "nothing-like-this" below the workspace.');
     assert.match(lines.at(-1)!, /^That was only the workspace\./);
     assert.equal((await w.run({ query: 'plan' })).lines[1], 'notes/plan-alpha.md');
+  } finally { w.cleanup(); }
+});
+
+test('inside files: the quoted line holds the match however far in it is, and a secret the excerpt cuts is still masked', async () => {
+  const secret = 'hunter2-hunter2-hunter2';
+  const w = world({ redact: (value) => value.split(secret).join('[secret]') });
+  try {
+    writeFileSync(path.join(w.workspace, 'log.txt'), [`${'x'.repeat(300)}Tariff.pdf`, `${'y'.repeat(250)}${secret}${'z'.repeat(40)}Tariff`, `Tariff ${'y'.repeat(180)}${secret}`].join('\n'));
+    for (const target of ['log.txt', '.']) {
+      const lines = (await w.run({ query: 'tariff', path: target, content: true })).lines;
+      assert.match(lines[1], /^log\.txt:1: …x+Tariff\.pdf$/, lines.join('\n'));
+      assert.match(lines[2], /^log\.txt:2: …y*\[secret\]z+Tariff$/, lines.join('\n'));
+      assert.ok(!lines.join('\n').includes('hunter2'), `no part of the secret: ${lines[3]}`);
+    }
   } finally { w.cleanup(); }
 });

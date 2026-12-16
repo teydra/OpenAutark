@@ -159,3 +159,17 @@ test('files.edit: Undo file changes puts the version before the task back', asyn
   assert.match(undo.text, /RESTORED/);
   assert.equal(w.read(at), '# Title\nold text\n');
 });
+
+test('files.edit: an old with two overlapping places is not unique – refused untouched; all replaces as before', async (t) => {
+  const w = world(t);
+  for (const [body, old] of [['ababa', 'aba'], ['a\n---\n---\n---\nb', '---\n---']] as const) {
+    const at = w.file('overlap.md', body);
+    const out = await w.call('files.edit', { path: at, old, new: 'X' });
+    assert.equal(out.error, true, `${JSON.stringify(body)} was written: ${JSON.stringify(w.read(at))}`);
+    assert.match(out.text, /No change: old was found/);
+    assert.equal(w.read(at), body);
+    const all = await w.call('files.edit', { path: at, old, new: 'X', all: true });
+    assert.equal(JSON.parse(all.text).replaced, 1);
+    assert.equal(w.read(at), body.replace(old, 'X'));
+  }
+});

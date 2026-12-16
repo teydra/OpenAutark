@@ -316,7 +316,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         const old = count(spell(change.old)) ? spell(change.old) : change.old; // CRLF first: a leading LF is half a CRLF. Mixed endings: as written
         const found = count(old);
         if (!found) return failure(`No change: ${which}old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.${nearMatch(after, change.old)}`);
-        if (found > 1 && !change.all) return failure(`No change: ${which}old was found ${found} times in ${file}. I give a longer old that appears once, or all: true.`);
+        if (!change.all && after.indexOf(old) !== after.lastIndexOf(old)) return failure(`No change: ${which}old was found ${found > 1 ? `${found} times` : 'at two overlapping places'} in ${file}. I give a longer old that appears once, or all: true.`); // two starts, also overlapping ones
         after = after.split(old).join(next);
         replaced += found;
       }
