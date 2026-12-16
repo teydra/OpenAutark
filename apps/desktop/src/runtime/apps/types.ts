@@ -9,7 +9,7 @@
 
 import type { ProjectedRow, ResultProjections } from './result-projection.ts';
 import type { ToolPrices } from './tool-price.ts';
-import type { AppTransport, ConnectedApp, MailServer } from '../../shared/model/apps.ts';
+import type { AppTransport, ConnectedApp, MailServer, MailSignInKind } from '../../shared/model/apps.ts';
 import type { LoginSeries } from './mail/login-series.ts';
 
 // ------------------------------------------------------------------ MCP wire shapes (client side)
@@ -83,8 +83,9 @@ export interface MailTarget {
   address: string;
   imap: { host: string; port: number; tls: 'implicit' | 'starttls' };
   smtp: { host: string; port: number; tls: 'implicit' | 'starttls' };
-  /** Login user (usually the address) and the app password / token, resolved from the vault. */
-  login: () => Promise<{ user: string; password: string }>;
+  /** Login user (usually the address) and the app password, or with `bearer` an account sign-in access token (XOAUTH2),
+   *  resolved from the vault; `fresh` asks for a new access token instead of the one in memory. */
+  login: (fresh?: boolean) => Promise<{ user: string; password: string; bearer?: boolean }>;
   /** R64 review: the mailbox's login series – every IMAP login goes through it (mail/login-series.ts). */
   series?: LoginSeries;
   /** Called on new mail in INBOX while the connection holds IDLE (the service wakes the mailbox's agent). */
@@ -230,8 +231,9 @@ export interface Connector {
   args?: string[];
   cwd?: string;
   env?: Record<string, string>;
-  /** mail: the mailbox; servers are looked up from the address when not given; `agent` (id or name) is woken by new mail. */
-  mail?: { contactStopFile?: string; address: string; user?: string; password: string; imap?: MailServer; smtp?: MailServer; agent?: string };
+  /** mail: the mailbox; servers are looked up from the address when not given; `agent` (id or name) is woken by new mail.
+   *  With `signIn` the `password` is the vault handle of the account's sign-in (refresh token), used over XOAUTH2. */
+  mail?: { contactStopFile?: string; address: string; user?: string; password: string; signIn?: MailSignInKind; imap?: MailServer; smtp?: MailServer; agent?: string };
   /** Local allowlist by exact MCP tool name; null is an invalid declaration. */
   resultProjection?: ResultProjections | null;
   /** What its tools cost, from its entry only (tool-price.ts). */
@@ -267,5 +269,7 @@ export interface AppsService {
   mutate(mutation: import('./connectors.ts').ConnectorMutation, how?: { byPerson?: boolean }): void;
   /** Ids of the connectors whose tools agents get right now (for the environment line). */
   usableBy(agentId: string): string[];
+  /** Signs a mailbox in with its Google or Microsoft account (system browser); the refresh token's vault id. */
+  mailSignIn?(kind: MailSignInKind, address: string): Promise<{ secretId: string }>;
 }
 

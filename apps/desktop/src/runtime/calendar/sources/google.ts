@@ -19,7 +19,7 @@ import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { isOnlineUrl, type CalendarEvent, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf } from '../../../shared/text/when.ts';
 import type { SourceOccurrence } from './apply.ts';
-import { builtInClients } from './built-in-clients.ts';
+import { builtInClients, configuredClientId, oauthClient } from './built-in-clients.ts';
 import { accountOfIdToken } from './google-account.ts';
 import { GoogleApi } from './google-api.ts';
 import { GOOGLE_AUTH_URL, GOOGLE_REVOKE_URL, GOOGLE_TOKEN_HOST, GOOGLE_TOKEN_URL } from './google-auth.ts';
@@ -83,27 +83,12 @@ export class GoogleCalendar implements SignInProvider {
   get waiting(): boolean { return this.consent.waiting; }
 
   /** The client id to sign in with: the person's own app (settings, then the environment), else Autark's built-in one. */
-  clientId(): string | undefined {
-    let fromSettings: string | undefined;
-    try { fromSettings = this.d.s.settings.get().calendar?.googleClientId?.trim() || undefined; } catch { /* no settings: the environment only */ }
-    return fromSettings ?? (this.d.env.WORKFORCE_GOOGLE_CLIENT_ID?.trim() || undefined) ?? builtInClients(this.d.env).googleClientId;
-  }
+  clientId(): string | undefined { return configuredClientId('google', { settings: this.d.s.settings, env: this.d.env }); }
 
   /** The OAuth client: `clientId` (default: the configured one) and its secret, when one is known. */
   async client(clientId = this.clientId()): Promise<OAuthClient> {
     if (!clientId) throw new WorkforceError('unavailable', 'Google Calendar needs a client ID first.');
-    let secretId: string | undefined;
-    let configuredId: string | undefined;
-    try { const calendar = this.d.s.settings.get().calendar; secretId = calendar?.googleSecretId; configuredId = calendar?.googleClientId?.trim(); } catch { /* none */ }
-    const builtIn = builtInClients(this.d.env);
-    const isBuiltIn = clientId === builtIn.googleClientId;
-    if (secretId && (configuredId ? configuredId === clientId : !isBuiltIn)) {
-      try { return { clientId, clientSecret: await this.d.s.secrets.use(secretId, SYSTEM_ID, GOOGLE_TOKEN_HOST) }; } catch { /* removed from the vault: try the environment */ }
-    }
-    if (isBuiltIn) return { clientId, clientSecret: builtIn.googleClientSecret };
-    const envSecret = this.d.env.WORKFORCE_GOOGLE_CLIENT_SECRET?.trim();
-    if (envSecret && (!this.d.env.WORKFORCE_GOOGLE_CLIENT_ID || this.d.env.WORKFORCE_GOOGLE_CLIENT_ID.trim() === clientId)) return { clientId, clientSecret: envSecret };
-    return { clientId };
+    return oauthClient('google', clientId, { settings: this.d.s.settings, secrets: this.d.s.secrets, env: this.d.env });
   }
 
   /** The API of a connected source (its access token from memory, renewed from the vault). */

@@ -33,6 +33,8 @@ export interface ConnectedApp {
 }
 
 export interface MailServer { host: string; port: number; tls: 'implicit' | 'starttls' }
+/** A mailbox reached by signing in with the account (OAuth, XOAUTH2) instead of a password. */
+export type MailSignInKind = 'google' | 'microsoft';
 
 /** Longest app id (tool names stay ≤ 64 characters on every engine). */
 export const APP_ID_MAX = 24;
