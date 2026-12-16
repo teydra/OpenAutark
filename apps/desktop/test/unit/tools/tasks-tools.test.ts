@@ -362,3 +362,17 @@ test('closing a task asks once for a rating of the public skill I used on it (04
   const second = h.tasks.create({ title: 'File the receipts', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   assert.equal((await h.run('tasks.update', { id: second.id, status: 'done', result: 'Filed' })).data.rate, undefined, 'once per entry');
 });
+
+test('round 15: tasks.update fact appends one decision to the task\'s facts, newest 20 kept; the notes stay as they were', async () => {
+  const h = setup();
+  const task = h.tasks.create({ title: 'Ship the installer', notes: 'Keep these notes', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  const first = await h.run('tasks.update', { id: task.id, fact: 'Decided: sign with the EV certificate, not the OV one.' });
+  assert.equal(first.error, false, first.text);
+  for (let i = 1; i <= 20; i++) await h.run('tasks.update', { id: task.id, fact: `Fact ${i}` });
+  const after = h.tasks.get(task.id)!;
+  assert.equal(after.notes, 'Keep these notes');
+  assert.equal(after.ledger.facts?.length, 20);
+  assert.equal(after.ledger.facts?.at(-1), 'Fact 20');
+  assert.ok(!after.ledger.facts?.includes('Decided: sign with the EV certificate, not the OV one.'), 'the oldest went');
+  assert.match(JSON.stringify(taskTools.find((tool) => tool.name === 'tasks.update')!.inputSchema), /re-litigate/);
+});

@@ -3,8 +3,8 @@
 // open to-dos with the next one · mine · each colleague's count · the next time on it, whoever set it), then "Other:" my
 // open to-dos without a quest (five and a count), then the count of what I gave away – my tasks with a time stand in
 // "## My calendar" (calendar.ts); the quest as it
-// stands now (the snapshot: done-when, every owner's open to-dos with their waits and since when, the person's done ones
-// counted, the thread lines since my last line there) – for the turn's own work, tasks.list and under the wake of
+// stands now (the snapshot: done-when, a to-do's quest notes and last facts, every owner's open to-dos with their waits and
+// since when, the newest ended ones with their result, the thread lines since my last line there) – for the turn's own work, tasks.list and under the wake of
 // a task's time or watch (reminderSnapshot); the person's lines a turn starts from (personLinesOf) and "## Related open work" –
 // the open work of others the newest is about (tasks/related.ts). A time is printed only on the person's to-dos: work
 // among agents starts now (VERGESSEN.md finding 1).
@@ -32,6 +32,7 @@ export type QuestDeps = Pick<RuntimeServices, 'tasks' | 'clock' | 'org' | 'setti
 
 /** "Other:" shows this many to-dos, then a count. */
 const OTHER_MAX = 5;
+const ENDED_MAX = 5; // ended to-dos a turn's snapshot shows, newest
 /** Thread lines a snapshot shows at most (the newest). */
 const THREAD_MAX = 8;
 /** Lines read from each thread for a snapshot. */
@@ -228,20 +229,28 @@ export function questSnapshot(s: QuestDeps, task: TaskView, readerId: string, zo
     return [`${head} · ${todoState(quest, names, now)}${checklistSuffix(quest)}`, `Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news];
   }
   const lines = [`${head} – done when ${quest.doneWhen?.trim().replace(/\.+$/, '') || 'not set yet'}.`]; // "…abgegeben." ends once (real run 20.11.)
+  if (quest.id !== task.id) { // a to-do's turn keeps its quest's words and decisions (round 15)
+    if (quest.notes?.trim()) lines.push(`Quest notes: ${excerpt(quest.notes.trim(), 300)}`);
+    const facts = (quest.ledger.facts ?? []).slice(-5);
+    if (facts.length) lines.push('Quest facts:', ...facts.map((fact) => `  - ${excerpt(fact, 200)}`));
+  }
   const todos = quest.steps;
   const byOwner = new Map<string, Task[]>();
   for (const todo of todos) if (!isFinished(todo.status)) byOwner.set(ownerOf(todo), [...(byOwner.get(ownerOf(todo)) ?? []), todo]);
   const todoLine = (todo: Task) => `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${todoState(todo, names, now)}${showAge ? ` · ${taskAge(todo, zone, now)}` : ''}${checklistSuffix(todo)}`;
-  const personDone = todos.filter((todo) => ownerOf(todo) === HUMAN_ID && todo.status === 'done').sort((a, b) => (a.completedAt ?? 0) - (b.completedAt ?? 0));
-  const last = personDone.at(-1);
   const personOpen = byOwner.get(HUMAN_ID) ?? [];
-  lines.push(`Person: ${personOpen.length} open${personDone.length ? `, ${personDone.length} done (last: "${excerpt(last!.title, 60)}", ${dueText(last!.completedAt ?? last!.updatedAt, zone, now)})` : ''}`, ...personOpen.map(todoLine));
+  lines.push(`Person: ${personOpen.length} open`, ...personOpen.map(todoLine));
   const mine = byOwner.get(readerId) ?? [];
   lines.push(`Me: ${mine.length ? '' : '–'}`.trimEnd(), ...mine.map(todoLine));
   for (const [who, list] of byOwner) {
     if (who === HUMAN_ID || who === readerId) continue;
     lines.push(`${names.nameOf(who)}${isPersonId(who) ? ' (person)' : ''}:`, ...list.map(todoLine));
   }
+  // What already ended, with what came out, so a long-running turn does not redo it (round 15); tasks.list shows all.
+  const ended = todos.filter((todo) => isFinished(todo.status)).sort((a, b) => (a.completedAt ?? a.updatedAt) - (b.completedAt ?? b.updatedAt));
+  const shown = showAge ? ended : ended.slice(-ENDED_MAX);
+  if (ended.length) lines.push(`Ended (${ended.length}${shown.length < ended.length ? `, newest ${shown.length}` : ''}):`, ...shown.map((todo) =>
+    `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}${todo.result?.summary ? `: ${excerpt(todo.result.summary, 120)}` : ''}`));
   const ids = [quest.id, ...todos.filter((todo) => !isFinished(todo.status)).map((todo) => todo.id)];
   const news = threadSince(s, ids, new Map([quest, ...todos].map((item) => [item.id, item.title])), readerId, names, now);
   lines.push(`Thread since my last line: ${news.length ? '' : 'nothing new.'}`.trimEnd(), ...news);
