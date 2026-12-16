@@ -17,7 +17,7 @@ export interface ContextItem {
   id: string;
   at: number;
   message?: Message;
-  call?: { name: string; args: string; output: string; data: Record<string, unknown> };
+  call?: { name: string; args: string; status: string; output: string; data: Record<string, unknown> };
 }
 
 const CHATS = 20;
@@ -38,13 +38,24 @@ function outputText(data: Record<string, unknown>): string {
   return asText(data.preview ?? data.summary);
 }
 
+/** How a call ended, ahead of its output: ok or failed (a result without a status says neither), and the engine's own
+ *  status word ("exit 1") unless the output starts with it. */
+function outcome({ ok, summary }: Record<string, unknown>, output: string): string {
+  const word = typeof summary === 'string' && !output.startsWith(summary) ? summary : '';
+  const said = [ok === true ? 'ok' : ok === false ? 'failed' : '', word].filter(Boolean).join(': ');
+  return said && `[${said}] `;
+}
+
 function callItems(rows: RunItem[]): ContextItem[] {
   const results = new Map(rows.filter((row) => row.kind === 'tool_result').map((row) => [asText(row.data.callId), row]));
   return rows.filter((row) => row.kind === 'tool_call' && !OWN_TOOLS.has(row.name ?? '')).map((row) => {
     const result = results.get(asText(row.data.callId));
+    const data = result?.data ?? {};
+    const output = result ? outputText(data) : '';
     return {
-      id: result?.id ?? row.id, at: row.createdAt,
-      call: { name: row.name ?? 'tool', args: asText(row.data.args), output: result ? outputText(result.data) : '', data: result?.data ?? {} },
+      // A finished call is news from when its result came: one that arrived after a handover is not behind it.
+      id: result?.id ?? row.id, at: result?.createdAt ?? row.createdAt,
+      call: { name: row.name ?? 'tool', args: asText(row.data.args), status: outcome(data, output), output, data },
     };
   });
 }
@@ -97,9 +108,9 @@ export function contextItems(services: RuntimeServices, agentId: string, thread:
 
 export function itemText(services: RuntimeServices, agentId: string, item: ContextItem, whole = false): string {
   if (item.message) return renderMessages(renderContext(services, agentId), [item.message], { images: false, whole }).lines.join('\n');
-  const { name, args, output } = item.call!;
+  const { name, args, status, output } = item.call!;
   const short = !whole && args.length > 300 ? `${args.slice(0, 299)}…` : args;
-  return `${name} ${short}${output ? ` → ${output}` : ''}`;
+  return `${name} ${short}${status || output ? ` → ${status}${output}` : ''}`;
 }
 
 /** An item of this agent by its id, however old its run: a message of a chat it is in, or one of its own tool calls. */
@@ -140,5 +151,5 @@ export function originalItem(services: RuntimeServices, agentId: string, id: str
     if (blobs.length) output += '\n(the full output is no longer stored)';
     if (output.length > ORIGINAL_CHARS) output = cutText(output, undefined, here, ORIGINAL_CHARS);
   }
-  return services.secrets.redact(`${call.name} ${call.args} → ${output}`);
+  return services.secrets.redact(`${call.name} ${call.args} → ${call.status}${output}`);
 }
