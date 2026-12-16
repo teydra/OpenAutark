@@ -311,9 +311,9 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         const which = args.edits && changes.length > 1 ? `edit ${i + 1} of ${changes.length}: ` : '';
         if (change.old === change.new) return failure(`No change: ${which}old and new are the same.`);
         const count = (find: string) => after.split(find).length - 1;
-        let old = change.old;
-        const next = crlf ? change.new.replace(/\r?\n/g, '\r\n') : change.new; // a CRLF file gets CRLF in every new line
-        if (!count(old) && crlf) old = old.replace(/\r?\n/g, '\r\n');
+        const spell = (value: string) => crlf ? value.replace(/\r?\n/g, '\r\n') : value; // a CRLF file gets CRLF in every new line
+        const next = spell(change.new);
+        const old = count(spell(change.old)) ? spell(change.old) : change.old; // CRLF first: a leading LF is half a CRLF. Mixed endings: as written
         const found = count(old);
         if (!found) return failure(`No change: ${which}old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.${nearMatch(after, change.old)}`);
         if (found > 1 && !change.all) return failure(`No change: ${which}old was found ${found} times in ${file}. I give a longer old that appears once, or all: true.`);

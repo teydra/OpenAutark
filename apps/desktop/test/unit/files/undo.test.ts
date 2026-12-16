@@ -49,6 +49,17 @@ test('undo: files.write over a file, files.undo – the old bytes are back; the 
   assert.equal(existsSync(path.join(w.workspace, 'new.md')), true, 'a file the task made stays (said in the module header)');
 });
 
+test('undo: two spellings of one Windows file keep one version, the one before the task', { skip: process.platform !== 'win32' }, async (t) => {
+  const w = world(t);
+  const file = path.join(w.workspace, 'Report.txt');
+  writeFileSync(file, 'start');
+  await w.call('files.edit', { path: 'Report.txt', old: 'start', new: 'draft' });
+  await w.call('files.edit', { path: 'report.txt', old: 'draft', new: 'final' });
+  const undo = await w.call('files.undo', {});
+  assert.equal(undo.text, `RESTORED ${file}`, 'one row, the first spelling');
+  assert.equal(readFileSync(file, 'utf8'), 'start');
+});
+
 test('undo: a skipped copy is said in the write\'s answer – company data, a secret-looking name, over 20 MB, no task', async (t) => {
   const w = world(t);
   const inData = path.join(w.data, 'settings.json');

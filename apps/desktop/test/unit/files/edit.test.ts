@@ -87,6 +87,20 @@ test('files.edit: a one-line old with a multi-line new in a CRLF file writes CRL
   assert.equal(readFileSync(at).toString('utf8'), 'a = 1\r\nc = 3\r\nb = 2\r\n');
 });
 
+test('files.edit: an old that starts with a line break takes the whole CRLF, never only its LF; mixed endings still match as written', async (t) => {
+  const w = world(t);
+  for (const [body, change, expected] of [
+    ['alpha\r\nbeta\r\n', { old: '\nbeta', new: '\ngamma' }, 'alpha\r\ngamma\r\n'],
+    ['alpha\r\nbeta\r\n', { old: '\n', new: ';', all: true }, 'alpha;beta;'],
+    ['one\r\ntwo\nthree\n', { old: 'two\nthree', new: '2\n3' }, 'one\r\n2\r\n3\n'],
+  ] as const) {
+    const at = w.file('lead.txt', body);
+    const out = await w.call('files.edit', { path: at, ...change });
+    assert.equal(out.error, false, out.text);
+    assert.equal(w.read(at), expected);
+  }
+});
+
 test('files.edit: old that differs only in spaces is not applied; the error shows the real lines with their numbers', async (t) => {
   const w = world(t);
   const at = w.file('near.ts', 'function f() {\n    if (x) {\n        go();\n    }\n}\n');
