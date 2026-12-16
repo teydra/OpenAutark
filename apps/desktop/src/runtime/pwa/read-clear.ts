@@ -8,8 +8,10 @@
 // shows nothing, or at worst puts the same notice back quietly once, instead of stacking blank "Autark" notices.
 // Apple's push service (the iPhone web app) gets no clear at all: iOS revokes a subscription that receives a push
 // without a notice (isApplePush).
-// Owns: remembering which chats this PC pushed a notice for, and clearing a chat or a call's own tag. Never: pushes a person's devices, or a to-do's
-// notice (a to-do stays until it is done), a clear to Apple's push service, or logs an endpoint.
+// The Android app has no web push: it hears the same clear as a 'notify' with `clear` over its link and closes that
+// chat's or to-do's notice (AppNotices.java). A to-do's notice stays until the to-do is done or dropped, then it goes too.
+// Owns: remembering which chats and to-dos went to the phones, and clearing a chat, a to-do or a call's own tag. Never: pushes a person's devices,
+// a to-do's notice while it is open, a clear to Apple's push service, or logs an endpoint.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -23,16 +25,32 @@ export interface PushedNote { id?: string; title: string; body: string }
 /** At most this many chats are remembered with an open notice (the oldest is forgotten first). */
 const OPEN_MAX = 200;
 
-/** The chats whose notice this PC pushed and that are not read yet; a cursor at the end of one clears it. Returns the off switch. */
+/** Remembers a key as newest; the oldest goes past OPEN_MAX. */
+function remember<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > OPEN_MAX) map.delete(map.keys().next().value as string);
+}
+
+/**
+ * The chats and to-dos whose notice went to the phones and that are not handled yet: a cursor at a chat's end, or a
+ * to-do done or dropped, clears it – the web push here (only what this PC pushed), and the Android app over its link
+ * (a 'notify' with `clear`: kind 'info' and toast false, so an older app and the windows show nothing). Returns the off switch.
+ */
 export function startReadClear(s: Pick<RuntimeServices, 'db' | 'bus' | 'host' | 'clock' | 'log' | 'notifications'>, options: { fetch?: PushFetch } = {}): () => void {
-  const open = new Map<string, PushedNote>();
+  const open = new Map<string, PushedNote | undefined>(); // chat id → the web push this PC sent, if any
+  const todos = new Map<string, boolean>(); // to-do id → this PC web-pushed it
   const offChannel = s.notifications.addChannel?.((pushed) => {
-    if (!pushed.conversationId || pushed.taskId) return;
-    open.delete(pushed.conversationId);
-    open.set(pushed.conversationId, { id: pushed.id, title: pushed.title, body: pushed.body });
-    if (open.size > OPEN_MAX) open.delete(open.keys().next().value as string);
+    if (pushed.taskId) remember(todos, pushed.taskId, true);
+    else if (pushed.conversationId) remember(open, pushed.conversationId, { id: pushed.id, title: pushed.title, body: pushed.body });
   });
-  const offBus = s.bus.on('conversation.upserted', (summary) => {
+  const offNotify = s.bus.on('notify', (note) => { // what the phones' app was told (it has no web push)
+    if (note.to === 'pc' || note.kind === 'info' || note.kind === 'call' || note.toast === false || note.clear) return;
+    if (note.taskId) { if (!todos.has(note.taskId)) remember(todos, note.taskId, false); }
+    else if (note.conversationId && !open.has(note.conversationId)) remember(open, note.conversationId, undefined);
+  });
+  const failed = (error: unknown) => s.log.debug('notice not cleared', { error: String((error as Error)?.message ?? error) });
+  const offRead = s.bus.on('conversation.upserted', (summary) => {
     const id = summary?.id;
     if (!id || !open.has(id)) return;
     const row = s.db.get<{ read_seq: number; last_seq: number }>(
@@ -40,9 +58,17 @@ export function startReadClear(s: Pick<RuntimeServices, 'db' | 'bus' | 'host' | 
     if (!row || Number(row.read_seq) < Number(row.last_seq)) return;
     const note = open.get(id);
     open.delete(id);
-    void clearChat(s, id, options.fetch, note).catch((error: unknown) => s.log.debug('notice not cleared', { error: String((error as Error)?.message ?? error) }));
+    s.bus.emit('notify', { kind: 'info', title: '', body: '', toast: false, to: 'phone', clear: true, conversationId: id });
+    if (note) void clearChat(s, id, options.fetch, note).catch(failed);
   });
-  return () => { offChannel?.(); offBus(); };
+  const offTask = s.bus.on('task.upserted', (task) => {
+    if (!task?.id || !todos.has(task.id) || (task.status !== 'done' && task.status !== 'dropped')) return;
+    const pushed = todos.get(task.id);
+    todos.delete(task.id);
+    s.bus.emit('notify', { kind: 'info', title: '', body: '', toast: false, to: 'phone', clear: true, taskId: task.id });
+    if (pushed) void clearNotice(s, pushTarget({ kind: 'todo', taskId: task.id }).tag, options.fetch).catch(failed);
+  });
+  return () => { offChannel?.(); offNotify(); offRead(); offTask(); };
 }
 
 /**

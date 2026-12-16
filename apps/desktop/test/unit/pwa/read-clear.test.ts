@@ -90,6 +90,43 @@ test('a to-do\'s notice, or a chat this PC never pushed, clears nothing', async 
   off();
 });
 
+test('the Android app hears the same clear over its link: a chat read to its end, a to-do done or dropped (round 19c)', async () => {
+  const { h, pushes, chat, pushed, off } = rig();
+  const clears: unknown[] = [];
+  h.services.bus.on('notify', (note) => { if (note.clear) clears.push(note); });
+  const phone = { kind: 'info', title: '', body: '', toast: false, to: 'phone', clear: true } as const;
+  // a chat's notice that went only to the app (this PC web-pushed nothing for it)
+  h.services.bus.emit('notify', { kind: 'reply', title: 'Mara', body: 'Hi', conversationId: chat.id, toast: true, to: 'phone' });
+  const line = h.chats.send({ conversationId: chat.id, authorId: 'ag_mara', authorKind: 'agent', body: 'Hi' });
+  await flush();
+  assert.equal(clears.length, 0, 'unread: the notice stays');
+  h.chats.markRead(chat.id, 'human', line.seq);
+  await flush();
+  assert.deepEqual(clears, [{ ...phone, conversationId: chat.id }]);
+  assert.equal(pushes.length, 0, 'no web push for a notice this PC never pushed');
+
+  // a to-do: web-pushed here and told to the app; it stays while open and goes once done – on both ways, once
+  pushed({ taskId: 'task_1' });
+  h.services.bus.emit('notify', { kind: 'todo', title: 'Ask', body: '?', conversationId: chat.id, taskId: 'task_1', toast: true, to: 'phone' });
+  h.services.bus.emit('task.upserted', { id: 'task_1', status: 'open' } as never);
+  await flush();
+  assert.equal(clears.length, 1, 'an open to-do keeps its notice');
+  h.services.bus.emit('task.upserted', { id: 'task_1', status: 'done' } as never);
+  h.services.bus.emit('task.upserted', { id: 'task_1', status: 'done' } as never);
+  h.services.bus.emit('task.upserted', { id: 'task_2', status: 'dropped' } as never); // never on a phone: nothing
+  await flush();
+  assert.deepEqual(clears.slice(1), [{ ...phone, taskId: 'task_1' }]);
+  assert.deepEqual(pushes.map((push) => (push.payload as { clear?: string }).clear), ['todo:task_1']);
+
+  // a to-do only the app heard of: dropped clears it there, no web push
+  h.services.bus.emit('notify', { kind: 'todo', title: 'Ask', body: '?', taskId: 'task_3', toast: true, to: 'phone' });
+  h.services.bus.emit('task.upserted', { id: 'task_3', status: 'dropped' } as never);
+  await flush();
+  assert.deepEqual(clears.at(-1), { ...phone, taskId: 'task_3' });
+  assert.equal(pushes.length, 1);
+  off();
+});
+
 test('an iPhone web app (Apple\'s push service) gets no clear: iOS revokes a subscription that receives pushes without a notice', async () => {
   const { h, phones, pushes, chat, pushed, off } = rig();
   const iphone = browser(3, 'https://web.push.apple.com/QGk3Zx');

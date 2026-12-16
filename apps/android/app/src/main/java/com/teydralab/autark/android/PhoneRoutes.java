@@ -64,6 +64,11 @@ public final class PhoneRoutes {
         return "notice";
     }
 
+    /** The chat a notice under this tag can be answered in (NoticeReply), or null: only a chat's own notice, never a to-do's or the due notice. */
+    static String replyChat(String tag) {
+        return tag != null && tag.startsWith("chat:") && chat(tag.substring(5)) != null ? tag.substring(5) : null;
+    }
+
     /** Number represented by one bundled notification; null is a newly opened notice, zero an older uncounted one. */
     static int noticeCount(String tag, Integer previous) {
         return tag != null && tag.startsWith("chat:") && previous != null
