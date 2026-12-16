@@ -295,7 +295,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   const shellExec = defineTool<{ command: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string>; background?: boolean }>({
     name: 'shell.exec',
-    description: 'Runs a shell command on this PC or a linked PC, with stored secrets in its env if needed. With a shell of my own I use it for a linked PC or a stored secret. On Windows it runs in PowerShell (7 where installed, else 5.1): I chain with ";" and write cmd syntax as cmd /c "…"; output is capped.',
+    description: 'Runs a shell command on this PC or a linked PC, with stored secrets in its env if needed. With a shell of my own I use it for a linked PC or a stored secret. On Windows it runs in PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1) – after ";" an earlier failure still ends as exit 0; cmd syntax goes as cmd /c "…"; output is capped.',
     inputSchema: {
       type: 'object',
       properties: {

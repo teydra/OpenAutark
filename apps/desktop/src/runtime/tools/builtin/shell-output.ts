@@ -16,6 +16,7 @@ const SIDE = 30 * 1024;
 export const MARGIN = 48 * 1024;
 export const EDGE = SIDE + MARGIN;
 export const WITHHELD = '[command output withheld]';
+export const STOP_CUT = 512; // longer than an API key or token; a longer stored value cut at the very end could still show its start
 type Redactor = (text: string) => string;
 const high = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xd800 && c <= 0xdbff; };
 const low = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xdc00 && c <= 0xdfff; };
@@ -58,6 +59,12 @@ export class ShellOutput {
       const end = from(tail, Math.max(MARGIN, tail.length - SIDE));
       return `${start}\n… [output too long: ${this.total} characters, the middle left out] …\n${end}`;
     } catch { return null; }
+  }
+  /** 16.12.2026: a command its time limit stopped – masked as a whole, then its last STOP_CUT characters dropped, where a value
+   *  it was printing may stand cut in two and unrecognised (a call with an env secret keeps WITHHELD: command.ts). */
+  stopped(redact: Redactor): string | null {
+    const safe = this.safe(true, redact);
+    return safe === null || !safe ? safe : `${first(safe, Math.max(0, safe.length - STOP_CUT))}\n… [stopped here: its last ${Math.min(STOP_CUT, safe.length)} characters left out]`;
   }
   /** A masked text within MAX_RESULT: its start and its end (where a failure shows) around the cut. Only ever a masked text. */
   static cap(safe: string): string {

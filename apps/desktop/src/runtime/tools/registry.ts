@@ -43,11 +43,12 @@ import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
 import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
 import { CALL_TOOL, coreNames } from './core-sets.ts';
-import { callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
+import { callRefusal, callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
 import { missed } from '../devices/back-wake.ts'; // B-080
 import { gateToolCall, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
+import { FailedCalls } from './failed-calls.ts';
 import { prepareWait, withWaitArg } from '../waits/step.ts';
 import { WAIT_ARG } from '../waits/condition.ts';
 
@@ -102,6 +103,8 @@ export class Registry implements ToolRegistry {
   private options: ToolRegistryOptions;
   /** Calls running in this process by idempotency key (a resend gets the same result). */
   private readonly running = new Map<string, { tool: ToolDef; call: Promise<ToolOutput> }>();
+  /** The same call failing again in a run (failed-calls.ts). */
+  private readonly failed = new FailedCalls();
 
   constructor(options: ToolRegistryOptions) {
     this.options = options;
@@ -163,7 +166,7 @@ export class Registry implements ToolRegistry {
   /** `company`: tools.call's own `company` (B-075), apart from the target's arguments. */
   async call(name: string, args: unknown, base: Omit<ToolContext, 'services'>, callId: string, company?: unknown): Promise<ToolOutput> {
     if (name === CALL_TOOL) return this.callThrough(args, base, callId); // B-049 F4
-    return this.pipeline(name, args, base, callId, { company });
+    return this.failed.note(base.runId, name, args, callId, await this.pipeline(name, args, base, callId, { company }));
   }
 
   /**
@@ -217,7 +220,7 @@ export class Registry implements ToolRegistry {
       if (guest) throw new WorkforceError(refusal, safeRedact(services.secrets, reason));
       return output;
     };
-    if (!tool) return refuse(`Unknown tool "${name}". tools.find lists what I can use here.`);
+    if (!tool) return refuse(unknownTool(name, this.all()));
     // Verify the caller before placement, joining an in-flight call or replaying a result.
     if (tool.localAgentOnly && (guest || !localAgentId(ctx))) {
       refusal = 'forbidden';

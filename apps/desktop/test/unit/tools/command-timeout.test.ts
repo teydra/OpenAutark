@@ -1,6 +1,7 @@
 // shell.exec's runner: its time limit, the run's abort, process-tree termination and UTF-8 decoded across reads.
 // 0.3.19 (the masked engine shell, tools/builtin/shell-output.ts): output that may end mid-value never leaves the process –
-// a command that timed out or was aborted returns "[command output withheld]" instead of its partial output; the masking of
+// an aborted command returns "[command output withheld]" instead of its partial output, a timed-out one its masked output
+// without its end (16.12.2026); the masking of
 // complete output: shell-output.test.ts.
 // Owns: these assertions only. Never: runs an install or contacts a model.
 import { test } from 'node:test';
@@ -26,22 +27,36 @@ function fixture() {
 }
 const textOf = async (pending: ReturnType<typeof runCommand>) => { const result = await pending; return { result, text: result.content[0].type === 'text' ? result.content[0].text : '' }; };
 
-test('the time limit ends the command: its own timeoutSeconds, else the default, never above the most; the partial output is withheld', async (t) => {
+// 16.12.2026 (research item 3: the agent could not tell what a timed-out command had done and ran it again): its output up
+// to then comes back masked as a whole, without its last STOP_CUT characters, where a value may stand cut in two.
+test('the time limit ends the command: its own timeoutSeconds, else the default, never above the most; the masked output up to then, its end cut off', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const [asked, limit] of [[2, 2], [undefined, DEFAULT_COMMAND_SECONDS], [99_999, MAX_COMMAND_SECONDS]] as const) {
     const f = fixture();
     const pending = runCommand(f.shell, f.ctx, { command: 'slow', cwd: '.', ...(asked ? { timeoutSeconds: asked } : {}) });
     await flush();
-    f.stdout.emit('data', 'partial sensitive-value');
+    f.stdout.emit('data', `step 1 done sensitive-value\n${'.'.repeat(600)}\nsensitive-v`);
     t.mock.timers.tick(limit * 1000 - 1); await flush();
     assert.equal(f.commandSignal()?.aborted, false, 'still running');
     t.mock.timers.tick(1); await flush();
     const { result, text } = await textOf(pending);
     assert.equal(f.commandSignal()?.aborted, true, 'the abort reaches the shell spawn, which ends the process tree');
     assert.equal(result.isError, true);
-    assert.match(text, new RegExp(`time limit of ${limit} s[\\s\\S]*exit timeout\\n\\[command output withheld\\]$`));
-    assert.equal(text.includes('partial'), false, 'a stopped command may have stopped mid-value: nothing of it');
+    assert.match(text, new RegExp(`time limit of ${limit} s[\\s\\S]*stays done[\\s\\S]*exit timeout\\nstep 1 done secret://s1\\n\\.+\\n… \\[stopped here: its last 512 characters left out\\]$`));
+    assert.equal(text.includes('sensitive'), false, 'masked as a whole, and the value cut in two at the end is gone');
   }
+});
+
+test('a timed-out command with a stored secret in its env still withholds its output (a value of it may stand cut at the end)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture();
+  Object.assign(f.ctx.services.secrets, { list: () => [{ id: 's1', label: 'key' }], use: async () => 'sensitive-value' });
+  const pending = runCommand(f.shell, f.ctx, { command: 'slow', cwd: '.', timeoutSeconds: 2, env: { KEY: 'secret://s1' } });
+  await flush();
+  f.stdout.emit('data', 'partial output');
+  t.mock.timers.tick(2000); await flush();
+  const { text } = await textOf(pending);
+  assert.match(text, /exit timeout\n\[command output withheld\]$/);
 });
 
 test('the run\'s abort releases a command even when its process ignores it; nothing starts after it', async () => {

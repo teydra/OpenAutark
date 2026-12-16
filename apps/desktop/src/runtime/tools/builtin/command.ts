@@ -32,7 +32,7 @@ export const MAX_COMMAND_SECONDS = 3600;
 
 /** What the result says when the limit ended the command (B-072: the app stopped it, nobody declined it). */
 export function commandCapNote(seconds: number): string {
-  return `The app stopped the command after its time limit of ${seconds} s and ended its process tree – nobody declined it. Its output is withheld, as for every stopped command. A longer job: a larger timeoutSeconds (up to ${MAX_COMMAND_SECONDS}), or start it detached, write its log to a file and read that.`;
+  return `The app stopped the command after its time limit of ${seconds} s and ended its process tree – nobody declined it. What it did until then stays done: I check that before running it again. A longer job: a larger timeoutSeconds (up to ${MAX_COMMAND_SECONDS}), or start it detached, write its log to a file and read that.`;
 }
 
 /** The `env` argument of a command tool. */
@@ -126,7 +126,8 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
     });
     decoders.forEach((decoder, index) => take(index, decoder.end()));
     const completed = code !== null && !controller.signal.aborted;
-    const parts = streams.map((stream) => stream.safe(completed, redact));
+    const stopped = timedOut && !handlesIn(Object.values(input.env ?? {})).length; // a value of its env cut at the end could show
+    const parts = streams.map((stream) => (stopped ? stream.stopped(redact) : stream.safe(completed, redact)));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
     const note = timedOut ? `${commandCapNote(seconds)}\n` : '';
     return { content: [{ type: 'text', text: `${note}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };
