@@ -4,7 +4,7 @@
 // Owns: the page's layout and what it hands its parts. Never: data of its own (lib/task-map.ts, lib/day-store.ts).
 
 import { useEffect } from 'preact/hooks';
-import { wallOf, wallTime } from '../../shared/text/when.ts';
+import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import { dayClock, dayZone } from '../lib/day-store.ts';
 import { Header } from '../lib/header.tsx';
 import { isMobile, todoClock } from '../lib/store.ts';
@@ -17,7 +17,6 @@ import { myLists } from './page-model.ts';
 import { doneOpen, editing, oneColumn, type PageScope } from './page-state.ts';
 import { TaskInput } from './TaskInput.tsx';
 import { TodoRow } from './TodoRow.tsx';
-import { shiftDate } from './when-text.ts';
 
 function Switch() {
   return (
@@ -36,7 +35,7 @@ export function TasksPage(props: { scope?: PageScope }) {
   const zone = dayZone.value;
   const today = wallOf(now, zone).date;
   const dayStart = wallTime(today, 0, zone);
-  const dayEnd = wallTime(shiftDate(today, 1), 0, zone);
+  const dayEnd = wallTime(addDays(today, 1), 0, zone);
   useEffect(() => watchFinished(dayStart), [dayStart]);
   const index = taskViews.value;
   const { todo, later, done } = myLists(index.values(), finishedTasks.value, now, dayStart, dayEnd);

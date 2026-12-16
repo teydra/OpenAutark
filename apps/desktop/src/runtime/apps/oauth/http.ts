@@ -10,6 +10,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { homeOrigin, isHomeHost, isLoopbackHost } from '../../../shared/home-address.ts';
+import { readUpTo } from '../../../shared/bytes.ts';
 
 export type FetchLike = typeof fetch;
 
@@ -87,16 +88,9 @@ async function readCapped(response: Response, what: string): Promise<string> {
     if (text.length > MAX_BYTES) throw tooBig();
     return text;
   }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) { void reader.cancel().catch(() => undefined); throw tooBig(); }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString('utf8');
+  const { bytes, over } = await readUpTo(reader, MAX_BYTES);
+  if (over) throw tooBig();
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
 }
 
 export interface CallInit {

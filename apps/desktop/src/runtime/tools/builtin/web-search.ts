@@ -21,6 +21,7 @@ import { failure } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { NoWay, tryWays, type Way } from '../../flow/ways.ts';
 import { defineTool } from './util.ts';
+import { readUpTo } from '../../../shared/bytes.ts';
 
 export type SearchFetch = (url: string, init: { signal: AbortSignal; headers: Record<string, string>; redirect: 'follow'; method?: 'GET' | 'POST'; body?: string }) => Promise<Response>;
 
@@ -167,16 +168,7 @@ export function configuredProvider(secrets: readonly SecretInfo[], agentId: stri
 async function readCapped(response: Response): Promise<string> {
   const reader = response.body?.getReader();
   if (!reader) return '';
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) { chunks.push(value.subarray(0, value.byteLength - (size - MAX_BYTES))); await reader.cancel(); break; }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return new TextDecoder().decode((await readUpTo(reader, MAX_BYTES)).bytes);
 }
 
 class SearchProblem extends Error {}

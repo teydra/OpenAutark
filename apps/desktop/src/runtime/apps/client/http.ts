@@ -17,6 +17,7 @@ import { homeOrigin, isLoopbackHost } from '../../../shared/home-address.ts';
 import { McpAuthRequired, McpTransportError, ReconnectNeeded, type HttpTarget } from '../types.ts';
 import { authChallenge } from './challenge.ts';
 import { SseParser } from './sse.ts';
+import { readUpTo } from '../../../shared/bytes.ts';
 import {
   asReply, HttpStatusError, isRecord, metaVersionOf, nameOf, noAnswer, SessionExpired,
   type IncomingHandler, type RpcId, type RpcNotification, type RpcOutgoing, type RpcReply, type RpcRequest, type Wire,
@@ -110,20 +111,12 @@ function mediaType(response: Response): string {
 async function readBody(response: Response, max: number, signal: AbortSignal, toolCall: boolean): Promise<string> {
   const reader = response.body?.getReader();
   if (!reader) return '';
-  const decoder = new TextDecoder();
-  let text = '';
-  let size = 0;
-  for (;;) {
-    let chunk: Awaited<ReturnType<typeof reader.read>>;
-    try { chunk = await reader.read(); } catch (error) {
-      if (signal.aborted) throw signal.reason;
-      throw networkError(error, toolCall);
-    }
-    if (chunk.done) return text + decoder.decode();
-    size += chunk.value.byteLength;
-    if (size > max) { void reader.cancel().catch(() => undefined); throw new McpTransportError('The app\'s answer is too large.', toolCall); }
-    text += decoder.decode(chunk.value, { stream: true });
-  }
+  const { bytes, over } = await readUpTo(reader, max).catch((error: unknown) => {
+    if (signal.aborted) throw signal.reason;
+    throw networkError(error, toolCall);
+  });
+  if (over) throw new McpTransportError('The app\'s answer is too large.', toolCall);
+  return new TextDecoder().decode(bytes);
 }
 
 /** The JSON-RPC error code/data of a small JSON error body (never its text). */

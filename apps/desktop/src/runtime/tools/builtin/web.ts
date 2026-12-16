@@ -31,6 +31,7 @@ import { siteListed, siteOf } from '../../../shared/model/security-settings.ts';
 import { webSearchTool, type SearchFetch } from './web-search.ts';
 import type { BrowserRead } from '../../browser/read-page.ts';
 import type { SecurityService } from '../../security/service.ts';
+import { readUpTo } from '../../../shared/bytes.ts';
 
 export type FetchFn = (url: string, init: { signal: AbortSignal; headers: Record<string, string>; redirect: 'follow' | 'manual' }) => Promise<Response>;
 
@@ -104,17 +105,8 @@ export async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSign
     response = await doFetch(next.toString(), init);
   }
   const reader = response.body?.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  let capped = false;
-  while (reader) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) { capped = true; chunks.push(value.subarray(0, value.byteLength - (size - MAX_BYTES))); await reader.cancel(); break; }
-    chunks.push(value);
-  }
-  return { response, raw: new TextDecoder().decode(Buffer.concat(chunks)), capped, ...(held ? { held } : {}) };
+  const { bytes, over } = reader ? await readUpTo(reader, MAX_BYTES) : { bytes: new Uint8Array(0), over: false };
+  return { response, raw: new TextDecoder().decode(bytes), capped: over, ...(held ? { held } : {}) };
 }
 
 /** A body as text: HTML or XML through htmlToText, anything else as it is. */

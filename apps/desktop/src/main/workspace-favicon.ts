@@ -5,6 +5,7 @@
 // Owns: reading and shrinking the icon. Never: keeps it, reads the page or sends cookies elsewhere.
 
 import { nativeImage, type Session } from 'electron';
+import { readUpTo } from '../shared/bytes.ts';
 
 const MAX_BYTES = 256 * 1024;
 /** Largest icon passed through undecoded (SVG, .ico). */
@@ -31,15 +32,8 @@ function fromDataUrl(url: string): string | undefined {
 async function capped(response: Response): Promise<Buffer | undefined> {
   const reader = response.body?.getReader();
   if (!reader) return undefined;
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return Buffer.concat(parts);
-    size += value.byteLength;
-    if (size > MAX_BYTES) { void reader.cancel().catch(() => {}); return undefined; }
-    parts.push(value);
-  }
+  const { bytes, over } = await readUpTo(reader, MAX_BYTES);
+  return over ? undefined : Buffer.from(bytes.buffer);
 }
 
 async function one(session: Session, url: string): Promise<string | undefined> {

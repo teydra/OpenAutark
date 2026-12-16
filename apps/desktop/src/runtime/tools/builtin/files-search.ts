@@ -17,6 +17,7 @@ import path from 'node:path';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, text } from '../types.ts';
 import { clip, defineTool } from './util.ts';
+import { isInside } from '../../system/paths.ts';
 import { missText } from './file-miss.ts'; // B-080: a miss shows what is there
 
 /** Dependency and build folders no search walks into. */
@@ -116,14 +117,8 @@ export function searchTool(deps: { resolve: (ctx: ToolContext, given: string | u
 async function defaultRoots(ctx: ToolContext, resolve: (ctx: ToolContext, given: string | undefined) => Promise<string>, home: string): Promise<Root[]> {
   const roots: Root[] = [{ dir: await resolve(ctx, undefined), home: false }];
   const dir = home ? await resolve(ctx, home).catch(() => undefined) : undefined;
-  if (dir && !inside(roots[0].dir, dir) && (await stat(dir).catch(() => undefined))?.isDirectory()) roots.push({ dir, home: true });
+  if (dir && !isInside(roots[0].dir, dir) && (await stat(dir).catch(() => undefined))?.isDirectory()) roots.push({ dir, home: true });
   return roots;
-}
-
-/** `target` is `root` or below it (path.relative folds case on Windows). */
-function inside(root: string, target: string): boolean {
-  const relative = path.relative(root, target);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
 export interface Found { hits: string[]; entries: number; stopped?: string }

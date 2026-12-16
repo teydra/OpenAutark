@@ -13,6 +13,7 @@ import { Readable } from 'node:stream';
 import { WorkforceError } from '../shared/errors.ts';
 import { parseRange } from '../shared/files/serving.ts';
 import { timersOf, type TimerHooks } from './timers.ts';
+import { readUpTo } from '../shared/bytes.ts';
 
 /** A hidden window (Electron in the app, a fake in tests). */
 export interface HiddenWindow {
@@ -157,22 +158,8 @@ export function streamBlob(job: { file: string; size: number; mime: string; stre
 export async function readBody(request: Request, max: number): Promise<Uint8Array | null> {
   if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader();
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done: end, value } = await reader.read();
-    if (end) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-    parts.push(value);
-  }
-  const out = new Uint8Array(size);
-  let at = 0;
-  for (const part of parts) { out.set(part, at); at += part.byteLength; }
-  return out;
+  const { bytes, over } = await readUpTo(reader, max);
+  return over ? null : bytes;
 }
 
 export function parseJson(bytes: Uint8Array | null): unknown {
