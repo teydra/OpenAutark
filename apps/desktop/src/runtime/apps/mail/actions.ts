@@ -113,7 +113,7 @@ async function fetchFull(ctx: MailContext, ref: MessageRef): Promise<{ parsed: P
   const rows = await ctx.mailbox.fetch([ref.uid], `FLAGS RFC822.SIZE BODY.PEEK[]<0.${FETCH_LIMIT}>`);
   ctx.target.assertCurrent?.();
   const row = rows.get(ref.uid);
-  if (!row) throw new MailError('That message is gone (moved or deleted) – search again.');
+  if (!row?.get('BODY[]')) throw new MailError('That message is gone (moved or deleted) – search again.');
   const body = row.get('BODY[]');
   const raw = Buffer.isBuffer(body) ? body : Buffer.from(str(body) ?? '', 'utf8');
   const size = Number(str(row.get('RFC822.SIZE'))) || raw.length;
