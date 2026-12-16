@@ -10,6 +10,7 @@
 // other than a 64-hex blob id.
 
 import { hostedShell } from '../pwa/hosted.ts';
+import { isPhoneApp } from '../pwa/native.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
 import { platform as currentPlatform } from './platform.ts';
 import type { PlatformKind } from './platform.ts';
@@ -63,11 +64,15 @@ const TOKEN_GUARD: PlayerGuard = {
   onContextMenu: (event) => event.preventDefault(),
 };
 
+// Phone apps only: there the WebView's own "Download" of a blob: URL does nothing; in a desktop or browser page it saves the file.
+const BLOB_GUARD: PlayerGuard = { controlsList: 'nodownload' };
+
 /**
- * For a player of `url`: when the URL carries the device token (the PWA's /files?token=), no
- * "Save as", casting, picture-in-picture or context menu ("Copy video address", "Open in new tab"),
- * which would hand the token out. Nothing for other URLs.
+ * For a player of `url`: in a phone app a blob: URL gets no "Download" item (the Save button is the way to save); when
+ * the URL carries the device token (the PWA's /files?token=), no "Save as", casting, picture-in-picture or context menu
+ * ("Copy video address", "Open in new tab"), which would hand the token out. Nothing for other URLs.
  */
-export function playerGuard(url: string | null): PlayerGuard {
+export function playerGuard(url: string | null, phone: boolean = isPhoneApp()): PlayerGuard {
+  if (url?.startsWith('blob:')) return phone ? BLOB_GUARD : {};
   return url && /[?&]token=/.test(url) ? TOKEN_GUARD : {};
 }

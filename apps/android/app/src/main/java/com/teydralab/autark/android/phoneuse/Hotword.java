@@ -89,7 +89,7 @@ public final class Hotword {
 
         private boolean open() {
             try {
-                recognizer = onDevice ? SpeechRecognizer.createOnDeviceSpeechRecognizer(context) : SpeechRecognizer.createSpeechRecognizer(context);
+                recognizer = onDevice && Build.VERSION.SDK_INT >= 31 ? SpeechRecognizer.createOnDeviceSpeechRecognizer(context) : SpeechRecognizer.createSpeechRecognizer(context);
                 recognizer.setRecognitionListener(this);
                 return true;
             } catch (RuntimeException error) {
