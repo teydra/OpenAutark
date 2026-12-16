@@ -57,6 +57,12 @@ test('a word most texts hold is left out; folding and stems find other forms', (
   assert.deepEqual(queryTerms('?!'), []);
 });
 
+test('a body as long as memory.write allows is indexed to its last word', () => {
+  const index = new WordIndex();
+  index.sync([doc('long', 'Long note', `${'filler word '.repeat(4_000)}Zeppelinwerft`.slice(0, 50_000))]);
+  assert.deepEqual(index.search('Zeppelinwerft', 5).map((hit) => hit.id), ['long']);
+});
+
 test('words of five and six letters are stemmed like longer ones', () => {
   const index = new WordIndex();
   index.sync([doc('rule', 'Rule', ''), doc('agent', 'Agent', '')]);

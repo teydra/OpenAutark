@@ -10,8 +10,8 @@ import { foldText, spellings, stem } from '../../shared/text/normalize.ts';
 
 /** Words of a query at most (a find's text is often a whole message). */
 export const QUERY_WORDS = 48;
-/** A body is indexed up to this many characters. */
-export const BODY_CHARS = 32 * 1024;
+/** A body is indexed up to this many characters: as much as memory.write takes, so nothing a writer saved is unsearchable. */
+export const BODY_CHARS = 50_000;
 /** From this many texts on, a word most of them hold says nothing. */
 const COMMON_FROM = 20;
 
