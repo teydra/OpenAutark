@@ -17,7 +17,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { agentReach } from './acl.ts';
 import { forgetBlobsBelow, noteBlobs, scanChanged } from './memory-blobs.ts';
 import {
-  MEMORY_ENTRY, MemoryTree, PINNED_DIR, folderOfScope, folderOfWholeScope, itemOfEntry, memoryId, sameEntry, withPinned, type MemoryEntry,
+  MEMORY_ENTRY, MemoryTree, PINNED_DIR, folderOfScope, folderOfWholeScope, holdsAt, itemOfEntry, memoryId, sameEntry, scopeOfPath, withPinned, type MemoryEntry,
 } from './memory-tree.ts';
 import { normalScopeId } from './scope-id.ts';
 import { openKnowledge, type Opened } from './open.ts';
@@ -184,7 +184,7 @@ export class KnowledgeStore implements KnowledgeService {
     const now = this.clock.now();
     const places = [folderOfScope('global', undefined), ...(spaceId ? [folderOfScope('space', spaceId)] : []), folderOfScope('agent', agentId), ...(conversationId ? [folderOfScope('conversation', conversationId)] : [])];
     return places.flatMap((place) => this.tree.files([`${place}/${PINNED_DIR}`], PINNED_READ)
-      .flatMap(({ rel }) => { const entry = this.tree.read(rel); return entry && !(entry.validTo !== undefined && entry.validTo <= now) ? [itemOfEntry(entry)] : []; })
+      .flatMap(({ rel }) => { const entry = this.tree.read(rel); return entry && holdsAt(entry, now) ? [itemOfEntry(entry)] : []; })
       .sort((a, b) => a.recordedAt - b.recordedAt || (a.id < b.id ? -1 : 1))).slice(0, PINNED_READ);
   }
 
@@ -204,8 +204,11 @@ export class KnowledgeStore implements KnowledgeService {
     return item;
   }
 
-  /** Where pinning or unpinning puts `rel`; a conflict when another note lies there. */
+  /** Where pinning or unpinning puts `rel`; refused where no prompt reads a pin, a conflict when another note lies there. */
   private pinTarget(rel: string, pinned: boolean): string {
+    if (pinned && !['global', 'space', 'agent', 'conversation'].includes(scopeOfPath(rel).scope)) {
+      throw new WorkforceError('bad_request', 'A pinned note reaches the prompt only for the company, a branch, an agent or a chat (company/, branches/<space>/, agents/<id>/, chats/<chat>/). Nothing was changed.');
+    }
     const target = withPinned(rel, pinned);
     if (target !== rel && this.tree.exists(target)) throw new WorkforceError('conflict', `There already is a note ${target}. Nothing was changed.`);
     return target;
