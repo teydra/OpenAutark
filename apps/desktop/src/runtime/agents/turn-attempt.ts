@@ -17,6 +17,7 @@ import { routeRequest } from './turn-prepare.ts';
 import { accountWatch } from './account-watch.ts';
 import { localRuntime, providerOutage } from '../engines/provider-outage.ts'; // B-059 #184
 import { StallWatch } from './stall-watch.ts';
+import { cliUpdateNote } from '../engines/cli-update-note.ts';
 import { ReasoningLog } from './reasoning-log.ts';
 import { stepLabel, stepText } from '../../shared/text/step-label.ts';
 import { calledTool } from '../tools/builtin/tools-meta.ts'; // B-049 F4 (TOOLS-CORE)
@@ -340,6 +341,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // B-085: the person's Stop wins over an engine that did not hear it and still says 'done'.
   if (request.signal.aborted && request.control.stopKind === 'human' && result.stop === 'done') result = { ...result, stop: 'interrupted' };
   result = providerOutage(result, turn.account); // B-059 #184: an engine timeout or a cloud HTTP 500/502/504 is an outage of the account
+  const updated = result.stop === 'error' && result.error ? cliUpdateNote(turn.account.provider, services.clock.now()) : undefined;
+  if (updated && result.error) result = { ...result, error: { ...result.error, message: `${result.error.message} ${updated}` } }; // round 10: a CLI that updated itself is a likely cause
   // The engine answered the cut as an interrupt (or an error of its own): use the actual cause.
   const cut = watch.cutError;
   if (cut && !request.signal.aborted && result.stop !== 'done') {
