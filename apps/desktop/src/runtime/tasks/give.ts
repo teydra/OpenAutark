@@ -43,6 +43,7 @@ import { responsibleManager, stopRuns } from './owners.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import { setTaskRoute, type NextRoute } from '../agents/next-route.ts';
 import { recordChange } from './changes.ts';
+import { endPause } from './depends.ts';
 import { agentTarget, personTarget, routeContext, ROUTE_CONTEXT_CHARS, uniqueLabels, type Target } from '../router/context.ts';
 import { readCompanyPicture } from '../router/picture.ts';
 import { awaitedPc } from '../devices/sync/home.ts';
@@ -274,10 +275,8 @@ export function giversAfter(task: Pick<Task, 'createdBy' | 'assignedBy' | 'ledge
 }
 
 /** New hands, no old request: a pause or a wait on someone was the last owner's; what the task comes after stays. */
-function endOldWait(draft: Task): void {
-  if (draft.waitingOn?.on !== 'who' && !isPaused(draft)) return;
-  draft.status = 'open';
-  delete draft.waitingOn;
+function endOldWait(repo: TaskServiceImpl['repo'], draft: Task, now: number): void {
+  if (draft.waitingOn?.on === 'who' || isPaused(draft)) endPause(repo, draft, now);
 }
 
 /**
@@ -298,7 +297,7 @@ function giveToTeam(t: TaskServiceImpl, before: Task, to: { kind: 'team'; team?:
     draft.assignedBy = by;
     const givers = giversAfter(before, by);
     if (givers.length) draft.ledger = { ...draft.ledger, givers };
-    endOldWait(draft);
+    endOldWait(t.repo, draft, now);
     if (before.assigneeKind === 'human') { delete draft.widget; delete draft.private; } // whoever gets it decides; the person's "Done" comes back with them
     if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
     const { team: _old, ...ledger } = draft.ledger;
@@ -357,7 +356,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
     draft.assignedBy = by;
     const givers = giversAfter(before, by);
     if (givers.length) draft.ledger = { ...draft.ledger, givers };
-    if (isPaused(draft) || (before.assigneeKind !== 'team' && receiver !== ownerOf(before))) endOldWait(draft); // placing a new 'team' row hands nothing over
+    if (isPaused(draft) || (before.assigneeKind !== 'team' && receiver !== ownerOf(before))) endOldWait(t.repo, draft, now); // placing a new 'team' row hands nothing over
     if (toAgentFromPerson) { delete draft.widget; delete draft.private; } // an agent's work has no "Done" button of the person's
     if (to.kind === 'human' && before.assigneeKind === 'agent' && !draft.widget) draft.widget = { type: 'confirm', instructions: draft.title }; // the person's "Done"
     if (note) draft.notes = `${draft.notes.trim() ? `${draft.notes.trimEnd()}\n\n` : ''}From ${nameOf(s, by)}: ${note}`;
