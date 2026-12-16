@@ -697,7 +697,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void resumed() {
         current = this;
         paused = false;
-        optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(true)); // the resting to-do dot steps aside (DotDodge)
+        optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(true)); // the resting to-do button hides (DotDodge)
         AppNotices.resumed(true);
         optional(() -> AppNotices.clear(this));
         showIncomingCall();

@@ -75,5 +75,6 @@ test('wiring: the phone row without a lead gets the icon; the port replays the s
   assert.match(handle, /onNative\('bubble\.state'/);
   assert.match(handle, /touchAction: 'none'/, 'the page does not scroll while the icon is pulled');
   const port = readFileSync(new URL('../../../../android/app/src/main/java/com/teydralab/autark/android/NativePort.java', import.meta.url), 'utf8');
-  for (const type of ['bubble.pull', 'bubble.move', 'bubble.drop', 'bubble.park', 'bubble.home', 'bubble.state']) assert.ok(port.includes(`"${type}"`), `the app knows ${type}`);
+  for (const type of ['bubble.pull', 'bubble.move', 'bubble.drop', 'bubble.park', 'bubble.home', 'bubble.state', 'bubble.back']) assert.ok(port.includes(`"${type}"`), `the app knows ${type}`);
+  assert.match(handle, /sendNative\(\{ t: out \? 'bubble\.back' : 'bubble\.pull' \}\)/, 'the icon is the one switch: a tap while the bubble is out puts it back (S9 16.12.2026)');
 });

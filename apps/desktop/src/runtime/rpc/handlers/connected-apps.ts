@@ -110,6 +110,20 @@ export function register(table: HandlerTable): void {
     appsOf(ctx).mutate({ kind: 'setToken', id: selected.id, name: selected.name, transport: 'http', secretId: o.secretId });
   });
 
+  table.add('apps.mailSignIn', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'Signs a mailbox in with its Google or Microsoft account in the system browser; answers the vault id of the sign-in.',
+    properties: { kind: { type: ['string', 'null'] }, address: { type: ['string', 'null'] } },
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    if (o.kind !== 'google' && o.kind !== 'microsoft') bad('kind', '"google" or "microsoft"');
+    if (typeof o.address !== 'string' || !/^[^@\s]+@[^@\s]+$/.test(o.address.trim())) bad('address', 'an email address');
+    const service = appsOf(ctx);
+    if (!service.mailSignIn) throw new WorkforceError('unavailable', 'Mail sign-in is not available here.');
+    return service.mailSignIn(o.kind, o.address.trim());
+  });
+
   table.add('apps.validateAdd', { agent: 'open', secure: true, params: {
     type: 'object',
     description: 'Preflight the entire MCP batch before the UI stores any pasted secrets. Writes and connects nothing.',

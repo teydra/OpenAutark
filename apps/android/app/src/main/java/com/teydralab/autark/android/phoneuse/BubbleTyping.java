@@ -14,7 +14,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
-import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
@@ -241,14 +240,8 @@ public final class BubbleTyping extends Activity {
     }
 
     EditText editor() {
-        EditText input = new EditText(this) {
-            // Android 10 and older give no keyboard insets: Back closing the keyboard is the panel's cue to go back down
-            // (S9, 16.12.2026: it stayed at the top).
-            @Override public boolean onKeyPreIme(int keyCode, KeyEvent event) {
-                if (Build.VERSION.SDK_INT < 30 && keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP && owner != null) owner.keyboard(false, 0);
-                return super.onKeyPreIme(keyCode, event);
-            }
-        };
+        // Android 10 and older give no keyboard insets: TodoButton.watchKeyboard sees the keyboard go however it closes.
+        EditText input = new EditText(this);
         input.setSaveEnabled(false);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         input.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);

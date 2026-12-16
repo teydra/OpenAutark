@@ -88,7 +88,7 @@ public final class UseDisclosure extends Activity {
         setContentView(screen);
     }
 
-    // task_244tjyzf: the resting to-do dot steps aside while this screen is in front, as in the app (DotDodge), so it
+    // task_244tjyzf: the resting to-do button is hidden while this screen is in front, as in the app (DotDodge), so it
     // covers none of the words
     @Override protected void onResume() { super.onResume(); UseService.appFront(true); }
     @Override protected void onPause() { UseService.appFront(false); super.onPause(); }

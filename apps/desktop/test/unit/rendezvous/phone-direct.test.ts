@@ -258,7 +258,7 @@ test('meeting state names each phone\'s way and bytes; the drain after Remove pr
     onChange: (listener: () => void) => { listeners.push(listener); return () => undefined; },
     prune: () => { pruned++; },
   };
-  const mesh = { setMeeting: () => undefined, accept: async () => undefined, online: () => false, connect: async () => undefined } as unknown as Pick<DeviceMesh, 'setMeeting' | 'accept' | 'online' | 'connect'>;
+  const mesh = { setMeeting: () => undefined, accept: async () => undefined, online: () => false, cameOnline: () => undefined } as unknown as Pick<DeviceMesh, 'setMeeting' | 'accept' | 'online' | 'cameOnline'>;
   const meeting = new Meeting({
     db, bus, log: silentLog, clock: systemClock, identity: pc, mesh, phones,
     timers: { set: (fn) => { timers.push(fn); return 0; }, clear: () => undefined },

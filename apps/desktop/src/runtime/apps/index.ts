@@ -12,11 +12,13 @@ import { KvRepo } from '../store/kv.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import { connectMcp, supervisorSpawner } from './client/index.ts';
 import { mailAutoconfig } from './mail/index.ts';
+import { MailSignIn } from './mail/sign-in.ts';
 import { MailWaker } from './mail-wake.ts';
 import { createAppOAuth } from './oauth/index.ts';
 import { Apps } from './service.ts';
 import { noticeMailWatches } from '../watch/mail.ts';
 import type { AppKv, StdioSpawner } from './types.ts';
+import type { MailSignInKind } from '../../shared/model/apps.ts';
 
 export type { AppsService } from './types.ts';
 
@@ -58,6 +60,8 @@ export function createApps(services: RuntimeServices, deps: CreateAppsDeps = {})
   const findMail = deps.mailAutoconfig ?? mailAutoconfig;
   let apps: Apps | undefined;
   const waker = new MailWaker({ services, connected: (id) => apps?.connected(id) });
+  // Gmail / Outlook mailboxes signed in with the account (XOAUTH2); the settings' calendar clients are theirs too.
+  const mailSignIn = new MailSignIn({ settings: services.settings, secrets: services.secrets, clock: services.clock, env: process.env, openExternal: (url) => services.host.openExternal(url) });
   apps = new Apps({
     services,
     dataDir: services.paths.data,
@@ -73,6 +77,7 @@ export function createApps(services: RuntimeServices, deps: CreateAppsDeps = {})
       if ('unsupported' in found) return { unsupported: found.unsupported };
       return { imap: found.imap, smtp: found.smtp, ...(found.user ? { user: found.user } : {}) };
     },
+    mailSignIn,
     onNewMail: (id, info) => {
       waker.notice(id, info);
       const connector = apps?.connected(id); // 3.4.53: a watch on mail sees every new message (watch/mail.ts)
@@ -80,6 +85,6 @@ export function createApps(services: RuntimeServices, deps: CreateAppsDeps = {})
     },
   });
   const stop = apps.stop.bind(apps);
-  apps.stop = async () => { waker.close(); await stop(); };
-  return apps;
+  apps.stop = async () => { waker.close(); mailSignIn.close(); await stop(); };
+  return Object.assign(apps, { mailSignIn: (kind: MailSignInKind, address: string) => mailSignIn.signIn(kind, address) });
 }

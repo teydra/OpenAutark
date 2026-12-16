@@ -3,8 +3,8 @@
 // Direct first: the mesh dials the stored addresses together with the address the server saw the
 // other PC on (its public IP and peer port – a fixed IP or a forwarded port answers there); only
 // when none of them answers does a tunnel through the server carry the unchanged peer channel. A linked PC coming
-// online at the server is dialed at once (the side with the smaller id – or either side while the two never linked yet,
-// P5: a device accepted elsewhere knows me before I know it; an event, no polling). Pairing requests to a device found by
+// online at the server is dialed by both sides (the smaller id at once, the larger one backoff step behind – or both at
+// once while the two never linked yet, P5: a device accepted elsewhere knows me before I know it; an event, no polling). Pairing requests to a device found by
 // a code travel sealed through the server (`relay:<fingerprint>` routes); the person there still accepts with the code. A
 // lookup while the server is still connecting (a cold start) waits once for it, until its signal ends.
 // Presence: devices that pin each other, and (identity-sync P5, protocol 2) every device of my company – registered with
@@ -52,7 +52,7 @@ export interface MeetingDeps {
   log: Logger;
   clock: Clock;
   identity: Pick<DeviceIdentity, 'deviceId' | 'fingerprint' | 'publicKey' | 'sign'>;
-  mesh: Pick<DeviceMesh, 'setMeeting' | 'accept' | 'online' | 'connect'>;
+  mesh: Pick<DeviceMesh, 'setMeeting' | 'accept' | 'online' | 'cameOnline'>;
   /** The connect flow: what this PC answers to a sealed request (remote/service.ts). */
   remote: { handle(body: Record<string, unknown>, from: { address?: string }): Promise<unknown>; wellKnown(): { deviceId: string; name: string; fingerprint: string }; kinds: ReadonlySet<string> };
   /** settings.devices.relay (undefined/empty = off). */
@@ -225,8 +225,8 @@ export class Meeting {
   }
 
   /**
-   * A linked PC came online at the server: the side with the smaller id connects now unless a link is up – P5: or either
-   * side while the two never linked (a device accepted elsewhere may know me before I know it, so it must dial). A phone's
+   * A linked PC came online at the server: both sides dial unless a link is up (mesh cameOnline – the smaller id now, the
+   * larger one step behind; P5: either now while the two never linked, a device accepted elsewhere may know me first). A phone's
    * own server link coming and going is one line: F25 p14 (1.12.2026) showed 39 tunnel ends in 116 s, and only this line
    * tells a phone whose whole server link cycles from one whose tunnels alone end.
    */
@@ -235,8 +235,7 @@ export class Meeting {
     const phone: DeviceRecord | undefined = record; // its own name, so the phone check does not narrow `record` below
     if (relayPhone(phone)) { this.deps.log.info('phone at the meeting server', { deviceId: phone.id, online }); return; }
     if (!online) return;
-    if (!linkedPc(record) || this.deps.mesh.online(record.id) || (this.deps.identity.deviceId > record.id && record.lastSeenAt)) return;
-    void this.deps.mesh.connect(record.id).catch(() => undefined);
+    if (linkedPc(record)) this.deps.mesh.cameOnline(record.id, Boolean(record.lastSeenAt));
   }
 
   private incoming(tunnel: Tunnel): void {

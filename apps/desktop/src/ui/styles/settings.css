@@ -302,6 +302,7 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .apps-tools-more { color: var(--muted); font-family: inherit; }
 .apps-mail-servers { display: grid; grid-template-columns: minmax(0, 1fr) 88px; gap: 10px; }
 .apps-mail-servers .input { width: 100%; min-width: 0; }
+.apps-mail-signin { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
 .secret-band-body.apps-rows { height: 116px; } /* the own-server form's Name | Value rows: one height, a new row scrolls inside */
 .apps-paste { height: 240px; resize: none; } /* the pasted mcpServers block: one height, the check line below never moves */
 

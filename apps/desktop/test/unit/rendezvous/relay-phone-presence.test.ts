@@ -40,7 +40,7 @@ test("a phone's own server link going and coming back is one line each, with its
   const sockets: FakeWs[] = [];
   const meeting = new Meeting({
     db, bus: recordingBus().bus, log, clock: systemClock, identity: me,
-    mesh: { setMeeting: () => undefined, accept: async () => undefined, online: () => true, connect: async () => undefined } as never,
+    mesh: { setMeeting: () => undefined, accept: async () => undefined, online: () => true, cameOnline: () => undefined } as never,
     remote: { handle: async () => ({ ok: true }), wellKnown: () => ({ deviceId: me.deviceId, name: 'Server', fingerprint: me.fingerprint }), kinds: new Set() },
     relayUrl: () => 'ws://127.0.0.1:9', findable: () => false, port: () => undefined,
     timers: { set: () => 0, clear: () => undefined },

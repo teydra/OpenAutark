@@ -1,5 +1,5 @@
 // B-053 track D: finding mail servers (runtime/apps/mail/autoconfig.ts) with a fake fetch and a fake MX resolver –
-// presets (Gmail, iCloud STARTTLS, GMX, Proton Bridge on loopback), Outlook.com / Microsoft 365 reported honestly,
+// presets (Gmail, iCloud STARTTLS, GMX, Proton Bridge on loopback), Outlook.com / Microsoft 365 (the Microsoft sign-in),
 // ISPDB XML (the first encrypted password server; plain and OAuth2-only entries skipped; %EMAILLOCALPART%; the
 // domain placeholder), the domain's own autoconfig file, Google Workspace and Microsoft 365 by MX, an MX provider's
 // ISPDB entry, nothing found, not an address; only the domain is ever sent.
@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mailAutoconfig, parseAutoconfigXml, MICROSOFT_UNSUPPORTED } from '../../../src/runtime/apps/mail/index.ts';
+import { mailAutoconfig, parseAutoconfigXml } from '../../../src/runtime/apps/mail/index.ts';
 import { baseDomain } from '../../../src/runtime/apps/mail/autoconfig.ts';
 
 const ISPDB = `<?xml version="1.0"?>
@@ -42,7 +42,7 @@ test('presets: Gmail with the app-password note, iCloud STARTTLS, GMX, Proton Br
   assert.ok(!('unsupported' in gmail));
   if ('unsupported' in gmail) return;
   assert.deepEqual([gmail.imap, gmail.smtp], [{ host: 'imap.gmail.com', port: 993, tls: 'implicit' }, { host: 'smtp.gmail.com', port: 465, tls: 'implicit' }]);
-  assert.match(gmail.note ?? '', /app password.*2-Step Verification/);
+  assert.match(gmail.note ?? '', /Sign in with Google.*app password.*2-Step Verification/);
   const icloud = await mailAutoconfig('a@me.com', f, noMx);
   assert.deepEqual('smtp' in icloud && icloud.smtp, { host: 'smtp.mail.me.com', port: 587, tls: 'starttls' });
   const gmx = await mailAutoconfig('a@gmx.at', f, noMx);
@@ -52,12 +52,15 @@ test('presets: Gmail with the app-password note, iCloud STARTTLS, GMX, Proton Br
   assert.deepEqual(seen, []);
 });
 
-test('Outlook.com and Microsoft 365 are reported as not yet possible (by domain and by MX)', async () => {
+test('Outlook.com and Microsoft 365 get the Office 365 servers and the Microsoft sign-in note (by domain and by MX)', async () => {
+  const servers = [{ host: 'outlook.office365.com', port: 993, tls: 'implicit' }, { host: 'smtp.office365.com', port: 587, tls: 'starttls' }];
   for (const address of ['a@outlook.com', 'b@hotmail.de', 'c@live.com', 'd@msn.com', 'e@hotmail.co.uk']) {
-    assert.deepEqual(await mailAutoconfig(address, fakeFetch({}, []), noMx), { unsupported: MICROSOFT_UNSUPPORTED });
+    const found = await mailAutoconfig(address, fakeFetch({}, []), noMx);
+    assert.deepEqual('imap' in found && [found.imap, found.smtp], servers);
+    assert.match('note' in found ? found.note ?? '' : '', /Sign in with Microsoft/);
   }
   const m365 = await mailAutoconfig('ceo@contoso.example', fakeFetch({}, []), async () => [{ exchange: 'contoso-example.mail.protection.outlook.com', priority: 0 }]);
-  assert.deepEqual(m365, { unsupported: MICROSOFT_UNSUPPORTED });
+  assert.deepEqual('imap' in m365 && [m365.imap, m365.smtp], servers);
 });
 
 test('ISPDB XML: first encrypted password server, plain / OAuth2-only skipped, placeholders, local-part login', () => {

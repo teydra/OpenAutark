@@ -1,6 +1,6 @@
 // B-053 track D: a small IMAP4rev1/rev2 client (RFC 3501 / RFC 9051) – greeting, STARTTLS, CAPABILITY,
 // LOGIN or AUTHENTICATE PLAIN (SASL-IR when offered; refused, then LOGIN once when the plan allows it – R64, login-series.ts
-// decides), one tagged command at a time from a queue (each with its
+// decides) or XOAUTH2 with an account sign-in token, one tagged command at a time from a queue (each with its
 // own timeout), literals out (LITERAL+ / LITERAL- non-synchronizing when offered, else waiting for "+") and in
 // (via imap-parse.ts), IDLE with DONE, LOGOUT. Untagged EXISTS / EXPUNGE / BYE also go to `onUntagged`.
 // A command that got no answer rejects with McpTransportError(sent: true) and ends the connection.
@@ -16,6 +16,11 @@ export const IMAP_TIMEOUT_MS = 60_000;
 /** Response codes of a temporary login refusal (RFC 5530) – the password may well be right. */
 const TEMPORARY_LOGIN = /^(UNAVAILABLE|INUSE|LIMIT|SERVERBUG)/i;
 export const LOGIN_REFUSED = 'The mail server refused the login – check the address and the app password.';
+/** A refused sign-in token (XOAUTH2): the account sign-in, not a password, has to be renewed. */
+export const SIGN_IN_REFUSED = 'The mail server refused the account sign-in – sign in again (Settings › Apps › Add email).';
+
+/** SASL XOAUTH2 initial response: base64("user=<user>^Aauth=Bearer <token>^A^A"). */
+export const xoauth2 = (user: string, token: string): string => Buffer.from(`user=${user}\u0001auth=Bearer ${token}\u0001\u0001`, 'utf8').toString('base64');
 /** R64 review: refusals after which the other method only adds a failed login (RFC 5530; the server's own warning). */
 const NO_FALLBACK = /^(ALERT|CONTACTADMIN|EXPIRED|PRIVACYREQUIRED|AUTHORIZATIONFAILED)/i;
 
@@ -32,7 +37,7 @@ function alertOf(untagged: readonly Untagged[]): string | undefined {
   return alert ? (alert.text || 'alert') : undefined;
 }
 
-export type LoginMethod = 'plain' | 'login';
+export type LoginMethod = 'plain' | 'login' | 'xoauth2';
 /**
  * R64 review: how one login may go – its method (else AUTHENTICATE PLAIN when offered), whether a refused PLAIN may try
  * LOGIN once, and a count of each refused login command (login-series.ts keeps a mailbox's budget with it).
@@ -260,7 +265,7 @@ export class ImapClient {
    *  after an [ALERT], [CONTACTADMIN] or the like. A refusal throws ReconnectNeeded with the server's reason. */
   async login(user: string, password: string, plan: LoginPlan = {}): Promise<LoginMethod> {
     let result: ImapResult;
-    let method: LoginMethod = plan.method === 'login' || !this.has('AUTH=PLAIN') ? 'login' : 'plain';
+    let method: LoginMethod = plan.method === 'xoauth2' ? 'xoauth2' : plan.method === 'login' || !this.has('AUTH=PLAIN') ? 'login' : 'plain';
     const counted = async (run: () => Promise<ImapResult>): Promise<ImapResult> => {
       try { return await run(); } catch (error) {
         if (error instanceof ImapCommandError && !TEMPORARY_LOGIN.test(error.code ?? '')) plan.onRefused?.();
@@ -269,9 +274,11 @@ export class ImapClient {
     };
     const loginCommand = () => counted(() => this.command(['LOGIN', astring(user), astring(password)]));
     try {
-      if (method === 'plain') {
+      if (method === 'xoauth2') {
+        result = await counted(() => this.authenticate('XOAUTH2', xoauth2(user, password)));
+      } else if (method === 'plain') {
         try {
-          result = await counted(() => this.authenticatePlain(user, password));
+          result = await counted(() => this.authenticate('PLAIN', Buffer.from(`\u0000${user}\u0000${password}`, 'utf8').toString('base64')));
         } catch (error) {
           if (!plan.fallback || !this.mayFallBack(error)) throw error;
           method = 'login';
@@ -284,7 +291,7 @@ export class ImapClient {
     } catch (error) {
       // RFC 5530: only a refused password asks for a new one; [UNAVAILABLE] and the like are temporary (tried again).
       if (error instanceof ImapCommandError && TEMPORARY_LOGIN.test(error.code ?? '')) throw new McpTransportError(`${this.server.host} cannot sign in right now – try again later.`, false);
-      if (error instanceof ImapCommandError) throw new ReconnectNeeded(refusedText(error));
+      if (error instanceof ImapCommandError) throw new ReconnectNeeded(method === 'xoauth2' ? SIGN_IN_REFUSED : refusedText(error));
       throw error;
     }
     if (!/^CAPABILITY /i.test(result.code ?? '')) await this.capability();
@@ -297,12 +304,12 @@ export class ImapClient {
       this.encrypted && !this.has('LOGINDISABLED') && !this.closed;
   }
 
-  private authenticatePlain(user: string, password: string): Promise<ImapResult> {
-    const token = Buffer.from(`\u0000${user}\u0000${password}`, 'utf8').toString('base64');
-    let asked = 0;
-    return this.has('SASL-IR')
-      ? this.command(['AUTHENTICATE PLAIN', token])
-      : this.command(['AUTHENTICATE PLAIN'], { onCont: () => { void writeAll(this.socket, `${asked++ ? '*' : token}\r\n`).catch(() => undefined); } });
+  /** AUTHENTICATE with the initial response (SASL-IR, else after the first "+"). A later "+" is a refusal on its way:
+   *  PLAIN cancels with "*"; XOAUTH2 sends its error as a challenge, answered with an empty line (RFC 7628 3.2.3). */
+  private authenticate(mechanism: 'PLAIN' | 'XOAUTH2', token: string): Promise<ImapResult> {
+    let asked = this.has('SASL-IR') ? 1 : 0;
+    const onCont = () => { void writeAll(this.socket, `${asked++ ? (mechanism === 'PLAIN' ? '*' : '') : token}\r\n`).catch(() => undefined); };
+    return this.command(asked ? [`AUTHENTICATE ${mechanism}`, token] : [`AUTHENTICATE ${mechanism}`], { onCont });
   }
 
   /** Enters IDLE; resolves once the server confirmed with "+". `stop()` sends DONE and waits for the tagged end;
