@@ -14,8 +14,7 @@
 // B-080: the host op app.install reaches the updater wiring (installFile). A start with a window offers the desktop broker
 // where it is missing or older – Autark asks before Windows does, one company at a time; a --background start asks nothing (broker-setup.ts, 0.3.28). B-081: the side tabs' Pin picker and the AI cursor over the screen (screen-cursor.ts).
 // 18.11.2026: the floating to-do button (float-bar*.ts; 19.11.: tray Show/Hide, its call in the hidden page; 26.11.: the company holding bubble-owner.ts's lock).
-// Owns: constructing and connecting the main-side modules. Never: business logic (runtime),
-// UI decisions (renderer), long work on the main thread.
+// Owns: constructing and connecting the main-side modules. Never: business logic (runtime), UI decisions (renderer), long work on the main thread.
 
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';

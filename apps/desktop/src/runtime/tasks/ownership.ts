@@ -19,6 +19,7 @@ import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.
 import { AUTOMATIC_REASONS } from '../agents/restart-guard.ts';
 import { isOutage } from '../agents/outages.ts';
 import { KvRepo } from '../store/kv.ts';
+import { backgroundRunning } from '../tools/builtin/command.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';
@@ -71,7 +72,7 @@ export class TaskOwnership implements OwnershipService {
    *   line, a give, a resume, its time – are counted; at BRAKE_TURNS, or BRAKE_SAME turns in a row that end the same way
    *   without progress, the task pauses with one line why; a line of the person in its room resumes it;
    * - the done check: a turn that ends done on an open task nothing will wake (no wait, time, watch, queued wake, open
-   *   to-do or running part) wakes its owner once more – at most NUDGES times in a row without a real step in between.
+   *   to-do, running part or background command) wakes its owner once more – at most NUDGES times in a row without a real step in between.
    */
   private brakeOrNudge(id: string, input: TurnInput): void {
     const kv = new KvRepo(this.s.db);
@@ -98,7 +99,8 @@ export class TaskOwnership implements OwnershipService {
     const woken = task.status !== 'open' || task.ledger.watch !== undefined || (task.at !== undefined && task.at > now)
       || this.s.wakes.list(agentId).some((w) => w.taskId === id && w.claimedAt === undefined)
       || this.t.repo.children(id).some((step) => !isFinished(step.status))
-      || (this.s.dispatcher?.activity() ?? []).some((run) => run.agentId === agentId && run.split !== undefined);
+      || (this.s.dispatcher?.activity() ?? []).some((run) => run.agentId === agentId && run.split !== undefined)
+      || backgroundRunning(agentId, id);
     if (input.outcome === 'done' && !woken && brake.nudges < NUDGES) {
       brake.nudges++;
       tell(this.s, agentId, { reason: 'retry', taskId: id, note: `"${excerpt(task.title, 80)}" is still open and nothing will wake me for it: I finish it, set a wait or a time on it, or close it.` });
