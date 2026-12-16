@@ -8,7 +8,7 @@
 // Owns: <data>/undo. Never: copies a file it refuses, deletes outside <data>/undo.
 
 import { createHash } from 'node:crypto';
-import { appendFile, copyFile, constants, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { appendFile, copyFile, constants, mkdir, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 export const UNDO_MAX_BYTES = 20 * 1024 * 1024;
@@ -37,7 +37,8 @@ export async function keepOld(data: string, taskId: string | undefined, file: st
   await sweepUndo(data).catch(() => undefined);
   const dir = taskDir(data, taskId);
   await mkdir(dir, { recursive: true });
-  const copy = createHash('sha256').update(path.resolve(file)).digest('hex').slice(0, 24);
+  const key = process.platform === 'win32' ? await realpath(file).catch(() => path.resolve(file)) : path.resolve(file); // Windows: any spelling is one file
+  const copy = createHash('sha256').update(key).digest('hex').slice(0, 24);
   try { await copyFile(file, path.join(dir, copy), constants.COPYFILE_EXCL); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') return undefined; // the version before the task is kept already
     return `No undo copy of ${file}: ${(error as NodeJS.ErrnoException).code ?? 'copy failed'}.`;
