@@ -107,7 +107,7 @@ const readChat = defineTool<{ chatId?: string; beforeSeq?: number; afterSeq?: nu
       noteTurnRead(ctx.services, ctx.runId, conversationId, readThrough(messages, { cursor, limit, afterSeq: args.afterSeq }));
     }
     const forward = afterSeq !== undefined && args.beforeSeq === undefined;
-    const lines = within(readLines(ctx, messages), forward, (left) => (forward
+    const lines = within(readLines(ctx, messages, { room: forward ? Infinity : READ_CHARS }), forward, (left) => (forward
       ? `(${left} more lines after these: chat.read with afterSeq = the last #seq shown)`
       : `(${left} older lines left out for space: chat.read with beforeSeq or from)`));
     const all = older && !forward ? [older, ...lines] : lines;
