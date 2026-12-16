@@ -101,6 +101,27 @@ test('files.edit: an old that starts with a line break takes the whole CRLF, nev
   }
 });
 
+test('files.edit: in a file with both line endings every match counts and is replaced; unrelated lines stay', async (t) => {
+  const w = world(t);
+  for (const [body, change, expected] of [
+    ['a\nb|a\r\nb', { old: 'a\nb', new: 'done', all: true }, 'done|done'],
+    ['keep\r\na\nb\nmid\na\r\nb\r\nend\n', { old: 'a\r\nb', new: 'x$&\ny', all: true }, 'keep\r\nx$&\r\ny\nmid\nx$&\r\ny\r\nend\n'],
+    ['q\r\n\r\nq\n\nq', { old: '\nq', new: '\np', all: true }, 'q\r\n\r\np\n\r\np'],
+  ] as const) {
+    const at = w.file('mixed.txt', body);
+    const out = await w.call('files.edit', { path: at, ...change });
+    assert.equal(out.error, false, out.text);
+    assert.equal(w.read(at), expected);
+    assert.equal(JSON.parse(out.text).replaced, 2);
+  }
+  const at = w.file('two.txt', 'a\nb|a\r\nb');
+  assert.match((await w.call('files.edit', { path: at, old: 'a\nb', new: 'done' })).text, /found 2 times/);
+  assert.equal(w.read(at), 'a\nb|a\r\nb');
+  const long = 'a long line\n'.repeat(20_000); // far past what a RegExp pattern takes
+  const big = w.file('big.txt', long.replace(/\n/g, '\r\n'));
+  assert.equal((await w.call('files.edit', { path: big, old: long, new: 'short\n' })).error, false);
+  assert.equal(w.read(big), 'short\r\n');
+});
 test('files.edit: old that differs only in spaces is not applied; the error shows the real lines with their numbers', async (t) => {
   const w = world(t);
   const at = w.file('near.ts', 'function f() {\n    if (x) {\n        go();\n    }\n}\n');

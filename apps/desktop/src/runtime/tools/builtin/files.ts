@@ -60,6 +60,17 @@ function nearMatch(body: string, old: string): string {
   return ` Only spaces differ from ${want.length > 1 ? `lines ${at + 1}-${at + want.length}` : `line ${at + 1}`}, which read (number: line):\n${lines.slice(at, at + want.length).map((line, j) => `${at + j + 1}: ${line}`).join('\n')}`;
 }
 
+/** 16.12.2026: body cut wherever old stands, a line break in old matching LF and CRLF alike: kept, hit, kept, …, kept. */
+function cut(body: string, old: string): string[] {
+  const flat = (value: string) => value.replace(/\r\n/g, '\n');
+  const want = flat(old);
+  const breaks = Array.from(body.matchAll(/\r\n/g), (hit, n) => hit.index - n); // where each CRLF stands in the flat text
+  let passed = 0, at = 0;
+  const back = (flatAt: number) => { while (breaks[passed]! < flatAt) passed++; return flatAt + passed; };
+  const ends = flat(body).split(want).slice(0, -1).flatMap((piece) => [back(at += piece.length), back(at += want.length)]);
+  return [0, ...ends].map((start, i) => body.slice(start, ends[i]));
+}
+
 /** A path as given: relative to the workspace, or absolute anywhere on this PC. */
 export function resolvePath(ctx: Pick<ToolContext, 'services'>, given: string | undefined): string {
   return path.resolve(ctx.services.paths.workspace, given ?? '.');
@@ -265,7 +276,10 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     describe: (args) => ({ summary: `Write ${args.path}`, external: false }),
     async run(args, ctx) {
       const file = resolvePath(ctx, args.path);
-      let data: string | Uint8Array = args.base64 ? Buffer.from(args.content.replace(/^data:[^,]*,/, ''), 'base64') : args.content;
+      // 16.12.2026: Buffer drops what it cannot decode, so a cut-off paste would replace the file with a fragment
+      const code = args.base64 ? args.content.replace(/^data:[^,]*,/, '').replace(/\s+/g, '') : '';
+      if (!/^[\w+/-]*={0,2}$/.test(code) || (code.endsWith('=') ? code.length % 4 !== 0 : code.length % 4 === 1)) return failure('Nothing was written: content is not complete base64 (cut off, or other characters in it). I send it whole.');
+      let data: string | Uint8Array = args.base64 ? Buffer.from(code, 'base64') : args.content;
       const printed = printsAsPdf(file, args.content, args.base64);
       if (printed) {
         if (args.append) return failure('A PDF cannot be appended to: I write the whole document in one call.');
@@ -310,14 +324,13 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       for (const [i, change] of changes.entries()) { // all on the text in memory, written once: one failure writes nothing
         const which = args.edits && changes.length > 1 ? `edit ${i + 1} of ${changes.length}: ` : '';
         if (change.old === change.new) return failure(`No change: ${which}old and new are the same.`);
-        const count = (find: string) => after.split(find).length - 1;
         const spell = (value: string) => crlf ? value.replace(/\r?\n/g, '\r\n') : value; // a CRLF file gets CRLF in every new line
         const next = spell(change.new);
-        const old = count(spell(change.old)) ? spell(change.old) : change.old; // CRLF first: a leading LF is half a CRLF. Mixed endings: as written
-        const found = count(old);
+        const parts = cut(after, change.old);
+        const found = parts.length >> 1;
         if (!found) return failure(`No change: ${which}old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.${nearMatch(after, change.old)}`);
         if (found > 1 && !change.all) return failure(`No change: ${which}old was found ${found} times in ${file}. I give a longer old that appears once, or all: true.`);
-        after = after.split(old).join(next);
+        after = parts.map((part, j) => (j % 2 ? next : part)).join('');
         replaced += found;
       }
       let kept: string | undefined; // the version before, for files.undo – as files.write
