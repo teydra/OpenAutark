@@ -58,20 +58,21 @@ export function idbDelete(key: string): Promise<void> {
   return write((store) => { store.delete(key); });
 }
 
-/** Every entry under `prefix` as [key, value] (one cursor pass). */
+/**
+ * Every entry under `prefix` as [key, value]. getAll/getAllKeys read the whole range in one step: a cursor pass needs one
+ * round trip per row, which on a phone with thousands of stored chat lines is what keeps the chat empty at start (16.12.2026).
+ */
 export async function idbEntries(prefix: string): Promise<Array<[string, unknown]>> {
   const db = await open();
   try {
     return await new Promise<Array<[string, unknown]>>((resolve, reject) => {
-      const entries: Array<[string, unknown]> = [];
-      const req = db.transaction(STORE, 'readonly').objectStore(STORE).openCursor(IDBKeyRange.bound(prefix, `${prefix}￿`));
-      req.onsuccess = () => {
-        const cursor = req.result;
-        if (!cursor) { resolve(entries); return; }
-        entries.push([String(cursor.key), cursor.value]);
-        cursor.continue();
-      };
-      req.onerror = () => reject(req.error);
+      const range = IDBKeyRange.bound(prefix, `${prefix}￿`);
+      const store = db.transaction(STORE, 'readonly').objectStore(STORE);
+      const keys = store.getAllKeys(range);
+      const values = store.getAll(range);
+      values.onsuccess = () => resolve(keys.result.map((key, index) => [String(key), values.result[index]]));
+      values.onerror = () => reject(values.error);
+      keys.onerror = () => reject(keys.error);
     });
   } finally {
     db.close();
