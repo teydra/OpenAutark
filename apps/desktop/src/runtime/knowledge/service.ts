@@ -115,6 +115,7 @@ export class KnowledgeStore implements KnowledgeService {
     const title = this.redact(input.title.trim());
     const text = this.redact(input.text.trim());
     if (!title || !text) throw new WorkforceError('bad_request', 'A memory note needs a title and a text.');
+    if (text.includes('\0')) throw new WorkforceError('bad_request', 'The text holds a NUL character (U+0000), which makes a note unreadable. Remove it and write the note again. Nothing was changed.');
     const rel = input.path ? this.tree.fileRel(input.path) : this.tree.slot(this.tree.rel(input.folder ?? 'company'), title);
     if (input.pinned !== undefined) this.pinTarget(rel, input.pinned); // before anything is written
     const old = this.tree.read(rel);
@@ -158,7 +159,7 @@ export class KnowledgeStore implements KnowledgeService {
     return { ids: [memoryId(this.tree.fileRel(id))] };
   }
 
-  /** Current notes of a place, newest first. */
+  /** Current notes of a place, newest file first: the walk's one order, so the pages add up. */
   async list(filter: KnowledgeListFilter & { kinds?: readonly string[] }): Promise<KnowledgeItem[]> {
     const limit = Math.min(filter.limit ?? 50, 500);
     const offset = filter.offset ?? 0;
@@ -175,7 +176,7 @@ export class KnowledgeStore implements KnowledgeService {
       const item = entry && itemOfEntry(entry);
       if (item && fits(item)) out.push(item);
     }
-    return out.sort((a, b) => b.recordedAt - a.recordedAt || (a.id < b.id ? 1 : -1)).slice(offset, offset + limit);
+    return out.slice(offset);
   }
 
   /** The notes in the agent's pinned/ folders (company, its branch, its own, this chat), oldest first per place. */
