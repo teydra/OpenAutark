@@ -147,8 +147,8 @@
    "minApp": "0.3.48"
   },
   "skills/answer-my-phone/SKILL.md": {
-   "v": 3,
-   "sha256": "8b61979fd425e5dff3119f7807010e862ffa19f54ac3ded3725cc1bb547b9e6d",
+   "v": 4,
+   "sha256": "f91c5d884ff0ca86b7e6089a1ca5cee9287a38818c157e8223f21827ceb6e2ee",
    "minApp": "0.3.60"
   },
   "skills/answer-my-phone/forwarding.md": {
