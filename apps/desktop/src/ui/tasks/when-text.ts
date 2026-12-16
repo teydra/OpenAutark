@@ -1,17 +1,15 @@
 // The Tasks page's words about time, pure: a to-do's "when" on its row, in its detail and in a quest ("since Wed",
 // "Today 15:00–18:00", "Tomorrow 18:00", "Mon 11 Jan 09:00"; a day without a time just "Tomorrow"), a finished one's
-// "done 09:05", a coming note's time ("17:00" today, else with its day), the page's date title ("Friday, November 20"), lengths ("30 min"), date steps and dictated words after
+// "done 09:05", lengths ("30 min"), date steps and dictated words after
 // typed text. A day without a time (the input line's "morgen") is shared/model/day-settings.ts isDayOnly: the one
 // "when" (Task.at) has no all-day flag. All wall times are read in the person's zone (shared/text/when.ts wallOf).
 // Owns: these texts. Never: the store, rpc, the DOM or a clock – callers pass the time and zone.
 
 import { isDayOnly } from '../../shared/model/day-settings.ts';
-import { addDays, wallOf, weekdayOf } from '../../shared/text/when.ts';
+import { wallOf, weekdayOf } from '../../shared/text/when.ts';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const LONG_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** Whole days from `from` to `to` (both YYYY-MM-DD). */
 function daysBetween(from: string, to: string): number {
@@ -23,12 +21,6 @@ function daysBetween(from: string, to: string): number {
 export function dateText(date: string): string {
   const [, m, d] = date.split('-').map(Number);
   return `${WEEKDAYS[weekdayOf(date)]} ${d} ${MONTHS[m - 1]}`;
-}
-
-/** The page's title: "Friday, November 20". */
-export function headTitle(date: string): string {
-  const [, m, d] = date.split('-').map(Number);
-  return `${LONG_DAYS[weekdayOf(date)]}, ${LONG_MONTHS[m - 1]} ${d}`;
 }
 
 /** A day relative to today: "Today", "Tomorrow", "Yesterday", "Wed" within the next six days, else "Mon 11 Jan". */
@@ -89,12 +81,6 @@ export function momentText(at: number, now: number, zone?: string): string {
   const days = daysBetween(date, wallOf(now, zone).date);
   if (days === 0) return clockText(at, zone);
   return days > 0 && days < 7 ? `${WEEKDAYS[weekdayOf(date)]} ${clockText(at, zone)}` : dateText(date).slice(4);
-}
-
-/** A coming note's time: "17:00" today, else with its day ("Tomorrow 08:00", "Tue 11:00", "Fri 27 Nov 17:00"). */
-export function noteWhenText(at: number, now: number, zone?: string): string {
-  if (wallOf(at, zone).date === wallOf(now, zone).date) return clockText(at, zone);
-  return whenOf({ at, minutes: 1 }, now, zone)?.text ?? clockText(at, zone);
 }
 
 /** Dictated words after the typed text: one space between; either may be empty. */

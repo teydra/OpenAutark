@@ -58,11 +58,6 @@ export function isLiveGroup(group: Pick<SplitGroupView, 'status' | 'splits'>): b
   return group.status === 'running' && group.splits.some((split) => !isSettled(split.status));
 }
 
-/** A group whose results have not gone back yet (the RPC's `active`): not gathered or stopped. */
-export function isActiveGroup(group: Pick<SplitGroupView, 'status'>): boolean {
-  return group.status === 'pending' || group.status === 'running' || group.status === 'settled';
-}
-
 /** "#3 Check the invoices" */
 export function partLabel(split: Pick<SplitView, 'idx' | 'title'>): string {
   return `#${split.idx} ${split.title}`;
@@ -126,24 +121,6 @@ export function tokenCount(value: number): string {
 export function tokensText(run: { inputTokens?: number; outputTokens?: number } | undefined): string {
   if (!run || (!run.inputTokens && !run.outputTokens)) return '';
   return `${tokenCount(run.inputTokens ?? 0)} in · ${tokenCount(run.outputTokens ?? 0)} out`;
-}
-
-// ---------------------------------------------------------------- selectors
-
-const newestFirst = (a: SplitGroupView, b: SplitGroupView) => b.createdAt - a.createdAt;
-
-/** Finished groups stay under their agent in the sidebar this long. */
-export const RECENT_MS = 6 * 60 * 60_000;
-/** At most this many groups under one agent in the sidebar. */
-export const SIDEBAR_GROUPS = 4;
-
-/** The groups under an agent in the team sidebar: its active ones and those finished recently, newest first. */
-export function sidebarGroups(groups: Iterable<SplitGroupView>, agentId: string, now = Date.now()): SplitGroupView[] {
-  return [...groups]
-    .filter((group) => group.agentId === agentId && group.splits.length > 0
-      && (isActiveGroup(group) || now - (group.endedAt ?? group.gatheredAt ?? group.createdAt) < RECENT_MS))
-    .sort(newestFirst)
-    .slice(0, SIDEBAR_GROUPS);
 }
 
 /** The groups one parent run split into, in the order it made them. */

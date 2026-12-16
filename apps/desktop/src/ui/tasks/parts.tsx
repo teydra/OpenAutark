@@ -1,19 +1,13 @@
 // Small shared pieces of every task surface: the round status glyph (spinner only for a real
-// running turn), the clamped notes (B-078; the verification mark is gone from the UI), the thin progress bar and the
-// phone's ⋯ menu button.
+// running turn) and the phone's ⋯ menu button.
 // Owns: their markup and accessible labels. Never: data loading or actions.
 
-import { useState } from 'preact/hooks';
 import type { TaskStatus } from '../../shared/model/tasks.ts';
-import { Markdown } from '../blocks/markdown.tsx';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import type { MenuSection } from '../lib/ui.tsx';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { isMobile } from '../lib/store.ts';
-import { STATUS_LABELS, progressPercent } from './model.ts';
-
-/** Notes longer than this (or than four lines) are clamped. */
-const NOTES_CLAMP_CHARS = 320;
+import { STATUS_LABELS } from './model.ts';
 
 /** Round status circle (T2/T23): state by shape + icon, never by colour alone. */
 export function StatusGlyph(props: { status: TaskStatus | 'working' | 'needs_you'; running?: boolean; size?: number; label?: string }) {
@@ -26,30 +20,6 @@ export function StatusGlyph(props: { status: TaskStatus | 'working' | 'needs_you
   return (
     <span class="task-glyph" data-status={props.status} style={{ width: `${size}px`, height: `${size}px` }} role="img" aria-label={label} title={label}>
       {icon && <Icon name={icon} size={Math.max(9, Math.round(size * 0.6))} />}
-    </span>
-  );
-}
-
-/** Notes the agents wrote: read-only, at most four lines until "Show all" (B-078: no huge text blocks per task). */
-export function NotesClamp(props: { text: string }) {
-  const [all, setAll] = useState(false);
-  const text = props.text.trim();
-  if (!text) return null;
-  const long = text.length > NOTES_CLAMP_CHARS || text.split('\n').length > 4;
-  return (
-    <div class="task-notes-field">
-      <Markdown text={text} class={`task-notes${long && !all ? ' clamped' : ''}`} />
-      {long && <button type="button" class="text-button inline" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show less' : 'Show all'}</button>}
-    </div>
-  );
-}
-
-/** Thin progress bar ("6 of 10" is written next to it by the caller). */
-export function ProgressBar(props: { done: number; total: number; label?: string }) {
-  const value = progressPercent(props);
-  return (
-    <span class="task-bar" role="progressbar" aria-valuemin={0} aria-valuemax={props.total} aria-valuenow={props.done} aria-label={props.label ?? 'Progress'}>
-      <span class="task-bar-value" style={{ width: `${value}%` }} />
     </span>
   );
 }

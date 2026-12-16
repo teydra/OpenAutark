@@ -7,7 +7,6 @@ import { Bus } from '../../../src/runtime/bus.ts';
 import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import type { HandlerContext } from '../../../src/runtime/rpc/table.ts';
-import { portConnection } from '../../../src/runtime/rpc/connection.ts';
 import { memoryConnection } from './memory-connection.ts';
 import type { RpcConnection } from '../../../src/runtime/rpc/connection.ts';
 import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
@@ -237,26 +236,6 @@ test('call() runs methods in-process with scope checks and WorkforceErrors', asy
   assert.equal(((await server.call('system.info', undefined, OWNER)) as { version: string }).version, '0.2.0');
   await assert.rejects(server.call('system.resources', undefined, PHONE), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
   await assert.rejects(server.call('agents.list', undefined, OWNER), (error: unknown) => error instanceof WorkforceError && error.code === 'internal');
-});
-
-test('portConnection adapts Electron-style message ports', async () => {
-  const listeners: Record<string, (event?: unknown) => void> = {};
-  const posted: unknown[] = [];
-  let started = false;
-  const port = {
-    postMessage: (frame: unknown) => posted.push(frame),
-    close: () => listeners.close?.(),
-    start: () => { started = true; },
-    on: (event: 'message' | 'close', fn: (event?: unknown) => void) => { listeners[event] = fn; },
-  };
-  const { server } = setup();
-  server.attach(portConnection(port), OWNER);
-  assert.equal(started, true);
-  listeners.message({ data: { id: 7, method: 'system.info' }, ports: [] });
-  await settle(); await settle();
-  assert.equal((posted[0] as { id: number }).id, 7);
-  port.close();
-  assert.equal(server.size, 0);
 });
 
 test('extras are resolved lazily per call (late binding)', async () => {

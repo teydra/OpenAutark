@@ -139,16 +139,6 @@ export function paidSince(settings: PaidSettings | undefined, account: Account, 
   return paidAllowed(settings) ? undefined : paidCause({ ...account, limits: mergeLimits(account.limits, limits) }, at.now, at.model);
 }
 
-/** Calls `fn` each time paid use is switched on, so what waited for it goes on at once; returns the unsubscribe. */
-export function onPaidSwitchedOn(bus: { on(event: 'settings.updated', listener: () => void): () => void }, settings: PaidSettings | undefined, fn: () => void): () => void {
-  let on = paidAllowed(settings);
-  return bus.on('settings.updated', () => {
-    const was = on;
-    on = paidAllowed(settings);
-    if (on && !was) fn();
-  });
-}
-
 /** An error (or a turn result's error) that is this lock's refusal. */
 export function isPaidLock(error: Pick<WorkforceErrorData, 'details'> | { details?: Record<string, unknown> } | undefined): boolean {
   return error?.details?.reason === PAID_FALLBACK_OFF;

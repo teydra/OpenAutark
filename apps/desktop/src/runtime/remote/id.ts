@@ -15,8 +15,3 @@ export function remoteIdOf(fingerprint: string): string {
   const payload = String(digest.readUInt32BE(0) * 4 + (digest[4] & 3)).padStart(10, '0').slice(-8);
   return payload + luhnDigit(payload);
 }
-
-/** "482 913 071". */
-export function formatRemoteId(id: string): string {
-  return id.length === REMOTE_ID_LENGTH ? `${id.slice(0, 3)} ${id.slice(3, 6)} ${id.slice(6)}` : id;
-}

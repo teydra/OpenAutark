@@ -29,7 +29,6 @@
 .pane-foot .button { height: 26px; min-height: 0; padding: 0 10px; font-size: calc(12px * var(--ui-text, 1)); }
 
 /* a list panel that scrolls in its own column (Team › Activity) */
-.pane-scroll { overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 
 /* Notes: one plain field over the whole area */
 .pane-notes-field {
