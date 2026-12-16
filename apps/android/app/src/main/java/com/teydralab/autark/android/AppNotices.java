@@ -4,7 +4,8 @@
 // UI shows its own toast. A tap opens MainActivity with the place as the extra "route" (PhoneRoutes), and opening the
 // app clears them. Each bundled chat carries its number of messages for the launcher's icon badge; a task is one
 // outstanding notice. A notice with its own tag and closeAfterMs (the PC's due notice, "3 to-dos due", built once by the
-// runtime) replaces the one under that tag and goes by itself. Asks once for the notification permission on Android 13+. Also the look every notification of the
+// runtime) replaces the one under that tag and goes by itself. A one-tap ask (the PC's `buttons`, up to three) shows them as
+// its actions; a tap answers the to-do without opening the app (NoticeAnswer). Asks once for the notification permission on Android 13+. Also the look every notification of the
 // app shares (branded: the Autark mark res/drawable/ic_stat_autark, which Android tints for light and dark bars, and the
 // Autark orange in the shade). A ring ('notify' of kind 'call') is CallNotice's. Never: shows anything while the app is
 // open, or a route that is not one of the phone UI's places.
@@ -23,6 +24,8 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
 import com.teydralab.autark.android.relay.Json;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 public final class AppNotices {
@@ -54,14 +57,17 @@ public final class AppNotices {
         String route = PhoneRoutes.forNotice(Json.str(data, "kind"), data.get("toast"), Json.str(data, "conversationId"), Json.str(data, "route"));
         if (route == null) return;
         String tag = PhoneRoutes.tag(Json.str(data, "tag"), Json.str(data, "conversationId"), Json.str(data, "taskId"));
-        notify(context, Json.str(data, "title"), Json.str(data, "body"), route, tag, Json.num(data, "closeAfterMs", 0));
+        Object buttons = data.get("buttons"); // a one-tap ask's answers (the PC's noticeButtons): each a button that answers its to-do
+        notify(context, Json.str(data, "title"), Json.str(data, "body"), route, tag, Json.num(data, "closeAfterMs", 0),
+                Json.str(data, "taskId"), buttons instanceof List ? (List<?>) buttons : Collections.emptyList());
     }
 
     /** Shows (or replaces) the notification with this tag; nothing while the app is on screen. */
-    public static void notify(Context context, String title, String text, String route, String tag) { notify(context, title, text, route, tag, 0); }
+    public static void notify(Context context, String title, String text, String route, String tag) { notify(context, title, text, route, tag, 0, null, Collections.emptyList()); }
 
-    /** The same; `closeAfterMs` > 0: Android removes it by itself after that long (the PC's due notice). */
-    static void notify(Context context, String title, String text, String route, String tag, long closeAfterMs) {
+    /** The same; `closeAfterMs` > 0: Android removes it by itself after that long (the PC's due notice); `buttons` (at most
+     *  three, Android shows no more) answer the to-do `taskId` (NoticeAnswer). */
+    static void notify(Context context, String title, String text, String route, String tag, long closeAfterMs, String taskId, List<?> buttons) {
         if (resumed || PhoneRoutes.valid(route) == null) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -77,6 +83,9 @@ public final class AppNotices {
                 .setContentText(line).setStyle(new Notification.BigTextStyle().bigText(line)).setContentIntent(tap).setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_MESSAGE).setShowWhen(true).setNumber(count(manager, tag));
         if (closeAfterMs > 0) builder.setTimeoutAfter(Math.min(closeAfterMs, 600_000));
+        for (int i = 0; taskId != null && i < buttons.size() && i < 3; i++) {
+            if (buttons.get(i) instanceof String label) builder.addAction(new Notification.Action.Builder(null, label, NoticeAnswer.tap(app, taskId, label, tag)).build());
+        }
         try { manager.notify(tag, ID, builder.build()); } catch (RuntimeException error) { /* notifications not allowed */ }
     }
 
@@ -99,6 +108,12 @@ public final class AppNotices {
     /** The route a tapped notification or shortcut carries, or null. */
     public static String route(Intent intent) {
         return intent == null ? null : PhoneRoutes.valid(intent.getStringExtra(PhoneRoutes.EXTRA));
+    }
+
+    /** The notification under this tag goes (its ask was answered from it). */
+    static void cancel(Context context, String tag) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(tag, ID);
     }
 
     /** Message notifications clear on resume; incoming calls have their own lifetime. */

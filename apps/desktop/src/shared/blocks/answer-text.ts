@@ -53,6 +53,19 @@ export function answerText(widget: AnswerWidget, answer: unknown, names?: FileNa
   }
 }
 
+/**
+ * A one-tap ask's answers as a notification's buttons (Android shows three): a single choice of up to three options – their
+ * labels –, or a confirm – its label. A tap answers the to-do with `{ choice: label }` (tasks.finish), the same line as a
+ * click in the app. Any other ask: none, and its notice only opens the app.
+ */
+export function noticeButtons(widget: AnswerWidget): string[] | undefined {
+  if (widget?.type === 'confirm') return [str(widget.confirmLabel) || 'Done'];
+  if (widget?.type !== 'choice' || widget.multi === true || !Array.isArray(widget.options)) return undefined;
+  const labels = widget.options.map((option) => (option && typeof option === 'object'
+    ? strings((option as Record<string, unknown>).label ?? (option as Record<string, unknown>).value)[0] ?? '' : strings(option)[0] ?? ''));
+  return labels.length > 0 && labels.length <= 3 && labels.every(Boolean) ? labels : undefined;
+}
+
 /** The line on one line (the block's receipt, the to-do's summary): its lines joined with " · ", cut at `max`. */
 export function oneLine(text: string, max = 300): string {
   return cut(text.split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · '), max);

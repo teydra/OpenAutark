@@ -106,6 +106,8 @@ export interface EventMap {
     kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info' | 'call'; title: string; body: string; conversationId?: string; taskId?: string; toast?: boolean;
     /** A ring (B-081); Calls rebuilt (DESIGN 07.12.2026 §5.7): alert – how loud a phone `devices` cannot place may ring (the agent's wish capped by the night, ring.ts); devices – the devices it rings, each with its loudness (absent: every device); with – the other agents in the ring. */
     call?: PhoneRing; route?: string; tag?: string; closeAfterMs?: number;
+    /** A one-tap ask's answers: the Android app shows them as buttons, a tap answers the to-do (tasks.finish). */
+    buttons?: string[];
     /** Only for PC windows ('pc') or only for phones ('phone'; a phone's copy held while the person is at the PC, notify/service.ts); absent: all. */
     to?: 'pc' | 'phone';
   };
