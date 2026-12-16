@@ -38,7 +38,7 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 import { shortModelName } from '../../src/ui/chat/live-text.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 /**
  * Page init script (before the app captures the port built-ins, lib/runtime-port.ts): while window.__planFake.on,

@@ -27,7 +27,7 @@ import { localSpeechModel } from '../../src/shared/model/local-speech-models.ts'
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const PAGES = ['General', 'Team', 'Models', 'Calendar', 'Secrets', 'Security', 'Apps', 'Skills & memory', 'Devices', 'Feedback', 'About']; // the nav in its order (ui/settings/sections.ts)
 
 test('settings: the pages and their nav', { timeout: 300_000 }, async (t) => {

@@ -23,7 +23,7 @@ import { _electron as electron } from 'playwright-core';
 import { expectStable } from './lib/stable.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
 /** Page init script: accounts.detect answers `unknown` until a call with force, then `answered`; calls are counted in window.__wfDetect. */
 function fakeDetect(unknown, answered) {

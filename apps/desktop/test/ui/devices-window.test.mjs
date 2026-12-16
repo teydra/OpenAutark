@@ -23,7 +23,7 @@ import { connect, startRuntime } from '../e2e/lib/runtime-client.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const grouped = (digits) => digits.replace(/(\d{3})(?=\d)/g, '$1 ');
 
 test('Settings › Devices: Company ID and My ID with their QR, a request with the same code, Accept, Rename', { timeout: 240_000 }, async (t) => {

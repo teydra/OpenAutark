@@ -21,7 +21,7 @@ import { durationLabel } from '../../src/ui/workspace/media-facts.ts';
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const VIDEO = process.env.WF_TEST_VIDEO ?? '';
 
 /** The top-level boxes of an MP4 in its first `bytes` (names in order) – enough to see that the index stands in front. */

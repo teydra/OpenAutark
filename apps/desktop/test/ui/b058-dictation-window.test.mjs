@@ -30,7 +30,7 @@ import { onsetMs, pcm16, takeStart, wav, wer, words } from './fixtures/b058/audi
 import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const electronPath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const audioDir = process.env.WF_B058_AUDIO ? path.resolve(process.env.WF_B058_AUDIO) : '';
 const modelDirs = (process.env.WF_B058_MODELS ?? '').split(path.delimiter).filter(Boolean).map((dir) => path.resolve(dir));
 const STT = 'fastconformer-de-int8';

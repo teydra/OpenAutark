@@ -18,7 +18,7 @@ const shots = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'workforce-
 await mkdir(shots, { recursive: true });
 const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-tour-'));
 const app = await electron.launch({
-  executablePath: path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
+  executablePath: process.env.ELECTRON_BIN ?? path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
   args: [root], cwd: root, env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1' }),
 });
 const page = await app.firstWindow();
