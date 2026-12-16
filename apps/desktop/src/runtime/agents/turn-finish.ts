@@ -288,7 +288,6 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   if (!plan.split) try {
     writeLastRun(services.paths?.data, agentId, {
       runId: request.runId, trigger: request.reason, model: turn.route.modelId, effort: turn.route.effort, temperature, status, endedAt: services.clock.now(),
-      input: turn.input.map((part) => (part.type === 'text' ? part.text : `[image: ${part.mime}]`)).join('\n\n'),
       items: services.runs.items(request.runId), finalText: finalMessage?.body ?? said,
     }, (text) => services.secrets.redact(text), (message, data) => services.log?.debug(message, data));
   } catch (error) { services.log?.debug('last run not written', { agentId, error: String(error) }); }

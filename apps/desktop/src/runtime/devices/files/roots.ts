@@ -11,7 +11,7 @@
 //   logins:<plan>    the PCs that share the plan    newer token        sync/kinds/logins.ts (units 'logins')
 //   send:<id>        the one target device          never overwrite    send-file.ts, receive-file.ts ('files.put')
 //
-// data: from <data> theme.css, prompts/, modes/, agents/** (not the generated agents/README.md nor an agent's context.md and last-run.md), memory/**,
+// data: from <data> theme.css, prompts/, modes/, agents/** (not the generated agents/README.md nor an agent's context.md, last-run.md and last-request.md), memory/**,
 // connectors/mcp.json and mail.json, security/<mode>/<topic>.md (only the topic files, never a rejected copy), and the
 // workspace's skills/** – never a dotfile, a temp or part file, or a name with \ : or NUL. blobs: <blobs>/ab/cd/<sha256>.
 // home: never .git, node_modules, .venv, __pycache__, a pull's part file, a name another system cannot hold or a file
@@ -69,7 +69,7 @@ const DATA_TOPS = ['theme.css', 'prompts', 'modes', 'agents', 'memory', 'connect
 const WORKSPACE_TOPS = ['skills'];
 const NEVER: ReadonlySet<string> = new Set(['agents/README.md']);
 /** An agent's per-turn logs (context/context-file.ts, context/last-run.ts): rewritten every turn, read by no prompt – they stay on their PC. */
-const TURN_LOG = /^agents\/[^/]+\/(context|last-run)\.md$/;
+const TURN_LOG = /^agents\/[^/]+\/(context|last-run|last-request)\.md$/;
 const inTops = (rel: string) => WORKSPACE_TOPS.some((top) => rel === top || rel.startsWith(`${top}/`));
 
 /** Whether `rel` lies in the data root (`above`: it may also be a folder above its files). */

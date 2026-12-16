@@ -130,6 +130,9 @@ export function contextText(volatile: string | undefined): string {
   return volatile?.trim() ? `<live>\n${volatile}\n</live>` : '';
 }
 
+/** A file of the turn's input as the line Claude Code and Codex read. */
+export const fileLine = (file: { name: string; mime: string; path: string; text?: string }): string => `[file: ${file.name} (${file.mime}) at ${file.path}]${file.text ? `\n${file.text}` : ''}`;
+
 /** Parses JSON text; undefined on failure. */
 export function tryJson(text: string): unknown {
   try { return JSON.parse(text); } catch { return undefined; }

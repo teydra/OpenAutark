@@ -5,7 +5,7 @@
 // before the delta, and one note for cut-off work (interruption-context.ts).
 // The prompt: the stable part is the system prompt; the live (volatile) part goes to the engine with the turn, as the first
 // block of the input – all of it on a fresh session or a stateless engine, only what changed since my last finished turn on a
-// resumed one (volatile-delta.ts). Both are appended to the agent's context.md as they go out (context/context-file.ts).
+// resumed one (volatile-delta.ts).
 // Whose turn (tasks/owners.ts): a follow-up (retry/review) for a task another agent owns now plans
 // no turn (its owner's manager's review does). Only a wake the human caused
 // (answer, approval, or a manual run – messages.retry wakes 'manual' with the stopped run's task)
@@ -36,8 +36,6 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { DeltaInput, DeltaResult } from '../context/delta.ts';
 import { PROJECTION, quoteHeaders } from '../context/projection.ts';
 import { answersRecap, needsRecap, recapScope, recapText, recentActions } from '../context/recent-actions.ts';
-import { appendContext } from '../context/context-file.ts';
-import { contextText } from '../engines/shared.ts';
 import { isRestartNote } from './restart-note.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { pendingRoute } from './next-route.ts';
@@ -209,11 +207,6 @@ function previousAttempt(services: RuntimeServices, plan: TurnPlan, request: Tur
   }
 }
 
-/** One input item as context.md shows it: text as it is, an image by its path. */
-function inputLine(item: RoutedTurn['input'][number]): string {
-  return item.type === 'text' ? item.text : `[image: ${item.path}]`;
-}
-
 /** Resolves engine/account/model for a route, then prompt, tool offer, session and turn input. */
 export async function buildTurn(services: RuntimeServices, plan: TurnPlan, request: TurnRequest, route: RouteDecision, repairNotes: string[]): Promise<RoutedTurn> {
   const engine = services.engines.get(route.engine);
@@ -268,15 +261,6 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const input: RoutedTurn['input'] = [{ type: 'text', text: [...lines, ...(closing ? [closing] : [])].join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, delta.images)); // B-058 G10: as they are, a converted copy or a media.view line
   const volatile = shown ? shown.text : prompt.volatile;
-  // CEO 15.12.2026: what goes out this turn, appended to context.md – the main lane only, like last-run.md beside it.
-  const dataDir = plan.split ? undefined : services.paths?.data;
-  if (dataDir) {
-    const debug = (message: string, data: Record<string, unknown>) => services.log?.debug(message, data);
-    appendContext(dataDir, plan.agent.id, { kind: 'system prompt', at: now, zone: timezone, text: services.secrets.redact(prompt.stable) }, debug);
-    appendContext(dataDir, plan.agent.id, { kind: 'input', at: now, zone: timezone, facts: [route.modelId, request.reason, plan.conversationId],
-      text: services.secrets.redact([contextText(volatile), ...input.map(inputLine)].filter(Boolean).join('\n\n')) }, debug);
-  }
-
   return {
     route, engine, account, model, modelName: info?.name ?? model, contextWindow, session, prompt: { ...prompt, volatile }, tools: offer.native, hubTools: offer.hub, promptKey: key,
     ...(foldPending(fold) ? { foldAt: fold!.at } : {}),
