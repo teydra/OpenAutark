@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { offerMoment, QUIET_MS } from '../../../src/runtime/offers/offers.ts';
+import { isStarTodo } from '../../../src/runtime/github/star.ts';
 import { startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
@@ -83,12 +84,45 @@ test('one a day, never under an unanswered card, each once; the star card become
   f.say('No, skip passwords');
   f.later();
   assert.equal(offerMoment(f.s), 'github-star');
-  assert.equal(f.tasks.list().filter((task) => (task.widget as { id?: string } | undefined)?.id === STAR_BLOCK_ID).length, 1);
+  assert.equal(f.tasks.list().filter(isStarTodo).length, 1);
   f.say('later');
   f.later(2 * DAY);
   assert.equal(offerMoment(f.s), undefined, 'nothing is asked twice');
   assert.equal(f.cards().length, 2);
+  assert.equal(f.tasks.list().filter(isStarTodo).length, 1);
 });
+
+for (const status of ['dropped', 'done', 'open'] as const) {
+  test(`a synced star to-do alone prevents a second offer on the new home PC (${status})`, (t) => {
+    const source = setup(t, { listen: false });
+    source.answered();
+    t.after(startFirstAnswer(source.s, () => undefined));
+    assert.equal(offerMoment(source.s), 'github-star');
+    const todo = source.tasks.list().find(isStarTodo);
+    assert.ok(todo);
+    if (status === 'dropped') source.tasks.answer({ taskId: todo.id, answer: {}, by: HUMAN_ID, decline: true });
+    if (status === 'done') source.tasks.answer({ taskId: todo.id, answer: { choice: 'no' }, by: HUMAN_ID });
+
+    // Only the to-do survives. The new home starts with earlier replies and no local offer history.
+    const pc = setup(t, { listen: false });
+    pc.answered();
+    const tasks = TABLE.get('tasks')!;
+    const row = readRow(source.s, tasks, todo.id, 'dev_source');
+    assert.ok(row);
+    tasks.write!(row, { s: pc.s, first: false }, false);
+    t.after(startFirstAnswer(pc.s, () => undefined));
+    assert.equal(pc.tasks.get(todo.id)?.status, status);
+    const kv = new KvRepo(pc.s.db);
+    assert.equal(kv.has('github', 'star-consent'), false);
+    assert.equal(kv.has('texts-feed', 'given'), false);
+    assert.equal(kv.has('offers', 'shown'), false);
+    assert.equal(pc.cards().length, 0);
+
+    assert.equal(offerMoment(pc.s), undefined);
+    assert.equal(pc.cards().length, 0);
+    assert.deepEqual(pc.tasks.list().filter(isStarTodo).map((task) => task.id), [todo.id]);
+  });
+}
 
 test('takeover on another PC reconstructs offer history from synced cards without its local KV', (t) => {
   const source = setup(t);
