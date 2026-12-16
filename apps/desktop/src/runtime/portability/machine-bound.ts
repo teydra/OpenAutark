@@ -76,6 +76,15 @@ export function carryOver(restored: DatabaseSync, previousFile: string): void {
 }
 
 /**
+ * A restored database gets a new sync list id (16.12.2026, Syncthing's "reset index → new index ID"): it keeps the
+ * backup's lower `seq`, so a phone or PC that read further would ask "after N" and silently miss the lines written
+ * since. Without the id, feed.ts `epoch()` makes a new one at the next start and every device reads the list once from 0.
+ */
+export function newSyncFeed(restored: DatabaseSync): void {
+  restored.prepare("DELETE FROM kv WHERE ns = 'sync.feed' AND key = 'epoch'").run();
+}
+
+/**
  * A restore into a folder with no live database (an imported company): drops the backup's PC-bound rows – the bound kv
  * rows, the `self` device row (references to it fall back to "this PC", NULL) and the push subscriptions made for its
  * VAPID key – so this folder's start makes its own identity and keys.

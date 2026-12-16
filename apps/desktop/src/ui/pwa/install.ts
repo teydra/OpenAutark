@@ -21,6 +21,7 @@ import { startBack } from './back.ts';
 import { hostedShell } from './hosted.ts';
 import { requestBadgeSync } from './badge.ts';
 import { inNativeApp } from './native.ts';
+import { PACE, againIn } from '../../shared/flow/again.ts';
 
 const TOKEN_KEY = 'wf.token';
 
@@ -221,11 +222,28 @@ export async function startPwa(): Promise<void> {
   watchReadNotices();
 }
 
-/** The phone's store (units.ts) pulls at each link-up, when a PC says it has something new and when the app comes to the front. */
+/** Tries again of a failed phone pull (1, 2, 4, 8 s on PACE.link); after that the next link-up, poke or front pulls. */
+const PULL_TRIES = 4;
+
+/**
+ * The phone's store (units.ts) pulls at each link-up, when a PC says it has something new and when the app comes to the
+ * front; a failed pull tries again a few times (16.12.2026: before, it only warned and the chat could stay behind).
+ * It asks the browser to keep the store (16.12.2026): a "best-effort" store may be evicted, and the chats with it.
+ */
 function keepPhoneStore(): void {
   const units = localPage()?.units;
   if (!units) return;
-  const pull = () => { void units.pull().catch((error: unknown) => console.warn('[units] not up to date yet', error)); };
+  void navigator.storage?.persist?.().catch(() => false);
+  let tries = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pull = (): void => {
+    clearTimeout(timer);
+    void units.pull().then(() => { tries = 0; }, (error: unknown) => {
+      console.warn('[units] not up to date yet', error);
+      clearTimeout(timer);
+      if (++tries <= PULL_TRIES) timer = setTimeout(pull, againIn(tries, PACE.link)); else tries = 0;
+    });
+  };
   rpc.serve('feed.changed', async () => { pull(); return { ok: true }; });
   rpc.onOpen(pull);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live()) pull(); });

@@ -24,7 +24,7 @@ import type { RestoreStatus } from '../../shared/model/restore.ts';
 import type { Logger } from '../contracts.ts';
 import { LOCAL_PROFILE_FILE } from '../../shared/model/companies.ts';
 import { AGENT_SKILLS, DB_FILE, EXPORT_SECRETS, MACHINE_KEY_FILE, MANIFEST_FILE, WORKSPACE_SKILLS, checkBackup, stamp } from './backup.ts';
-import { carryOver, forgetBound } from './machine-bound.ts';
+import { carryOver, forgetBound, newSyncFeed } from './machine-bound.ts';
 
 export { RESTORE_MARKER };
 const RESTORE_FAILED = 'restore-failed.json';
@@ -202,6 +202,7 @@ export function applyPendingRestore(dataDir: string, log: Logger, options: Apply
       restored.exec('SELECT count(*) FROM sqlite_schema');
       if (ownership.files.length) carryOver(restored, path.join(fallback, DB_FILE));
       else forgetBound(restored);
+      newSyncFeed(restored);
     }
     persistChanges(copies, directories);
   });
