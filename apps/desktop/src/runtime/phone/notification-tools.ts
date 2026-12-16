@@ -3,14 +3,23 @@
 // Signal or any other app (notifications.ts says how they travel; apps/android phoneuse/NoticeBuffer keeps them).
 // Permissions use what exists: reading is the read-only "look" ask; an action is the "tap and swipe in <app>" ask keyed by the
 // notification's package, and a reply that carries text is a message out – the same message switch the tools that send messages
-// pass (needs.more). The watch source for the same buffer is watch/notification.ts.
+// pass (needs.more). The watch source for the same buffer is watch/notification.ts. phone.code (16.12.2026) takes the one
+// sign-in code the agent waits for from that buffer into the vault entry secret://phone-code and returns only the handle.
 // Owns: the two schemas, their asks and summaries. Never: reads or fires anything itself, or falls back to ADB.
 
 import { defineTool } from '../tools/builtin/util.ts';
 import { failure, text, type ToolContext, type ToolDef } from '../tools/types.ts';
 import { PHONE_LINKED } from './linked.ts';
-import { noticesText, type NoticePhone } from './notifications.ts';
+import { codeIn, noticesText, type NoticePhone } from './notifications.ts';
 import { phoneStep } from './step.ts';
+
+/** The one vault entry phone.code writes – overwritten by each new code, so the catalog keeps one, not one per sign-in. */
+export const CODE_ID = 'phone-code';
+const CODE_HANDLE = `secret://${CODE_ID}`;
+const FRESH_MIN = 3;
+const POLL_MS = 3000;
+/** Notifications whose code was handed out already (serial:key): the next call waits for a new one. */
+const taken = new Set<string>();
 
 const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
 const NOT_SET_UP = 'Notifications need the Autark app on a phone (skill phone-access); none is set up on this PC.';
@@ -68,5 +77,41 @@ export function notificationTools(driver: NoticePhone): ToolDef[] {
     },
   });
 
-  return [list, act].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED }));
+  // 16.12.2026 (research item 12): the code a sign-in sent to the phone, as a handle – never the code itself (notifications.ts codeIn).
+  const code = defineTool<{ serial?: string; from?: string; wait?: number }>({
+    name: 'phone.code',
+    description: `Waits for the sign-in code just sent to the phone by SMS or notification and stores it as ${CODE_HANDLE}; I fill that handle into the field (the code never reaches me) and report which notification it came from. Authenticator codes need no phone: a 2FA entry's secret:// handle fills its live code – secrets.list {host, kind: "totp"}.`,
+    inputSchema: { type: 'object', properties: {
+      serial: SERIAL,
+      from: { type: 'string', maxLength: 100, description: 'Words of the app, sender or text, e.g. "Google".' },
+      wait: { type: 'integer', minimum: 0, maximum: 120, description: 'Seconds to wait for it; default 60, 0 looks once.' },
+    }, additionalProperties: false },
+    category: 'device', remote: true, requires: 'device',
+    needs: { gate: 'phone', job: 'look' },
+    describe: (_args, ctx) => phone('Take a sign-in code from the phone', ctx, true),
+    async run(args, ctx) {
+      if (!driver.notices) return failure(NOT_SET_UP);
+      ctx.status('waiting for a sign-in code on the phone');
+      const words = (args.from ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const until = Date.now() + (args.wait ?? 60) * 1000;
+      for (;;) {
+        const found = await driver.notices(args.serial, 0, phoneStep(ctx));
+        const fresh = Date.now() - FRESH_MIN * 60_000;
+        const hit = found.notices.filter((n) => (n.when || n.at) >= fresh && !taken.has(`${found.serial}:${n.key}`) && codeIn(n)
+          && words.every((word) => `${n.label} ${n.app} ${n.title} ${n.text} ${n.big ?? ''}`.toLowerCase().includes(word))).at(-1);
+        if (hit) {
+          const value = codeIn(hit)!;
+          const sender = hit.title.split(value).join('…').slice(0, 80); // a title may repeat the code
+          await ctx.services.secrets.save({ id: CODE_ID, label: 'Last one-time code from the phone', kind: 'password', value, createdBy: ctx.agent.id,
+            description: 'The newest sign-in code phone.code took from a notification or SMS on the phone; the next one replaces it.', source: `${hit.label || hit.app}: ${sender}` });
+          taken.add(`${found.serial}:${hit.key}`);
+          return text(`The code from ${hit.label || hit.app} (sender "${sender}", ${new Date(hit.when || hit.at).toISOString()}) is stored as ${CODE_HANDLE}. Fill that handle into the code field; the code itself stays hidden.`);
+        }
+        if (Date.now() >= until || ctx.signal.aborted) return failure(`No new one-time code${words.length ? ` matching "${args.from}"` : ''} on the phone within the last ${FRESH_MIN} minutes. Is phone use on, and was the code sent to this phone?`);
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      }
+    },
+  });
+
+  return [list, act, code].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED }));
 }

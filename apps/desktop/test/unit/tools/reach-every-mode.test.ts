@@ -153,7 +153,8 @@ test('tools.find: a phone tool for sms, a meta tool by its own name, and why a p
   assert.match(found[1], /^- phone\./, found.join('\n'));
   for (const query of ['authenticator code', 'sms code']) {
     const first = textOf(await registry.call('tools.find', { query }, base, `f-${query}`)).split('\n')[1];
-    assert.match(first, /^- phone\.(key|ui_tree)\b/, `${query}: ${first}`); // the reading tools, not the ADB setup ones
+    // phone.code since 16.12.2026: it waits for the code itself and names the TOTP handle for authenticator codes – a reading tool, not an ADB setup one
+    assert.match(first, /^- phone\.code\b/, `${query}: ${first}`);
   }
   for (const name of ['tools.call', 'tools.find']) {
     const answer = textOf(await registry.call('tools.find', { query: name }, base, `m-${name}`));

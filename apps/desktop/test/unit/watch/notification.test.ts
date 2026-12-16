@@ -98,6 +98,10 @@ test('the pull: the first look is the baseline, a new match wakes once with its 
   receive('n400', 400, { text: 'Hello?' });
   await pull.check();
   assert.match(wakes()[0].note ?? '', /key n400/, 'the next one wakes again (folded into the open wake)');
+  receive('n500', 500, { text: 'Your login code is 482913' });
+  await pull.check();
+  assert.match(wakes()[0].note ?? '', /key n500/);
+  assert.doesNotMatch(wakes()[0].note ?? '', /482913/, 'a one-time code reaches the note masked (phone.code fills it)');
 });
 
 test('no firing on a failed read, with phone use off, for a named other phone, or after the watch is cancelled', async (t) => {

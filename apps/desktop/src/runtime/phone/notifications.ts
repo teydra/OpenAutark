@@ -61,8 +61,29 @@ export function noticesOf(serial: string, raw: unknown): PhoneNotices {
   return { serial, notices: notices.sort((a, b) => a.at - b.at) };
 }
 
-/** The AI's view of one notification: one JSON line (time as ISO). */
-export function noticeLine(n: PhoneNotice): string {
+// 16.12.2026 (research item 12, a sign-in stuck at the SMS code): a notification that carries a one-time code – a code word
+// anywhere in it and a run of 4–8 digits (or 3+3 with a space or dash) in its text – shows the code masked; phone.code puts it
+// into the vault and hands the agent secret://phone-code instead, so the code never reaches a prompt, a chat or a log.
+const CODE_WORD = /code|\b(?:otp|passcode|pin|tan|verif\w*|2fa|mfa|one[- ]time|einmal\w*|kennwort)\b/i;
+const CODE_RUN = /(?<![\w+./:]|\d[ -])(\d{3}[ -]\d{3}|\d{4,8})(?![ -]?\d|[\w/:])/g;
+export const CODE_MASK = '[one-time code – phone.code fills it]';
+
+/** The one-time code a notification carries (digits only), or undefined. */
+export function codeIn(n: Pick<PhoneNotice, 'title' | 'text' | 'big'>): string | undefined {
+  if (!CODE_WORD.test(`${n.title} ${n.text} ${n.big ?? ''}`)) return undefined;
+  const run = `${n.text}\n${n.big ?? ''}`.match(CODE_RUN)?.[0];
+  return run?.replace(/\D/g, '');
+}
+
+/** The notification with its code masked in text and big (unchanged when it carries none). */
+export function hideCode<T extends PhoneNotice>(n: T): T {
+  if (!codeIn(n)) return n;
+  return { ...n, text: n.text.replace(CODE_RUN, CODE_MASK), ...(n.big ? { big: n.big.replace(CODE_RUN, CODE_MASK) } : {}) };
+}
+
+/** The AI's view of one notification: one JSON line (time as ISO); a one-time code shows masked (hideCode). */
+export function noticeLine(notice: PhoneNotice): string {
+  const n = hideCode(notice);
   return JSON.stringify({ key: n.key, at: n.at, time: new Date(n.when || n.at).toISOString(), app: n.app, label: n.label, title: n.title, text: n.text, ...(n.big ? { big: n.big } : {}), actions: n.actions });
 }
 
