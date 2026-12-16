@@ -5,9 +5,6 @@
 //   SYSTEM.md       the agent's instructions: the ONE place they live – the prompt, the agent page, exports and the
 //                   tools read and write this file (no table, list or event carries a copy)
 //   skills/<name>/SKILL.md  its Main Skills (agentskills.io front matter name + description, like every skill)
-//   HUMAN.md        (owner 15.11.2026) the person's lines to this agent, last in its system prompt; the person writes
-//                   it on the agent page or as a file, and the agent may change it too (owner 16.11.2026: "die dürfen
-//                   alles in unserem System") – no standard or update ever rewrites it
 // Shapes for agents.core / agents.setHome and the 'agentCore.changed' event and the limits.
 // Owns: these shapes and constants. Never: behaviour (runtime/agent-core).
 
@@ -18,9 +15,6 @@ export const SYSTEM_FILE = 'SYSTEM.md';
 /** The longest SYSTEM.md, one number for hiring, agents.update and the RPC. */
 export const MAX_SYSTEM_MD = 60_000;
 export const CORE_MANIFEST = 'agent.json';
-export const HUMAN_FILE = 'HUMAN.md';
-/** The longest HUMAN.md the prompt and the agent page take (a longer one is cut in the prompt). */
-export const MAX_HUMAN_MD = 4_000;
 export const MAIN_SKILLS_DIR = 'skills';
 /** Larger files are not read at all (MAX_SYSTEM_MD characters are at most four bytes each in UTF-8). */
 export const SYSTEM_MAX_BYTES = 4 * MAX_SYSTEM_MD;
@@ -84,8 +78,6 @@ export interface AgentCoreInfo {
   notice?: AgentCoreNotice;
   /** The agent's Main Skills, alphabetical (also ones waiting for review: `disabled`); `path` is '' outside the owner scope. */
   mainSkills: SkillInfo[];
-  /** HUMAN.md's text ('' when missing or empty) – the person's own lines, last in the agent's prompt. */
-  human?: string;
   /** SKILL.md files in its skills folder that need a fix (folder relative to skills/); absent = none. */
   skillProblems?: Array<{ folder: string; problem: MainSkillProblem }>;
 }

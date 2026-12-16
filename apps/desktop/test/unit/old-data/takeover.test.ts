@@ -112,7 +112,7 @@ test('an old folder of schema 91: what means the same is taken over, chats and t
   assert.match(report, new RegExp(`kept here: ${f.oldDir.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`));
   assert.doesNotMatch(report, /^- Memory/im);
   assert.match(report, /Secrets: 2 \(Shop API token, Door code\)/);
-  assert.match(report, /- Mira \(Manager\) – .*ag_lead \(SYSTEM\.md, HUMAN\.md, 1 skills\)/);
+  assert.match(report, /- Mira \(Manager\) – .*ag_lead \(SYSTEM\.md, 1 skills\)/);
   assert.match(report, /prompts/);
   assert.ok(!report.includes(SECRETS.token.value) && !report.includes(SECRETS.note.value), 'no secret value in the report');
   assert.ok(!readFileSync(path.join(oldDataDir(f.data), 'takeover.json'), 'utf8').includes(SECRETS.token.value), 'nor in the marker');

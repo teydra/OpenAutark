@@ -152,7 +152,7 @@ its own company. The uninstaller removes the other companies' launcher tasks too
 | `settings.schema.json` | JSON Schema (draft-07) of the same table for editors and scripts: enums, ranges, patterns, defaults, descriptions; written by the app once per start – never edit | `settings/schema.ts` (`schemaText()`), `settings/service.ts` |
 | `theme.css` | The app's look: CSS applied live on top of the shipped styles (tokens such as `--surface`, `--text`; dark mode `:root[data-theme=dark]`). Delete it to go back | `root/theme.ts` |
 | `STATUS.md` | How the system is now: one line per part (`ok` / `fallback` / `waits` / `needs you`) and the last 20 warnings and errors; written by the app, an edit is overwritten (§13) | `root/status.ts` |
-| `agents/<id>/` | `SYSTEM.md` (the agent's instructions – authoritative), `HUMAN.md` (the person's own lines near the end of its prompt; only "for every agent" from `settings.json` follows, §5), `skills/<name>/SKILL.md` (its Main Skills), `agent.json`, `avatar.png/jpg` copy; `agents/README.md` says who is who | `agent-core/*` |
+| `agents/<id>/` | `SYSTEM.md` (the agent's instructions – authoritative), `skills/<name>/SKILL.md` (its Main Skills), `agent.json`, `avatar.png/jpg` copy; `agents/README.md` says who is who | `agent-core/*` |
 | `memory/` | **The memory tree** (§5.2): one Markdown file per entry in folders by who it is for – `company/`, `branches/<space>/`, `agents/<id>/`, `references/<person>/`, `chats/<chat>/` and any topic subfolder (`_folder.md` describes a folder). The files are the truth; anyone may edit them; writing or changing one makes it findable with `knowledge.find` (by words; where a person chose an embedding model, meaning re-ranks them, §5.3) | `knowledge/memory-*.ts`, `tools/builtin/memory.ts` |
 | `prompts/` | Own versions of the shipped prompts (`identity`, `rules`, `skills`, `compaction`, `onboarding`, `agent-default`, `subconscious`) – a file here replaces the shipped one | `context/templates.ts` |
 | `modes/` | Own modes (`<key>.md`), replacing a shipped mode of the same key | `modes/service.ts` |
@@ -885,12 +885,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
   instructions; a removal the file sync brought travels back the same way); without a file on disk nothing writes one –
   an edit of nothing but the old standard comment is not written either (`org/service.ts`), since such a file would be the newer one on every PC.
   The **home project** (`agent-core/home.ts`) is the folder its turns start in.
-  `HUMAN.md` (`agent-core/human.ts`, owner 15.11.2026) holds the person's own lines to the agent – the person writes it
-  (agent page "From you", `agents.setHuman`, or the file), the agent may change it, no standard or update rewrites it;
-  a hire starts without one (16.11.). Since 19.11.2026 there is no "For every agent" setting any more: its text is in
-  the security topic files (0.3.18 to 0.3.20 moved it there once: the CAPTCHA default dropped, any other text appended
-  to `general.md` of both modes); `prompt-stable.ts` renders the section `security` ("## What <name> and I agreed", §7.6)
-  and then "## From <name>" (HUMAN.md) last.
+  An agent's standing text is `SYSTEM.md` alone (16.12.2026): a `HUMAN.md` of an earlier version is appended to it once at
+  start and renamed `HUMAN.md.migrated` (`agent-core/service.ts`).
 * **Home device**: `Agent.deviceId` – the PC its computer, browser and phone tools run on by default (§8). The agent's
   turns and data stay on the PC that hosts the org.
 * **The other companies on this PC** (B-075; `tools/builtin/companies.ts`, `tools/placement.ts` `placeCompany`,
@@ -1999,7 +1995,7 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
   decline. An answer after the call gave up wakes the agent in its chat or task.
 * **Topic texts** – one file per text field, `<data>/security/<mode>/<topic>.md` (`security/topics.ts`; defaults
   `resources/security/<mode>/<topic>.md`, `{{name}}` = the person). In the prompt as the stable section `security`
-  ("## What <name> and I agreed", `security/agreements.ts`) before the person's HUMAN.md: Trust – the agreements and any
+  ("## What <name> and I agreed", `security/agreements.ts`): Trust – the agreements and any
   Ask switch as a fact; Secure – one fact line per switch, its note, and the general/captcha texts. Agents edit
   `security/trust/*` in Trust mode (their text: only when the person clearly wants it); everything else there is put back
   when changed on disk outside the app. Critical texts and the mode (and Trust's money switch) need Edit → "Yes, change it"

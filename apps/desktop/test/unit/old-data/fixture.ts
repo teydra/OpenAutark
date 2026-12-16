@@ -2,7 +2,7 @@
 // (Autark 0.2.0, migrations 001–091) – that this version cannot open: its tables as that version created them (only those
 // the takeover reads; columns from 001-initial.ts of that snapshot), a team of two, a chat, open and finished tasks,
 // secrets encrypted with a given key (AES-256-GCM like the headless host), and the plain files around it: memory notes,
-// an agent's SYSTEM.md, HUMAN.md and skill, settings.json with its comment lines, theme.css, prompts/, connectors/ and a
+// an agent's SYSTEM.md and skill, settings.json with its comment lines, theme.css, prompts/, connectors/ and a
 // workspace with a shared skill and a project. Invented data only.
 // Owns: fixture data only. Never imported by src/.
 
@@ -113,7 +113,6 @@ export function writeOldFolder(dir: string, key: Buffer, options: { wal?: boolea
   put(dir, 'memory/references/person/style.md', 'Short sentences.\n');
   put(dir, 'memory/agents/ag_lead/lesson.md', 'Ask before booking.\n');
   put(dir, 'agents/ag_lead/SYSTEM.md', '## My role\nI lead the team.\n');
-  put(dir, 'agents/ag_lead/HUMAN.md', 'Be brief.\n');
   put(dir, 'agents/ag_lead/skills/fair/SKILL.md', '---\nname: fair\n---\nHow we plan fairs.\n');
   put(dir, 'settings.json', '{\n  // Profile – you and your company\n  "profile": {\n    // Your name\n    "name": "Alex Example",\n    "language": "de",\n    "notes": "Simple words."\n  },\n  "preferences": { "theme": "dark", "enterSends": false }\n}\n');
   put(dir, 'theme.css', ':root { --focus: #345; }\n');
