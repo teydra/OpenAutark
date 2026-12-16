@@ -13,6 +13,7 @@ import { WorkforceError } from '../../../../shared/errors.ts';
 import type { CalendarEvent, CaldavInput, MeetingInput, MeetingReply } from '../../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from '../apply.ts';
 import { readIcs, withJoinLink } from '../ics.ts';
+import { readCalendar } from '../ics-parse.ts';
 import type { Provider, ProviderDeps, ReadResult, SyncWindow } from '../provider.ts';
 import type { SourceRecord, SourceState } from '../repo.ts';
 import { BODIES, Dav, multistatus, refusal, textAt } from './dav.ts';
@@ -78,6 +79,7 @@ export class CaldavCalendar implements Provider {
       if (answer.status === 404 || answer.status === 410) continue;
       if (answer.status !== 207) throw refusal(answer.status, 'The calendar');
       for (const response of multistatus(answer.text)) {
+        if (response.failed) throw refusal(response.failed, 'The calendar'); // not the whole calendar: the rows stay
         const data = textAt(response.prop, 'calendar-data');
         if (!data || (response.status !== undefined && response.status >= 300)) continue;
         const etag = textAt(response.prop, 'getetag');
@@ -107,10 +109,13 @@ export class CaldavCalendar implements Provider {
       return this.written(text, input, ref, answer.etag, state, zone);
     }
     const ref = this.refFor(row);
-    const entry = await this.get(dav, state, ref);
+    const entry = await this.get(dav, state, ref, row);
     if (isSeries(entry.text)) throw new WorkforceError('bad_request', SERIES);
+    const strong = (tag: string) => tag.replace(/^W\//, '');
+    if (row.etag && entry.etag && strong(row.etag) !== strong(entry.etag)) throw refusal(412, 'The entry'); // `input` is built on the older version
+    const etag = row.etag ?? entry.etag;
     const text = rewriteEvent(entry.text, input, now, zone, state.address);
-    const answer = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', ...(entry.etag ? { 'if-match': entry.etag } : {}) } });
+    const answer = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', ...(etag ? { 'if-match': etag } : {}) } });
     this.checkWrite(answer.status);
     return this.written(text, input, ref, answer.etag, state, zone);
   }
@@ -120,7 +125,7 @@ export class CaldavCalendar implements Provider {
     const ref = this.refFor(row);
     let etag = row.etag;
     try {
-      const entry = await this.get(dav, state, ref);
+      const entry = await this.get(dav, state, ref, row);
       if (isSeries(entry.text)) throw new WorkforceError('bad_request', SERIES);
       etag ??= entry.etag;
     } catch (error) {
@@ -135,7 +140,7 @@ export class CaldavCalendar implements Provider {
   async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, _comment?: string): Promise<SourceOccurrence | undefined> {
     const { dav, state } = await this.session(source);
     const ref = this.refFor(row);
-    const entry = await this.get(dav, state, ref);
+    const entry = await this.get(dav, state, ref, row);
     const text = state.address ? setPartstat(entry.text, state.address, answer) : undefined;
     if (!text) throw new WorkforceError('bad_request', 'This entry is no invitation to the person.');
     const put = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', ...(entry.etag ? { 'if-match': entry.etag } : {}) } });
@@ -172,9 +177,12 @@ export class CaldavCalendar implements Provider {
     return ref;
   }
 
-  private async get(dav: Dav, state: SourceState, ref: string): Promise<{ text: string; etag?: string }> {
+  /** The entry at the row's address, which can hold another appointment by now: the row's UID (a series row: "<UID>#<start>") must still be there. */
+  private async get(dav: Dav, state: SourceState, ref: string, row: CalendarEvent): Promise<{ text: string; etag?: string }> {
     const answer = await dav.send('GET', this.url(state, ref), { headers: { accept: 'text/calendar' } });
     if (answer.status !== 200) throw refusal(answer.status, 'The entry');
+    const uid = readCalendar(answer.text, this.d.zone()).events[0]?.uid;
+    if (row.externalId !== uid && !row.externalId?.startsWith(`${uid}#`)) throw refusal(412, 'The entry');
     return { text: answer.text, etag: answer.etag };
   }
 

@@ -51,7 +51,7 @@ export const dig = (node: XNode | undefined, ...path: string[]): XNode | undefin
 export const textAt = (node: XNode | undefined, ...path: string[]): string | undefined => dig(node, ...path)?.text.trim() || undefined;
 
 /** One `response` of a multistatus: its href, its status and the props the server said it has (2xx propstats; a prop of a 404 is left out). */
-export interface DavResponse { href: string; status?: number; prop: XNode }
+export interface DavResponse { href: string; status?: number; /** A failure for now (429, 5xx) of the response or a propstat. */ failed?: number; prop: XNode }
 
 const statusOf = (text: string | undefined): number | undefined => { const m = /\s(\d{3})(?:\s|$)/.exec(text ?? ''); return m ? Number(m[1]) : undefined; };
 
@@ -67,7 +67,8 @@ export function multistatus(xml: string): DavResponse[] {
       const status = statusOf(textAt(set, 'status'));
       if (status === undefined || (status >= 200 && status < 300)) prop.kids.push(...(child(set, 'prop')?.kids ?? []));
     }
-    out.push({ href, status: statusOf(textAt(response, 'status')), prop });
+    const failed = [response, ...response.kids].map((node) => statusOf(textAt(node, 'status'))).find((status = 0) => status === 429 || status >= 500);
+    out.push({ href, status: statusOf(textAt(response, 'status')), failed, prop });
   }
   return out;
 }
