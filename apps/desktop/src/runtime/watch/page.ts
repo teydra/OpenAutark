@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { readPageFor } from '../tools/builtin/web.ts';
 import type { SecurityService } from '../security/service.ts';
 import { KvRepo } from '../store/kv.ts';
-import { UNTRUSTED, fireWatch, quoted, watchesHere, type WatchDeps, type WatchOf } from './fire.ts';
+import { UNTRUSTED, fireWatch, quoted, stillRuns, watchesHere, type WatchDeps, type WatchOf } from './fire.ts';
 
 export const PAGE_EVERY_MS = 15 * 60_000;
 export const PAGE_MAX_WAIT_MS = 6 * 60 * 60_000;
@@ -72,9 +72,9 @@ export function seePage(s: WatchDeps, watches: Array<WatchOf<'page'>>, text: str
   }
 }
 
-interface Due { at: number; tries: number }
+interface Due { at: number; tries: number; seen?: string[] } // seen: the watches the last good read served
 
-/** The page reads on the one timer: every URL when due, its watches grouped. */
+/** The page reads on the one timer: every URL when due or joined by a new watch, its watches grouped. */
 export class PageReader {
   private readonly due = new Map<string, Due>();
   private readonly s: WatchDeps;
@@ -92,12 +92,13 @@ export class PageReader {
     await Promise.all([...byKey].map(async ([key, watches]) => {
       const { ownerId, on: { page: url } } = watches[0];
       const due = this.due.get(key) ?? { at: now, tries: 0 };
-      if (due.at > now) return;
+      if (due.at > now && watches.every((watch) => due.seen?.includes(watch.key) ?? true)) return;
       this.due.set(key, { at: Infinity, tries: due.tries }); // one read at a time per owner and URL
       try {
         const text = await this.read(url, AbortSignal.timeout(30_000), { agentId: ownerId, ...(this.s.security ? { security: this.s.security } : {}) });
-        this.due.set(key, { at: now + PAGE_EVERY_MS, tries: 0 });
-        seePage(this.s, watches, text);
+        this.due.set(key, { at: now + PAGE_EVERY_MS, tries: 0, seen: watches.map((watch) => watch.key) });
+        seePage(this.s, watches.filter((watch) => stillRuns(this.s, watch)), text);
+        await this.check(); // a watch that joined during this read takes its first look now
       } catch (error) {
         const tries = due.tries + 1;
         this.due.set(key, { at: now + Math.min(PAGE_EVERY_MS * 2 ** tries, PAGE_MAX_WAIT_MS), tries });

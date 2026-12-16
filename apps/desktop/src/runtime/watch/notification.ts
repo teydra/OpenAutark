@@ -104,5 +104,6 @@ export class NoticeReader {
         }
       }));
     } finally { this.busy = false; }
+    if (watchesHere(this.s, 'notification').some((now) => !watches.some((asked) => asked.key === now.key))) await this.check(); // made during this pull: its first look now
   }
 }
