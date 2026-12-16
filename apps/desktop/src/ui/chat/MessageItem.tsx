@@ -88,7 +88,7 @@ function Failure(props: { message: Message; superseded?: boolean }) {
         <div>{canChoose ? (bigger ? `Pick ${missed ? 'another' : 'a bigger'} model – Autark retries with it.` : 'No connected model is big enough.') : 'Ask for a bigger model, then press Retry.'}</div>
       </div>
       <div class="model-limit-actions">
-        {canChoose && bigger && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label={chosen ?? 'Choose model'} className="button secondary small model-limit-pick" onPicked={() => void retry()} />}
+        {canChoose && bigger && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} failed={message.id} label={chosen ?? 'Choose model'} className="button secondary small model-limit-pick" onPicked={() => void retry()} />}
         {canChoose && !bigger && <button type="button" class="button secondary small model-limit-pick" onClick={() => go.settings('models')}>Add a bigger model</button>}
         {(() => {
           const stale = props.superseded && !bigger; // a newer card failed the same way and nothing bigger exists: Retry would fail again

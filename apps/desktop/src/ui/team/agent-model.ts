@@ -16,7 +16,8 @@ export function paidPickConfirm(name: string) {
 }
 
 /** The request a pick sends: `model` '' is Auto (the start model goes). */
-export function switchRequest(agentId: string, current: ModelPolicy | undefined, model: string): ParamsOf<'models.setPolicy'> {
+export function switchRequest(agentId: string, current: ModelPolicy | undefined, model: string, failed?: string): ParamsOf<'models.setPolicy'> {
   const { pin: _old, pinBy: _by, ...rest } = current ?? {}; // who set it (pinBy) is the runtime's to write
-  return { agentId, policy: model ? { ...rest, pin: model } : rest };
+  // `failed`: the "too small" answer the pick was made on – the runtime sets that pick at once
+  return { agentId, policy: model ? { ...rest, pin: model } : rest, ...(failed ? { failed } : {}) };
 }

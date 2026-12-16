@@ -38,7 +38,7 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
-import { askModel } from '../../agents/model-ask.ts';
+import { askModel, dropAsk } from '../../agents/model-ask.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
 import { chatModelFor } from '../../routing/test-model.ts';
@@ -124,6 +124,12 @@ function withOrigin(ctx: HandlerContext, agentId: string, policy: ModelPolicy, t
   const kept: ModelPolicy = { ...rest, ...(before?.pin ? { pin: before.pin } : {}), ...(before?.pinBy ? { pinBy: before.pinBy } : {}) };
   if (before?.pin !== policy.pin) askModel(ctx.services, agentId, { modelId: policy.pin!, by: personName(ctx.services, HUMAN_ID) ?? 'the person', ...(text ? { text } : {}) });
   return kept;
+}
+
+/** The agent's own answer that failed because its model was too small for the turn (the card the pick was made on). */
+function tooSmall(ctx: HandlerContext, agentId: string, messageId: string): boolean {
+  const message = ctx.services.chats.message(messageId);
+  return Boolean(message && message.authorId === agentId && message.state === 'failed' && message.meta.modelContextRejected);
 }
 
 /**
@@ -362,12 +368,13 @@ export function register(table: HandlerTable): void {
   }); // the same keys settings.update's Models section writes
   table.add('models.setPolicy', { agent: 'setup', params: {
     type: 'object',
-    description: 'An agent\'s new start model (a pin) is asked of the agent, with `text`; it decides itself. `now` is read and ignored (older clients).',
+    description: 'An agent\'s new start model (a pin) is asked of the agent, with `text`; it decides itself. `failed`: the agent\'s "too small" answer the pick was made on – then the pin is set now. `now` is read and ignored (older clients).',
     properties: {
       agentId: { type: ['string', 'null'] },
       policy: { type: ['object', 'null'] },
       now: { type: ['boolean', 'null'] },
       text: { type: ['string', 'null'], maxLength: 2000 },
+      failed: { type: ['string', 'null'], maxLength: 128 },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -383,6 +390,15 @@ export function register(table: HandlerTable): void {
     const securePhone = ctx.scope.kind === 'device' && ctx.scope.secure === true;
     if (global && (policy.costMode || policy.pin) && ctx.scope.kind !== 'owner' && !securePhone) {
       throw new WorkforceError('forbidden', 'The model choice for all agents can only be changed on the PC.', { details: { key: policy.costMode ? 'costMode' : 'pin' } });
+    }
+    const failed = optId(o, 'failed');
+    if (scope.agentId && failed && policy.pin && tooSmall(ctx, scope.agentId, failed)) {
+      // 16.12.2026: on a "too small" card the agent cannot decide – its model cannot hold the turn. The person's pick there is
+      // set now, in their name (no ask: its turn could end first and drop it), and the card's Retry runs on it.
+      const pinBy = { name: personName(ctx.services, HUMAN_ID) ?? 'the person', at: ctx.services.clock.now() };
+      dropAsk(ctx.services, scope.agentId);
+      ctx.extras.policies.set(scope, { ...policy, pinBy });
+      return { ok: true };
     }
     ctx.extras.policies.set(scope, scope.agentId ? withOrigin(ctx, scope.agentId, policy, said) : policy);
     return { ok: true };
