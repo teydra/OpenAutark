@@ -3,7 +3,7 @@
 // and a reference in the W3C Media Fragments form `media:<fileId>#t=12.000,18.000&xywh=percent:10,20,30,40`
 // (seconds; region in percent of the picture). Edit flows ("use 0:12–0:18 of video X") resolve a
 // person's words with parseSpan and hand tools exact numbers.
-// Owns: these formats and their parsing. Never: imports outside src/shared or checks that a file
+// Owns: these formats, their parsing and a region's pixels. Never: imports outside src/shared or checks that a file
 // or segment exists.
 
 import type { MediaRegion } from '../model/media.ts';
@@ -64,8 +64,19 @@ export function parseSpan(text: string): { startMs: number; endMs: number } | un
   return startMs !== undefined && endMs !== undefined && endMs > startMs ? { startMs, endMs } : undefined;
 }
 
-const percent = (fraction: number) => String(Math.round(fraction * 1000) / 10);
+const percent = (fraction: number) => String(Math.round(fraction * 1e6) / 1e4); // as exact as the note: a one-pixel strip stays one
 const seconds = (ms: number) => (ms / 1000).toFixed(3);
+
+/** A region's fractions in whole pixels: both edges rounded and held inside the picture, at least one pixel. */
+export function regionPixels(region: MediaRegion, size: { width: number; height: number }): MediaRegion {
+  const side = (from: number, share: number, length: number) => {
+    const start = Math.min(length - 1, Math.round(from * length));
+    return [start, Math.max(start + 1, Math.min(length, Math.round((from + share) * length))) - start];
+  };
+  const [x, width] = side(region.x, region.width, size.width);
+  const [y, height] = side(region.y, region.height, size.height);
+  return { x, y, width, height };
+}
 
 /** `media:<fileId>` with `#t=` (span, seconds) and/or `xywh=percent:` (region) when given. */
 export function mediaRef(fileId: string, part: { startMs?: number; endMs?: number; region?: MediaRegion } = {}): string {
