@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { connectMail } from '../../../src/runtime/apps/mail/index.ts';
 import { dotStuff, sendMail, SmtpError } from '../../../src/runtime/apps/mail/smtp.ts';
 import { parseMessage } from '../../../src/runtime/apps/mail/mime.ts';
-import { ReconnectNeeded, type MailTarget, type McpCallResult } from '../../../src/runtime/apps/types.ts';
+import { McpTransportError, ReconnectNeeded, type MailTarget, type McpCallResult } from '../../../src/runtime/apps/types.ts';
 import { FakeImap } from '../../fixtures/apps/mail-fake-imap.ts';
 import { FakeSmtp, type FakeSmtpOptions } from '../../fixtures/apps/mail-fake-smtp.ts';
 
@@ -64,6 +64,12 @@ test('STARTTLS then AUTH LOGIN; refusals: every recipient, the login, the messag
   await withSmtp({ dataReply: '554 5.7.1 spam detected' }, async (fake) => {
     await assert.rejects(sendMail({ server: { host: '127.0.0.1', port: fake.port, tls: 'implicit' }, login: LOGIN, from: 'me@example.com', to: ['a@x.org'], raw: raw('x'), sockets: SOCKETS }),
       (e: unknown) => e instanceof SmtpError && e.code === 554 && /may look like spam/.test(e.message) && !/detected/.test(e.message));
+  });
+  await withSmtp({ dataReply: 'drop' }, async (fake) => {
+    // Duplicate-send guard: the body went out, so the failure says sent – the caller must not send it blindly again.
+    await assert.rejects(sendMail({ server: { host: '127.0.0.1', port: fake.port, tls: 'implicit' }, login: LOGIN, from: 'me@example.com', to: ['a@x.org'], raw: raw('x'), sockets: SOCKETS }),
+      (e: unknown) => e instanceof McpTransportError && e.sent === true);
+    assert.equal(fake.mails.length, 1);
   });
   await withSmtp({ starttls: false }, async (fake) => {
     await assert.rejects(sendMail({ server: { host: '127.0.0.1', port: fake.port, tls: 'starttls' }, login: LOGIN, from: 'me@example.com', to: ['a@x.org'], raw: raw('x'), sockets: SOCKETS }), /does not offer an encrypted connection/);
