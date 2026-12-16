@@ -2,14 +2,14 @@
 // call that stars makes no network call without a recorded yes; the offered card carries the same block in every language
 // (id "autark-star", "todo": true, values yes/no); the person's click on that to-do is read by code –
 // yes stars once (or opens the page without a sign-in), no records no and nothing happens, a removed to-do records
-// nothing; a second block changes nothing; only the Manager's home PC reads the answer.
+// nothing; a second block changes nothing. Every PC reads the synced answer, only the Manager's home PC acts.
 // Owns: these assertions only. Never: the network (fetch is a fake).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { answerStar, starConsent, startStar, starOpenAutark, type StarDeps } from '../../../src/runtime/github/star.ts';
+import { answerStar, isStarTodo, starConsent, starState, startStar, starOpenAutark, type StarDeps } from '../../../src/runtime/github/star.ts';
 import { saidYes } from '../../../src/runtime/tasks/consent-answer.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -141,6 +141,32 @@ test('no, a decline or typed words: recorded as no, no call, never asked into a 
   }
 });
 
+test('a dropped star to-do still decides when a later yes arrives after takeover', async (t) => {
+  const { h, s, deps, net, opened, post } = setup();
+  new DevicesRepo(h.db).upsert({ id: 'dev_tower', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'fp_tower', addresses: [], caps: {}, status: 'online', self: false });
+  h.org.add(agent('ag_lena', 'Lena', { template: 'manager', deviceId: 'dev_tower' }));
+  t.after(startStar(s, deps));
+  const first = post(greeting()).find(isStarTodo)!;
+  assert.equal(starState(s), 'shown');
+  h.tasks.answer({ taskId: first.id, answer: {}, by: HUMAN_ID, decline: true });
+  await tick();
+  assert.equal(starConsent(s), undefined);
+  assert.equal(starState(s), 'no');
+
+  h.org.add(agent('ag_lena', 'Lena', { template: 'manager' }));
+  h.clock.advance(1000);
+  const next = post(greeting()).find(isStarTodo)!;
+  assert.notEqual(next.id, first.id);
+  h.tasks.answer({ taskId: next.id, answer: { choice: 'yes' }, by: HUMAN_ID });
+  await tick(); await tick();
+  assert.equal(starConsent(s)?.taskId, first.id);
+  assert.equal(starConsent(s)?.answer, 'no');
+  new KvRepo(h.db).set('github', 'star-consent', { answer: 'yes', taskId: next.id, at: 1 }, 1);
+  assert.equal(starState(s), 'no');
+  assert.equal(await starOpenAutark(s, deps), 'no-consent', 'a stale local yes cannot override the first answer');
+  assert.deepEqual([net.calls, opened], [[], []]);
+});
+
 test('a removed to-do: nothing recorded, so nothing is starred', async (t) => {
   const { h, s, deps, net, opened, post } = setup();
   t.after(startStar(s, deps));
@@ -164,6 +190,9 @@ test('a PC that is not the Manager\'s home: records nothing, stars nothing, open
     t.after(startStar(s, deps));
     await tick(); await tick();
     assert.equal(starConsent(h.services), undefined);
+    assert.equal(starState(s), 'yes');
+    new KvRepo(h.db).set('github', 'star-consent', { answer: 'yes', at: 1 }, 1);
+    assert.equal(await starOpenAutark(s, deps), 'no-consent', 'a cached yes cannot authorize this PC');
     assert.deepEqual([net.calls, opened], [[], []]);
   }
 });
