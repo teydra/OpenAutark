@@ -83,3 +83,63 @@ test('R1.10: an end that opens several tasks of one agent wakes it once, naming 
   assert.deepEqual(ivy.map((row) => row.task_id), [announce.id], 'a single one: with that task, as before');
   assert.match(String(ivy[0].note), /which my task "Announce it" waited on, is done/);
 });
+
+const LOOP = /cannot come after itself or after a task it is part of/;
+const waitFor = (ids: string[]) => ({ status: 'waiting' as const, waitingOn: { on: 'task' as const, ids, why: 'After it' } });
+
+function loopSetup() {
+  const { h } = setup();
+  const make = (title: string, more: { dependsOn?: string[]; parentId?: string } = {}) => h.tasks.create({ title, assigneeId: 'ag_tom', createdBy: 'ag_tom', ...more });
+  const change = (id: string, patch: Parameters<typeof h.tasks.update>[1]) => h.tasks.update(id, patch, 'ag_tom');
+  /** A refused change leaves the task as it was. */
+  const refused = (id: string, patch: Parameters<typeof h.tasks.update>[1]) => {
+    const before = h.tasks.get(id)!;
+    assert.throws(() => change(id, patch), LOOP);
+    assert.deepEqual(h.tasks.get(id), before);
+  };
+  return { h, make, change, refused };
+}
+
+test('a task cannot be set waiting on itself', () => {
+  const { make, refused } = loopSetup();
+  const a = make('A');
+  refused(a.id, waitFor([a.id]));
+});
+
+test('two tasks cannot wait on each other, whether by wait line or by list', () => {
+  const { make, change, refused } = loopSetup();
+  const a = make('A'), b = make('B');
+  change(a.id, waitFor([b.id]));
+  refused(b.id, waitFor([a.id]));
+  refused(b.id, { dependsOn: [a.id] });
+  const c = make('C'), d = make('D', { dependsOn: [c.id] });
+  refused(c.id, waitFor([d.id]));
+});
+
+test('a task cannot move into the quest it waits on', () => {
+  const { h, make, change, refused } = loopSetup();
+  const quest = h.tasks.create({ kind: 'quest', title: 'Quest', assigneeId: 'ag_tom', createdBy: 'ag_tom' });
+  refused(make('Listed', { dependsOn: [quest.id] }).id, { parentId: quest.id });
+  const waiting = make('Waiting');
+  change(waiting.id, waitFor([quest.id]));
+  refused(waiting.id, { parentId: quest.id });
+  refused(make('Behind', { dependsOn: [waiting.id] }).id, { parentId: quest.id });
+});
+
+test('a new to-do cannot wait on its own quest', () => {
+  const { h } = setup();
+  const quest = h.tasks.create({ kind: 'quest', title: 'Quest', assigneeId: 'ag_tom', createdBy: 'ag_tom' });
+  assert.throws(() => h.tasks.create({ title: 'Part', parentId: quest.id, assigneeId: 'ag_tom', createdBy: 'ag_tom', waitingOn: waitFor([quest.id]).waitingOn }), LOOP);
+  assert.equal(h.tasks.get(quest.id)!.steps?.length ?? 0, 0);
+});
+
+test('a move is not held back by a removed dependency, nor by a list the same change replaces', () => {
+  const { h, make, change } = loopSetup();
+  const gone = make('Gone');
+  const a = make('A', { dependsOn: [gone.id] });
+  h.tasks.remove(gone.id, 'ag_tom');
+  const quest = h.tasks.create({ kind: 'quest', title: 'Quest', assigneeId: 'ag_tom', createdBy: 'ag_tom' });
+  assert.equal(change(a.id, { parentId: quest.id }).parentId, quest.id);
+  const b = make('B', { dependsOn: [quest.id] });
+  assert.equal(change(b.id, { parentId: quest.id, dependsOn: [] }).parentId, quest.id);
+});

@@ -31,7 +31,7 @@ import { createTask, type CreateOptions } from './create.ts';
 import { taskViews } from './views.ts';
 import { RunCostRepo } from '../store/run-cost.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
-import { applyDepends, checkDepends } from './depends.ts';
+import { applyDepends, checkDepends, checkLoop, comesAfter } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
 import { giveTask, receiverOf, type GiveInput } from './give.ts';
 import { recordChange } from './changes.ts';
@@ -213,6 +213,7 @@ export class TaskServiceImpl implements TaskService {
         moved = true;
       }
       if (after) applyDepends(this.repo, draft, after, now);
+      if (patch.dependsOn || patch.waitingOn || patch.parentId) checkLoop(this.repo, id, draft.parentId, comesAfter(draft)); // a throw here stores nothing
       if (moved) draft.ledger = { ...draft.ledger, movedAt: now };
       recordChange(draft, current, by, 'update', now); // the change log (tasks/changes.ts): the person's "Undo"
     }, rev);

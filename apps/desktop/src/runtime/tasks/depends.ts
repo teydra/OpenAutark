@@ -24,17 +24,27 @@ export function checkDepends(repo: Repo, id: string | undefined, parentId: strin
   const list = [...new Set(ids)];
   if (list.length > MAX_DEPENDS) throw new WorkforceError('bad_request', `A task can come after at most ${MAX_DEPENDS} tasks.`);
   for (const given of list) if (!repo.get(given)) throw new WorkforceError('not_found', `Task ${given} not found.`, { details: { taskId: given } });
+  checkLoop(repo, id, parentId, list);
+  return list;
+}
+
+/** What a task comes after: its list and the tasks it waits on now. */
+export function comesAfter(task: Pick<Task, 'status' | 'waitingOn' | 'dependsOn'> | undefined): string[] {
+  return task ? [...(task.dependsOn ?? []), ...(waitsOnTasks(task) ? task.waitingOn!.ids ?? [] : [])] : [];
+}
+
+/** Throws when `ids`, followed along what each comes after, lead back to task `id` or to `parentId`. */
+export function checkLoop(repo: Repo, id: string | undefined, parentId: string | undefined, ids: readonly string[]): void {
   const seen = new Set<string>();
-  const queue = [...list];
+  const queue = [...ids];
   while (queue.length) {
     const next = queue.pop()!;
     if (seen.has(next)) continue;
     seen.add(next);
     if (seen.size > MAX_WALK) throw new WorkforceError('bad_request', 'This chain of tasks is too long to check.');
     if (next === id || next === parentId) throw new WorkforceError('bad_request', 'A task cannot come after itself or after a task it is part of.');
-    queue.push(...(repo.get(next)?.dependsOn ?? []));
+    queue.push(...comesAfter(repo.get(next)));
   }
-  return list;
 }
 
 /** What is still unfinished of `ids`. */
