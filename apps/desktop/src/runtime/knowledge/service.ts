@@ -196,6 +196,8 @@ export class KnowledgeStore implements KnowledgeService {
     const target = this.pinTarget(rel, pinned);
     if (target === rel) return itemOfEntry(old);
     this.tree.move(rel, target);
+    // A topic folder has no pinned/ of its own: the note keeps its folder's name, so a write there finds it again.
+    if (pinned && withPinned(target, false) !== rel) this.tree.write(target, { ...old, extra: { ...old.extra, folder: path.posix.dirname(rel) } });
     this.noteBlobs(rel);
     this.noteBlobs(target);
     this.bus?.emit('knowledge.removed', { ids: [memoryId(rel)] });
