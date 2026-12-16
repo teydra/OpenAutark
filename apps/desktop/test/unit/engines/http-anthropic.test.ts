@@ -63,8 +63,8 @@ test('anthropic: request shape, thinking + signature kept unchanged, parallel to
   assert.equal(first.headers.authorization, undefined);
   assert.equal(first.body.max_tokens, 64_000);
   assert.equal(first.body.stream, true);
-  assert.deepEqual(first.body.cache_control, { type: 'ephemeral' });
-  assert.deepEqual(first.body.system, [{ type: 'text', text: 'STABLE', cache_control: { type: 'ephemeral' } }], 'the stable prompt only');
+  assert.equal(first.body.cache_control, undefined, 'cache_control lives on the block, not on the body');
+  assert.deepEqual(first.body.system, [{ type: 'text', text: 'STABLE', cache_control: { type: 'ephemeral', ttl: '1h' } }], 'the stable prompt only, cached for an hour');
   assert.deepEqual(first.body.tools, [{ name: 'tasks__create', description: 'Create a task', input_schema: input.tools[0].inputSchema }]);
   assert.deepEqual(first.body.thinking, { type: 'adaptive', display: 'summarized' });
   assert.deepEqual(first.body.output_config, { effort: 'high' });

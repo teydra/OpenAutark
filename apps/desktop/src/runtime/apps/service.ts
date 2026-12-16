@@ -38,6 +38,11 @@ import {
 export const RELIST_MS = 2_000;
 const TOOL_NAMES_SHOWN = 40;
 
+/** A rejected connector file change: a stale list says 'conflict', anything else 'bad_request'. */
+function rejected(error: unknown, message = error instanceof Error ? error.message : 'Connector change was rejected.'): never {
+  throw new WorkforceError(/change|no longer exists|refresh/i.test(message) ? 'conflict' : 'bad_request', message, { cause: error });
+}
+
 export class Apps implements AppsService {
   readonly host: AppToolHost;
   private readonly d: AppsDeps;
@@ -145,7 +150,7 @@ export class Apps implements AppsService {
       throw new WorkforceError('conflict', 'Connector changed; refresh the list.');
     }
     if (!live.enabled || !item.connector.enabled) throw new WorkforceError('conflict', `${item.connector.name} is turned off ("disabled": true in its file).`);
-    this.endSignIn(id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant(); // R64: one more login after the budget
+    this.endSignInGrant(item);
     await this.connections.retire(id); // a running agent call ends on the old connection
     if (this.items.get(id) !== item) throw new WorkforceError('conflict', 'Connector changed; refresh the list.');
     const afterRetire = readConnectors(this.files).connectors.find((connector) => connector.id === id);
@@ -157,23 +162,13 @@ export class Apps implements AppsService {
   }
 
   mutate(mutation: ConnectorMutation, how: { byPerson?: boolean } = {}): void {
-    try { mutateConnectors(this.files, mutation); }
-    catch (error) {
-      const message = error instanceof Error ? error.message : 'Connector change was rejected.';
-      const code = /change|no longer exists|refresh/i.test(message) ? 'conflict' : 'bad_request';
-      throw new WorkforceError(code, message, { cause: error });
-    }
+    try { mutateConnectors(this.files, mutation); } catch (error) { rejected(error); }
     if (how.byPerson && mutation.kind === 'add') markTyped(this.d.kv, readConnectors(this.files).connectors, mutation.entries);
     this.apply(false);
   }
 
   validateAdd(entries: Array<{ name: string; entry: Record<string, unknown> }>): void {
-    try { mutateConnectors(this.files, { kind: 'add', entries }, { validateOnly: true }); }
-    catch (error) {
-      const message = error instanceof Error ? error.message : 'Connector change was rejected.';
-      const code = /change|no longer exists|refresh/i.test(message) ? 'conflict' : 'bad_request';
-      throw new WorkforceError(code, message, { cause: error });
-    }
+    try { mutateConnectors(this.files, { kind: 'add', entries }, { validateOnly: true }); } catch (error) { rejected(error); }
   }
 
   /** Test seam and shutdown: resolves once background work (connects, sign-ins, listings) is done. */
@@ -231,7 +226,7 @@ export class Apps implements AppsService {
     const id = item.connector.id;
     item.connector.mailGeneration = undefined;
     item.gen += 1;
-    this.endSignIn(id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant(); // R64: one more login after the budget
+    this.endSignInGrant(item);
     const relist = this.relistTimers.get(id);
     if (relist !== undefined) { this.timers.clear(relist); this.relistTimers.delete(id); }
     this.mail.forget(id);
@@ -284,7 +279,7 @@ export class Apps implements AppsService {
   private async beginSignIn(item: Item, gen: number, challenge: McpAuthRequired): Promise<void> {
     const { id, name, url } = item.connector;
     if (!url) return;
-    this.endSignIn(id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant(); // R64: one more login after the budget
+    this.endSignInGrant(item);
     let start: OAuthStart;
     try {
       start = await this.d.oauth.begin({ appId: id, resourceUrl: url, challenge, appName: name, home: typedHome(this.d.kv, item.connector) });
@@ -316,6 +311,11 @@ export class Apps implements AppsService {
     item.signIn = undefined;
     const reason = error instanceof Error && error.message ? clip(error.message) : '';
     this.set(item, { status: 'signin', error: reason || `The sign-in to ${item.connector.name} did not finish.` });
+  }
+
+  /** Ends a running sign-in; a mail connector keeps one more login after its budget (R64). */
+  private endSignInGrant(item: Item): void {
+    this.endSignIn(item.connector.id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant();
   }
 
   private endSignIn(id: string): void {

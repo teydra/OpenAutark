@@ -4,6 +4,7 @@
 // Owns: that surface. Never: logs a request or a response, or keeps a token.
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import { readUpTo } from '../../../shared/bytes.ts';
 
 export interface FetchResponse {
   ok: boolean;
@@ -30,19 +31,9 @@ export async function readCapped(response: FetchResponse, maxBytes: number, what
     if (text.length > maxBytes) throw tooBig();
     return text;
   }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) { void reader.cancel().catch(() => undefined); throw tooBig(); }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) { all.set(chunk, at); at += chunk.byteLength; }
-  return new TextDecoder('utf-8').decode(all);
+  const { bytes, over } = await readUpTo(reader, maxBytes);
+  if (over) throw tooBig();
+  return new TextDecoder('utf-8').decode(bytes);
 }
 
 /** application/x-www-form-urlencoded of the defined entries. */

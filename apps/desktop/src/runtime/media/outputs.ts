@@ -32,7 +32,7 @@ import type { EngineFile } from '../engines/types.ts';
 import { kindOf } from './probe.ts';
 import { MAIN_THREAD } from '../../shared/model/origin.ts';
 import { MediaRepo } from './repo.ts';
-import { homeRoots } from '../system/paths.ts';
+import { homeRoots, isInside } from '../system/paths.ts';
 
 export const OUTPUT_LIMITS = { bytes: 4 * 1024 ** 3, files: 10, inlineBytes: 50 * 1024 * 1024, notes: 8 } as const;
 
@@ -68,15 +68,10 @@ export function localPathOf(value: unknown): string | undefined {
   return text;
 }
 
-function inside(root: string, target: string): boolean {
-  const rel = path.relative(root, target);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
-
 /** B-080: the file id when `value` is a stored file's own path (<blobs>/ab/cd/<64-hex id>); undefined otherwise. */
 export function storedId(paths: Partial<Pick<Paths, 'blobs'>>, value: string): string | undefined {
   const id = path.basename(value).toLowerCase();
-  return paths.blobs && path.isAbsolute(value) && FILE_ID.test(id) && inside(path.resolve(paths.blobs), path.resolve(value)) ? id : undefined;
+  return paths.blobs && path.isAbsolute(value) && FILE_ID.test(id) && isInside(path.resolve(paths.blobs), path.resolve(value)) ? id : undefined;
 }
 
 async function real(value: string): Promise<string> {
@@ -88,11 +83,11 @@ export async function resolveOutput(paths: OutputServices['paths'], value: strin
   const root = path.resolve(paths.workspace);
   const absolute = path.resolve(root, value);
   const realRoot = await real(root);
-  if (!inside(root, absolute) && !inside(realRoot, absolute)) return { refused: 'outside' };
+  if (!isInside(root, absolute) && !isInside(realRoot, absolute)) return { refused: 'outside' };
   let target: string;
   try { target = await realpath(absolute); } catch { return { refused: 'missing' }; }
-  if (!inside(realRoot, target)) return { refused: 'outside' };
-  for (const homes of homeRoots(paths)) if (inside(await real(homes), target)) return { refused: 'outside' }; // never an account home
+  if (!isInside(realRoot, target)) return { refused: 'outside' };
+  for (const homes of homeRoots(paths)) if (isInside(await real(homes), target)) return { refused: 'outside' }; // never an account home
   const info = await stat(target).catch(() => undefined);
   if (!info) return { refused: 'missing' };
   if (!info.isFile()) return { refused: 'not_file' };
@@ -343,7 +338,7 @@ export function absolutePaths(workspace: string, body: string): string {
   const found = new Map<string, string>();
   for (const value of pathCandidates(body)) {
     const absolute = path.resolve(root, value);
-    if (!inside(root, absolute)) continue; // `../x` stays as written – nothing outside the workspace is looked at
+    if (!isInside(root, absolute)) continue; // `../x` stays as written – nothing outside the workspace is looked at
     if (existsSync(absolute)) found.set(value, absolute);
   }
   if (!found.size) return body;

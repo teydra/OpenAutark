@@ -14,7 +14,7 @@ const KEY = 'sk-proj-abcdefghijklmnop';
 const reasoning = { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'Planning' }], encrypted_content: 'ENC1' };
 const message = (id: string, text: string) => ({ type: 'message', id, status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] });
 const call = { type: 'function_call', id: 'fc_1', status: 'completed', call_id: 'call_1', name: 'tasks__create', arguments: '{"title":"X"}' };
-const completed = (output: unknown[], input: number, out: number) => ({ type: 'response.completed', response: { id: 'resp', status: 'completed', output, usage: { input_tokens: input, output_tokens: out } } });
+const completed = (output: unknown[], input: number, out: number, cached?: number) => ({ type: 'response.completed', response: { id: 'resp', status: 'completed', output, usage: { input_tokens: input, output_tokens: out, ...(cached === undefined ? {} : { input_tokens_details: { cached_tokens: cached } }) } } });
 
 async function setup(route: Route) {
   const server = await serve(route);
@@ -36,26 +36,29 @@ test('openai: reasoning summary + text deltas, function call round with encrypte
       { type: 'response.output_item.done', output_index: 2, item: call },
       completed([reasoning, message('msg_1', 'Creating it.'), call], 100, 20),
     ]);
-    else sendSse(res, [{ type: 'response.output_text.delta', delta: 'Done.' }, completed([message('msg_2', 'Done.')], 150, 5)]);
+    else sendSse(res, [{ type: 'response.output_text.delta', delta: 'Done.' }, completed([message('msg_2', 'Done.')], 150, 5, 120)]);
   });
   t.after(() => server.close());
   const { input, events, toolCalls } = turnInput({ account: acc, model: 'gpt-6.1', effort: 'max' });
   const result = await engine.run(input);
   assert.equal(result.stop, 'done');
   assert.equal(result.text, 'Creating it.\n\nDone.');
-  assert.deepEqual(result.usage, { inputTokens: 250, outputTokens: 25 });
+  assert.deepEqual(result.usage, { inputTokens: 250, outputTokens: 25, cachedInputTokens: 120 }, 'the cached part of the input comes along');
   assert.deepEqual(toolCalls, [{ name: 'tasks.create', args: { title: 'X' }, callId: 'call_1' }]);
   const [first, second] = server.hits('/v1/responses');
   assert.equal(first.headers.authorization, `Bearer ${KEY}`);
-  assert.equal(first.body.instructions, 'STABLE', 'the stable prompt only');
+  assert.equal(first.body.instructions, undefined, 'the stable prompt rides in the input, where it is cached');
   assert.equal(first.body.store, false);
   assert.equal(first.body.stream, true);
   assert.equal(first.body.previous_response_id, undefined);
   assert.deepEqual(first.body.include, ['reasoning.encrypted_content']);
   assert.deepEqual(first.body.reasoning, { effort: 'xhigh', summary: 'auto' });
   assert.deepEqual(first.body.tools, [{ type: 'function', name: 'tasks__create', description: 'Create a task', parameters: input.tools[0].inputSchema, strict: false }]);
-  assert.deepEqual(first.body.input, [{ role: 'user', content: [{ type: 'input_text', text: '<live>\nVOLATILE\n</live>' }, { type: 'input_text', text: 'hello' }] }], 'the live context first in the input');
-  assert.deepEqual(second.body.input.slice(1), [
+  assert.deepEqual(first.body.input, [
+    { role: 'developer', content: [{ type: 'input_text', text: 'STABLE' }] },
+    { role: 'user', content: [{ type: 'input_text', text: '<live>\nVOLATILE\n</live>' }, { type: 'input_text', text: 'hello' }] },
+  ], 'the stable prompt first, then the live context');
+  assert.deepEqual(second.body.input.slice(2), [
     reasoning, // reasoning keeps its id and encrypted content
     { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Creating it.', annotations: [] }] },
     { type: 'function_call', call_id: 'call_1', name: 'tasks__create', arguments: '{"title":"X"}' },
@@ -82,7 +85,7 @@ test('openai: failing tool and tool images go back as function_call_output + ima
   assert.equal(result.stop, 'done');
   const [first, second] = server.hits('/v1/responses');
   assert.equal(first.body.reasoning, undefined);
-  assert.deepEqual(first.body.input[0].content, [{ type: 'input_text', text: '<live>\nVOLATILE\n</live>' }, { type: 'input_image', image_url: 'data:image/png;base64,CQ==' }]);
+  assert.deepEqual(first.body.input[1].content, [{ type: 'input_text', text: '<live>\nVOLATILE\n</live>' }, { type: 'input_image', image_url: 'data:image/png;base64,CQ==' }]);
   const tail = second.body.input.slice(-3);
   assert.deepEqual(tail[0], { type: 'function_call_output', call_id: 'c_err', output: 'ERROR: disk full' });
   assert.deepEqual(tail[1], { type: 'function_call_output', call_id: 'c_img', output: 'see image\n[image image/png]' });

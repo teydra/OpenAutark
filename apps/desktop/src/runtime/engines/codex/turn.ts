@@ -266,12 +266,12 @@ export async function runCodexTurn(args: {
         const own = OWN_ITEMS[type];
         if (own) {
           const callId = str(item.id) ?? '';
-          // A web search names its query only on completion: its step is journaled then (a start already sent is ignored there).
-          const later = type === 'webSearch' && note.method === 'item/started' && !webQuery(item);
+          const started = () => { const d = own(item); emit({ type: 'tool_start', callId, name: d.name, args: d.args, own: true, ...code.nested(callId) }); };
+          const later = type === 'webSearch' && note.method === 'item/started' && !webQuery(item); // its query comes only on completion: journaled then (a start already sent is ignored there)
           if (later) emit({ type: 'status', note: 'Searching the web' });
-          else if (note.method === 'item/started') { const d = own(item); emit({ type: 'tool_start', callId, name: d.name, args: d.args, own: true, ...code.nested(callId) }); }
+          else if (note.method === 'item/started') started();
           else {
-            if (type === 'webSearch') { const d = own(item); emit({ type: 'tool_start', callId, name: d.name, args: d.args, own: true, ...code.nested(callId) }); }
+            if (type === 'webSearch') started();
             const ok = item.status === 'completed' || (type === 'webSearch' && item.status === undefined);
             const summary = type === 'commandExecution' ? `exit ${num(item.exitCode) ?? '?'}` : String(item.status ?? '');
             emit({ type: 'tool_end', callId, ok, summary, ...nativeOutput(type, item) });

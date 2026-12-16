@@ -8,18 +8,27 @@
 
 import { PAYMENT_FRAME } from '../secrets/hidden-fields.ts';
 
-/** What the page tells about one element (the fields of BrowserTargetDescription, runtime/browser/commit-classify.ts, plus the form text's fingerprint). */
+/** What the page tells about one element (runtime/browser/commit-classify.ts BrowserTargetDescription adds the step to it). */
 export interface TargetRead {
+  /** The ARIA role as in the snapshot (explicit role, else the implicit one: button, link, textbox …); for press/type the element taking the keys. */
   role?: string;
+  /** The accessible name as in the snapshot: aria-label, aria-labelledby, its label, a submit input's value, else its text. */
   name?: string;
-  /** Origin and path of the element's frame – no query or hash. */
+  /** The page's address (`location.href` of the element's frame). */
   url?: string;
+  /** An <input>'s or <button>'s `type` attribute in lower case (submit, button, image, search …); a <button> without one is "submit". */
   inputType?: string;
+  /** Whether it sits in a form: `el.form ?? el.closest('form')`, else the nearest `[role=form],[role=dialog],dialog` around it. */
   inForm?: boolean;
+  /** Whether that form or dialog holds a textarea, a contenteditable or a [role=textbox] whose `value`/`innerText` is not blank. */
   formHasText?: boolean;
+  /** Whether that form – or the page, outside a form – holds a card field (SECRET_FIELDS' cc-*, cardnumber, cvc of side-driver/page-script.ts) or a payment provider's iframe (PAYMENT_FRAME, shared/secrets/hidden-fields.ts). */
   formHasPayment?: boolean;
+  /** press/type: whether the element taking the keys is multi-line – `isContentEditable` or a <textarea>. */
   focusEditable?: boolean;
+  /** press/type in a single-line field: the name of the button Enter submits – the form's first `button:not([type]),[type=submit],[type=image]`. */
   defaultSubmitName?: string;
+  /** What the region is for: the field's placeholder, the aria-label of the form/dialog/region around it and the nearest heading's text (≤ 200 characters). */
   nearbyText?: string;
   /** SHA-256 (hex) over the text of the form's text boxes and of the field taking the keys; '' without text. */
   textHash?: string;

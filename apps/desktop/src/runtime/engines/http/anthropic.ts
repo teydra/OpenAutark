@@ -83,8 +83,10 @@ export class AnthropicEngine extends HttpEngine {
     }
     const messages: Array<Record<string, unknown>> = [{ role: 'user', content: content.length ? content : [{ type: 'text', text: '(continue)' }] }];
     const system: Array<Record<string, unknown>> = [];
-    if (input.system.stable) system.push({ type: 'text', text: input.system.stable, cache_control: { type: 'ephemeral' } });
-    const body: Record<string, unknown> = { model: input.model, max_tokens: 64_000, stream: true, system, cache_control: { type: 'ephemeral' } };
+    // 1h instead of the default 5 min: an agent woken by an event comes back minutes to an hour later, and a write
+    // costs 2x against a read at 0.1x, so the second turn on the same prompt already pays for it.
+    if (input.system.stable) system.push({ type: 'text', text: input.system.stable, cache_control: { type: 'ephemeral', ttl: '1h' } });
+    const body: Record<string, unknown> = { model: input.model, max_tokens: 64_000, stream: true, system };
     if (input.tools.length) body.tools = input.tools.map((tool) => ({ name: names.wire(tool.name), description: tool.description, input_schema: tool.inputSchema }));
     const profile = anthropicProfile(input.model);
     const temperature = anthropicTemperature(input.model, input.temperature);

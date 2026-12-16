@@ -4,6 +4,8 @@
 // and the loopback origin a local test fake may stand in for Google with.
 // Never: follows a redirect, returns or logs a remote error body, or reaches a host other than Google or loopback.
 
+import { readUpTo } from '../../shared/bytes.ts';
+
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 export const REQUEST_TIMEOUT_MS = 20_000;
 
@@ -21,20 +23,9 @@ export function loopbackOrigin(value: unknown): string | undefined {
 async function capped(response: Response, cap: number): Promise<Buffer> {
   const reader = response.body?.getReader();
   if (!reader) return Buffer.alloc(0);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > cap) { await reader.cancel(); throw new Error('oversized response'); }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks);
+  const { bytes, over } = await readUpTo(reader, cap);
+  if (over) throw new Error('oversized response');
+  return Buffer.from(bytes.buffer);
 }
 
 /**

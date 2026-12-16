@@ -9,8 +9,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { speakAs } from '../../../shared/model/voice-catalog.ts';
-import { endpointFor } from '../../engines/http/common.ts';
-import { GENERATED_MAX_BYTES, imageMime, mediaExchange, reached, unusable } from '../generate-http.ts';
+import { accountBase, GENERATED_MAX_BYTES, imageMime, mediaExchange, reached, unusable } from '../generate-http.ts';
 import type { Generated, GenerationContext, GenerationKind, GenerationRequest, GenerationTarget, MediaAdapter } from './types.ts';
 
 /** Rough USD prices of one paid call (upper ends of common list prices: over-, never under-estimated). */
@@ -53,15 +52,9 @@ async function headers(target: GenerationTarget): Promise<Record<string, string>
   return key ? { Authorization: `Bearer ${key}` } : {};
 }
 
-function base(target: GenerationTarget, what: string): string {
-  try { return endpointFor(target.account); } catch (error) {
-    throw unusable(`${error instanceof Error ? error.message : 'The account has no valid server URL.'} (${what})`);
-  }
-}
-
 async function image(request: GenerationRequest, target: GenerationTarget, ctx: GenerationContext): Promise<Generated> {
   const what = 'Image generation';
-  const url = `${base(target, what)}/images/generations`;
+  const url = `${accountBase(target, what)}/images/generations`;
   const body: Record<string, unknown> = { model: target.model, prompt: request.prompt, n: 1, ...(ALWAYS_BASE64.test(target.model) ? {} : { response_format: 'b64_json' }) };
   if (request.size && request.size !== 'auto') body.size = request.size;
   if (request.quality && request.quality !== 'auto') body.quality = request.quality;
@@ -86,7 +79,7 @@ async function speech(request: GenerationRequest, target: GenerationTarget, ctx:
   if (speechRetired(target.account.provider, target.model)) {
     throw unusable(`OpenAI turned ${target.model} off on 06.01.2027. Ask the AI to choose another speech model.`);
   }
-  const url = `${base(target, what)}/audio/speech`;
+  const url = `${accountBase(target, what)}/audio/speech`;
   const format = SPEECH_FORMATS[request.format ?? 'mp3'] ? request.format ?? 'mp3' : 'mp3';
   const body: Record<string, unknown> = { model: target.model, input: request.text ?? request.prompt, response_format: format, voice: speechVoice(target.account.provider, request.voice) };
   const auth = await headers(target);

@@ -41,6 +41,7 @@ import { refusalOf } from '../../files/delete-zones.ts';
 import { keepOld, undoTask } from '../../files/undo.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import os from 'node:os';
+import { isInside } from '../../system/paths.ts';
 
 const MAX_READ = 256 * 1024;
 const PATH = { type: 'string', minLength: 1, maxLength: 1024 };
@@ -69,12 +70,6 @@ export function resolvePath(ctx: Pick<ToolContext, 'services'>, given: string | 
 export function commandCwd(ctx: Pick<ToolContext, 'services' | 'split'>, given: string | undefined): string {
   const asked = given?.trim();
   return asked ? resolvePath(ctx, asked) : ctx.split?.cwd ?? resolvePath(ctx, undefined);
-}
-
-/** True when `target` is `root` or below it (path.relative folds case on Windows). */
-export function isInside(root: string, target: string): boolean {
-  const relative = path.relative(root, target);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
 /** The real path of `target`: of its deepest existing ancestor, plus the parts that do not exist yet. */

@@ -42,4 +42,6 @@ export interface MemoryWriteInput {
 export interface MemoryWriteResult {
   path: string;
   outcome: 'created' | 'updated' | 'unchanged';
+  /** The text an update replaced, when the text changed. */
+  replaced?: string;
 }

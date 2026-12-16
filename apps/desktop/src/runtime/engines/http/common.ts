@@ -18,6 +18,7 @@ import { ERR, tryJson } from '../shared.ts';
 import { limitFromText } from '../quota-wait.ts';
 import { contextError, type LocalServer } from './context-error.ts';
 import { SseParser } from '../../apps/client/sse.ts';
+import { readUpTo } from '../../../shared/bytes.ts';
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -249,18 +250,11 @@ async function peek(response: Response): Promise<string> {
 export async function readJson(response: Response, max = MAX_JSON): Promise<unknown> {
   if (!response.body) throw new HttpEngineError(ERR.failed('The provider returned an empty response.'));
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await readChunk(reader);
-      if (done) break;
-      size += value.byteLength;
-      if (size > max) throw new HttpEngineError(ERR.failed('The model response is too large.'));
-      chunks.push(value);
-    }
-  } finally { await reader.cancel().catch(() => {}); }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  let read: Awaited<ReturnType<typeof readUpTo>>;
+  try { read = await readUpTo(reader, max); } catch { throw new HttpEngineError({ ...LOST }); }
+  finally { await reader.cancel().catch(() => {}); }
+  if (read.over) throw new HttpEngineError(ERR.failed('The model response is too large.'));
+  try { return JSON.parse(Buffer.from(read.bytes.buffer).toString('utf8')); }
   catch { throw new HttpEngineError(ERR.failed('The provider returned an invalid response.')); }
 }
 

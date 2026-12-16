@@ -136,7 +136,7 @@ export class KnowledgeStore implements KnowledgeService {
     this.tree.write(rel, next);
     this.noteBlobs(rel);
     this.bus?.emit('knowledge.upserted', itemOfEntry({ ...next, path: rel }));
-    return { path: rel, outcome: old ? 'updated' : 'created' };
+    return { path: rel, outcome: old ? 'updated' : 'created', ...(old && old.text !== text ? { replaced: old.text } : {}) };
   }
 
   /** Where the note of this title lies in `folder` (pinned or not), else where a new one goes. */

@@ -10,8 +10,7 @@
 // raw provider body, or downloads result files (fal.ts does, without the key).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { endpointFor } from '../../engines/http/common.ts';
-import { atPhase, mediaExchange, reached, unusable } from '../generate-http.ts';
+import { accountBase, atPhase, mediaExchange, reached, unusable } from '../generate-http.ts';
 import { answerJson, keyHeader, retryOnce, sameOrigin, waitForJob } from './job.ts';
 import type { GenerationContext, GenerationTarget } from './types.ts';
 
@@ -20,12 +19,6 @@ const CANCEL_MS = 3_000;
 const SAFE_TYPE = /^[a-z][a-z_]{0,40}$/;
 
 export interface FalResult { output: Record<string, unknown>; requestId: string }
-
-function queueRoot(target: GenerationTarget, what: string): string {
-  try { return endpointFor(target.account); } catch (error) {
-    throw unusable(`${error instanceof Error ? error.message : 'The account has no valid server URL.'} (${what})`);
-  }
-}
 
 /** The submit answer's URLs, only when they stay on the queue's origin (they carry the key). */
 function jobOf(answer: Record<string, unknown>, root: string, what: string) {
@@ -39,7 +32,7 @@ function jobOf(answer: Record<string, unknown>, root: string, what: string) {
 
 /** Runs `model` with `input` and returns its output JSON (see the header). */
 export async function runFalJob(ctx: GenerationContext, target: GenerationTarget, model: string, input: Record<string, unknown>, what: string): Promise<FalResult> {
-  const root = queueRoot(target, what);
+  const root = accountBase(target, what);
   const auth = await keyHeader(target, 'Authorization', 'Key ');
   const startS = Math.max(1, Math.floor((ctx.deadlineMs - Date.now()) / 1000));
   const headers = {

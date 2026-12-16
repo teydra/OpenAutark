@@ -30,6 +30,7 @@ import { checkNetHost } from '../../files/net-hosts.ts';
 import { needBlob } from '../../devices/sync/blobs.ts';
 import { filePath } from '../../security/rpc-needs.ts';
 import { readPiece } from '../../devices/files/index.ts';
+import { isInside } from '../../system/paths.ts';
 
 const INLINE_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
 const READ_DEFAULT_BYTES = 5 * 1024 * 1024;
@@ -113,12 +114,6 @@ async function refuseExecutableMode(target: string, reveal: boolean): Promise<vo
   }
 }
 
-/** True when `target` is `root` or inside it (case-insensitive on Windows via path.relative). */
-function inside(root: string, target: string): boolean {
-  const rel = path.relative(root, target);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
-
 async function real(value: string): Promise<string> {
   try { return await realpath(value); } catch { return path.resolve(value); }
 }
@@ -130,8 +125,8 @@ async function confinedPath(services: RuntimeServices, requested: string, anywhe
   try { target = await realpath(requested); } catch { throw new WorkforceError('not_found', 'This file no longer exists.'); }
   if (anywhere) return target; // the person's own file tab, which reaches the whole PC (files-path.ts)
   const [workspace, data, accounts] = await Promise.all([real(services.paths.workspace), real(services.paths.data), real(services.paths.accounts)]);
-  if (inside(accounts, target)) throw new WorkforceError('forbidden', 'Account folders cannot be opened from here.');
-  if (!inside(workspace, target) && !inside(data, target)) throw new WorkforceError('forbidden', 'Only files in the workspace or the app data folder can be opened.');
+  if (isInside(accounts, target)) throw new WorkforceError('forbidden', 'Account folders cannot be opened from here.');
+  if (!isInside(workspace, target) && !isInside(data, target)) throw new WorkforceError('forbidden', 'Only files in the workspace or the app data folder can be opened.');
   return target;
 }
 

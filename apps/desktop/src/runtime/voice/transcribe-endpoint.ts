@@ -15,6 +15,7 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { encodeWav } from '../../shared/voice/wav.ts';
 import { hearFormat, hostDecodes, pcmOf, type HeardPcm, type HearServices } from '../media/hear-any.ts';
+import { readUpTo } from '../../shared/bytes.ts';
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -202,14 +203,7 @@ async function post(call: EndpointCall, body: FormData, signal: AbortSignal): Pr
 async function readJson(response: Response): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) throw new WorkforceError('unavailable', 'The transcription returned no answer.');
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_ANSWER_BYTES) { await reader.cancel().catch(() => undefined); throw new WorkforceError('unavailable', 'The transcription answer is too large.'); }
-    chunks.push(value);
-  }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new WorkforceError('unavailable', 'The transcription provider returned an invalid answer.'); }
+  const { bytes, over } = await readUpTo(reader, MAX_ANSWER_BYTES);
+  if (over) throw new WorkforceError('unavailable', 'The transcription answer is too large.');
+  try { return JSON.parse(Buffer.from(bytes.buffer).toString('utf8')); } catch { throw new WorkforceError('unavailable', 'The transcription provider returned an invalid answer.'); }
 }
