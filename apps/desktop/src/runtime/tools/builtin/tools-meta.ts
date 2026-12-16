@@ -157,7 +157,13 @@ export function callRefusal(ctx: ToolContext, name: string): string | undefined 
   const usable = usableSpecs(ctx, modeOf(ctx));
   if (!usable || usable.some((spec) => spec.name === name)) return undefined;
   const tool = ctx.services.tools.get(name);
-  return tool ? cannotWork(name, tool) : `Unknown tool "${name}". tools.find lists what I can use here.`;
+  return tool ? cannotWork(name, tool) : unknownTool(name, usable);
+}
+
+/** 16.12.2026 (research item 6): an unknown name with the three tools tools.find ranks closest to it. */
+export function unknownTool(name: string, specs: readonly ToolSpec[]): string {
+  const near = rankTools(specs, name, 3).map((spec) => spec.name);
+  return `Unknown tool "${name}".${near.length ? ` Closest: ${near.join(', ')}.` : ''} tools.find lists what I can use here.`;
 }
 
 function typeOf(prop: Record<string, unknown>): string {
