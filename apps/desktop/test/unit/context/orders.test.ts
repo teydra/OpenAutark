@@ -16,6 +16,7 @@ import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
 import { originalItem } from '../../../src/runtime/context/items.ts';
 import { volatileSections } from '../../../src/runtime/context/prompt-volatile.ts';
 import { volatileDelta } from '../../../src/runtime/agents/volatile-delta.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -102,6 +103,35 @@ test('the person\'s rule, correction, quote and next step stay word for word: fr
   check(text, 'restart', true);
   assert.match(text, /Round 2\./, 'the last handover too');
   assert.equal(text.split(RULE).length, 2, 'the rule comes once');
+});
+
+test('a refused compact changes nothing: a valid done id with a too-short handover leaves the line an order', async () => {
+  const h = world();
+  const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+  const rule = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: RULE });
+  h.chats.markRead(chat.id, AGENT, rule.seq);
+  await assert.rejects(compact(h.services, { done: [rule.id], handover: 'Too short.' }), /too few/, 'the agent hears the call failed');
+  assert.equal(new KvRepo(h.db).get('orders', AGENT) ?? undefined, undefined, 'no order was settled');
+  assert.equal(new KvRepo(h.db).get('fold', `${AGENT}|${MAIN_THREAD}`) ?? undefined, undefined, 'no fold was stored');
+  assert.ok(reads(h.services).includes(`${rule.id} `), 'the rule is still the person\'s word to me');
+});
+
+test('an open order stays however many newer chats and lines come after it', () => {
+  const h = world();
+  const first = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+  const rule = h.chats.send({ conversationId: first.id, authorId: HUMAN_ID, body: RULE });
+  h.chats.markRead(first.id, AGENT, rule.seq);
+  h.clock.advance(60_000);
+  // My own status lines in that chat, more than any window of its newest lines …
+  for (let n = 0; n < 320; n++) h.chats.send({ conversationId: first.id, authorId: AGENT, body: `Status ${n}.` });
+  // … and more newer chats than any window of my newest chats.
+  for (let n = 0; n < 25; n++) {
+    h.clock.advance(60_000);
+    const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+    const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: `Task ${n}: check build ${n}.` });
+    h.chats.markRead(chat.id, AGENT, line.seq);
+  }
+  assert.match(reads(h.services), new RegExp(`^${rule.id} .*${escape(RULE)}$`, 'm'), 'the old rule is still there, word for word');
 });
 
 test('the person\'s lines go to a session once: a resumed one gets the turn\'s new line, not the section again', () => {
