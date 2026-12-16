@@ -6,12 +6,23 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.61
+- Links between PCs and between phone and PC hold over long use: a failed dial of another PC always sets the next try (before, an error other than "unreachable" stopped all tries until wake, unlock or a network change); a PC that linked itself during a try no longer counts as offline with a grown wait; going back to the app during a file upload no longer cuts the link; coming back and pulling down no longer opens two links at once. Nothing from an older version has to be repaired: links are rebuilt at start.
+- Joining a company: one click picks a profile or account, no name field on either side. Local profiles: each PC chooses one before a company opens; existing companies keep their logins as profile "legacy" (.local-profile.json in the company folder).
+- An agent's Activity page shows its steps newest first; each agent appends what goes to its model to one context.md (up to 4 MB). Old last-prompt.md files in agent folders are no longer read and can be deleted. context.md and last-run.md stay on their PC and are not synced.
+- A turn that ends with its task open and nothing set to wake it gets one nudge to finish, wait or close; a task pauses after 20 automatic turns in a row or 3 turns without progress, until a person writes in it.
+- Compaction refuses a handover under 200 characters and keeps the person's latest lines word for word.
+- A person's model pick is put to the agent, which switches itself; only a dead engine is switched by the system.
+- Asks: a choice can carry a deadline (its recommended option counts when it passes) and short choices and yes/no can be answered from the phone notification.
+- Phone push waits while the person is at the PC; `shell.exec` can run a command in the background and wakes its task when it ends.
+- A member's or agent's page lists only the chats you share with them.
+- Android: "Listen for 'Hey Autark'" in Settings › General, off by default; the wake word opens dictation in the bubble, recognised on the phone.
 - Sending silently is gone for people: no "Send silently" in the Plus or Send menu, no `/silent`. Agents still send quiet lines, and `wf send --silent` in the terminal stays for scripts. Lines already queued as silent still go out silently; old silent messages keep their mark. Nothing from an older version has to be repaired.
 - The bubble is the same thing on your PC and your phone: the Autark logo instead of the old block, the same head and quick area, the same words. It keeps its size while you drag it, snaps back onto its icon in the sidebar, and is put away either there or with its ×. The right-click menu is gone. On a PC the icon shows in every company and takes the bubble over on a click or pull.
 - Calls and meetings: one path instead of several for ringing, voices, the running meeting and who speaks. Answered calls now follow your speaking speed, a second speaker no longer gets the first one's voice, and a failed answer or decline can be tried again.
 - A run you stop stays stopped, also after a power cut, and a quit of the app cannot be outlived by a running step.
 - Settings › Models is one page: nine provider tiles, compact account rows with when a plan resets, and keys that belong to a plan.
 - Phone audio in dictation says why Android asks its "screen sharing" question at every take: Android allows no shorter way, and nothing of the screen is recorded.
+- Phone: when a smaller copy of a video plays, one short line explains why and how to get the full video. Where available, "Save to phone" saves the full file and says "Saved to Downloads" on Android. The player's broken "Download" option is gone. Nothing from an older version has to be repaired.
 
 ## 0.3.60
 - An agent's profile lists its chats, and its open system prompt shows every text that acts on it.

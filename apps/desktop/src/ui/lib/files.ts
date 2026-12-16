@@ -101,9 +101,14 @@ export const PREVIEW_MAX = 8 * 1024 * 1024;
  */
 export const PHONE_FILE_MAX = 100 * 1024 * 1024;
 
+/** Bytes as whole megabytes, the number a size limit is named with. */
+export function megabytes(bytes: number): number {
+  return Math.round(bytes / (1024 * 1024));
+}
+
 /** "25.5 MB, over the 25 MB limit" – the words every refusal for size uses. */
 export function overLimit(size: number, max: number): string {
-  return `${fileSize(size)}, over the ${Math.round(max / (1024 * 1024))} MB limit`;
+  return `${fileSize(size)}, over the ${megabytes(max)} MB limit`;
 }
 
 /** A read refused for the file's size: asking again changes nothing. */
