@@ -16,18 +16,19 @@ import { FILE_ID_PROPERTY, failure, json } from '../types.ts';
 import { DATA_NOTE, mediaFileId, readableMedia } from './media-common.ts';
 import { clip, defineTool, internal } from './util.ts';
 
-export interface MarkedPart { line: string; startMs?: number; endMs?: number; region?: MediaRegion; text: string }
+/** `at`: the index of its line in the note. */
+export interface MarkedPart { at: number; startMs?: number; endMs?: number; region?: MediaRegion; text: string }
 
 const MARK = /^- (?:(\S+–\S+) )?(?:\[([\d.]+),([\d.]+),([\d.]+),([\d.]+)\] )?(.*)$/;
 
 /** The parts a note holds, in file order; other lines stay out of it. */
 export function partsIn(note: string): MarkedPart[] {
-  return note.split(/\r?\n/).flatMap((line) => {
+  return note.split(/\r?\n/).flatMap((line, at) => {
     const match = MARK.exec(line);
     if (!match) return [];
     const span = match[1] ? parseSpan(match[1]) : undefined;
     return [{
-      line, text: match[6].trim(), ...(span ? { startMs: span.startMs, endMs: span.endMs } : {}),
+      at, text: match[6].trim(), ...(span ? { startMs: span.startMs, endMs: span.endMs } : {}),
       ...(match[2] ? { region: { x: Number(match[2]), y: Number(match[3]), width: Number(match[4]), height: Number(match[5]) } } : {}),
     }];
   });
@@ -117,8 +118,7 @@ const segments = defineTool<{ fileId: string; text?: string; start?: string; end
     if (args.remove !== undefined) {
       const part = partsIn(note)[args.remove - 1];
       if (!part) return failure(`There is no part ${args.remove}.`);
-      note = note.split(/\r?\n/).filter((line) => line !== part.line).join('\n');
-      writeAtomic(noteFile, note);
+      note = note.split(/\r?\n/).filter((_, at) => at !== part.at).join('\n');
     }
     if (args.text !== undefined) {
       const startMs = msOf(args.start, 'start');
@@ -128,8 +128,9 @@ const segments = defineTool<{ fileId: string; text?: string; start?: string; end
       if (startMs === undefined && !args.region) return failure('Mark a span (start and end), a region, or both.');
       const line = partLine({ startMs, endMs, region: args.region ? regionOf(args.region, info) : undefined, text: args.text });
       note = `${(note || noteHead(info, ctx.agent.id)).trimEnd()}\n${line}\n`;
-      writeAtomic(noteFile, note);
     }
+    // Written once, after every check: a refused replacement keeps the old mark.
+    if (args.remove !== undefined || args.text !== undefined) writeAtomic(noteFile, note);
     let file: string | undefined;
     try { file = ctx.services.files?.path(info.fileId); } catch { file = undefined; }
     return json({ note: DATA_NOTE, marksFile: noteFile, parts: partsIn(note).map((part, index) => partView(part, index + 1, info, file)) });
