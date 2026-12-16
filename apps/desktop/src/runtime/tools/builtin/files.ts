@@ -329,7 +329,8 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         const parts = cut(after, change.old);
         const found = parts.length >> 1;
         if (!found) return failure(`No change: ${which}old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.${nearMatch(after, change.old)}`);
-        if (found > 1 && !change.all) return failure(`No change: ${which}old was found ${found} times in ${file}. I give a longer old that appears once, or all: true.`);
+        const lf = after.replace(/\r\n/g, '\n'), want = change.old.replace(/\r\n/g, '\n');
+        if (!change.all && lf.indexOf(want) !== lf.lastIndexOf(want)) return failure(`No change: ${which}old was found ${found > 1 ? `${found} times` : 'at two overlapping places'} in ${file}. I give a longer old that appears once, or all: true.`); // two starts, also overlapping ones
         after = parts.map((part, j) => (j % 2 ? next : part)).join('');
         replaced += found;
       }

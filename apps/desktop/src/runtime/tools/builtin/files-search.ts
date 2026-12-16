@@ -67,7 +67,7 @@ async function contentHits(file: string, needle: string, limit = LINES_PER_FILE)
   const lines = body.toString('utf8').split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].toLowerCase().includes(needle)) continue;
-    if (hits.length < limit) hits.push({ line: i + 1, text: clip(lines[i].trim(), 200) });
+    if (hits.length < limit) hits.push({ line: i + 1, text: lines[i].trim() });
     else more++;
   }
   return hits.length ? { hits, more } : undefined;
@@ -134,7 +134,7 @@ async function oneFile(ctx: ToolContext, file: string, query: string, args: Sear
   const result = await contentHits(file, query.toLowerCase(), max).catch(() => undefined);
   if (!result) return `No line of ${name} contains "${query}" (or it is not a text file up to 1 MB).`;
   const total = result.hits.length + result.more;
-  const lines = result.hits.map((hit) => `${name}:${hit.line}: ${redact(ctx, hit.text)}`);
+  const lines = result.hits.map((hit) => `${name}:${hit.line}: ${quoted(ctx, hit.text, query.toLowerCase())}`);
   return [`${total} line${total === 1 ? '' : 's'} of ${name} contain "${query}":`, ...lines, ...(result.more ? [`+${result.more} more – raise limit or read with files.read fromLine.`] : [])].join('\n');
 }
 
@@ -172,7 +172,7 @@ export async function walk(ctx: ToolContext, roots: readonly Root[], query: stri
         const result = await contentHits(full, needle, Math.min(LINES_PER_FILE, max - found.hits.length)).catch(() => undefined);
         if (!result) continue;
         const name = show(full);
-        for (const hit of result.hits) found.hits.push(`${name}:${hit.line}: ${redact(ctx, hit.text)}`);
+        for (const hit of result.hits) found.hits.push(`${name}:${hit.line}: ${quoted(ctx, hit.text, needle)}`);
         if (result.more) found.hits[found.hits.length - 1] += `\n${name}: +${result.more} more matching line${result.more === 1 ? '' : 's'} in this file (search that file with path, or read it with files.read fromLine)`; // not a hit of its own: the limit and the header count matches
       }
     }
@@ -187,8 +187,13 @@ function shown(workspace: string, file: string): string {
   return !relative.startsWith('..') && !path.isAbsolute(relative) ? relative.split(path.sep).join('/') : file;
 }
 
-function redact(ctx: ToolContext, value: string): string {
-  try { return ctx.services.secrets.redact(value); } catch { return '[line hidden: secrets could not be checked]'; }
+/** A hit line as answered: masked whole first (a cut could leave half a secret), then the 200 characters that hold the match. */
+function quoted(ctx: ToolContext, line: string, needle: string): string {
+  let safe: string;
+  try { safe = ctx.services.secrets.redact(line); } catch { return '[line hidden: secrets could not be checked]'; }
+  const at = safe.toLowerCase().indexOf(needle);
+  const from = at + needle.length > 200 ? at - Math.min(50, 200 - needle.length) : 0;
+  return `${from ? '…' : ''}${clip(safe.slice(from), 200)}`;
 }
 
 function render(ctx: ToolContext, roots: readonly Root[], found: Found, args: SearchArgs, home: string): string {
