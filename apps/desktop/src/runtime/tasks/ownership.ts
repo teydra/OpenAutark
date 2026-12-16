@@ -76,7 +76,8 @@ export class TaskOwnership implements OwnershipService {
    *   line, a give, a resume, its time – are counted; at BRAKE_TURNS, or BRAKE_SAME turns in a row that end the same way
    *   without progress, the task pauses with one line why; a line of the person in its room resumes it;
    * - the done check: a turn that ends done on an open task nothing will wake (no wait, time, watch, queued wake, open
-   *   to-do, running part or background command) wakes its owner once more – at most NUDGES times in a row without a real step in between.
+   *   to-do, running part or background command) wakes its owner once more – at most NUDGES times in a row without a real step in between;
+   *   after that it waits on the person with one line why (no silent dead end overnight).
    */
   private brakeOrNudge(id: string, input: TurnInput): void {
     const kv = new KvRepo(this.s.db);
@@ -108,7 +109,13 @@ export class TaskOwnership implements OwnershipService {
     if (input.outcome === 'done' && !woken && brake.nudges < NUDGES) {
       brake.nudges++;
       tell(this.s, agentId, { reason: 'retry', taskId: id, note: `"${excerpt(task.title, 80)}" is still open and nothing will wake me for it: I finish it, set a wait or a time on it, or close it.` });
-    } else if (input.outcome === 'done' && !woken) this.s.log?.info('done check: no more nudges', { taskId: id, nudges: brake.nudges });
+    } else if (input.outcome === 'done' && !woken) { // no silent dead end: it waits on the person, with one line why
+      kv.delete(BRAKE_NS, id);
+      this.s.log?.warn('done check: waits on the person', { taskId: id, nudges: brake.nudges });
+      this.t.update(id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: `Stuck after ${NUDGES} reminders` } }, SYSTEM_ID);
+      this.t.line(task, { type: 'note', text: `Autark set this task waiting on you: it stayed open after ${NUDGES} reminders with nothing set to wake it. A line here wakes its owner.`, details: { taskId: id, brake: true } }, SYSTEM_ID);
+      return;
+    }
     kv.set(BRAKE_NS, id, brake, now);
   }
 

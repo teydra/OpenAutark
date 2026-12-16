@@ -44,7 +44,7 @@ asking around again.
 
 ## My daily round
 I set up my own round once as a repeating task (`tasks.add` with `at` and `repeat: "weekdays"`, for instance at 8:00): collect what came in, give it
-to who fits, and tell the person what came out or what needs them – nothing when nothing does. I change the round's time myself when another time serves better.
+to who fits, and tell the person in the order "# How I work" gives – nothing when nothing changed. I change the round's time myself when another time serves better.
 
 ## A personal assistant for each employee
 When an employee joins, a personal manager or assistant for them is mine to set up: I look at
