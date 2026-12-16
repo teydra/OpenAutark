@@ -85,6 +85,21 @@ test('claude: a session id Claude Code no longer knows ends the session; other e
   assert.equal(gone.error?.details?.rebase, true);
   assert.equal(gone.session, undefined);
 
+  // 16.12.2026 (claudeissues 34120): an item the API refuses on every resume poisons the session – renewed like a lost one
+  for (const said of ['API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.41.content.1.image.source.base64.data: At least one of the image dimensions exceed max allowed size for many-image requests: 2000 pixels"}}',
+    'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.7.content.2.image.source.base64: image exceeds 5 MB maximum: 6291456 bytes > 5242880 bytes"}}',
+    'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.3.content.0: Invalid `signature` in `thinking` block"}}']) {
+    let poison = false;
+    const poisoned = claudeCli(() => poison ? ({ subtype: 'success', is_error: true, result: said }) : ({ subtype: 'success', is_error: false, result: 'Done.' }));
+    const e3 = engine(poisoned.spawn, new Map());
+    const first = await e3.run(turnInput({}).input);
+    poison = true;
+    const ended = await e3.run(turnInput({ session: first.session }).input);
+    assert.equal(ended.error?.details?.rebase, true, said);
+    assert.equal(ended.session, undefined, 'the poisoned session is not kept');
+    await e3.dispose();
+  }
+
   let failOther = false;
   const failing = claudeCli(() => failOther ? ({ subtype: 'error_during_execution', is_error: true, result: 'Something else went wrong' }) : ({ subtype: 'success', is_error: false, result: 'Done.' }));
   const e2 = engine(failing.spawn, new Map());

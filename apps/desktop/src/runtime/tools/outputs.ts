@@ -14,6 +14,7 @@ import type { ToolOutput } from './types.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { maskLinksInText } from '../../shared/secrets/secret-names.ts';
+import { visionPart, type VisionServices } from '../media/vision-image.ts';
 
 /** Text parts larger than this go to the blob store; the model gets head + reference. */
 export const MAX_TEXT_CHARS = 24_000;
@@ -76,11 +77,13 @@ export function cutText(value: string, stored?: string, here = '', max = HEAD_CH
 /** Journal entries keep only short previews (big data lives in blobs). */
 export const JOURNAL_CHARS = 2_000;
 
-export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> }, name: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
+export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> } & Partial<VisionServices>, name: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
   const blobIds: string[] = [];
   const here = deviceOf(deps.numbers); // the copy lies on this PC
   const content: ToolOutput['content'] = [];
   for (const part of output.content ?? []) {
+    // 16.12.2026: an image is bounded in pixels and bytes (media/vision-image.ts) – one too large would poison the engine's session
+    if (part.type === 'image') { content.push(deps.paths && deps.log ? await visionPart(deps as VisionServices, part) : part); continue; }
     if (part.type !== 'text') { content.push(part); continue; }
     let value = safeRedact(deps.secrets, part.text);
     const whole = WHOLE.has(output);

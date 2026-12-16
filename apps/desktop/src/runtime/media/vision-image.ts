@@ -233,6 +233,23 @@ export async function visionFile(s: VisionServices, file: string): Promise<Shown
   throw new WorkforceError('unavailable', `This image cannot be shown: ${HEADLESS}.`);
 }
 
+/**
+ * 16.12.2026: an image a tool answers with (a page screenshot, an app's picture) for a model, bounded like an attachment: as it
+ * is when it fits, else a copy (stored for the converter, queued for clean-up); a line when nothing can be shown.
+ */
+export async function visionPart(s: VisionServices, part: { mime: string; dataBase64: string }): Promise<{ type: 'image'; mime: string; dataBase64: string } | { type: 'text'; text: string }> {
+  const data = Buffer.from(part.dataBase64, 'base64');
+  const mime = visionMime(part.mime);
+  if (fitsAsIs({ mime, bytes: data.length, ...headFacts(data.subarray(0, HEADER_BYTES), mime) })) return { type: 'image', mime, dataBase64: part.dataBase64 };
+  try {
+    const ref = await s.files.put(data, `tool-image.${mime.split('/')[1] ?? 'img'}`, mime);
+    try {
+      const shown = await visionImage(s, { fileId: ref.id, mime });
+      return { type: 'image', mime: shown.mime, dataBase64: Buffer.from(shown.data).toString('base64') };
+    } finally { reclaimerOf(s.files)?.reclaim([ref.id]); }
+  } catch (error) { return { type: 'text', text: `[image omitted: ${reason(error)}]` }; }
+}
+
 /** The line a turn gets for an image it cannot be sent. */
 export function unsentLine(name: string, why: string): string {
   return `(Image "${name}" is not attached for me to see: ${why}. media.view with its stored path tries again.)`;
