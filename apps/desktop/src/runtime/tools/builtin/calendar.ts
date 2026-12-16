@@ -381,13 +381,13 @@ const meeting = defineTool<MeetingArgs>({
       if (!title) return failure('Give title.');
       const times = timesOf(args, now, tz, row);
       if (typeof times === 'string') return failure(times);
-      const notes = args.notes !== undefined ? args.notes.trim() : row.notes;
+      const notes = args.notes?.trim(); // never the row's: that is a reading copy (Outlook's preview, place + description)
       const location = args.where !== undefined ? args.where.trim() : row.meeting?.location;
       const kept = args.where !== undefined ? firstMeetingUrl(row.meeting?.location) : undefined; // a new place keeps the join link the old one held
       const base = (row.meeting?.attendees ?? []).map((one) => one.toLowerCase());
       const drop = new Set(dropped);
       const attendees = invited || dropped ? [...new Set([...base, ...(invited ?? [])])].filter((one) => !drop.has(one)) : row.meeting?.attendees;
-      const input: MeetingInput = { title, ...times, ...(notes ? { notes } : {}), ...(location ? { location } : {}), ...(attendees ? { attendees } : {}), ...((online ?? kept) ? { online: online ?? kept } : {}) }; // an empty list is sent: it takes everyone off
+      const input: MeetingInput = { title, ...times, ...(notes !== undefined ? { notes } : {}), ...(location !== undefined ? { location } : {}), ...(attendees ? { attendees } : {}), ...((online ?? kept) ? { online: online ?? kept } : {}) }; // an empty list is sent: it takes everyone off
       const changed = await sources.putMeeting(HUMAN_ID, input, { rowId: id });
       return json({ ok: true, entry: agentEntry(changed, undefined, tz), ...asked, ...(ask && !changed.meeting?.joinUrl ? { note: NO_LINK } : {}) });
     } catch (error) { return refused(error); }

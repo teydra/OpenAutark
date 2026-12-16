@@ -75,6 +75,9 @@ test('the answer: PARTSTAT set on the matching ATTENDEE only (case-insensitive),
 
 test('series are told apart', () => {
   assert.equal(isSeries(SERVER), false);
+  const zoned = SERVER.replace('BEGIN:VEVENT', 'BEGIN:VTIMEZONE\r\nTZID:Europe/Vienna\r\nBEGIN:STANDARD\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT');
+  assert.equal(isSeries(zoned), false, 'the rules of a time zone make no series');
+  assert.equal(isSeries(zoned.replace('END:VCALENDAR', 'BEGIN:VEVENT\r\nRECURRENCE-ID:20261026T120000Z\r\nEND:VEVENT\r\nEND:VCALENDAR')), true, 'any VEVENT counts');
   assert.equal(isSeries(SERVER.replace('SUMMARY:Old', 'RRULE:FREQ=DAILY\r\nSUMMARY:Old')), true);
   assert.equal(isSeries(SERVER.replace('SUMMARY:Old', 'RECURRENCE-ID:20261026T120000Z\r\nSUMMARY:Old')), true);
 });

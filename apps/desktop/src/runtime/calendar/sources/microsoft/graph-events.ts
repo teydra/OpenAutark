@@ -127,7 +127,7 @@ export function eventBody(given: MeetingInput, zone: string, meetingProvider?: s
   }
   const body: Record<string, unknown> = {
     subject: clip(input.title.trim(), MEETING_LIMITS.title),
-    body: { contentType: 'text', content: clip(input.notes ?? '', MEETING_LIMITS.notes) },
+    ...(input.notes === undefined ? {} : { body: { contentType: 'text', content: clip(input.notes, MEETING_LIMITS.notes) } }),
     isAllDay: Boolean(input.allDay),
     start: { dateTime: start, timeZone: 'UTC' },
     end: { dateTime: end, timeZone: 'UTC' },
