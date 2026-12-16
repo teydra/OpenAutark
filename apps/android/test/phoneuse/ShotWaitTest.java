@@ -262,7 +262,7 @@ public final class ShotWaitTest {
         check(captureAtSend.contains("ShotWait.deadline(") && !captureAtSend.contains("+ 650"), "a Send's capture takes its time from ShotWait, not a fixed 650 ms");
         check(captureAtSend.indexOf("ShotWait.deadline(") < captureAtSend.indexOf("endTyping();"), "the deadline starts before the keyboard is told to close");
         int cap = service.indexOf("Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard)");
-        String capture2 = service.substring(cap, service.indexOf("private boolean keyboardVisible()", cap));
+        String capture2 = service.substring(cap, service.indexOf("boolean keyboardVisible()", cap));
         check(todo.split("service\\.capture\\(", -1).length == 3, "one manual and one Send request; no outer retries");
         check(capture2.contains("onFailure(int code) { request.cancel(); done.countDown(); }")
                 && !capture2.contains("RateLimited") && !capture2.contains("deadline =") && !capture2.contains("Thread.sleep(1_100)")
