@@ -54,7 +54,7 @@ export type WaitInput = Omit<TaskWait, 'since'>;
  */
 export type TaskPatch = Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'sort' | 'widget' | 'dependsOn' | 'status' | 'private' | 'kind'>>
   & { at?: number | null; minutes?: number | null; parentId?: string | null; waitingOn?: WaitInput; fact?: string; facts?: string[] }
-  & { repeat?: string | null; watch?: TaskWatch | null }; // runtime callers: how it repeats and what it watches (null ends it)
+  & { repeat?: string | null; repeatFrom?: number; watch?: TaskWatch | null }; // runtime callers: how it repeats and what it watches (null ends it)
 
 /** What finish() takes. */
 export interface FinishInput {
@@ -189,6 +189,7 @@ export class TaskServiceImpl implements TaskService {
         if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, repeat: patch.repeat ?? undefined }; // the card shows the same word
       }
       if (patch.watch !== undefined) draft.ledger = { ...draft.ledger, watch: patch.watch ?? undefined };
+      if (draft.at !== current.at || draft.ledger.repeat !== current.ledger.repeat) draft.ledger = { ...draft.ledger, repeatFrom: patch.repeatFrom }; // a new time or word starts a new series; "Later" hands the old one on
       if (patch.status === 'waiting') {
         const wait = patch.waitingOn ?? current.waitingOn!;
         const same = current.status === 'waiting' && current.waitingOn?.on === wait.on && current.waitingOn.who === wait.who;
@@ -281,8 +282,9 @@ export class TaskServiceImpl implements TaskService {
     const now = this.s.clock.now();
     return this.emit(this.mutate(before.id, (draft) => {
       if (draft.assigneeKind === 'human') {
-        draft.at = nextRepeat(draft.ledger.repeat!, draft.ledger.repeatFrom ?? draft.at!, Math.max(now, draft.at!), dayZone(this.s));
-        delete draft.ledger.repeatFrom;
+        const from = draft.ledger.repeatFrom ?? draft.at!;
+        draft.at = nextRepeat(draft.ledger.repeat!, from, Math.max(now, draft.at!), dayZone(this.s));
+        draft.ledger.repeatFrom = draft.ledger.repeat === 'monthly' ? from : undefined; // the anchor day: 31 January is back on 31 March
         if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(draft.at).toISOString() };
       }
       draft.ledger = { ...draft.ledger, doneCount: (draft.ledger.doneCount ?? 0) + 1, movedAt: now };

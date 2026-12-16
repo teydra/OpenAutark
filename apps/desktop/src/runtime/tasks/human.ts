@@ -145,7 +145,7 @@ export class HumanTodos {
         const updated = this.t.mutate(previous.id, draft => {
           draft.widget = armed.widget; draft.title = title; draft.messageId = message.id;
           if (notes) draft.notes = notes;
-          if (armed.at !== undefined) draft.at = armed.at; // a timer's time is the to-do's
+          if (armed.at !== undefined && armed.at !== draft.at) { draft.at = armed.at; delete draft.ledger.repeatFrom; } // a timer's time is the to-do's
         });
         out.push(this.t.emit(updated));
         return;
@@ -295,8 +295,8 @@ export class HumanTodos {
     if (isFinished(task.status)) throw new WorkforceError('conflict', 'This to-do is already finished.');
     const now = s.clock.now();
     if (!Number.isFinite(until) || until < now + 60_000 || until > now + 30 * DAY_MS) throw new WorkforceError('bad_request', 'Snooze for at least a minute and at most 30 days.');
-    if (task.ledger.repeat && task.at !== undefined) this.t.mutate(id, (draft) => { draft.ledger = { ...draft.ledger, repeatFrom: draft.ledger.repeatFrom ?? task.at }; }); // the rounds keep their clock time
-    return this.t.update(id, { at: until }, HUMAN_ID);
+    const repeatFrom = task.ledger.repeat ? task.ledger.repeatFrom ?? task.at : undefined; // the rounds keep their clock time
+    return this.t.update(id, { at: until, repeatFrom }, HUMAN_ID);
   }
 
   /** "Stop repeating": the repeating to-do ends and is done. */
