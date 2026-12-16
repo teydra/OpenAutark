@@ -63,15 +63,8 @@ export function settleCrash(services: RuntimeServices, entry: RunEntry, wasOpen:
 export function abandonRun(services: RuntimeServices, entry: RunEntry): void {
   const stopKind = entry.control.stopKind;
   services.log.warn('turn did not stop after its abort; released', { agentId: entry.agentId, runId: entry.runId, stopKind });
-  let open = false;
-  try {
-    services.runs.item(entry.runId, { kind: 'note', data: { released: true, ...(stopKind ? { stopKind } : {}) }, effectStatus: 'none' });
-    const run = services.runs.get(entry.runId);
-    open = run !== undefined && (run.status === 'running' || run.status === 'queued');
-    if (open) services.runs.finish(entry.runId, { status: 'interrupted', endedAt: services.clock.now(), error: RELEASED_NOTE });
-  } catch (error) {
-    services.log.warn('released run not closed', { runId: entry.runId, error: String(error) });
-  }
+  try { services.runs.item(entry.runId, { kind: 'note', data: { released: true, ...(stopKind ? { stopKind } : {}) }, effectStatus: 'none' }); } catch { /* journal is best effort */ }
+  const open = closeOpenRun(services, entry.runId, 'interrupted', RELEASED_NOTE);
   markCut(services, entry.runId);
   if (entry.split) return; // B-057: a split lane has no bubble, groups or task – its release tells the split service (dispatch-runs.ts)
   // B-057: the groups this turn split start now – or, after the person's Stop, never (S13); its late finish finds none pending.
@@ -82,6 +75,19 @@ export function abandonRun(services: RuntimeServices, entry: RunEntry): void {
   } catch (error) {
     services.log.warn('after-turn of a released turn failed', { taskId: entry.taskId, error: String(error) });
   }
+}
+
+/** A run its own finish never closed (a crash, a release) ends here; true when it was still open. */
+export function closeOpenRun(services: RuntimeServices, runId: string, status: 'failed' | 'interrupted', error: string): boolean {
+  let open = false;
+  try {
+    const run = services.runs.get(runId);
+    open = run?.status === 'running' || run?.status === 'queued';
+    if (open) services.runs.finish(runId, { status, endedAt: services.clock.now(), error });
+  } catch (cause) {
+    services.log.warn('open run not closed', { runId, status, error: String(cause) });
+  }
+  return open;
 }
 
 /** Native calls without a result and our calls still pending become 'unknown' in the journal. */
