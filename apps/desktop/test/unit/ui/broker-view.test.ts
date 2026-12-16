@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { brokerRowView } from '../../../src/ui/settings/broker-view.ts';
 
-const PURPOSE = 'Lets agents in Trust AI mode operate the lock screen and Windows prompts';
+const PURPOSE = 'Lets Trust AI agents use the lock screen and Windows prompts';
 
 test('a missing broker shows "Broker not set up" with "Set up", whichever way it got there', () => {
   for (const why of [undefined, 'later', 'declined'] as const) {

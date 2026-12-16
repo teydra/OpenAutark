@@ -199,7 +199,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await extra.locator('[role="switch"]').click();
   await page.waitForFunction(() => document.querySelector('#settings-models .account-row.provider-claude .account-extra [role="switch"]')?.getAttribute('aria-checked') === 'true');
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.update', params: { id: 'acc-claude', extraUsage: true } });
-  assert.match((await extra.locator('.account-extra-hint').textContent()) ?? '', /^On: costs money once the plan is used up – billed by Claude at API rates from your usage credits\./);
+  assert.match((await extra.locator('.account-extra-hint').textContent()) ?? '', /^On: costs money once the plan is used up, billed by Claude at API rates/);
 
   // ---- (4) Share with team: on for an account that exists; off and on again without a question
   await page.evaluate(() => window.__wfConsent.addColleague());

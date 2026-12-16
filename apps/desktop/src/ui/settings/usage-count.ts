@@ -7,7 +7,7 @@
 /** The switch's label (Settings › General) – the Android app says the same (usage/UsageText.java). */
 export const COUNT_LABEL = 'Count my use anonymously';
 /** The hint under it. */
-export const COUNT_HINT = 'Adds 1 to an anonymous counter, at most once an hour – no ID, no content. One switch for all your devices.';
+export const COUNT_HINT = 'No ID, no content; applies to all your devices';
 
 /** What goes out, in one line (first run). */
 export const USAGE_LINE = 'Autark adds 1 to an anonymous hourly counter when this PC is used – platform and hour and, once a day, on how many of the last 7 days it was used (a number 1–7); no ID, no version, no content, and we store no IP address. Settings › General has the switch.';

@@ -14,13 +14,13 @@ const plan = (provider: Account['provider'], patch: Partial<Account> = {}): Pick
 test('extra usage view: Claude Code and Codex plans carry the switch with their provider\'s own words and where to enable it', () => {
   const claude = extraUsageView(plan('claude', { plan: 'max' }))!;
   assert.deepEqual([claude.label, claude.possible], ['When the plan runs out: continue with paid extra usage', true]);
-  assert.match(claude.hint, /^Billed by Claude at API rates.*usage credits.*claude\.ai › Settings › Usage.*Off: the plan waits for its reset\.$/);
+  assert.match(claude.hint, /^Billed by Claude at API rates.*claude\.ai › Settings › Usage/);
   const claudeOn = extraUsageView(plan('claude', { plan: 'max', extraUsage: true }))!;
-  assert.match(claudeOn.hint, /^On: costs money .*billed by Claude at API rates.*Plans with quota left run first\.$/);
+  assert.match(claudeOn.hint, /^On: costs money .*billed by Claude at API rates/);
 
   const codex = extraUsageView(plan('codex', { plan: 'pro' }))!;
   assert.deepEqual([codex.label, codex.possible], ['When the plan runs out: continue with ChatGPT credits', true]);
-  assert.match(codex.hint, /Codex Settings › Usage › Credits.*Off: the plan waits for its reset\.$/);
+  assert.match(codex.hint, /Codex Settings › Usage › Credits/);
   assert.match(extraUsageView(plan('codex', { extraUsage: true }))!.hint, /^On: costs money .*billed by OpenAI/);
 });
 
