@@ -8,7 +8,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 export type Obj = Record<string, unknown>;
 
 const isPlain = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+export const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 /** Ids are generated (`ch_…`) or imported from the legacy store (any short token, e.g. "manager"). */
 const ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 

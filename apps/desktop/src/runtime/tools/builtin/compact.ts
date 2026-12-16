@@ -50,9 +50,13 @@ const compact = defineTool<FoldChange & OrdersChange>({
       return text(`${HOW_TO_COMPACT}\n\nMy context items, oldest first:\n${rows.join('\n') || '(none yet)'}`);
     }
     const { done, replaced, ...change } = args;
-    const unknown = settleOrders(ctx.services, ctx.agent.id, { done, replaced });
     const folds = Object.keys(change).length > 0;
-    if (folds) unknown.push(...applyFold(ctx.services.db, ctx.agent.id, thread, change, items, ctx.services.clock.now()).unknown);
+    // One transaction: a fold that refuses (a too-short handover) leaves the orders as they were too – an error means nothing changed.
+    const unknown = ctx.services.db.tx(() => {
+      const wrong = settleOrders(ctx.services, ctx.agent.id, { done, replaced });
+      if (folds) wrong.push(...applyFold(ctx.services.db, ctx.agent.id, thread, change, items, ctx.services.clock.now()).unknown);
+      return wrong;
+    });
     const check = change.handover?.trim() ? ` ${HANDOVER_CHECK}` : '';
     return text(`Done.${folds ? ' My next turn starts fresh with these changes; I finish this one as usual.' : ''}${check}${unknown.length ? ` No item or line of the person of mine: ${unknown.join(', ')}.` : ''}`);
   },
