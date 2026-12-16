@@ -17,7 +17,7 @@ export const DUE_SHOW_MS = 6_000;
 const DUE_ITEMS = 5;
 
 /** A to-do that fell due now, for whom (HUMAN_ID or a colleague's per_… id). */
-export interface DueItem { who: string; title: string; body: string; taskId: string }
+export interface DueItem { who: string; title: string; body: string; taskId?: string; lead?: string } // lead: an appointment's, instead of "Due"
 
 export class DueNotices {
   /** Per person: the titles the notice open now names, and when it closes. */
@@ -38,7 +38,8 @@ export class DueNotices {
         who,
         notice: {
           kind: 'todo', tag: DUE_TAG, closeAfterMs: DUE_SHOW_MS, route: '#/tasks',
-          ...(one ? { title: `Due: ${one.title}`, body: one.body, taskId: one.taskId } : { title: `${items.length} to-dos due`, body: items.join(' · ') }),
+          ...(one ? { title: `${one.lead ?? 'Due'}: ${one.title}`, body: one.body, ...(one.taskId ? { taskId: one.taskId } : {}) }
+            : { title: `${items.length} ${mine.some((item) => item.lead) ? 'items' : 'to-dos'} due`, body: items.join(' · ') }),
         },
       });
     }

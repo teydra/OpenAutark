@@ -9,7 +9,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { SETTLE_MS, TaskTimes } from '../../../src/runtime/tasks/due.ts';
+import { SETTLE_MS, SOON_MS, TaskTimes } from '../../../src/runtime/tasks/due.ts';
+import { CalendarRepo } from '../../../src/runtime/calendar/repo.ts';
 import { nextRepeat, repeatWord } from '../../../src/shared/model/repeat.ts';
 import { watchAwayFrom } from '../../../src/runtime/devices/sync/home.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -224,4 +225,28 @@ test('repeat words and the next time', () => {
   assert.equal(nextRepeat('monthly', Date.parse('2027-01-31T09:00:00Z'), 0, 'UTC'), Date.parse('2027-02-28T09:00:00Z'));
   assert.equal(nextRepeat('30m', monday, monday + 45 * M, 'UTC'), monday + 60 * M);
   assert.deepEqual([repeatWord('Daily'), repeatWord('3d'), repeatWord('sometimes'), repeatWord({ times: ['09:00'], days: [1, 2, 3, 4, 5] })], ['daily', '3d', undefined, 'weekdays']);
+});
+
+test('an appointment of the person starting soon is noticed once; a moved one again; not the company\'s, an all-day or a declined one', () => {
+  const h = harness();
+  const watcher = watcherOf(h);
+  const calendar = new CalendarRepo(h.db);
+  const now = h.clock.now();
+  const event = (id: string, ownerId: string, extra: object = {}) => ({
+    id, ownerId, kind: 'event' as const, title: id, startAt: now + H, endAt: now + 2 * H, sourceId: 'local', setBy: 'person' as const,
+    state: 'planned' as const, createdBy: HUMAN_ID, rev: 0, createdAt: now, updatedAt: now, ...extra,
+  });
+  calendar.insert(event('Standup', HUMAN_ID));
+  calendar.insert(event('Offsite', 'company'));
+  calendar.insert(event('Holiday', HUMAN_ID, { allDay: true }));
+  calendar.insert(event('Sales', HUMAN_ID, { meeting: { response: 'declined' } }));
+  assert.equal(watcher.ring(), 0, 'still an hour ahead');
+  h.clock.advance(H - SOON_MS);
+  assert.equal(watcher.ring(), 1, 'it starts soon');
+  const note = h.notified.at(-1)!;
+  assert.match(note.title, /^Soon: Standup at \d\d:\d\d$/);
+  assert.equal(watcher.ring(), 0, 'once');
+  calendar.save({ ...calendar.get('Standup')!, startAt: now + 3 * H, endAt: now + 4 * H, rev: 1 }, 0);
+  h.clock.advance(2 * H);
+  assert.equal(watcher.ring(), 1, 'moved: noticed for its new start');
 });

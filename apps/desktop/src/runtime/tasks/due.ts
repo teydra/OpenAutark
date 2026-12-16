@@ -3,12 +3,13 @@
 //    day without a time at the start of that working day). It rings on one PC (companyHere), and after a start or a sleep it
 //    waits SETTLE_MS so that a stamp another PC set arrives first;
 //    An ask whose deadline it is takes its recommended option instead (16.12.2026, ring; its "Later" moves the deadline too);
+//  - a person's own appointment (calendar, not all day) joins the same notice SOON_MS before it starts, once per start (kv);
 //  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
 //    at once; a task that only waited for its time ('outside') opens.
 // Either way the row is stamped first (ledger.ringedAt, "handled up to"): never twice, never lost.
 // 16.12.2026: a time that passed while the PC slept or Autark was closed, handled LATE_MS or more after it, leaves a fact on the
 // task ("Ran 2 h late: the PC was asleep.") – the agent's wake says it too – so a late run is never silent.
-// Owns: those two. Never: calls a model or wakes a paused task.
+// Owns: those three. Never: calls a model or wakes a paused task.
 
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -21,7 +22,10 @@ import { companyHere, homeElsewhere } from '../devices/sync/home.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import { DueNotices, type DueItem } from '../notify/due.ts';
 import type { ClockSource, RuntimeClock } from '../wakes/clock.ts';
-import { dueText } from '../context/time.ts';
+import { clockText, dueText } from '../context/time.ts';
+import { CalendarRepo } from '../calendar/repo.ts';
+import { KvRepo } from '../store/kv.ts';
+import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import { tell } from './give.ts';
 import type { TaskServiceImpl } from './service.ts';
 
@@ -31,6 +35,10 @@ export const SETTLE_MS = 60_000;
 const RETRY_MS = 60_000;
 /** A time handled this much after it, because the PC was away, ran late (and says so). */
 export const LATE_MS = 5 * 60_000;
+/** How long before its start a person's appointment is noticed. */
+export const SOON_MS = 10 * 60_000;
+/** kv: appointment id -> the start it was noticed for (a moved one is noticed again). */
+const SOON_NS = 'calendar-soon';
 
 export type DueDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
   & Partial<Pick<RuntimeServices, 'log' | 'notifications' | 'people' | 'devices' | 'paths'>>;
@@ -50,6 +58,10 @@ export class TaskTimes implements ClockSource {
     this.s.bus.on('task.upserted', (task) => {
       if (task.at === undefined) return;
       if (task.at > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
+    });
+    this.s.bus.on('calendar.upserted', (event) => {
+      if (event.kind !== 'event') return;
+      if (event.startAt - SOON_MS > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
     });
   }
 
@@ -72,6 +84,7 @@ export class TaskTimes implements ClockSource {
       const wait = this.settling(task, at, now);
       moments.push(at > now ? at : wait ?? now + RETRY_MS);
     }
+    for (const { startAt } of this.coming(now)) moments.push(startAt - SOON_MS > now ? startAt - SOON_MS : now + RETRY_MS);
     return moments.length ? Math.min(...moments) : undefined;
   }
 
@@ -86,7 +99,29 @@ export class TaskTimes implements ClockSource {
         this.s.log?.warn('task time not handled – tried again', { taskId: task.id, error: String(error) });
       }
     }
+    this.soon(now, rings);
     for (const { who, notice } of this.notices.notices(rings, now)) tell(this.s, who, notice); // one due notice per person
+  }
+
+  /** The persons' appointments still ahead and not yet noticed; declined ones never. */
+  private coming(now: number): CalendarEvent[] {
+    if (!companyHere(this.s)) return [];
+    const kv = new KvRepo(this.s.db);
+    return new CalendarRepo(this.s.db).personalFrom(now)
+      .filter((event) => event.meeting?.response !== 'declined' && kv.get<number>(SOON_NS, event.id) !== event.startAt);
+  }
+
+  private soon(now: number, rings: DueItem[]): void {
+    for (const event of this.coming(now)) {
+      if (event.startAt - SOON_MS > now) continue;
+      try {
+        new KvRepo(this.s.db).set(SOON_NS, event.id, event.startAt, now); // stamped first, as a to-do is
+        rings.push({ who: event.ownerId, lead: 'Soon', title: `${excerpt(event.title ?? 'Appointment', 80)} at ${clockText(event.startAt, dayZone(this.s))}`,
+          body: excerpt(event.meeting?.location ?? event.notes ?? '', 160) });
+      } catch (error) {
+        this.s.log?.warn('appointment not noticed – tried again', { eventId: event.id, error: String(error) });
+      }
+    }
   }
 
   /** Tasks handled here whose time is reached (or is today's work start) and not yet handled. */
