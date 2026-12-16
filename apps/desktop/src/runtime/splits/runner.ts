@@ -5,7 +5,7 @@
 // ready parts start on their own dispatcher lanes at once (pump → dispatcher.startSplit; no global limit, at most
 // settings ai.partsAtOnce per agent (at-once.ts) – B-080: a part beyond that waits with QUEUED_TEXT as its reason, one write, cleared
 // when it starts; 'busy' or 'refused' leaves them queued until a lane frees – the dispatcher's onLaneFree calls pump
-// again). A split is marked running (attempt counted) before
+// again). A group whose task is paused gets no new part until it resumes (pumpOnce; service.watch pumps). A split is marked running (attempt counted) before
 // startSplit, so a lane that ends at once still finds it running; an answer other than 'started' puts it back.
 // A run's end (onRunEnd): done; put back without counting the attempt when it did not really run (reconcile.ts putBack)
 // or when no account could run it (SplitRunEnd.wait – it waits for one, holds.ts: the dispatcher's gate starts no lane until one can);
@@ -30,6 +30,7 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { SPLIT_LIMITS, type Split, type SplitGroup, type SplitStatus } from '../../shared/model/splits.ts';
+import { isPaused } from '../../shared/model/tasks.ts';
 import type { Dispatcher } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
@@ -156,7 +157,7 @@ export class SplitRunner {
       for (const split of list) {
         if (this.opening.has(split.id) || onLane.has(split.id)) continue;
         const group = groupOf(split.groupId);
-        if (!group || group.status !== 'running') continue;
+        if (!group || group.status !== 'running' || this.paused(group.taskId)) continue;
         if (running >= atOnce) { this.noteWaiting(split, changed); continue; }
         if (split.worktree && !this.folders.has(split.id)) { this.openFolder(split, group); running++; continue; }
         if (this.startOne(dispatcher, split) !== 'started') break; // busy or refused: this agent waits for a free lane
@@ -164,6 +165,12 @@ export class SplitRunner {
         changed.add(split.groupId);
       }
     }
+  }
+
+  /** A paused task (spend limit, brake, the person's Stop) gets no new part: its queued ones wait until it goes on. */
+  private paused(taskId: string | undefined): boolean {
+    const task = taskId ? this.core.services()?.tasks?.get(taskId) : undefined;
+    return task !== undefined && isPaused(task);
   }
 
   /** B-080: a ready part beyond its agent's parts at once says why it waits (QUEUED_TEXT) – once; a reason already set stays. */
