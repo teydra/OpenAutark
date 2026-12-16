@@ -77,7 +77,6 @@ export class CodexEngine implements Engine {
   private readonly watchers = new Map<string, Set<(limits: AccountLimits, raw: unknown) => void>>();
   private readonly lastLimits = new Map<string, unknown>();
   private readonly warming = new Map<string, Promise<void>>(); // account → its running prewarm
-  private readonly creating = new Map<string, Promise<CodexServer>>(); // B-057: account → its server being set up (concurrent first turns share it)
   private readonly modes = new Map<string, string>(); // thread id → the security mode its last turn ran under (Sicher-Runde)
   private readonly trust: ManagedSessions;
   constructor(deps: CodexEngineDeps) {
@@ -86,18 +85,8 @@ export class CodexEngine implements Engine {
     this.trust = new ManagedSessions({ engine: this, store: deps.managed, locate: (account, ref, known) => codexRollout(account.home ?? (deps.env ?? process.env).CODEX_HOME, ref, known) });
   }
 
-  /** The account's server; B-057: concurrent first calls share one setup, so a cold account never gets two app-servers. */
-  private server(account: Account): Promise<CodexServer> {
-    const known = this.servers.get(account.id);
-    if (known) return Promise.resolve(known);
-    const pending = this.creating.get(account.id);
-    if (pending) return pending;
-    const work = this.createServer(account).finally(() => this.creating.delete(account.id));
-    this.creating.set(account.id, work);
-    return work;
-  }
-
-  private async createServer(account: Account): Promise<CodexServer> {
+  /** The account's server; B-057: made before any await, so concurrent first calls share it and a cold account never gets two app-servers. */
+  private async server(account: Account): Promise<CodexServer> {
     let server = this.servers.get(account.id);
     if (!server) {
       server = new CodexServer({

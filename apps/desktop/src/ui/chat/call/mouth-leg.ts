@@ -12,6 +12,18 @@ import { audioChoice } from './audio-devices.ts';
 import type { LegAudio, LegChannel, LegPeer, LevelReader, MediaLegDeps } from './media-leg.ts';
 import type { VoiceTap } from './voice-out.ts';
 
+/** The one peer teardown of a leg, a renewed leg's old connection and a mouth: its own close is no lost voice, then channel and connection close. */
+export function closePeer(pc: LegPeer | null, channel?: LegChannel | null): void {
+  if (pc) { pc.onconnectionstatechange = null; pc.ontrack = null; }
+  try { channel?.close(); } catch { /* closed */ }
+  try { pc?.close(); } catch { /* closed */ }
+}
+
+/** Playback ends: nothing more plays on the audio element. */
+export function silence(audio: LegAudio | null): void {
+  if (audio) { audio.pause(); audio.srcObject = null; }
+}
+
 /** The agents' own voices beside a leg's shared one. */
 export class Mouths {
   private readonly legs = new Map<string, MouthLeg>();
@@ -141,12 +153,10 @@ class MouthLeg {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    if (this.pc) { this.pc.onconnectionstatechange = null; this.pc.ontrack = null; } // its close is no lost voice
-    try { this.channel?.close(); } catch { /* closed */ }
-    try { this.pc?.close(); } catch { /* closed */ }
+    closePeer(this.pc, this.channel);
     this.deaf?.stop(); // a clone holds the microphone until stopped
     this.tap?.off();
-    if (this.audio) { this.audio.pause(); this.audio.srcObject = null; }
+    silence(this.audio);
   }
 }
 
