@@ -38,7 +38,7 @@ export function stem(token: string): string {
 }
 
 /** A typed ae/oe/ue may stand for ä/ö/ü, which foldText writes a/o/u: "Mueller" also looks for "muller" (Müller). */
-function spellings(token: string): string[] {
+export function spellings(token: string): string[] {
   const plain = token.replace(/([aou])e/g, '$1');
   return plain === token ? [token] : [token, plain];
 }

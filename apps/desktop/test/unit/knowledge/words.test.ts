@@ -30,6 +30,23 @@ test('the title weighs most, scores are relative to the best kept hit, keep pick
   assert.deepEqual(index.search('Wochenplan Montag', 5), []);
 });
 
+test('a word weighs most in the title, then in the description, then in the body', () => {
+  const index = new WordIndex();
+  index.sync([doc('body', '', 'bubble'), doc('description', '', '', '1', 'bubble'), doc('title', 'bubble', '')]);
+  const hits = index.search('bubble', 3);
+  assert.deepEqual(hits.map((hit) => hit.id), ['title', 'description', 'body']);
+  assert.ok(hits[1].score > hits[2].score, `description ${hits[1].score} over body ${hits[2].score}`);
+});
+
+test('a typed ae/oe/ue finds the umlaut, under the same rules as the umlaut itself', () => {
+  const index = new WordIndex();
+  const others = Array.from({ length: 30 }, (_, n) => doc(`n${n}`, `Notiz ${n}`, 'Für die Arbeit.'));
+  index.sync([doc('mueller', 'Müller', ''), doc('run', 'Durchlauf', ''), ...others]);
+  assert.deepEqual(index.search('Mueller', 3).map((hit) => hit.id), ['mueller']);
+  assert.deepEqual(index.search('fuer Mueller', 3).map((hit) => hit.id), ['mueller'], 'most texts hold "für": "fuer" says as little');
+  assert.deepEqual(index.search('due', 3), [], '"due" is not "du", which would prefix too much');
+});
+
 test('a word most texts hold is left out; folding and stems find other forms', () => {
   const index = new WordIndex();
   index.sync([
