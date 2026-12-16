@@ -9,7 +9,8 @@ import type { EngineEvent, EngineTurnResult } from '../engines/types.ts';
 import { addCache } from '../engines/shared.ts';
 import { WAKE_NOTE_MAX, failure, localAgentTurn, type ToolContext } from '../tools/types.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
-import { hideLinks, preview, safeRedact } from '../tools/outputs.ts';
+import { JOURNAL_CHARS, hideLinks, preview, safeRedact } from '../tools/outputs.ts';
+import { boundOutput } from '../engines/output.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { turnCwd } from '../git/records.ts';
 import { accountFailure } from '../accounts/failure.ts';
@@ -175,12 +176,14 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             nativeUses.set(event.callId, use); // B-059: its tool_end says whether it ran (ok)
             // Engine-native calls carry their human line too (ours get the registry's action summary).
             const target = preview(services.secrets, step.target, 300);
-            const args = preview(services.secrets, event.args);
+            // Head and tail, JOURNAL_CHARS together: a long argument (a script, a file written) keeps its end, the journal stays bounded.
+            const whole = preview(services.secrets, event.args, Infinity);
+            const args = boundOutput(whole, JOURNAL_CHARS);
             services.runs.item(request.runId, {
               kind: 'tool_call', name: event.name, effectStatus: 'none',
               data: {
                 callId: event.callId, own: true, args,
-                ...(args.endsWith('…') ? { argsChars: argsLength(event.args) } : {}), // B-049 F9: the ledger's estimate of a cut preview (an exec script)
+                ...(args !== whole ? { argsChars: argsLength(event.args) } : {}), // B-049 F9: the ledger's estimate of a cut preview (an exec script)
                 summary: preview(services.secrets, stepText(step), 300), step: { ...step, target },
                 ...(event.title ? { title: preview(services.secrets, event.title, 200) } : {}),
                 ...(event.nested ? { nested: true, ...(event.parent ? { parent: event.parent } : {}) } : {}), // B-049 F9: a call inside a code-mode script

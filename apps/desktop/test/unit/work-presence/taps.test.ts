@@ -76,7 +76,7 @@ test('Claude Code: Edit, a long Write (cut preview), MultiEdit, NotebookEdit and
     ] } });
     for (const event of events) s.journalEvent(runId, event);
     const write = s.journal.items(runId).find((item) => item.name === 'Write');
-    assert.ok(typeof write?.data.args === 'string' && (write.data.args as string).endsWith('…'), 'the long Write arrived cut');
+    assert.ok(typeof write?.data.args === 'string' && (write.data.args as string).includes('characters cut …]'), 'the long Write arrived cut');
     assert.deepEqual(kinds(s, 'ag_bob'), ['edit nb.ipynb', 'edit src/app.ts', 'edit src/b.ts', 'read src/c.ts', 'write README.md'].sort(),
       'no guess from a shell command; our files.read (through the hub) records itself');
   } finally { s.cleanup(); }

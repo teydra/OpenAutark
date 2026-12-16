@@ -186,6 +186,29 @@ test('context.restore: a long output comes back with its head and the stored fil
   assert.equal(originalItem(services, 'ag_other', id), undefined, 'another agent’s call is not mine to restore');
 });
 
+test('context.restore: an output with two large text parts stored aside comes back with both, in order', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'restore-'));
+  const h = setup();
+  const runs = new Journal({ db: h.db, bus: recordingBus().bus, clock: h.clock });
+  const services = { ...h.services, runs, files: { path: (id: string) => path.join(dir, id) } } as unknown as RuntimeServices;
+  const part = (name: string, lines: number) => `${name}-START\n${Array.from({ length: lines }, (_, i) => `${name} line ${i + 1}`).join('\n')}\n${name}-END`;
+  writeFileSync(path.join(dir, 'blob_a'), part('A', 300));
+  writeFileSync(path.join(dir, 'blob_b'), part('B', 300));
+  writeFileSync(path.join(dir, 'blob_c'), part('C', 3000));
+  writeFileSync(path.join(dir, 'blob_d'), part('D', 3000));
+  runs.start({ id: 'run_two', agentId: AGENT, trigger: 'manual' });
+  const call = (callId: string, blobIds: string[]) => {
+    runs.item('run_two', { kind: 'tool_call', name: 'shell.exec', data: { callId, args: '{"command":"two"}' } });
+    return runs.item('run_two', { kind: 'tool_result', name: 'shell.exec', data: { callId, blobIds, output: 'cut' } }).id;
+  };
+  assert.equal(originalItem(services, AGENT, call('c1', ['blob_a', 'blob_b'])), `shell.exec {"command":"two"} → ${part('A', 300)}\n${part('B', 300)}`, 'both parts whole');
+  const big = originalItem(services, AGENT, call('c2', ['blob_c', 'blob_d'])) ?? '';
+  assert.ok(big.length < 26_000, 'bounded');
+  const at = ['C-START', 'C-END', 'D-START', 'D-END', path.join(dir, 'blob_c'), path.join(dir, 'blob_d')].map((word) => big.indexOf(JSON.stringify(word).slice(1, -1)));
+  assert.ok(at.every((i) => i >= 0), `every part's head, tail and file: ${at}`);
+  assert.ok(at[0] < at[1] && at[1] < at[2] && at[2] < at[3], 'in order');
+});
+
 test('five compactions in a row: the person\'s latest lines stay word for word, the agent\'s own do not', () => {
   const h = harness({ runs: { list: () => [], items: () => [] } as unknown as RunJournal });
   h.org.add(agent('ag_kon', 'Konrad'));
