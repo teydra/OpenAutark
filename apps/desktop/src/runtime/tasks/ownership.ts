@@ -2,7 +2,8 @@
 //  - a 'team' row gets its owner (row first, owner after – place, tasks/give.ts placeTask: the router's pick);
 //  - an archived agent's unfinished work goes to its successor (tasks/owners.ts handOver), also for rows that arrive later;
 //  - after an owner's turn on its task: the person's Stop pauses it, a cut-off turn goes on now; an outage plans nothing
-//    here – the turn's own wake went back and the dispatcher's gate holds it until an account can run it;
+//    here – the turn's own wake went back and the dispatcher's gate holds it until an account can run it; every other
+//    turn meets the brake and the done check (brakeOrNudge, 16.12.2026);
 //  - at start (recover): the tasks and chats whose turn was cut off woken, waits on finished tasks ended, the install
 //    receipt, and every open ask of an agent that has no line given its line (human.ts postAsk) – an ask always has one.
 // Where: an agent's tasks on the PC it runs on (devices/sync/home.ts).
@@ -15,6 +16,9 @@ import type { OwnershipService, RuntimeServices } from '../contracts.ts';
 import { companyHere, homeElsewhere } from '../devices/sync/home.ts';
 import { installReceipt, wakeInstaller } from '../system/install-record.ts';
 import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.ts';
+import { AUTOMATIC_REASONS } from '../agents/restart-guard.ts';
+import { isOutage } from '../agents/outages.ts';
+import { KvRepo } from '../store/kv.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';
@@ -24,6 +28,13 @@ import type { TaskServiceImpl } from './service.ts';
 
 export type TurnInput = Parameters<OwnershipService['afterTurn']>[0];
 
+/** The brake and the done check (brakeOrNudge). */
+export const BRAKE_TURNS = 20;
+export const BRAKE_SAME = 3;
+export const NUDGES = 3;
+const BRAKE_NS = 'task_brake';
+type Brake = { turns: number; same: number; last: string; nudges: number };
+
 /** Why a run the start found cut off was cut: a restart unless its error says another cause (a stall, a limit). */
 function cutCause(error: string | undefined): RestartCause {
   const cause = error ? causeOf(error) : 'restart';
@@ -31,7 +42,7 @@ function cutCause(error: string | undefined): RestartCause {
 }
 
 export type OwnershipDeps = Pick<RuntimeServices, 'tasks' | 'wakes' | 'chats' | 'clock' | 'db' | 'bus' | 'org' | 'settings'>
-  & Partial<Pick<RuntimeServices, 'log' | 'accounts' | 'catalog' | 'host' | 'runs' | 'paths' | 'notifications' | 'people' | 'devices'>>;
+  & Partial<Pick<RuntimeServices, 'log' | 'accounts' | 'catalog' | 'host' | 'runs' | 'paths' | 'notifications' | 'people' | 'devices' | 'dispatcher'>>;
 
 export class TaskOwnership implements OwnershipService {
   private readonly s: OwnershipDeps;
@@ -51,6 +62,48 @@ export class TaskOwnership implements OwnershipService {
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
     if (input.outcome === 'interrupted' && !this.s.wakes.list(input.agentId).some(w => w.taskId === task.id && w.claimedAt !== undefined)) tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: restartNote({ cause: 'cut', on: excerpt(task.title, 60) }) });
+    else if (input.outcome !== 'interrupted' && !isOutage(input.outcome)) this.brakeOrNudge(task.id, input);
+  }
+
+  /**
+   * 16.12.2026 (CEO: as simple as possible), one record per task, local to this PC:
+   * - the brake: automatic turns on a task (a retry, an unknown cause) since its last other turn – a person's or colleague's
+   *   line, a give, a resume, its time – are counted; at BRAKE_TURNS, or BRAKE_SAME turns in a row that end the same way
+   *   without progress, the task pauses with one line why; a line of the person in its room resumes it;
+   * - the done check: a turn that ends done on an open task nothing will wake (no wait, time, watch, queued wake, open
+   *   to-do or running part) wakes its owner once more – at most NUDGES times in a row without a real step in between.
+   */
+  private brakeOrNudge(id: string, input: TurnInput): void {
+    const kv = new KvRepo(this.s.db);
+    const was = kv.get<Brake>(BRAKE_NS, id);
+    const auto = !input.reason || AUTOMATIC_REASONS.has(input.reason);
+    const last = input.approach ?? '';
+    const brake: Brake = {
+      turns: auto ? (was?.turns ?? 0) + 1 : 0, last,
+      same: auto && !input.progressed && was?.last === last ? (was?.same ?? 1) + 1 : 1,
+      nudges: auto && !input.progressed ? was?.nudges ?? 0 : 0,
+    };
+    const task = this.t.repo.get(id);
+    if (!task || isFinished(task.status) || isPaused(task)) { kv.delete(BRAKE_NS, id); return; }
+    if (brake.turns >= BRAKE_TURNS || brake.same >= BRAKE_SAME) {
+      kv.delete(BRAKE_NS, id);
+      const why = brake.turns >= BRAKE_TURNS ? `${BRAKE_TURNS} automatic turns in a row` : `${BRAKE_SAME} turns in a row ended the same way without progress${last ? ` (${excerpt(last, 80)})` : ''}`;
+      this.s.log?.warn('task brake: paused', { taskId: id, turns: brake.turns, same: brake.same });
+      this.t.pause(id, SYSTEM_ID);
+      this.t.line(task, { type: 'note', text: `Autark paused this task: ${why}. A line here resumes it.`, details: { taskId: id, brake: true } }, SYSTEM_ID);
+      return;
+    }
+    const agentId = task.assigneeId!;
+    const now = this.s.clock.now();
+    const woken = task.status !== 'open' || task.ledger.watch !== undefined || (task.at !== undefined && task.at > now)
+      || this.s.wakes.list(agentId).some((w) => w.taskId === id && w.claimedAt === undefined)
+      || this.t.repo.children(id).some((step) => !isFinished(step.status))
+      || (this.s.dispatcher?.activity() ?? []).some((run) => run.agentId === agentId && run.split !== undefined);
+    if (input.outcome === 'done' && !woken && brake.nudges < NUDGES) {
+      brake.nudges++;
+      tell(this.s, agentId, { reason: 'retry', taskId: id, note: `"${excerpt(task.title, 80)}" is still open and nothing will wake me for it: I finish it, set a wait or a time on it, or close it.` });
+    } else if (input.outcome === 'done' && !woken) this.s.log?.info('done check: no more nudges', { taskId: id, nudges: brake.nudges });
+    kv.set(BRAKE_NS, id, brake, now);
   }
 
   /** At start: the cut-off turns woken, one pass; returns how many tasks go on now. */
