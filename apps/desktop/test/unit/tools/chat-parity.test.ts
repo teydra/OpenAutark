@@ -143,3 +143,28 @@ test('chat.list: the title the agent sees, the default 1:1 marked, members by na
   assert.deepEqual([row(group).title, row(group).direct], ['Launch', undefined]);
   assert.ok((row(group).members as string[]).includes(`Anna Berg (${ANNA})`));
 });
+
+test('round 39 C, D, E: chat.read from a date is the person\'s day, keeps to beforeSeq and does not reset the page', async () => {
+  const h = setup();
+  h.services.settings = { get: () => ({ profile: { name: 'Sam', timezone: 'Europe/Vienna' } }) } as never;
+  const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  h.clock.set(Date.parse('2026-10-27T00:30:00+01:00'));
+  for (const body of ['one', 'two', 'three']) h.chats.send({ conversationId: chat.id, body, authorId: HUMAN_ID, authorKind: 'human', kind: 'text' });
+  const read = async (args: Record<string, unknown>) => (await h.run('chat.read', args, h.ctx('ag_ava', chat.id))).text;
+  const seqs = async (args: Record<string, unknown>) => [...(await read(args)).matchAll(/#(\d+)\]/g)].map((match) => Number(match[1]));
+
+  // C: a date or time without a zone is the person's wall time; with one it is that instant.
+  assert.deepEqual(await seqs({ from: '2026-10-27' }), [1, 2, 3]);
+  assert.deepEqual(await seqs({ from: '2026-10-27T00:30' }), [1, 2, 3]);
+  assert.match(await read({ from: '2026-10-27T00:31' }), /^No messages from/);
+  assert.deepEqual(await seqs({ from: '2026-10-26T23:30:00Z' }), [1, 2, 3]);
+  for (const from of ['2026-02-30', '2026-13-01', '27 Oct', 'soon']) assert.match(await read({ from }), /is no date I can read/, from);
+  // D: beforeSeq bounds a forward page too.
+  assert.deepEqual(await seqs({ afterSeq: 0, beforeSeq: 3 }), [1, 2]);
+  assert.deepEqual(await seqs({ from: '2026-10-27', beforeSeq: 3 }), [1, 2]);
+  // E: the date repeated on the next page does not start over.
+  assert.deepEqual(await seqs({ from: '2026-10-27', afterSeq: 2 }), [3]);
+  // D: both limits take from the same end – a forward page cut for space keeps the oldest.
+  for (let i = 0; i < 2; i++) h.chats.send({ conversationId: chat.id, body: 'x'.repeat(6500), authorId: HUMAN_ID, authorKind: 'human', kind: 'text' });
+  assert.deepEqual(await seqs({ afterSeq: 3, beforeSeq: 6 }), [4]);
+});
