@@ -81,13 +81,14 @@
 .model-setup-tile[aria-pressed=true] { background: var(--selected); }
 .model-setup-tile[aria-busy=true] { opacity: 1; }
 .model-setup-tile-name { max-width: 100%; overflow: hidden; font-size: calc(13px * var(--ui-text, 1)); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.model-setup-tile-state { color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
+.model-setup-tile-state { min-height: 1lh; color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
 /* found logins above the tiles; "My plans" below them – both plain lists of rows */
 .model-setup-found:empty { display: none; }
 .model-setup-head { margin: 14px 0 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
 .model-setup-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .add-account-for { display: block; margin-bottom: 8px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
-.model-setup-status { min-height: 18px; margin: 0 0 8px; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
+/* the line fills its row up to the link cell: an empty line or a new text moves nothing beside it */
+.model-setup-status { flex: 1 1 0; min-width: 0; min-height: 18px; margin: 0 0 8px; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
 .model-setup-status.error { color: var(--danger); }
 .model-setup-status.ok { color: var(--success); }
 .model-setup-again { margin: 0 0 8px; } /* "Start again" under a sign-in whose wait ran out (onboarding/plan-actions.tsx) */

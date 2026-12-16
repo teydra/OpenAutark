@@ -2,7 +2,8 @@
 // 10.12.2026 (task 3.4.60): on the "too small" card (`required`) the list is what the router could run now (RPC
 // models.runnable, runtime routing/pool.ts runnableNow) and big enough; a model only a pay-per-use key runs asks "billed per
 // use – allow?" once (the paid-use switch the first-run AI card's Yes sets), then hands over to `onPicked` (the card's Retry).
-// 16.12.2026: one click everywhere – the pick goes to the agent as an ask (agents/model-ask.ts); it decides itself.
+// 16.12.2026: one click everywhere – the pick goes to the agent as an ask (agents/model-ask.ts); it decides itself. On the
+// "too small" card (`failed`: its message) the pick is set at once – a model that cannot hold the turn cannot decide.
 // Owns: opening and applying the model picker. Never: retries a failed task itself, or decides what can run.
 import { useRef, useState } from 'preact/hooks';
 import type { Agent } from '../../shared/model/org.ts';
@@ -21,7 +22,7 @@ import type { ResultOf } from '../../shared/api/methods.ts';
 /** What the router could run now; 'asking' while the answer is on its way; undefined: no answer (the catalog's word stands). */
 type Runnable = ResultOf<'models.runnable'> | 'asking' | undefined;
 
-export function AgentModelPicker(props: { agent: Agent; label: string; title?: string; className?: string; row?: boolean; required?: number; rejected?: string; onPicked?: () => void }) {
+export function AgentModelPicker(props: { agent: Agent; label: string; title?: string; className?: string; row?: boolean; required?: number; rejected?: string; failed?: string; onPicked?: () => void }) {
   const { agent, required, rejected } = props;
   const agentId = agent.id;
   const pin = agent.modelPolicy?.pin;
@@ -40,7 +41,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
       if (!(await confirm(paidPickConfirm(model.name)))) return;
       try { await updateSettings({ routing: { allowPaidFallback: true } }); } catch (error) { toastError(error, 'Could not allow paid use'); return; }
     }
-    try { await rpc.call('models.setPolicy', switchRequest(agentId, agent.modelPolicy, model?.id ?? '')); } catch (error) { toastError(error, 'Could not save the model'); return; }
+    try { await rpc.call('models.setPolicy', switchRequest(agentId, agent.modelPolicy, model?.id ?? '', props.failed)); } catch (error) { toastError(error, 'Could not save the model'); return; }
     if (required) props.onPicked?.();
   };
   // Some local models don't report a limit. Keep them selectable, after models known to fit.

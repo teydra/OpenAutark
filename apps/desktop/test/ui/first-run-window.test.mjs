@@ -290,8 +290,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   }
   await size(1280, 820);
   await page.waitForTimeout(300);
-  // The connected plan is its account row: nothing offers "ChatGPT plan" again (Settings › Models adds a second account).
-  assert.equal(await codex.count(), 0, 'no second ChatGPT plan on the card');
+  // The connected plan is its account row under My plans; its tile says Connected (a click there adds a second account).
+  assert.equal(await codex.locator('.model-setup-tile-state').textContent(), 'Connected', 'the ChatGPT tile says Connected');
   assert.deepEqual(await page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try' || method === 'accounts.login')), [], 'the sign-in sent no model turn');
   // Claude plan: a failed install says why in the same line, red; nothing moves.
   await expectStable(page, plansFrame, async () => { await claude.click(); await waitStatus(/^Installing the Claude connection… \(1–2 min\)$/); });
@@ -302,7 +302,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     await waitStatus(/^Could not install Claude Code\. Check your connection and try again\.$/);
   });
   assert.ok(await ai.locator('.model-setup-status.error').isVisible(), 'the reason is red');
-  assert.equal(await claude.getAttribute('aria-busy'), null, 'the flow ended');
+  assert.equal(await claude.getAttribute('aria-busy'), 'false', 'the flow ended');
   await shot('first-run-04g-plan-install-failed-light');
   const cardHeight = () => page.evaluate(() => document.querySelector('.first-run-card')?.getBoundingClientRect().height);
   const aiHeight = await cardHeight();

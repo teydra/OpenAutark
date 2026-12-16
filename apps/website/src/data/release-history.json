@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.59",
-    "version": "0.3.59",
-    "date": "2026-12-15",
-    "title": "Version 0.3.59",
-    "summary": "<p>Autark 0.3.59 – a simpler first setup, an English-only app, and an iPhone build that passes Apple's check again.</p><p>Changed</p><ul><li>First setup: \"Public library\" is ticked by default.</li><li>Secure mode says plainly that the AI works worse there, because it often has to stop and wait for you.</li><li>The app is English only; the language choice is gone.</li><li>The \"Import from browsers\" password button is gone. Your agents bring in browser logins themselves when a task needs them.</li></ul><p>Fixed</p><ul><li>iPhone: the TestFlight build passes Apple's check again. It is the first iPhone build with the new sync from 0.3.58.</li></ul>",
+    "tag": "v0.3.62",
+    "version": "0.3.62",
+    "date": "2026-12-16",
+    "title": "Version 0.3.62",
+    "summary": "<p>Autark 0.3.62 – tool results that survive, a context that stays cheap on long runs, cost per task, work that wakes your PC, and undo for file changes.</p><p>Fixed</p><ul><li>Links between PCs: both PCs now try again when a link closes. Before, a link that only one side saw close could stay down until a restart.</li><li>Phone: while the meeting server is unreachable, the phone connects to its PCs directly, and a half-open connection is noticed and replaced instead of hanging until a restart.</li><li>Sync: a change one device could not read is asked for again until it arrives, instead of being skipped for good.</li><li>A message you write in a busy company chat is no longer dropped as answered when many status lines follow it.</li><li>Phone: the bubble panel goes back down when Back closes the keyboard on Android 10, and page titles show in full.</li></ul><p>New</p><ul><li>Tool results that survive: an agent chains dependent shell steps so a failed step is not hidden behind the next one, a command stopped at its time limit keeps the output it had so far, a third identical failing call brings a hint to try another way, and a mistyped tool name gets the closest real names.</li><li>Cost per task: a task shows what it and its split parts used. You can set one optional limit per task (the setting ai.taskSpendUsd in settings.json, off by default); a task that passes it pauses once. Agents can check their spend with the new spend.used tool.</li><li>Scheduled work wakes your PC: on Windows, a task due while the PC sleeps wakes it (Settings › General, on by default with Start with Windows). The setting says whether your power plan allows wake timers. Work that ran late because the PC was asleep says so.</li><li>Undo for file changes: when an agent overwrites a file, the version from before the task is kept for 7 days. \"Undo file changes\" in the task's menu, or the files.undo tool, puts it back.</li><li>Mail: sign in with your Google or Microsoft account instead of an app password (Settings › Apps › Add email).</li></ul><p>Changed</p><ul><li>Long runs stay cheap: when an agent repeats the same call, only the newest output stays in its context; a long session that sat idle for over an hour starts fresh; agents get one reminder mid-turn when their context grows past the compaction size, and see the context size when they compact.</li><li>Compaction keeps the next step, its check, what blocks it and the rules, and an agent can read back any of its own earlier tool results.</li><li>Agents update their task's plan after each finished step.</li><li>Unattended runs stay quiet when nothing happened, send one notice per question, and say \"Verified\" only after a check passed.</li><li>Phone: the resting bubble hides while the app is open; the header icon brings it out.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.59-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.62-mac-universal-notarized.dmg · 305 MB",
         "href": "/get/mac"
       },
       {
@@ -37,6 +37,135 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.62",
+      "link": "https://openautark.com/changelog/#v0.3.62",
+      "published": "2026-12-16T11:06:32Z",
+      "description": "Autark 0.3.62: tool results that survive, a context that stays cheap on long runs, cost per task, work that wakes your PC, and undo for file changes. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-16",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.61",
+    "version": "0.3.61",
+    "date": "2026-12-16",
+    "title": "Version 0.3.61",
+    "summary": "<p>Autark 0.3.61 – steadier links between your PCs and phone, joining by account, and agents that finish what they start.</p><p>Fixed</p><ul><li>Links between PCs no longer stop retrying: a failed connection attempt of any kind always schedules the next one. Before, some errors stopped all retries until the PC woke, was unlocked or changed network.</li><li>A PC that reconnected by itself is no longer shown as offline, and the next reconnect is no longer delayed. This delay grew the longer the app ran.</li><li>Switching back to the app on your phone during a file upload no longer drops the connection or reloads the page.</li><li>Coming back to the app and pulling down to refresh no longer opens two connections at once, which on a slow network kept either from finishing.</li><li>A run you stop stays stopped, also after a crash or a power cut, and quitting the app ends every running step.</li><li>Agents can list the apps on Android 10 phones again (the list came back empty).</li></ul><p>New</p><ul><li>Joining a company: pick your account with one click. Nobody types a name on either side. Each PC chooses a local profile before a company opens.</li><li>Agents finish their work: a task that ends with nothing set to wake it gets one reminder to finish, wait or close, and a task pauses after 20 automatic turns or 3 turns without progress until you write in it.</li><li>Answer from the notification: short choices and yes/no questions have buttons on your phone's notification. A question can carry a deadline; if you don't answer, the recommended option counts and the agent tells you.</li><li>Model choice: when you pick another model for an agent, the agent gets your request and switches itself. Only if its engine is down does Autark switch for it. When a message failed because the model was too small, your pick applies at once.</li><li>Activity page: an agent's steps, newest first, and what it sent to its model.</li><li>\"Hey Autark\" on Android (Settings › General, off by default): the wake word opens dictation in the bubble, recognised on the phone.</li><li>Long commands can run in the background; the agent is woken when they end.</li><li>Phone videos: a short line explains smaller copies, and \"Save to phone\" saves the full file.</li></ul><p>Changed</p><ul><li>No phone notifications while you are using your PC; if the chat is still unread two minutes later, it comes to the phone.</li><li>A person's or agent's page lists only the chats you share with them.</li><li>The bubble looks and works the same on PC and phone, snaps onto its sidebar icon and has no right-click menu.</li><li>Calls: one path for ringing and voices; answered calls follow your speaking speed, and a second speaker keeps their own voice.</li><li>Settings › Models is one page with nine provider tiles. Questions and errors in Settings show in the row instead of a pop-up.</li><li>People can no longer send silently.</li><li>Compaction keeps your latest messages word for word and refuses a handover that is too short.</li><li>Simpler code: unused connection methods, timers and an old phone update server removed.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.61-mac-universal-notarized.dmg · 305 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.61",
+      "link": "https://openautark.com/changelog/#v0.3.61",
+      "published": "2026-12-16T05:17:46Z",
+      "description": "Autark 0.3.61: steadier links between your PCs and phone, joining by account, and agents that finish what they start. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-16",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.60",
+    "version": "0.3.60",
+    "date": "2026-12-15",
+    "title": "Version 0.3.60",
+    "summary": "<p>Autark 0.3.60 – profiles that list their chats, no model picker in chats, and calls from your AI.</p><p>Changed</p><ul><li>An agent's profile lists its chats, and its open system prompt shows every text that acts on it.</li><li>No model picker in chats: the agent's model decides. The AI gets short hints on when a model or effort change is worth it.</li><li>Calls: an AI can call you (or one of your devices) with a reason, in a private 1:1. The Calls tab in Settings is gone; realtime voice is under Models, Audio Port under Apps.</li><li>Fresh model data: intelligence and cost scores per effort. Connected AI command-line tools are checked for updates every 2 hours.</li><li>Parts of a split can tell their main agent at once when they finish.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.60-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.60",
+      "link": "https://openautark.com/changelog/#v0.3.60",
+      "published": "2026-12-15T12:40:25Z",
+      "description": "Autark 0.3.60: profiles that list their chats, no model picker in chats, and calls from your AI. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-15",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.59",
+    "version": "0.3.59",
+    "date": "2026-12-15",
+    "title": "Version 0.3.59",
+    "summary": "<p>Autark 0.3.59 – a simpler first setup, an English-only app, and an iPhone build that passes Apple's check again.</p><p>Changed</p><ul><li>First setup: \"Public library\" is ticked by default.</li><li>Secure mode says plainly that the AI works worse there, because it often has to stop and wait for you.</li><li>The app is English only; the language choice is gone.</li><li>The \"Import from browsers\" password button is gone. Your agents bring in browser logins themselves when a task needs them.</li></ul><p>Fixed</p><ul><li>iPhone: the TestFlight build passes Apple's check again. It is the first iPhone build with the new sync from 0.3.58.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.59-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
