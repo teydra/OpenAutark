@@ -17,7 +17,8 @@ import { accountFailure } from '../accounts/failure.ts';
 import { routeRequest } from './turn-prepare.ts';
 import { accountWatch } from './account-watch.ts';
 import { localRuntime, providerOutage } from '../engines/provider-outage.ts'; // B-059 #184
-import { StallWatch } from './stall-watch.ts';
+import { StallWatch, TOOL_CALL_FUSE } from './stall-watch.ts';
+import { FailedStreak } from '../tools/failed-calls.ts';
 import { cliUpdateNote } from '../engines/cli-update-note.ts';
 import { ReasoningLog } from './reasoning-log.ts';
 import { stepLabel, stepText } from '../../shared/text/step-label.ts';
@@ -107,6 +108,8 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const used: ToolUse[] = []; // what ran, for the progress signal (turn-types.ts effectful)
   const ourUses = new Map<string, ToolUse>(); // call id → its entry in `used` (ok arrives with the output or tool_end)
   const nativeUses = new Map<string, ToolUse>(); // B-059: engine-native call id → its entry (a failed or declined call is no activity)
+  const nativeArgs = new Map<string, unknown>(); // round 10: engine-native call id → its arguments while it runs
+  const streak = new FailedStreak(); // the registry nudges our own calls (tools/failed-calls.ts); this, the engine's
   let planSteps: string[] | undefined; // the engine's latest plan
   let planDone: number | undefined; // B-059: how many of its steps are done (an outcome when the same plan finishes more)
   // Tool boundaries for the dispatcher (an urgent interrupt waits until no call is in flight).
@@ -114,7 +117,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const countOurs = (callId: string, name?: string): ToolUse | undefined => {
     if (callId && ourCalls.has(callId)) return ourUses.get(callId);
     if (callId) ourCalls.add(callId);
-    toolCalls++;
+    if (++toolCalls > TOOL_CALL_FUSE) watch.cutFuse(toolCalls); // the turn's iteration fuse (stall-watch.ts)
     const use: ToolUse = { name: name ?? 'tool', category: name ? services.tools.get(name)?.category : undefined, native: false };
     used.push(use);
     if (callId) ourUses.set(callId, use);
@@ -170,8 +173,9 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             if (event.callId && ownCalls.has(event.callId)) break; // an engine may repeat 'running' updates of one call
             ownCalls.add(event.callId);
             if (event.managed) managedCalls.add(event.callId); // 0.3.19: the row mark (a script call on a thread without native shell)
-            toolCalls++;
+            if (++toolCalls > TOOL_CALL_FUSE) watch.cutFuse(toolCalls);
             const use: ToolUse = { name: event.name, native: true };
+            nativeArgs.set(event.callId, event.args); // the failed-call streak's key, until its tool_end
             used.push(use);
             nativeUses.set(event.callId, use); // B-059: its tool_end says whether it ran (ok)
             // Engine-native calls carry their human line too (ours get the registry's action summary).
@@ -199,6 +203,9 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
             boundary(event.callId, false);
             const native = nativeUses.get(event.callId);
             if (native) native.ok = event.ok; // B-059: a failed or declined engine-native call is no activity (turn-types.ts effectful)
+            const repeated = native && streak.note(native.name, nativeArgs.get(event.callId), event.ok); // round 10: the same failing call twice in a row
+            nativeArgs.delete(event.callId);
+            if (repeated && steer) void steer(request.runId, repeated).catch(() => false);
             // This is only Autark's projection; the engine has already handled the native result.
             // Never persist the original text when either masking step fails.
             const checked = (value: string, limit = Infinity) => {
@@ -315,6 +322,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
         watch.call(callId, true);
         try {
           const use = countOurs(callId, calledTool(name, args).name); // B-049 F4: tools.call counts as its target
+          if (callSignal.aborted) return failure('The turn was stopped; this call did not run.'); // the call that blew the fuse
           const output = await services.tools.call(name, args, toolCtx, callId);
           // Failed or refused: no progress by itself. An unknown external effect may have happened.
           if (use) use.ok = !output.isError || output.effect?.status === 'unknown';
