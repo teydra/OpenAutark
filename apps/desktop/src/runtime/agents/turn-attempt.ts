@@ -27,6 +27,7 @@ import { REQUESTED_WHY, switchText } from './switch-line.ts'; // B-083
 import { splitCwd } from './split-turn.ts'; // B-057
 import { recordTurnInput } from './interruption-context.ts';
 import { SessionStore } from './sessions.ts'; // B-080: a fresh native session bound at once
+import { compactNudge } from './compact.ts';
 import { PER_REQUEST_USAGE, keptTotal, ownCost } from './attempt-cost.ts'; // B-089, package C
 import type { ChatOutbox } from './chat-out.ts';
 
@@ -221,7 +222,13 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
           usage.inputTokens = Math.max(usage.inputTokens, event.inputTokens);
           usage.outputTokens = Math.max(usage.outputTokens, event.outputTokens);
           if (event.costUsd !== undefined) usage.costUsd = event.costUsd;
-          if (event.contextTokens !== undefined) usage.contextTokens = event.contextTokens;
+          if (event.contextTokens === undefined) break;
+          // Research 16.12.2026: a turn that grows past the size the turn start asks to compact at is told so once, while it runs.
+          if (steer && !compactNudge(usage.contextTokens ?? turn.session?.contextTokens, turn.contextWindow)) {
+            const nudge = compactNudge(event.contextTokens, turn.contextWindow);
+            if (nudge) void steer(request.runId, nudge).catch(() => false);
+          }
+          usage.contextTokens = event.contextTokens;
           break;
         case 'limits':
           guard.limits(event.limits);

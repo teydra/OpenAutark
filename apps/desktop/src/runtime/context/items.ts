@@ -1,6 +1,6 @@
 // The agent's context as a list of items (CEO 14.12.2026): the chat lines it has read or written and the tool calls of its
 // runs, oldest first. Built from what the runtime stores anyway – messages and the run journal (a long output whole in a
-// blob) – so an original is never lost; a fold (agents/compact.ts) only decides what a fresh session shows.
+// blob) – so an original is never lost (an older copy of a repeated call shows only its id); a fold (agents/compact.ts) only decides what a fresh session shows.
 // Owns: the list, an item's text and its original. Never: writes anything, another agent's items.
 
 import { readFileSync } from 'node:fs';
@@ -75,8 +75,18 @@ export function contextItems(services: RuntimeServices, agentId: string, thread:
       return [];
     }
   };
-  return [...read(() => messageItems(services, agentId, thread)), ...read(() => runItems(services, agentId, thread))]
+  const items = [...read(() => messageItems(services, agentId, thread)), ...read(() => runItems(services, agentId, thread))]
     .sort((a, b) => a.at - b.at).slice(-MAX_ITEMS);
+  // Research 16.12.2026 (Cline): a call made again with the same arguments keeps only its newest output; an older copy names its original.
+  const seen = new Set<string>();
+  for (let i = items.length - 1; i >= 0; i--) {
+    const { id, call } = items[i];
+    if (!call) continue;
+    const output = `[same call again below – restore: ${id}]`;
+    if (seen.has(`${call.name} ${call.args}`) && call.output.length > output.length) items[i] = { ...items[i], call: { ...call, output } };
+    seen.add(`${call.name} ${call.args}`);
+  }
+  return items;
 }
 
 export function itemText(services: RuntimeServices, agentId: string, item: ContextItem, whole = false): string {

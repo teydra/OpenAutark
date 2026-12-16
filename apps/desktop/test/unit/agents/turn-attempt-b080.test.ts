@@ -104,6 +104,21 @@ test('a fresh session the engine announces is bound at once with the start curso
   assert.equal(bound?.model, 'claude:claude-opus-5-5');
 });
 
+test('a turn whose context grows past the compact size is told once while it runs (research 16.12.2026)', async () => {
+  const h = setup();
+  journal(h);
+  const steered: string[] = [];
+  const routed = h.routed();
+  Object.assign(routed.engine, { steer: async (_runId: string, text: string) => { steered.push(text); return true; } });
+  h.state.script = async (input) => {
+    for (const contextTokens of [30_000, 55_000, 70_000]) input.onEvent({ type: 'usage', inputTokens: 0, outputTokens: 0, contextTokens });
+    return { text: 'ok', stop: 'done' };
+  };
+  await runAttempt(h.services, planOf(h), routed, h.request(), undefined);
+  assert.equal(steered.length, 1, 'once, at the crossing');
+  assert.match(steered[0], /compact now/);
+});
+
 test('an engine without sessions binds nothing', async () => {
   const h = setup({ sessions: false });
   journal(h);

@@ -5,7 +5,8 @@
 import type { ToolDef } from '../types.ts';
 import { text } from '../types.ts';
 import { threadKey } from '../../../shared/model/origin.ts';
-import { applyFold, HANDOVER_CHARS, HANDOVER_CHECK, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
+import { applyFold, HANDOVER_CHARS, HANDOVER_CHECK, hardLimit, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
+import { SessionStore } from '../../agents/sessions.ts';
 import { contextItems, itemText, originalItem } from '../../context/items.ts';
 import { settleOrders, type OrdersChange } from '../../context/orders.ts';
 import { defineTool, internal } from './util.ts';
@@ -47,7 +48,9 @@ const compact = defineTool<FoldChange & OrdersChange>({
         return `${item.id} · ~${Math.ceil(full.length / 4)} tokens · ${full.replace(/\s+/g, ' ').slice(0, 90)}`;
       });
       if (shown.length > LISTED) rows.unshift(`(${shown.length - LISTED} older items not listed; hideBefore the first id below takes them out too)`);
-      return text(`${HOW_TO_COMPACT}\n\nMy context items, oldest first:\n${rows.join('\n') || '(none yet)'}`);
+      const session = new SessionStore(ctx.services.db).newest(ctx.agent.id, thread);
+      const size = session?.contextTokens ? `Context: ~${Math.round(session.contextTokens / 1000)}k of ${Math.round(hardLimit(session.contextWindow) / 1000)}k tokens at my last turn's end.\n\n` : '';
+      return text(`${size}${HOW_TO_COMPACT}\n\nMy context items, oldest first:\n${rows.join('\n') || '(none yet)'}`);
     }
     const { done, replaced, ...change } = args;
     const folds = Object.keys(change).length > 0;

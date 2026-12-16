@@ -25,7 +25,10 @@ test('claude: every main-thread message_start is one model call, carried on the 
   parser.push(start('msg_2'));
   parser.push(result(12.5));
   assert.equal(parser.state.modelCalls, 2);
-  const usage = events.find((event) => event.type === 'usage');
+  const usages = events.filter((event) => event.type === 'usage');
+  // Research 16.12.2026: each main-thread request reports the context size it starts with, for the in-turn compact nudge.
+  assert.deepEqual(usages.slice(0, 2).map((event) => [event.contextTokens, event.modelCalls]), [[1_003, 1], [1_003, 2]]);
+  const usage = usages.at(-1);
   assert.ok(usage && usage.type === 'usage');
   assert.equal(usage.modelCalls, 2);
   assert.equal(usage.costUsd, 12.5, 'the session\'s running total, as reported');

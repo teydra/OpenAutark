@@ -165,3 +165,19 @@ test('the engine-reported context window is stored and renews the session past 8
   assert.deepEqual(h.notes('run_4'), [{ sessionRenewed: 'context' }]);
   assert.equal(h.binding('claude')?.ref, 'claude-s2');
 });
+
+test('a grown session that sat idle for over an hour starts fresh: its prompt cache is cold (research 16.12.2026)', async () => {
+  const h = setup();
+  h.claude.state.reply = () => ({ contextTokens: 60_000 });
+  h.send('Hello');
+  await h.turn('claude');
+  h.clock.advance(30 * 60_000);
+  h.send('Soon after');
+  await h.turn('claude');
+  assert.equal(h.claude.calls[1].session?.ref, 'claude-s1', 'within the hour: kept');
+  h.clock.advance(61 * 60_000);
+  h.send('Much later');
+  await h.turn('claude');
+  assert.equal(h.claude.calls[2].session, undefined);
+  assert.deepEqual(h.notes('run_3'), [{ sessionRenewed: 'idle' }]);
+});

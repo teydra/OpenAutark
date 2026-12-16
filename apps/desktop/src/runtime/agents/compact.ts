@@ -35,6 +35,10 @@ export function tooBig(contextTokens: number | undefined, contextWindow: number 
   return (contextTokens ?? 0) > hardLimit(contextWindow);
 }
 
+/** After an hour of quiet the engine's prompt cache is cold (research 16.12.2026): a grown session would go out again
+ *  uncached, so it starts fresh. */
+export const idle = (quietMs: number, contextTokens: number | undefined): boolean => quietMs > 3_600_000 && (contextTokens ?? 0) > NUDGE_TOKENS;
+
 /** The system's request to compact, for a session that has grown; undefined while it is small. */
 export function compactNudge(contextTokens: number | undefined, contextWindow: number | undefined): string | undefined {
   const tokens = contextTokens ?? 0;

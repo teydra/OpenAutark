@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { applyFold, compactNudge, foldPending, HANDOVER_CHECK, HARD_TOKENS, hardLimit, HOW_TO_COMPACT, markApplied, MIN_HANDOVER_CHARS, readFold, tooBig } from '../../../src/runtime/agents/compact.ts';
+import { applyFold, compactNudge, foldPending, HANDOVER_CHECK, HARD_TOKENS, hardLimit, HOW_TO_COMPACT, idle, markApplied, MIN_HANDOVER_CHARS, readFold, tooBig } from '../../../src/runtime/agents/compact.ts';
+import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { compactTools } from '../../../src/runtime/tools/builtin/compact.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { freshStart } from '../../../src/runtime/context/fresh-start.ts';
@@ -126,6 +127,37 @@ test('the item list says when older items are not listed', async () => {
     h.services.runs.item('run_1', { kind: 'tool_result', name: 'more', data: { callId: `m${i}`, output: 'x' } });
   }
   assert.match(await toolText(h.services, {}), /\(8 older items not listed; hideBefore the first id below takes them out too\)/);
+});
+
+test('a call made again with the same arguments: the older copy names its original, the newest keeps its output', () => {
+  const h = setup();
+  const long = (n: number) => `status ${n}: ${'all green, '.repeat(20)}`;
+  for (const [i, args] of [[1, '{"q":"status"}'], [2, '{"q":"other"}'], [3, '{"q":"status"}']] as const) {
+    h.services.runs.item('run_1', { kind: 'tool_call', name: 'check', data: { callId: `s${i}`, args } });
+    h.services.runs.item('run_1', { kind: 'tool_result', name: 'check', data: { callId: `s${i}`, output: long(i) } });
+    h.clock.advance(60_000);
+  }
+  const [older, other, newest] = h.items().filter((item) => item.call?.name === 'check');
+  assert.equal(older.call?.output, `[same call again below – restore: ${older.id}]`);
+  assert.equal(other.call?.output, long(2), 'other arguments: kept');
+  assert.equal(newest.call?.output, long(3));
+  assert.match(originalItem(h.services, AGENT, older.id) ?? '', /status 1: all green/, 'the original comes back');
+  assert.doesNotMatch(h.fresh(), /status 1:/);
+});
+
+test('compact without arguments starts with the context size', async () => {
+  const h = setup();
+  assert.doesNotMatch(await toolText(h.services, {}), /^Context:/, 'no session yet: no size');
+  new SessionStore(h.db).save({ agentId: AGENT, conversationId: MAIN_THREAD, engine: 'claude', ref: 's1', generation: 1, cursorSeq: 0, contextTokens: 62_000, updatedAt: h.clock.now() });
+  assert.match(await toolText(h.services, {}), /^Context: ~62k of 80k tokens/);
+});
+
+test('an idle session with a grown context starts fresh; a small or recent one is kept', () => {
+  const hour = 3_600_000;
+  assert.equal(idle(hour + 1, 60_000), true);
+  assert.equal(idle(hour + 1, 30_000), false, 'small: resuming costs little');
+  assert.equal(idle(hour - 1, 60_000), false, 'the cache is still warm');
+  assert.equal(idle(hour + 1, undefined), false);
 });
 
 test('context.restore: a long output comes back with its head and the stored file to read on in, however old its run', async () => {
