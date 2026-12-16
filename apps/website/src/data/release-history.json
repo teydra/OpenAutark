@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.62",
-    "version": "0.3.62",
+    "tag": "v0.3.63",
+    "version": "0.3.63",
     "date": "2026-12-16",
-    "title": "Version 0.3.62",
-    "summary": "<p>Autark 0.3.62 – tool results that survive, a context that stays cheap on long runs, cost per task, work that wakes your PC, and undo for file changes.</p><p>Fixed</p><ul><li>Links between PCs: both PCs now try again when a link closes. Before, a link that only one side saw close could stay down until a restart.</li><li>Phone: while the meeting server is unreachable, the phone connects to its PCs directly, and a half-open connection is noticed and replaced instead of hanging until a restart.</li><li>Sync: a change one device could not read is asked for again until it arrives, instead of being skipped for good.</li><li>A message you write in a busy company chat is no longer dropped as answered when many status lines follow it.</li><li>Phone: the bubble panel goes back down when Back closes the keyboard on Android 10, and page titles show in full.</li></ul><p>New</p><ul><li>Tool results that survive: an agent chains dependent shell steps so a failed step is not hidden behind the next one, a command stopped at its time limit keeps the output it had so far, a third identical failing call brings a hint to try another way, and a mistyped tool name gets the closest real names.</li><li>Cost per task: a task shows what it and its split parts used. You can set one optional limit per task (the setting ai.taskSpendUsd in settings.json, off by default); a task that passes it pauses once. Agents can check their spend with the new spend.used tool.</li><li>Scheduled work wakes your PC: on Windows, a task due while the PC sleeps wakes it (Settings › General, on by default with Start with Windows). The setting says whether your power plan allows wake timers. Work that ran late because the PC was asleep says so.</li><li>Undo for file changes: when an agent overwrites a file, the version from before the task is kept for 7 days. \"Undo file changes\" in the task's menu, or the files.undo tool, puts it back.</li><li>Mail: sign in with your Google or Microsoft account instead of an app password (Settings › Apps › Add email).</li></ul><p>Changed</p><ul><li>Long runs stay cheap: when an agent repeats the same call, only the newest output stays in its context; a long session that sat idle for over an hour starts fresh; agents get one reminder mid-turn when their context grows past the compaction size, and see the context size when they compact.</li><li>Compaction keeps the next step, its check, what blocks it and the rules, and an agent can read back any of its own earlier tool results.</li><li>Agents update their task's plan after each finished step.</li><li>Unattended runs stay quiet when nothing happened, send one notice per question, and say \"Verified\" only after a check passed.</li><li>Phone: the resting bubble hides while the app is open; the header icon brings it out.</li></ul>",
+    "title": "Version 0.3.63",
+    "summary": "<p>Autark 0.3.63 – phone notices you can answer, far cheaper long runs, appointment reminders on the phone, and one text per agent.</p><p>Fixed</p><ul><li>Phone notices clear when you read the chat or finish the to-do on another device, instead of staying on the phone.</li><li>A Claude session broken by a too-large image or a damaged thinking signature now heals itself instead of failing every retry.</li><li>Background commands survive a restart of Autark; an agent hears that one was interrupted and checks before running it again.</li><li>Agent shells never hang on a pager, an editor or a credential window.</li><li>A failed phone sync is tried again, and the phone starts faster: it reads its stored messages in one step instead of one by one.</li></ul><p>New</p><ul><li>Answer from the notice: a chat notice on Android has a Reply field, so you can write back without opening the app.</li><li>Appointment reminders: 10 minutes before one of your appointments, your phone shows \"Soon: &lt;appointment&gt; at &lt;time&gt;\".</li><li>Retries are visible: when a provider asks to retry, the run's status says so instead of looking stuck.</li><li>files.edit: agents change a file by replacing exact text in place, keeping line endings.</li><li>A sign-in code that arrives on your phone reaches the agent as a secret, never as plain text.</li></ul><p>Changed</p><ul><li>Far cheaper long runs: the part of the prompt that does not change now comes first, so providers can cache it (OpenAI as the first input item, Anthropic for an hour).</li><li>One text per agent: HUMAN.md is no longer part of the prompt. At the first start its text is folded into the agent's SYSTEM.md once.</li><li>Settings and onboarding hints are cut to one short sentence or none.</li><li>Notice code merged: one push payload and one list of the owner's phones, so pushes relayed through another PC carry their buttons too.</li><li>Agents keep finished work and decisions in view: a quest shows its ended to-dos with their results.</li><li>Quiet hours hold to-dos that can wait and release them as one notice when they end.</li><li>Long tool outputs keep their beginning and their end; a loop of failing tool calls is stopped by one limit for every engine.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.62-mac-universal-notarized.dmg · 305 MB",
+        "label": "Autark-0.3.63-mac-universal-notarized.dmg · 306 MB",
         "href": "/get/mac"
       },
       {
@@ -37,6 +37,49 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.63",
+      "link": "https://openautark.com/changelog/#v0.3.63",
+      "published": "2026-12-16T15:50:44Z",
+      "description": "Autark 0.3.63: phone notices you can answer, far cheaper long runs, appointment reminders on the phone, and one text per agent. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-16",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.62",
+    "version": "0.3.62",
+    "date": "2026-12-16",
+    "title": "Version 0.3.62",
+    "summary": "<p>Autark 0.3.62 – tool results that survive, a context that stays cheap on long runs, cost per task, work that wakes your PC, and undo for file changes.</p><p>Fixed</p><ul><li>Links between PCs: both PCs now try again when a link closes. Before, a link that only one side saw close could stay down until a restart.</li><li>Phone: while the meeting server is unreachable, the phone connects to its PCs directly, and a half-open connection is noticed and replaced instead of hanging until a restart.</li><li>Sync: a change one device could not read is asked for again until it arrives, instead of being skipped for good.</li><li>A message you write in a busy company chat is no longer dropped as answered when many status lines follow it.</li><li>Phone: the bubble panel goes back down when Back closes the keyboard on Android 10, and page titles show in full.</li></ul><p>New</p><ul><li>Tool results that survive: an agent chains dependent shell steps so a failed step is not hidden behind the next one, a command stopped at its time limit keeps the output it had so far, a third identical failing call brings a hint to try another way, and a mistyped tool name gets the closest real names.</li><li>Cost per task: a task shows what it and its split parts used. You can set one optional limit per task (the setting ai.taskSpendUsd in settings.json, off by default); a task that passes it pauses once. Agents can check their spend with the new spend.used tool.</li><li>Scheduled work wakes your PC: on Windows, a task due while the PC sleeps wakes it (Settings › General, on by default with Start with Windows). The setting says whether your power plan allows wake timers. Work that ran late because the PC was asleep says so.</li><li>Undo for file changes: when an agent overwrites a file, the version from before the task is kept for 7 days. \"Undo file changes\" in the task's menu, or the files.undo tool, puts it back.</li><li>Mail: sign in with your Google or Microsoft account instead of an app password (Settings › Apps › Add email).</li></ul><p>Changed</p><ul><li>Long runs stay cheap: when an agent repeats the same call, only the newest output stays in its context; a long session that sat idle for over an hour starts fresh; agents get one reminder mid-turn when their context grows past the compaction size, and see the context size when they compact.</li><li>Compaction keeps the next step, its check, what blocks it and the rules, and an agent can read back any of its own earlier tool results.</li><li>Agents update their task's plan after each finished step.</li><li>Unattended runs stay quiet when nothing happened, send one notice per question, and say \"Verified\" only after a check passed.</li><li>Phone: the resting bubble hides while the app is open; the header icon brings it out.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.62-mac-universal-notarized.dmg · 305 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
