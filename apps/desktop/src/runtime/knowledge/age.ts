@@ -7,7 +7,6 @@
 // prompts that must stay cache-stable (only volatile sections and tool results use this).
 
 import { wallOf } from '../../shared/text/when.ts';
-import { validZone } from '../context/time.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -29,11 +28,6 @@ export function ageText(then: number, now: number): string {
 /** The day of a timestamp, YYYY-MM-DD, in `zone` (the profile zone; unknown or undefined = the process zone). */
 export function dayText(at: number, zone: string | undefined): string {
   return wallOf(at, zone).date;
-}
-
-/** The weekday of a timestamp in `zone`, in English: a relative time in a person's words ("this week") needs it next to the day. */
-export function weekdayText(at: number, zone: string | undefined): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: validZone(zone), weekday: 'long' }).format(at);
 }
 
 /** "saved 2026-10-04, 3 weeks ago" – the day (in `zone`) a note was saved next to its age. */

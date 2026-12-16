@@ -30,9 +30,3 @@ export function modelShortName(id: string | undefined): string | undefined {
 export function modelSource(id: string | undefined): string | undefined {
   return id ? infoOf(id)?.source : undefined;
 }
-
-/** F05: a model's name with its source after it – "Opus 5.5 · Claude Code"; the name alone without a known source. */
-export function nameWithSource(name: string, id: string | undefined): string {
-  const source = modelSource(id);
-  return name && source ? `${name} · ${source}` : name;
-}

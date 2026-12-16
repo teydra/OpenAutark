@@ -22,8 +22,6 @@ export interface RestartLimit {
   cooldownMs: number;
 }
 
-export const DEFAULT_RESTART_LIMIT: RestartLimit = { limit: RESTART_LIMIT, windowMs: RESTART_WINDOW_MS, cooldownMs: RESTART_COOLDOWN_MS };
-
 /** A group every wake of which is an automatic restart (an empty group is none). */
 export function automaticGroup(group: Pick<WakeGroup, 'wakes'>): boolean {
   return group.wakes.length > 0 && group.wakes.every((wake) => AUTOMATIC_REASONS.has(wake.reason));

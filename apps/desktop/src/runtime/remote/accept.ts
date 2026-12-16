@@ -33,6 +33,8 @@ export interface AcceptDeps {
   addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user: number; replace?: boolean }): { deviceId: string };
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(person: NewPerson): string;
+  /** An employee's PC was accepted here: their person is in. */
+  joinedPc?(personId: string, device: { id: string; name: string }): void;
   /** The company's name as it shows (its profile). */
   companyName(): string;
   /** The device is in: one notice for the person (which device, as whose). */
@@ -69,6 +71,7 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   }
   const listed = numbers.deviceByKey(info.pub);
   if (listed && listed.user !== user) throw new WorkforceError('conflict', `${info.name} is in the devices list as ${numbers.user(listed.user)?.name ?? `user ${listed.user}`}'s device already – remove it in Settings › Devices first.`);
+  if (info.kind === 'pc' && relation.personId) deps.joinedPc?.(relation.personId, { id: info.id, name: info.name }); // a phone's pairing marks it itself (pwa/service.ts)
   const grant = grantFor(deps, info.pub, ref);
   deps.linked?.({
     title: `${info.name} is now in the company`,

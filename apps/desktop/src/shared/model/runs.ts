@@ -122,11 +122,6 @@ export function runsFor(active: readonly AgentActivity[], chatId: string): Agent
   return active.filter((run) => run.chats?.includes(chatId)).sort((a, b) => a.startedAt - b.startedAt);
 }
 
-/** Addition (RT2): `Run.route.by` of a turn that the agent's own model.set request shaped (its
- * model or effort). The return rule skips such runs, so a request holds for one step – or for
- * the turns of its task until the task is done – and routing then returns to the choice before. */
-export const ROUTE_BY_REQUEST = 'request';
-
 /**
  * B-089 (11.11.2026): where a turn's effort came from (routing/previous.ts startEffortBy) – the agent's own request, the
  * agent's fixed effort, the previous turn's kept effort, or the default (policy or category; an older run may hold 'chat'). Stored as runs.route.effortBy, carried on the route as RouteDecision.effortBy.

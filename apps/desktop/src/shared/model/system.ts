@@ -216,7 +216,6 @@ export interface FileRef {
   durationMs?: number;
 }
 
-export type FeedbackKind = 'bug' | 'idea' | 'change' | 'praise';
 export interface UpdateState {
   status: 'development' | 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'current' | 'error';
   version: string;

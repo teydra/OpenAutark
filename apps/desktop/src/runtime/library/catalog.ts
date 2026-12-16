@@ -14,7 +14,7 @@
 // 04.12.2026 (owner asked about 100,000 skills): the catalogue is a release asset built once a day and named by its meta's
 // sha256, which is kept where the ETag was; no If-None-Match. The stored columns did not change, so no schema bump.
 
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import { Db } from '../db/database.ts';
@@ -158,9 +158,6 @@ function start(handle: Handle): Promise<SyncResult> {
   return run;
 }
 
-/** The open catalogue of this data folder, when it is open (a prompt may ask without opening). */
-export const catalogIfOpen = (services: Services): boolean => handles.has(fileOf(services));
-
 /** Opens the catalogue (the file is made at the first call) and, when the last sync is older than 24 hours, starts one in the background. */
 export function openCatalogFile(services: Services): Handle {
   const file = fileOf(services);
@@ -277,19 +274,4 @@ export function repoSizes(services: Services, repos: readonly string[]): Map<str
   return new Map(rows.map((row) => [row.repo, Number(row.n)]));
 }
 
-/**
- * How much each word says in this catalogue (06.12.2026, find's order among the hits that pass its bar): log(rows ÷ entries
- * that carry it, as a word or a word's start, like the search) – "app" says little, "electron" much. A word no entry carries
- * weighs as one carried once. A local read.
- */
-export function wordWeights(services: Services, words: readonly string[]): number[] {
-  const { db } = openCatalogFile(services);
-  const rows = Math.max(1, rowCount(db));
-  return words.map((word) => {
-    const n = Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM catalog_fts WHERE catalog_fts MATCH ?', [`"${word.replace(/"/g, '')}"${word.length >= 3 ? '*' : ''}`])?.n ?? 0);
-    return Math.log((rows + 1) / (Math.min(n, rows) + 1)) + 0.01;
-  });
-}
-
 export const catalogFileOf = fileOf;
-export const catalogFileExists = (services: Services): boolean => existsSync(fileOf(services));

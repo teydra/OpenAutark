@@ -109,10 +109,6 @@ export class RunRepo {
     );
   }
 
-  listByStatus(status: Run['status']): Run[] {
-    return this.db.all('SELECT * FROM runs WHERE status = ?', [status]).map(toRun);
-  }
-
   /** Only a successful fresh INSERT can reach capture. The write transaction orders both statements
    * strictly, even if the clock stands still or moves backwards. */
   create(run: Run, candidate?: RunInitiatorCandidate): boolean {

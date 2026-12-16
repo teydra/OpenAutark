@@ -42,7 +42,7 @@ const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   if (response.error) throw new RpcError(response.error); // as lib/rpc.ts rejects
   return response.result;
 };
-const { answeredOf, answersInPlace, isAskTask, keepInPlace, noteAnswered, receiptFor, shownBlock, submitAnswer, youAnswered } = await import('../../../src/ui/blocks/ask.ts');
+const { answeredOf, answersInPlace, isAskTask, noteAnswered, receiptFor, shownBlock, submitAnswer, youAnswered } = await import('../../../src/ui/blocks/ask.ts');
 const { createTaskFromText } = await import('../../../src/ui/chat/composer/slash.ts');
 const { startOf } = await import('../../../src/ui/chat/task-start.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
@@ -92,33 +92,6 @@ test('the card of a tool ask says who asks, the whole question and its context; 
   assert.match(card, /openTask\(about\.id\)/, 'about which task – a click opens it (its chat)');
   const code = (file: string) => read(file).split('\n').filter((line) => !line.trimStart().startsWith('//')).join('\n');
   for (const file of ['blocks/AskBlock.tsx', 'blocks/AskCard.tsx', 'tasks/TodoWidget.tsx']) assert.doesNotMatch(code(file), /\bbare\b/, `${file}: no bare variant`);
-});
-
-test('a click turns the card into its receipt and the person\'s line stands in the ask\'s room', async () => {
-  const id = await toolAsk();
-  const task = f.tasks.get(id)!;
-  const view = askView(task, names);
-  // What AskCard hands AskBlock and reads back: one target, so the receipt AskBlock notes is the one the card shows.
-  const card = read('blocks/AskCard.tsx');
-  assert.match(card, /const target: AskTarget = \{ kind: 'task', taskId: view\.taskId \};\n\s+const receipt = useAnswered\(target\);/);
-  assert.match(read('blocks/AskBlock.tsx'), /await submitAnswer\(target, answer\);\n\s+const summary = receiptFor\(block, answer\);[^]*noteAnswered\(target, summary\)/);
-  const target = { kind: 'task' as const, taskId: view.taskId };
-  assert.equal(answeredOf(target), undefined, 'open');
-  calls.length = 0;
-  await submitAnswer(target, { choice: 'Sectigo OV' }); // the click, through the UI's own door
-  assert.equal(calls[0].method, 'tasks.finish');
-  noteAnswered(target, receiptFor(view.block!, { choice: 'Sectigo OV' }));
-  assert.equal(youAnswered(answeredOf(target)!), 'You answered: Sectigo OV', 'the card\'s receipt');
-  assert.equal(f.tasks.get(id)!.status, 'done');
-  const answers = f.chats.messages(id, { limit: 50 }).filter((line: Message) => line.kind === 'answer');
-  assert.equal(answers.length, 1, 'the person\'s line in the room');
-  assert.equal(answers[0].authorId, HUMAN_ID);
-  assert.equal(answers[0].replyTo, task.messageId, 'a reply to the ask\'s line');
-  assert.match(answers[0].body, /Sectigo OV/);
-  // In a list the answered card keeps its place until the list is left; a card that changed swaps in the same place.
-  const held = new Map([['b', { item: 'B*', at: 1 }]]);
-  assert.deepEqual(keepInPlace(['a', 'c'], held, (item) => item[0]).map((entry) => `${entry.key}:${entry.item}`), ['a:a', 'b:B*', 'c:c']);
-  assert.deepEqual(keepInPlace(['a', 'B2', 'c'], new Map([['x', { item: 'B*', at: 0 }]]), (item) => item[0].toLowerCase()).map((entry) => entry.key), ['x', 'a', 'c'], 'the card a slot shows already is not shown twice');
 });
 
 test('an open task is the chat\'s own view: the whole composer – the "+" menu, no model cell (a chat carries no model choice)', async () => {

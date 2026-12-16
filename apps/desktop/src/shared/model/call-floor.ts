@@ -9,7 +9,6 @@
 
 /** What an agent shows now – derived on read (calls/floor), never stored. Highest first. */
 export type FloorSignal = 'speaking' | 'next' | 'wants' | 'listening';
-export const FLOOR_SIGNAL_ORDER: readonly FloorSignal[] = ['speaking', 'next', 'wants', 'listening'];
 
 /** An agent's place in line: a wish to speak from the listener pass, or a turn the person asked for by name. One per agent. */
 export interface FloorBid {

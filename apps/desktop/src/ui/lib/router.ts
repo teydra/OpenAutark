@@ -8,7 +8,7 @@
 // ?task= still opens it), `date` the calendar's day (none: today), `owner` narrows "AI at work" to one agent (an agent's
 // "All tasks"). Any other address opens the Tasks page.
 // 'chats' is the phone list view; on desktop it shows the last chat or the empty main slot. F11 16.11.2026: an agent's
-// `work` page – what it does now, its active tasks and its log. An in-app `<a href="#/…">` navigates through routeLink.
+// `work` page – what it does now, its active tasks and its log.
 // '#/chat/<id>?call=1' (owner 18.11.2026, the floating to-do button) also asks for that chat's call (callRequest);
 // '#/chat/<id>?answer=<callId>&autoAudio=1' (the Android app's Accept, 07.12.2026) answers that call (answerRequest).
 // A chat route to a task's room ('#/chat/<task id>' – a search hit, a notification tap) opens the task, its one address
@@ -165,14 +165,6 @@ export function fromGroupInfo(current: Route): boolean {
 export function canGoBack(): boolean {
   const state = typeof history === 'undefined' ? null : (history.state as Record<string, unknown> | null | undefined);
   return !!state && (state[PUSHED] === true || state['autark-layer'] === true);
-}
-
-/**
- * Props of an in-app link, `<a {...routeLink(next)}>`: its '#/…' href, and a click that navigate()s
- * instead of the browser following the URL.
- */
-export function routeLink(next: Route): { href: string; onClick: (event: Event) => void } {
-  return { href: formatRoute(next), onClick: (event) => { event.preventDefault(); navigate(next); } };
 }
 
 /** Removal can finish on the profile or after Back has already opened Settings. */

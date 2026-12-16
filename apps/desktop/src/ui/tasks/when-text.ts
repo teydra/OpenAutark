@@ -97,15 +97,6 @@ export function noteWhenText(at: number, now: number, zone?: string): string {
   return whenOf({ at, minutes: 1 }, now, zone)?.text ?? clockText(at, zone);
 }
 
-/** "30 min", "1 h", "1 h 30 min". */
-export function minutesText(minutes: number): string {
-  const total = Math.max(0, Math.round(minutes));
-  const hours = Math.floor(total / 60);
-  const rest = total % 60;
-  if (!hours) return `${rest} min`;
-  return rest ? `${hours} h ${rest} min` : `${hours} h`;
-}
-
 /** Dictated words after the typed text: one space between; either may be empty. */
 export function joinSaid(text: string, said: string): string {
   const head = text.trimEnd();

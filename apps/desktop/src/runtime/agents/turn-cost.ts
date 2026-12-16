@@ -6,8 +6,7 @@
 // booked as the agent's 'tokens' spend, the cost basis and a plan's notional list-price cost are stored on the run (store/run-cost.ts).
 // B-089 (11.11.2026: what a run costs, written down): runTokens gives the finish the run's cached input and model calls;
 // package C (17.11.2026) its cache writes too. An engine that reports a session's running total (Claude Code) gets the
-// turn's own cost from turnOwnCost (agents/attempt-cost.ts ownCost applies it); notionalOf prices tokens alone at list price (the
-// one-time repair of bridge/cost-1117.ts).
+// turn's own cost from turnOwnCost (agents/attempt-cost.ts ownCost applies it).
 // Owns: the attempt split, the price lookups, the turn's own share of a running total and the booking.
 // Never: books a plan's or a local model's cost, invents a price, or fails the turn (a lookup or
 // write that fails is logged; without the failover note the whole turn counts on its account).
@@ -73,11 +72,6 @@ export function runTokens(attempt: Pick<AttemptResult, 'usage' | 'lastUsage' | '
  */
 export function turnOwnCost(total: number, kept: number | undefined): number {
   return kept !== undefined && total >= kept ? Math.round((total - kept) * 1e6) / 1e6 : total;
-}
-
-/** Package C: the list-price cost of `usage` on `modelId`, as a plan turn's notional cost (undefined: no price known). */
-export function notionalOf(services: Pick<RuntimeServices, 'catalog'>, priors: Priors, modelId: string, usage: TokenUsage): number | undefined {
-  return priceAttempt(services, priors, undefined, modelId, usage).notionalUsd;
 }
 
 /** Stores the basis and notional cost on the run (before runs.finish, so its event can carry them). */

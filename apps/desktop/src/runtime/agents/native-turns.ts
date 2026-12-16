@@ -41,13 +41,3 @@ export function turnsOn(db: Db, key: TurnKey, ref: string): NativeTurn[] {
     return stored?.ref === ref ? stored.turns : [];
   } catch { return []; }
 }
-
-/** After a revert of `ref` before `turn`: that turn and every later one are gone from the session. */
-export function keepTurnsBefore(db: Db, key: TurnKey, ref: string, turn: string, at: number): void {
-  try {
-    const turns = turnsOn(db, key, ref);
-    const cut = turns.findIndex((entry) => entry.turn === turn);
-    if (cut < 0) return;
-    new KvRepo(db).set(NATIVE_TURNS_NS, keyOf(key), { ref, turns: turns.slice(0, cut) }, at);
-  } catch { /* bookkeeping only */ }
-}

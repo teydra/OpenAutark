@@ -85,18 +85,6 @@ export interface PersonAudit {
   details: Record<string, unknown>;
 }
 
-/** Team › People › a person › Chats: what the owner as admin may see of a person's chats – no messages. */
-export interface PersonChat {
-  id: string;
-  title: string;
-  /** Member display names (people and agents). */
-  members: string[];
-  /** The owner is a member (the owner's own chat list shows it). */
-  withOwner: boolean;
-  /** The person is no longer a member (a people's chat they left or lost with their access; the owner may take it over by joining). */
-  left?: boolean;
-}
-
 /** In a person's session the CEO's member id (`human` there means the caller). */
 export const OWNER_ALIAS = 'owner';
 const PERSON_ID = /^per_[0-9a-z]{8,40}$/;

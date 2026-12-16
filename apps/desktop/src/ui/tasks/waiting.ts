@@ -5,8 +5,7 @@
 // Owns: those texts and the Resume rule (unit-tested in test/unit/ui/task-waiting.test.ts).
 // Never: imports the store, rpc or the DOM – names come in from the caller.
 
-import { stuckOf } from '../../shared/model/task-stuck.ts';
-import { isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isPaused, type TaskView } from '../../shared/model/tasks.ts';
 import { wallOf } from '../../shared/text/when.ts';
 import { listTime, plainPreview, time } from '../lib/format.ts';
 import { clockText, dateText } from './when-text.ts';
@@ -21,15 +20,6 @@ export function sinceText(ms: number, now: number, zone?: string, today = true):
   const day = wallOf(ms, zone).date;
   const clock = zone ? clockText(ms, zone) : time(ms); // the person's zone where the caller has it, else the device's
   return today && day === wallOf(now, zone).date ? clock : `${dateText(day)} ${clock}`;
-}
-
-/**
- * The work's age as the agents' tasks.list says it (Mika's S9 review 27.11.2026): "Created on Thu 26 Nov 21:20" always;
- * "Stuck since …" only while the views' one stuck rule (shared/model/task-stuck.ts) calls it stuck.
- */
-export function ageOf(task: Pick<Task, 'assigneeKind' | 'status' | 'waitingOn' | 'ledger' | 'at' | 'createdAt'>, now: number, zone?: string): { created: string; stuck?: string } {
-  const stuck = stuckOf(task, now);
-  return { created: `Created on ${sinceText(task.createdAt, now, zone, false)}`, stuck: stuck ? `Stuck since ${sinceText(stuck.since, now, zone, false)}` : undefined };
 }
 
 /** "10:14" today, else the list's day with the time ("Mon 10:14", "12.10 10:14"), so an older time never reads as today's. */

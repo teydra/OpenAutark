@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import {
-  base32Decode, findSetupKeys, has2faContext, hotp, looksLikeSetupKey, parseTotp, readTotp, seedPattern, seedVariants, serializeTotp,
+  base32Decode, findSetupKeys, has2faContext, hotp, looksLikeSetupKey, parseTotp, readTotp, seedPattern, serializeTotp,
   toOtpauth, totpCode,
 } from '../../../src/runtime/secrets/totp.ts';
 
@@ -39,7 +39,6 @@ test('base32 decodes any grouping; the stored form and the otpauth link keep eve
   assert.deepEqual(readTotp(serializeTotp(params)), params);
   assert.deepEqual(parseTotp(toOtpauth(params)), params);
   assert.doesNotMatch(toOtpauth(params), /Shop|ada/, 'issuer and account are dropped');
-  assert.deepEqual(seedVariants(params), ['JBSWY3DPEHPK3PXP', 'jbswy3dpehpk3pxp', 'JBSW Y3DP EHPK 3PXP', 'jbsw y3dp ehpk 3pxp', 'JBSW-Y3DP-EHPK-3PXP', 'jbsw-y3dp-ehpk-3pxp']);
 });
 
 test('parseTotp: an otpauth link with issuer, digits and period, a lower-case space-grouped and a dash-grouped key', () => {
@@ -111,7 +110,7 @@ test('ordinary pages are no setup pages; keys grouped with no-break, thin or dou
     assert.deepEqual(findSetupKeys(text).map((found) => found.base32), ['JBSWY3DPEHPK3PXP'], JSON.stringify(key));
   }
   const pattern = seedPattern({ base32: 'JBSWY3DPEHPK3PXP' });
-  const spellings = [...seedVariants({ base32: 'JBSWY3DPEHPK3PXP' }), 'JBSW\u00a0Y3DP\u00a0EHPK\u00a03PXP', 'jbsw  y3dp  ehpk  3pxp', 'JBS WY3 DPE HPK 3PX P'];
+  const spellings = [...['JBSWY3DPEHPK3PXP', 'jbswy3dpehpk3pxp', 'JBSW Y3DP EHPK 3PXP', 'jbsw y3dp ehpk 3pxp', 'JBSW-Y3DP-EHPK-3PXP', 'jbsw-y3dp-ehpk-3pxp'], 'JBSW\u00a0Y3DP\u00a0EHPK\u00a03PXP', 'jbsw  y3dp  ehpk  3pxp', 'JBS WY3 DPE HPK 3PX P'];
   for (const spelled of spellings) assert.equal(`x ${spelled} y`.replace(pattern, '#'), 'x # y', JSON.stringify(spelled));
   assert.equal('JBSW Y3DP EHPK 3PXQ'.replace(pattern, '#'), 'JBSW Y3DP EHPK 3PXQ', 'another key stays');
 });

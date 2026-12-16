@@ -174,10 +174,6 @@ export class TaskRepo {
     const row = this.db.get<{ at: number | null }>(`SELECT MIN("at") AS at FROM tasks WHERE assignee_kind IN ('human', 'agent') AND ${UNFINISHED_SQL} AND "at" > ?`, [now]);
     return row?.at === null || row?.at === undefined ? undefined : Number(row.at);
   }
-  /** The unfinished tasks that come after `id` (tasks/depends.ts). */
-  dependents(id: string): Task[] {
-    return this.db.all<Row>(`SELECT * FROM tasks WHERE depends_on LIKE ? AND ${UNFINISHED_SQL}`, [`%"${id}"%`]).map(toTask);
-  }
 
   byStatus(status: Task['status']): Task[] {
     return this.db.all<Row>('SELECT * FROM tasks WHERE status = ? ORDER BY created_at', [status]).map(toTask);

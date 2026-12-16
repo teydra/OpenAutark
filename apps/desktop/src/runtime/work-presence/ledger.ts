@@ -141,17 +141,6 @@ export class WorkLedger {
     return out.sort((a, b) => b.at - a.at);
   }
 
-  /**
-   * The newest change of a file by an agent other than `exceptAgentId` after `after` – or by a turn that still runs
-   * (an engine journals a call before it applies it, so a running turn's row may be older than what it changes).
-   */
-  changedBy(key: string, exceptAgentId: string, after: number): WorkEntry | undefined {
-    const byAgent = this.files.get(key);
-    if (!byAgent) return undefined;
-    return [...byAgent.values()].filter((entry) => entry.agentId !== exceptAgentId && changes(entry.kind) && (entry.at > after || this.turns.has(entry.runId)))
-      .sort((a, b) => b.at - a.at)[0];
-  }
-
   /** Drops entries past the TTL whose turn ended, and notes past it. */
   prune(): void {
     const since = this.now() - TTL_MS;

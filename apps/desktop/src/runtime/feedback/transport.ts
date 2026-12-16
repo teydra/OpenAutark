@@ -6,7 +6,6 @@
 
 import { readUpTo } from '../../shared/bytes.ts';
 
-export const FIRESTORE_ORIGIN = 'https://firestore.googleapis.com';
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 export const REQUEST_TIMEOUT_MS = 20_000;
 

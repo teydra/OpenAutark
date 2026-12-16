@@ -161,18 +161,6 @@ export function shownBlock(block: UiBlock, view: Pick<AskView, 'question' | 'con
   return shown;
 }
 
-/**
- * A list of asks with the ones answered (or changed) here back in the place they had: a receipt stays where the person
- * clicked until the list is left – nothing moves on a click. `held` maps a slot's key to what it shows now and its index;
- * an item of `next` that a held slot already shows (the same key) is left out.
- */
-export function keepInPlace<T>(next: readonly T[], held: ReadonlyMap<string, { item: T; at: number }>, keyOf: (item: T) => string): Array<{ key: string; item: T }> {
-  const shown = new Set([...held.values()].map((entry) => keyOf(entry.item)));
-  const out = next.filter((item) => !held.has(keyOf(item)) && !shown.has(keyOf(item))).map((item) => ({ key: keyOf(item), item }));
-  for (const [key, entry] of [...held].sort((a, b) => a[1].at - b[1].at)) out.splice(Math.min(entry.at, out.length), 0, { key, item: entry.item });
-  return out;
-}
-
 export function duration(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   const h = Math.floor(s / 3600);
