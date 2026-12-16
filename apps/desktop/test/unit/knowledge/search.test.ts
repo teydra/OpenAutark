@@ -129,3 +129,56 @@ test('the tagger writes tagged ranges of a chat once; a hit on one opens the lin
   assert.equal(hit.id, `note:chats:${h.chat.id}:000001-000030.md`);
   assert.match(knowledge.open('ag_tom', hit.id).text, /The hut was booked[\s\S]*#30 Person: line 30 about the trip/);
 });
+
+/** A chat of `count` lines of the person, a helper that replies with `replies` in turn, and the tagger. */
+function tagging(t: Parameters<typeof world>[0], count: number, ...replies: Array<Array<[number, number]>>) {
+  const w = world(t);
+  const chat = w.h.chat.id;
+  for (let line = 1; line <= count; line++) w.h.chats.send({ conversationId: chat, body: `line ${line}`, authorId: HUMAN_ID });
+  const prompts: string[] = [];
+  (w.services as RuntimeServices & { splitHelper?: (request: { prompt: string }) => Promise<unknown> }).splitHelper = async (request) => {
+    prompts.push(request.prompt);
+    const ranges = replies[Math.min(prompts.length, replies.length) - 1];
+    return { structured: { ranges: ranges.map(([from, to]) => ({ from, to, title: `Hike ${from}`, summary: 'Plan approved.', tags: ['alpine'] })) }, text: '' };
+  };
+  const notes = () => w.knowledge.memoryFiles(`chats/${chat}`).map((rel) => rel.split('/').slice(2).join('/')).sort();
+  return { ...w, chat, prompts, notes, tagger: new Tagger(() => w.services) };
+}
+
+test('a pinned range note keeps its lines and its place as the tagged mark', async (t) => {
+  const { knowledge, chat, prompts, notes, tagger } = tagging(t, 30, [[1, 30]]);
+  assert.equal(await tagger.tag(chat), 1);
+  const [hit] = await knowledge.search('alpine', 3, by);
+  const pinned = knowledge.pin(hit.id.slice(5), true);
+  assert.match(knowledge.open('ag_tom', pinned.id).text, /#30 Person: line 30/, 'pinned, it still shows its lines');
+  assert.equal(await tagger.tag(chat), 0, 'its lines stay tagged');
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(notes(), ['pinned/000001-000030.md']);
+  const unpinned = knowledge.pin(pinned.id, false);
+  assert.match(knowledge.open('ag_tom', unpinned.id).text, /#30 Person: line 30/);
+});
+
+test('the tagger reads the person\'s answers like their other lines', async (t) => {
+  const { h, chat, prompts, tagger } = tagging(t, 31, [[1, 31]]);
+  h.db.run(`UPDATE messages SET kind = 'answer' WHERE conversation_id = ? AND body = 'line 15'`, [chat]);
+  assert.equal(await tagger.tag(chat), 1);
+  assert.match(prompts[0], /Person: line 15\n/);
+});
+
+test('a reply that leaves lines out writes nothing; the next one is asked again and written whole', async (t) => {
+  const { chat, prompts, notes, tagger } = tagging(t, 30, [[1, 10], [21, 30]], [[21, 30], [11, 20], [1, 10], [40, 50]]);
+  assert.equal(await tagger.tag(chat), 0);
+  assert.deepEqual(notes(), []);
+  assert.equal(await tagger.tag(chat), 3);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /^#1 /, 'the cursor did not move');
+  assert.deepEqual(notes(), ['000001-000010.md', '000011-000020.md', '000021-000030.md']);
+});
+
+test('a tagged note says its summary once, pinned or found', async (t) => {
+  const { knowledge, chat, tagger } = tagging(t, 30, [[1, 30]]);
+  await tagger.tag(chat);
+  const [hit] = await knowledge.search('alpine', 3, by);
+  assert.equal(knowledge.open('ag_tom', hit.id).text.split('Plan approved.').length - 1, 1);
+  assert.match(knowledge.pin(hit.id.slice(5), true).body, /^Plan approved\.\n/, 'a pinned note stands in the prompt by its body');
+});
