@@ -17,6 +17,7 @@ import { contextItems, originalItem } from '../../../src/runtime/context/items.t
 import { ordersSection } from '../../../src/runtime/context/orders.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { MAIN_THREAD } from '../../../src/shared/model/origin.ts';
 import { ManualClock } from '../fakes.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -294,6 +295,61 @@ test('a kept call keeps its own output when the same call ran again', () => {
   call('k2', `second: ${'all green, '.repeat(20)}`);
   h.fold({ keep: [first] });
   assert.ok(h.fresh().includes('first: all red'), h.fresh());
+});
+
+/** A call of its own run that has no result yet; `finish` brings it. */
+function pending(h: ReturnType<typeof setup>, callId: string, args = `{"q":"${callId}"}`) {
+  const call = h.services.runs.item('run_1', { kind: 'tool_call', name: 'slow', data: { callId, args } });
+  return { listed: call.id, finish: (output: string) => h.services.runs.item('run_1', { kind: 'tool_result', name: 'slow', data: { callId, output } }).id };
+}
+
+test('a call keeps its id when it finishes: what the agent hid, rewrote or kept while it ran still holds', async () => {
+  const h = setup();
+  const [hidden, rewritten, kept] = ['h', 'r', 'k'].map((id) => pending(h, id));
+  await read(h.services, 'compact', { hide: [hidden.listed], rewrite: [{ id: rewritten.listed, text: 'it failed' }], keep: [kept.listed] });
+  h.clock.advance(1_000);
+  hidden.finish('Hidden output');
+  rewritten.finish('Long rewritten output');
+  kept.finish('Kept output');
+  assert.doesNotMatch(h.fresh(), /Hidden output|Long rewritten output/);
+  assert.ok(h.fresh().includes(`${rewritten.listed} it failed`), h.fresh());
+  assert.deepEqual(h.items().slice(-3).map((item) => item.id), [hidden.listed, rewritten.listed, kept.listed], 'listed as before');
+  assert.match(originalItem(h.services, AGENT, hidden.listed) ?? '', /Hidden output/);
+  later(h, 'run_many', 305);
+  assert.ok(h.fresh().includes('Kept output'), 'kept past the item window');
+});
+
+test('a result id stays good: restore reads it, a stored fold naming it holds, the agent may still name it', async () => {
+  const h = setup();
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => { const call = pending(h, id); return { call: call.listed, result: call.finish(`output ${id.toUpperCase()}`) }; });
+  assert.match(originalItem(h.services, AGENT, a.result) ?? '', /output A/);
+  // A fold as an earlier version stored it: by the result's id.
+  new KvRepo(h.db).set('fold', `${AGENT}|${MAIN_THREAD}`, { at: 1, keep: [c.result], hidden: [a.result], rewritten: { [b.result]: 'B in short' } }, 1);
+  assert.doesNotMatch(h.fresh(), /output A|output B/);
+  assert.match(h.fresh(), /B in short/);
+  const list = await toolText(h.services, {});
+  assert.ok(!list.includes('output A') && list.includes('B in short'), list);
+  later(h, 'run_many', 305);
+  assert.equal(h.items().filter((item) => item.call?.output === 'output C').length, 1, 'kept once, past the window');
+  assert.match(await toolText(h.services, { hide: [c.result] }), /^Done\. My next turn starts fresh/);
+  assert.doesNotMatch(h.fresh(), /output C/);
+});
+
+test('a change that names nothing writes no fold and promises no fresh turn; the valid part of a mixed one applies', async () => {
+  const h = setup();
+  const [a] = h.items().map((item) => item.id);
+  for (const change of [{ hideBefore: 'missing' }, { hide: ['nope', `${a}..nope`] }, { keep: ['nope'] }, { rewrite: [{ id: 'nope', text: 'x' }] }, { hide: [] }]) {
+    const answer = await toolText(h.services, change);
+    assert.match(answer, /Nothing new to fold\./, JSON.stringify(change));
+    assert.doesNotMatch(answer, /starts fresh/, JSON.stringify(change));
+    assert.equal(readFold(h.db, AGENT, MAIN_THREAD), undefined, JSON.stringify(change));
+  }
+  assert.match(await toolText(h.services, { hide: ['nope', a] }), /starts fresh.*No item or line of the person of mine: nope\./);
+  const fold = readFold(h.db, AGENT, MAIN_THREAD)!;
+  markApplied(h.db, AGENT, MAIN_THREAD, fold.at);
+  h.clock.advance(1_000);
+  assert.doesNotMatch(await toolText(h.services, { hideBefore: 'missing', hide: [a] }), /starts fresh/, 'already hidden: nothing new');
+  assert.equal(foldPending(readFold(h.db, AGENT, MAIN_THREAD)), false, 'the session stays');
 });
 
 test('compact without arguments reaches the model with every listed item', async () => {

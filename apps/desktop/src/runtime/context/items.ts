@@ -11,10 +11,12 @@ import { MAIN_THREAD, threadKey } from '../../shared/model/origin.ts';
 import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
 import { cutText, deviceOf } from '../tools/outputs.ts';
-import { readFold } from '../agents/compact.ts';
+import { byItem, readFold } from '../agents/compact.ts';
 
 export interface ContextItem {
+  /** A tool call's own id, pending or finished; `result`: its result's, which names it too (agents/compact.ts). */
   id: string;
+  result?: string;
   at: number;
   message?: Message;
   call?: { name: string; args: string; output: string; data: Record<string, unknown> };
@@ -43,7 +45,7 @@ function callItems(rows: RunItem[]): ContextItem[] {
   return rows.filter((row) => row.kind === 'tool_call' && !OWN_TOOLS.has(row.name ?? '')).map((row) => {
     const result = results.get(asText(row.data.callId));
     return {
-      id: result?.id ?? row.id, at: row.createdAt,
+      id: row.id, result: result?.id, at: row.createdAt,
       call: { name: row.name ?? 'tool', args: asText(row.data.args), output: result ? outputText(result.data) : '', data: result?.data ?? {} },
     };
   });
@@ -79,10 +81,11 @@ export function contextItems(services: RuntimeServices, agentId: string, thread:
   const newest = [...read(() => messageItems(services, agentId, thread)), ...read(() => runItems(services, agentId, thread))]
     .sort((a, b) => a.at - b.at).slice(-MAX_ITEMS);
   // What the agent asked to keep stays, however much came after it.
-  const keep = new Set(readFold(services.db, agentId, thread)?.keep);
-  const have = new Set(newest.map((item) => item.id));
-  const older = read(() => [...keep].filter((id) => !have.has(id)).flatMap((id) => itemById(services, agentId, id) ?? []));
-  const items = [...older, ...newest].sort((a, b) => a.at - b.at);
+  const fold = readFold(services.db, agentId, thread);
+  const have = new Set(newest.flatMap((item) => [item.id, item.result]));
+  const older = read(() => (fold?.keep ?? []).filter((id) => !have.has(id)).flatMap((id) => itemById(services, agentId, id) ?? []));
+  const items = [...new Map([...older, ...newest].map((item) => [item.id, item])).values()].sort((a, b) => a.at - b.at);
+  const keep = new Set(byItem(fold, items)?.keep);
   // Research 16.12.2026 (Cline): a call made again with the same arguments keeps only its newest output; an older copy names its original.
   const seen = new Set<string>();
   for (let i = items.length - 1; i >= 0; i--) {
@@ -111,7 +114,7 @@ function itemById(services: RuntimeServices, agentId: string, id: string): Conte
   }
   const run = services.db.get<{ run_id: string }>('SELECT run_id FROM run_items WHERE id = ?', [id])?.run_id;
   if (!run || services.runs.get(run)?.agentId !== agentId) return undefined;
-  return callItems(services.runs.items(run)).find((item) => item.id === id);
+  return callItems(services.runs.items(run)).find((item) => item.id === id || item.result === id);
 }
 
 /** The exact original of an item of this agent (itemById). An output past ORIGINAL_CHARS shows its head and names the

@@ -6,7 +6,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import { readFold, type Fold } from '../agents/compact.ts';
+import { byItem, readFold, type Fold } from '../agents/compact.ts';
 import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
 import { contextItems, itemText, type ContextItem } from './items.ts';
@@ -35,6 +35,7 @@ export function freshStart(services: RuntimeServices, input: FreshStart): string
   let fold: Fold | undefined;
   try { fold = readFold(services.db, input.agentId, input.thread); } catch { fold = undefined; }
   const all = contextItems(services, input.agentId, input.thread); // never throws: an unreadable part is left out
+  fold = byItem(fold, all);
   const earlier = itemLines(services, input, fold, all);
   const parts = [
     fold?.handover ? `My handover:\n${fold.handover}` : input.answers,
