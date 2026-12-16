@@ -4,6 +4,7 @@
 // fifteen asks after a release are one turn, not fifteen); a person whose to-do it is hears once that it is theirs now, with
 // what came out before it (rebuild tasks P2, walk-through A: Needs you, one notice – it opens the task). It orders work and
 // holds nothing back: anyone may open such a task at any time.
+// A pause keeps such a wait (heldBy) and its end brings it back (endPause).
 // Owns: the checks of a list, the wait it causes and its end. Never: replaces another wait or a pause, or wakes anyone for
 // a task that was finished meanwhile.
 
@@ -28,9 +29,25 @@ export function checkDepends(repo: Repo, id: string | undefined, parentId: strin
   return list;
 }
 
-/** What a task comes after: its list and the tasks it waits on now. */
+/** What a task comes after: its list and the tasks it waits on now, or waited on when it was paused. */
 export function comesAfter(task: Pick<Task, 'status' | 'waitingOn' | 'dependsOn'> | undefined): string[] {
-  return task ? [...(task.dependsOn ?? []), ...(waitsOnTasks(task) ? task.waitingOn!.ids ?? [] : [])] : [];
+  return task ? [...(task.dependsOn ?? []), ...(task.status === 'waiting' ? task.waitingOn?.ids ?? [] : [])] : [];
+}
+
+/**
+ * A pause keeps a wait on tasks as `ids`: those `dependsOn` does not list – the list stays on the task and may still
+ * change. `[]` says "it waited", which a task opened by hand despite its list did not.
+ */
+export function heldBy(task: Pick<Task, 'status' | 'waitingOn' | 'dependsOn'>): { ids?: string[] } {
+  return waitsOnTasks(task) ? { ids: (task.waitingOn!.ids ?? []).filter((id) => !task.dependsOn?.includes(id)) } : {};
+}
+
+/** A pause ends: a wait it kept is on again unless its tasks ended meanwhile, else the task is open. */
+export function endPause(repo: Repo, draft: Task, now: number): void {
+  if (!isPaused(draft) || !draft.waitingOn!.ids) { draft.status = 'open'; delete draft.waitingOn; return; }
+  draft.waitingOn = { ...draft.waitingOn!, on: 'task' };
+  delete draft.waitingOn.who;
+  applyDepends(repo, draft, draft.dependsOn ?? [], now);
 }
 
 /** Throws when `ids`, followed along what each comes after, lead back to task `id` or to `parentId`. */
