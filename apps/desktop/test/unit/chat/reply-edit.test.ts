@@ -17,6 +17,7 @@ import { renderContext } from '../../../src/runtime/context/delta.ts';
 import { steerInput } from '../../../src/runtime/agents/dispatch-steer.ts';
 import { isAgentNotice, personalText, quotedIn, tombstoneOf } from '../../../src/shared/model/message-changes.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
+import { receiptFor } from '../../../src/ui/chat/receipts.ts';
 
 /** agents/dispatch-steer.ts renders notices and reply lines through context/render.ts (an edit for that file's owner, C6 open point). */
 const steerWired = readFileSync(new URL('../../../src/runtime/agents/dispatch-steer.ts', import.meta.url), 'utf8').includes('changeNotice(');
@@ -172,4 +173,24 @@ test('an important reply steered into a running turn keeps its quote and the edi
     '[11:00] Alex: (reply to Vic (me): "Rough cut is ready.") (important) Make it shorter',
   ]);
   assert.equal(input.lines, 2);
+});
+
+test('an edit that changes whom a line addresses moves its mentions and receipt, and wakes nobody (round 39 J)', () => {
+  const f = setup();
+  const old = f.say('@Mia please check');
+  f.chats.markRead(f.group.id, f.manager.id, old.seq);
+  const wakes = f.wakeRows().length;
+  const edited = f.chats.edit(old.id, '@Vic please check', 'human');
+  assert.deepEqual(f.chats.message(old.id)!.mentions, [f.vid.id]);
+  assert.equal(receiptFor(edited, f.chats.members(f.group.id), () => true, () => true), 'delivered', 'Vic has not read it');
+  assert.equal(f.wakeRows().length, wakes);
+
+  const cut = f.say('Rough cut is ready.', f.vid.id);
+  const reply = f.say('Make it shorter', 'human', { replyTo: cut.id });
+  const to = (body: string) => f.chats.edit(reply.id, body, 'human').mentions;
+  assert.deepEqual(to('Make it much shorter'), [f.vid.id], 'still the agent replied to');
+  assert.deepEqual(to('@Mia make it shorter'), [f.manager.id]);
+  assert.deepEqual(to('Shorter'), [f.vid.id]);
+  const line = f.say('@Mia done', f.vid.id);
+  assert.deepEqual(f.chats.edit(line.id, 'done', f.vid.id).mentions, [], "an agent's own line too");
 });
