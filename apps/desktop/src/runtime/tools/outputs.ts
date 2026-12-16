@@ -14,6 +14,7 @@ import type { ToolOutput } from './types.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { maskLinksInText } from '../../shared/secrets/secret-names.ts';
+import { visionPart, type VisionServices } from '../media/vision-image.ts';
 
 /** Text parts larger than this go to the blob store; the model gets head + reference. */
 export const MAX_TEXT_CHARS = 24_000;
@@ -61,21 +62,28 @@ export function deviceOf(numbers?: Pick<Numbers, 'self'>): string {
   try { const device = numbers?.self()?.device; return device === undefined ? '' : `, device: ${device}`; } catch { return ''; }
 }
 
-/** The note under a cut output (here and context.restore, context/items.ts): how much was shown and, with a stored copy, the call that reads on. */
-export function cutNote(value: string, head: string, nextLine: number, stored?: string, here = ''): string {
-  const shown = `output truncated: ${value.length} chars, the first ${head.length} shown`;
-  if (!stored) return `\n… [${shown}; no stored copy of the rest]`;
-  const lines = value.split('\n').length;
-  return `\n… [${shown}; all ${lines} lines are stored – files.read path: ${JSON.stringify(stored)}${here}, fromLine: ${nextLine}]`;
+/** A long output cut (here and context.restore, context/items.ts): two thirds of `max` from its head (what it is) and one
+ *  third from its tail (where an error, an exit code or a summary stands; Research 16.12.2026: Claude Code keeps both), the
+ *  tail from a whole line on; between them the note of how much was left out and, with a stored copy, the call that reads on. */
+export function cutText(value: string, stored?: string, here = '', max = HEAD_CHARS): string {
+  const { head, nextLine } = headOf(value, Math.round(max * 2 / 3));
+  let tail = value.slice(-Math.round(max / 3));
+  const start = tail.indexOf('\n');
+  if (start >= 0 && start < tail.length / 2) tail = tail.slice(start + 1);
+  const shown = `output truncated: ${value.length} chars, ${value.length - head.length - tail.length} left out here between the first ${head.length} and the last ${tail.length}`;
+  const way = stored ? `all ${value.split('\n').length} lines are stored – files.read path: ${JSON.stringify(stored)}${here}, fromLine: ${nextLine}, or context.restore of this call` : 'no stored copy of the rest';
+  return `${head}\n… [${shown}; ${way}] …\n${tail}`;
 }
 /** Journal entries keep only short previews (big data lives in blobs). */
 export const JOURNAL_CHARS = 2_000;
 
-export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> }, name: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
+export async function finalizeOutput(output: ToolOutput, deps: { secrets: SecretService; files: FileStore; numbers?: Pick<Numbers, 'self'> } & Partial<VisionServices>, name: string): Promise<{ output: ToolOutput; blobIds: string[] }> {
   const blobIds: string[] = [];
   const here = deviceOf(deps.numbers); // the copy lies on this PC
   const content: ToolOutput['content'] = [];
   for (const part of output.content ?? []) {
+    // 16.12.2026: an image is bounded in pixels and bytes (media/vision-image.ts) – one too large would poison the engine's session
+    if (part.type === 'image') { content.push(deps.paths && deps.log ? await visionPart(deps as VisionServices, part) : part); continue; }
     if (part.type !== 'text') { content.push(part); continue; }
     let value = safeRedact(deps.secrets, part.text);
     const whole = WHOLE.has(output);
@@ -87,10 +95,7 @@ export async function finalizeOutput(output: ToolOutput, deps: { secrets: Secret
         try { stored = deps.files.path(ref.id); } catch { stored = undefined; }
       } catch { /* not stored: the note says so */ }
       if (whole) value = headAndTail(value, (left) => `… [${left} chars left out here; ${stored ? `all of it is stored – files.read path: ${JSON.stringify(stored)}${here}` : 'no stored copy'}] …`);
-      else {
-        const { head, nextLine } = headOf(value);
-        value = `${head}${cutNote(value, head, nextLine, stored, here)}`;
-      }
+      else value = cutText(value, stored, here);
     }
     content.push({ type: 'text', text: value });
   }

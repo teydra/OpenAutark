@@ -38,7 +38,6 @@ test('the root map names every entry, the app-managed ones, the workspace and ho
   assert.match(text, /boot\.json .*run-state\.json, next-due\.json and launcher\.json/);
   for (const name of ['git-no-hooks/', 'window-state.json', 'before-restore-<time>/', 'restore-result.json', 'keyring-name']) assert.ok(text.includes(name), name);
   assert.match(text, /avatar\.png or avatar\.jpg \(a copy of its picture\)/);
-  assert.match(text, /HUMAN\.md \(the person's lines to that agent, last in its prompt; the person and the agent change it, no update does\)/); // owner 16.11.2026
   assert.match(text, /\| security\/ \| The texts the team reads about security, one file per topic: trust\/<topic>\.md [^|]*\| In Trust AI mode [^|]*In Secure mode the app puts an edit of these files back/); // 19.11.2026
   assert.match(text, /\/home\/ada\/Workforce – projects/);
   assert.match(text, /wf call <method>/);
@@ -57,7 +56,7 @@ test('the agents map: name → folder, role, reports to; archived last; cells es
   assert.match(text, /\| Wri\\\|ter \| ag_w\/ \| Writer \| Manager \|/);
   assert.match(text, /## Archived\n\n\| Name \| Folder \| Role \| Reported to \|\n\|---\|---\|---\|---\|\n\| Old \| ag_old\/ \| Gone \| Manager \|/);
   assert.match(agentsReadme([agent('ag_m', 'M')], ''), /\| M \| ag_m\/ \| – \| The person \|/);
-  assert.match(text, /Each folder holds SYSTEM\.md \(the agent's instructions\), HUMAN\.md \(the person's lines to it\) and skills\/ \(its main skills\)\./);
+  assert.match(text, /Each folder holds SYSTEM\.md \(the agent's instructions\) and skills\/ \(its main skills\)\./);
 });
 
 test('RootMaps writes both maps at start, only on a change, and the agents map again after team changes', async (t) => {

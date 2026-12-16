@@ -97,14 +97,16 @@ export function isPushServiceEndpoint(endpoint: string): boolean {
 interface SubscriptionRow { id: string; endpoint: string; data: string; device_id: string | null; scope: string | null }
 
 /** Kinds pushed with Urgency high (the push service delivers them at once, also to a dozing phone). */
-const URGENT: ReadonlySet<PushMessage['kind']> = new Set<PushMessage['kind']>(['important', 'todo', 'blocker']);
+export const URGENT: ReadonlySet<PushMessage['kind']> = new Set<PushMessage['kind']>(['important', 'todo', 'blocker']);
 
-/** The owner's subscriptions here: the owner's own and those of devices with a live device token (never people's). */
-export function ownerSubscriptions(db: Db, now: number): number {
-  return Number(db.get<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM push_subscriptions p WHERE p.device_id IS NULL OR EXISTS (SELECT 1 FROM tokens t WHERE t.device_id = p.device_id
-       AND t.kind = 'device' AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?))`, [now],
-  )?.n ?? 0);
+/** What the service worker gets for a notice – one shape, whether this PC's own subscription or one held for another PC. */
+export function pushPayload(message: PushMessage, options: { chat?: boolean; silent?: boolean } = {}): Record<string, unknown> {
+  return {
+    kind: message.kind, title: message.title.slice(0, 120), body: message.body.slice(0, 240),
+    conversationId: message.conversationId, taskId: message.taskId, id: message.buttons?.length ? message.taskId : message.id,
+    ...pushTarget(message, { chat: options.chat }), ...closeAfter(message), ...(options.silent ? { silent: true } : {}),
+    ...(message.buttons?.length ? { buttons: message.buttons } : {}),
+  };
 }
 
 /**
@@ -196,11 +198,6 @@ export class PushService {
     return Number(this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM push_subscriptions')?.n ?? 0);
   }
 
-  /** Subscriptions that may carry the owner's alerts: the owner's own and those of devices with a live device token (never people's). */
-  ownerCount(): number {
-    return ownerSubscriptions(this.db, this.clock.now());
-  }
-
   /**
    * Sends to the owner's subscriptions and those of live device tokens; gone ones (404/410)
    * are deleted. `silent`: the owner's Sound off (global or the chat's) – shown without sound or
@@ -238,11 +235,7 @@ export class PushService {
   private async post(targets: Array<{ row: SubscriptionRow; chat: boolean }>, message: PushMessage, silent = false): Promise<number> {
     if (!targets.length) return 0;
     const vapid = await this.vapid();
-    const payload = (chat: boolean) => Buffer.from(JSON.stringify({
-      kind: message.kind, title: message.title.slice(0, 120), body: message.body.slice(0, 240),
-      conversationId: message.conversationId, taskId: message.taskId, id: message.buttons?.length ? message.taskId : message.id, ...pushTarget(message, { chat }), ...closeAfter(message), ...(silent ? { silent: true } : {}),
-      ...(message.buttons?.length ? { buttons: message.buttons } : {}),
-    }));
+    const payload = (chat: boolean) => Buffer.from(JSON.stringify(pushPayload(message, { chat, silent })));
     let delivered = 0;
     await Promise.all(targets.map(async ({ row, chat }) => {
       const sub = json<PushSubscriptionData | undefined>(row.data, undefined);

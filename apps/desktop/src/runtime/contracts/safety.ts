@@ -146,6 +146,8 @@ export interface NotificationInput {
   closeAfterMs?: number;
   /** A one-tap ask's answers (shared/blocks/answer-text.ts noticeButtons); a phone shows them as the notice's buttons. */
   buttons?: string[];
+  /** A to-do that may not wait for the morning (its priority high or urgent, or a call waits on it): quiet hours never hold it. */
+  urgent?: boolean;
 }
 
 /** Extra push channel (e.g. web push); called only for notifications that passed the settings filter (here or on another

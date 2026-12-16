@@ -30,7 +30,7 @@ function world() {
   return { ...h, task, turn, nudges };
 }
 
-test('a turn that ends on an open task nothing will wake gets one more wake – at most NUDGES in a row without a real step', async () => {
+test('a turn that ends on an open task nothing will wake gets one more wake – at most NUDGES in a row without a real step, then it waits on the person', async () => {
   const h = world();
   await h.turn('task', 'I will look at it later.');
   assert.equal(h.nudges().length, 1);
@@ -39,8 +39,12 @@ test('a turn that ends on an open task nothing will wake gets one more wake – 
   assert.equal(h.nudges().length, 1, `nudge ${NUDGES} is queued`);
   await h.turn('retry', 'Nothing to add.');
   assert.equal(h.nudges().length, 0, 'the cap: no further wake');
-  assert.equal(h.tasks.get(h.task.id)?.status, 'open', 'the task is left as it is');
+  const stuck = h.tasks.get(h.task.id)!;
+  assert.equal(stuck.status, 'waiting', 'no silent dead end: it waits on the person');
+  assert.deepEqual([stuck.waitingOn?.on, stuck.waitingOn?.who], ['who', 'human']);
+  assert.equal(h.chats.messages(h.task.id).filter((message) => /waiting on you: it stayed open after/.test(message.body ?? '')).length, 1, 'one line why');
 
+  h.tasks.update(h.task.id, { status: 'open' } as never, 'human');
   await h.turn('retry', 'Wrote a file.', true);
   assert.equal(h.nudges().length, 1, 'a real tool call starts the count again');
 });

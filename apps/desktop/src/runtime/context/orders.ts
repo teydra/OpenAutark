@@ -23,7 +23,6 @@ const LINE_CHARS = 8_000;
 /** The most open lines read at once – far more than the section shows; only the count of the oldest depends on it. */
 const OPEN_LINES = 2_000;
 const REFS = 30;
-const LIST = 1_000;
 const NS = 'orders';
 
 /** replaced: an older line's id → the id of the newer line that replaces it. */
@@ -87,7 +86,12 @@ export function settleOrders(s: RuntimeServices, agentId: string, change: Orders
     else if (a && b) wrong.push(`${by} (not newer than ${id})`);
   }
   if (change.done?.length || change.replaced?.length) {
-    new KvRepo(s.db).set(NS, agentId, { done: [...new Set([...old.done, ...done])].slice(-LIST), replaced: Object.fromEntries(replaced.slice(-LIST)) }, s.clock.now());
+    // An id stays settled while its line is still in a chat of mine (it could come back as open); no count drops one.
+    const all = [...new Set([...old.done, ...done, ...replaced.map(([id]) => id)])];
+    const kept = new Set(s.db.all<{ id: string }>(
+      `SELECT x.id FROM messages x JOIN members m ON m.conversation_id = x.conversation_id AND m.member_id = ? AND m.left_at IS NULL
+       WHERE x.id IN (SELECT value FROM json_each(?))`, [agentId, JSON.stringify(all)]).map((row) => row.id));
+    new KvRepo(s.db).set(NS, agentId, { done: [...new Set([...old.done, ...done])].filter((id) => kept.has(id)), replaced: Object.fromEntries(replaced.filter(([id]) => kept.has(id))) }, s.clock.now());
   }
   return wrong;
 }

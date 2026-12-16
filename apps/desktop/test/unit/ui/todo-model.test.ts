@@ -8,16 +8,14 @@ import * as model from '../../../src/ui/tasks/model.ts';
 import * as todo from '../../../src/ui/tasks/todo-model.ts';
 
 test('the to-do helpers live in todo-model.ts only; model.ts is no barrel', () => {
-  const names = ['todoLabel', 'askTargetOf', 'widgetIcon'] as const;
+  const names = ['todoLabel', 'askTargetOf'] as const;
   for (const name of names) {
     assert.ok(name in todo, `${name} lives in todo-model.ts`);
     assert.equal(name in model, false, `${name} is not re-exported`);
   }
 });
 
-test('a mini-app to-do has its own icon; a to-do keeps its title', () => {
-  const app = { type: 'app', messageId: 'msg_1', index: 0, permissions: [] } as unknown as Parameters<typeof todo.widgetIcon>[0];
-  assert.equal(todo.widgetIcon(app), 'app-window');
+test('a to-do keeps its title', () => {
   assert.equal(todo.todoLabel({ widget: { type: 'confirm' } as never, createdBy: 'ag_1', title: 'Call Anna' }), 'Call Anna');
 });
 

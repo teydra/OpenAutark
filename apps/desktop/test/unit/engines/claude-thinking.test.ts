@@ -55,3 +55,12 @@ test('claude thinking: without deltas the full message is the fallback – once;
   assert.match(String((got[0] as { id?: string }).id), /^msg_2:/);
   assert.equal(p.answer(), 'Option B.');
 });
+
+test('claude: an API retry shows as the run\'s status note until the model answers', () => {
+  const { p, events } = parser();
+  p.push({ type: 'system', subtype: 'api_retry', attempt: 3, max_retries: 10, retry_delay_ms: 20_400, error_status: 529, error: 'overloaded' });
+  p.push({ type: 'system', subtype: 'api_retry', error_status: null, error: 'unknown' });
+  p.push(streamEvent({ type: 'message_start', message: { id: 'msg_1' } }));
+  p.push(streamEvent({ type: 'message_start', message: { id: 'msg_2' } }));
+  assert.deepEqual(events.flatMap((event) => event.type === 'status' ? [event.note] : []), ['Model busy - retry 3 in 20 s', 'Model not answering - retrying', 'Working']);
+});

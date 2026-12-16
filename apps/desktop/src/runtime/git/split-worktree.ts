@@ -23,7 +23,7 @@ import { SPLIT_TERMINAL, type Split, type SplitGroup } from '../../shared/model/
 import { WORKTREE_LIMITS } from '../../shared/model/worktrees.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { SplitRepo } from '../store/splits.ts';
-import { isInside } from '../tools/builtin/files.ts';
+import { isInside } from '../system/paths.ts';
 import { gitOf, type GitRunner } from './exec.ts';
 import { dropRemnant, emptyStat, folderExists, realDir, sameDir, saveRecord, splitRecordOf, splitRecords, turnCwd, type WorktreeRecord } from './records.ts';
 import { addFolder, checkCaps, defaultBranch, freeBranch, mainTree, reattach, readyGit, type RepoAt, type WorktreeCaps } from './worktree.ts';

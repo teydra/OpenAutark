@@ -23,6 +23,7 @@ import { documentsUrl } from '../../shared/feedback.ts';
 import { readReceiver } from '../feedback/receiver.ts';
 import { request } from '../feedback/transport.ts';
 import { libraryKey, shareText, signalText } from './key.ts';
+import { readUpTo } from '../../shared/bytes.ts';
 
 const READ_MS = 20_000;
 const CATALOG_MS = 60_000;
@@ -59,17 +60,11 @@ async function getBytes(url: string, max: number, ms: number): Promise<Buffer> {
   }
   if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
   if (Number(response.headers.get('content-length')) > max) { await response.body?.cancel(); throw new Error('the answer is too large'); }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
   const reader = response.body?.getReader();
-  while (reader) {
-    const read = await reader.read().catch((error: unknown) => { throw notAnswered(error); });
-    if (read.done) break;
-    size += read.value.length;
-    if (size > max) { await reader.cancel(); throw new Error('the answer is too large'); }
-    chunks.push(read.value);
-  }
-  return Buffer.concat(chunks);
+  if (!reader) return Buffer.alloc(0);
+  const { bytes, over } = await readUpTo(reader, max).catch((error: unknown) => { throw notAnswered(error); });
+  if (over) throw new Error('the answer is too large');
+  return Buffer.from(bytes.buffer);
 }
 
 const getText = async (url: string, max: number, ms: number): Promise<string> => (await getBytes(url, max, ms)).toString('utf8');

@@ -64,11 +64,4 @@ export class FileRepo {
   remove(id: string): boolean {
     return this.db.run('DELETE FROM files WHERE id = ?', [id]).changes > 0;
   }
-
-  setMedia(id: string, media: { width?: number; height?: number; durationMs?: number }): void {
-    this.db.run(
-      'UPDATE files SET width = COALESCE(?, width), height = COALESCE(?, height), duration_ms = COALESCE(?, duration_ms) WHERE id = ?',
-      [nul(media.width), nul(media.height), nul(media.durationMs), id],
-    );
-  }
 }

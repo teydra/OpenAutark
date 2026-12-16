@@ -29,7 +29,9 @@ test('a cut exec preview is journaled with its full length; a call inside the sc
   assert.equal((await runAttempt(h.services, plan, h.routed(), h.request(), undefined)).result.stop, 'done');
   const calls = items.filter((item) => item.kind === 'tool_call').map((item) => item.data);
   assert.equal(calls.length, 2);
-  assert.ok(String(calls[0].args).endsWith('…'), 'the journal keeps a preview');
+  const args = String(calls[0].args);
+  assert.ok(args.length <= 2_000 && args.includes('characters cut …]'), 'the journal keeps a bounded preview');
+  assert.ok(args.startsWith('{"source":"const r') && args.endsWith(JSON.stringify({ source }).slice(-200)), 'a long argument keeps its head and its end');
   assert.equal(calls[0].argsChars, JSON.stringify({ source }).length);
   assert.equal(calls[0].nested, undefined);
   assert.equal(calls[1].nested, true);

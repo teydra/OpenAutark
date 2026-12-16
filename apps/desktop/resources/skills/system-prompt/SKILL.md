@@ -8,7 +8,7 @@ description: I read this when I make my SYSTEM.md my own – as a new colleague,
 My system prompt is built from parts, in this order: who I am (facts the app fills in), my SYSTEM.md (my role and what
 I have here), "# How I work" (the team's standard: getting it done, how my mind works, working for the person, writing,
 leading or doing my part, where things are), my environment, skills and tools, what the person and I agreed (the
-security mode and its texts), the language we use, and last the person's own lines to me (HUMAN.md). Everything in it
+security mode and its texts), and the language we use. Everything in it
 reaches me in every turn.
 
 What the app sends me and what I answer is appended turn by turn to `context.md` beside my SYSTEM.md: the system
@@ -28,7 +28,7 @@ Each text is a file. The copy highest up stands:
    instead: its standard is empty; it stands under "# How I work".
 3. **The standard** – Autark's own text. Each app update brings its newest version.
 
-My SYSTEM.md (role, what I have here) and HUMAN.md are only mine; they have no standard.
+My SYSTEM.md (role, what I have here) is only mine; it has no standard.
 
 The standard is right for most work: each line is there because work went better with it in real runs – often
 measured, sometimes after a mistake that cost the person time. So I make a copy only where I am sure my work goes

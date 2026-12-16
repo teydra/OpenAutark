@@ -350,7 +350,7 @@ export class Registry implements ToolRegistry {
     } catch (error) {
       thrown = error;
       // A throw after an external call started may still have had an effect: never retry blindly.
-      output = { ...failure(toErrorData(error).message + (guest ? '' : backLater(ctx, error))), effect: action.external ? { status: 'unknown' } : undefined };
+      output = { ...failure(thrownText(services, name, error) + (guest ? '' : backLater(ctx, error))), effect: action.external ? { status: 'unknown' } : undefined };
     }
     const { output: shown, blobIds } = guest ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name);
     const finalOutput: ToolOutput = waited ? { ...shown, content: [{ type: 'text', text: waited }, ...shown.content] } : shown; // the fact at its source: first line of what the model reads and the journal keeps
@@ -395,6 +395,14 @@ export class Registry implements ToolRegistry {
     }
     return normalizeOutput(result);
   }
+}
+
+/** A known error as it is; a plain throw by its own words, masked and logged ("Something went wrong" leaves nothing to fix). */
+function thrownText(services: RuntimeServices, name: string, error: unknown): string {
+  const data = toErrorData(error), said = error instanceof Error ? safeRedact(services.secrets, error.message).slice(0, 300) : '';
+  if (data.code !== 'internal' || !said) return data.message;
+  services.log?.warn('tool threw', { tool: name, error: said });
+  return `The tool failed: ${said}`;
 }
 
 /**

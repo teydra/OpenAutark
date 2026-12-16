@@ -59,6 +59,7 @@ function assertLeanAgent(params: any, label: string): void {
   assert.deepEqual(params.config.agents, { enabled: false }, `${label}: no Codex sub-agents (role text, spawn tools)`);
   assert.deepEqual(params.config.tools, { experimental_request_user_input: { enabled: false } }, `${label}: no question tool nobody answers`);
   assert.equal(params.config.model_auto_compact_token_limit, RUN_TOKENS, `${label}: Runde "Halb" – Codex compacts near the run ceiling`);
+  assert.equal(params.config.tool_output_token_limit, 30_000, `${label}: round 16 – a 60k-character tool result reaches the model whole, not cut at Codex's 10k tokens`);
   assert.equal(params.environments, undefined, `${label}: the agent keeps its environment`);
   assert.equal(params.ephemeral, undefined, `${label}: and its history`);
   // isolation.ts exactly as before

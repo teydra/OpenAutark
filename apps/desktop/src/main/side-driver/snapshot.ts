@@ -9,6 +9,7 @@
 import { SIDE_TEXT_MAX } from '../../shared/model/side-browser.ts';
 import { maskUrl as maskSecrets } from '../../shared/secrets/secret-names.ts';
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
+import { lineDiff } from '../../shared/text/line-diff.ts';
 
 export interface AXValue { type?: string; value?: unknown }
 export interface AXProperty { name: string; value: AXValue }
@@ -186,24 +187,8 @@ export function findLines(lines: readonly string[], query: string, max = 40): { 
   return { lines: hits.slice(0, max), more: Math.max(0, hits.length - max) };
 }
 
-/** Added and removed lines (as a multiset, indentation ignored). */
-export function diffLines(before: readonly string[], after: readonly string[]): { added: string[]; removed: string[] } {
-  const count = new Map<string, number>();
-  for (const line of before) { const key = line.trim(); count.set(key, (count.get(key) ?? 0) + 1); }
-  const added: string[] = [];
-  for (const line of after) {
-    const key = line.trim();
-    const left = count.get(key) ?? 0;
-    if (left > 0) count.set(key, left - 1); else added.push(key);
-  }
-  const removed: string[] = [];
-  for (const line of before) {
-    const key = line.trim();
-    const left = count.get(key) ?? 0;
-    if (left > 0) { removed.push(key); count.set(key, left - 1); }
-  }
-  return { added, removed };
-}
+/** Added and removed lines, indentation ignored. */
+export const diffLines = (before: readonly string[], after: readonly string[]) => lineDiff(before.map((line) => line.trim()), after.map((line) => line.trim()));
 
 export interface Look { lines: string[]; url: string; title: string; doc: number }
 

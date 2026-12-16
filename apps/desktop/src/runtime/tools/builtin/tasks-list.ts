@@ -2,7 +2,7 @@
 // without an id my quests one line each as "## My quests" shows them (context/quest-text.ts); `who` another owner's,
 // the person's or everyone's quests and lone to-dos; `search` the open work a text is about (tasks/related.ts – the word
 // index that finds a to-do's quest); `done` what ended in the last two weeks; with an id one quest or to-do whole – its
-// notes and plan (context/task-text.ts), its quest's next note (anyone's, as on every quest line), every to-do in its quest with who, when and since when, the finished ones, and
+// notes and plan (context/task-text.ts), its quest's next note (anyone's, as on every quest line), every to-do in its quest with who, when and since when, every ended one with its result (questSnapshot), and
 // its thread (context/render.ts) – a to-do of a quest its quest's room, one log per task (P4), and its own earlier lines. No
 // time is printed on agent work. 04.12.2026 (A4, one owner): `given` – what I gave away that is still open (it left
 // "## My quests"; context/quest-text.ts givenWork), a quest as its line, a to-do with its owner and state.
@@ -14,7 +14,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { UNFINISHED, isFinished, type Task, type TaskFilter, type TaskView, ownerOf } from '../../../shared/model/tasks.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
-import { profileZone, dueText } from '../../context/time.ts';
+import { profileZone } from '../../context/time.ts';
 import { humanLabel, renderMessages } from '../../context/render.ts';
 import { checklistSuffix, renderTask, taskAge } from '../../context/task-text.ts';
 import { givenWork, isQuest, myQuestsSection, nextNoteOn, nextNoteWords, noteIdsOf, questLine, questSnapshot, todoState } from '../../context/quest-text.ts';
@@ -47,8 +47,6 @@ function whole(ctx: ToolContext, id: string): string {
   const holder = quest ? task : task.parentId ? s.tasks.get(task.parentId) ?? task : task; // the quest its snapshot shows
   const note = nextNoteWords(nextNoteOn(s, noteIdsOf(holder)), ctx.agent.id, names, now);
   if (note) lines.push(`${note.charAt(0).toUpperCase()}${note.slice(1)}${holder.id === task.id ? '' : ` (on ${holder.id})`}.`);
-  const ended = quest ? task.steps.filter((todo) => isFinished(todo.status)) : [];
-  if (ended.length) lines.push('Ended:', ...ended.map((todo) => `  - "${excerpt(todo.title, 100)}" · ${todo.id} · ${names.nameOf(ownerOf(todo))} · ${todo.status} ${dueText(todo.completedAt ?? todo.updatedAt, zone, now)}`));
   // One log per task (P4): a to-do of a quest reads its quest's room; its own thread from before stays readable.
   const render = (id: string) => (s.chats.get(id) ? renderMessages({ services: s, agentId: ctx.agent.id, humanName: humanLabel(s), zone, now }, s.chats.messages(id, { limit: THREAD_LINES }), { images: false }).lines : []);
   const room = roomOf(task);

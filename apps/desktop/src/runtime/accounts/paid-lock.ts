@@ -91,14 +91,6 @@ export function includedAgainAt(account: Pick<Account, 'limits'>, now: number, m
   return resets.length ? Math.max(...resets) : undefined;
 }
 
-/** Why only paid use could run a model now, from what holds its accounts – for a route's reason (no " · " inside). */
-export function lockedWhy(causes: readonly PaidCause[]): string {
-  if (causes.every((cause) => cause === 'pay_per_use')) return 'only a pay-per-use key runs it';
-  if (causes.every((cause) => cause === 'extra_usage')) return 'only paid extra usage would run it';
-  if (causes.includes('extra_usage_unverified')) return 'no eligible plan reports included quota left, or its key can also spend paid credits';
-  return 'only paid use would run it';
-}
-
 /** The words every refusal of the lock starts with (the error id stands in them for logs, runs and split results). */
 export const paidOffText = (what: string): string => `Paid use is off (${PAID_FALLBACK_OFF}): ${what}`;
 /** How it goes on – the end of every refusal. */

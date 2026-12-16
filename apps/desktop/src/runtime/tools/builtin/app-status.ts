@@ -1,5 +1,5 @@
 // app.status: the live state of this app (first run, spaces, agents per space, accounts, usable strong models, the
-// models that answer decisions and search by meaning now, cost mode, linked PCs, phones, chat bridges) as the
+// models that answer decisions now, cost mode, linked PCs, phones, chat bridges) as the
 // '## App status (live)' text, so an agent can check what is connected
 // on demand. G1 (01.11.2026): named setup.status before – the name matched "einrichten" and a Codex Manager called it
 // first and took the request as configuring the app. No turn carries these facts (E1); this tool is where they are.

@@ -140,6 +140,7 @@
         <receiver android:name=".phoneuse.AskNotice" android:exported="false" />
         <receiver android:name=".CallNotice" android:exported="false" />
         <receiver android:name=".NoticeAnswer" android:exported="false" />
+        <receiver android:name=".NoticeReply" android:exported="false" />
         <service android:name=".phoneuse.UseService" android:exported="true"
             android:label="@string/use_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

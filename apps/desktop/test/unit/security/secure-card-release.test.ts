@@ -103,8 +103,8 @@ test('the answer the model reads while the ask waits names Secure mode first and
   assert.ok(text.startsWith('BLOCKED – not executed. Why: Secure mode holds'), text);
   assert.ok(text.indexOf('Secure mode') < text.indexOf('to-dos'), 'the reason comes before the sentence about the to-dos');
   assert.match(text, /that Secure mode is why \(the words "Secure mode"\), with where to change it for good: Settings › Security/); // 11.12.2026: the agent's text names the place too
-  assert.match(text, /if they tap "Allow once" meanwhile/); // 10.12.2026: the ask ends with the turn, so the answer offers a yes in the chat instead
-  assert.match(text, /that I do it when Mia says yes/);
+  assert.match(text, /also after my turn – when they tap "Allow once"/); // 16.12.2026: a plain ask outlives the turn
+  assert.match(text, /that it goes on once Mia taps "Allow once" in their to-dos/);
   assert.match(text, /I never report it as done/);
 });
 

@@ -369,6 +369,23 @@ test('B-080: an agent message Codex never completes (a sampling dropped for a st
   assert.deepEqual(run.streamed, ['Stich', 'Stichprobe ', 'dokumentiert.'], 'the live row still streams both');
 });
 
+test('codex: an error Codex retries shows as the run\'s status note until the model answers', async () => {
+  const fake = appServer({ onTurn: (child, msg) => {
+    const base = { threadId: msg.params.threadId, turnId: 'turn_1' };
+    const send = (method: string, params: Record<string, unknown>) => child.send({ method, params: { ...base, ...params } });
+    send('error', { willRetry: true, error: { message: 'Reconnecting... 2/5', codexErrorInfo: 'serverOverloaded' } });
+    send('item/started', started('m1'));
+    send('item/completed', completed('m1', 'done'));
+    child.send({ method: 'turn/completed', params: { threadId: base.threadId, turn: { id: 'turn_1', status: 'completed' } } });
+  } });
+  const e = engine(fake.spawn);
+  const { input, events } = turnInput();
+  const result = await e.run(input);
+  await e.dispose();
+  assert.equal(result.text, 'done');
+  assert.deepEqual(events.flatMap((event: any) => event.type === 'status' ? [event.note] : []), ['Model busy - retry 2', 'Working']);
+});
+
 test('B-080: two completed answer messages are both kept; deltas alone stay the answer when nothing completed', async () => {
   const two = await textOf((send) => {
     send('item/completed', completed('f1', 'A.'));

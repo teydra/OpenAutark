@@ -203,6 +203,10 @@ export function createDevices(input: DevicesInput): Devices {
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
     joinedCompany: (name, person) => joinedCompany(s, name, person),
+    joinedPc: (personId, device) => {
+      try { s.people?.joinedWith(personId, device); }
+      catch (error) { s.log.warn('accepted PC: its person is not marked as joined', { error: String(error) }); }
+    },
     createPerson: (person) => {
       if (!s.people) throw new WorkforceError('unavailable', 'People cannot be added on this device.');
       const id = s.people.save(person).id;

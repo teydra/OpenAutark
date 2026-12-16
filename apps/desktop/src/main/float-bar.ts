@@ -16,10 +16,9 @@ import { LINE_TEXT_MAX } from '../shared/model/task-center.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import { HOME_SNAP } from '../shared/brand/autark-mark.ts';
 import { QUICK_WORDS, quickLines, quickTarget, type QuickLine } from './float-quick.ts';
-import { DOT, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, snapHome, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
+import { DOT, dotAt, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, snapHome, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
 
 export const MAX_SHOTS = 6;
-export { FLOAT_KEYS };
 /** How long the pill says "Calling…" before the page reports the call; a call that never starts drops it then. */
 export const CALL_START_MS = 45_000;
 
@@ -187,14 +186,14 @@ export class FloatBar {
       if (this.hidden) { this.hidden = false; this.deps.shownChanged?.(true); }
       const at = this.window.cursor();
       this.from = this.dot;
-      this.dot = { x: Math.round(at.x - DOT / 2), y: Math.round(at.y - DOT / 2), width: DOT, height: DOT };
+      this.dot = dotAt(at);
       this.pulling = true;
       this.place('dot', false);
       return;
     }
     if (!this.pulling) return;
     const at = this.window.cursor();
-    const under = inside({ x: Math.round(at.x - DOT / 2), y: Math.round(at.y - DOT / 2), width: DOT, height: DOT }, this.window.workArea(at));
+    const under = inside(dotAt(at), this.window.workArea(at));
     const home = snapHome(under, this.home(), HOME_SNAP); // near the icon it sits on it
     if (step === 'drop' && home) { this.goHome(); return; }
     this.dot = home ?? under;
@@ -277,8 +276,10 @@ export class FloatBar {
   /** Let go at home: hidden (as with the ×) and back at its place from before the drag, ready for the next pull. */
   private goHome(): void { if (this.from) this.dot = this.from; this.from = null; this.pulling = false; this.setHidden(true); }
 
+  private middle(): { x: number; y: number } { return { x: this.dot.x + DOT / 2, y: this.dot.y + DOT / 2 }; }
+
   private area(): Rect {
-    return this.window.workArea({ x: this.dot.x + DOT / 2, y: this.dot.y + DOT / 2 });
+    return this.window.workArea(this.middle());
   }
 
   /** Shows `look` – the dot is the call pill while a call runs; a hidden bubble only keeps the look for later. */
@@ -336,8 +337,7 @@ export class FloatBar {
   private async takeShot(): Promise<void> {
     if (this.shots.length >= MAX_SHOTS) { this.note = `${MAX_SHOTS} screenshots at most.`; return; }
     try {
-      const middle = { x: this.dot.x + DOT / 2, y: this.dot.y + DOT / 2 };
-      this.shots.push(await this.deps.shot(middle));
+      this.shots.push(await this.deps.shot(this.middle()));
     } catch (error) {
       this.note = 'No screenshot: ' + message(error);
     }
@@ -346,7 +346,7 @@ export class FloatBar {
   /** A hold on the dot began: the screen as it is now (the words follow at the release). */
   private async hold(): Promise<void> {
     try {
-      this.holdShot = await this.deps.shot({ x: this.dot.x + DOT / 2, y: this.dot.y + DOT / 2 });
+      this.holdShot = await this.deps.shot(this.middle());
     } catch (error) {
       this.holdShot = null;
       this.deps.log(`float bar hold shot failed: ${message(error)}`);

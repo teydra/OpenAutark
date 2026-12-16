@@ -14,12 +14,21 @@
 // passes its header), logs or returns a key or a provider's raw error body, or decides whether a paid call may run.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import type { GenerationContext, GenerationKind } from './providers/types.ts';
+import { endpointFor } from '../engines/http/common.ts';
+import type { GenerationContext, GenerationKind, GenerationTarget } from './providers/types.ts';
+import { readUpTo } from '../../shared/bytes.ts';
 
 /** Largest generated file per kind (more is an error, never a truncation). */
 export const GENERATED_MAX_BYTES: Record<GenerationKind, number> = {
   image: 20 * 1024 * 1024, speech: 20 * 1024 * 1024, music: 60 * 1024 * 1024, sound: 20 * 1024 * 1024, video: 200 * 1024 * 1024,
 };
+
+/** The account's server URL; an unusable one is a setup failure. */
+export function accountBase(target: GenerationTarget, what: string): string {
+  try { return endpointFor(target.account); } catch (error) {
+    throw unusable(`${error instanceof Error ? error.message : 'The account has no valid server URL.'} (${what})`);
+  }
+}
 
 /**
  * How far a failed call got (WorkforceError.details.phase): 'sent' – the request went out and no
@@ -190,22 +199,15 @@ async function readCapped(response: Response, max: number, what: string, signal:
   // A body that is not fetch's own ignores the request's abort: cancelling the reader ends a pending read.
   const cancel = () => { reader.cancel().catch(() => undefined); };
   signal.addEventListener('abort', cancel, { once: true });
-  const chunks: Uint8Array[] = [];
-  let size = 0;
   try {
-    for (;;) {
-      if (signal.aborted) { cancel(); throw new Error('aborted'); }
-      const { done, value } = await reader.read();
-      if (signal.aborted) throw new Error('aborted'); // a cancelled read ends as "done": never a partial answer
-      if (done) break;
-      size += value.byteLength;
-      if (size > max) { await reader.cancel().catch(() => undefined); throw tooLarge(); }
-      chunks.push(value);
-    }
+    if (signal.aborted) { cancel(); throw new Error('aborted'); }
+    const { bytes, over } = await readUpTo(reader, max);
+    if (signal.aborted) throw new Error('aborted'); // a cancelled read ends as "done": never a partial answer
+    if (over) throw tooLarge();
+    return Buffer.from(bytes.buffer);
   } finally {
     signal.removeEventListener('abort', cancel);
   }
-  return Buffer.concat(chunks);
 }
 
 const latin = (bytes: Uint8Array, from: number, to: number) => Buffer.from(bytes.subarray(from, to)).toString('latin1');

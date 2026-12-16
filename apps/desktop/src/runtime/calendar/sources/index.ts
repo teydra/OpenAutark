@@ -48,9 +48,6 @@ export interface SourcesOptions {
   env?: Readonly<Record<string, string | undefined>>;
 }
 
-/** calendar.google: the contract's answer plus the state of an open consent and why the last one failed. */
-export type GoogleState = CalendarAccountState;
-
 const BEFORE_DAYS = 7;
 const AFTER_DAYS = 60;
 const START_DELAY_MS = 4_000;

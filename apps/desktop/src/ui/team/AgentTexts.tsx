@@ -1,5 +1,5 @@
 // The folded "System prompt" of an agent's page (rebuild order 12.12.): closed, its first sentences; open,
-// every text that acts on the agent (the team's standard, the company's lines, its own SYSTEM.md, language, HUMAN.md and the
+// every text that acts on the agent (the team's standard, the company's lines, its own SYSTEM.md, language and the
 // Trust AI agreements), each edited in place where it may be. The raw context lives on the Activity page (AgentActivity.tsx).
 // Owns: this fold. Never: decides which texts may be changed (the runtime does).
 

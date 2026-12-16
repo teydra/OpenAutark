@@ -44,4 +44,13 @@ test('a running call is followed on its chat from any screen, and its voice show
   assert.equal(engineBadge(store.liveInChat(CHAT)?.voice), 'ChatGPT Live', 'the agent\'s voice is up: the screen says so');
   setCalls([]);
   assert.deepEqual(released, [`chat:${CHAT}`], 'the call ended: its chat is let go');
+
+  setCalls([running]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(store.liveInChat(CHAT)?.callId, CALL, 'a call returning after a gap gets its state again');
+  setCalls([]);
+  setCalls([running]);
+  setCalls([]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(store.liveInChat(CHAT), undefined, 'a late reply cannot resurrect a call');
 });

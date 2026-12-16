@@ -42,8 +42,8 @@ test('a request that waits: the same text as a refused step – reason and where
   assert.ok(text.includes(secureReasonText('commands', 'Mia')), text);
   assert.match(text, /with where to change it for good: Settings › Security/, 'the answer the agent reads names the place, not only the card');
   assert.ok(text.indexOf('Secure mode') < text.indexOf('to-dos'), 'the reason comes before the sentence about the to-dos');
-  assert.match(text, /if they tap "Allow once" meanwhile/);
-  assert.match(text, /that I do it when Mia says yes \(the app then asks once more\)/);
+  assert.match(text, /also after my turn – when they tap "Allow once"/);
+  assert.match(text, /that it goes on once Mia taps "Allow once" in their to-dos/);
 });
 
 test('the second held step in the same chat gets a short reference, not the sentence again; another chat gets it in full', async () => {

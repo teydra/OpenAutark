@@ -21,7 +21,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
-import { parseTotp, seedVariants, totpCode } from '../../../src/runtime/secrets/totp.ts';
+import { parseTotp, totpCode } from '../../../src/runtime/secrets/totp.ts';
 import { answerWithSecrets, captureSecrets, groupIdFor, secretKind, totpLabelled } from '../../../src/runtime/secrets/capture.ts';
 import { register as security } from '../../../src/runtime/rpc/handlers/security.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
@@ -65,7 +65,7 @@ async function login(vault: SecretVault, extra: { agents?: string[]; source?: st
 }
 
 /** The secret values; a username is a text field, which its hint shows (owner 04.11.2026). */
-const leaks = (text: string) => [...seedVariants({ base32: SEED }), PASSWORD].filter((value) => text.includes(value));
+const leaks = (text: string) => [SEED, SEED.toLowerCase(), PASSWORD].filter((value) => text.includes(value));
 
 test('a login is three fields with the group, its scope and its hints (the username whole); nothing lists a value', async () => {
   const t = setup();

@@ -226,9 +226,15 @@ export function pwshDir(env: NodeJS.ProcessEnv): string | undefined {
 }
 
 /**
+ * Round 18: nobody sits at an agent's shell, so git and gh never open a pager, an editor or a credential window there.
+ * Replaces the person's own values (a PAGER=less would hang); a command's own env still wins (shell.exec).
+ */
+export const UNATTENDED = { PAGER: 'cat', GIT_PAGER: 'cat', GH_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_EDITOR: ':', NO_COLOR: '1' };
+
+/**
  * B-080: `env` with PYTHONUTF8=1 and (wave 3) PYTHONUNBUFFERED=1 and POWERSHELL_TELEMETRY_OPTOUT=1 unless it sets its
  * own, and on Windows Codex's rg and PowerShell 7 at the end of PATH where no PATH entry holds them (codexRgDir,
- * pwshDir; `codex`: the codex.exe the app runs, when the caller knows it). The input stays as it was.
+ * pwshDir; `codex`: the codex.exe the app runs, when the caller knows it); plus UNATTENDED. The input stays as it was.
  */
 export function withTools(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, codex?: string): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...env };
@@ -236,6 +242,7 @@ export function withTools(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, cod
     const key = keyOf(out, name, platform);
     if (out[key] === undefined) out[key] = '1';
   }
+  for (const [name, value] of Object.entries(UNATTENDED)) out[keyOf(out, name, platform)] = value;
   if (platform !== 'win32') return out;
   const key = keyOf(out, 'PATH', platform);
   const rg = codexRgDir(out, codex);

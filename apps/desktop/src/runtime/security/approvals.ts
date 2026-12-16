@@ -8,6 +8,9 @@
 // navigates) is answered for the whole run that asked – "once" becomes a job grant for that agent and run, in memory only,
 // ended with the run; a 'use' grant holds for one app only (JobScope) and covers 'look' –, and a request lives only as long as its run: when the run ends (or the app restarts) nobody waits
 // for it any more, so it leaves the person's to-dos (endRun, service.ts).
+// 16.12.2026 (Anton, research round 14 finding 3; partly reverses 10.12.2026): a request that is not of a job kind outlives
+// its run (a day at most), so a request asked at night still has its button in the morning – a late "once" grants the
+// agent's next identical call and wakes it (service.ts).
 // Owns: the pending list, the waiters, the once grants and the job grants. Never: decides, asks, writes settings or wakes (service.ts).
 
 import type { ApprovalAnswer, JobKind, JobScope } from '../../shared/model/security-settings.ts';
@@ -175,9 +178,10 @@ export class Approvals {
    * The run ended: its job grants go, and its requests nobody can wait for any more are taken off the list (returned – the
    * service closes their to-dos). A waiting call of that run hears 'waiting'.
    */
-  endRun(runId: string): StoredRequest[] {
+  endRun(runId: string, outlives: (request: StoredRequest) => boolean = () => false): StoredRequest[] {
     this.jobs.delete(runId);
-    return this.drop((request) => request.runId === runId);
+    for (const request of this.list()) if (request.runId === runId) this.release(request.id, 'waiting'); // its call stops waiting; a later "once" is a grant
+    return this.drop((request) => request.runId === runId && !outlives(request));
   }
 
   /** Takes every request `stale` says nobody waits for off the list and returns them. */

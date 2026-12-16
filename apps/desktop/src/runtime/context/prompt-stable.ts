@@ -5,9 +5,7 @@
 // (4) "## Skills" (skills.md and my main skills); (5) "## More tools": one line on the kinds of tools tools.find reaches
 // beyond the direct ones (tools-meta.ts moreToolsSection); (6) "## Rich answers" (shared/blocks/prompt.ts); (7) the
 // mode; (8) "## What <the person> and I agreed": the security mode and its texts (owner 19.11.2026,
-// security/agreements.ts – the texts are files, security/topics.ts); (9) last, "## From <the person>": the agent's
-// HUMAN.md (agent-core/human.ts – owner 15.11.2026: the person's lines, "unten angehängt"); the person and the agent
-// change it, no update does. The mode is always the agent's own (agents/turn-prepare.ts).
+// security/agreements.ts – the texts are files, security/topics.ts). The mode is always the agent's own (agents/turn-prepare.ts).
 // Nothing here moves by itself: it changes only with the agent's or the person's own act (SYSTEM.md, settings, org,
 // mode, skills index empty ↔ not) or with this PC or app version. What follows the
 // tools that can work here (`offered`, the More-tools list – tools/registry.ts) moves also when a phone is paired or
@@ -136,12 +134,6 @@ export function moreToolsFor(services: RuntimeServices, input: { agent: Agent; m
   return moreToolsSection(usable, direct, input.route.engine); // the engine's own names for our tools
 }
 
-/** "## From <name>": the agent's HUMAN.md, the person's lines to this agent, last ('' when it has none). */
-export function humanSection(services: RuntimeServices, agent: Agent, name: string): string {
-  const own = safe(() => services.agentCore?.human(agent.id) ?? '', '');
-  return own ? [`## From ${name}`, safe(() => services.secrets.redact(own), own)].join('\n') : '';
-}
-
 /**
  * KI-Texte 02.12.2026: "## Language" – the language agreement (prompts/language.md: my own copy, the company's, else the
  * standard – CEO 14.12.2026, English only: English inside the team, with the person their language).
@@ -183,7 +175,7 @@ export function companyHow(templates: Pick<PromptTemplates, 'renderText'>, value
   return text ? [`## How we work here (${values.user_name || 'the person'})`, text].join('\n') : '';
 }
 
-/** One section of the stable prompt under its fixed name (identity, system-md, environment, skills, more-tools, rich-answers, mode, security, human). */
+/** One section of the stable prompt under its fixed name (identity, system-md, environment, skills, more-tools, rich-answers, mode, security, language). */
 export interface StableSection { name: string; text: string }
 
 /** The stable prompt's non-empty sections in reading order; joined by a blank line they are the system prompt (context/service.ts). */
@@ -202,7 +194,6 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
     { name: 'mode', text: modeSection(mode) },
     { name: 'security', text: securitySection(services, values.user_name, agent.id) }, // owner 19.11.2026: Trust AI mode or Secure mode
     { name: 'language', text: languageSection(templates, agent, values) }, // KI-Texte 02.12.2026: how the team writes
-    { name: 'human', text: humanSection(services, agent, values.user_name) }, // owner 15.11.2026: the person's own lines stand last
   ];
   return sections.filter((section) => section.text.trim());
 }

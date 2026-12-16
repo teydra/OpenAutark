@@ -150,7 +150,7 @@ export const SECTIONS: readonly SectionDef[] = [
     flag('enabled', 'Desktop notifications for replies and finished work (the ones that always arrive are not affected)', true),
     flag('sound', 'A sound with each notification (one for a burst, also while the window has focus)', true),
     flag('computerUse', 'A line at the bottom while an agent uses the screen, mouse or keyboard of this PC, with Watch to open the screen (off: it stays quiet, the screen tab opens from an agent or the chat)', false),
-    { key: 'quietHours', about: 'No replies or finished work in these hours (the ones that always arrive are not affected)', type: 'object', allowed: '{ "from": "HH:MM", "to": "HH:MM" }, or null (none)',
+    { key: 'quietHours', about: 'No replies or finished work in these hours; to-dos that can wait come as one notice when they end (urgent ones, blockers and important messages still arrive at once)', type: 'object', allowed: '{ "from": "HH:MM", "to": "HH:MM" }, or null (none)',
       schema: { properties: { from: { type: 'string', pattern: PATTERNS.clock }, to: { type: 'string', pattern: PATTERNS.clock } }, required: ['from', 'to'], additionalProperties: false } },
     { key: 'pushFor', about: 'What else interrupts you: finished work, replies (todo, blocker and important always do)', type: 'array',
       options: ['todo', 'blocker', 'important', 'done', 'reply'], default: ['todo', 'blocker', 'important'] },

@@ -13,7 +13,7 @@ import '../../shared/api/methods-splits.ts'; // the splits.* method shapes (modu
 import type { SplitGroupView, SplitView } from '../../shared/model/splits.ts';
 import { rpc } from '../lib/rpc.ts';
 import { activity } from '../lib/store.ts';
-import { changedAgents, runGroups, sidebarGroups, splitRunKeys } from './split-text.ts';
+import { changedAgents, runGroups, splitRunKeys } from './split-text.ts';
 
 export interface SplitQuery { agentId?: string; parentRunId?: string; groupId?: string; conversationId?: string; active?: boolean; limit?: number }
 
@@ -83,11 +83,6 @@ export function findSplit(splitId: string): { split: SplitView; group: SplitGrou
     if (split) return { split, group };
   }
   return undefined;
-}
-
-/** The groups under an agent in the team sidebar (active and recently finished). */
-export function agentGroups(agentId: string): SplitGroupView[] {
-  return sidebarGroups(splitGroups.value.values(), agentId);
 }
 
 /** The groups a parent run made, in order. */

@@ -10,6 +10,6 @@ export function bashRowView(info: Pick<SystemInfo, 'platform' | 'posixShell'> | 
   const shell = info?.platform === 'win32' ? info.posixShell : undefined;
   if (shell?.kind !== 'none' || shell.gitBash === 'missing') return undefined;
   const why = shell.gitBash === 'blocked' ? 'Smart App Control blocks Git Bash' : 'Git Bash does not start';
-  const wsl = 'and WSL has no Linux distribution';
-  return { label: 'No bash on this PC', hint: `${why} ${wsl} – agents run their commands in PowerShell` };
+  const wsl = 'and WSL has no Linux';
+  return { label: 'No bash on this PC', hint: `${why} ${wsl} – agents use PowerShell` };
 }

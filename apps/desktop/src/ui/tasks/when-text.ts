@@ -6,24 +6,12 @@
 // Owns: these texts. Never: the store, rpc, the DOM or a clock – callers pass the time and zone.
 
 import { isDayOnly } from '../../shared/model/day-settings.ts';
-import { wallOf } from '../../shared/text/when.ts';
+import { addDays, wallOf, weekdayOf } from '../../shared/text/when.ts';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const LONG_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-/** The date `days` calendar days from `date` (YYYY-MM-DD; negative goes back). */
-export function shiftDate(date: string, days: number): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
-}
-
-/** The weekday of a date (0 = Sunday). */
-export function weekdayOf(date: string): number {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-}
 
 /** Whole days from `from` to `to` (both YYYY-MM-DD). */
 function daysBetween(from: string, to: string): number {
@@ -107,15 +95,6 @@ export function momentText(at: number, now: number, zone?: string): string {
 export function noteWhenText(at: number, now: number, zone?: string): string {
   if (wallOf(at, zone).date === wallOf(now, zone).date) return clockText(at, zone);
   return whenOf({ at, minutes: 1 }, now, zone)?.text ?? clockText(at, zone);
-}
-
-/** "30 min", "1 h", "1 h 30 min". */
-export function minutesText(minutes: number): string {
-  const total = Math.max(0, Math.round(minutes));
-  const hours = Math.floor(total / 60);
-  const rest = total % 60;
-  if (!hours) return `${rest} min`;
-  return rest ? `${hours} h ${rest} min` : `${hours} h`;
 }
 
 /** Dictated words after the typed text: one space between; either may be empty. */

@@ -53,7 +53,6 @@ export const DEFAULT_MINUTES = 30;
  *  Microsoft 365 and Teams meetings (Microsoft Graph); caldav = iCloud, Fastmail, Nextcloud, mailbox.org, Posteo, GMX,
  *  web.de and every other CalDAV server (address + app password). */
 export type CalendarSourceKind = 'ics' | 'google' | 'microsoft' | 'caldav';
-export const CALENDAR_SOURCE_KINDS: readonly CalendarSourceKind[] = ['ics', 'google', 'microsoft', 'caldav'];
 
 /** The person's answer to an entry: 'organizer' = theirs (they may change or cancel it), 'invited' = not answered yet. */
 export type MeetingResponse = 'organizer' | 'accepted' | 'tentative' | 'declined' | 'invited';

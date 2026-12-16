@@ -134,6 +134,32 @@ test('an open order stays however many newer chats and lines come after it', () 
   assert.match(reads(h.services), new RegExp(`^${rule.id} .*${escape(RULE)}$`, 'm'), 'the old rule is still there, word for word');
 });
 
+test('a line taken out stays out however many lines are settled after it; a chat I left drops its ids', async () => {
+  const h = world();
+  const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+  const lines = Array.from({ length: 1_202 }, (_, n) => {
+    const line = h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body: `Line ${n}.` });
+    h.clock.advance(1_000);
+    return line;
+  });
+  h.chats.markRead(chat.id, AGENT, lines.at(-1)!.seq);
+  const [first, ...rest] = lines;
+  await compact(h.services, { done: [first.id] });
+  for (let n = 0; n < 1_200; n += 100) await compact(h.services, { done: rest.slice(n, n + 100).map((line) => line.id) });
+  const text = reads(h.services);
+  assert.match(text, new RegExp(`^${lines.at(-1)!.id} `, 'm'), 'the one open line is an order');
+  assert.ok(!text.includes(first.id), 'the first line taken out, 1,200 settlements ago, does not come back');
+  const other = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID });
+  const gone = h.chats.send({ conversationId: other.id, authorId: HUMAN_ID, body: 'In a chat I leave.' });
+  h.chats.markRead(other.id, AGENT, gone.seq);
+  await compact(h.services, { done: [gone.id] });
+  h.db.run('UPDATE members SET left_at = ? WHERE conversation_id = ? AND member_id = ?', [h.clock.now(), other.id, AGENT]);
+  await compact(h.services, { done: [lines.at(-1)!.id] });
+  const kept = new KvRepo(h.db).get<{ done: string[] }>('orders', AGENT)!.done;
+  assert.equal(kept.length, 1_202, 'every line of my chat, none of the chat I left');
+  assert.ok(!kept.includes(gone.id));
+});
+
 test('the person\'s lines go to a session once: a resumed one gets the turn\'s new line, not the section again', () => {
   const first = volatileDelta([{ name: 'now', text: '## Now\n09:00' }, { name: 'orders', text: '## The person\'s words to me\nA' }], undefined);
   assert.match(first.text, /\nA$/);

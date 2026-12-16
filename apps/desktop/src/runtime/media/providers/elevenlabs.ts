@@ -8,8 +8,7 @@
 // (generate-http.ts maps failures), or stores files.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { endpointFor } from '../../engines/http/common.ts';
-import { GENERATED_MAX_BYTES, mediaExchange, reached, unusable } from '../generate-http.ts';
+import { accountBase, GENERATED_MAX_BYTES, mediaExchange, reached, unusable } from '../generate-http.ts';
 import { fileType, keyHeader } from './job.ts';
 import { kindOfFunction, staticMediaModel } from './models.ts';
 import type { Generated, GenerationContext, GenerationKind, GenerationRequest, GenerationTarget, MediaAdapter } from './types.ts';
@@ -25,15 +24,9 @@ const MUSIC_MS = { min: 3_000, max: 600_000 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-function base(target: GenerationTarget, what: string): string {
-  try { return endpointFor(target.account); } catch (error) {
-    throw unusable(`${error instanceof Error ? error.message : 'The account has no valid server URL.'} (${what})`);
-  }
-}
-
 /** One POST whose answer is the audio file. */
 async function audioCall(ctx: GenerationContext, target: GenerationTarget, kind: GenerationKind, what: string, path: string, format: string, body: Record<string, unknown>): Promise<Generated> {
-  const url = `${base(target, what)}${path}?output_format=${encodeURIComponent(format)}`;
+  const url = `${accountBase(target, what)}${path}?output_format=${encodeURIComponent(format)}`;
   const headers = await keyHeader(target, 'xi-api-key');
   const { raw, type } = await mediaExchange(ctx, { url, headers, json: body, what, max: GENERATED_MAX_BYTES[kind] });
   if (raw.byteLength < 16 || type.startsWith('application/json') || type.startsWith('text/')) {

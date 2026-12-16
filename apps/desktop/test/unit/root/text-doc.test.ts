@@ -3,8 +3,7 @@
 //   a folder or a link instead of a file);
 // - the atomic write (folder created, no temporary file left, the watcher told) and the app's own write
 //   versus an outside edit (isOutside, adopt), the read cache following the file;
-// - writeFrom: same, conflict (the file left alone), written – also over a missing or a problem file, which
-//   is kept as the rejected copy; the rejected copy's name, move and copy;
+// - the rejected copy's name, move and copy;
 // - the quiet notice hook (notice.ts): told only when a problem comes, changes or goes.
 // Owns: these assertions only.
 
@@ -88,25 +87,6 @@ test('write: atomic into a new folder, the watcher told; an outside edit is outs
 
     writeAtomic(path.join(t.temp.dir, 'a', 'b', 'c.json'), '{}\n');
     assert.equal(readFileSync(path.join(t.temp.dir, 'a', 'b', 'c.json'), 'utf8'), '{}\n', 'without a watcher too');
-  } finally { t.temp.cleanup(); }
-});
-
-test('writeFrom: same, conflict (the file left alone), written – over a missing file and over a problem file kept aside', () => {
-  const t = setup();
-  try {
-    assert.equal(t.doc.writeFrom('', 'First.'), 'written', 'missing: written');
-    assert.equal(t.read(), 'First.');
-    assert.equal(t.doc.writeFrom('Old.', 'First.\r\n'), 'same');
-    writeFileSync(t.file, 'Changed in an editor.');
-    assert.equal(t.doc.writeFrom('First.', 'Second.'), 'conflict');
-    assert.equal(t.read(), 'Changed in an editor.', 'never overwritten unseen');
-    assert.equal(t.doc.writeFrom('Changed in an editor.\n', 'Second.'), 'written', 'the base is current');
-    assert.equal(t.read(), 'Second.');
-
-    writeFileSync(t.file, Buffer.from([0x00, 0x01]));
-    assert.equal(t.doc.writeFrom('Second.', 'Third.'), 'written');
-    assert.equal(t.read(), 'Third.');
-    assert.deepEqual([...readFileSync(path.join(path.dirname(t.file), 'identity.rejected.md'))], [0x00, 0x01], 'the problem file is kept once');
   } finally { t.temp.cleanup(); }
 });
 

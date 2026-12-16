@@ -26,8 +26,39 @@ function world(t: { after(fn: () => void): void }) {
   services.modes = { get: () => ({ key: 'general' }) } as unknown as RuntimeServices['modes'];
   services.skills = { list: () => [], indexFor: () => [] } as unknown as RuntimeServices['skills'];
   const run = async (name: string, args: Record<string, unknown>) => tool(name).run(args as never, ctxFor(h));
-  return { run };
+  return { run, clock: h.clock as unknown as { advance(ms: number): number } };
 }
+
+test('validTo hides a note from that day; a rewrite without it brings it back; a bad date is refused', async (t) => {
+  const { run, clock } = world(t);
+  assert.equal((await run('memory.write', { title: 'Price', text: '10 EUR.', description: 'Quoting.', validTo: 'soon' })).isError, true);
+  await run('memory.write', { title: 'Price', text: '10 EUR.', description: 'Quoting the price.', validTo: '2026-10-20' });
+  assert.match(textOf(await run('knowledge.find', { query: 'price' })), /Price/);
+  clock.advance(5 * 86_400_000);
+  assert.equal(textOf(await run('knowledge.find', { query: 'price' })), 'Nothing fits. Other words may.');
+  await run('memory.write', { title: 'Price', text: '12 EUR.', description: 'Quoting the price.' });
+  assert.match(textOf(await run('knowledge.find', { query: 'price' })), /Price/);
+});
+
+test('a new note names similar notes, not itself', async (t) => {
+  const { run } = world(t);
+  await run('memory.write', { title: 'Export setting', text: 'Always H.264.', description: 'When a video is exported.', tags: ['video'] });
+  const made = await run('memory.write', { title: 'Video export codec', text: 'Always H.265.', description: 'When a video is exported.', tags: ['video'] });
+  const similar = (made.structured as { similar?: { id: string }[] }).similar ?? [];
+  assert.deepEqual(similar.map((hit) => hit.id), ['note:agents:ag_tom:export-setting.md']);
+  const again = await run('memory.write', { title: 'Video export codec', text: 'Always AV1.', description: 'When a video is exported.' });
+  assert.equal((again.structured as { similar?: unknown }).similar, undefined);
+});
+
+test('an update shows the text it replaced, clipped', async (t) => {
+  const { run } = world(t);
+  const write = async (text: string) => (await run('memory.write', { title: 'Host', text, description: 'Deploying.' })).structured as { replaced?: string; hint?: string };
+  assert.equal((await write(`Port 22. ${'x'.repeat(2000)}`)).replaced, undefined);
+  const again = await write('Port 2222.');
+  assert.equal(again.replaced, `Port 22. ${'x'.repeat(1491)}…`);
+  assert.match(again.hint ?? '', /still holds/);
+  assert.equal((await write('Port 2222.')).replaced, undefined);
+});
 
 test('exactly these tools', () => {
   assert.deepEqual([...memoryTools, ...findTools].map((entry) => entry.name), ['memory.write', 'memory.forget', 'knowledge.find', 'knowledge.open']);

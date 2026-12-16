@@ -335,7 +335,7 @@ export class VoiceCalls {
     const hub = held.session ? this.deps.hub?.() : undefined;
     let sink: LiveVoiceEvents | undefined;
     if (hub && held.session) {
-      try { sink = held.mouth ? hub.attachVoice(held.callId, held.session, voiceState(held, candidate), held.mouth) : hub.attachVoice(held.callId, held.session, voiceState(held, candidate)); } catch (error) { // the hub has no entry for this call (no agent in its chat): the call runs without it
+      try { sink = hub.attachVoice(held.callId, held.session, voiceState(held, candidate), held.mouth); } catch (error) { // the hub has no entry for this call (no agent in its chat): the call runs without it
         if (!held.own) throw error;
         try { this.s.log.warn('call voice not attached to the hub', { callId: held.callId, error: String(error) }); } catch { /* no log */ }
       }

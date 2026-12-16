@@ -34,7 +34,7 @@ const MODE_CORE: Readonly<Record<string, readonly string[]>> = {
 const FAMILY_CORE: Readonly<Record<string, readonly string[]>> = { browser: BROWSER, computer: COMPUTER, media: MEDIA };
 
 /** For an engine without its own file and web tools (HTTP and local models); Claude Code and Codex bring theirs. */
-export const NO_OWN_TOOLS_CORE: readonly string[] = ['files.read', 'files.search', 'files.list', 'files.write', 'web.search'];
+export const NO_OWN_TOOLS_CORE: readonly string[] = ['files.read', 'files.search', 'files.list', 'files.write', 'files.edit', 'web.search'];
 
 /** Native search enabled for agent turns (engines/codex/helper-thread.ts, engines/claude/lean.ts). */
 export function nativeWebSearchName(engine?: string): string | undefined {

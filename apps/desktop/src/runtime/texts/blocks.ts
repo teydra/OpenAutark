@@ -2,9 +2,9 @@
 // da ist der volle Systemprompt … diese Zusatzfelder … pro Agent speziell einstellen"): for Settings › AI the company's texts
 // (the standard "How I work", the company's own lines that add to it and the language agreement), for an agent's page its whole system prompt part by part and
 // every text it can hold its own copy of – "How I work" (its own on top of SYSTEM.md), its SYSTEM.md (role and what it has),
-// the language agreement, the Trust AI agreements (only in Trust AI mode) and the person's lines (HUMAN.md). Each with its
+// the language agreement, the Trust AI agreements (only in Trust AI mode). Each with its
 // level (standard, company, agent), the text as stored (placeholders unfilled) and the standard a "back to the standard"
-// brings. Writes go to the same files the agents edit (context/templates.ts, security/topics.ts, SYSTEM.md, HUMAN.md), so
+// brings. Writes go to the same files the agents edit (context/templates.ts, security/topics.ts, SYSTEM.md), so
 // a running agent gets the change as changed lines in its next turn (agents/volatile-delta.ts).
 // Owns: these lists and the writes behind them. Never: decides who may call (rpc/handlers/texts.ts) or renders the prompt.
 
@@ -167,17 +167,11 @@ function securityBlock(s: RuntimeServices, agent: Agent, topic: SecurityTopic): 
   };
 }
 
-function humanBlock(s: RuntimeServices, agent: Agent): TextBlock {
-  let text = '';
-  try { text = s.agentCore?.human(agent.id) ?? ''; } catch { text = ''; }
-  return { id: 'human', title: 'From you (HUMAN.md)', level: 'agent', text, standard: '', file: path.join(agentFolder(s.paths.data, agent.id), 'HUMAN.md'), levels: ['agent'] };
-}
-
 /** The agent's editable texts in the order they stand in its prompt: the standard, the company's lines on top of it (company-wide), then its own. */
 function agentBlocks(s: RuntimeServices, agent: Agent): TextBlock[] {
   const blocks = [howBlock(s, agent), companyBlock(s, 'company-how'), systemBlock(s, agent)];
   if (trustHere(s)) for (const topic of TRUST_TOPICS) blocks.push(securityBlock(s, agent, topic));
-  blocks.push(languageBlock(s, agent), humanBlock(s, agent));
+  blocks.push(languageBlock(s, agent));
   return blocks;
 }
 
@@ -218,10 +212,5 @@ export function setAgentText(s: RuntimeServices, agentId: string, id: string, te
     securityTopics(s).saveAgent(topic, agent.id, clean);
     return securityBlock(s, agent, topic);
   }
-  if (id === 'human') {
-    if (!s.agentCore) throw new WorkforceError('unavailable', 'Agent folders are not available in this runtime.');
-    s.agentCore.setHuman(agent.id, clean ?? '');
-    return humanBlock(s, agent);
-  }
-  throw new WorkforceError('bad_request', 'An agent\'s own texts are how, system, language, security/trust/<topic> and human.');
+  throw new WorkforceError('bad_request', 'An agent\'s own texts are how, system, language and security/trust/<topic>.');
 }

@@ -85,6 +85,35 @@ test('claude: a session id Claude Code no longer knows ends the session; other e
   assert.equal(gone.error?.details?.rebase, true);
   assert.equal(gone.session, undefined);
 
+  // 16.12.2026 (claudeissues 34120): an item the API refuses on every resume poisons the session – renewed like a lost one
+  for (const said of ['API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.41.content.1.image.source.base64.data: At least one of the image dimensions exceed max allowed size for many-image requests: 2000 pixels"}}',
+    'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.7.content.2.image.source.base64: image exceeds 5 MB maximum: 6291456 bytes > 5242880 bytes"}}',
+    'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.3.content.0: Invalid `signature` in `thinking` block"}}']) {
+    let poison = false;
+    const poisoned = claudeCli(() => poison ? ({ subtype: 'success', is_error: true, result: said }) : ({ subtype: 'success', is_error: false, result: 'Done.' }));
+    const e3 = engine(poisoned.spawn, new Map());
+    const first = await e3.run(turnInput({}).input);
+    poison = true;
+    const ended = await e3.run(turnInput({ session: first.session }).input);
+    assert.equal(ended.error?.details?.rebase, true, said);
+    assert.equal(ended.session, undefined, 'the poisoned session is not kept');
+    await e3.dispose();
+  }
+
+  // 16.12.2026 (round 16): Claude Code 2.1.348 sends nothing on a session begun under another sign-in – renewed, never failing every turn
+  for (const said of ['This session belongs to another account, so nothing was sent. Send a message to choose which account to use.',
+    "Nothing was sent: this session can't continue on your current sign-in. To continue it here, sign in again with the account or API key it began with. To keep your current sign-in, start a new session.",
+    'Nothing was sent: the profile in use is now signed in to a different organization, workspace, or account from the one this session began on (--debug says which).']) {
+    let moved = false;
+    const other = claudeCli(() => moved ? ({ subtype: 'error_during_execution', is_error: true, result: said }) : ({ subtype: 'success', is_error: false, result: 'Done.' }));
+    const e4 = engine(other.spawn, new Map());
+    const first = await e4.run(turnInput({}).input);
+    moved = true;
+    const ended = await e4.run(turnInput({ session: first.session }).input);
+    assert.deepEqual([ended.error?.code, ended.error?.details?.rebase, ended.session], ['conflict', true, undefined], said);
+    await e4.dispose();
+  }
+
   let failOther = false;
   const failing = claudeCli(() => failOther ? ({ subtype: 'error_during_execution', is_error: true, result: 'Something else went wrong' }) : ({ subtype: 'success', is_error: false, result: 'Done.' }));
   const e2 = engine(failing.spawn, new Map());

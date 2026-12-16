@@ -195,7 +195,9 @@ test('media.listen: a paid failure the provider billed is booked and unknown; a 
     stop.abort();
     const stopped = (await call({ fileId: song.id, ...QUESTION }, t.ctx('ag_ada', stop.signal))).out;
     assert.match(textOf(stopped), /Stopped before the answer was ready/);
-    assert.equal(t.chats().length, 2);
+    // Three requests: the cut-off answer is asked once to go on (base.ts CONTINUE_CUT, 16.12.2026), the refusal is one,
+    // and the stopped call sends nothing.
+    assert.equal(t.chats().length, 3);
   } finally { await t.close(); }
 });
 

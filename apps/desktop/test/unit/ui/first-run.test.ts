@@ -131,9 +131,9 @@ test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode que
   assert.ok(ai.indexOf('<ModelSetup connections />') > 0 && ai.indexOf('<ModelSetup connections />') < ai.indexOf('{PROVIDER_TEXT}') && ai.indexOf('{PROVIDER_TEXT}') < ai.indexOf('{VOICE_TEXT}'), 'both lines under the setup, before Continue');
   // round 2 (Mika): lead-ins, "ChatGPT plan", calls with dictation, no "30 days"
   assert.match(ai, /PROVIDER_HEAD = 'Where your content goes:'/);
-  assert.match(ai, /PROVIDER_TEXT = 'Your messages and whatever agents read for a task – files, images, web pages – go to the AI you connect: OpenAI \(ChatGPT plan\), Anthropic \(Claude plan\), Google \(Google plan\) or your API service\./);
+  assert.match(ai, /PROVIDER_TEXT = 'Messages, files and web pages your agents read go to the AI you connect\./);
   assert.match(ai, /VOICE_HEAD = 'Dictation and calls:'/);
-  assert.match(ai, /VOICE_TEXT = 'With a ChatGPT plan connected, recordings go to OpenAI, which keeps a copy – even if you work with Claude\./);
+  assert.match(ai, /VOICE_TEXT = 'With a ChatGPT plan, OpenAI gets and keeps recordings, even if you use Claude;/);
   assert.ok(ai.includes('<span class="first-run-note-head">{PROVIDER_HEAD}</span> {PROVIDER_TEXT}') && ai.includes('<span class="first-run-note-head">{VOICE_HEAD}</span> {VOICE_TEXT}'), 'each line with its lead-in');
   assert.doesNotMatch(ai.replace(/^\/\/.*$/gm, ''), /30 days|Codex plan\)/, 'no measured lifetime as a promise; the plan by the name people know');
   const css = readFileSync(path.resolve(root, '..', 'styles', 'first-run.css'), 'utf8');

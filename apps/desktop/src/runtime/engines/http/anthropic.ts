@@ -83,8 +83,10 @@ export class AnthropicEngine extends HttpEngine {
     }
     const messages: Array<Record<string, unknown>> = [{ role: 'user', content: content.length ? content : [{ type: 'text', text: '(continue)' }] }];
     const system: Array<Record<string, unknown>> = [];
-    if (input.system.stable) system.push({ type: 'text', text: input.system.stable, cache_control: { type: 'ephemeral' } });
-    const body: Record<string, unknown> = { model: input.model, max_tokens: 64_000, stream: true, system, cache_control: { type: 'ephemeral' } };
+    // 1h instead of the default 5 min: an agent woken by an event comes back minutes to an hour later, and a write
+    // costs 2x against a read at 0.1x, so the second turn on the same prompt already pays for it.
+    if (input.system.stable) system.push({ type: 'text', text: input.system.stable, cache_control: { type: 'ephemeral', ttl: '1h' } });
+    const body: Record<string, unknown> = { model: input.model, max_tokens: 64_000, stream: true, system };
     if (input.tools.length) body.tools = input.tools.map((tool) => ({ name: names.wire(tool.name), description: tool.description, input_schema: tool.inputSchema }));
     const profile = anthropicProfile(input.model);
     const temperature = anthropicTemperature(input.model, input.temperature);
@@ -167,7 +169,7 @@ export class AnthropicEngine extends HttpEngine {
         // Server paused a long turn: continue by re-sending (no new user content needed).
         return { text, calls: [], done: false, continue: true, usage };
       }
-      if (stopReason === 'max_tokens' && !calls.length) throw new HttpEngineError({ code: 'internal', message: 'The model response was cut off.' }, usage);
+      if (stopReason === 'max_tokens' && !calls.length) return { text, calls: [], done: false, cut: true, usage }; // base.ts asks once to go on
       return { text, calls, done: stopReason !== 'tool_use', usage, structured: input.outputSchema ? tryJson(text.trim()) : undefined };
     };
 

@@ -19,7 +19,7 @@ function placeOf(folder: string): string {
 
 const PATH = { type: 'string', minLength: 1, maxLength: 512 } as const;
 
-type WriteArgs = { path?: string; folder?: string; title: string; text: string; description: string; tags?: string[]; source?: string; pinned?: boolean };
+type WriteArgs = { path?: string; folder?: string; title: string; text: string; description: string; tags?: string[]; source?: string; pinned?: boolean; validTo?: string };
 
 const write = defineTool<WriteArgs>({
   name: 'memory.write',
@@ -35,6 +35,7 @@ const write = defineTool<WriteArgs>({
       tags: { type: 'array', items: { type: 'string' }, maxItems: 12, description: 'Words a later search would use.' },
       source: { type: 'string', maxLength: 500, description: 'Where it came from, e.g. "message:<id>".' },
       pinned: { type: 'boolean', description: 'true: in my prompt every turn, for the few things that stay true. false takes it out.' },
+      validTo: { type: 'string', maxLength: 40, description: 'A date from which it no longer holds; then it is hidden. A rewrite without it shows it again.' },
     },
     required: ['title', 'text', 'description'], additionalProperties: false,
   },
@@ -42,14 +43,22 @@ const write = defineTool<WriteArgs>({
   needs: {},
   describe: (args) => internal(`Write memory "${clip(args.title, 60)}"`),
   async run(args, ctx) {
+    const validTo = args.validTo === undefined ? undefined : Date.parse(args.validTo);
+    if (Number.isNaN(validTo)) return failure(`validTo "${clip(args.validTo ?? '', 40)}" is no date, e.g. 2026-12-31.`);
     try {
       const written = ctx.services.knowledge.memoryWrite({
         ...(args.path ? { path: args.path } : { folder: placeOf(args.folder ?? `agents/${ctx.agent.id}`) }),
-        title: args.title, text: args.text, description: args.description, tags: args.tags,
+        title: args.title, text: args.text, description: args.description, tags: args.tags, validTo,
         source: args.source ?? `run:${ctx.runId}`, by: ctx.agent.id,
       });
       const path = args.pinned === undefined ? written.path : ctx.services.knowledge.pin(memoryId(written.path), args.pinned).id.replace(/:/g, '/');
-      return json({ ok: true, ...written, path });
+      // The writer may never have read the note it replaced: show it, so nothing that still holds is lost unseen.
+      if (written.replaced !== undefined) return json({ ok: true, ...written, path, replaced: clip(written.replaced, 1500), hint: 'If something in replaced still holds, write it again with it.' });
+      if (written.outcome !== 'created') return json({ ok: true, ...written, path });
+      const similar = (await ctx.services.knowledge.search([args.title, ...(args.tags ?? [])].join(' '), 8, { agentId: ctx.agent.id }))
+        .filter((hit) => hit.kind === 'note' && hit.id !== `note:${memoryId(path)}` && !hit.id.startsWith('note:chats:')).slice(0, 3)
+        .map(({ id, title, line }) => ({ id, title, line }));
+      return json(similar.length ? { ok: true, ...written, path, similar, hint: 'If one says the same or the opposite, rewrite that one and forget this one.' } : { ok: true, ...written, path });
     } catch (error) {
       return failure((error as Error).message);
     }

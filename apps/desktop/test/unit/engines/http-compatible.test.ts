@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import type { ServerResponse } from 'node:http';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
 import { HttpEngineError } from '../../../src/runtime/engines/http/common.ts';
+import { CONTINUE_CUT } from '../../../src/runtime/engines/http/base.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve, sseEvent, sseHead, type Recorded } from './http-fixture.ts';
 
@@ -112,11 +113,23 @@ test('compatible: LM Studio flavour – reasoning_content, image input as parts,
   const { input } = turnInput({ account: acc, model: 'local-model', effort: 'none', input: [{ type: 'text', text: 'see' }, { type: 'image', path: '/x.png', mime: 'image/png' }] });
   const result = await engine.run(input);
   assert.equal(result.stop, 'error');
-  assert.equal(result.error?.message, 'The model response was cut off.');
-  assert.deepEqual(result.usage, { inputTokens: 9, outputTokens: 4 });
+  assert.equal(result.error?.message, 'The model response was cut off.'); // cut twice: the one continuation was cut off too
+  assert.deepEqual(result.usage, { inputTokens: 18, outputTokens: 8 });
   const body = server.requests[0].body;
   assert.deepEqual(body.messages[1].content, [{ type: 'text', text: '<live>\nVOLATILE\n</live>' }, { type: 'text', text: 'see' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AQID' } }]);
   assert.equal(body.reasoning_effort, undefined);
+});
+
+test('compatible: finish "length" is asked once to go on and the continuation joins the cut words', async (t) => {
+  const { server, engine, acc } = await setup((_req, res, index) => sendSse(res, index === 0
+    ? [chunk({ content: 'Half an ans' }, 'length'), usage(9, 4), '[DONE]']
+    : [chunk({ content: 'wer.' }, 'stop'), usage(20, 2), '[DONE]']));
+  t.after(() => server.close());
+  const result = await engine.run(turnInput({ account: acc, model: 'm' }).input);
+  assert.deepEqual([result.stop, result.text], ['done', 'Half an answer.']);
+  assert.deepEqual(result.usage, { inputTokens: 29, outputTokens: 6 });
+  const second = server.hits('/v1/chat/completions')[1];
+  assert.deepEqual(second.body.messages.slice(-2), [{ role: 'assistant', content: 'Half an ans' }, { role: 'user', content: CONTINUE_CUT }]);
 });
 
 test('compatible: 429 with Retry-After → stop limit with retryAfterMs; 401 → unavailable without leaking the key', async (t) => {
@@ -179,17 +192,19 @@ test('compatible: abort while streaming → interrupted; lost connection → una
   for (const res of open) res.destroy();
 });
 
-test('compatible: the tool loop is bounded (40 rounds) and reports an error instead of looping forever', async (t) => {
+test('compatible: the tool loop has no cap of its own – it runs past 40 rounds and ends with its signal (the turn\'s one fuse, agents/turn-fuse-http.test.ts)', async (t) => {
   const { server, engine, acc } = await setup((_req, res, index) => sendSse(res, [
     chunk({ tool_calls: [{ index: 0, id: `call_${index}`, type: 'function', function: { name: 'tasks__create', arguments: '{}' } }] }, 'tool_calls'), '[DONE]',
   ]));
   t.after(() => server.close());
-  const { input, toolCalls } = turnInput({ account: acc });
+  const stop = new AbortController();
+  const { input, toolCalls } = turnInput({ account: acc, signal: stop.signal });
+  const callTool = input.callTool;
+  input.callTool = async (...args: unknown[]) => { if (toolCalls.length + 1 >= 60) stop.abort(); return callTool(...args); };
   const result = await engine.run(input);
-  assert.equal(result.stop, 'error');
-  assert.equal(result.error?.message, 'The model used too many tool calls in one turn.');
-  assert.equal(server.requests.length, 40);
-  assert.equal(toolCalls.length, 40);
+  assert.equal(result.stop, 'interrupted');
+  assert.equal(toolCalls.length, 60);
+  assert.equal(server.requests.length, 60);
 });
 
 test('compatible: listModels sorts ids, drops ids containing the key; checkAccount maps 401 to key_refused', async (t) => {

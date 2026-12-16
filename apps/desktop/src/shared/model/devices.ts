@@ -117,6 +117,8 @@ export interface Device {
    * but carries only its update; `version` as it last said (absent: unknown). Memory only, while that link is up.
    */
   outdated?: { version?: string };
+  /** Round 16: its data is behind this PC's since then (runtime/devices/sync/health.ts behindSince). Read with the view, never stored. */
+  behindSince?: number;
 }
 
 export interface PwaState {

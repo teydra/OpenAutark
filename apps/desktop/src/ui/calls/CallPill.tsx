@@ -1,16 +1,7 @@
-// Calls rebuilt (DESIGN 07.12.2026 §2.4, owner: "the call stays with me while I look at other things"): the call layer of
-// every window. While this device talks in a call whose live state is known: on the phone the in-call screen (InCall.tsx)
-// fills the screen over the stack; ▾ or the phone's Back shrinks it to a green pill ("● 3:12 Ava") that every screen shows –
-// in its own row under the top row (CallPillRow, placed by MobileShell.tsx), so it covers none of the row's cells. On a PC
-// it is the global call bar (calls v3): the in-call panel, or shrunk the pill with Mute and End (a red screen or camera dot
-// while this device shows one; this layer also answers the agents' looks at it, chat/call/share-link.ts). A tap on the pill brings
-// the screen back; a call that starts opens it once by itself. Of two conversations the bar shows the one that listens.
-// A ring accepted in the Android app's own call screen arrives as #/chat/<id>?answer=<callId>&autoAudio=1 and is answered
-// here – only after the app confirms that Accept and while the call still rings (accepted-call.ts).
-// 3.1.184 (owner 10.12.2026): a room's call is a meeting with its own screen (meeting/MeetingView.tsx) – never the in-call
-// screen or panel; elsewhere the pill leads back to it, and on the meeting and the room's chat nothing shows here.
-// Owns: the full screen / pill switch, answering an accepted ring. Never: starts or ends audio (CallHeader.tsx hangUp), changes the call.
-
+// Owns: the global call panel, pill and accepted-ring handoff. Never: starts audio itself.
+// A call opens once, then shrinks to a pill. A meeting has its own page and chat bar.
+// On mobile the pill lives in the header row, not in the full-screen portal.
+import { computed } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
@@ -31,11 +22,17 @@ import { InCall, useNow } from './InCall.tsx';
 import { pillLine } from './in-call-model.ts';
 
 /** The call this device is in (the demo's call counts), if its live state is known; of two, the one it listens in. */
-export function myCall(): CallLiveState | undefined {
+const myCall = computed(() => {
   const mine = liveStates.value.filter((state) => state.state === 'running' && inCallHere(state.conversationId, state));
   const listens = realtimeChat.value ?? voiceSessions.value.find((chat) => chat.listening)?.conversationId;
-  return mine.find((state) => state.conversationId === listens) ?? mine[0];
-}
+  const state = mine.find((one) => one.conversationId === listens) ?? mine[0];
+  const room = !!state && isRoom(state.conversationId);
+  const open = !!state && !room && inCallOpen.value === state.callId;
+  const pill = !open && state && !(room && shownConversationId.value === state.conversationId) ? state : undefined;
+  return { state, room, open, pill };
+});
+
+function minimize() { inCallOpen.value = null; }
 
 const seen = new Set<string>();
 
@@ -45,36 +42,24 @@ export function CallLayer() {
   useEffect(() => watchShare(), []); // what this window shows in its call, wherever the person looks meanwhile
   const ask = answerRequest.value;
   useEffect(() => { if (ask) { answerRequest.value = null; takeAnswer(ask); } }, [ask]);
-  const state = myCall();
-  const mobile = isMobile.value;
+  const { state, room, open, pill } = myCall.value;
   const callId = state?.callId;
-  const room = !!state && isRoom(state.conversationId); // a room's call has no in-call screen: its meeting screen is the page
   // a call that starts opens its screen once; after ▾ it stays a pill until tapped
   useEffect(() => {
+    for (const id of seen) if (!liveStates.peek().some((live) => live.callId === id)) seen.delete(id);
     if (!callId || room || seen.has(callId)) return;
     seen.add(callId);
     inCallOpen.value = callId;
   }, [callId, room]);
-  const open = !!state && !room && inCallOpen.value === state.callId;
   useEffect(() => {
-    if (!open) return;
-    return addBackLayer({ open: () => inCallOpen.peek() !== null, close: () => { inCallOpen.value = null; } });
+    if (open) return addBackLayer({ open: () => inCallOpen.peek() !== null, close: minimize });
   }, [open]);
-  if (!state) return null;
-  if (room) {
-    // the phone's pill is CallPillRow's; the meeting screen and the room's chat (MeetingBar) already say it
-    if (mobile || shownConversationId.value === state.conversationId) return null;
-    return createPortal(<div class="global-call-bar"><CallPill state={state} onOpen={() => openMeeting(state.conversationId)} /></div>, document.body);
-  }
-  const minimize = () => { inCallOpen.value = null; };
-  if (mobile && !open) return null;
+  const mobile = isMobile.value;
+  if (!state || (!open && (mobile || !pill))) return null;
+  const panel = open && <InCall state={state} layout={mobile ? 'phone' : 'panel'} onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} />;
   return createPortal(
-    mobile
-      ? <div class="in-call-layer"><InCall state={state} layout="phone" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>
-      : <div class="global-call-bar">
-          {open && <div class="global-call-panel"><InCall state={state} layout="panel" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>}
-          {!open && <CallPill state={state} onOpen={() => { inCallOpen.value = state.callId; }} />}
-        </div>,
+    mobile ? <div class="in-call-layer">{panel}</div>
+      : <div class="global-call-bar">{pill ? <CallPill state={pill} /> : <div class="global-call-panel">{panel}</div>}</div>,
     document.body,
   );
 }
@@ -97,24 +82,23 @@ export function takeAnswer(ask: AnswerRequest): void {
 
 /** The pill's row under the phone's top row while the call screen is shrunk (MobileShell.tsx places it). */
 export function CallPillRow() {
-  const state = isMobile.value ? myCall() : undefined;
-  if (!state) return null;
-  const id = state.conversationId;
-  if (isRoom(id)) return shownConversationId.value === id ? null : <div class="call-pill-row"><CallPill state={state} onOpen={() => openMeeting(id)} /></div>;
-  if (inCallOpen.value === state.callId) return null; // the Calls page shows the running call itself
-  return <div class="call-pill-row"><CallPill state={state} onOpen={() => { inCallOpen.value = state.callId; }} /></div>;
+  const pill = isMobile.value && myCall.value.pill;
+  return pill ? <div class="call-pill-row"><CallPill state={pill} /></div> : null;
 }
 
-/** "● 3:12 Ava" – the running call, one tap away from every screen. */
-export function CallPill(props: { state: CallLiveState; onOpen(): void }) {
+function CallPill(props: { state: CallLiveState }) {
   const now = useNow();
   const stopped = !!props.state.stop;
   const muted = callMuted.value;
   const chat = conversationMap.value.get(props.state.conversationId);
   const shown = callShare.value?.conversationId === props.state.conversationId ? callShare.value.kind : undefined;
-  const meeting = isRoom(props.state.conversationId);
+  const meeting = !!chat?.settings.room;
+  const open = () => {
+    if (meeting) openMeeting(props.state.conversationId);
+    else inCallOpen.value = props.state.callId;
+  };
   return (
-    <div class="call-pill-controls"><button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the ${meeting ? 'meeting' : 'call'}${stopped ? ' (work stopped)' : ''}${shown ? ` (sharing your ${shown})` : ''}`} onClick={props.onOpen}>
+    <div class="call-pill-controls"><button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the ${meeting ? 'meeting' : 'call'}${stopped ? ' (work stopped)' : ''}${shown ? ` (sharing your ${shown})` : ''}`} onClick={open}>
       <span class="call-pill-dot" aria-hidden="true" />
       <span class="tabular">{pillLine(props.state, now)}</span>
       {shown && <span class="call-pill-share" title={`Sharing your ${shown}`}><Icon name={shown === 'screen' ? 'monitor' : 'camera'} size={12} /></span>}

@@ -24,6 +24,12 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Paths } from '../contracts.ts';
 
+/** `target` is `root` or below it (path.relative folds case on Windows). */
+export function isInside(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
 export interface PathsInput {
   data: string; // userData directory given by the host
   resources: string; // shipped resources directory (skills, modes, agent templates)

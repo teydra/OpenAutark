@@ -16,6 +16,7 @@ import type { HostMedia } from '../../../src/runtime/host.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { fitsAsIs, pngHere, VISION_LIMITS, visionImage, visionInputs, visionMime, type VisionServices } from '../../../src/runtime/media/vision-image.ts';
 import { harness } from '../chat/harness.ts';
+import { finalizeOutput } from '../../../src/runtime/tools/outputs.ts';
 import { tempDir } from '../store/helpers.ts';
 import { jpegLateSof } from './fixtures.ts';
 import { halves, SVG } from './vision-image-fixture.ts';
@@ -156,6 +157,20 @@ test('visionImage: a region goes to the analyzer; headless a PNG region is cut h
     const svg = await headless.stored(SVG, 'logo.svg', 'image/svg+xml');
     await assert.rejects(visionImage(headless.s, { fileId: svg.ref.id, mime: 'image/svg+xml' }), /This image cannot be shown: converting this image needs the desktop app/);
   } finally { headless.temp.cleanup(); }
+});
+
+test('16.12.2026: a tool\'s image (a full-page screenshot, an app\'s picture) reaches the model bounded in pixels; a small one as it is', async () => {
+  const t = setup();
+  try {
+    const secrets = { redact: (value: string) => value } as never;
+    const tall = Buffer.from(halves(400, 3000)).toString('base64');
+    const small = Buffer.from(halves(64, 32)).toString('base64');
+    const { output } = await finalizeOutput({ content: [{ type: 'image', mime: 'image/png', dataBase64: tall }, { type: 'image', mime: 'image/png', dataBase64: small }] }, { secrets, ...t.s } as never, 'browser.screenshot');
+    const [big, kept] = output.content as Array<{ type: string; dataBase64: string }>;
+    assert.equal(big.type, 'image');
+    assert.deepEqual(pngSize(new Uint8Array(Buffer.from(big.dataBase64, 'base64'))), { width: 209, height: 1568 });
+    assert.equal(kept.dataBase64, small, 'a fitting image is untouched');
+  } finally { t.temp.cleanup(); }
 });
 
 test('B-080: a stored image whose row came from another PC without its bytes: `missing` pulls them before media.view shows it', async () => {

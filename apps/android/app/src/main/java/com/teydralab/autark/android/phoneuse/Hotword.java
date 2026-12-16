@@ -89,7 +89,9 @@ public final class Hotword {
 
         private boolean open() {
             try {
-                recognizer = onDevice && Build.VERSION.SDK_INT >= 31 ? SpeechRecognizer.createOnDeviceSpeechRecognizer(context) : SpeechRecognizer.createSpeechRecognizer(context);
+                // The SDK check stands here too, not only in `onDevice`: lint reads one expression, not a field set elsewhere.
+                if (onDevice && Build.VERSION.SDK_INT >= 31) recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context);
+                else recognizer = SpeechRecognizer.createSpeechRecognizer(context);
                 recognizer.setRecognitionListener(this);
                 return true;
             } catch (RuntimeException error) {

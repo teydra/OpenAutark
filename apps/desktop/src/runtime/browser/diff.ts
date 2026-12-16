@@ -6,6 +6,8 @@
 // trimmed lines (refs stay stable within a document, so an unchanged element is an equal line).
 // Owns: the comparison and its text. Never: reads pages.
 
+import { lineDiff } from '../../shared/text/line-diff.ts';
+
 /** Share of changed lines from which the whole snapshot is sent instead. */
 export const MOST = 0.6;
 const MAX_ADDED = 60;
@@ -37,24 +39,6 @@ function sameDocument(before: string, after: string): boolean {
   }
 }
 
-function counts(lines: readonly string[]): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const line of lines) map.set(line, (map.get(line) ?? 0) + 1);
-  return map;
-}
-
-/** Lines of `a` not matched by a line of `b` (multiset difference), in `a`'s order. */
-function minus(a: readonly string[], b: Map<string, number>): string[] {
-  const left = new Map(b);
-  const out: string[] = [];
-  for (const line of a) {
-    const n = left.get(line) ?? 0;
-    if (n > 0) left.set(line, n - 1);
-    else out.push(line);
-  }
-  return out;
-}
-
 export interface ChangeInput {
   /** The agent's last snapshot of the tab (undefined: none yet, or the person changed it since). */
   before?: string;
@@ -74,8 +58,7 @@ export function snapshotChanges(input: ChangeInput): SnapshotChanges {
   if (input.before === undefined) return whole('');
   if (!sameDocument(input.urlBefore, input.url)) return whole(`New page (was ${input.urlBefore}):`);
   const before = input.before.split('\n').map(clean).filter(Boolean);
-  const added = minus(after, counts(before));
-  const removed = minus(before, counts(after));
+  const { added, removed } = lineDiff(before, after);
   const total = Math.max(before.length, after.length, 1);
   if ((added.length + removed.length) / 2 / total >= MOST && added.length + removed.length > 6) return whole('Most of the page changed:');
   const lines: string[] = [];

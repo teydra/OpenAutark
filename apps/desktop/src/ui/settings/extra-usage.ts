@@ -31,12 +31,12 @@ export function extraUsageView(account: Pick<Account, 'auth' | 'provider' | 'pla
   const on = account.extraUsage === true;
   if (account.provider === 'claude') {
     return { label, possible: true, hint: on
-      ? 'On: costs money once the plan is used up – billed by Claude at API rates from your usage credits. Plans with quota left run first.'
-      : 'Billed by Claude at API rates ("usage credits"), up to the monthly limit you set at claude.ai › Settings › Usage – enable it there too. Off: the plan waits for its reset.' };
+      ? 'On: costs money once the plan is used up, billed by Claude at API rates'
+      : 'Billed by Claude at API rates; enable it at claude.ai › Settings › Usage too' };
   }
   return { label, possible: true, hint: on
-    ? 'On: costs money once the plan is used up – billed by OpenAI from your ChatGPT credits. Plans with quota left run first.'
-    : 'Uses the credits of your ChatGPT account (Codex Settings › Usage › Credits), which you buy there. Off: the plan waits for its reset.' };
+    ? 'On: costs money once the plan is used up, billed by OpenAI from your ChatGPT credits'
+    : 'Uses ChatGPT credits you buy under Codex Settings › Usage › Credits' };
 }
 
 type Cli = DetectionReport['clis'][number];

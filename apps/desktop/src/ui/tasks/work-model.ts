@@ -18,9 +18,3 @@ export function ownerOf(task: Pick<Task, 'assigneeKind' | 'assigneeId'>): Owner 
   if (task.assigneeKind === 'agent' && task.assigneeId) return { kind: 'agent', id: task.assigneeId };
   return { kind: 'team' };
 }
-
-/** The owner filter (?owner=, O5): 'team' (no owner), an agent or person id, or anyone (undefined). */
-export function ownedBy(task: Pick<Task, 'assigneeKind' | 'assigneeId'>, owner: string | undefined): boolean {
-  return !owner || (owner === 'team' ? task.assigneeKind === 'team' : task.assigneeId === owner);
-}
-

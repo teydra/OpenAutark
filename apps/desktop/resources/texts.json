@@ -17,8 +17,8 @@
    "minApp": "0.3.58"
   },
   "prompts/onboarding.md": {
-   "v": 11,
-   "sha256": "0c3e2c7ffd645923891fcc9a2b591e93f33c5ff037c3b457bcc24c86dad9562e",
+   "v": 12,
+   "sha256": "009a26a26b7f2fc606349d6e2c1db3c56c98291958e8247e2550ea3b13cf2308",
    "minApp": "0.3.42"
   },
   "prompts/router.md": {
@@ -32,8 +32,8 @@
    "minApp": "0.3.57"
   },
   "prompts/standard.md": {
-   "v": 57,
-   "sha256": "2e72780a6f8d00004e6fedf57ada86635e80e81cd1cd60c42567e52b75dae860",
+   "v": 63,
+   "sha256": "b00d2bea1f6a4d29a7d9e3d6b40829c7e1004c7f67487fc9cf30e2c15023bbb0",
    "minApp": "0.3.60"
   },
   "security/secure/accounts.md": {
@@ -127,14 +127,14 @@
    "minApp": "0.3.27"
   },
   "skills/agent-duplicate/SKILL.md": {
-   "v": 4,
-   "sha256": "4b7a609b8306df4b3ad90368d405a9056edc445531729655ac08ec0a928b5458",
-   "minApp": "0.3.48"
+   "v": 5,
+   "sha256": "63d0f0b7d163dad124340c41dd5aa6f050559ae5d3ffef4087771fdb05fcc0c4",
+   "minApp": "0.3.63"
   },
   "skills/agent-from-folder/SKILL.md": {
-   "v": 2,
-   "sha256": "f16b047cb8290553cd6f4fb84bb5c806254eda19ff4801b25f43e8896591d702",
-   "minApp": "0.3.36"
+   "v": 3,
+   "sha256": "f330a5674ac0af9d614c00d2628fbd7f273ba853ebad75043531d92d3cb46caa",
+   "minApp": "0.3.63"
   },
   "skills/agent-portrait/SKILL.md": {
    "v": 7,
@@ -142,8 +142,8 @@
    "minApp": "0.3.48"
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 7,
-   "sha256": "f2a7a00123b47f801931ddec6ad1dac06d08393db5e4ad28854c85edd87fadb9",
+   "v": 8,
+   "sha256": "8a7ebc3cb467590d9dce098e475b44bf96100bf8edf11cfdcd3f06d889403cad",
    "minApp": "0.3.48"
   },
   "skills/answer-my-phone/SKILL.md": {
@@ -167,9 +167,9 @@
    "minApp": "0.3.61"
   },
   "skills/app-guide/SKILL.md": {
-   "v": 12,
-   "sha256": "66399c80ecb298ee180fc31669340de0c40ff8d36e9afee94b9ceca4cbbe89a2",
-   "minApp": "0.3.61"
+   "v": 13,
+   "sha256": "adbdf9bd5b661daafd7f857f5d617f8f5705fd83aa4d227bc88146119723f081",
+   "minApp": "0.3.63"
   },
   "skills/app-look/SKILL.md": {
    "v": 1,
@@ -177,9 +177,9 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 6,
-   "sha256": "3a6fa6c863cd533855daf4a280e36252e3e4da81990f2285d49aaa5f04b02b21",
-   "minApp": "0.3.58"
+   "v": 7,
+   "sha256": "53d991762219b2888bd3de7f7c42cd4f07e8a0d73dd8303c722456d277dbfd4b",
+   "minApp": "0.3.63"
   },
   "skills/bookkeeping-basics/SKILL.md": {
    "v": 1,
@@ -252,9 +252,9 @@
    "minApp": "0.3.57"
   },
   "skills/head-of-staff/SKILL.md": {
-   "v": 4,
-   "sha256": "b2fc2955925c35dd7eed05363521c9f940d2f39ead76c66d846232d51b2fb93e",
-   "minApp": "0.3.57"
+   "v": 5,
+   "sha256": "f50ba4ef3ff87062241a8aaa7db82b87b5115f9a7bfde83d8e33c3c4c2c7175e",
+   "minApp": "0.3.63"
   },
   "skills/human-minimal-handoff/SKILL.md": {
    "v": 2,
@@ -262,9 +262,9 @@
    "minApp": "0.3.27"
   },
   "skills/import-agent-system/SKILL.md": {
-   "v": 1,
-   "sha256": "b9a0faa0249964302d67a911dbb85745610779bbf6d096dd1e10f5f4611ee341",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "db850c1d1357b31c34c94261f4fba6b02d8ead34a14fbc16a3a53e0cbe2051a0",
+   "minApp": "0.3.63"
   },
   "skills/leading-coding/SKILL.md": {
    "v": 2,
@@ -287,14 +287,14 @@
    "minApp": "0.3.27"
   },
   "skills/memory/SKILL.md": {
-   "v": 4,
-   "sha256": "c98307e8ff8af215ed3af6bcb992292f639ae18bbb1cfd64ff11f6910ae16446",
-   "minApp": "0.3.57"
+   "v": 5,
+   "sha256": "77cfbebb01bd91b7020e3b14fc647c321abab3b5d1f98edbe70f0271bda2604d",
+   "minApp": "0.3.63"
   },
   "skills/memory-hygiene/SKILL.md": {
-   "v": 1,
-   "sha256": "0edf45d54de76eb670b0a619a6448d7776cb9a0565188493b02fe04f144bfa79",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "b3a715a3280a009a902ed2df16e81bf1c513ab3bbce4a69c258a2ff37b6ed8e8",
+   "minApp": "0.3.63"
   },
   "skills/money/SKILL.md": {
    "v": 2,
@@ -307,9 +307,9 @@
    "minApp": "0.3.27"
   },
   "skills/phone-access/SKILL.md": {
-   "v": 17,
-   "sha256": "51d619e8bc12dd02f1241f95a5e227450c8e446c778c3e4716b578aa40d13af2",
-   "minApp": "0.3.57"
+   "v": 18,
+   "sha256": "d595d2c9c4b8de63e6c016eefcd9a51eb34a8ceac4d0fe0c63678ad7570ab0b7",
+   "minApp": "0.3.63"
   },
   "skills/phone-adb/SKILL.md": {
    "v": 6,
@@ -367,9 +367,9 @@
    "minApp": "0.3.48"
   },
   "skills/system-prompt/SKILL.md": {
-   "v": 5,
-   "sha256": "516b3481eae3c809451ba7f8178ae3edd936cf364b11bc8b115ebc15c481451d",
-   "minApp": "0.3.61"
+   "v": 6,
+   "sha256": "529fa3871d1b89d8bf49bfadf785da0e44eaa89666497dc841ff61b51ecc9e51",
+   "minApp": "0.3.63"
   },
   "skills/task-ownership/SKILL.md": {
    "v": 4,

@@ -10,7 +10,7 @@ import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { MAIN_THREAD, threadKey } from '../../shared/model/origin.ts';
 import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
-import { cutNote, deviceOf, headOf } from '../tools/outputs.ts';
+import { cutText, deviceOf } from '../tools/outputs.ts';
 
 export interface ContextItem {
   id: string;
@@ -110,15 +110,22 @@ export function originalItem(services: RuntimeServices, agentId: string, id: str
   if (!call) return undefined;
   // What a search found in other chats is not replayed: the rights may have changed since.
   if (call.name === 'chat.search') return `${call.name} ${call.args} → (search results are not replayed: search again)`;
-  const blob = call.data.outputBlob ?? (call.data.blobIds as string[] | undefined)?.[0];
+  // The whole output the journal kept, or every large text part the registry stored (tools/outputs.ts finalizeOutput), in
+  // order – each part its share of ORIGINAL_CHARS and its own file to read on in.
+  const blobs = typeof call.data.outputBlob === 'string' ? [call.data.outputBlob] : ((call.data.blobIds as string[] | undefined) ?? []);
+  const here = deviceOf(services.numbers);
   let output = call.output;
-  let stored: string | undefined;
-  if (typeof blob === 'string' && services.files) {
-    try { stored = services.files.path(blob); output = readFileSync(stored, 'utf8'); } catch { stored = undefined; output += '\n(the full output is no longer stored)'; }
-  }
-  if (output.length > ORIGINAL_CHARS) {
-    const { head, nextLine } = headOf(output, ORIGINAL_CHARS);
-    output = `${head}${cutNote(output, head, nextLine, stored, deviceOf(services.numbers))}`;
+  try {
+    if (!blobs.length || !services.files) throw new Error('no stored copy');
+    const cap = Math.floor(ORIGINAL_CHARS / blobs.length);
+    output = blobs.map((blob) => {
+      const stored = services.files!.path(blob);
+      const text = readFileSync(stored, 'utf8');
+      return text.length > cap ? cutText(text, stored, here, cap) : text;
+    }).join('\n');
+  } catch {
+    if (blobs.length) output += '\n(the full output is no longer stored)';
+    if (output.length > ORIGINAL_CHARS) output = cutText(output, undefined, here, ORIGINAL_CHARS);
   }
   return services.secrets.redact(`${call.name} ${call.args} → ${output}`);
 }

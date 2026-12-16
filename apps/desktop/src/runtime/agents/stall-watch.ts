@@ -43,6 +43,11 @@ export const STALL_LOCAL_SAY_MS = 15_000;
 export const STALL_MESSAGE = 'The engine stopped responding.';
 /** The error text of a turn cut because its account was switched off (no "sign in" or "api key" in it: accounts/failure.ts reads those as a sign-out). */
 export const SWITCHED_OFF_MESSAGE = 'The account was switched off.';
+/** 16.12.2026 (research round 10 item 2, after the Agents SDK's MaxTurnsExceeded): most tool calls in one attempt – a last-resort
+ *  fuse, far above a long honest turn; the one limit for every engine (the HTTP engines have no cap of their own). */
+export const TOOL_CALL_FUSE = 400;
+export const fuseLine = (calls: number): string =>
+  `Stopped after ${calls} tool calls in one turn as a safeguard – it is not finished. Everything so far is kept; Retry continues from here.`;
 /** B-059 #22: a timer this much later than due slept with the PC: no stall. */
 export const SLEEP_GAP_MS = 60_000;
 /** Shortest re-arm, so a late timer never spins. */
@@ -131,6 +136,11 @@ export class StallWatch {
 
   cutPaid(refusal: WorkforceError): void {
     this.interrupt(refusal.toData());
+  }
+
+  /** 16.12.2026 (research round 10 item 2): the attempt ran past TOOL_CALL_FUSE calls – a failed run the person continues, never retried by itself. */
+  cutFuse(calls: number): void {
+    this.interrupt({ code: 'budget_exceeded', message: fuseLine(calls), details: { toolCalls: calls } });
   }
 
   private interrupt(reason: WorkforceErrorData): void {

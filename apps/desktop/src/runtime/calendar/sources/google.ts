@@ -42,8 +42,6 @@ export const SCOPE_OPENID = 'openid';
 export const GOOGLE_CALENDAR_SCOPES: readonly string[] = [SCOPE_APP_CALENDAR, SCOPE_READ, SCOPE_EVENTS_OWNED, SCOPE_OPENID];
 /** The way a Google calendar comes in without a Google client of the person's own (chat sweep 16.11.2026). */
 export const GOOGLE_ICS_WAY = "Google sign-in has no app here (this build has none built in and none of the person's own is set), so a Google calendar connects through its secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), added as a calendar by link (ICS).";
-/** Scopes that are not asked for in this build. */
-export const GOOGLE_OPTIONAL_SCOPES: readonly string[] = [];
 /** Days past the read window a full read keeps (so a daily sync does not need a full read every day). */
 const HORIZON_EXTRA_MS = 7 * 86_400_000;
 

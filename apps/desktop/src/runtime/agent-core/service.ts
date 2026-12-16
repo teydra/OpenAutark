@@ -22,16 +22,15 @@
 // (RootWatcher.ensure).
 // B-044: the agent's home project (home.ts – `home` in agent.json): read, judged, set or cleared here (an edit on
 // disk too: 'agentCore.changed'); its skills are listed from the home folder (untrusted, bounded, cached).
-// Owner 15.11.2026: HUMAN.md (human.ts) – the person writes it (setHuman, or on disk: 'agentCore.changed'; the agent may
-// too), the prompt reads it (human); no edit of the instructions touches it. A hire starts without one (16.11.2026: the
-// "I'm not a robot" line now lives in the security topic texts, <data>/security/<mode>/captcha.md – 19.11.2026).
+// An agent's standing text is SYSTEM.md alone; a HUMAN.md of an earlier version moves into it once (foldHuman).
 // Owns: these rules. Never: stores instructions anywhere else, treats file text as a permission, or polls.
 
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
+import path from 'node:path';
 import type { Bus } from '../bus.ts';
 import type { Clock, Logger, OrgService } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { AGENT_CORE_DIR, type AgentCoreInfo, type AgentHome } from '../../shared/model/agent-core.ts';
+import { AGENT_CORE_DIR, MAX_SYSTEM_MD, type AgentCoreInfo, type AgentHome } from '../../shared/model/agent-core.ts';
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { agentFolder, coreRoot, isCoreFolderName, mainSkillsDir, mainSkillsSignature, systemText } from './layout.ts';
@@ -41,7 +40,6 @@ import { watchCoreFolders, type CoreChange } from './watch.ts';
 import { mainSkillProblems } from './info.ts';
 import { FolderStore } from './store.ts';
 import { AgentHomes, type HomePaths } from './home.ts';
-import { readHuman, writeHuman } from './human.ts';
 
 export { REJECTED_FILE } from './store.ts';
 
@@ -80,6 +78,7 @@ export class AgentCore {
     let notices = 0;
     for (const agent of this.deps.org().list({ includeArchived: true })) {
       agents++;
+      this.foldHuman(agent.id);
       this.read(agent.id);
       if (this.store.state(agent.id).notice) notices++;
       if (!isCoreFolderName(agent.id)) continue;
@@ -155,23 +154,6 @@ export class AgentCore {
     this.store.writeFolder(agent, systemText(instructions), home);
   }
 
-  /** HUMAN.md's text for the prompt ('' without one). */
-  human(agentId: string): string {
-    return isCoreFolderName(agentId) ? readHuman(this.deps.dataDir, agentId) : '';
-  }
-
-  /** The person's edit of HUMAN.md (agents.setHuman). */
-  setHuman(agentId: string, text: string): string {
-    this.deps.org().require(agentId);
-    if (!isCoreFolderName(agentId)) throw new WorkforceError('conflict', 'This agent has no agent folder, so it cannot have a HUMAN.md.');
-    try { writeHuman(this.deps.dataDir, agentId, text, this.deps.root); } catch (error) {
-      this.deps.log.warn('HUMAN.md not written', { agentId, error: String(error) });
-      throw new WorkforceError('unavailable', 'The text could not be saved: HUMAN.md in the agent folder cannot be written.');
-    }
-    this.deps.bus.emit('agentCore.changed', { agentId });
-    return this.human(agentId);
-  }
-
   /** The agent's enabled Main Skills (its prompt section, skills.list). */
   mainSkills(agent: Agent): SkillInfo[] {
     try { return this.deps.skills()?.mainFor(agent) ?? []; } catch { return []; }
@@ -197,7 +179,6 @@ export class AgentCore {
       ...(home ? { home: withFolder ? home : { ...home, path: '' } } : {}),
       inUse: this.inUse(agentId),
       ...notice,
-      human: readHuman(this.deps.dataDir, agentId),
       mainSkills,
       ...(skillProblems.length ? { skillProblems } : {}),
     };
@@ -230,6 +211,25 @@ export class AgentCore {
     if (this.offWatch) this.deps.root?.ensure();
   }
 
+  /** Upgrade, once: HUMAN.md goes to the end of SYSTEM.md and is renamed HUMAN.md.migrated; it stays as it is while that cannot be done. */
+  private foldHuman(agentId: string): void {
+    if (!isCoreFolderName(agentId)) return;
+    const file = path.join(agentFolder(this.deps.dataDir, agentId), 'HUMAN.md');
+    const system = this.store.safeCheck(agentId);
+    if (system.kind !== 'ok' || !existsSync(file)) return;
+    try {
+      const own = canonical(readFileSync(file, 'utf8')).trim();
+      if (own && !system.text.includes(own)) { // there already: a linked PC moved it first
+        const next = [canonical(system.text), `## From the person (was HUMAN.md)\n\n${own}`].filter(Boolean).join('\n\n');
+        if (next.length > MAX_SYSTEM_MD) throw new Error('SYSTEM.md would be too long');
+        this.write(agentId, next);
+      }
+      renameSync(file, `${file}.migrated`);
+    } catch (error) {
+      this.deps.log.warn('HUMAN.md not moved into SYSTEM.md', { agentId, error: String(error) });
+    }
+  }
+
   /**
    * An agent's SYSTEM.md was removed while the app holds its text: written again (with agent.json), so deleting the file –
    * here, or on a linked PC whose removal the file sync brought – never drops the instructions.
@@ -250,7 +250,6 @@ export class AgentCore {
         this.deps.bus.emit('agentCore.changed', { agentId: id }); // SYSTEM.md edited on disk: the page and the standard follow
       }
       if ((change.manifest || change.all) && isCoreFolderName(id) && this.homes.reread(id)) this.deps.bus.emit('agentCore.changed', { agentId: id });
-      if (change.human) this.deps.bus.emit('agentCore.changed', { agentId: id }); // HUMAN.md edited on disk: the agent page reloads it
       if (!(change.skills || change.all) || !isCoreFolderName(id)) continue;
       const sig = mainSkillsSignature(this.deps.dataDir, id);
       const state = this.store.state(id);

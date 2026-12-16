@@ -120,10 +120,13 @@ export function helperConfig(): Record<string, unknown> {
 /**
  * Config keys of a lean agent thread (merged under isolation.ts's overrides), Codex's own live web search on, and (Runde "Halb"
  * 21.11.2026) its own compaction near the run ceiling instead of the window's edge (`model_auto_compact_token_limit`, a key of
- * codex-cli 0.167's config; agents/compact.ts RUN_TOKENS).
+ * codex-cli 0.167's config; agents/compact.ts RUN_TOKENS). A tool result reaches the model whole up to TOOL_OUTPUT_TOKENS:
+ * Codex's own bound of 10,000 tokens cut the middle out of a 60,000-character chat.read (measured live 16.12.2026, codex-cli
+ * 0.177.4: "original token count: 15016", "…5016 tokens truncated…"); our own cut (tools/outputs.ts) already bounds a result.
  */
+export const TOOL_OUTPUT_TOKENS = 30_000;
 export function agentLeanConfig(): Record<string, unknown> {
-  return { ...leanConfig(AGENT_FEATURES_OFF, AGENT_WEB_SEARCH), model_auto_compact_token_limit: RUN_CEILING };
+  return { ...leanConfig(AGENT_FEATURES_OFF, AGENT_WEB_SEARCH), model_auto_compact_token_limit: RUN_CEILING, tool_output_token_limit: TOOL_OUTPUT_TOKENS };
 }
 
 function leanConfig(off: readonly string[], webSearch: 'disabled' | 'live' = 'disabled'): Record<string, unknown> {

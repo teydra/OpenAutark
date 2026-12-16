@@ -71,6 +71,17 @@ export const checklistSuffix = (task: Task): string => {
   return summary ? ` · ${summary}` : '';
 };
 
+/** A command a done-when names: `in backticks`, a known runner's line ("npm test …") or "<x> exits 0". */
+const COMMAND = /`([^`\n]+)`|\b((?:npm|npx|pnpm|yarn|node|tsc|pytest|python|cargo|go|make|dotnet|gradle|mvn|deno|bun)\s(?:(?! exits?\b| pass| green| in )[^,;\n])+)|([\w:./-]+) exits? (?:with )?0\b/i;
+
+/** An open task whose done-when names a command hears, beside it, that the command's own run belongs in its evidence – a hint, no
+ *  gate: nothing runs it and nothing stops a done without it (tasks.finish keeps the first close, so the hint stands before it). */
+export function doneCommandHint(task: Pick<Task, 'doneWhen' | 'status'>): string {
+  const found = !isFinished(task.status) && task.doneWhen ? COMMAND.exec(task.doneWhen) : null;
+  const command = found && (found[1] ?? found[2] ?? found[3]).trim().replace(/[.:]+$/, '');
+  return command ? ` (it names a command: I run \`${command}\` myself and put its run and exit code in evidence as a check when I close it)` : '';
+}
+
 /** The whole quest or to-do under `heading`. */
 export function renderTask(services: RuntimeServices, task: TaskView, zone: string, heading: string): string {
   const now = services.clock.now();
@@ -88,7 +99,7 @@ export function renderTask(services: RuntimeServices, task: TaskView, zone: stri
   if (task.spent) lines.push(`Used so far: ${spentText(task.spent)} (its turns and its parts')`); // 16.12.2026: what this work costs
   const giver = giverOf(task);
   if (giver !== task.assigneeId && giver !== ownerOf(task)) lines.push(`Given by: ${names.nameOf(giver)}`);
-  if (task.doneWhen || !isFinished(task.status)) lines.push(`Done when: ${task.doneWhen || 'not set yet.'}`);
+  if (task.doneWhen || !isFinished(task.status)) lines.push(`Done when: ${task.doneWhen || 'not set yet.'}${doneCommandHint(task)}`);
   if (task.status === 'waiting' && task.waitingOn) {
     const state = stateWords(task, names, now);
     lines.push(`${state[0].toUpperCase()}${state.slice(1)}`);

@@ -5,6 +5,15 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.63
+- One text per agent: HUMAN.md is no longer part of the prompt; at the first start its text is folded into the agent's SYSTEM.md once. Nothing to repair by hand – if an agent's SYSTEM.md lacks what its HUMAN.md said, copy the missing lines over.
+- Prompt caching: the stable part of the prompt comes first (OpenAI as the first input item, Anthropic cached for an hour), so long runs cost far less. Nothing to repair.
+- Phone notices: an Android notice clears when its chat is read or its to-do is done elsewhere, and a chat notice has a Reply field. A person's appointment joins the due notice 10 minutes before it starts. Pushes relayed to phones carry their buttons (one push payload, one owner-phone list).
+- Retries show: a provider retry (Claude api_retry, Codex willRetry) shows as the run's status note.
+- Harness: a poisoned Claude session (image too large, bad thinking signature) heals itself; background commands survive a restart and can be stopped by id; `files.edit` replaces exact text in place; a sign-in code from the phone reaches the agent as `secret://phone-code`; long tool outputs keep head and tail; stuck tool loops are cut by one fuse; agent shells never wait on a pager or credential window.
+- Context keeps finished work: a quest snapshot lists ended to-dos with their results, `tasks.update fact` keeps decisions. Quiet hours hold to-dos that can wait and release them as one notice.
+- Phone: faster start (the local store reads its range in one step); a failed phone pull is tried again; Settings and onboarding hints are one short sentence or none.
+
 ## 0.3.62
 - Tool results survive: the environment text tells agents to chain dependent shell steps with `&&` (after `;` an earlier failure still ends as exit 0); a timed-out command keeps its masked output (not when its env carries secret handles); the third identical failing call gets a note to try another way; an unknown tool name gets the closest names. Nothing from an older version has to be repaired.
 - Context stays cheap over long runs: a call repeated with the same arguments keeps only its newest output (older copies name their original, `context.restore` still reads them); a grown session that was idle for over an hour starts fresh; once per turn a nudge to compact comes when the context passes the compact size; `compact` without arguments starts with the context size; a handover keeps the next step, its check, blockers and rules. `context.restore` reads any own tool call by its id. Nothing has to be repaired.

@@ -9,8 +9,8 @@
 //     refuses for a moment (a virus scanner or the indexer holding the new file) is tried again a few times;
 //     where an editor holds the target open without delete sharing, the file is written in place (never
 //     through a link). The data folder watcher is told (OwnWrites), so the write's own events are no outside edit;
-//   - base/conflict: an edit that started from `base` never overwrites a change made meanwhile (staleBase,
-//     TextDoc.writeFrom); isOutside tells whether the file is still the app's own last write;
+//   - base/conflict: an edit that started from `base` never overwrites a change made meanwhile (staleBase);
+//     isOutside tells whether the file is still the app's own last write;
 //   - a rejected copy: a file the app replaces or refuses is kept once as <name>.rejected.<ext>;
 //   - a quiet notice hook: one deduplicated problem per document (notice.ts), told only when it comes, changes or goes.
 // Owns: these file mechanics. Never: decides what wins (the owner's rules), parses the text, polls or watches.
@@ -207,9 +207,6 @@ export interface TextDocOptions<P extends string> {
   onNotice?: NoticeHook<P>;
 }
 
-/** Outcome of TextDoc.writeFrom. */
-export type WriteOutcome = 'written' | 'same' | 'conflict';
-
 /** One text file: its read cache, the app's own writes, the rejected copy and the quiet notice. */
 export class TextDoc<P extends string = TextProblem> {
   readonly file: string;
@@ -255,32 +252,11 @@ export class TextDoc<P extends string = TextProblem> {
     this.own = sig;
   }
 
-  /** The signature of the app's own last write or take-over (undefined: none known). */
-  get ownSig(): string | undefined {
-    return this.own;
-  }
-
   /** Writes `text` atomically and remembers it as the app's own (a failure or a throwing `guard` throws; nothing is remembered). */
   write(text: string, guard?: () => void): void {
     writeAtomic(this.file, text, this.options.writes, guard);
     this.last = undefined;
     try { this.own = signature(statSync(this.file)); } catch { this.own = undefined; }
-  }
-
-  /**
-   * Writes `next` unless the file was changed meanwhile – it holds neither `base` (what the writer started
-   * from) nor already `next` ('conflict': the file is left alone). 'same': it already says `next`. A missing
-   * file is written; a problem file (too large, not text, unreadable) is kept as the rejected copy first.
-   */
-  writeFrom(base: string, next: string): WriteOutcome {
-    const read = this.safeCheck();
-    if (read.kind === 'ok') {
-      if (read.text === canonical(next)) return 'same';
-      if (staleBase(read.text, base, next)) return 'conflict';
-    }
-    if (read.kind === 'problem') this.keepRejected();
-    this.write(next);
-    return 'written';
   }
 
   /** Keeps the file as it is now once as <name>.rejected.<ext> (an older copy goes); 'copy' leaves it in place. */

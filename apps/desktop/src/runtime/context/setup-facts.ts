@@ -2,7 +2,7 @@
 // managers, accounts, usable strong models, routing cost mode, linked PCs, paired phones/browsers,
 // chat bridges – returned by the read tool app.status (tools/builtin/app-status.ts; G1: was setup.status), one call away
 // for every agent; no turn carries them (E1, 01.11.2026: the list in every manager turn read like a checklist of the app
-// to work through). The models that answer decisions and search by meaning stand by name (usesLine, also models.list).
+// to work through). The models that answer decisions stand by name (usesLine, also models.list).
 // The live environment section (context/environment.ts) reuses cleanLabel and linkedPcs.
 // B-078 (D16): every agent's prompt also carries one models line (modelsFactsLine: price, AA index, plan/key/local) – since B-089
 // as a volatile section of its own (context/prompt-volatile.ts 'models'), so a catalog, price or account change renews no session.

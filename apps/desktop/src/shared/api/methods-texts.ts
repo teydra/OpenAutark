@@ -10,7 +10,7 @@ export type TextLevel = 'standard' | 'company' | 'agent';
 export interface TextBlock {
   /**
    * 'how' (the team's standard "How I work"), 'company-how' (the company's own lines that add to it), 'language', 'security/trust/<topic>' (a Trust AI agreement), 'system' (the
-   * agent's own SYSTEM.md: its role and what it has) or 'human' (the person's lines to the agent, HUMAN.md).
+   * agent's own SYSTEM.md: its role and what it has).
    */
   id: string;
   title: string;
@@ -18,7 +18,7 @@ export interface TextBlock {
   level: TextLevel;
   /** The text as it is stored – placeholders like {{user_name}} unfilled. */
   text: string;
-  /** The standard as it is stored: what "back to the standard" brings ('' for a text without one: system, human). */
+  /** The standard as it is stored: what "back to the standard" brings ('' for a text without one: system). */
   standard: string;
   /** Where the copy that stands lies on disk (absent: the standard). */
   file?: string;

@@ -13,10 +13,19 @@
 // PATH (on Windows never system32's WF.msc) and AUTARK_DATA names this data folder; B-080: Codex's rg last on PATH
 // (Windows) and PYTHONUTF8=1 come from the same env. B-085: AUTARK_AGENT = the calling agent (its `wf` writes as it),
 // never for a linked PC's call (that agent is not one of this runtime's).
-// 16.12.2026: `background` (runInBackground) returns at once and wakes the agent on its task when the command ends.
+// 16.12.2026: `background` (runInBackground) returns at once and wakes the agent on its task when the command ends;
+// one kv row per running one, so a restart before its end wakes the agent once with "outcome unknown" (recoverBackground).
+// Round 18: each has an id; its agent stops it by id, the person's Stop or a drop of its task stops it too (no wake then),
+// and its output, masked line by line, goes to a log file named in the start result.
 // Owns: the env checks, the spawn, the collection and the exit text. Never: logs the env or a value.
 
+import { randomUUID } from 'node:crypto';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import type { RuntimeServices } from '../../contracts.ts';
+import { KvRepo } from '../../store/kv.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { agentEnv, asAgent } from '../../engines/wf-shim.ts';
@@ -29,6 +38,8 @@ import { ShellOutput, WITHHELD } from './shell-output.ts';
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
 export const MAX_COMMAND_SECONDS = 3600;
+/** A background log line longer than this is written in parts (each masked as a whole). */
+const LOG_LINE = 64 * 1024;
 
 /** What the result says when the limit ended the command (B-072: the app stopped it, nobody declined it). */
 export function commandCapNote(seconds: number): string {
@@ -58,10 +69,47 @@ export function commandAction(ctx: ToolContext, action: ActionDescription, env: 
   return withHandles(action, judged, 'in its environment', true);
 }
 
-/** Background commands running now, as "<agentId> <taskId>" (the turn-end check: something will still wake that task). */
-const background = new Map<string, number>();
+/** Background commands running now, by their id (round 18: each can be stopped – by its agent, the person's Stop, a drop). */
+type Running = { agentId: string; taskId?: string; controller: AbortController; stopped?: string };
+const background = new Map<string, Running>();
+/** The turn-end check: something will still wake that task. */
 export function backgroundRunning(agentId: string, taskId?: string): boolean {
-  return (background.get(`${agentId} ${taskId ?? ''}`) ?? 0) > 0;
+  return [...background.values()].some((run) => run.agentId === agentId && run.taskId === taskId);
+}
+/** Ends one background command of this agent by its id; false when none such runs. It wakes nobody when it ends. */
+export function stopBackground(id: string, agentId: string): boolean {
+  const run = background.get(id);
+  if (!run || run.agentId !== agentId) return false;
+  run.stopped = 'I stopped it';
+  run.controller.abort();
+  return true;
+}
+/** The person stopped the task or it was dropped (tasks/ownership.ts): its background commands end, waking nobody. */
+export function stopBackgroundOf(taskId: string, why: string): number {
+  const runs = [...background.values()].filter((run) => run.taskId === taskId);
+  for (const run of runs) { run.stopped = why; run.controller.abort(); }
+  return runs.length;
+}
+
+const BACKGROUND_NS = 'shell.background';
+type BackgroundRow = { agentId: string; command: string; taskId?: string; conversationId?: string };
+
+/** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
+ *  once – its outcome is unknown, never rerun blindly – and its row goes. Returns how many woke. */
+export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes'> & Partial<Pick<RuntimeServices, 'log'>>): number {
+  const kv = new KvRepo(s.db);
+  let woken = 0;
+  for (const { key, value } of kv.list<BackgroundRow>(BACKGROUND_NS)) {
+    try {
+      if (value?.agentId) {
+        s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
+          note: `Autark restarted while my background command "${value.command}" ran; its outcome is unknown – I check its result before running it again.` });
+        woken++;
+      }
+      kv.delete(BACKGROUND_NS, key);
+    } catch (error) { s.log?.warn('background command not recovered', { error: String(error) }); }
+  }
+  return woken;
 }
 
 /** Starts the command without waiting; when it ends, its agent is woken on the task it came from with the exit code and
@@ -69,25 +117,38 @@ export function backgroundRunning(agentId: string, taskId?: string): boolean {
 export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string> }): ToolOutput {
   const agentId = ctx.agent.id;
   const taskId = ctx.taskId ?? ctx.split?.parentTaskId;
-  const key = `${agentId} ${taskId ?? ''}`;
-  background.set(key, (background.get(key) ?? 0) + 1);
+  const id = `bg_${randomUUID().slice(0, 8)}`;
+  const run: Running = { agentId, ...(taskId ? { taskId } : {}), controller: new AbortController() };
+  background.set(id, run);
+  const target = taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {};
+  const command = input.command.slice(0, 120);
+  // Round 18: its output, masked line by line before the write, goes to a log file files.read can follow while it runs.
+  const dir = path.join(ctx.services.paths?.data ?? os.tmpdir(), 'logs', 'background');
+  const file = path.join(dir, `${id}.log`);
+  let writing = mkdir(dir, { recursive: true }).then(() => writeFile(file, `$ ${command}\n`)).catch(() => {});
+  const log = (text: string) => { writing = writing.then(() => appendFile(file, text)).catch(() => {}); };
+  // One kv row while it runs: a restart before it ends wakes its agent once (recoverBackground) instead of never.
+  const row = `${agentId} ${taskId ?? ''} ${id}`;
+  const kv = ctx.services.db ? new KvRepo(ctx.services.db) : undefined;
+  try { kv?.set(BACKGROUND_NS, row, { agentId, command, ...target }, Date.now()); } catch (error) { ctx.services.log?.warn('background command not recorded', { error: String(error) }); }
   const ended = (text: string) => {
-    const left = (background.get(key) ?? 1) - 1;
-    if (left > 0) background.set(key, left); else background.delete(key);
+    background.delete(id);
     const lines = text.split('\n');
+    log(`\n[ended: ${run.stopped ?? lines[0]}]\n`);
     const tail = [lines[0], ...lines.slice(1).slice(-20)].join('\n').slice(-2000);
     try {
-      // 'schedule': automatic, as a watch's wake – it counts against the task's brake
-      ctx.services.wakes.wake({ agentId, reason: 'schedule', ...(taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {}),
-        note: `My background command "${input.command.slice(0, 120)}" ended – ${tail}` });
+      // 'schedule': automatic, as a watch's wake – it counts against the task's brake. A stopped one wakes nobody:
+      // its agent or the person ended it on purpose, and a wake would restart work the person stopped.
+      if (!run.stopped) ctx.services.wakes.wake({ agentId, reason: 'schedule', ...target, note: `My background command "${command}" (${id}) ended – ${tail}` });
+      kv?.delete(BACKGROUND_NS, row); // only after the wake is stored: a wake lost in shutdown leaves the row for the next start
     } catch (error) { ctx.services.log?.warn('background command wake failed', { error: String(error) }); }
   };
-  void runCommand(shell, { ...ctx, signal: new AbortController().signal }, input)
+  void runCommand(shell, { ...ctx, signal: run.controller.signal }, { ...input, log })
     .then((out) => ended(out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')), () => ended('Could not run the command.'));
-  return { content: [{ type: 'text', text: `Started in the background. When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it.` }] };
+  return { content: [{ type: 'text', text: `Started in the background as ${id}; its output goes to ${file} (files.read follows it). When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it. shell.exec with stop: "${id}" ends it.` }] };
 }
 
-export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string> }): Promise<ToolOutput> {
+export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void }): Promise<ToolOutput> {
   const { values: extra, mask } = await resolveMasked(ctx, checkEnv(input.env)); // at spawn, never earlier
   if (ctx.signal.aborted) return { content: [{ type: 'text', text: 'Stopped before the command started.' }], isError: true };
   const controller = new AbortController();
@@ -100,7 +161,16 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
   const streams = [new ShellOutput(), new ShellOutput()];
   const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));
   // Bounded per pipe: whole up to its half of MAX_CAPTURE, beyond it start and end (shell-output.ts).
-  const take = (index: number, text: string) => streams[index].append(text);
+  // Round 18: a background command's log gets whole lines, each masked as the result is, before it is written.
+  const open = ['', ''];
+  const toLog = (text: string) => { try { input.log?.(redact(text)); } catch { input.log?.('[output withheld]\n'); } };
+  const logged = (index: number, text: string) => {
+    const all = open[index] + text;
+    const cut = all.length > LOG_LINE ? all.length : all.lastIndexOf('\n') + 1;
+    open[index] = all.slice(cut);
+    if (cut) toLog(all.slice(0, cut));
+  };
+  const take = (index: number, text: string) => { streams[index].append(text); if (input.log) logged(index, text); };
   // Separate pipes: interleaved stderr must not split a match in stdout (or vice versa).
   const decoders = [new StringDecoder('utf8'), new StringDecoder('utf8')];
   const collect = (index: number) => (chunk: Buffer | string) => take(index, typeof chunk === 'string' ? chunk : decoders[index].write(chunk));
@@ -125,6 +195,7 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
       else timer = setTimeout(() => { timedOut = true; abort(); }, seconds * 1000);
     });
     decoders.forEach((decoder, index) => take(index, decoder.end()));
+    open.forEach((rest) => { if (rest) toLog(rest); });
     const completed = code !== null && !controller.signal.aborted;
     const stopped = timedOut && !handlesIn(Object.values(input.env ?? {})).length; // a value of its env cut at the end could show
     const parts = streams.map((stream) => (stopped ? stream.stopped(redact) : stream.safe(completed, redact)));

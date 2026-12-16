@@ -189,13 +189,15 @@ export function deviceHint(device: Device, personName: (id: string) => string | 
   const whose = whoseDevice(device, personName);
   const line = (...parts: string[]) => parts.filter(Boolean).join(' · ');
   if (device.self) return line('This PC', whose);
-  if (device.kind !== 'pc') return line(device.kind === 'phone' ? 'Phone' : 'Browser', whose, device.lastSeenAt ? `Last used ${time(device.lastSeenAt)}` : '');
+  // Round 16: a link that looks fine while its data lags (devices/sync/health.ts behindSince) says so
+  const behind = device.behindSince ? `Not up to date since ${time(device.behindSince)}` : '';
+  if (device.kind !== 'pc') return line(device.kind === 'phone' ? 'Phone' : 'Browser', whose, device.lastSeenAt ? `Last used ${time(device.lastSeenAt)}` : '', behind);
   // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
   if (device.outdated) return line('PC', whose, `Older Autark${device.outdated.version ? ` ${device.outdated.version}` : ''} – update it to link`);
   const away = awayText(device, time, now);
   if (away) return line('PC', whose, away);
   const status = STATUS_TEXT[device.status] ?? device.status;
-  return line('PC', whose, status, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : '');
+  return line('PC', whose, status, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : '', device.status === 'online' ? behind : '');
 }
 
 /** P5: the word on a device row that is set to communication only (devices.commOnly), and its menu items. */

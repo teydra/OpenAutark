@@ -15,19 +15,19 @@
 // (files/shell-deletes.ts, shell-searches.ts) – a layer, no sandbox.
 // Recognizable phone commands use phone.* instead (files/shell-phone.ts); Autark’s internal driver is not an agent shell.
 // 08.12.2026: a .pdf that files.write is given as text (Markdown or an HTML page) is printed by the app (host.printPdf).
-// Owns: files.read, files.write, files.list, shell.exec, the path rule (resolvePath) and the resource of a workspace
+// Owns: files.read, files.write, files.edit, files.list, shell.exec, the path rule (resolvePath) and the resource of a workspace
 // path (workspaceResource: one spelling per file); isInside / realInside for the worktrees (git/).
 // Never: lets a command run unbounded (timeout + output cap; killed on run abort).
 
 import { spawn as nodeSpawn, type SpawnOptions } from '../../../host/child-process.ts';
 import { realpathSync } from 'node:fs';
-import { mkdir, open, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ActionDescription, ToolContext, ToolDef } from '../types.ts';
 import { failure, json, text } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { clip, defineTool } from './util.ts';
-import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand, runInBackground } from './command.ts';
+import { commandAction, DEFAULT_COMMAND_SECONDS, ENV_SCHEMA, MAX_COMMAND_SECONDS, runCommand, runInBackground, stopBackground } from './command.ts';
 import { searchTool } from './files-search.ts';
 import { printPage, printsAsPdf } from '../../files/print-page.ts';
 import { missText } from './file-miss.ts'; // B-080: a miss shows what is there
@@ -41,12 +41,24 @@ import { refusalOf } from '../../files/delete-zones.ts';
 import { keepOld, undoTask } from '../../files/undo.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import os from 'node:os';
+import { isInside } from '../../system/paths.ts';
 
 const MAX_READ = 256 * 1024;
 const PATH = { type: 'string', minLength: 1, maxLength: 1024 };
 /** Entries one files.list answer shows; the rest is counted in its last line. */
 export const LIST_ENTRIES = 500;
 const outside = () => new WorkforceError('forbidden', 'Path is outside the folder.');
+const notUtf8 = (file: string) => `${file} is not UTF-8 text (an older code page such as Windows-1252, UTF-16 or binary). I read and change it with a shell command that keeps its encoding – files.write would lose its characters.`;
+
+/** 16.12.2026: where old would match if spaces at the start and end of each line did not count – those real lines, numbered. Never applied. */
+function nearMatch(body: string, old: string): string {
+  const lines = body.split(/\r?\n/);
+  const want = old.trim().split(/\r?\n/).map((line) => line.trim());
+  const hits = lines.flatMap((_, i) => (want.every((line, j) => lines[i + j]?.trim() === line) ? [i] : []));
+  if (hits.length !== 1) return '';
+  const at = hits[0]!;
+  return ` Only spaces differ from ${want.length > 1 ? `lines ${at + 1}-${at + want.length}` : `line ${at + 1}`}, which read (number: line):\n${lines.slice(at, at + want.length).map((line, j) => `${at + j + 1}: ${line}`).join('\n')}`;
+}
 
 /** A path as given: relative to the workspace, or absolute anywhere on this PC. */
 export function resolvePath(ctx: Pick<ToolContext, 'services'>, given: string | undefined): string {
@@ -58,12 +70,6 @@ export function resolvePath(ctx: Pick<ToolContext, 'services'>, given: string | 
 export function commandCwd(ctx: Pick<ToolContext, 'services' | 'split'>, given: string | undefined): string {
   const asked = given?.trim();
   return asked ? resolvePath(ctx, asked) : ctx.split?.cwd ?? resolvePath(ctx, undefined);
-}
-
-/** True when `target` is `root` or below it (path.relative folds case on Windows). */
-export function isInside(root: string, target: string): boolean {
-  const relative = path.relative(root, target);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
 /** The real path of `target`: of its deepest existing ancestor, plus the parts that do not exist yet. */
@@ -239,7 +245,8 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       try {
         const buffer = Buffer.alloc(Math.min(limit, info.size));
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-        body = buffer.subarray(0, bytesRead).toString('utf8');
+        // 16.12.2026: other bytes are refused, not handed back garbled (written back they would be lost); a character cut at the window's end is left out
+        try { body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, bytesRead), { stream: bytesRead < info.size }); } catch { return failure(notUtf8(file)); }
       } finally { await handle.close(); }
       return { ...text(lineWindow(body, args, { size: info.size, readBytes: Math.min(limit, info.size) })) };
     },
@@ -275,6 +282,51 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
+  // 16.12.2026: one exact text changed in place, so an engine without its own edit tool need not rewrite a whole file.
+  type Change = { old: string; new: string; all?: boolean };
+  const CHANGE = { old: { type: 'string', minLength: 1 }, new: { type: 'string' }, all: { type: 'boolean', description: 'Replace every occurrence.' } };
+  const editFileTool = defineTool<{ path: string; old?: string; new?: string; all?: boolean; edits?: Change[] }>({
+    name: 'files.edit',
+    description: 'Replaces an exact text in a file anywhere on this PC. old must appear exactly once, else nothing changes and the answer says how often it was found; with all every occurrence is replaced. Several changes go as edits, applied in order; if one fails, nothing is written. The file keeps its line endings.',
+    inputSchema: {
+      type: 'object',
+      properties: { path: PATH, ...CHANGE, edits: { type: 'array', minItems: 1, maxItems: 100, description: 'Instead of old/new: several changes, in order.', items: { type: 'object', properties: CHANGE, required: ['old', 'new'], additionalProperties: false } } },
+      required: ['path'], additionalProperties: false,
+    },
+    category: 'write_local',
+    needs: { gate: 'write', files: ['path'] },
+    describe: (args) => ({ summary: `Edit ${args.path}`, external: false }),
+    async run(args, ctx) {
+      const changes = args.edits ?? [{ old: args.old!, new: args.new!, all: args.all }];
+      if (changes.some((change) => typeof change.old !== 'string' || typeof change.new !== 'string')) return failure('No change: I give old and new, or edits.');
+      const file = resolvePath(ctx, args.path);
+      const raw = await readFile(file).catch(() => undefined);
+      if (!raw) return failure(await missText(ctx, args.path, file));
+      const before = raw.toString('utf8'); // a BOM stays as U+FEFF and is written back
+      if (!Buffer.from(before, 'utf8').equals(raw)) return failure(`No change: ${notUtf8(file)}`);
+      const crlf = before.includes('\r\n');
+      let after = before;
+      let replaced = 0;
+      for (const [i, change] of changes.entries()) { // all on the text in memory, written once: one failure writes nothing
+        const which = args.edits && changes.length > 1 ? `edit ${i + 1} of ${changes.length}: ` : '';
+        if (change.old === change.new) return failure(`No change: ${which}old and new are the same.`);
+        const count = (find: string) => after.split(find).length - 1;
+        let old = change.old;
+        const next = crlf ? change.new.replace(/\r?\n/g, '\r\n') : change.new; // a CRLF file gets CRLF in every new line
+        if (!count(old) && crlf) old = old.replace(/\r?\n/g, '\r\n');
+        const found = count(old);
+        if (!found) return failure(`No change: ${which}old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.${nearMatch(after, change.old)}`);
+        if (found > 1 && !change.all) return failure(`No change: ${which}old was found ${found} times in ${file}. I give a longer old that appears once, or all: true.`);
+        after = after.split(old).join(next);
+        replaced += found;
+      }
+      let kept: string | undefined; // the version before, for files.undo – as files.write
+      try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
+      await writeFile(file, after, 'utf8');
+      return { ...json({ ok: true, path: file, replaced, ...(kept ? { undo: kept } : {}) }) };
+    },
+  });
+
   const listDir = defineTool<{ path?: string }>({
     name: 'files.list',
     description: 'Lists a folder anywhere on the PC; past 500 entries the rest is counted.',
@@ -293,9 +345,9 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
-  const shellExec = defineTool<{ command: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string>; background?: boolean }>({
+  const shellExec = defineTool<{ command: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string>; background?: boolean; stop?: string }>({
     name: 'shell.exec',
-    description: 'Runs a shell command on this PC or a linked PC, with stored secrets in its env if needed. With a shell of my own I use it for a linked PC or a stored secret. On Windows it runs in PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1) – after ";" an earlier failure still ends as exit 0; cmd syntax goes as cmd /c "…"; output is capped.',
+    description: 'Runs a shell command on this PC or a linked PC, with stored secrets in its env if needed. With a shell of my own I use it for a linked PC or a stored secret. On Windows it runs in PowerShell (7 where installed, else 5.1): a step that needs the one before follows "&&" (not in 5.1) – after ";" an earlier failure still ends as exit 0; cmd syntax goes as cmd /c "…"; output is capped. I end only processes I started, by PID.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -303,7 +355,8 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         why: { type: 'string', maxLength: 200, description: 'What it does, one sentence in the first person and the person\'s language ("Ich möchte Chrome nach deinem Lebenslauf durchsuchen.") – shown to them when the app asks first.' },
         cwd: { type: 'string', description: 'Default the workspace; a split part: its own folder.' },
         timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: `The app stops the command after this many seconds; default ${DEFAULT_COMMAND_SECONDS}.` }, env: { ...ENV_SCHEMA },
-        background: { type: 'boolean', description: 'true: returns at once; when the command ends I am woken on this task with its exit code and last lines.' },
+        background: { type: 'boolean', description: 'true: returns at once with an id and a log file; when the command ends I am woken on this task with its exit code and last lines.' },
+        stop: { type: 'string', maxLength: 40, description: 'The id of a background command of mine: ends it (command is then ignored).' },
       },
       required: ['command'], additionalProperties: false,
     },
@@ -311,8 +364,9 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     // commands, and write for the folder it runs in (as given); the step is its command and folder
     refusedNow: (_ctx, args) => shellPhoneRefusal(args.command), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
     needs: { gate: 'commands', effect: ['command', 'cwd'], more: (args) => (typeof args.cwd === 'string' && args.cwd.trim() ? [{ capability: 'write', path: args.cwd.trim() }] : []) },
-    describe: (args, ctx) => commandAction(ctx, { summary: `Run: ${clip(args.command, 200)}`, resource: shellResource(args.command, args.cwd), reversible: false, external: false, ask: { detail: args.command, ...(args.why ? { why: args.why } : {}) } }, args.env),
+    describe: (args, ctx) => commandAction(ctx, { summary: args.stop ? `Stop background command ${clip(args.stop, 40)}` : `Run: ${clip(args.command, 200)}`, resource: shellResource(args.command, args.cwd), reversible: false, external: false, ask: { detail: args.command, ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {
+      if (args.stop) return stopBackground(args.stop, ctx.agent?.id ?? '') ? text(`Stopped ${args.stop}.`) : failure(`No background command ${args.stop} of mine runs now.`);
       const phone = shellPhoneRefusal(args.command);
       if (phone) return failure(phone);
       const cwd = commandCwd(ctx, args.cwd);
@@ -331,7 +385,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
 
   const undoTool = defineTool<{ task?: string }>({
     name: 'files.undo',
-    description: 'Puts back the files a task overwrote or appended to through files.write, as they were before the task first changed them (kept 7 days). Edits by my engine\'s own file tools are not kept.',
+    description: 'Puts back the files a task overwrote, edited or appended to through files.write or files.edit, as they were before the task first changed them (kept 7 days). Edits by my engine\'s own file tools are not kept.',
     inputSchema: { type: 'object', properties: { task: { type: 'string', maxLength: 128, description: 'Default this task.' } }, additionalProperties: false },
     category: 'write_local',
     needs: { gate: 'write' },
@@ -344,6 +398,6 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
-  return [readFileTool, writeFileTool, listDir, shellExec, deleteTool, undoTool, searchTool({ resolve: readPath })];
+  return [readFileTool, writeFileTool, editFileTool, listDir, shellExec, deleteTool, undoTool, searchTool({ resolve: readPath })];
 }
 

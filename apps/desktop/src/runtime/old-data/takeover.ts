@@ -44,7 +44,7 @@ export interface Takeover {
   theme: boolean;
   settings: string[];
   secrets: SecretsOutcome;
-  agents: Array<{ name: string; role: string; folder?: string; archived: boolean; system: boolean; human: boolean; skills: number }>;
+  agents: Array<{ name: string; role: string; folder?: string; archived: boolean; system: boolean; skills: number }>;
   chats: { count: number; messages: number; cut: number };
   tasks: number;
   left: Array<{ entry: string; what: string }>;
@@ -190,7 +190,7 @@ async function fromDatabase(s: Services, oldDir: string, result: Takeover): Prom
   } catch (error) {
     result.database = existsSync(path.join(oldDir, 'workforce.db')) ? 'unreadable' : 'missing';
     if (result.database === 'unreadable') result.problem = (error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 200);
-    result.agents = folders.map((item) => ({ name: item.label ?? item.folder, role: '', folder: item.folder, archived: false, system: item.system, human: item.human, skills: item.skills }));
+    result.agents = folders.map((item) => ({ name: item.label ?? item.folder, role: '', folder: item.folder, archived: false, system: item.system, skills: item.skills }));
     return;
   }
   try {
@@ -201,9 +201,9 @@ async function fromDatabase(s: Services, oldDir: string, result: Takeover): Prom
     result.agents = agents.map((agent) => {
       const files = byFolder.get(agent.id);
       byFolder.delete(agent.id);
-      return { name: agent.name, role: agent.role, archived: agent.archived, system: files?.system ?? false, human: files?.human ?? false, skills: files?.skills ?? 0, ...(files ? { folder: files.folder } : {}) };
+      return { name: agent.name, role: agent.role, archived: agent.archived, system: files?.system ?? false, skills: files?.skills ?? 0, ...(files ? { folder: files.folder } : {}) };
     });
-    for (const item of byFolder.values()) result.agents.push({ name: item.label ?? item.folder, role: '', folder: item.folder, archived: false, system: item.system, human: item.human, skills: item.skills });
+    for (const item of byFolder.values()) result.agents.push({ name: item.label ?? item.folder, role: '', folder: item.folder, archived: false, system: item.system, skills: item.skills });
     const names = new Map(agents.map((agent) => [agent.id, agent.name]));
     const written = writeTranscripts(oldDataDir(s.paths.data), db.chats(PER_CHAT), db.openTasks(), names);
     result.chats = written.chats;

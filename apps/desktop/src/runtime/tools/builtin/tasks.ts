@@ -253,7 +253,7 @@ const addTool = defineTool<AddArgs>({
 type UpdateArgs = {
   id?: string; title?: string; notes?: string; doneWhen?: string; for?: string; at?: string; minutes?: number; quest?: string; after?: string[];
   status?: 'open' | 'waiting' | 'done' | 'dropped'; waiting?: string; repeat?: string; when?: WhenWatch; plan?: PlanItem[]; result?: string; evidence?: Evidence[]; effort?: Effort;
-  priority?: Priority; quiet?: boolean; alsoHandled?: string[];
+  priority?: Priority; quiet?: boolean; alsoHandled?: string[]; fact?: string;
 };
 
 const updateTool = defineTool<UpdateArgs>({
@@ -277,6 +277,7 @@ const updateTool = defineTool<UpdateArgs>({
       status: { type: 'string', enum: ['open', 'waiting', 'done', 'dropped'] },
       waiting: WAIT_PROPERTY,
       plan: PLAN_PROPERTY,
+      fact: { type: 'string', maxLength: 500, description: "One decision or finding later turns must keep and not re-litigate, appended to the task's facts (the newest 20 stay); on a quest its to-dos see it too." },
       result: { type: 'string', maxLength: 4000, description: 'Done: what came out, in a few lines the person reads; dropped: why.' },
       evidence: {
         type: 'array', maxItems: 30, description: 'What shows the result: files, links, checks.',
@@ -327,7 +328,7 @@ const updateTool = defineTool<UpdateArgs>({
     const patch: TaskPatch = { ...later, ...(time.at === null && current.ledger.repeat ? { repeat: null } : {}), ...taskFields({ // the one check (tasks/fields.ts)
       title: args.title, notes: args.notes, doneWhen: args.doneWhen, at: time.at, minutes: args.minutes, priority: priorityOf(args.priority),
       plan: args.plan && writePlan(args.plan), dependsOn: args.after,
-    }) };
+    }), ...(args.fact?.trim() ? { fact: args.fact } : {}) };
     if (args.minutes === undefined && time.day && current.minutes !== undefined) patch.minutes = null; // the length went with the clock time the day replaces
     if (args.quest !== undefined) {
       const target = into ? ctx.services.tasks.get(into) : undefined;

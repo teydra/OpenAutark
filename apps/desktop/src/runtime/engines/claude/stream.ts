@@ -30,6 +30,7 @@ import { addCache, isRecord, num, str } from '../shared.ts';
 import { parseClaudeRateLimitEvent } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
 import { billingText } from '../billing.ts';
+import { retryNote } from '../retry-note.ts';
 
 /** Our hub's MCP server name; its tools are ours (executed by the hub, not by Claude). */
 export const HUB_SERVER = 'workforce';
@@ -108,6 +109,7 @@ export class ClaudeStreamParser {
   private readonly answered = new Set<string>(); // message id + text: a block repeated by the CLI counts once
   private readonly narrated = new Set<string>(); // message id + signature: a repeated narration block counts once
   private hadCommentary = false;
+  private retrying = false; // an API retry's note is showing
   private readonly quietTasks = new Set<string>(); // B-080: ambient or awaited task ids – never background work of the turn
 
   constructor(emit: (event: EngineEvent) => void, now: () => number) {
@@ -136,6 +138,11 @@ export class ClaudeStreamParser {
     }
   }
 
+  private retry(message: Record<string, unknown>): void {
+    this.retrying = true;
+    this.emit({ type: 'status', note: retryNote(message.error === 'overloaded' || message.error === 'rate_limit', num(message.attempt), num(message.retry_delay_ms)) });
+  }
+
   push(message: unknown): void {
     if (!isRecord(message)) return;
     const s = this.state;
@@ -148,6 +155,7 @@ export class ClaudeStreamParser {
           s.compacted = true;
           this.emit({ type: 'compacted', ...compactionOf(message) });
         }
+        if (message.subtype === 'api_retry' && !sub) this.retry(message);
         if (str(message.task_id)) this.task(message, message.task_id as string); // B-080
         break;
       case 'stream_event': {
@@ -178,6 +186,8 @@ export class ClaudeStreamParser {
         } else if (event.type === 'message_start' && isRecord(event.message)) {
           this.messageId = str(event.message.id) ?? '';
           s.modelCalls++; // package C: one main-thread model call
+          if (this.retrying) this.emit({ type: 'status', note: 'Working' }); // the answer began: the retry note goes
+          this.retrying = false;
           if (str(event.message.model)) s.requestModel = event.message.model as string; // FIXES-3 C1
           this.thinking.clear();
           this.signatures.clear();

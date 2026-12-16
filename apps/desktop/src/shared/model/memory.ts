@@ -6,9 +6,6 @@
 
 export type MemoryKind = 'fact' | 'preference' | 'experience' | 'procedure' | 'plan' | 'note' | 'reference';
 
-/** How much of a memory file's description a listing or hit line shows (the file keeps it whole). */
-export const DESCRIPTION_SHOWN = 160;
-
 /** One memory entry = one Markdown file (frontmatter + text). `path` is relative to <data>/memory, '/'-separated. */
 export interface MemoryFile {
   path: string;
@@ -45,4 +42,6 @@ export interface MemoryWriteInput {
 export interface MemoryWriteResult {
   path: string;
   outcome: 'created' | 'updated' | 'unchanged';
+  /** The text an update replaced, when the text changed. */
+  replaced?: string;
 }

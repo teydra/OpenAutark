@@ -12,6 +12,7 @@ import { runCli } from '../accounts/cli.ts';
 import { NPM_PACKAGES, npmInstaller, type InstallRoute } from '../accounts/install.ts';
 import { childEnv } from './codex/server.ts';
 import { verifiedCli } from './managed-path.ts';
+import { noteCliUpdate } from './cli-update-note.ts';
 import type { Account } from '../../shared/model/providers.ts';
 
 export { codexUpdateOffer } from './codex/release.ts';
@@ -128,6 +129,7 @@ export async function updateCli(cli: UpdatedCli, deps: CliUpdateDeps): Promise<C
   if (!after || after === before) return 'current';
   deps.finder.clear();
   deps.log.info(`${name} updated`, { from: before ?? null, to: after });
+  noteCliUpdate(cli, name, before, after); // a turn that fails afterwards names this change in its error
   // Not yet controlled (the version watch in the CI harness checks each new npm latest within a day): its sessions start anew
   // from the filtered history after each restart until Autark lists it – a cost, not a leak.
   if (!spec && !verifiedCli(cli, after)) deps.log.warn(`${name} ${after} is not on the verified list: sessions start anew after a restart until Autark lists it`, { version: after });

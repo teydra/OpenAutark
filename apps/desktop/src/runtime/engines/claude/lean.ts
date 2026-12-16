@@ -34,9 +34,13 @@ export function coreTools(_platform: NodeJS.Platform = process.platform): string
   return [...CORE_TOOLS];
 }
 
-/** Every turn process: no CLAUDE.md, no auto memory, no built-in git workflow text (documented variables). */
+/**
+ * Every turn process: no CLAUDE.md, no auto memory, no built-in git workflow text, and a damaged .claude.json is restored from
+ * its backup instead of ending every turn of the account (Claude Code 2.1.348+; documented variables).
+ */
 export const LEAN_ENV: Readonly<Record<string, string>> = {
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
+  CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP: '1',
 };
 
 /**

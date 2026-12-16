@@ -31,12 +31,6 @@ export function latin1(bytes: Uint8Array): string {
   return out;
 }
 
-export function fromLatin1(text: string): Bytes {
-  const out = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i) & 0xff;
-  return out;
-}
-
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const INDEX = new Map([...ALPHABET].map((c, i) => [c, i]));
 
@@ -115,3 +109,23 @@ export function u64(value: bigint): Bytes {
 }
 
 export const readU64 = (bytes: Uint8Array, at = 0): bigint => new DataView(bytes.buffer, bytes.byteOffset + at, 8).getBigUint64(0);
+
+/** A stream's reader, typed structurally (shared code has no DOM typings). */
+export interface ByteReader { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel(): Promise<unknown> }
+
+/** Reads a body up to `max` bytes. A longer one is cancelled there: `over`, with its first `max` bytes. A failed read throws. */
+export async function readUpTo(reader: ByteReader, max: number): Promise<{ bytes: Bytes; over: boolean }> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done || !value) return { bytes: concat(...chunks), over: false };
+    size += value.byteLength;
+    if (size > max) {
+      chunks.push(value.subarray(0, value.byteLength - (size - max)));
+      await reader.cancel().catch(() => undefined);
+      return { bytes: concat(...chunks), over: true };
+    }
+    chunks.push(value);
+  }
+}

@@ -121,7 +121,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator(`.calls-section.compact .calls-entry[data-chat="${design.id}"]`).count(), 0, 'the running meeting is one card, not a call row too');
   assert.equal(await page.locator('.calls-section.compact').last().getAttribute('aria-label'), 'Start a call');
   assert.match(await page.locator('.meetings-empty').textContent(), /Join a meeting or start a new one/);
-  assert.equal(await page.locator('.meetings-empty').getByRole('button', { name: 'New meeting' }).count(), 1);
+  assert.equal(await page.getByRole('button', { name: /New meeting/ }).count(), 1, 'one New meeting across both panes');
   await shot('pc-page');
 
   // ---------------------------------------------------------------- not joined: tiles to look at, one Join

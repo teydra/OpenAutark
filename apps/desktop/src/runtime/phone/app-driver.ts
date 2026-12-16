@@ -34,13 +34,10 @@ import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.
 import { sayButtons, sayLine } from './bubble-text.ts';
 import { phoneGone, phoneLate } from './late.ts';
 
-export { sayButtons, sayLine };
-
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
 export const APP_PHONE_ASK_TIMEOUT_MS = 75_000;
 /** A replayed gesture may run this long on the phone (Android's own limit for one gesture is 60 s); buildValue refuses longer recordings. */
-const GESTURE_MAX_MS = REPLAY_MAX_MS;
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
 export const FIELD_MAX = 300;
 
@@ -279,7 +276,7 @@ export class AppPhones implements PhoneDriver {
   async gesture(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<void> {
     const device = this.pick(serial);
     const end = Math.max(0, ...strokes.map((stroke) => stroke.t + stroke.d));
-    if (!strokes.length || strokes.length > MAX_STROKES || end > GESTURE_MAX_MS) throw new WorkforceError('bad_request', `A replay holds 1–${MAX_STROKES} strokes and lasts at most ${GESTURE_MAX_MS / 1000} s. Nothing was touched.`);
+    if (!strokes.length || strokes.length > MAX_STROKES || end > REPLAY_MAX_MS) throw new WorkforceError('bad_request', `A replay holds 1–${MAX_STROKES} strokes and lasts at most ${REPLAY_MAX_MS / 1000} s. Nothing was touched.`);
     const args = {
       strokes: strokes.map((stroke) => ({ t: Math.round(stroke.t), d: Math.max(1, Math.round(stroke.d)), points: stroke.points.slice(0, MAX_POINTS).flatMap((point) => [Math.round(point.x), Math.round(point.y)]) })),
       expect: { ...(expect.pkg ? { pkg: expect.pkg } : {}), ...(expect.locked !== undefined ? { locked: expect.locked } : {}), width: expect.width, height: expect.height, ...(expect.rotation !== undefined ? { rotation: expect.rotation } : {}) },

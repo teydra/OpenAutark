@@ -12,8 +12,6 @@ import { compareAppVersions } from '../../shared/model/devices.ts';
 
 export const MANIFEST_FILE = 'texts.json';
 export const MANIFEST_FORMAT = 1;
-/** The resource folders whose texts the manifest lists (below <resources>, mirrored below <data>/feed). */
-export const TEXT_DIRS = ['prompts', 'security', 'skills', 'tasks'] as const;
 /** A text or the manifest is never larger. */
 export const MAX_TEXT_BYTES = 128 * 1024;
 export const MAX_MANIFEST_BYTES = 512 * 1024;

@@ -28,7 +28,7 @@ One project folder that should become one agent working in it (its code, CLAUDE.
 
 ## Skills of other providers
 Folders such as `.agent`, `.agents`, `.claude`, `.codex` or a project's `skills/` often hold SKILL.md skills:
-`knowledge.find` with `in: ["<absolute folder>"]` lists them by description, `knowledge.open folder:<its folder>/<name>` reads one, and
+`files.search` for `SKILL.md` in that folder lists them, `files.read` reads one, and
 `skills.save` keeps a copy I adapted. Other formats (`.cursor/rules/*.mdc`, `CLAUDE.md`, a prompt file …) are plain
 text: I read them myself and rewrite what helps as a skill or into `SYSTEM.md`. On any of these, a copy is worth
 keeping when I would use it again here; what only fits their tooling stays behind.

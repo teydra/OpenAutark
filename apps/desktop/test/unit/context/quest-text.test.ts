@@ -83,13 +83,15 @@ test('the snapshot: done-when, every owner\'s open to-dos with their state, the 
   const view = h.tasks.get(h.mine.id)!;
   const lines = questSnapshot(h.s, view, 'ag_ida', 'UTC');
   assert.equal(lines[0], `Windows signing · ${h.quest.id} – done when Every installer is signed.`);
-  assert.equal(lines[1], 'Person: 0 open, 1 done (last: "Sign on the phone", Sat 17 Oct 09:00)');
+  assert.equal(lines[1], 'Person: 0 open');
   assert.equal(lines[2], 'Me:');
   assert.equal(lines[3], `  - "First signed build" · ${h.mine.id} · waits on Felix since Sat 17 Oct: the certificate`);
   assert.equal(lines[4], 'Felix:');
   assert.match(lines[5], /^ {2}- "Activate the certificate" · task_\S+ · open since Sat 17 Oct$/);
-  assert.equal(lines[7], 'Thread since my last line:');
-  assert.match(lines[8], /the person on "First signed build" \(task_\S+\): Use the new certificate, please\.$/);
+  assert.equal(lines[7], 'Ended (1):');
+  assert.match(lines[8], /^ {2}- "Sign on the phone" · task_\S+ · the person · done Sat 17 Oct 09:00: Signed$/);
+  assert.equal(lines[9], 'Thread since my last line:');
+  assert.match(lines[10], /the person on "First signed build" \(task_\S+\): Use the new certificate, please\.$/);
   h.chats.send({ conversationId: h.quest.id, taskId: h.mine.id, authorId: 'ag_ida', body: 'I use it.' });
   assert.equal(questSnapshot(h.s, view, 'ag_ida', 'UTC').at(-1), 'Thread since my last line: nothing new.', 'my own line closes what came before');
 });
@@ -130,4 +132,29 @@ test('the person\'s lines a turn takes: every one after my read mark, oldest fir
   h.chats.markRead(chat.id, 'ag_ida', first.seq);
   assert.deepEqual(personLinesOf(h.s, 'ag_ida', chat.id).map((line) => line.body), ['Und Paul schreiben.']);
   assert.deepEqual(personLinesOf(h.s, 'ag_ida', undefined), []);
+});
+
+test('round 15: the snapshot names what already ended with its result – the newest five in a turn, all in tasks.list', () => {
+  const h = setup();
+  for (let i = 1; i <= 7; i++) {
+    const todo = h.tasks.create({ title: `Step ${i}`, parentId: h.quest.id, assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_ida' });
+    h.clock.advance(HOUR);
+    h.tasks.finish(todo.id, { status: 'done', summary: `Result ${i}` }, 'ag_felix');
+  }
+  const lines = questSnapshot(h.s, h.tasks.get(h.mine.id)!, 'ag_ida', 'UTC');
+  const at = lines.indexOf('Ended (7, newest 5):');
+  assert.ok(at > 0, lines.join('\n'));
+  assert.match(lines[at + 1], /^ {2}- "Step 3" · task_\S+ · Felix · done Sat 17 Oct 12:00: Result 3$/);
+  assert.match(lines[at + 5], /"Step 7" .*: Result 7$/);
+  assert.ok(!lines.some((line) => line.includes('"Step 2"')), 'older ones are left to tasks.list');
+  assert.ok(questSnapshot(h.s, h.tasks.get(h.mine.id)!, 'ag_ida', 'UTC', true).includes('Ended (7):'), 'tasks.list shows every ended one');
+});
+
+test('round 15: a to-do\'s snapshot carries its quest\'s notes and newest five facts; the quest\'s own turn has them in its whole text', () => {
+  const h = setup();
+  h.tasks.update(h.quest.id, { notes: 'Use the EV certificate from the USB token.' }, HUMAN_ID);
+  for (let i = 1; i <= 6; i++) h.tasks.update(h.quest.id, { fact: `Decision ${i}` }, 'ag_ida');
+  const lines = questSnapshot(h.s, h.tasks.get(h.mine.id)!, 'ag_ida', 'UTC');
+  assert.deepEqual(lines.slice(1, 8), ['Quest notes: Use the EV certificate from the USB token.', 'Quest facts:', '  - Decision 2', '  - Decision 3', '  - Decision 4', '  - Decision 5', '  - Decision 6']);
+  assert.ok(!questSnapshot(h.s, h.tasks.get(h.quest.id)!, 'ag_ida', 'UTC').some((line) => line.startsWith('Quest ')), 'no second copy on the quest itself');
 });

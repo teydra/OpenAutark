@@ -121,10 +121,10 @@ export class KnowledgeStore implements KnowledgeService {
     const kind = input.kind ?? old?.kind;
     const tags = input.tags ?? old?.tags;
     const source = input.source ?? old?.source;
-    const validTo = input.validTo ?? old?.validTo;
+    const validTo = input.validTo ?? (old?.validTo !== undefined && old.validTo > this.clock.now() ? old.validTo : undefined); // a rewrite revives an expired note
     const by = input.by ?? old?.by;
     const next: Omit<MemoryEntry, 'path'> = {
-      ...old, title, text, description,
+      ...old, validTo: undefined, title, text, description,
       ...(kind ? { kind } : {}),
       ...(tags ? { tags } : {}),
       ...(source ? { source: this.redact(source) } : {}),
@@ -136,7 +136,7 @@ export class KnowledgeStore implements KnowledgeService {
     this.tree.write(rel, next);
     this.noteBlobs(rel);
     this.bus?.emit('knowledge.upserted', itemOfEntry({ ...next, path: rel }));
-    return { path: rel, outcome: old ? 'updated' : 'created' };
+    return { path: rel, outcome: old ? 'updated' : 'created', ...(old && old.text !== text ? { replaced: old.text } : {}) };
   }
 
   /** Where the note of this title lies in `folder` (pinned or not), else where a new one goes. */

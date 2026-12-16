@@ -223,11 +223,11 @@ test('the job\'s own button: "Allow for this job", not "Allow once"', () => {
   }, 5));
 });
 
-test('an ask whose run ended leaves Needs you: its to-do ends quietly, no wake, its call hears it waits no more', async () => {
+test('a job\'s ask whose run ended leaves Needs you: its to-do ends quietly, no wake, its call hears it waits no more', async () => {
   const h = setup('de');
   const woken: unknown[] = [];
   h.services.wakes = { wake: (w: unknown) => { woken.push(w); } } as never;
-  const held = h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'Read the phone screen', fingerprint: 'fp_1', runId: 'run_gone', chatId: h.chat.id });
+  const held = h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'Read the phone screen', fingerprint: 'job:phone:look', job: 'look', runId: 'run_gone', chatId: h.chat.id });
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(h.sec.requests().length, 1);
   const [todo] = h.tasks.todos(10);
@@ -245,18 +245,39 @@ test('an ask whose run ended leaves Needs you: its to-do ends quietly, no wake, 
   assert.equal(woken.length, 0);
 });
 
-test('after a restart: asks kept from before end with their to-dos; one of a run still running stays', async () => {
+test('after a restart: a job\'s ask from before ends with its to-do; a plain one stays a day; one of a run still running stays', async () => {
   const h = setup('en');
   h.services.runs = { get: (id: string) => (id === 'run_live' ? { id, status: 'running' } : { id, status: 'interrupted' }) } as never;
-  void h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'old', fingerprint: 'fp_old', runId: 'run_old' });
+  void h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'old', fingerprint: 'job:phone:look', job: 'look', runId: 'run_old' });
   void h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'none', fingerprint: 'fp_none' });
   void h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'live', fingerprint: 'fp_live', runId: 'run_live' });
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(h.sec.requests().length, 3);
-  assert.equal(h.sec.reconcile(), 2);
+  assert.equal(h.sec.reconcile(), 1);
+  assert.deepEqual(h.sec.requests().map((request) => request.summary).sort(), ['live', 'none']);
+  h.clock.advance(25 * 3600_000);
+  assert.equal(h.sec.reconcile(), 1, 'after a day the plain one ends too');
   assert.deepEqual(h.sec.requests().map((request) => request.summary), ['live']);
   const open = h.tasks.todos(10).filter((todo) => todo.status === 'open');
   assert.equal(open.length, 1);
+});
+
+test('16.12.2026: a plain ask outlives its run – the morning "once" grants the next identical step and wakes the agent', async () => {
+  const h = setup('en');
+  const woken: unknown[] = [];
+  h.services.wakes = { wake: (w: unknown) => { woken.push(w); } } as never;
+  const held = h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'Read the phone screen', fingerprint: 'fp_night', runId: 'run_night', chatId: h.chat.id });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const [todo] = h.tasks.todos(10);
+  h.bus.emit('run.upserted', { id: 'run_night', status: 'done' } as never);
+  assert.equal(h.sec.requests().length, 1, 'it stays for the morning');
+  assert.equal(h.tasks.get(todo.id)!.status, 'open');
+  assert.equal((await held).ok, false, 'the ended run\'s call stops waiting');
+  h.sec.answer(h.sec.requests()[0].id, 'once');
+  assert.equal(h.sec.requests().length, 0);
+  assert.equal(woken.length, 1, 'the agent is woken');
+  const next = await h.sec.gate({ agentId: 'ag_clara', capability: 'phone', summary: 'Read the phone screen', fingerprint: 'fp_night', runId: 'run_morning', chatId: h.chat.id });
+  assert.equal(next.ok, true, 'the next identical step goes through');
 });
 
 test('over ADB: the app in front and whether it is the home screen', () => {

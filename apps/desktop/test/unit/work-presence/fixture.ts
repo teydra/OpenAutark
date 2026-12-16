@@ -1,7 +1,7 @@
 // Test setup for the work presence (B-055 G): a real bus and run journal (in-memory DB), a manual clock at real time
 // (file mtimes compare sensibly), a temp workspace, three agents, and the WorkPresence wired like compose/services.ts
 // (start(): the bus listeners). journalEvent writes an engine's own tool_start the way agents/turn-attempt.ts does
-// (kind tool_call, own: true, args as the redacted 2,000-character preview).
+// (kind tool_call, own: true, args as the redacted preview, head and tail in 2,000 characters).
 // Owns: fixtures only. Never imported by src/.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,8 @@ import path from 'node:path';
 import { Bus } from '../../../src/runtime/bus.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { ManualClock } from '../fakes.ts';
-import { preview } from '../../../src/runtime/tools/outputs.ts';
+import { JOURNAL_CHARS, preview } from '../../../src/runtime/tools/outputs.ts';
+import { boundOutput } from '../../../src/runtime/engines/output.ts';
 import { WorkPresence } from '../../../src/runtime/work-presence/service.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
@@ -49,7 +50,7 @@ export function presenceSetup() {
   const end = (runId: string) => journal.finish(runId, { status: 'done' });
   const journalEvent = (runId: string, event: EngineEvent) => {
     if (event.type !== 'tool_start' || !event.own) return undefined;
-    return journal.item(runId, { kind: 'tool_call', name: event.name, effectStatus: 'none', data: { callId: event.callId, own: true, args: preview(secrets as never, event.args) } });
+    return journal.item(runId, { kind: 'tool_call', name: event.name, effectStatus: 'none', data: { callId: event.callId, own: true, args: boundOutput(preview(secrets as never, event.args, Infinity), JOURNAL_CHARS) } });
   };
   /** A file in the workspace (folders created); its absolute path. */
   const file = (relative: string, content: string) => {

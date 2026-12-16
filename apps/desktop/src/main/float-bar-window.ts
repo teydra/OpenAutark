@@ -11,9 +11,9 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { BrowserWindow, BrowserWindowConstructorOptions, NativeImage, Session } from 'electron';
-import { IPC, type NavigateRequest } from '../shared/api/desktop.ts';
+import { FLOAT_KEYS, IPC, type NavigateRequest } from '../shared/api/desktop.ts';
 import type { Capture } from './capture.ts';
-import { FLOAT_KEYS, FloatBar, type FloatAction, type FloatDeps, type FloatPlace, type FloatWindow } from './float-bar.ts';
+import { FloatBar, type FloatAction, type FloatDeps, type FloatPlace, type FloatWindow } from './float-bar.ts';
 import type { FloatLook, Rect } from './float-bar-place.ts';
 import { floatPage } from './float-bar-page.ts';
 
