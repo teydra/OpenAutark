@@ -4,7 +4,7 @@
 // Merged into Methods by module augmentation (methods.ts is at its size limit).
 // Owns: these method shapes. Never: behaviour.
 
-import type { ConnectedApp } from '../model/apps.ts';
+import type { ConnectedApp, MailSignInKind } from '../model/apps.ts';
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -18,6 +18,8 @@ declare module '../api/methods.ts' {
     /** Preflight the entire MCP batch before the UI stores any pasted secrets. Writes and connects nothing. */
     'apps.validateAdd': { params: { entries: Array<{ name: string; entry: Record<string, unknown> }> }; result: void };
     'apps.add': { params: { entries: Array<{ name: string; entry: Record<string, unknown> }> }; result: void };
+    /** Signs in to a mailbox's account in the system browser (OAuth); answers with the vault id of its sign-in. */
+    'apps.mailSignIn': { params: { kind: MailSignInKind; address: string }; result: { secretId: string } };
   }
 }
 

@@ -50,14 +50,18 @@ export class LoginSeries {
 
   private async once(client: ImapClient, credentials: MailTarget['login']): Promise<void> {
     if (this.failed >= LOGIN_BUDGET) throw new LoginsSpent(this.stopText());
-    const { user, password } = await credentials();
-    const plan: LoginPlan = {
+    const { user, password, bearer } = await credentials();
+    const plan: LoginPlan = bearer ? { method: 'xoauth2', onRefused: () => { this.failed += 1; } } : {
       ...(this.worked ? { method: this.worked } : {}),
       fallback: !this.worked && this.refusals === 0 && LOGIN_BUDGET - this.failed >= 2,
       onRefused: () => { this.failed += 1; },
     };
     try {
-      this.worked = await client.login(user, password, plan);
+      // A refused sign-in token (expired early, revoked access token) is fetched fresh once and tried once more.
+      this.worked = await client.login(user, password, plan).catch(async (error: unknown) => {
+        if (!bearer || !(error instanceof ReconnectNeeded) || this.failed >= LOGIN_BUDGET || !client.isOpen) throw error;
+        return client.login(user, (await credentials(true)).password, plan);
+      });
       this.failed = 0;
       this.refusals = 0;
     } catch (error) {
@@ -79,5 +83,5 @@ export class LoginSeries {
 
 /** Logs `client` in through the mailbox's series (a target without one – tests – gets a series of its own). */
 export function logIn(client: ImapClient, target: MailTarget): Promise<void> {
-  return (target.series ?? new LoginSeries()).login(client, () => target.login());
+  return (target.series ?? new LoginSeries()).login(client, (fresh) => target.login(fresh));
 }

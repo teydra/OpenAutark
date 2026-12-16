@@ -61,7 +61,7 @@ export class Apps implements AppsService {
     this.connections = new AppConnections({
       connect: deps.connect, clientInfo: deps.clientInfo, oauth: deps.oauth,
       resolve: (text, host) => this.resolve(text, host),
-      mailServers: (connector) => this.mail.serversOf(connector),
+      mailServers: (connector) => this.mail.serversOf(connector), ...(deps.mailSignIn ? { mailToken: deps.mailSignIn.access.bind(deps.mailSignIn) } : {}),
       identity: (connector, servers) => mailGeneration(deps.kv, connector, servers),
       connector: (id) => this.items.get(id)?.connector,
       home: (connector) => typedHome(deps.kv, connector),

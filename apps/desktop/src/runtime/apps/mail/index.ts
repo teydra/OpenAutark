@@ -11,7 +11,7 @@ import { Mailbox } from './mailbox.ts';
 import type { NetConnect, TlsConnect } from './socket.ts';
 import { MAIL_TOOLS } from './tools.ts';
 
-export { mailAutoconfig, parseAutoconfigXml, presetFor, MICROSOFT_UNSUPPORTED, type MailConfig, type MailConfigResult, type MxResolver } from './autoconfig.ts';
+export { mailAutoconfig, parseAutoconfigXml, presetFor, type MailConfig, type MailConfigResult, type MxResolver } from './autoconfig.ts';
 export { MAIL_TOOLS } from './tools.ts';
 export { LOGIN_REFUSED } from './imap.ts';
 export type { NetConnect, TlsConnect } from './socket.ts';
