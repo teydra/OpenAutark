@@ -216,6 +216,8 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'ai', title: 'How the AI works', optional: true, keys: [
     // Owner 07.12.2026 ("Machen wir mal 100, dem Maximum"): how many parts of an agent run at once (shared/model/splits.ts PARTS_AT_ONCE)
     int('partsAtOnce', 'How many parts of itself an agent runs at once (agents.split); more wait for one to end. Each part is an engine of its own: while this PC is low on memory, a part waits for it before it starts', PARTS_AT_ONCE.min, PARTS_AT_ONCE.max, PARTS_AT_ONCE.default),
+    // 16.12.2026 (research: cost while it runs): past it the task brake pauses a task with one question (tasks/ownership.ts spentCheck)
+    int('taskSpendUsd', 'USD one task may use – its own turns and its split parts, plan turns at list price – before Autark pauses it and asks; 0 = no limit', 0, 10000, 0),
   ] },
   CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [

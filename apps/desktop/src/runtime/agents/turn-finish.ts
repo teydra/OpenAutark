@@ -294,6 +294,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   } catch (error) { services.log?.debug('last run not written', { agentId, error: String(error) }); }
 
   bookTurnCost(services, agentId, request.runId, cost.run);
+  const costTask = plan.task?.id ?? plan.split?.parentTaskId; // 16.12.2026: what the task used so far, and its spend limit
+  if (costTask && (cost.run.costUsd || cost.run.notionalUsd)) try { services.ownership.spentCheck?.(costTask); } catch (error) { services.log.warn('task spend check failed', { taskId: costTask, error: String(error) }); }
 
   if (plan.task) {
     const task = services.tasks.get(plan.task.id);

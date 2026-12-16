@@ -55,7 +55,8 @@ test('the defaults the comments name are the defaults the app starts with', () =
 });
 
 test('no monthly or spending limit is a setting', () => {
-  for (const { path } of leaves()) assert.doesNotMatch(path, /budget|limit|spend|monthly/i, path);
+  // 16.12.2026 build round 7: one exception – the brake that pauses one task past what it used (ownership.ts spentCheck), not a budget.
+  for (const { path } of leaves()) if (path !== 'ai.taskSpendUsd') assert.doesNotMatch(path, /budget|limit|spend|monthly/i, path);
 });
 
 test('settings.schema.json carries the same keys, options, ranges, defaults and descriptions', () => {

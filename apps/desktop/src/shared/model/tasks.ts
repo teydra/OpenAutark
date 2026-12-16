@@ -151,7 +151,12 @@ export interface TaskView extends Task {
   progress: { done: number; total: number };
   conversationTitle: string; // the chat of its message as the viewer names it; '' for every task that points to none
   running: boolean; // a turn runs on it right now ("Working")
+  /** What its own turns and its split parts' turns used so far (store/run-cost.ts taskSpent); absent: nothing priced yet. */
+  spent?: Spent;
 }
+
+/** Used so far in USD: `usd` every turn at its price (a plan turn at list price), `charged` the real money of it. */
+export interface Spent { usd: number; charged: number }
 
 export interface TaskFilter {
   conversationId?: string;

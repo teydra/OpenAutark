@@ -8,6 +8,7 @@ import type { RunJournal } from '../contracts.ts';
 import '../contracts/splits.ts'; // RunJournal.listBySplit
 import type { Run } from '../../shared/model/runs.ts';
 import type { Split, SplitGroup, SplitGroupView, SplitRunView, SplitView } from '../../shared/model/splits.ts';
+import type { Spent } from '../../shared/model/tasks.ts';
 import type { SplitRepo } from '../store/splits.ts';
 
 const RUN_FIELDS = ['id', 'model', 'effort', 'engine', 'status', 'costUsd', 'notionalUsd', 'costBasis', 'summary', 'error', 'startedAt', 'endedAt',
@@ -39,6 +40,13 @@ const sum = (values: Array<number | undefined>): number | undefined => {
   const known = values.filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
   return known.length ? Math.round(known.reduce((total, value) => total + value, 0) * 1e6) / 1e6 : undefined;
 };
+
+/** 16.12.2026: what these runs used, as a task's spent (shared/text/run-cost.ts spentText); absent: nothing priced. */
+export function spentOf(runs: readonly Run[]): Spent | undefined {
+  const charged = sum(runs.map((run) => run.costUsd)) ?? 0;
+  const usd = charged + (sum(runs.map((run) => run.notionalUsd)) ?? 0);
+  return usd > 0 ? { usd, charged } : undefined;
+}
 
 function splitView(split: Split, runs: Run[] | undefined): SplitView {
   const latest = runs?.[runs.length - 1];

@@ -29,6 +29,7 @@ import { prepareWidget, settleRing } from './timers.ts';
 import { dayZone } from '../day/clock.ts';
 import { createTask, type CreateOptions } from './create.ts';
 import { taskViews } from './views.ts';
+import { RunCostRepo } from '../store/run-cost.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { applyDepends, checkDepends } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
@@ -357,9 +358,10 @@ export class TaskServiceImpl implements TaskService {
   /** True while any agent runs a turn in this chat. */
   chatRunning(conversationId: string): boolean { return this.activity.working(conversationId).length > 0; }
 
-  /** To-dos, progress, chat title and whether a turn runs on it (tasks/views.ts). */
+  /** To-dos, progress, chat title, whether a turn runs on it and what it used so far (tasks/views.ts). */
   views(tasks: Task[]): TaskView[] {
-    return taskViews(this.repo, (conversationId?: string) => conversationId ? chatTitleFor(this.s, conversationId, HUMAN_ID) : '', id => this.activity.running(id), tasks);
+    return taskViews(this.repo, (conversationId?: string) => conversationId ? chatTitleFor(this.s, conversationId, HUMAN_ID) : '', id => this.activity.running(id), tasks,
+      ids => new RunCostRepo(this.s.db).taskSpent(ids));
   }
 
   /** Quiet event line about a task in its room (tasks/thread.ts) – every task; a to-do of a quest's in the quest's (P4). */

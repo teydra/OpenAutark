@@ -155,11 +155,13 @@ export interface Settings {
 export interface AiSettings {
   /** Owner 07.12.2026: how many of its parts an agent runs at once (shared/model/splits.ts PARTS_AT_ONCE). */
   partsAtOnce?: number;
+  /** 16.12.2026: USD one task may use (own turns + split parts, plan turns at list price) before the task brake asks; 0 = none. */
+  taskSpendUsd?: number;
 }
 
-/** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once). */
+/** Settings › AI with its defaults (PARTS_AT_ONCE.default parts at once, no task spend limit). */
 export function aiOf(settings: Pick<Settings, 'ai'> | undefined): Required<AiSettings> {
-  return { partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce) };
+  return { partsAtOnce: partsAtOnceOf(settings?.ai?.partsAtOnce), taskSpendUsd: Math.max(0, settings?.ai?.taskSpendUsd ?? 0) };
 }
 
 /** The company's security settings: the stored section, or Trust AI mode's defaults when a file has none yet. */

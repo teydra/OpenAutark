@@ -1,6 +1,6 @@
 // A task's facts, first in its chat's details panel (chat/ChatDetails.tsx): Done and ⋯ (the task's menu), its time, the
 // notes and the person's own tool where the chat does not show them already, and its parts – a click folds one open, and so
-// is the part the route names (#/tasks/<part>).
+// is the part the route names (#/tasks/<part>); its last line says who started it, when, and what it used so far (16.12.2026).
 // Owns: the facts' markup and which part is folded open. Never: the chat's lines, the tool's body (TodoWidget.tsx), the
 // menu's items (task-menu.ts) or the task's data (lib/task-map.ts).
 
@@ -8,6 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { Task } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { wallOf, wallTime } from '../../shared/text/when.ts';
+import { spentText } from '../../shared/text/run-cost.ts';
 import { Markdown } from '../blocks/markdown.tsx';
 import { startOf } from '../chat/task-start.ts';
 import { openContextMenu } from '../lib/context-menu.tsx';
@@ -110,7 +111,7 @@ export function TaskFacts(props: { roomId: string }) {
           })}
         </ul>
       )}
-      <p class="detail-created">Started by {task.createdBy === HUMAN_ID ? 'you' : agentName(task.createdBy)} · {momentText(task.createdAt, now, dayZone.value)}</p>
+      <p class="detail-created">Started by {task.createdBy === HUMAN_ID ? 'you' : agentName(task.createdBy)} · {momentText(task.createdAt, now, dayZone.value)}{task.spent ? ` · ${spentText(task.spent)}` : ''}</p>
     </section>
   );
 }
