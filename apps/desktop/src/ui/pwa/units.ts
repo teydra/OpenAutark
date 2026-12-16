@@ -98,15 +98,18 @@ export class PhoneUnits {
       if (generation !== this.generation) return;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next)) throw new Error('no list from the PC');
       const changed: UnitChange[] = [];
-      for (const row of page.rows) {
-        if (!valid(row)) continue;
-        const key = `${UNIT}${row.k}/${row.id}`;
-        const held = await this.backend.get(key) as Held | undefined;
-        if (held && !newer(row, held)) continue;
-        await this.backend.set(key, { l: row.l, at: row.at, by: row.by, s: row.s } satisfies Held);
-        if (row.s || held?.s) changed.push({ k: row.k, id: row.id, s: row.s });
+      try {
+        for (const row of page.rows) {
+          if (!valid(row)) continue;
+          const key = `${UNIT}${row.k}/${row.id}`;
+          const held = await this.backend.get(key) as Held | undefined;
+          if (held && !newer(row, held)) continue;
+          await this.backend.set(key, { l: row.l, at: row.at, by: row.by, s: row.s } satisfies Held);
+          if (row.s || held?.s) changed.push({ k: row.k, id: row.id, s: row.s });
+        }
+      } finally {
+        this.tell(changed); // what was saved shows, also when a later row fails: the retry skips it as held
       }
-      this.tell(changed);
       // The end: nothing more, and that answer moved nothing – so the PC knows this position too.
       const done = !page.more && page.epoch === asked.epoch && page.next === asked.after;
       position.epoch = page.epoch;
