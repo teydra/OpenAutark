@@ -38,6 +38,7 @@ import { codexDown, providerDownMessage } from '../provider-outage.ts'; // B-059
 import { billingError, billingText } from '../billing.ts'; // 06.12.2026
 import { orStopped } from './helper-thread.ts'; // B-080: turn/start waits on the turn's signal
 import { verifiedCli } from '../managed-path.ts'; // 0.3.19: the row mark only under a verified CLI
+import { codexRetry } from '../retry-note.ts';
 
 const OWN_ITEMS: Record<string, (item: Record<string, unknown>) => { name: string; args: unknown }> = {
   commandExecution: (item) => ({ name: 'shell', args: { command: item.command, cwd: item.cwd } }),
@@ -210,16 +211,16 @@ export async function runCodexTurn(args: {
   // version checked against the shell switches (verifiedCli) – under any other one Codex's own shell may still have run, so its
   // rows stay legacy (call-rules.ts legacyNativeShell: their output is not handed on), as that version's session mark gets no trust.
   const code = new CodeCalls(emit, (wire) => names.ours(wire) !== undefined, !args.helper && verifiedCli('codex', server.cliVersion));
-
+  const retry = codexRetry((note) => emit({ type: 'status', note }));
   let finish!: (status: string, error: unknown) => void;
   const completed = new Promise<{ status: string; error: unknown }>((resolve) => { finish = (status, error) => resolve({ status, error }); });
-
   const handle = (note: RpcNote) => {
     const p = note.params;
     if (note.method === 'workforce/closed') { finish('closed', undefined); return; }
     if (!turnId) { early.push(note); return; }
     if (str(p.turnId) && p.turnId !== turnId && note.method !== 'turn/completed') return;
     if (quiet && modelSign(note)) { clearTimeout(quiet); quiet = undefined; }
+    retry(note.method, p);
     switch (note.method) {
       case 'item/agentMessage/delta': {
         const id = str(p.itemId) ?? '';
@@ -318,7 +319,6 @@ export async function runCodexTurn(args: {
       }
     }
   };
-
   const serve = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
     if (method === 'item/tool/call') {
       const wire = str(params.tool) ?? '';
