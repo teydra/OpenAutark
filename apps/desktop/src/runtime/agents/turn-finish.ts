@@ -305,7 +305,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     try {
       services.ownership.afterTurn({
         agentId, taskId: plan.task.id, runId: request.runId, outcome,
-        progressed: moved || used.some(effectful), note: result.error?.message, approach, plan: attempt.plan,
+        progressed: moved || used.some(effectful), note: result.error?.message, approach, plan: attempt.plan, reason: request.reason,
       });
     } catch (error) {
       services.log.warn('ownership.afterTurn failed', { taskId: plan.task.id, error: String(error) });

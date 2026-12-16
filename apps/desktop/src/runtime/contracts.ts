@@ -24,7 +24,7 @@ import type {
 } from '../shared/model/providers.ts';
 import type { SecretInfo } from '../shared/model/security.ts';
 import type { Device } from '../shared/model/devices.ts';
-import type { AgentActivity, Run, RunItem } from '../shared/model/runs.ts';
+import type { AgentActivity, Run, RunItem, WakeReason } from '../shared/model/runs.ts';
 import type { RunInitiatorEvidence, WakeInitiatorEvidence, WakeQueue } from './contracts/wakes.ts';
 export type * from './contracts/wakes.ts';
 import type { FileRef, Settings, SettingsPatch } from '../shared/model/system.ts';
@@ -201,7 +201,7 @@ export interface OwnershipService {
   afterTurn(input: {
     agentId: string; taskId: string; runId: string; progressed: boolean;
     outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
-    approach?: string; plan?: string[];
+    approach?: string; plan?: string[]; reason?: WakeReason; // what woke the turn (absent: unknown – counted as automatic)
   }): void;
   /** On startup: one pass over task owners and waits, cut-off turns woken; returns how many tasks go on. */
   recover(input?: { interruptedRuns?: readonly string[] }): number;
