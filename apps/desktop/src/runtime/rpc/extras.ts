@@ -134,8 +134,6 @@ export interface RemoteApi {
   keyReady?(): Promise<boolean>;
   /** "Enter a code": a Company ID or My ID; `name`: the name I propose for my person (Company ID). */
   connect(input: { code: string; name?: string }): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
-  /** The name I propose while my Company ID request waits. */
-  rename(name: string): Promise<void>;
   /** The person's yes to an agent's request. */
   confirm(): Promise<import('../../shared/model/remote.ts').RemoteOutgoing>;
   cancel(): void;

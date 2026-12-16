@@ -79,8 +79,6 @@ export interface JoinLine {
   code?: string;
   /** confirm: Yes / Cancel (an agent asked first); cancel: it runs; close: it ended. */
   act: 'confirm' | 'cancel' | 'close';
-  /** "Your name" – the name this device proposes for its person (a Company ID join, while it waits). */
-  name?: true;
 }
 
 /** "Dojo" or "Dojo as a device of Anna" – what the code joins, as the answering device named it. */
@@ -97,7 +95,7 @@ export function joinLine(out: RemoteOutgoing): JoinLine {
     case 'waiting': return {
       title: out.kind ? `Joining ${joins(out)}` : `Looking for ${groupDigits(out.typed)}…`,
       hint: out.code ? 'Accept on a device of the company when it shows the same code' : 'Asking a device of the company…',
-      ...(out.code ? { code: out.code } : {}), act: 'cancel', ...(out.kind === 'company' ? { name: true as const } : {}),
+      ...(out.code ? { code: out.code } : {}), act: 'cancel',
     };
     case 'accepted': return { title: `Joined ${joins(out)}`, hint: 'This device is part of the company now', tone: 'ok', act: 'close' };
     case 'declined': return { title: `Not accepted${because(out.reason)}`, hint: 'A device of the company declined this one', tone: 'error', act: 'close' };

@@ -1,8 +1,5 @@
-/* People (F-52): the permission ticks on a person's page and the person fields (team/person-fields.tsx).
+/* People (F-52): the permission ticks on a person's page.
    Owns: these layouts only (colors and radii come from tokens.css). Never: global rules. */
 
 .check-row { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); }
 .check-row input { flex: none; width: 16px; height: 16px; margin: 0; }
-.person-manager.select-button { width: 100%; min-height: 40px; padding: 8px 12px; font-size: calc(14px * var(--ui-text, 1)); }
-/* F13: the role's line keeps two lines' room for either role, so nothing below moves when it changes */
-.person-role-hint { display: block; margin: 4px 0 0; min-height: calc(2 * 1.4em); color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; }

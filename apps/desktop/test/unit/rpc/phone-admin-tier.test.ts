@@ -15,7 +15,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { HTTPS_NOTE, blockedNote, can, session } from '../../../src/ui/lib/session.ts';
 import { ANDROID_APP_NOTIFY, pushHint } from '../../../src/ui/settings/connect-text.ts';
 
-const ADMIN = ['remote.state', 'remote.decide', 'remote.connect', 'remote.name', 'remote.confirm', 'remote.cancel', 'remote.relay', 'remote.qr', 'remote.newCompanyId',
+const ADMIN = ['remote.state', 'remote.decide', 'remote.connect', 'remote.confirm', 'remote.cancel', 'remote.relay', 'remote.qr', 'remote.newCompanyId',
   'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'voice.pullLocal'] as const;
 const EVENTS = ['remote.updated', 'relay.updated', 'device.upserted'] as const;
 
@@ -73,3 +73,4 @@ test('the Notifications row inside the Android app says the app shows them, what
   for (const status of ['unsupported', 'off', undefined] as const) assert.equal(pushHint(status, { person: false, chat: true, androidApp: true }), ANDROID_APP_NOTIFY);
   assert.match(pushHint('unsupported', { person: false, chat: true }) ?? '', /cannot show notifications/, 'a plain browser keeps its line');
 });
+

@@ -6,7 +6,8 @@
 // (≤ 55 s, sent again while open). Accepted: the grant opens with the session key only (shared/company/proofs.ts) and
 // grant.ts applies it – this device holds the company key, its certificate and row, the lists – and dials the company's
 // devices. A network failure is retried on the link pace until the request expired on both sides; giving up tells the
-// other device (remoteCancel). A Company ID join proposes this device's person's name (`name`, `rename`: remoteName, MAC'd).
+// other device (remoteCancel). A Company ID join proposes this device's person's name (`name` – the profile's, never typed
+// for the join: CEO 16.12.2026 – sent once as remoteName, MAC'd; the accepting side picks an account or makes a new person).
 // An agent's request (devices.connect) stops at 'confirm' until the person here says yes (`confirm`) or cancels.
 // Several devices found are asked in order until one answers (a stale entry does not end the search).
 // Owns: the outgoing request and its waiting chain. Never: applies a grant that did not open with the session key, or
@@ -89,15 +90,6 @@ export class RemoteJoiner {
 
   /** Cancels the open request (the other device's row closes) or closes the last outcome. */
   cancel(): void { void this.withdraw(); }
-
-  /** The name I propose while my Company ID request waits; the other device shows it at once. */
-  async rename(name: string): Promise<void> {
-    const out = this.current;
-    if (!out || out.view.status !== 'waiting' || out.view.kind !== 'company') throw new WorkforceError('not_found', 'No request of this device waits to join a company.');
-    out.view = { ...out.view, myName: plainLabel(name, 80) };
-    this.deps.changed();
-    await this.sendName(out);
-  }
 
   private async start(input: ConnectInput): Promise<RemoteOutgoing> {
     let code: string;

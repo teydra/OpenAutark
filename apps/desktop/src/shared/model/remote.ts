@@ -98,7 +98,7 @@ export interface RemoteOutgoing {
   company?: string;
   /** A My ID join: whose device this becomes (plain ≤ 80). */
   person?: string;
-  /** A Company ID join: the name this side proposes for its person (remote.name). */
+  /** A Company ID join: the name this side proposes for its person – its profile name, sent on its own, never typed. */
   myName?: string;
   deviceId: string;
   name: string;
@@ -128,8 +128,6 @@ declare module '../api/methods.ts' {
     'remote.connect': { params: { code: string; name?: string }; result: RemoteOutgoing };
     /** An agent's request (status 'confirm'): the person's yes; the request goes on. */
     'remote.confirm': { params: void; result: RemoteOutgoing };
-    /** Changes the name I propose while my request waits (the other side shows it at once). */
-    'remote.name': { params: { name: string }; result: { ok: true } };
     /** Owner: cancels this device's open request, or closes its last outcome. */
     'remote.cancel': { params: void; result: { ok: true } };
     /**

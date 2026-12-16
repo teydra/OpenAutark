@@ -2,10 +2,11 @@
 // show (remote.qr) and Copy. JoinCode is "Enter a code" for the first run's "Connect to an existing company" card
 // (onboarding/ConnectCard.tsx) – a Company ID, or a person's My ID to join as one of their devices, typed or pasted as its
 // QR's link (remote.connect, my profile name going with it as the name I propose for my person) – and, while this device's
-// own request runs, that request: the 4-digit code both screens show, "Your name" (remote.name), Cancel, or Yes / Cancel
-// while an agent's request waits for a person (remote.confirm), then the outcome with Close (remote.cancel). Plus the
-// live-state hooks they read (remote.state / remote.relay, kept current by their events).
-// Owns: these rows and hooks. Never: shows keys, accepts a device (connect-incoming.tsx), or names a device "the PC".
+// own request runs, that request: the 4-digit code both screens show, Cancel, or Yes / Cancel while an agent's request
+// waits for a person (remote.confirm), then the outcome with Close (remote.cancel). Plus the live-state hooks they read
+// (remote.state / remote.relay, kept current by their events). CEO 16.12.2026 (task 2.1.28): nobody types a name here –
+// the accepting side picks an account or makes a new person with one click (connect-incoming.tsx).
+// Owns: these rows and hooks. Never: shows keys, asks for a typed name, accepts a device, or names a device "the PC".
 
 import { useEffect, useState } from 'preact/hooks';
 import type { RelayState } from '../../shared/model/relay.ts';
@@ -15,7 +16,7 @@ import { can } from '../lib/session.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
-import { act, Row, TextField, useAsync, useBusy } from './controls.tsx';
+import { act, Row, useAsync, useBusy } from './controls.tsx';
 import { COMPANY_ID_HINT, ENTER_CODE_HINT, groupDigits, idHint, joinLine, MY_ID_HINT, readCode, typedCode } from './connect-text.ts';
 
 /** A value kept current by an event (`on` returns its unsubscribe) and read again after every reconnect (useAsync). */
@@ -32,7 +33,7 @@ export function useConnectState() {
   return { remote, relay };
 }
 
-/** My profile name – the name I propose for my person when I join with a Company ID (remote.connect / remote.name). */
+/** My profile name – the name I propose for my person when I join with a Company ID (travels with remote.connect). */
 const profileName = (): string => settings.value?.profile.name?.trim() ?? '';
 
 /** "Enter a code", or – while this device's own request runs or until its outcome is closed – that request. */
@@ -71,14 +72,10 @@ function EnterCode() {
 }
 
 function JoinRunning(props: { out: RemoteOutgoing }) {
-  const { out } = props;
-  const line = joinLine(out);
+  const line = joinLine(props.out);
   const [busy, run] = useBusy();
   const yes = () => void run(() => rpc.call('remote.confirm'));
   const end = () => void act(() => rpc.call('remote.cancel'), line.act === 'close' ? 'Could not close' : 'Could not cancel');
-  const rename = (name: string) => {
-    if (name.trim()) void rpc.call('remote.name', { name: name.trim() }).catch((cause) => toastError(cause, 'Could not change the name'));
-  };
   return (
     <div class="remote-join" role="status" aria-live="polite">
       <Row class="remote-join-row" label={<span class={line.tone ? `remote-${line.tone}` : undefined}>{line.title}</span>} hint={line.hint} reserve>
@@ -86,11 +83,6 @@ function JoinRunning(props: { out: RemoteOutgoing }) {
         {line.act === 'confirm' && <Button variant="primary" class="small" busy={busy} onClick={yes}>Yes</Button>}
         <Button variant="ghost" class="small" onClick={end}>{line.act === 'close' ? 'Close' : 'Cancel'}</Button>
       </Row>
-      {line.name && (
-        <Row label="Your name" hint="The device that accepts sees it and makes you a person of the company">
-          <TextField label="Your name" placeholder="Your name" maxLength={80} value={out.myName ?? profileName()} onCommit={rename} />
-        </Row>
-      )}
     </div>
   );
 }

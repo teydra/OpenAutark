@@ -5,9 +5,9 @@
 // the caller on the owner's PC, the CEO on a person's device) and which side a chat message is drawn
 // on (messageSide: only the caller's own words are the right-hand bubble).
 // F13/F14 (owner 15.11.2026): who is in the org chart and who still sits under "Invited" (splitInvited: a person counts
-// once they joined), the person the person fields name – Team › Add person, and Accept of a device that entered the
-// Company ID (newPersonOf, team/person-fields.tsx). F13: the role choice – a member or a second CEO – and its line
-// (ROLE_OPTIONS, roleHint).
+// once they joined). F13: the role choice – a member or a second CEO – and its line (ROLE_OPTIONS, roleHint).
+// CEO 16.12.2026 (task 2.1.28): nobody fills in person fields any more – a person comes by one click on Accept, named
+// by the joining device, so newPersonOf and team/person-fields.tsx are gone.
 // Owns: these derivations. Never: calls the runtime or renders.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -15,7 +15,6 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { hasJoined, isHumanActor, OWNER_ALIAS } from '../../shared/model/people.ts';
 import type { Person, PersonRole } from '../../shared/model/people.ts';
-import type { NewPerson } from '../../shared/model/remote.ts';
 import { buildOrg, type OrgEntry } from './model.ts';
 
 export function statusLabel(person: Pick<Person, 'owner' | 'status'>): string {
@@ -35,14 +34,6 @@ export function managerOptions(selfId: string | undefined, people: readonly Pers
     out.push({ value: agent.id, label: `${agent.name}${agent.role ? ` · ${agent.role}` : ''} (agent)` });
   }
   return out;
-}
-
-/** F13: the person Add person's form names (undefined without a name); "" for Reports to is the top of the org. */
-export function newPersonOf(form: { name: string; title: string; managerId: string; role?: PersonRole }): NewPerson | undefined {
-  const name = form.name.trim();
-  if (!name) return undefined;
-  const title = form.title.trim();
-  return { name, ...(title ? { title } : {}), ...(form.managerId ? { managerId: form.managerId } : {}), ...(form.role === 'ceo' ? { role: 'ceo' as const } : {}) };
 }
 
 /** F13: the role choice – a member of the organisation, or a second CEO beside the owner. */

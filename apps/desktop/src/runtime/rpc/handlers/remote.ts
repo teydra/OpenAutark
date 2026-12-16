@@ -1,6 +1,6 @@
 // RPC handlers: pairing devices to the company (Settings › Devices; identity-sync §3.4, P5 30.11.2026) – this device's
 // codes and requests, "Enter a code" (a Company ID or My ID), deciding requests waiting here or on another device (Accept
-// names the device and, for a Company ID join, the person), the codes' QR, and a new Company ID (a CEO's device).
+// picks the account or makes a new person – CEO 16.12.2026: no typed name), the codes' QR, and a new Company ID (a CEO's device).
 // The owner and the owner's phone on a secure transport, so Settings › Devices on the phone is the device's.
 // Whether other devices may ask at all is settings.devices.findable (settings.json).
 // Owns: param checks. Never: request logic, or returning keys or session secrets.
@@ -35,16 +35,6 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const name = optText(o, 'name', { max: 200, allowEmpty: true })?.trim();
     return remoteOf(ctx).connect({ code: text(o, 'code', { max: 200 }), ...(name ? { name } : {}) });
-  });
-  table.add('remote.name', { agent: 'person-secure', secure: true, params: {
-    type: 'object',
-    description: 'Changes the name I propose while my request waits (the other side shows it at once).',
-    properties: { name: NAME },
-    additionalProperties: false,
-  } }, async (params, ctx) => {
-    const o = input(params);
-    await remoteOf(ctx).rename(text(o, 'name', { max: 200, allowEmpty: true }));
-    return { ok: true as const };
   });
   table.add('remote.confirm', { agent: 'person-secure', secure: true, params: {
     type: 'object',

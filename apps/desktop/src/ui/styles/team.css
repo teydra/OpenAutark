@@ -101,11 +101,6 @@
 
 @media (pointer: coarse) { .run-item-head { min-height: 44px; } }
 
-/* ---------------------------------------------------------------- person fields (person-fields.tsx) */
-.agent-editor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px 16px; }
-.agent-field { display: flex; flex-direction: column; min-width: 0; }
-.agent-field .field-label { margin: 0 0 6px; }
-
 /* ---------------------------------------------------------------- humans and AI (B-041 §8: parts.tsx AiTag) */
 .ai-tag { flex: none; margin-left: 5px; color: var(--muted); font-size: calc(10px * var(--ui-text, 1)); font-weight: 600; letter-spacing: .04em; line-height: 1; }
 .team-row-name { display: flex; align-items: baseline; min-width: 0; }
