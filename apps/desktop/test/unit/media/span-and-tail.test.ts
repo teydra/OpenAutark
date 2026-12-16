@@ -61,7 +61,8 @@ test('media.transcribe: a long transcript is read on from where the answer ended
     storeHearing(t.h.services, t.fileId, said);
 
     const heard = await t.run<{ transcript: string; transcriptNote: string }>('listen', { fileId: t.fileId, question: 'What was decided?' });
-    assert.equal(heard.transcriptNote, `The first 4000 of ${said.length} characters; media.transcribe with from: 4000 reads on.`);
+    // no span was asked, so the text is the whole recording's (part #2's E fix adds that half)
+    assert.equal(heard.transcriptNote, `The first 4000 of ${said.length} characters; media.transcribe with from: 4000 reads on. It is the whole recording's, without times.`);
 
     let part = await t.run<Transcribed>('transcribe', { fileId: t.fileId, from: 4000 });
     let read = heard.transcript.slice(0, 4000) + part.transcript;
