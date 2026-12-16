@@ -30,9 +30,10 @@ export function timecode(ms: number): string {
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 
-/** "0:12.0–0:18.0". */
+/** "0:12.0–0:18.0"; a time between two tenths keeps its milliseconds ("0:01.005"), so a short span stays a span. */
 export function spanText(startMs: number, endMs: number): string {
-  return `${timecode(startMs)}–${timecode(endMs)}`;
+  const exact = (ms: number) => (ms % 100 ? `${timecode(ms - (ms % 100))}${String(ms % 100).padStart(2, '0')}` : timecode(ms));
+  return `${exact(startMs)}–${exact(endMs)}`;
 }
 
 /**
