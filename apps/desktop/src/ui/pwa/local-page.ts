@@ -77,7 +77,10 @@ export class LocalPage {
 
   /** Every unit the page reads, into the signals at once. */
   private async read(): Promise<number> {
-    const [people, chats, agents, tasks, lines, reads] = await Promise.all(PAGE_KINDS.map((kind) => this.units.read(kind)));
+    // Each kind for itself, read once more when it failed: one failed read must not leave every chat empty.
+    const [people, chats, agents, tasks, lines, reads] = await Promise.all(PAGE_KINDS.map((kind) => this.units.read(kind)
+      .catch(() => this.units.read(kind))
+      .catch((error: unknown) => { console.warn(`[local] ${kind} could not be read`, error); return []; })));
     const byChat = new Map<string, Message[]>();
     for (const unit of lines) {
       const line = lineOf(unit.s!);
@@ -90,7 +93,7 @@ export class LocalPage {
       for (const unit of reads) this.marks.set(unit.id, marksOf(unit.s));
       for (const unit of people) this.people.set(unit.id, personOf(unit.s!));
       if (this.people.size) takePeople([...this.people.values()]);
-      allAgents.value = agents.map((unit) => agentOf(unit.s!));
+      if (agents.length) allAgents.value = agents.map((unit) => agentOf(unit.s!));
       putTasks(tasks.map((unit) => taskOf(unit.s!, this.title)));
       for (const [id, list] of byChat) this.setLines(id, list);
       this.flush();
