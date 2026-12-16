@@ -1,9 +1,9 @@
 // The retry rule of the device mesh (devices/mesh.ts): one pending timer slot per linked PC with its reason, armed only by
 // `after` – a link closed, a dial failed or was refused, or the PC was just linked (the inviter waits for the joiner's dial).
-// - Asymmetric: only the smaller deviceId retries (backoff againIn(step + 1, PACE.link): 1, 2, 4, 8, 16, 30 s); in a row's
-//   first FRESH_MS both sides do.
-// - Resume grace (B-087): a close within TRIGGER_MS of a trigger (resume, unlock, online) that found the link live gets one
-//   retry on the larger id too, at TRIGGER_STEP (4 s) – after the smaller id's own 1 s step, whose link cancels it.
+// - Both sides retry (backoff againIn, PACE.link): the smaller deviceId at 1, 2, 4, 8, 16, 30 s, the larger one step behind
+//   at 2, 4, 8, 16, 30 s, so the smaller id's dial usually links first and that link ends the other's pending timer; if both
+//   dial at once, the mesh keeps one link (mesh.ts attach). 16.12.2026: before, only the smaller id retried – a PC whose
+//   dials could not reach the other (or that never saw the close) left the link down until a restart.
 // - Link-up race (B-084): a PC linked moments ago may dial the other before that one stored it; its 4003 then means "not
 //   yet". A refusal within EARLY_REFUSAL_MS of pairedAt gets exactly one dial after RACE_RETRY_MS per pairing (deviceId +
 //   pairedAt); any other refusal ends the retries.
@@ -14,24 +14,15 @@
 import type { Timers } from '../flow/timers.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 
-/** A row this new is retried by both sides. */
-export const FRESH_MS = 60_000;
 /** A refusal this soon after the row was stored is the race, not an unlink. */
 export const EARLY_REFUSAL_MS = 10_000;
 /** The pause before the one dial after an early refusal (the other PC takes the devices list within 500 ms). */
 export const RACE_RETRY_MS = 2_000;
-/**
- * A close this soon after a trigger (resume, unlock, online) found the link live is the one that trigger leads to: a link
- * that died while this PC slept closes on the keepalive's first on-time round, within about 75 s (http/keepalive.ts).
- */
-export const TRIGGER_MS = 90_000;
-/** The backoff step (4 s) of the larger id's one retry after that close: later than the smaller id's first step (1 s). */
-export const TRIGGER_STEP = 2;
 
 export type RetryReason = 'closed' | 'failed' | 'refused' | 'linked';
 
-/** What the mesh knows of a linked PC when it asks: this PC has the smaller id, the row's pairedAt, the link's last trigger. */
-export interface RetryFacts { smaller: boolean; pairedAt?: number; triggeredAt?: number; now: number }
+/** What the mesh knows of a linked PC when it asks: this PC has the smaller id, the row's pairedAt. */
+export interface RetryFacts { smaller: boolean; pairedAt?: number; now: number }
 
 /** The row was stored (pairedAt) less than `windowMs` ago. */
 export const pairedWithin = (pairedAt: number | undefined, now: number, windowMs: number): boolean =>
@@ -63,11 +54,9 @@ export class MeshRetries {
       if (!pairedWithin(facts.pairedAt, facts.now, EARLY_REFUSAL_MS) || this.raced.has(pairing)) return 'none: refused, the other PC does not accept this one';
       this.raced.add(pairing);
       ms = RACE_RETRY_MS; next = 0;
-    } else if (facts.smaller || pairedWithin(facts.pairedAt, facts.now, FRESH_MS)) {
-      ms = againIn(slot.step + 1, PACE.link);
-    } else if (reason === 'closed' && facts.triggeredAt !== undefined && facts.now - facts.triggeredAt < TRIGGER_MS) {
-      ms = againIn(Math.max(slot.step, TRIGGER_STEP) + 1, PACE.link);
-    } else return 'none: the other PC (smaller id) redials';
+    } else {
+      ms = againIn(slot.step + (facts.smaller ? 1 : 2), PACE.link); // the larger id one step behind
+    }
     slot.reason = reason;
     slot.handle = this.timers.set(() => { slot.handle = undefined; slot.step = next; this.run(deviceId); }, ms);
     this.slots.set(deviceId, slot);

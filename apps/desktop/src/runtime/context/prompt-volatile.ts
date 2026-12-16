@@ -47,6 +47,7 @@ import { SessionStore } from '../agents/sessions.ts'; // Halb 21.11.2026: my con
 import { isSplitThread } from '../../shared/model/splits.ts';
 import { teamNowSection } from '../idle/presence.ts'; // 04.12.2026: "## My team now"
 import { callSection } from './call-section.ts'; // calls rebuilt (P2): "## Live call"
+import { ordersSection } from './orders.ts';
 
 export interface VolatileInput {
   agent: Agent;
@@ -151,6 +152,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there
     ['pinned', () => pinnedSection(services, agent, zone, reach, mode)],
+    ['orders', () => ordersSection(services, agent.id)], // CEO 15.12.2026: the person's lines word for word, whatever I compact (orders.ts)
     ['quests', () => myQuestsSection(services, agent.id, zone)],
     ['calendar', () => (split ? '' : calendarSection(services, agent.id, zone))],
     ['task', () => (taskId ? currentWorkSection(services, taskId, agent.id, zone) : '')],

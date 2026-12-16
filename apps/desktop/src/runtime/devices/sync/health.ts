@@ -8,8 +8,8 @@ import { KvRepo } from '../../store/kv.ts';
 import { Feed } from './feed.ts';
 import { HAS_NS, type Has } from './pull.ts';
 
-/** Per device of this company (not this one, not removed): its number and name, how far behind it is, when it last asked. */
-export function syncHealth(s: Pick<RuntimeServices, 'db' | 'numbers'>): Array<{ n: number; name: string; behind: number; linkedAt?: number }> {
+/** Per device of this company (not this one, not removed): its number and name, how far behind it is, when it last asked, and the lines its last answer could not read here. */
+export function syncHealth(s: Pick<RuntimeServices, 'db' | 'numbers'>): Array<{ n: number; name: string; behind: number; linkedAt?: number; unread?: number }> {
   const numbers = s.numbers;
   const me = numbers?.self();
   if (!numbers || !me) return [];
@@ -17,6 +17,6 @@ export function syncHealth(s: Pick<RuntimeServices, 'db' | 'numbers'>): Array<{ 
   const kv = new KvRepo(s.db);
   return numbers.devices().filter((device) => device.n !== me.device).map((device) => {
     const has = kv.get<Has>(HAS_NS, String(device.n));
-    return { n: device.n, name: device.name, behind: feed.count(has?.after ?? 0), ...(has ? { linkedAt: has.at } : {}) };
+    return { n: device.n, name: device.name, behind: feed.count(has?.after ?? 0), ...(has ? { linkedAt: has.at } : {}), ...(has?.unread ? { unread: has.unread } : {}) };
   });
 }

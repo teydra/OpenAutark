@@ -42,8 +42,8 @@ export interface DeviceFact {
 /** A communication-only device (as "3 Pixel") and the agents that still run there. */
 export interface CommOnlyHome { device: string; agents: string[] }
 
-/** identity-sync P6: a device of the company in the version-vector sync (devices/sync/health.ts) – how many changes its vector does not show yet, its last complete link-up. */
-export interface SyncFact { n?: number; name: string; behind: number; linkedAt?: number }
+/** identity-sync P6: a device of the company in the version-vector sync (devices/sync/health.ts) – how many changes its vector does not show yet, its last complete link-up, and the lines this PC could not read for it (asked for again at each pull). */
+export interface SyncFact { n?: number; name: string; behind: number; linkedAt?: number; unread?: number }
 
 const PART = 'Devices';
 const line = (word: StatusWord, reason: string): StatusLine => ({ word, part: PART, reason });
@@ -75,10 +75,14 @@ export function deviceLines(devices: readonly DeviceFact[], homes: readonly Comm
 
 /** The Sync line (identity-sync P6): every device holds every change, or which lag behind and their last complete link-up. */
 export function syncLine(devices: readonly SyncFact[]): StatusLine {
-  const behind = devices.filter((device) => device.behind > 0);
+  const behind = devices.filter((device) => device.behind > 0 || device.unread);
   if (!behind.length) return { word: 'ok', part: 'Sync', reason: `every device holds every change (${devices.map((device) => numbered(device.n, device.name)).join(', ')})` };
   const last = (fact: SyncFact) => (fact.linkedAt === undefined ? 'never linked up yet' : `last complete link-up ${at(fact.linkedAt)}`);
-  return { word: 'waits', part: 'Sync', reason: `${behind.map((fact) => `${numbered(fact.n, fact.name)}: up to ${fact.behind} changes behind, ${last(fact)}`).join(', ')} – it catches up by itself at its next link-up` };
+  const lag = (fact: SyncFact) => [
+    fact.behind > 0 ? `up to ${fact.behind} changes behind` : '',
+    fact.unread ? `${fact.unread} ${fact.unread === 1 ? 'change' : 'changes'} not readable here (asked for again until they read; the log says why)` : '',
+  ].filter(Boolean).join(', ');
+  return { word: 'waits', part: 'Sync', reason: `${behind.map((fact) => `${numbered(fact.n, fact.name)}: ${lag(fact)}, ${last(fact)}`).join(', ')} – it catches up by itself at its next link-up` };
 }
 
 const versionOf = (version: string | undefined): string => (version ?? '').replace(/[^0-9A-Za-z.+-]/g, '').slice(0, 40);

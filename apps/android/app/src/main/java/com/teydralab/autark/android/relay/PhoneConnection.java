@@ -294,9 +294,9 @@ public final class PhoneConnection {
     private void run() {
         while (!stopped) {
             try {
+                watch();
                 ensureLink();
                 RelayLink current = link;
-                if (probeNow) { probeNow = false; current.probe(); for (PeerChannel open : links.all()) open.probe(); }
                 List<String> order = order();
                 for (PeerChannel gone : links.prune(order)) gone.close();
                 if (links.used() == null && links.live() > 0) settle(order, current, null); // the page's PC dropped: move now, not after this round's opens
@@ -319,8 +319,6 @@ public final class PhoneConnection {
                 upgrade(order, current);
                 long now = System.currentTimeMillis();
                 pause(Math.min(Math.min(CHECK_MS, links.nextRetry(now)), directAgain.waitMs(now)));
-                current.checkAlive();
-                for (PeerChannel open : links.all()) open.checkAlive();
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
                 if (!pageCarried()) say(error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
@@ -330,6 +328,17 @@ public final class PhoneConnection {
         RelayLink current = link; // stop() may have come while a link or channel was being made: what I made last ends here
         for (PeerChannel open : links.all()) open.close();
         if (current != null) current.close();
+    }
+
+    /** Each round, before ensureLink(): the watchdogs of the meeting-server link and of every channel, and a probe asked for
+     *  (check(), probe()). 16.12.2026: behind ensureLink() they never ran while the meeting server was unreachable, so a
+     *  half-open direct channel was never checked and kept the page until a restart. */
+    private void watch() {
+        boolean probing = probeNow;
+        probeNow = false;
+        RelayLink current = link;
+        if (current != null) { if (probing) current.probe(); current.checkAlive(); }
+        for (PeerChannel open : links.all()) { if (probing) open.probe(); open.checkAlive(); }
     }
 
     /** The page's PC after this round. A move to another PC, or its own PC back after its channel ended, tells the page's

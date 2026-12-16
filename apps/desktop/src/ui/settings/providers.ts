@@ -1,10 +1,10 @@
 // Display facts about providers for the model setup: names (the shared table, passed on), groups, state chip texts,
 // how each official sign-in runs (Codex, Claude Code, Gemini CLI and Google Antigravity in the browser; Copilot CLI, Kimi Code and
-// Grok Build in a terminal window) and what a plan row says and offers for a CLI the PC scan looked for (cliRowView).
+// Grok Build in a terminal window) and the scan's exceptions for a plan program without a login here (detectedView).
 // What a connection is added with (Provider list, addresses, key pages) is shared/model/providers-connect.ts.
 // Owns: labels and these display rules. Never: model lists or account state (the runtime).
 
-import { foundHere, holdRefusal, INSTALLABLE_CLIS, isAcpPlan, keyRefused, PROVIDER_NAMES, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
+import { holdRefusal, isAcpPlan, keyRefused, PROVIDER_NAMES, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
 
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { accountOrder } from '../../shared/model/account-order.ts';
@@ -43,9 +43,8 @@ export function notRunningText(providerName: string): string {
 /** A cooling without a used-up limit window is the short pause after an overloaded or unanswered provider. */
 export const SHORT_PAUSE_LABEL = 'Paused briefly';
 
-/** B-051 L5: the chip and the PC row of a Claude Code login on the Free plan, which runs no agents. */
+/** B-051 L5: the chip of a Claude Code login on the Free plan, which runs no agents. */
 export const FREE_PLAN_LABEL = 'Needs Pro or Max';
-export const FREE_PLAN_ROW = 'Free plan – needs Pro or Max';
 
 /** A Claude Code login the runtime refused for its plan (accounts: state 'error', plan 'free'). */
 export function claudeFreePlan(account: Account | undefined): boolean {
@@ -112,9 +111,6 @@ export const SIGN_IN: Partial<Record<ProviderId, SignInKind>> = {
 /** Providers whose sign-out Workforce starts (accounts.logout); the ACP plan CLIs have none. */
 export const SIGN_OUT: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'claude']);
 
-/** CLIs Workforce can install (accounts.install). */
-export const INSTALLABLE: ReadonlySet<ProviderId> = new Set<ProviderId>(INSTALLABLE_CLIS);
-
 /**
  * Whether the account's official sign-in is what fixes its state: 'Sign-in needed', and for an ACP
  * plan that signs in in a terminal (Copilot CLI) also 'Error' – it may answer a missing sign-in with
@@ -159,38 +155,17 @@ export function planTitle(provider: ProviderId, label?: string): string | undefi
 /** The plan CLIs the PC scan looks for, in the order the model setup lists them. */
 export const PC_CLIS: ReadonlyArray<DetectionReport['clis'][number]['provider']> = ['claude', 'codex', 'antigravity', 'grok-cli', 'kimi-cli', 'gemini-cli', 'copilot'];
 
-export interface CliRowView {
-  name: string;
-  hint: string;
-  /** 'add': accounts.add, which checks the account first and starts its sign-in only when it needs one; 'check': scan again. */
-  action?: 'install' | 'sign-in' | 'add' | 'add-again' | 'check';
-  /** The account of the CLI's default home, when there is one. */
-  account?: Account;
-}
-
 /**
- * One "On this PC" row for a CLI the scan looked for: its name, what it says and the one action it
- * offers. The account of the CLI's default home (detected, or an ACP plan added here) wins over the
- * scan's sign-in state (a sign-in finished since the last scan). A missing CLI says 'Not installed'
- * (Install only where Workforce can install it – B-044: every CLI keeps its row, so a rescan never
- * inserts one). An installed ACP plan CLI whose sign-in the scan could not tell (a
- * slow first start, an unexpected answer) offers 'add': this row is its only way in (Add account
- * has no form for it). An installed Codex or Claude Code whose status command did not answer
- * (runtime detect.ts loginUnknown) says so and offers 'check' (a new scan).
+ * The scan's one exception for a plan program that has no login here (installing, signing in and another
+ * profile are its tile – accounts.add): a signed-in login the person removed offers 'add-again'; an installed
+ * Codex or Claude Code whose status command did not answer (runtime detect.ts loginUnknown) offers 'check' (a new scan).
  */
-export function cliRowView(cli: DetectionReport['clis'][number], accounts: readonly Account[]): CliRowView {
+export function detectedView(cli: DetectionReport['clis'][number]): { name: string; hint: string; action: 'add-again' | 'check' } | undefined {
   const provider = cli.provider as ProviderId;
-  const name = PROVIDER_NAMES[provider] ?? cli.provider;
-  const installed = Boolean(cli.path);
-  const account = accounts.find((entry) => entry.provider === provider && foundHere(entry));
-  const loggedIn = account?.state === 'needs_login' ? false : account?.state === 'ok' || account?.state === 'cooling' ? true : cli.loggedIn;
-  const signIn = SIGN_IN[provider] !== undefined;
-  const dismissed = cli.dismissed === true && !account && loggedIn === true && signIn; // removed by the person
-  const unknown = installed && loggedIn === undefined && (provider === 'codex' || provider === 'claude');
-  const state = !installed ? 'Not installed' : claudeFreePlan(account) ? FREE_PLAN_ROW
-    : loggedIn ? `Signed in${cli.method ? ` · ${cli.method}` : ''}${dismissed ? ' · not used by Autark' : ''}`
-      : loggedIn === false ? 'Not signed in' : unknown ? 'Installed · sign-in unknown' : 'Installed';
-  const action = !installed ? (INSTALLABLE.has(provider) ? 'install' : undefined) : loggedIn === false && signIn ? 'sign-in' : dismissed ? 'add-again'
-    : loggedIn === undefined && !account && isAcpPlan(provider) ? 'add' : unknown ? 'check' : undefined;
-  return { name, hint: [state, cli.version].filter(Boolean).join(' · '), action, account };
+  if (!cli.path) return undefined;
+  const action = cli.dismissed === true && cli.loggedIn === true && SIGN_IN[provider] ? 'add-again'
+    : cli.loggedIn === undefined && (provider === 'codex' || provider === 'claude') ? 'check' : undefined;
+  if (!action) return undefined;
+  const state = action === 'check' ? 'Installed · sign-in unknown' : `Signed in${cli.method ? ` · ${cli.method}` : ''} · not used by Autark`;
+  return { name: PROVIDER_NAMES[provider] ?? cli.provider, hint: [state, cli.version].filter(Boolean).join(' · '), action };
 }

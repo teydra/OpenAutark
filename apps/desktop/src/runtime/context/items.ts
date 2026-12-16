@@ -52,16 +52,19 @@ function runItems(services: RuntimeServices, agentId: string, thread: string): C
   return services.runs.list(agentId, RUNS).filter(own).flatMap((run) => callItems(services.runs.items(run.id)));
 }
 
-/** The lines the agent has read (and its own) in its newest chats. A split's part has none of its own. */
-function messageItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {
-  if (thread !== MAIN_THREAD) return [];
+/** The lines the agent has read (and its own) in its newest chats, the newest `perChat` of each. */
+export function readLines(services: RuntimeServices, agentId: string, perChat = LINES_PER_CHAT): Message[] {
   const chats = services.chats.list({ forMember: agentId, includeHidden: true, threads: true }).slice(0, CHATS);
   return chats.flatMap((chat) => {
     const read = services.chats.members(chat.id).find((member) => member.memberId === agentId)?.readSeq ?? 0;
-    return services.chats.messages(chat.id, { limit: LINES_PER_CHAT })
-      .filter((message) => message.state !== 'streaming' && (message.seq <= read || message.authorId === agentId))
-      .map((message) => ({ id: message.id, at: message.createdAt, message }));
+    return services.chats.messages(chat.id, { limit: perChat })
+      .filter((message) => message.state !== 'streaming' && (message.seq <= read || message.authorId === agentId));
   });
+}
+
+/** A split's part has no lines of its own. */
+function messageItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {
+  return thread === MAIN_THREAD ? readLines(services, agentId).map((message) => ({ id: message.id, at: message.createdAt, message })) : [];
 }
 
 export function contextItems(services: RuntimeServices, agentId: string, thread: string): ContextItem[] {

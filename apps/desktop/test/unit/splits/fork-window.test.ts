@@ -11,14 +11,14 @@ import type { Engine } from '../../../src/runtime/engines/types.ts';
 import type { TurnPlan } from '../../../src/runtime/agents/turn-types.ts';
 import type { Account, RouteDecision } from '../../../src/shared/model/providers.ts';
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
-import { CHAT, PARENT, T, world } from './fixture.ts';
+import { CHAT, HANDOVER, PARENT, T, world } from './fixture.ts';
 
 const LIMIT = "native: the parent session exceeds the worker model's limit";
 
 /** A 'fork' part of Ava's codex/acc_1 turn whose session held `parentTokens`; the worker runs `modelId` on Codex. */
 async function seedOn(modelId: string, parentTokens: number, setup: { reported?: number; catalog?: number } = {}) {
   const w = world();
-  applyFold(w.db, 'ag_ava', CHAT, { handover: 'Check the release notes.' }, [], T);
+  applyFold(w.db, 'ag_ava', CHAT, { handover: HANDOVER }, [], T);
   w.runs.finish(PARENT, { status: 'done', endedAt: T, engine: 'codex', accountId: 'acc_1', model: 'codex:gpt-6.1-sol' });
   Object.assign(w.services, {
     catalog: { get: (id: string) => (id === modelId && setup.catalog ? { id, caps: { contextTokens: setup.catalog } } : undefined), list: () => [] },

@@ -29,9 +29,7 @@ const focus: PlanEnv['focus'] = (fire) => {
 let flow: PlanFlow | null = null;
 /** The mounted setup's forced scan, called when a flow finished. */
 let rescan: (() => void) | null = null;
-/** The scan the last flow read, for "Start again". */
-let lastReport: () => DetectionReport | null = () => null;
-/** The mounted setup's latest scan, shared by row sign-in. */
+/** The mounted setup's latest scan, which a flow reads. */
 let setupReport: () => DetectionReport | null = () => null;
 
 /**
@@ -42,11 +40,11 @@ export function reopenPlan(shown: string): void {
   void (flow?.again() ?? Promise.resolve(undefined)).then((page) => openExternal(page ?? shown));
 }
 
-/** Starts the flow for `provider` (a running one is replaced). */
-function startPlan(provider: PlanProvider, report: () => DetectionReport | null): void {
+/** Starts the flow for `provider` (a running one is replaced) – a tile, or Start again. */
+export function signInPlan(provider: PlanProvider): void {
   flow?.cancel();
-  lastReport = report;
   planFlow.value = { running: provider };
+  const report = () => setupReport();
   const handle = startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, forget: forgetSignInFailure, report, deadline, focus, show: (view) => { planFlow.value = { ...planFlow.value, view }; } });
   flow = handle;
   void handle.done.then((result) => {
@@ -55,10 +53,6 @@ function startPlan(provider: PlanProvider, report: () => DetectionReport | null)
     planFlow.value = { ...planFlow.value, running: null };
     if (result.ok || result.reason !== 'cancelled') rescan?.();
   });
-}
-
-export function signInPlan(provider: PlanProvider): void {
-  startPlan(provider, setupReport);
 }
 
 /** Registers the mounted setup's scan and report for plan flows. */
@@ -80,5 +74,5 @@ export function usePlanRescan(onFinished: () => void, report: () => DetectionRep
 export function PlanAgain() {
   const { view, running } = planFlow.value;
   if (!view?.retry || running) return null;
-  return <Button variant="secondary" class="small model-setup-again" onClick={() => startPlan(view.provider, lastReport)}>Start again</Button>;
+  return <Button variant="secondary" class="small model-setup-again" onClick={() => signInPlan(view.provider)}>Start again</Button>;
 }

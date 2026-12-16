@@ -15,9 +15,11 @@ const UNIT = 'unit:';
 export interface Held { l: number; at: number; by: string; s: Record<string, unknown> | null }
 /** A row that changed here: its state now, null when it was removed. */
 export interface UnitChange { k: string; id: string; s: Record<string, unknown> | null }
-export interface Ask { after?: number; epoch?: string }
-/** Where this phone is: the list it asked last, and its position in every PC's list. */
-interface Position { epoch: string; after: Record<string, number> }
+export interface Ask { after?: number; epoch?: string; retry?: Array<[string, string]> }
+/** Where this phone is: the list it asked last, its position in every PC's list, and the lines the PC could not read yet (asked for again). */
+interface Position { epoch: string; after: Record<string, number>; retry?: Array<[string, string]> }
+/** At most this many lines asked for again (feed.pull's limit). */
+const RETRY_MAX = 500;
 
 /** The key/value store underneath (pwa/idb.ts in the page, a map in tests). */
 export interface UnitBackend {
@@ -85,12 +87,13 @@ export class PhoneUnits {
     const generation = this.generation;
     const position = ((await this.backend.get(POS)) as Position | undefined) ?? { epoch: '', after: {} };
     for (;;) {
+      const retry = position.retry?.length ? { retry: position.retry } : {};
       let asked = { epoch: position.epoch, after: position.after[position.epoch] ?? 0 };
-      let page = await this.ask(asked);
+      let page = await this.ask({ ...asked, ...retry });
       // Another PC (or a list this phone already read further): ask again from the position held for it.
       if (page.epoch !== asked.epoch && position.after[page.epoch]) {
         asked = { epoch: page.epoch, after: position.after[page.epoch] };
-        page = await this.ask(asked);
+        page = await this.ask({ ...asked, ...retry });
       }
       if (generation !== this.generation) return;
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.next)) throw new Error('no list from the PC');
@@ -108,6 +111,9 @@ export class PhoneUnits {
       const done = !page.more && page.epoch === asked.epoch && page.next === asked.after;
       position.epoch = page.epoch;
       position.after[page.epoch] = page.next;
+      // What the PC could not read is asked for again with every request until it comes (the position moved past it).
+      const skipped = (Array.isArray(page.skipped) ? page.skipped : []).filter((pair) => Array.isArray(pair) && pair.length === 2).slice(0, RETRY_MAX);
+      if (skipped.length) position.retry = skipped.map(([kind, key]) => [String(kind), String(key)] as [string, string]); else delete position.retry;
       await this.backend.set(POS, position);
       if (done) return;
     }

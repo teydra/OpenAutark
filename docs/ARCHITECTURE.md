@@ -2073,14 +2073,15 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `compose/peer-dial.ts`), any frame counts as life, a tick that comes late because the process itself stalled ends
   nobody; a socket is cut only after a minute without any frame (B-080, `SILENT_PINGS` = 4: a stall of up to a minute
   on either PC keeps the link), so a dead link closes on both sides within about 60–75 s (close code 4008,
-  `devices/channel.ts` `SILENT_CLOSE`), the smaller side redials and the link-up catch-up sends what is owed. File pieces on the link are 1 MiB
+  `devices/channel.ts` `SILENT_CLOSE`), both sides redial (the smaller id first) and the link-up catch-up sends what is owed. File pieces on the link are 1 MiB
   (the one file engine, `devices/files/engine.ts` `PIECE`), so pings never wait long behind one. "peer dialed", "peer link closed" and a
   refused dial are info lines. The data path itself was already push (rows within 300 ms of the change, below).
   **B-087** (rerun of the B-077 review on 09.11., live log: outages with both PCs up median 11–21 s, before B-077
   119 s): a trigger (start, resume, unlock, network back) only dials PCs without a live link – the 5 s ping that cut
-  live links to a stalled PC is gone, the keepalive judges live links; a link a trigger found live that closes within
-  90 s of it (the keepalive's cut after a wake) gets one retry on the larger id too, at 5 s – the smaller id's own 1 s
-  dial normally links first and ends it (`mesh-retry.ts` `TRIGGER_MS`, `TRIGGER_STEP`); a slow dial whose socket opens
+  live links to a stalled PC is gone, the keepalive judges live links; a closed link is retried by both PCs, the larger
+  id one backoff step behind (2 s, 4 s … 30 s) – the smaller id's own 1 s dial normally links first and ends it
+  (`mesh-retry.ts`; 16.12.2026: before, the larger id retried only within 90 s of a trigger, so a link only it saw close
+  or only it could dial stayed down until a restart); a slow dial whose socket opens
   after the other PC already linked does no handshake (`reach.ts` `stale`), so it never replaces that link. In the
   race of two dials the smaller id's link survives one incoming dial; a second one from the other PC replaces it at
   once (on 09.11. 20 dials were turned away for 10 s). A dial leaves out

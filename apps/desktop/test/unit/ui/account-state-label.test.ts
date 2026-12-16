@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cliRowView, FREE_PLAN_LABEL, FREE_PLAN_ROW, SHORT_PAUSE_LABEL, stateLabel } from '../../../src/ui/settings/providers.ts';
+import { FREE_PLAN_LABEL, SHORT_PAUSE_LABEL, stateLabel } from '../../../src/ui/settings/providers.ts';
 import { resetClock } from '../../../src/ui/lib/limits.ts';
 import type { Account, LimitWindow } from '../../../src/shared/model/providers.ts';
 
@@ -32,22 +32,9 @@ test('state chip: a used-up window shows its reset time, an overload pause says 
   assert.equal(stateLabel(cooling([{ ...used, resetsAt: NOW }], { state: 'ok' }), NOW), 'Connected', 'the reset has arrived');
 });
 
-test('B-051 L5: a Claude Free login says it needs Pro or Max – on its chip and on its PC row, never "Signed in"', () => {
+test('B-051 L5: a Claude Free login says it needs Pro or Max – on its chip, never "Signed in"', () => {
   const free = cooling([], { id: 'acc_claude', provider: 'claude', label: 'Claude Code', state: 'error', plan: 'Free', coolingUntil: undefined, limits: undefined });
   assert.equal(stateLabel(free, NOW), FREE_PLAN_LABEL);
-  const row = cliRowView({ provider: 'claude', path: '/home/p/.local/bin/claude', loggedIn: true, method: 'claude.ai', version: '2.1.0' }, [free]);
-  assert.equal(row.hint, `${FREE_PLAN_ROW} · 2.1.0`);
-  assert.equal(row.action, undefined);
   assert.equal(stateLabel({ ...free, plan: 'pro' }, NOW), 'Error', 'another error keeps its label');
   assert.equal(stateLabel({ ...free, provider: 'codex', plan: 'free' }, NOW), 'Error', 'Codex is not blocked by plan');
-  assert.match(cliRowView({ provider: 'claude', path: '/bin/claude', loggedIn: true, method: 'claude.ai' }, [{ ...free, state: 'ok', plan: 'max' }]).hint, /^Signed in · claude\.ai$/);
-});
-
-test('the PC row of Codex reads the found account, which runs on a copy in a home of its own', () => {
-  const found = cooling([], { state: 'needs_login', detected: true, home: '/accounts/codex/acc_codex', coolingUntil: undefined, limits: undefined });
-  const row = cliRowView({ provider: 'codex', path: '/bin/codex', loggedIn: true, method: 'ChatGPT' }, [found]);
-  assert.equal(row.account?.id, 'acc_codex');
-  assert.match(row.hint, /^Not signed in/, 'Autark\'s copy needs a sign-in although the default home is signed in');
-  const added = { ...found, id: 'acc_codex_2', detected: false };
-  assert.equal(cliRowView({ provider: 'codex', path: '/bin/codex', loggedIn: true }, [added]).account, undefined, 'an account added in Autark is not the found login');
 });
