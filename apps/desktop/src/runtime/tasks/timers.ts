@@ -4,13 +4,14 @@
 //    to-dos, the verifier's review to-do) are kept as they are. A timer's duration ("PT10M") becomes an
 //    absolute `at` from the creation time (the duration stays for display), a wall time is read in the person's zone
 //    (tools/builtin/util.ts parseWhen), and that time is the to-do's `at`;
+//  * a choice's `deadline` is its to-do's `at` the same way (kept only where catalog.ts deadlineAnswer allows it);
 //  * a timer's `repeat` word becomes its to-do's (ledger.repeat, shared/model/repeat.ts);
 //  * settleRing: the ring is stored once (ledger.ringedAt) – a time set that came already counts as rung.
 // Owns: those rules. Never: arms or rings anyone.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { specFor, type UiBlock } from '../../shared/blocks/catalog.ts';
+import { deadlineAnswer, specFor, type UiBlock } from '../../shared/blocks/catalog.ts';
 import { validateBlock } from '../../shared/blocks/validate.ts';
 import { repeatWord } from '../../shared/model/repeat.ts';
 import type { Task } from '../../shared/model/tasks.ts';
@@ -24,7 +25,7 @@ const LATE_MS = 60_000;
  * The widget as stored and the time it implies. `by` is who made it: an agent's widget is
  * validated; the person's and the system's are the runtime's own. `zone` is the person's (day/clock.ts dayZone).
  */
-export function prepareWidget(widget: UiBlock, from: number, by: string, zone: string): { widget: UiBlock; at?: number; repeat?: string } {
+export function prepareWidget(widget: UiBlock, from: number, by: string, zone: string): { widget: UiBlock; at?: number; repeat?: string; deadline?: true } {
   let block = widget;
   if (by !== HUMAN_ID && by !== SYSTEM_ID) {
     const checked = validateBlock(widget);
@@ -35,6 +36,11 @@ export function prepareWidget(widget: UiBlock, from: number, by: string, zone: s
     if (!isAskBlock(checked.block)) throw new WorkforceError('bad_request', `A to-do needs an ask widget, not "${checked.block.type}".`, { details: { param: 'widget' } });
     const { todo: _ingestOnly, ...rest } = checked.block; // "todo" only steers ingestBlocks
     block = rest as UiBlock;
+  }
+  if (block.deadline !== undefined) { // 16.12.2026: a choice's deadline is its to-do's `at` (tasks/due.ts answers it then)
+    const at = deadlineAnswer(block) ? parseWhen(block.deadline, from, zone) : undefined;
+    const { deadline: _unread, ...rest } = block; // one it cannot keep (unreadable, irreversible) never answers by itself
+    return at === undefined ? { widget: rest as UiBlock } : { widget: { ...block, deadline: new Date(at).toISOString() }, at, deadline: true };
   }
   if (block.type !== 'timer') return { widget: block };
   const at = parseWhen(block.at, from, zone) ?? parseWhen(block.duration, from, zone);

@@ -159,7 +159,7 @@ export class TaskServiceImpl implements TaskService {
     const current = this.require(id);
     if (patch.widget && current.assigneeKind === 'human') {
       const armed = prepareWidget(patch.widget, this.s.clock.now(), by, dayZone(this.s));
-      patch = { ...patch, widget: armed.widget, ...(armed.at !== undefined && patch.at === undefined ? { at: armed.at } : {}) };
+      patch = { ...patch, widget: armed.widget, ...(armed.at !== undefined && (patch.at === undefined || armed.deadline) ? { at: armed.at } : {}) };
     }
     if (patch.status === 'open' && isPaused(current)) return this.resume(id, by);
     if (patch.status !== undefined && isFinished(current.status)) {

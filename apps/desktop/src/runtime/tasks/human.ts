@@ -31,7 +31,7 @@
 // (postAsk, quiet) – so an ask always has one and no view needs a case for an ask without it.
 // Owns: those flows. Never: puts agent work on the list.
 
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { APP_TODO_TITLE, appTodoWidget, appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import { askProblem, becomesTodo, isImportantAsk, type UiBlock } from '../../shared/blocks/catalog.ts';
@@ -231,8 +231,10 @@ export class HumanTodos {
     // A block without a to-do ("todo": false) is read from its message, so its line says what was picked too.
     const asked = block ?? (message && input.blockIndex !== undefined ? uiBlocksOf(message.body).find((item) => item.index === input.blockIndex)?.block : undefined);
     const files = answerFiles(s, input.answer, asked); // stored files only: attached to the person's line
-    const text = answerText(asked, input.answer, fileNames(files)); // the person's line: what they picked, in full
-    const summary = oneLine(text);
+    const picked = answerText(asked, input.answer, fileNames(files)); // the person's line: what they picked, in full
+    const summary = oneLine(picked);
+    const text = input.by === SYSTEM_ID && asked?.deadline // tasks/due.ts: the deadline answered it
+      ? `No answer by the deadline, so the recommended option counts: ${picked}. Reply here to change it.` : picked;
 
     let view: TaskView | undefined;
     let receiptKey = blockKey;
