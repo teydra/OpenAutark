@@ -92,7 +92,7 @@ async function twins(t: { after(fn: () => void): void }) {
   const w = world(t);
   const write = (args: Record<string, unknown>) => w.run('memory.write', { folder: 'company', description: 'Coding.', ...args });
   await write({ title: 'C++', text: 'cpp original', pinned: true });
-  await write({ title: 'C#', text: 'cs original' });
+  await write({ path: 'company/c.md', title: 'C#', text: 'cs original' }); // by path: a write by title takes c-2.md
   const both = () => [w.textAt('company/pinned/c.md'), w.textAt('company/c.md')];
   assert.deepEqual(both(), ['cpp original', 'cs original']);
   return { ...w, write, both };
@@ -123,4 +123,23 @@ test('a rewrite with a free place writes, then pins or unpins', async (t) => {
     assert.equal((await write(text, pinned)).path, `agents/ag_tom/${at}`);
     assert.equal(textAt(`agents/ag_tom/${at}`), text);
   }
+});
+
+test('pinned: true takes a free name when another title has it on the pinned shelf', async (t) => {
+  const { run, textAt } = world(t);
+  await run('memory.write', { title: 'Foo!', text: 'first', description: 'd', pinned: true });
+  const made = await run('memory.write', { title: 'Foo?', text: 'second', description: 'd', pinned: true });
+  assert.equal((made.structured as { path: string }).path, 'agents/ag_tom/pinned/foo-2.md');
+  assert.equal(textAt('agents/ag_tom/pinned/foo.md'), 'first');
+  assert.equal(textAt('agents/ag_tom/pinned/foo-2.md'), 'second');
+});
+
+test('a pinned note written to a topic folder again stays the one pinned note', async (t) => {
+  const { run, textAt } = world(t);
+  const write = async (text: string, pinned?: boolean) => (await run('memory.write', { folder: 'company/topic', title: 'Setup', text, description: 'd', pinned })).structured as { path: string };
+  assert.equal((await write('one', true)).path, 'company/pinned/setup.md');
+  assert.equal((await write('two')).path, 'company/pinned/setup.md');
+  assert.equal((await write('three', true)).path, 'company/pinned/setup.md');
+  assert.equal(textAt('company/pinned/setup.md'), 'three');
+  assert.equal(textAt('company/topic/setup.md'), undefined);
 });

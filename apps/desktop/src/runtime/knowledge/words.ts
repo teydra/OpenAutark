@@ -1,5 +1,5 @@
 // The one word index: an in-memory SQLite FTS5 table (title, description, body; folded ä→a, bm25 10 / 4 / 1) that the memory search,
-// the secrets search and the related-tasks search rank by. A query is the OR of its words, each a prefix (ae/oe/ue also as a/o/u, long ones stemmed); words
+// the secrets search and the related-tasks search rank by. A query is the OR of its words, each a prefix (ae/oe/ue also as a/o/u, stemmed); words
 // more than half the texts hold are left out, so no hand-made stop-word list is needed. sync() makes the table hold exactly the given
 // texts and rewrites only the ones whose version changed.
 // Owns: the table, the query and the ranking (score = bm25 relative to the best kept hit, 0..1). Never: decides which texts a caller
@@ -80,7 +80,7 @@ export class WordIndex {
     if (!this.rows.size) return [];
     const words = queryTerms(text);
     const rare = this.size < COMMON_FROM ? words : words.filter((word) => spelled(word).every((form) => this.df(form) <= this.size / 2));
-    const terms = new Set((rare.length ? rare : words).flatMap(spelled).map((word) => (word.length > 6 ? stem(word) : word)));
+    const terms = new Set((rare.length ? rare : words).flatMap(spelled).map(stem));
     if (!terms.size) return [];
     const match = [...terms].map((term) => `"${term.replace(/"/g, '')}"*`).join(' OR ');
     let rows: Array<{ id: string; s: number }>;
