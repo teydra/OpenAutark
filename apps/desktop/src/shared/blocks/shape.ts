@@ -215,7 +215,12 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
   },
   checklist(block, source) {
     let items = block.items ?? source.checklist ?? source.tasks;
-    if (typeof items === 'string') items = items.split(/\n+/).map(s => s.replace(/^\s*[-*\d.)\]\[x ]+\s*/i, '')).filter(Boolean);
+    // Pasted text: only a list marker comes off a line ("2FA" and "X-ray" stay), then a leading checkbox says done.
+    if (typeof items === 'string') items = items.split(/\n+/).map(line => {
+      const text = line.trim().replace(/^(?:[-*+•]|\d+[.)])(?:\s+|$)/, '');
+      const box = /^\[([ x]?)\](?:\s+|$)/i.exec(text);
+      return box ? { text: text.slice(box[0].length), done: box[1].toLowerCase() === 'x' } : text;
+    });
     block.items = itemsOf(items, 'text').map(item => ({ text: pick(item, ['text', 'label', 'title']) ?? '', done: toBool(item.done ?? item.checked) === true })).filter(item => item.text);
   },
   timer(block, source) {

@@ -337,6 +337,16 @@ test('checklist from a newline string with bullets', () => {
   assert.deepEqual((block.items as Array<{ text: string }>).map(i => i.text), ['Passport', 'Tickets', 'Charger']);
 });
 
+test('checklist from a pasted string: only a list marker is removed, a checkbox sets done', () => {
+  const pasted = '- 2FA setup\n- X-ray\r\n- [x] Charger\n[ ] Snacks\n1. Passport\n2) [X] Visa\n• Adapter\nx-axis labels\n- [link](https://example.com)\n- \n- [ ]';
+  const block = ok(JSON.stringify({ type: 'checklist', items: pasted }));
+  assert.deepEqual(block.items, [
+    { text: '2FA setup', done: false }, { text: 'X-ray', done: false }, { text: 'Charger', done: true }, { text: 'Snacks', done: false },
+    { text: 'Passport', done: false }, { text: 'Visa', done: true }, { text: 'Adapter', done: false }, { text: 'x-axis labels', done: false },
+    { text: '[link](https://example.com)', done: false },
+  ]);
+});
+
 test('form: field kinds aliased, names slugged, secret values never kept', () => {
   const block = ok('{"type":"form","fields":[{"label":"API Key","type":"password","value":"sk-123"},"Company name",{"name":"n","label":"Count","kind":"int","required":"true"}]}');
   const fields = block.fields as Array<Record<string, unknown>>;
