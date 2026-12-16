@@ -24,7 +24,7 @@ import { openInData, openInTab, openPathHere } from './open-file.ts';
 function updateText(state: UpdateState | null): string {
   if (!state) return 'Unavailable';
   switch (state.status) {
-    case 'development': return 'Development build – only an installed version updates itself';
+    case 'development': return 'Development build, no updates';
     case 'checking': return 'Checking for updates…';
     case 'available': return `Version ${state.availableVersion ?? ''} available`;
     case 'downloading': return `Downloading ${Math.round(state.percent)}%`;
@@ -40,8 +40,8 @@ const open = (path: string) => void openPathHere(path);
 /** On the phone (no updater here): what the PC does with a waiting update. */
 function pcUpdateLine(state: UpdateState | null): string | undefined {
   if (!state || !['available', 'downloading', 'downloaded', 'error'].includes(state.status) || !autoDownloadApplies(state)) return undefined;
-  if (state.needsPassword) return 'Install it on your PC: it asks for the password there';
-  return 'Your PC installs it by itself when idle';
+  if (state.needsPassword) return 'Needs the password on your PC';
+  return 'Your PC installs it when idle';
 }
 
 function FolderRows() {
@@ -52,7 +52,7 @@ function FolderRows() {
       <Row label="Data folder" hint={path ?? '–'} reserve>
         <button type="button" class="button ghost small" disabled={!path} onClick={() => path && open(path)}>Open</button>
       </Row>
-      <Row label="settings.json" hint="Tell your AI what to change – or edit the file yourself" reserve menu={() => [{ items: [{ label: 'Open with system', onSelect: () => void openInData('settings.json') }] }]}>
+      <Row label="settings.json" hint="Or ask your AI to change it" reserve menu={() => [{ items: [{ label: 'Open with system', onSelect: () => void openInData('settings.json') }] }]}>
         <button type="button" class="button ghost small" disabled={!path} onClick={() => void openInTab('settings.json')}>Open</button>
       </Row>
     </>
@@ -87,12 +87,12 @@ function BackupRows() {
   const staged = status?.staged;
   return (
     <>
-      <Row label="Back up" reserve hint={saved ? `Saved ${time(saved.at)} · ${fileSize(saved.bytes)}` : "A restorable snapshot with encrypted secrets and agents’ website logins, but no AI sign-ins; keep it private"}>
+      <Row label="Back up" reserve hint={saved ? `Saved ${time(saved.at)} · ${fileSize(saved.bytes)}` : 'Has secrets and website logins, not AI sign-ins; keep it private'}>
         <Button variant="ghost" class="small" disabled={!saved} onClick={() => saved && open(saved.path)}>Show in folder</Button>
         {pickFolder && <Button variant="ghost" class="small" disabled={backingUp} onClick={() => void backUpTo()}>Back up to…</Button>}
         <Button variant="ghost" class="small" busy={backingUp} onClick={() => void backUp()}>Back up</Button>
       </Row>
-      <Row label="Restore" reserve inline={restoring} hint={staged ? `Ready: ${staged.path}` : status?.last ? lastRestoreText(status.last) : 'On another PC, sign in again and enter secrets again – they stay bound to this one'}>
+      <Row label="Restore" reserve inline={restoring} hint={staged ? `Ready: ${staged.path}` : status?.last ? lastRestoreText(status.last) : 'On another PC, sign in and enter secrets again'}>
         {staged
           ? <Button variant="primary" class="small" busy={restoring.busy} disabled={!status?.canRestart} onClick={() => void restoring.run(() => rpc.call('system.restartRuntime'))}>Restart now</Button>
           : (
@@ -135,7 +135,7 @@ function ChatExportRow() {
     if (dir) await start(dir);
   };
   return (
-    <Row label="Export chats" reserve hint={done ? `Exported ${plural(done.chats, 'chat')} · ${plural(done.messages, 'message')} · ${plural(done.files, 'file')}` : 'Readable chat folders with messages and files; not a backup'}>
+    <Row label="Export chats" reserve hint={done ? `Exported ${plural(done.chats, 'chat')} · ${plural(done.messages, 'message')} · ${plural(done.files, 'file')}` : 'A readable copy, not a backup'}>
       <Button variant="ghost" class="small" disabled={!done} onClick={() => done && open(done.dir)}>Show in folder</Button>
       {pickFolder && <Button variant="ghost" class="small" disabled={busy || !chats.length} onClick={() => void startTo()}>Export to…</Button>}
       <Button variant="ghost" class="small" busy={busy} disabled={!chats.length} onClick={() => void start()}>Export</Button>

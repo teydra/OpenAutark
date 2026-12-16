@@ -12,15 +12,7 @@
 // routing.stt "auto" the recording goes to chatgpt.com first, whatever model does the work (plan-transcribe.ts; the
 // answer's asset_ttl: kept 30 days); else this PC's speech model (downloaded by itself, voice/local/auto.ts), and only
 // when it cannot, a transcription service or a listening model on a free or plan account. Change a route, change the words.
-// Round 2 (Mika's wording check, 30.11.2026): shorter, each with its lead-in in the text colour, 13 px like the choices;
-// "ChatGPT plan" (how people know the plan Codex signs in with); no "30 days" – that is one measured asset_ttl
-// (plan-transcribe.ts), no promise of OpenAI's. Calls take the same way as dictation: voice.realtime is 'off' out of the
-// box (settings/schema.ts), so the call cell starts the voice conversation (ui/chat/call/CallHeader.tsx startCall), whose
-// spoken lines go through voice.transcribe (rpc/handlers/app.ts) into transcribe.ts run(…, true) – the plan first, like a
-// dictation – and whose replies this PC's voice or the device's own voice reads (ui/chat/composer/device-speech.ts).
-// Realtime voice streams the call's audio to an OpenAI, Google or compatible API key (calls/realtime/setup.ts usable,
-// adapters.ts) only after a Voice model is picked in Settings › Models (shared/model/models-uses.ts useWrite), so it is
-// not on this card.
+// 16.12.2026 (CEO: no long explanations): one short sentence each; calls take the same way as dictation.
 // 08.12.2026: a key billed per use got no reply after the first run – paid use is off by default (runtime
 // accounts/paid-lock.ts) and the setup never said so. While such a key is connected, one row asks; Yes switches it on.
 // 08.12.2026 (Sara's first-setup finding): what was added with a key or a server address has a row here, one that does
@@ -41,9 +33,9 @@ import { Card, StatusLine } from './parts.tsx';
 
 /** Where a task's content goes (the AI you connect) and where dictation and calls go (their own route): a lead-in and its text. */
 export const PROVIDER_HEAD = 'Where your content goes:';
-export const PROVIDER_TEXT = 'Your messages and whatever agents read for a task – files, images, web pages – go to the AI you connect: OpenAI (ChatGPT plan), Anthropic (Claude plan), Google (Google plan) or your API service. A model server you run yourself receives them instead.';
+export const PROVIDER_TEXT = 'Messages, files and web pages your agents read go to the AI you connect.';
 export const VOICE_HEAD = 'Dictation and calls:';
-export const VOICE_TEXT = 'With a ChatGPT plan connected, recordings go to OpenAI, which keeps a copy – even if you work with Claude. Without one, this computer transcribes them; if it can\'t, a connected AI may get the audio. Ask the AI to change this.';
+export const VOICE_TEXT = 'With a ChatGPT plan, OpenAI gets and keeps recordings, even if you use Claude; otherwise this computer or a connected AI transcribes.';
 
 export const PAID_KEY_QUESTION = 'This key is billed per use. Allow Autark to use it?';
 /** Why Continue is grey. */

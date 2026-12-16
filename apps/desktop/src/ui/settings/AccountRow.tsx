@@ -30,7 +30,7 @@ import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signOutText, startLogin } from './account-actions.ts';
 import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
-const CREDITS_HINT = 'This key spends a plan\'s prepaid credits: used once the plans are used up, before paying keys';
+const CREDITS_HINT = 'Prepaid credits, used after plans and before paid keys';
 
 /** A plan's windows (5-hour limit, Weekly), one short line each with its reset clock ("5h 63% left · resets 21:40"); the full countdown and other windows in the tooltip. */
 function LimitBars(props: { account: Account }) {
@@ -204,7 +204,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
               </div>
             )}
             {share && (
-              <label class="account-switch account-share" title="Other people in this company can use it on their PCs. Your own PCs always have it.">
+              <label class="account-switch account-share" title="Others in this company can use it too">
                 <Toggle label={`Share ${account.label} with the team`} checked={account.thisPcOnly !== true} disabled={busy} onChange={(shared) => update({ thisPcOnly: !shared })} />
                 <span>Share with team</span>
               </label>

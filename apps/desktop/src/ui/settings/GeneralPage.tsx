@@ -40,12 +40,12 @@ import { act, CLEAR, Group, PxField, Row, Segmented, TextField, Toggle } from '.
 import { paceChoices } from './pace-options.ts';
 import { COUNT_HINT, COUNT_LABEL } from './usage-count.ts';
 
-const START_HINT = 'Opens the app when the PC starts and keeps agents working in the background';
+const START_HINT = 'Agents keep working in the background';
 /** 16.12.2026: "Wake this PC for scheduled work" says what stands in its way – the start task, or Windows' wake timers. */
 function wakeHint(openAtLogin: boolean, timers: { ac: boolean; battery: boolean } | undefined, start: string): string {
-  if (!openAtLogin) return `Needs "${start}" – it sets the wake-up time`;
-  if (timers && !timers.ac) return 'Windows does not allow wake timers here: Power Options › Change advanced settings › Sleep › Allow wake timers';
-  return `Wakes the PC from sleep when work with a time is due${timers && !timers.battery ? ' – not on battery (Windows power plan)' : ''}`;
+  if (!openAtLogin) return `Needs "${start}"`;
+  if (timers && !timers.ac) return 'Allow wake timers in Windows Power Options';
+  return `Wakes the PC for timed work${timers && !timers.battery ? ', not on battery' : ''}`;
 }
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
 
@@ -80,49 +80,49 @@ export function GeneralPage() {
 
   return (
     <>
-      <Group title="Company" hint={locked ? (person ? 'Your name and title are set by the owner of the organisation' : lockNote) : undefined}>
-        <Row label="Team photo" hint={!locked && !photoUpload ? 'Uploading a photo needs file access on this device' : 'Visible in this company’s chats'}>
+      <Group title="Company" hint={locked ? (person ? 'Set by the organisation owner' : lockNote) : undefined}>
+        <Row label="Team photo" hint={!locked && !photoUpload ? 'Uploading a photo needs file access on this device' : undefined}>
           <div class="set-inline">
             <HumanAvatar size={36} />
             {photoUpload && <button type="button" class="button secondary small" onClick={pickPhoto}>Change</button>}
             {!locked && <button type="button" class="button ghost small" disabled={!profile.avatarFileId} onClick={() => void setProfile({ avatarFileId: CLEAR })}>Remove</button>}
           </div>
         </Row>
-        <Row label="Company" hint="Used by your agents"><TextField label="Company" value={profile.company} disabled={locked} onCommit={(company) => { if (company.trim()) void setProfile({ company: company.trim() }); }} /></Row>
+        <Row label="Company"><TextField label="Company" value={profile.company} disabled={locked} onCommit={(company) => { if (company.trim()) void setProfile({ company: company.trim() }); }} /></Row>
       </Group>
 
       <Group title="Appearance">
         {bridge && ( // feedback 16.11.2026 F15: a phone follows its own light/dark (lib/theme.ts), so the setting is the PCs'
-          <Row label="Theme" hint="More of the look is theme.css in the data folder – ask your AI" reserve>
+          <Row label="Theme" hint="Ask your AI for other looks" reserve>
             <Segmented label="Theme" value={prefs.theme} options={[...THEMES]} onChange={(theme) => void setPrefs({ theme })} />
           </Row>
         )}
         {/* owner 21.11.2026: two text sizes in px, kept on this device (lib/text-size.ts) */}
-        <Row label="Labels size" hint={`Headings, chat names, setting names and other short texts · ${LABELS.min}–${LABELS.max} px, ${LABELS.base} by default`}>
+        <Row label="Labels size" hint="Headings and names">
           <PxField label="Labels size" value={labelPx.value} min={LABELS.min} max={LABELS.max} onCommit={(px) => setSize(LABELS, px)} />
         </Row>
-        <Row label="Text size" hint={`Chats, prompts and other long texts · ${TEXT.min}–${TEXT.max} px, ${TEXT.base} by default${bridge ? ` – also ${os === 'mac' ? '⌘' : 'Ctrl'} + and −` : ''}`}>
+        <Row label="Text size" hint={`Chats and long texts${bridge ? ` – also ${os === 'mac' ? '⌘' : 'Ctrl'} + and −` : ''}`}>
           <PxField label="Text size" value={textPx.value} min={TEXT.min} max={TEXT.max} onCommit={(px) => setSize(TEXT, px)} />
         </Row>
       </Group>
 
       <Group title="Notifications">
-        <Row label="Sound" hint="To-dos for you, blockers and important messages always arrive">
+        <Row label="Sound" hint="Important alerts always arrive">
           <Toggle label="Sound" checked={notes.sound} onChange={(sound) => void setNotes({ sound })} />
         </Row>
-        <Row label="While an agent uses this PC" hint="A line at the bottom says who and what, with Watch to open the screen">
+        <Row label="While an agent uses this PC" hint="Shows who is using it, with a Watch button">
           <Toggle label="Show a line while an agent uses this PC" checked={notes.computerUse} onChange={(computerUse) => void setNotes({ computerUse })} />
         </Row>
       </Group>
 
       <Group title="Behavior">
         {(bridge || remote) && (
-          <Row label={start} hint={onPc(installed ? START_HINT : `${START_HINT} – in the installed app`)} disabled={!installed}>
+          <Row label={start} hint={onPc(installed ? START_HINT : 'Works in the installed app only')} disabled={!installed}>
             <Toggle label={start} checked={prefs.openAtLogin} disabled={!installed} onChange={(openAtLogin) => void setPrefs({ openAtLogin })} />
           </Row>
         )}
         {(bridge || remote) && (
-          <Row label="Keep this PC awake" hint={onPc('Stays awake on mains power; on battery only for active turns or queued night work. The screen may turn off.')}>
+          <Row label="Keep this PC awake" hint={onPc('On battery only while agents are working')}>
             <Toggle label="Keep this PC awake" checked={prefs.keepPcAwake} onChange={(keepPcAwake) => void setPrefs({ keepPcAwake })} />
           </Row>
         )}
@@ -132,11 +132,11 @@ export function GeneralPage() {
           </Row>
         )}
         {(bridge || remote) && (
-          <Row label="Wait when memory is low" hint={onPc('Wait before starting more agent turns when memory is low or Autark is falling behind. Running turns are not stopped.')}>
+          <Row label="Wait when memory is low" hint={onPc('Delays new turns; running ones continue')}>
             <Toggle label="Wait when memory is low" checked={prefs.memoryAwareTurns !== false} onChange={(memoryAwareTurns) => void setPrefs({ memoryAwareTurns })} />
           </Row>
         )}
-        <Row label="Pointer speed" hint={locked ? lockNote : onPc('How fast the agents move the mouse in your style: Like you = the speed of your recorded hand; Default: 1 in the browsers, 0.5 for this PC')}>
+        <Row label="Pointer speed" hint={locked ? lockNote : onPc('Like you = your recorded mouse speed')}>
           <Segmented label="Pointer speed" {...paceChoices(value.pointer?.pace)} onChange={(next) => { if (!locked) void act(() => updateSettings({ pointer: { pace: next === 'default' ? CLEAR : Number(next) } }), 'Could not save'); }} />
         </Row>
         <Row label={COUNT_LABEL} hint={locked ? lockNote : onPc(COUNT_HINT)}>
