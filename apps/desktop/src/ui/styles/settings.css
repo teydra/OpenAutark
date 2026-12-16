@@ -152,6 +152,14 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .set-note.muted { color: var(--muted); }
 .set-note.error { color: var(--danger); }
 .set-note.ok { color: var(--success); }
+.set-asking { color: var(--danger); }
+/* a form in its group's own place (controls.tsx InlineForm): the fields, then its foot – no panel around it */
+.set-form { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.set-form-title { margin: 0 0 10px; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; }
+.set-form :is(.input, .set-select, textarea) + :is(.field-label, .input) { margin-top: 14px; }
+.set-form .dialog-footer { display: flex; align-items: center; gap: 12px; margin: 0; padding: 14px 0 0; border: 0; animation: none; }
+.set-form .dialog-footer > .dialog-message { flex: 1 1 0; min-width: 0; height: auto; margin: 0; white-space: normal; }
+.set-form .dialog-footer > .dialog-actions { margin: 0 0 0 auto; }
 /* ---------------------------------------------------------------- accounts and secrets */
 .state-chip { display: inline-flex; align-items: center; gap: 5px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 400; }
 .state-chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
