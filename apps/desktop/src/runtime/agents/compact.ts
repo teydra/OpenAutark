@@ -110,6 +110,9 @@ export function applyFold(db: Db, agentId: string, thread: string, change: FoldC
   if (handover) { before = now; keep = []; }
   if (change.hideBefore && known(change.hideBefore)) before = Math.max(before ?? 0, items[index.get(change.hideBefore)!].at);
   keep = lastOf([...keep, ...(change.keep ?? []).filter(known)]);
+  // The cutoff is a time: what stands before the chosen item within its very millisecond goes by id.
+  const cut = index.get(change.hideBefore ?? '');
+  const tied = items.slice(0, cut ?? 0).filter((item) => item.at === items[cut!].at && !keep.includes(item.id)).map((item) => item.id);
   const hide = (change.hide ?? []).flatMap((entry) => {
     const [from, to] = entry.split('..');
     if (!to) return known(from) ? [from] : [];
@@ -122,7 +125,7 @@ export function applyFold(db: Db, agentId: string, thread: string, change: FoldC
   const text = handover || old?.handover;
   const fold: Fold = {
     at: now, ...(old?.applied !== undefined ? { applied: old.applied } : {}), ...(text ? { handover: text } : {}), ...(before !== undefined ? { before } : {}),
-    keep, hidden: lastOf([...(old?.hidden ?? []), ...hide]), rewritten: Object.fromEntries(rewritten.slice(-LIST)),
+    keep, hidden: lastOf([...(old?.hidden ?? []), ...tied, ...hide]), rewritten: Object.fromEntries(rewritten.slice(-LIST)),
   };
   new KvRepo(db).set(NS, keyOf(agentId, thread), fold, now);
   return { unknown };
