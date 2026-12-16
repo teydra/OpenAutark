@@ -97,9 +97,27 @@ export function markApplied(db: Db, agentId: string, thread: string, at: number)
   if (fold) new KvRepo(db).set(NS, keyOf(agentId, thread), { ...fold, applied: at }, fold.at);
 }
 
-/** Stores a change over the items the agent has (oldest first). `unknown`: ids that name none of them; they change nothing. */
-export function applyFold(db: Db, agentId: string, thread: string, change: FoldChange, items: ReadonlyArray<{ id: string; at: number }>, now: number): { unknown: string[] } {
-  const old = readFold(db, agentId, thread);
+/** A call goes by its own id from start to finish; its result's id (`result`, listed by earlier versions) names it too. */
+type Listed = ReadonlyArray<{ id: string; result?: string }>;
+const idIn = (items: Listed) => {
+  const calls = new Map(items.map((item) => [item.result ?? item.id, item.id]));
+  return (id: string) => calls.get(id) ?? id;
+};
+
+/** A fold with each name put as the id `items` lists. */
+export function byItem(fold: Fold | undefined, items: Listed): Fold | undefined {
+  if (!fold) return fold;
+  const id = idIn(items);
+  return { ...fold, keep: fold.keep.map(id), hidden: fold.hidden.map(id), rewritten: Object.fromEntries(Object.entries(fold.rewritten).map(([name, text]) => [id(name), text])) };
+}
+
+const content = ({ handover, before, keep, hidden, rewritten }: Omit<Fold, 'at'>) => JSON.stringify([handover, before, keep, hidden, rewritten]);
+
+/** Stores a change over the items the agent has (oldest first). `unknown`: ids that name none of them; they change nothing.
+ *  `changed`: false when nothing applied – then no fold is written and no fresh session follows. */
+export function applyFold(db: Db, agentId: string, thread: string, change: FoldChange, items: ReadonlyArray<{ id: string; at: number; result?: string }>, now: number): { unknown: string[]; changed: boolean } {
+  const id = idIn(items);
+  const old = byItem(readFold(db, agentId, thread), items);
   const unknown: string[] = [];
   const index = new Map(items.map((item, at) => [item.id, at]));
   const known = (id: string) => (index.has(id) ? true : (unknown.push(id), false));
@@ -110,25 +128,27 @@ export function applyFold(db: Db, agentId: string, thread: string, change: FoldC
     throw new WorkforceError('bad_request', `A handover replaces my whole history, so ${handover.length} characters are too few (at least ${MIN_HANDOVER_CHARS}): nothing changed. Write it under the headings (compact without arguments shows them).`);
   }
   if (handover) { before = now; keep = []; }
-  if (change.hideBefore && known(change.hideBefore)) before = Math.max(before ?? 0, items[index.get(change.hideBefore)!].at);
-  keep = lastOf([...keep, ...(change.keep ?? []).filter(known)]);
+  const cutoff = id(change.hideBefore ?? '');
+  if (change.hideBefore && known(cutoff)) before = Math.max(before ?? 0, items[index.get(cutoff)!].at);
+  keep = lastOf([...keep, ...(change.keep ?? []).map(id).filter(known)]);
   // The cutoff is a time: what stands before the chosen item within its very millisecond goes by id.
-  const cut = index.get(change.hideBefore ?? '');
+  const cut = index.get(cutoff);
   const tied = items.slice(0, cut ?? 0).filter((item) => item.at === items[cut!].at && !keep.includes(item.id)).map((item) => item.id);
   const hide = (change.hide ?? []).flatMap((entry) => {
-    const [from, to] = entry.split('..');
+    const [from, to] = entry.split('..').map(id);
     if (!to) return known(from) ? [from] : [];
     if (!known(from) || !known(to)) return [];
     const [a, b] = [index.get(from)!, index.get(to)!].sort((x, y) => x - y);
     return items.slice(a, b + 1).map((item) => item.id);
   });
   const rewritten = Object.entries(old?.rewritten ?? {});
-  for (const { id, text } of change.rewrite ?? []) if (known(id)) rewritten.push([id, text.slice(0, REWRITE_CHARS)]);
+  for (const entry of change.rewrite ?? []) if (known(id(entry.id))) rewritten.push([id(entry.id), entry.text.slice(0, REWRITE_CHARS)]);
   const text = handover || old?.handover;
   const fold: Fold = {
     at: now, ...(old?.applied !== undefined ? { applied: old.applied } : {}), ...(text ? { handover: text } : {}), handoverAt: handover ? now : old?.handoverAt, ...(before !== undefined ? { before } : {}),
     keep, hidden: lastOf([...(old?.hidden ?? []), ...tied, ...hide]), rewritten: Object.fromEntries(rewritten.slice(-LIST)),
   };
-  new KvRepo(db).set(NS, keyOf(agentId, thread), fold, now);
-  return { unknown };
+  const changed = content(fold) !== content(old ?? { keep: [], hidden: [], rewritten: {} });
+  if (changed) new KvRepo(db).set(NS, keyOf(agentId, thread), fold, now);
+  return { unknown, changed };
 }

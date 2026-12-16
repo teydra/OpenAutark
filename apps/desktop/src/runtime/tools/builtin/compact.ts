@@ -5,7 +5,7 @@
 import type { ToolDef } from '../types.ts';
 import { text } from '../types.ts';
 import { threadKey } from '../../../shared/model/origin.ts';
-import { applyFold, HANDOVER_CHARS, HANDOVER_CHECK, hardLimit, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
+import { applyFold, byItem, HANDOVER_CHARS, HANDOVER_CHECK, hardLimit, HOW_TO_COMPACT, MIN_HANDOVER_CHARS, readFold, REWRITE_CHARS, type FoldChange } from '../../agents/compact.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import { contextItems, itemText, originalItem } from '../../context/items.ts';
 import { settleOrders, type OrdersChange } from '../../context/orders.ts';
@@ -42,7 +42,7 @@ const compact = defineTool<FoldChange & OrdersChange>({
     const thread = threadKey(ctx);
     const items = contextItems(ctx.services, ctx.agent.id, thread);
     if (!Object.keys(args).length) {
-      const fold = readFold(ctx.services.db, ctx.agent.id, thread);
+      const fold = byItem(readFold(ctx.services.db, ctx.agent.id, thread), items);
       const shown = items.filter((item) => !fold?.hidden.includes(item.id) && (fold?.before === undefined || item.at >= fold.before || fold.keep.includes(item.id)));
       const rows = shown.slice(-LISTED).map((item) => {
         const full = fold?.rewritten[item.id] ?? itemText(ctx.services, ctx.agent.id, item);
@@ -56,13 +56,17 @@ const compact = defineTool<FoldChange & OrdersChange>({
     const { done, replaced, ...change } = args;
     const folds = Object.keys(change).length > 0;
     // One transaction: a fold that refuses (a too-short handover) leaves the orders as they were too – an error means nothing changed.
+    let changed = false;
     const unknown = ctx.services.db.tx(() => {
       const wrong = settleOrders(ctx.services, ctx.agent.id, { done, replaced });
-      if (folds) wrong.push(...applyFold(ctx.services.db, ctx.agent.id, thread, change, items, ctx.services.clock.now()).unknown);
-      return wrong;
+      if (!folds) return wrong;
+      const fold = applyFold(ctx.services.db, ctx.agent.id, thread, change, items, ctx.services.clock.now());
+      changed = fold.changed;
+      return [...wrong, ...fold.unknown];
     });
+    const next = changed ? ' My next turn starts fresh with these changes; I finish this one as usual.' : folds ? ' Nothing new to fold.' : '';
     const check = change.handover?.trim() ? ` ${HANDOVER_CHECK}` : '';
-    return text(`Done.${folds ? ' My next turn starts fresh with these changes; I finish this one as usual.' : ''}${check}${unknown.length ? ` No item or line of the person of mine: ${unknown.join(', ')}.` : ''}`);
+    return text(`Done.${next}${check}${unknown.length ? ` No item or line of the person of mine: ${unknown.join(', ')}.` : ''}`);
   },
 });
 

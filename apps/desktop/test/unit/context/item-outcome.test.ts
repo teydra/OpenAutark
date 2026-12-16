@@ -89,8 +89,9 @@ test('a status word the output already starts with is not said twice; an older c
   h.result('other', native(true, 'built', 'built'));
   assert.ok(h.restore(first).endsWith(`→ [failed] ${log}`), h.restore(first));
   const h2 = setup();
-  h2.call('a', '{}');
-  const older = h2.result('a', native(false, 'exit 1', log));
+  // Since round 47 (defect J) a call keeps its own id, so that is the id the hint names.
+  const older = h2.call('a', '{}');
+  h2.result('a', native(false, 'exit 1', log));
   h2.clock.advance(1_000);
   h2.call('b', '{}');
   h2.result('b', native(true, 'exit 0', log));
