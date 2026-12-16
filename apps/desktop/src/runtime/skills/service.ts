@@ -116,6 +116,7 @@ export class SkillLibrary implements SkillService {
   save(input: SkillSaveInput): SkillInfo {
     let name = input.name.trim();
     if (!SKILL_NAME.test(name)) throw new WorkforceError('bad_request', 'Skill names are lowercase letters, digits and hyphens.');
+    if (!input.body.trim()) throw new WorkforceError('bad_request', 'A skill needs instructions. Nothing was saved.');
     // B-078 D12: a description is not typed by hand any more – without one the body's heading and first sentence stand in until
     // knowledge/describe.ts writes a generated one; a refused save would only lose the skill.
     const description = oneLine(input.description ?? '') || fallbackDescription(input.body) || name.replace(/-/g, ' ');
@@ -139,6 +140,7 @@ export class SkillLibrary implements SkillService {
     const dir = inPlace ? existing.info.path : path.join(input.main ? this.mainBase(viewer) : viewer
       ? path.join(this.agentDir(viewer), 'skills')
       : path.join(this.options.paths.workspace, 'skills'), name);
+    this.refuseOtherSkill(dir, name);
     const kept = existing ? derivedFromFile(existing.file) : []; // B-085: a re-save keeps where the skill came from
     const derived = input.derivedFrom ? mergeDerived(kept, input.derivedFrom.map(oneLine).filter(Boolean)) : kept;
     const mainFile = skillText(name, description, input.body, chosen ?? existing?.info.modes ?? [], existing?.info.always === true,
@@ -173,6 +175,7 @@ export class SkillLibrary implements SkillService {
     const entry = this.visible().get(name);
     if (!entry) throw new WorkforceError('not_found', `Skill '${name}' not found.`);
     if (entry.readOnly) throw new WorkforceError('bad_request', `Skill '${name}' is built in or imported from another tool's folder; change a copy in <workspace>/skills instead.`);
+    this.refuseOtherSkill(entry.info.path, name);
     rmSync(entry.info.path, { recursive: true, force: true });
     this.cache = undefined;
   }
@@ -232,6 +235,17 @@ export class SkillLibrary implements SkillService {
   private routed(agent: Agent): SkillInfo[] {
     const chain = new Set(this.chainOf(agent.id));
     return this.list(agent.id).filter(info => (info.source !== 'agent' || chain.has(info.ownerAgentId ?? '')) && !(info.main && info.ownerAgentId === agent.id));
+  }
+
+  /** The destination's SKILL.md as it stands now – not the cached list – decides: another skill's file is never written over or deleted. */
+  private refuseOtherSkill(dir: string, name: string): void {
+    const file = path.join(dir, 'SKILL.md');
+    if (!existsSync(file)) return;
+    const folder = path.basename(realpathSync.native(dir)); // the folder's own spelling: Windows matches any case
+    const held = declaredName(parseFrontMatter(readFileSync(file, 'utf8')).data, folder);
+    if (held === name) return;
+    this.cache = undefined;
+    throw new WorkforceError('conflict', `The folder '${folder}' holds the skill '${held}', so it was left as it is.`);
   }
 
   private reread(name: string, viewerId?: string): SkillInfo {
@@ -308,7 +322,7 @@ export class SkillLibrary implements SkillService {
     for (const { root, file, folder, mtime } of files) {
       try {
         const { data, body } = parseFrontMatter(readFileSync(file, 'utf8'));
-        const name = typeof data.name === 'string' && data.name.trim() ? data.name.trim() : folder;
+        const name = declaredName(data, folder);
         const inRoot = names.get(root) ?? new Set<string>();
         names.set(root, inRoot);
         if (inRoot.has(name)) continue; // two folders of one root carry this name: the first counts
@@ -332,6 +346,9 @@ export class SkillLibrary implements SkillService {
     return entries;
   }
 }
+
+/** A skill's name: its front matter's, else its folder's. */
+const declaredName = (data: Record<string, unknown>, folder: string): string => (typeof data.name === 'string' && data.name.trim() ? data.name.trim() : folder);
 
 function safeReaddir(dir: string): string[] {
   try {
