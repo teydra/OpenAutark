@@ -80,6 +80,7 @@ export class DeliveryServiceImpl implements DeliveryService {
       if (source !== 'replay' && quietPickupLine(message)) this.quietArrived(message);
       const members = this.s.chats.members(message.conversationId);
       const external = mentionedExternalAgents(message, members);
+      if (message.kind === 'text' && message.authorKind === 'agent') this.router.withdrawNudge(message, members); // quiet lines too: one of us spoke here
       if (message.silent && !external.length && !message.mentions.some(id => id !== message.authorId && (id === HUMAN_ID || members.some(m => m.memberId === id && m.kind === 'agent')))) return;
       const important = this.important(message);
       if (source !== 'replay') notify = () => { this.notifyHumans(message, members, important); announceMentions(this.s, message, external); };
