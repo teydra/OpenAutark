@@ -28,15 +28,15 @@ export class RunCostRepo {
     const spent = new Map<string, Spent>();
     if (!taskIds.length) return spent;
     const marks = taskIds.map(() => '?').join(',');
-    const rows = this.db.all<{ task: string; usd: number; charged: number }>(
-      `SELECT task, SUM(usd) AS usd, SUM(charged) AS charged FROM (
-         SELECT task_id AS task, COALESCE(cost_usd, 0) + COALESCE(notional_usd, 0) AS usd, COALESCE(cost_usd, 0) AS charged
+    const rows = this.db.all<{ task: string; usd: number; charged: number; unpriced: number | null }>(
+      `SELECT task, SUM(usd) AS usd, SUM(charged) AS charged, MAX(unpriced) AS unpriced FROM (
+         SELECT task_id AS task, COALESCE(cost_usd, 0) + COALESCE(notional_usd, 0) AS usd, COALESCE(cost_usd, 0) AS charged, cost_basis = 'unpriced' AS unpriced
            FROM runs WHERE task_id IN (${marks}) AND split_id IS NULL
          UNION ALL
-         SELECT g.task_id, COALESCE(r.cost_usd, 0) + COALESCE(r.notional_usd, 0), COALESCE(r.cost_usd, 0)
+         SELECT g.task_id, COALESCE(r.cost_usd, 0) + COALESCE(r.notional_usd, 0), COALESCE(r.cost_usd, 0), r.cost_basis = 'unpriced'
            FROM runs r JOIN splits s ON s.id = r.split_id JOIN split_groups g ON g.id = s.group_id WHERE g.task_id IN (${marks})
        ) GROUP BY task`, [...taskIds, ...taskIds]);
-    for (const row of rows) if (row.usd > 0) spent.set(row.task, { usd: row.usd, charged: row.charged });
+    for (const row of rows) if (row.usd > 0) spent.set(row.task, { usd: row.usd, charged: row.charged, ...(row.unpriced ? { unpriced: true } : {}) });
     return spent;
   }
 }

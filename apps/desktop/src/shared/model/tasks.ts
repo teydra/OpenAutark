@@ -154,8 +154,8 @@ export interface TaskView extends Task {
   spent?: Spent;
 }
 
-/** Used so far in USD: `usd` every turn at its price (a plan turn at list price), `charged` the real money of it. */
-export interface Spent { usd: number; charged: number }
+/** Used so far in USD: `usd` every turn at its price (a plan turn at list price), `charged` the real money of it; `unpriced`: turns without a price are not in it. */
+export interface Spent { usd: number; charged: number; unpriced?: boolean }
 
 export interface TaskFilter {
   conversationId?: string;
