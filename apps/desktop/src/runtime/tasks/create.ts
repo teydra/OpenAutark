@@ -103,7 +103,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   task.origin = originFor(t, input, parent);
   if (input.assignedBy && input.assignedBy !== input.createdBy) task.assignedBy = input.assignedBy;
   if (input.assigneeId && input.assigneeId !== HUMAN_ID) task.assigneeId = input.assigneeId;
-  if (input.at !== undefined || armed?.at !== undefined) task.at = input.at ?? armed?.at;
+  if (input.at !== undefined || armed?.at !== undefined) task.at = armed?.deadline ? armed.at : input.at ?? armed?.at; // a deadline is the ask's time
   if (input.minutes !== undefined) task.minutes = input.minutes;
   if (input.private) task.private = true;
   if (input.doneWhen) task.doneWhen = input.doneWhen;

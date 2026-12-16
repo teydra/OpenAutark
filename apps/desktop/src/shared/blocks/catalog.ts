@@ -109,8 +109,10 @@ export const CATALOG: readonly BlockSpec[] = [
 
   // ------------------------------------------------------------- ask blocks
   { type: 'choice', kind: 'ask', tier: 'lite', doc: 'Ask the human to pick an option.',
-    signature: 'choice{question,options,multi?,allowOther?}',
-    props: { question: { type: 'string', required: true }, options: { type: 'any', required: true }, multi: { type: 'boolean' }, allowOther: { type: 'boolean' } },
+    signature: 'choice{question,options,multi?,allowOther?,deadline?}',
+    props: { question: { type: 'string', required: true }, options: { type: 'any', required: true, doc: 'labels, or {label,recommended?}' }, multi: { type: 'boolean' }, allowOther: { type: 'boolean' },
+      deadline: { type: 'string', doc: 'ISO time or "PT2H": unanswered by then, the recommended option counts (it can be changed after); needs one, never on an irreversible question' },
+      irreversible: { type: 'boolean', doc: 'the answer cannot be undone: never answered by a deadline' } },
     answer: 'their line with the picked option\'s text in full (several joined with ", "; an "Other" text as typed)' },
   { type: 'form', kind: 'ask', tier: 'full', doc: 'Short form (a secret field is stored safely and reaches me as its handle; domain: the site a secret is for).',
     signature: 'form{fields:[{name,label,kind?:text|longtext|number|date|time|select|toggle|email|url|secret,domain?,options?,required?}],submit?}',
@@ -189,6 +191,17 @@ function asksSecret(block: { type?: unknown; fields?: unknown }): boolean {
 export function becomesTodo(block: { type?: unknown; todo?: unknown; important?: unknown; priority?: unknown; fields?: unknown }): boolean {
   if (block.todo === false) return false;
   return isImportantAsk(block) || block.todo === true || block.type === 'timer' || asksSecret(block);
+}
+
+/**
+ * The answer a choice's deadline gives (16.12.2026): its recommended option(s), only for a choice with a deadline that is not
+ * irreversible – else undefined, and such a block never answers by itself (shape.ts refuses the deadline, tasks/due.ts asks this).
+ */
+export function deadlineAnswer(block: { type?: unknown; deadline?: unknown; irreversible?: unknown; multi?: unknown; options?: unknown } | undefined): { choice: string } | { choices: string[] } | undefined {
+  if (block?.type !== 'choice' || !block.deadline || block.irreversible === true || !Array.isArray(block.options)) return undefined;
+  const picks = (block.options as Array<{ value?: unknown; recommended?: unknown }>).filter((o) => o?.recommended === true && typeof o.value === 'string').map((o) => o.value as string);
+  if (!picks.length) return undefined;
+  return block.multi === true ? { choices: picks } : { choice: picks[0] };
 }
 
 /** What an ask must carry, in the agent's words (A3 rule 3, 04.12.2026) – the tool's refusal and the chat block's repair note. */
