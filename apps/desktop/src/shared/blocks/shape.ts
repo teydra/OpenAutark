@@ -187,7 +187,9 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
     }).filter(opt => opt.label);
     const named = str(source.default ?? source.recommended); // "default": "<label>" marks that option
     for (const opt of list) if (named && (opt.label === named || opt.value === named)) opt.recommended = true;
-    block.options = list.slice(0, LIMITS.choiceOptions);
+    const kept = list.slice(0, LIMITS.choiceOptions);
+    block.options = kept;
+    if (new Set(kept.map(opt => opt.value)).size < kept.length) return 'two options have the same "value" (an option without one uses its label)';
     if (block.deadline && !deadlineAnswer(block)) return 'a "deadline" needs a recommended option and a question that is not irreversible';
   },
   form(block, source) {
@@ -207,6 +209,7 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
       return out;
     }).filter(field => field.label);
     block.fields = fields;
+    if (new Set(fields.map(field => field.name)).size < fields.length) return 'two fields end up with the same "name" (only a-z, 0-9, _ and - count)';
   },
   approve(block, source) {
     if (!block.action) block.action = pick(source, ['text', 'question', 'summary', 'title']);
