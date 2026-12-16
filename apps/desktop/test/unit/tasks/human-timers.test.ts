@@ -196,3 +196,68 @@ test('a timer\'s wall time and a block\'s due time are read in the person\'s zon
   const [todo] = h.tasks.ingestBlocks(message, blocks.map((entry) => entry.block), blocks.map((entry) => entry.index));
   assert.equal(todo.at, wallTime('2026-10-25', 9 * 60, 'Asia/Tokyo'), 'the due time is 09:00 in Tokyo');
 });
+
+/** A monthly to-do of 31 January 2027, 09:00 in the person's zone; `done` ticks it at its time and answers the next one. */
+function monthEnd(assignee: 'human' | 'ag_ava' = 'human') {
+  const h = setup();
+  const zone = dayZone(h.services as unknown as RuntimeServices);
+  const nine = (date: string) => wallTime(date, 9 * 60, zone);
+  const { id } = h.tasks.create({ title: 'Month end', assigneeKind: assignee === 'human' ? 'human' : 'agent', ...(assignee === 'human' ? {} : { assigneeId: assignee }), createdBy: HUMAN_ID, at: nine('2027-01-31'), repeat: 'monthly' });
+  const time = () => h.tasks.get(id)!.at!;
+  const done = () => { h.clock.set(time()); h.tasks.finish(id, { status: 'done', summary: 'Done' }, HUMAN_ID); return time(); };
+  return { ...h, id, nine, time, done };
+}
+
+test('a monthly to-do done on time keeps its day through a short month', () => {
+  const h = monthEnd();
+  assert.deepEqual([h.done(), h.done(), h.done()], [h.nine('2027-02-28'), h.nine('2027-03-31'), h.nine('2027-04-30')]);
+});
+
+test('a monthly task of an agent keeps its day too, moved on at each wake', () => {
+  const h = monthEnd('ag_ava');
+  const wake = () => { h.at(h.time()); return h.time(); };
+  assert.deepEqual([wake(), wake()], [h.nine('2027-02-28'), h.nine('2027-03-31')]);
+});
+
+test('a monthly series keeps its day through "Later"', () => {
+  const h = monthEnd();
+  h.clock.set(h.nine('2027-01-31'));
+  h.tasks.snooze(h.id, h.nine('2027-02-02'));
+  assert.equal(h.done(), h.nine('2027-02-28'), 'snoozed before the first Done');
+  h.clock.set(h.time());
+  h.tasks.snooze(h.id, h.nine('2027-03-02'));
+  assert.equal(h.done(), h.nine('2027-03-31'), 'snoozed after it');
+});
+
+test('a new time or repeat word starts a new series; the same time again does not', () => {
+  const moved = monthEnd();
+  moved.done();
+  moved.tasks.update(moved.id, { at: moved.time(), minutes: 30 }, HUMAN_ID);
+  assert.equal(moved.done(), moved.nine('2027-03-31'), 'only its length changed');
+  moved.tasks.update(moved.id, { at: moved.nine('2027-04-15') }, HUMAN_ID);
+  assert.equal(moved.done(), moved.nine('2027-05-15'), 'moved to the 15th');
+  const reworded = monthEnd();
+  reworded.done();
+  reworded.tasks.update(reworded.id, { repeat: 'weekly' }, HUMAN_ID);
+  reworded.tasks.update(reworded.id, { repeat: 'monthly' }, HUMAN_ID);
+  assert.equal(reworded.done(), reworded.nine('2027-03-28'), 'monthly anew from 28 February');
+});
+
+test('a snoozed repeating timer posted again with a new time repeats at that time', () => {
+  const h = setup();
+  const zone = dayZone(h.services as unknown as RuntimeServices);
+  const time = (date: string, hour: number) => wallTime(date, hour * 60, zone);
+  const post = (at: string) => {
+    const body = '```ui\n' + JSON.stringify({ type: 'timer', id: 'pills', label: 'Pills', at, repeat: 'daily' }) + '\n```';
+    const message = h.chats.send({ conversationId: h.chat.id, body, authorId: 'ag_ava', authorKind: 'agent' });
+    const blocks = uiBlocksOf(body);
+    return h.tasks.ingestBlocks(message, blocks.map((entry) => entry.block), blocks.map((entry) => entry.index))[0];
+  };
+  const { id } = post('2027-01-10T09:00');
+  h.clock.set(time('2027-01-10', 9));
+  h.tasks.snooze(id, time('2027-01-10', 10));
+  post('2027-01-10T18:00');
+  h.clock.set(time('2027-01-10', 18));
+  h.tasks.finish(id, { status: 'done', summary: 'Done' }, HUMAN_ID);
+  assert.equal(h.tasks.get(id)!.at, time('2027-01-11', 18));
+});

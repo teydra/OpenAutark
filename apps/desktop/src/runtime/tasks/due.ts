@@ -170,7 +170,8 @@ export class TaskTimes implements ClockSource {
   private wake(task: Task, now: number): void {
     const zone = dayZone(this.s);
     const repeat = task.ledger.repeat;
-    const next = repeat ? nextRepeat(repeat, task.at!, now, zone) : undefined;
+    const from = task.ledger.repeatFrom ?? task.at!;
+    const next = repeat ? nextRepeat(repeat, from, Math.max(now, task.at!), zone) : undefined;
     const opens = task.status === 'waiting' && task.waitingOn?.on === 'outside';
     const again = repeat && next !== undefined
       ? ` It repeats ${repeatText(repeat)} (next: ${dueText(next, zone, now)}): I do this round and leave it open; tasks.update {repeat: ""} or dropping it ends it. Nothing new: I post nothing – its history keeps that I ran.` : '';
@@ -179,6 +180,7 @@ export class TaskTimes implements ClockSource {
       const row = this.t.mutate(task.id, (draft) => {
         draft.ledger = { ...draft.ledger, ringedAt: now, movedAt: now, ...(late.length ? { facts: [...(draft.ledger.facts ?? []), ...late].slice(-20) } : {}) };
         if (next !== undefined) draft.at = next;
+        if (repeat === 'monthly') draft.ledger.repeatFrom = from;
         if (opens) { draft.status = 'open'; delete draft.waitingOn; }
       });
       tell(this.s, ownerOf(task)!, { reason: 'schedule', taskId: task.id, key: `at:${task.id}`, note: `It is time for "${excerpt(task.title, 80)}" (${task.id}).${late.map((line) => ` ${line}`).join('')}${again}` });
