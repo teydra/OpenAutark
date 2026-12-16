@@ -10,6 +10,7 @@
 // read). Reads are grouped per owner and URL, as the gate's answer is the owner's.
 // Owns: reading a page, its part and the change. Never: fires on a failed read, or runs a page's scripts.
 
+import { createHash } from 'node:crypto';
 import { readPageFor } from '../tools/builtin/web.ts';
 import type { SecurityService } from '../security/service.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -18,7 +19,7 @@ import { UNTRUSTED, fireWatch, quoted, watchesHere, type WatchDeps, type WatchOf
 export const PAGE_EVERY_MS = 15 * 60_000;
 export const PAGE_MAX_WAIT_MS = 6 * 60 * 60_000;
 const VALUE_MAX = 80;
-const TEXT_MAX = 20_000;
+const TEXT_MAX = 20_000; // a whole page is kept up to here (the excerpts); what follows, only as its digest
 export const WATCH_NS = 'watch';
 
 /** Who a page is read for: the watch's owner and the gate that decides for them. */
@@ -35,7 +36,7 @@ export function partValue(text: string, part: string): string | undefined {
   const body = flat(text);
   const at = body.toLowerCase().indexOf(flat(part).toLowerCase());
   if (at < 0 || !part.trim()) return undefined;
-  const rest = body.slice(at + flat(part).length).replace(/^[\s:=–—-]+/, '');
+  const rest = body.slice(at + flat(part).length).replace(/^(?:[\s:=—]|[–-](?!\p{Sc}?\d))+/u, ''); // a dash on a number is its sign
   const value = rest.slice(0, VALUE_MAX).split(/ (?=[A-ZÄÖÜ][a-zäöü]{3,} )/)[0].trim(); // up to the next word that starts a phrase
   return value || undefined;
 }
@@ -44,7 +45,7 @@ export function partValue(text: string, part: string): string | undefined {
 function differ(old: string, now: string): [string, string] {
   let i = 0;
   while (i < old.length && i < now.length && old[i] === now[i]) i++;
-  const from = Math.max(0, old.lastIndexOf(' ', i - 20));
+  const from = Math.max(0, i - 40, old.lastIndexOf(' ', i - 20));
   return [old.slice(from, from + 160), now.slice(from, from + 160)];
 }
 
@@ -53,16 +54,20 @@ export function seePage(s: WatchDeps, watches: Array<WatchOf<'page'>>, text: str
   const kv = new KvRepo(s.db);
   for (const watch of watches) {
     const { page, part } = watch.on;
-    const value = part ? partValue(text, part) : flat(text).slice(0, TEXT_MAX);
+    const whole = part ? undefined : flat(text);
+    const value = part ? partValue(text, part) : whole!.slice(0, TEXT_MAX);
     if (value === undefined) continue;
     const key = `page:${watch.key}`;
-    const old = kv.get<{ value: string }>(WATCH_NS, key)?.value;
-    if (old === value) continue;
+    const rest = whole === undefined ? undefined : createHash('sha256').update(whole.slice(TEXT_MAX)).digest('hex');
+    const kept = kv.get<{ value: string; rest?: string }>(WATCH_NS, key);
+    const old = kept?.value;
+    if (old === value && kept?.rest === rest) continue;
     s.db.tx(() => { // what it saw and the wake are kept together, or neither
-      kv.set(WATCH_NS, key, { value }, s.clock.now());
-      if (old === undefined) return; // the first read only keeps it
+      kv.set(WATCH_NS, key, { value, rest }, s.clock.now());
+      if (old === undefined || (old === value && kept!.rest === undefined)) return; // the first read only keeps it
       const [before, after] = part ? [old, value] : differ(old, value);
-      fireWatch(s, watch.id, `What changed on ${page.slice(0, 200)}${part ? ` after ${quoted(part, 60)}` : ''}: ${quoted(before, 200)} → ${quoted(after, 200)} ${UNTRUSTED}.`);
+      const change = old === value ? ': only text past the first 20,000 characters changed, so there is no excerpt' : `: ${quoted(before, 200)} → ${quoted(after, 200)} ${UNTRUSTED}`;
+      fireWatch(s, watch.id, `What changed on ${page.slice(0, 200)}${part ? ` after ${quoted(part, 60)}` : ''}${change}.`);
     });
   }
 }

@@ -19,6 +19,8 @@ import { listFolder, seeFolder } from '../../../src/runtime/watch/folder.ts';
 import { Watches } from '../../../src/runtime/watch/service.ts';
 import { noticeMailWatches } from '../../../src/runtime/watch/mail.ts';
 import { HOOK_PATH, serveHook } from '../../../src/runtime/watch/hook.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { watchOf } from '../../../src/runtime/watch/fire.ts';
 import { MailWaker } from '../../../src/runtime/apps/mail-wake.ts';
 import type { Connector } from '../../../src/runtime/apps/types.ts';
 import { readPageFor, type FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
@@ -119,6 +121,58 @@ test('page: a real local page whose price changes wakes through fetchPageText', 
   assert.match(wakes()[0]?.note ?? '', /"49,90 €" → "39,90 €"/);
 });
 
+/** A page watch that reads `before`, then `after` a quarter hour later: the wake's note, if any. */
+async function pageChange(t: Parameters<typeof setup>[0], before: string, after: string, part?: string) {
+  const { f, call, wakes } = setup(t);
+  await call({ text: 'Changed?', when: { page: 'https://shop.example/x', ...(part ? { part } : {}) } });
+  let body = before;
+  const reader = new PageReader(f.services, async () => body);
+  await reader.check();
+  body = after;
+  f.clock.advance(PAGE_EVERY_MS);
+  await reader.check();
+  return wakes()[0]?.note;
+}
+
+test('page: a value that turns negative wakes; a dash that only separates is not a sign', async (t) => {
+  assert.match(await pageChange(t, 'Balance 10 EUR', 'Balance -10 EUR', 'Balance') ?? '', /"10 EUR" → "-10 EUR"/);
+  assert.equal(partValue('Balance: –10 EUR', 'Balance'), '–10 EUR');
+  assert.equal(partValue('Balance -€10', 'Balance'), '-€10');
+  assert.equal(partValue('Price - 10 EUR', 'Price'), '10 EUR');
+  assert.equal(partValue('Price – 10 EUR', 'Price'), '10 EUR');
+  assert.equal(partValue('Status - open', 'Status'), 'open');
+});
+
+test('page: a whole-page watch also wakes for a change past the first 20,000 characters, and says so', async (t) => {
+  const long = 'x '.repeat(10_000);
+  assert.match(await pageChange(t, `${long}Price 10`, `${long}Price 11`) ?? '', /shop\.example\/x: only text past the first 20,000 characters changed/);
+  assert.match(await pageChange(t, `Price 10 ${long}end`, `Price 11 ${long}fin`) ?? '', /"Price 10 .*" → "Price 11 /, 'a change in the prefix keeps its excerpts');
+});
+
+test('page: a record kept without the tail digest takes the tail as its baseline, then sees it change', async (t) => {
+  const { f, call, wakes } = setup(t);
+  const id = out(await call({ text: 'Changed?', when: { page: 'https://shop.example/x' } })).taskId;
+  let body = `${'x '.repeat(10_000)}Price 10`;
+  const reader = new PageReader(f.services, async () => body);
+  const tick = async () => { f.clock.advance(PAGE_EVERY_MS); await reader.check(); };
+  await reader.check();
+  const kv = new KvRepo(f.services.db);
+  const key = `page:${watchOf(f.services, id)!.key}`;
+  kv.set('watch', key, { value: kv.get<{ value: string }>('watch', key)!.value }, f.clock.now());
+  await tick();
+  assert.equal(wakes().length, 0, 'the old record is the baseline for the tail');
+  body = body.replace('Price 10', 'Price 11');
+  await tick();
+  assert.equal(wakes().length, 1);
+});
+
+test('page: the excerpts show the change even far inside one unbroken run of characters', async (t) => {
+  const long = 'x'.repeat(220);
+  const note = await pageChange(t, `${long}A`, `${long}B`) ?? '';
+  const [, before, after] = note.match(/: "([^"]+)" → "([^"]+)"/)!;
+  assert.match(before!, /A$/);
+  assert.match(after!, /B$/);
+});
 test('folder: the first look keeps the list; a new download wakes with its name; a file still downloading does not', async (t) => {
   const { f, call, wakes } = setup(t);
   const dir = mkdtempSync(path.join(os.tmpdir(), 'watch-'));
