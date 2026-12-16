@@ -2,7 +2,7 @@
 //  - a person's to-do pushes them once (all that fall due together in one notice, notify/due.ts; a timer in its own words; a
 //    day without a time at the start of that working day). It rings on one PC (companyHere), and after a start or a sleep it
 //    waits SETTLE_MS so that a stamp another PC set arrives first;
-//    An ask whose deadline it is takes its recommended option instead (16.12.2026, ring; a "Later" past it moves it, one before it only reminds);
+//    An ask whose deadline it is takes its recommended option instead (16.12.2026, ring; "Later" never goes past it – human.ts snooze – and before it only reminds);
 //  - a person's own appointment (calendar, not all day) joins the same notice SOON_MS before it starts, once per start (kv);
 //  - an agent's task wakes its owner on the PC the owner runs on. A repeating task (ledger.repeat) moves to its next time
 //    at once; a task that only waited for its time ('outside') opens.

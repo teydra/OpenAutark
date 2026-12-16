@@ -56,6 +56,22 @@ test('a task after two others waits; the first end shortens the wait, the last o
   assert.match(String(wakesOf(launch.id)[0]?.note ?? ''), /"Art".* is done/s);
 });
 
+test('a shortened wait names only what is still ahead and keeps when it began; a written reason stays', () => {
+  const { h, done } = setup();
+  const make = (title: string, dependsOn?: string[]) => h.tasks.create({ title, assigneeId: 'ag_tom', createdBy: HUMAN_ID, dependsOn });
+  const [copy, art, gone] = ['Copy', 'Art', 'Gone'].map((title) => make(title).id);
+  const print = make('Print', [copy, art, gone]).id;
+  const paint = make('Paint').id;
+  h.tasks.update(paint, { status: 'waiting', waitingOn: { on: 'task', ids: [copy, art], why: 'The colour' } }, 'ag_tom');
+  const since = h.tasks.get(print)!.waitingOn!.since;
+  h.clock.advance(60_000);
+  done(copy);
+  assert.deepEqual([h.tasks.get(print)!.waitingOn?.why, h.tasks.get(print)!.waitingOn?.since], ['After: Art, Gone', since]);
+  assert.equal(h.tasks.get(paint)!.waitingOn?.why, 'The colour');
+  h.tasks.remove(gone, HUMAN_ID);
+  assert.equal(h.tasks.get(print)!.waitingOn?.why, 'After: Art');
+});
+
 test('a wait on a task (tasks.update on: task) ends with that task like a dependency', () => {
   const { h, done } = setup();
   const ask = h.tasks.create({ title: 'Which colour?', assigneeKind: 'human', createdBy: 'ag_tom' });

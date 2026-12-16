@@ -46,7 +46,7 @@ export async function tick(task: Task): Promise<boolean> {
 /** "Later": the to-do's time moves to `until`. */
 export async function later(task: Task, until: number, label: string): Promise<void> {
   const view = await attempt(() => rpc.call('todos.snooze', { id: task.id, until }), "Couldn't move it");
-  if (view) { applyTask(view); pushToast({ title: `Later: ${label}` }, 3000); }
+  if (view) { applyTask(view); pushToast({ title: view.at === until ? `Later: ${label}` : 'Later: at its deadline' }, 3000); }
 }
 
 export async function stopRepeating(task: Task): Promise<void> {

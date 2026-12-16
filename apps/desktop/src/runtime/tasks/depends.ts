@@ -70,6 +70,7 @@ function unfinished(repo: Repo, ids: readonly string[]): Task[] {
 }
 
 const waitsOnTasks = (task: Pick<Task, 'status' | 'waitingOn'>): boolean => task.status === 'waiting' && task.waitingOn?.on === 'task';
+const afterWhy = (tasks: readonly Task[]): string => `After: ${tasks.map((task) => excerpt(task.title, 60)).join(', ')}`;
 
 /** Sets the list on a task about to be written: an open one waits while one is unfinished; a list with nothing left ends that wait. */
 export function applyDepends(repo: Repo, draft: Task, ids: readonly string[], now: number): void {
@@ -79,7 +80,7 @@ export function applyDepends(repo: Repo, draft: Task, ids: readonly string[], no
   if (left.length) {
     if (draft.status !== 'open' && !waitsOnTasks(draft)) return;
     draft.status = 'waiting';
-    draft.waitingOn = { on: 'task', ids: left.map((task) => task.id), why: `After: ${left.map((task) => excerpt(task.title, 60)).join(', ')}`, since: draft.waitingOn?.since ?? now };
+    draft.waitingOn = { on: 'task', ids: left.map((task) => task.id), why: afterWhy(left), since: draft.waitingOn?.since ?? now };
     return;
   }
   if (!waitsOnTasks(draft)) return;
@@ -128,7 +129,8 @@ function stepOn(t: TaskServiceImpl, id: string, ended: Task): Task | undefined {
   const left = unfinished(t.repo, [...new Set([...(task.dependsOn ?? []), ...(task.waitingOn!.ids ?? [])])]).filter((item) => item.id !== ended.id);
   const now = t.s.clock.now();
   if (left.length) {
-    t.emit(t.mutate(id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, ids: left.map((item) => item.id) }; }));
+    const relabel = task.waitingOn!.why?.startsWith('After: ') ? { why: afterWhy(left) } : {}; // a written reason stays
+    t.emit(t.mutate(id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, ids: left.map((item) => item.id), ...relabel }; }));
     return undefined;
   }
   const opened = t.mutate(id, (draft) => {

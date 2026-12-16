@@ -137,6 +137,29 @@ test('"Later" before the deadline reminds then, and the deadline still counts', 
   assert.deepEqual(h.tasks.get(id)!.result?.answer, { choice: 'Sectigo OV' });
 });
 
+test('"Later" past the deadline stops at it: the recommended option counts when the card says', async () => {
+  const h = setup();
+  const id = String((await h.ask()).data?.taskId);
+  const deadline = h.tasks.get(id)!.at!;
+  assert.equal(h.tasks.snooze(id, h.clock.now() + 3 * H).at, deadline, 'the answer says the time it really got');
+  assert.equal(h.tasks.get(id)!.widget?.deadline, new Date(deadline).toISOString());
+  h.clock.advance(2 * H);
+  h.run();
+  assert.deepEqual(h.tasks.get(id)!.result?.answer, { choice: 'Sectigo OV' });
+});
+
+test('"Later" on an overdue ask not handled yet does not postpone it; a choice without a deadline moves as asked', async () => {
+  const h = setup();
+  const id = String((await h.ask()).data?.taskId);
+  const open = h.tasks.create({ title: 'Which colour?', assigneeKind: 'human', createdBy: 'ag_tom', widget: { type: 'choice', question: 'Which colour?', options: [{ label: 'Red', value: 'Red', recommended: true }] } }).id;
+  h.clock.advance(3 * H);
+  h.tasks.snooze(id, h.clock.now() + H);
+  assert.equal(h.tasks.snooze(open, h.clock.now() + 24 * H).at, h.clock.now() + 24 * H);
+  h.run();
+  assert.equal(h.tasks.get(id)!.status, 'done');
+  assert.equal(h.tasks.get(open)!.status, 'open');
+});
+
 test('the PC slept through the reminder and the deadline: the recommended option still counts', async () => {
   const h = setup();
   const id = String((await h.ask()).data?.taskId);
