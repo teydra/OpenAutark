@@ -168,6 +168,19 @@ export class WakeQueueImpl implements WakeQueue {
     return removed;
   }
 
+  /** Hands the unclaimed wake of `agentId` under `coalesceKey` to `to`, note and due time kept (merged into theirs). */
+  moveKey(agentId: string, coalesceKey: string, to: string): void {
+    const id = coalesceId(agentId, coalesceKey);
+    const row = this.db.get<Row>('SELECT * FROM wakes WHERE id = ? AND claimed_at IS NULL', [id]);
+    if (!row) return;
+    this.db.tx(() => {
+      this.deleteWakes('id = ?', [id]);
+      this.upsert(coalesceId(to, coalesceKey), { ...toWake(row), agentId: to });
+    });
+    this.changed(agentId);
+    this.changed(to, Number(row.due_at));
+  }
+
   /** Cancels unclaimed wakes of any agent for a task (task finished/removed). */
   cancelTask(taskId: string, reasons?: WakeReason[]): void {
     const rows = this.db.all<Row>(
