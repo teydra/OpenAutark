@@ -85,8 +85,13 @@ export async function placeFile(part: string, dir: string, name: string): Promis
     const target = candidate(dir, name, n, false);
     let handle;
     try { handle = await open(target, 'wx'); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue; throw error; }
-    await handle.close();
-    await rename(part, target); // over the empty file just made for it
+    try {
+      await handle.close();
+      await rename(part, target); // over the empty file just made for it
+    } catch (error) {
+      if ((await stat(target).catch(() => undefined))?.size === 0) await rm(target, { force: true }).catch(() => undefined);
+      throw error;
+    }
     return target;
   }
 }

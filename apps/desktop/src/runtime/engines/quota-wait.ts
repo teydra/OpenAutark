@@ -10,6 +10,7 @@
 
 import { ERR } from './shared.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
+import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -50,15 +51,8 @@ function duration(text: string): number | undefined {
 
 /** The next midnight in America/Los_Angeles after `now` (Google's daily quota reset); a day later when the clock cannot tell. */
 export function nextPacificMidnight(now: number): number {
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
-    }).formatToParts(new Date(now));
-    const part = (type: string) => Number(parts.find((entry) => entry.type === type)?.value);
-    const elapsed = ((part('hour') * 60 + part('minute')) * 60 + part('second')) * 1000 + (now % 1000);
-    if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed < DAY_MS) return now - elapsed + DAY_MS;
-  } catch { /* no time zone data */ }
-  return now + DAY_MS;
+  const zone = 'America/Los_Angeles';
+  try { return wallTime(addDays(wallOf(now, zone).date, 1), 0, zone); } catch { return now + DAY_MS; }
 }
 
 /** What a provider's limit text says about its quota; `waitMs` undefined when it gives no time and is not daily. */
