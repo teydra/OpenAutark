@@ -13,12 +13,19 @@
 import type { Lease, Supervisor } from '../../system/supervisor.ts';
 import type { WorkforceErrorData } from '../../../shared/errors.ts';
 import type { EngineEvent } from '../types.ts';
-import { idleShutdown, readJsonLines, isRecord } from '../shared.ts';
+import { idleShutdown, letGo, readJsonLines, isRecord } from '../shared.ts';
 import type { IdleStop } from '../../../shared/flow/lazy.ts';
 import { ClaudeStreamParser } from './stream.ts';
 
 /** A stopped line's process gets this long to answer the interrupt before it is let go. */
 export const STOP_MS = 3000;
+/** A Stop inside a Claude Code process (kept here and turns.ts): the CLI is asked to interrupt; `letGo` runs if it has not answered within STOP_MS. */
+export function interrupt(lease: Lease, letGo: () => void): ReturnType<typeof setTimeout> {
+  try { lease.child.stdin?.write(`${JSON.stringify({ type: 'control_request', request_id: 'interrupt', request: { subtype: 'interrupt' } })}\n`); } catch { /* gone */ }
+  const timer = setTimeout(letGo, STOP_MS);
+  timer.unref?.();
+  return timer;
+}
 /** A kept process nobody spoke to for this long is closed (the call's end normally closes it first). */
 export const IDLE_MS = 10 * 60_000;
 /**
@@ -147,9 +154,7 @@ export class ClaudeKept {
     const finished = new Promise<void>((resolve) => { proc.line = { parser, done: resolve }; });
     const onAbort = () => {
       interrupted = true;
-      try { proc.lease.child.stdin?.write(`${JSON.stringify({ type: 'control_request', request_id: 'interrupt', request: { subtype: 'interrupt' } })}\n`); } catch { /* gone */ }
-      stopTimer = setTimeout(() => { this.close(proc.ref); proc.line?.done(); }, STOP_MS);
-      stopTimer.unref?.();
+      stopTimer = interrupt(proc.lease, () => { this.close(proc.ref); proc.line?.done(); });
     };
     signal.addEventListener('abort', onAbort, { once: true });
     try {
@@ -174,8 +179,7 @@ export class ClaudeKept {
   private end(proc: Proc): void {
     proc.dead = true;
     proc.idle.clear();
-    try { proc.lease.child.stdin?.end(); } catch { /* gone */ }
-    void proc.lease.releaseAfter(this.deps.graceMs);
+    void letGo(proc.lease, this.deps.graceMs);
     proc.line?.done();
   }
 }

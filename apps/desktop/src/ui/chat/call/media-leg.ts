@@ -29,7 +29,7 @@ import { meterLevel, rms } from '../../lib/pcm.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { audioChoice, devices, inputConstraints, rememberAudio } from './audio-devices.ts';
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
-import { Mouths } from './mouth-leg.ts';
+import { closePeer, Mouths, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
 import type { VoiceTap } from './voice-out.ts';
 
@@ -198,8 +198,7 @@ export class MediaLeg {
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } }
     this.mouths.closeAll();
     this.tap?.off();
-    try { this.channel?.close(); } catch { /* closed */ }
-    try { this.pc?.close(); } catch { /* closed */ }
+    closePeer(this.pc, this.channel);
     this.release();
     micMeter.clear();
     playMeter.clear();
@@ -235,19 +234,14 @@ export class MediaLeg {
       pc.onconnectionstatechange = () => { if (this.pc === pc) this.state(pc.connectionState); };
       const sdp = await this.offerSdp(pc);
       const answer = await this.deps.call('calls.voiceOffer', { callId: this.callId, sdp, renew: true });
-      if (this.closed || this.hung) { pc.close(); return; } // hung up meanwhile: the old connection takes the last words
+      if (this.closed || this.hung) { closePeer(pc, channel); return; } // hung up meanwhile: the old connection takes the last words
       await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
-      const old = this.pc;
-      const oldChannel = this.channel;
-      old.onconnectionstatechange = null; // its close is no lost voice
-      old.ontrack = null;
+      closePeer(this.pc, this.channel);
       this.pc = pc;
       this.channel = channel;
       this.connected = pc.connectionState === 'connected';
-      try { oldChannel?.close(); } catch { /* closed */ }
-      try { old.close(); } catch { /* closed */ }
     } catch {
-      try { pc.close(); } catch { /* closed */ }
+      closePeer(pc);
     } finally {
       this.renewing = false;
     }
@@ -274,7 +268,7 @@ export class MediaLeg {
   private release(): void {
     for (const track of this.stream?.getTracks() ?? []) track.stop();
     this.stream = null;
-    if (this.audio) { this.audio.pause(); this.audio.srcObject = null; }
+    silence(this.audio);
   }
 
   private async sink(output: string): Promise<void> {
