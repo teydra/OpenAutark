@@ -6,6 +6,7 @@
 // Owns: those mappings. Never: calls tools or decides what is offered.
 
 import type { ToolOutput, ToolSpec } from '../tools/types.ts';
+import { WHOLE_CHARS } from '../tools/outputs.ts';
 import { isRecord } from './jsonrpc.ts';
 import { mcpWireName } from './names.ts';
 
@@ -14,7 +15,13 @@ export interface McpTool {
   title: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  _meta: { 'anthropic/maxResultSizeChars': number };
 }
+
+/** Claude Code stores an MCP text result past 50,000 characters in a file unless the tool raises that bound
+ *  (code.claude.com/docs/en/mcp "Raise the limit for a specific tool", ceiling 500,000; read 16.12.2026). Our own cut
+ *  (tools/outputs.ts) keeps every result under WHOLE_CHARS and a label, so twice that never lets a result we send whole be cut. */
+export const RESULT_CHARS = 2 * WHOLE_CHARS;
 
 export type McpContent =
   | { type: 'text'; text: string }
@@ -34,7 +41,7 @@ export function objectSchema(schema: Record<string, unknown> | undefined): Recor
 }
 
 export function toMcpTool(spec: ToolSpec): McpTool {
-  return { name: mcpWireName(spec.name), title: spec.name, description: spec.description, inputSchema: objectSchema(spec.inputSchema) };
+  return { name: mcpWireName(spec.name), title: spec.name, description: spec.description, inputSchema: objectSchema(spec.inputSchema), _meta: { 'anthropic/maxResultSizeChars': RESULT_CHARS } };
 }
 
 /**
