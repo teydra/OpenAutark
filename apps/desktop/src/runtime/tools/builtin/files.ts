@@ -47,6 +47,17 @@ const PATH = { type: 'string', minLength: 1, maxLength: 1024 };
 /** Entries one files.list answer shows; the rest is counted in its last line. */
 export const LIST_ENTRIES = 500;
 const outside = () => new WorkforceError('forbidden', 'Path is outside the folder.');
+const notUtf8 = (file: string) => `${file} is not UTF-8 text (an older code page such as Windows-1252, UTF-16 or binary). I read and change it with a shell command that keeps its encoding – files.write would lose its characters.`;
+
+/** 16.12.2026: where old would match if spaces at the start and end of each line did not count – those real lines, numbered. Never applied. */
+function nearMatch(body: string, old: string): string {
+  const lines = body.split(/\r?\n/);
+  const want = old.trim().split(/\r?\n/).map((line) => line.trim());
+  const hits = lines.flatMap((_, i) => (want.every((line, j) => lines[i + j]?.trim() === line) ? [i] : []));
+  if (hits.length !== 1) return '';
+  const at = hits[0]!;
+  return ` Only spaces differ from ${want.length > 1 ? `lines ${at + 1}-${at + want.length}` : `line ${at + 1}`}, which read (number: line):\n${lines.slice(at, at + want.length).map((line, j) => `${at + j + 1}: ${line}`).join('\n')}`;
+}
 
 /** A path as given: relative to the workspace, or absolute anywhere on this PC. */
 export function resolvePath(ctx: Pick<ToolContext, 'services'>, given: string | undefined): string {
@@ -239,7 +250,8 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       try {
         const buffer = Buffer.alloc(Math.min(limit, info.size));
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-        body = buffer.subarray(0, bytesRead).toString('utf8');
+        // 16.12.2026: other bytes are refused, not handed back garbled (written back they would be lost); a character cut at the window's end is left out
+        try { body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, bytesRead), { stream: bytesRead < info.size }); } catch { return failure(notUtf8(file)); }
       } finally { await handle.close(); }
       return { ...text(lineWindow(body, args, { size: info.size, readBytes: Math.min(limit, info.size) })) };
     },
@@ -276,34 +288,47 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
   });
 
   // 16.12.2026: one exact text changed in place, so an engine without its own edit tool need not rewrite a whole file.
-  const editFileTool = defineTool<{ path: string; old: string; new: string; all?: boolean }>({
+  type Change = { old: string; new: string; all?: boolean };
+  const CHANGE = { old: { type: 'string', minLength: 1 }, new: { type: 'string' }, all: { type: 'boolean', description: 'Replace every occurrence.' } };
+  const editFileTool = defineTool<{ path: string; old?: string; new?: string; all?: boolean; edits?: Change[] }>({
     name: 'files.edit',
-    description: 'Replaces an exact text in a file anywhere on this PC. old must appear exactly once, else nothing changes and the answer says how often it was found; with all every occurrence is replaced. The file keeps its line endings.',
+    description: 'Replaces an exact text in a file anywhere on this PC. old must appear exactly once, else nothing changes and the answer says how often it was found; with all every occurrence is replaced. Several changes go as edits, applied in order; if one fails, nothing is written. The file keeps its line endings.',
     inputSchema: {
       type: 'object',
-      properties: { path: PATH, old: { type: 'string', minLength: 1 }, new: { type: 'string' }, all: { type: 'boolean', description: 'Replace every occurrence.' } },
-      required: ['path', 'old', 'new'], additionalProperties: false,
+      properties: { path: PATH, ...CHANGE, edits: { type: 'array', minItems: 1, maxItems: 100, description: 'Instead of old/new: several changes, in order.', items: { type: 'object', properties: CHANGE, required: ['old', 'new'], additionalProperties: false } } },
+      required: ['path'], additionalProperties: false,
     },
     category: 'write_local',
     needs: { gate: 'write', files: ['path'] },
     describe: (args) => ({ summary: `Edit ${args.path}`, external: false }),
     async run(args, ctx) {
-      if (args.old === args.new) return failure('No change: old and new are the same.');
+      const changes = args.edits ?? [{ old: args.old!, new: args.new!, all: args.all }];
+      if (changes.some((change) => typeof change.old !== 'string' || typeof change.new !== 'string')) return failure('No change: I give old and new, or edits.');
       const file = resolvePath(ctx, args.path);
       const raw = await readFile(file).catch(() => undefined);
       if (!raw) return failure(await missText(ctx, args.path, file));
       const before = raw.toString('utf8'); // a BOM stays as U+FEFF and is written back
-      if (!Buffer.from(before, 'utf8').equals(raw)) return failure(`No change: ${file} is not UTF-8 text; I use files.write for it.`);
-      let [old, next] = [args.old, args.new];
-      const count = (find: string) => before.split(find).length - 1;
-      if (!count(old) && before.includes('\r\n')) [old, next] = [old, next].map((part) => part.replace(/\r?\n/g, '\r\n')) as [string, string]; // a CRLF file
-      const found = count(old);
-      if (!found) return failure(`No change: old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.`);
-      if (found > 1 && !args.all) return failure(`No change: old was found ${found} times in ${file}. I give a longer old that appears once, or all: true.`);
+      if (!Buffer.from(before, 'utf8').equals(raw)) return failure(`No change: ${notUtf8(file)}`);
+      const crlf = before.includes('\r\n');
+      let after = before;
+      let replaced = 0;
+      for (const [i, change] of changes.entries()) { // all on the text in memory, written once: one failure writes nothing
+        const which = args.edits && changes.length > 1 ? `edit ${i + 1} of ${changes.length}: ` : '';
+        if (change.old === change.new) return failure(`No change: ${which}old and new are the same.`);
+        const count = (find: string) => after.split(find).length - 1;
+        let old = change.old;
+        const next = crlf ? change.new.replace(/\r?\n/g, '\r\n') : change.new; // a CRLF file gets CRLF in every new line
+        if (!count(old) && crlf) old = old.replace(/\r?\n/g, '\r\n');
+        const found = count(old);
+        if (!found) return failure(`No change: ${which}old was not found in ${file}. I read the file and copy old exactly, spaces and line breaks included.${nearMatch(after, change.old)}`);
+        if (found > 1 && !change.all) return failure(`No change: ${which}old was found ${found} times in ${file}. I give a longer old that appears once, or all: true.`);
+        after = after.split(old).join(next);
+        replaced += found;
+      }
       let kept: string | undefined; // the version before, for files.undo – as files.write
       try { kept = await keepOld(ctx.services.paths.data, ctx.taskId, file, refusalOf(file, zonesFor(ctx))); } catch (error) { kept = `No undo copy of ${file}: ${String(error)}.`; }
-      await writeFile(file, before.split(old).join(next), 'utf8');
-      return { ...json({ ok: true, path: file, replaced: found, ...(kept ? { undo: kept } : {}) }) };
+      await writeFile(file, after, 'utf8');
+      return { ...json({ ok: true, path: file, replaced, ...(kept ? { undo: kept } : {}) }) };
     },
   });
 
