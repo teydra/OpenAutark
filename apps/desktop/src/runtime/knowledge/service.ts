@@ -118,6 +118,7 @@ export class KnowledgeStore implements KnowledgeService {
     const rel = input.path ? this.tree.fileRel(input.path) : this.tree.slot(this.tree.rel(input.folder ?? 'company'), title);
     if (input.pinned !== undefined) this.pinTarget(rel, input.pinned); // before anything is written
     const old = this.tree.read(rel);
+    if (!old && /(^|\/)[._]/.test(rel)) throw new WorkforceError('bad_request', `Names starting with "_" or "." are reserved: search never sees a note in ${rel}. Choose another folder or file name. Nothing was changed.`);
     const description = input.description === undefined ? old?.description : this.redact(input.description.replace(/\s+/g, ' ').trim()) || undefined;
     const kind = input.kind ?? old?.kind;
     const tags = input.tags ?? old?.tags;
