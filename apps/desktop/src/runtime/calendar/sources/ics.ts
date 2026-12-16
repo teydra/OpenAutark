@@ -106,7 +106,7 @@ function joinUrlOf(event: IcsEvent): string | undefined {
 }
 
 /** What the event says about the meeting (only present fields) and, when `me` is known, whether the person declined it. */
-function meetingOf(event: IcsEvent, me: string | undefined): { meeting?: MeetingInfo; declined: boolean } {
+export function meetingOf(event: IcsEvent, me: string | undefined): { meeting?: MeetingInfo; declined: boolean } {
   const meeting: MeetingInfo = {};
   const limits = MEETING_LIMITS;
   if (event.location) meeting.location = event.location.slice(0, limits.location);
