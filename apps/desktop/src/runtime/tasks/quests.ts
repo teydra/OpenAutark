@@ -24,14 +24,14 @@ export function makeQuest(t: TaskServiceImpl, task: Task): void {
   if (task.kind !== 'quest') t.mutate(task.id, (draft) => { draft.kind = 'quest'; });
 }
 
-/** The checks of a move into the quest `parentId` (null: out of its quest); throws when it cannot be. */
+/** The checks of a move into the quest or top-level to-do `parentId` (null: out of its quest); throws when it cannot be. */
 export function checkMove(t: TaskServiceImpl, task: Task, parentId: string | null): void {
   if (parentId === null) return;
   if (task.kind === 'quest') throw new WorkforceError('bad_request', 'A quest never sits in another quest.', { details: { taskId: task.id } });
   if (parentId === task.id) throw new WorkforceError('bad_request', 'A to-do cannot go into itself.', { details: { taskId: task.id } });
   const quest = t.repo.get(parentId);
   if (!quest) throw new WorkforceError('not_found', 'Quest not found.', { details: { taskId: parentId } });
-  if (quest.kind !== 'quest') throw new WorkforceError('bad_request', 'That is a to-do, not a quest.', { details: { taskId: parentId } });
+  if (quest.kind !== 'quest' && quest.parentId) throw new WorkforceError('bad_request', 'That is a to-do, not a quest.', { details: { taskId: parentId } });
   if (isFinished(quest.status)) throw new WorkforceError('conflict', 'That quest is closed; reopen it first.', { details: { taskId: parentId } });
 }
 

@@ -39,13 +39,16 @@ test('one level: a to-do under a to-do goes into its quest; a top-level to-do th
   assert.deepEqual(h.tasks.get(h.quest.id)!.steps.map((step) => step.title), ['Buy the certificate', 'Pay the invoice']);
 });
 
-test('a to-do moves into an open quest and out again; never into a to-do or a closed quest', () => {
+test('a to-do moves into an open quest or a top-level to-do and out again; never under a to-do of a quest or into a closed quest', () => {
   const h = setup();
   const loose = h.tasks.create({ title: 'Send the VAT invoice', assigneeKind: 'human', createdBy: HUMAN_ID });
   assert.equal(h.tasks.update(loose.id, { parentId: h.quest.id }, HUMAN_ID).parentId, h.quest.id);
   assert.equal(h.tasks.update(loose.id, { parentId: null }, HUMAN_ID).parentId, undefined);
-  const other = h.tasks.create({ title: 'Other', assigneeKind: 'human', createdBy: HUMAN_ID });
-  assert.equal(h.code(() => h.tasks.update(loose.id, { parentId: other.id }, HUMAN_ID)), 'bad_request');
+  const inner = h.todo('Inner');
+  assert.equal(h.code(() => h.tasks.update(loose.id, { parentId: inner.id }, HUMAN_ID)), 'bad_request');
+  const lone = h.tasks.create({ title: 'Other', assigneeKind: 'human', createdBy: HUMAN_ID });
+  assert.equal(h.tasks.update(loose.id, { parentId: lone.id }, HUMAN_ID).parentId, lone.id);
+  assert.equal(h.tasks.get(lone.id)!.kind, 'quest');
   h.tasks.finish(h.quest.id, { status: 'dropped', summary: 'Not needed' }, HUMAN_ID);
   assert.equal(h.code(() => h.tasks.update(loose.id, { parentId: h.quest.id }, HUMAN_ID)), 'conflict');
   assert.equal(h.code(() => h.tasks.create({ title: 'Late', parentId: h.quest.id, createdBy: HUMAN_ID })), 'conflict');

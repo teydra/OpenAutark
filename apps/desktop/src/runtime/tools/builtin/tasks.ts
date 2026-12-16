@@ -320,11 +320,7 @@ const updateTool = defineTool<UpdateArgs>({
       dependsOn: args.after,
     }), ...(args.fact?.trim() ? { fact: args.fact } : {}) };
     if (args.minutes === undefined && time.day && current.minutes !== undefined) patch.minutes = null; // the length went with the clock time the day replaces
-    if (args.quest !== undefined) {
-      const target = into ? ctx.services.tasks.get(into) : undefined;
-      if (target && target.kind !== 'quest') ctx.services.tasks.update(target.id, { kind: 'quest' }, ctx.agent.id); // a lone to-do named as the place becomes a quest, as on add
-      patch.parentId = into ?? null;
-    }
+    if (args.quest !== undefined) patch.parentId = into ?? null;
     if (args.waiting !== undefined) {
       const wait = waitOf(ctx, args.waiting);
       if (typeof wait === 'string') return failure(wait);
