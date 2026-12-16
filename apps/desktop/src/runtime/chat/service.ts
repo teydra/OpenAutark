@@ -39,6 +39,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { deriveTitle, excerpt, findMentions } from '../../shared/text/chat-names.ts';
 import { matchesQuery } from '../../shared/text/normalize.ts';
+import { memberName } from './titles.ts';
 import type { ChatService, RunInitiatorEvidence, RuntimeServices, WakeInitiatorEvidence } from '../contracts.ts';
 import type {
   Conversation, ConversationSettings, ConversationSummary, Member, Message, StatusLine,
@@ -97,7 +98,7 @@ export class ChatServiceImpl implements ChatService {
     if (!options.includeHidden) rows = rows.filter(row => !isHidden(row));
     if (options.search?.trim()) {
       const query = options.search;
-      rows = rows.filter(row => matchesQuery([row.title, ...row.members.map(m => this.nameOf(m.memberId))].join(' '), query));
+      rows = rows.filter(row => matchesQuery([row.title, ...row.members.flatMap(m => [this.nameOf(m.memberId), memberName(this.s, m.memberId)])].join(' '), query)); // as the title shows them: the owner by name, not only 'You'
     }
     return rows;
   }

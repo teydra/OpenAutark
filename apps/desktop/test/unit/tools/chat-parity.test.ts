@@ -168,3 +168,24 @@ test('round 39 C, D, E: chat.read from a date is the person\'s day, keeps to bef
   for (let i = 0; i < 2; i++) h.chats.send({ conversationId: chat.id, body: 'x'.repeat(6500), authorId: HUMAN_ID, authorKind: 'human', kind: 'text' });
   assert.deepEqual(await seqs({ afterSeq: 3, beforeSeq: 6 }), [4]);
 });
+
+test('chat.list search finds a chat by the name its title shows: the owner by the profile name, "You" still', async () => {
+  const h = setup();
+  const room = (await h.run('chat.direct', { with: HUMAN_ID, topic: 'Orchard' })).data!.chatId as string;
+  const found = async (search: string) => ((await h.run('chat.list', { search })).data as unknown as Array<{ id: string; title: string }>).find((item) => item.id === room)?.title;
+  for (const search of ['Sam', 'Sam Orchard', 'You', 'Orchard']) assert.equal(await found(search), 'Sam · Orchard', search);
+});
+
+test('chat.search names the files of a hit: the matching name first, a long list counted, a line of files only keeps its label', async () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  const file = (name: string, n: number) => ({ name, fileId: `file_${n}`, mime: 'application/pdf', size: 10 });
+  const post = (body: string, attachments: ReturnType<typeof file>[]) => h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body, attachments });
+  post('see attached', [file('Tariff.pdf', 1)]);
+  post('', [...Array.from({ length: 7 }, (_, i) => file(`scan${i}.pdf`, i + 10)), file('Invoice.pdf', 2)]);
+  const search = async (query: string) => (await h.run('chat.search', { query }, h.ctx('ag_ava', chat.id))).text;
+  assert.match(await search('Tariff'), /#1\] see attached\n\[files: Tariff\.pdf \(file_1\)\]$/);
+  const many = await search('Invoice');
+  assert.match(many, /^\[[^\]]* · Sam[^\]]*#2\] \(file\)\n\[files: Invoice\.pdf \(file_2\), scan0\.pdf \(file_10\), .*\] \+3 more$/);
+  assert.ok(!many.includes('scan6'), many);
+});
