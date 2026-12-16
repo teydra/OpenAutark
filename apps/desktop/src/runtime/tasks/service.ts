@@ -31,7 +31,7 @@ import { createTask, type CreateOptions } from './create.ts';
 import { taskViews } from './views.ts';
 import { RunCostRepo } from '../store/run-cost.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
-import { applyDepends, checkDepends, checkLoop, comesAfter } from './depends.ts';
+import { applyDepends, checkDepends, checkLoop, comesAfter, endPause } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
 import { giveTask, receiverOf, type GiveInput } from './give.ts';
 import { recordChange } from './changes.ts';
@@ -197,8 +197,7 @@ export class TaskServiceImpl implements TaskService {
         draft.waitingOn = { ...wait, since: same ? current.waitingOn!.since : now }; // a refreshed wait keeps when it began
         moved = true;
       } else if (patch.status === 'open' && current.status !== 'open') {
-        draft.status = 'open';
-        delete draft.waitingOn;
+        endPause(this.repo, draft, now); // open again – a Stop ends as with resume(): what it waited on still holds
         delete draft.completedAt;
         if (isFinished(current.status)) delete draft.result; // open again claims no result; thread and change log keep it
         if (isFinished(current.status)) draft.ledger = { ...draft.ledger, facts: [...(draft.ledger.facts ?? []), `Reopened by ${nameOf(this.s, by)}.`].slice(-20) };
