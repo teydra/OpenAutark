@@ -424,7 +424,11 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   let bubbleHomeAt: { x: number; y: number } | null = null; // 15.12.2026: the rail icon's middle in the page (IPC.bubbleHome)
   let floatBar: ReturnType<typeof startFloatBar> | null = null; let bubbleLock: BubbleLock | null = null; // one per person on this PC: the first ready company that gets the lock (bubble-owner.ts; never a test profile: its global shortcut, one window); after the main page (background: at once); a later owner's page hears it through IPC.bubbleState
   function startFloat(): void { // no lock address (not Windows, Linux or macOS) or a macOS file system without locks: the first company alone as before (bubble-owner.ts)
-    if (testMode || bubbleLock || wayland) return; // Wayland: no bubble, no Ctrl+Alt+N, no tray entry (bubble-owner.ts runsOnWayland)
+    // Wayland: no bubble, no Ctrl+Alt+N, no tray entry (bubble-owner.ts runsOnWayland). A test profile keeps it closed –
+    // its global shortcut and its one window would reach the person's own Autark – unless that test asks for it itself.
+    // A test that asks for it opens the bubble window alone – never the lock, which belongs to the person's own Autark.
+    if (testMode) { if (process.env.WORKFORCE_TEST_BUBBLE === '1' && !wayland) openFloat(); return; }
+    if (bubbleLock || wayland) return;
     const address = bubbleLockAddress({ platform, home: os.homedir(), product: productName, packaged: app.isPackaged });
     if (!address) { if (!company) openFloat(); return; }
     bubbleLock = holdBubbleLock({ address, onOwn: openFloat, onUnsupported: () => { if (!company) openFloat(); }, onLose: closeFloat, log: line => log.line(line) });
