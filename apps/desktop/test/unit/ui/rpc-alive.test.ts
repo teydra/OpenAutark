@@ -177,8 +177,9 @@ test('one health entry: pull-down then resume give one reopen; on a live socket 
   const { rpc, fire, opened } = await page(t);
   let reloads = 0;
   rpc.onOpen(() => { reloads += 1; });
-  rpc.refresh(); // a pull starts over…
-  fire('visibilitychange'); fire('online'); // …and a resume leaves that young attempt alone
+  last().onclose!({ code: 1006 }); // the start's attempt failed: the next waits a step
+  await flush();
+  fire('visibilitychange'); rpc.refresh(); fire('online'); // a resume connects now; the pull and the rest leave that young attempt alone
   assert.equal(FakeSocket.all.length, 2, 'one reopen');
   const socket = await opened();
   fire('pageshow'); rpc.refresh(); fire('online');
