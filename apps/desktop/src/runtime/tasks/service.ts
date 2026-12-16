@@ -224,7 +224,7 @@ export class TaskServiceImpl implements TaskService {
       if (quest && current.parentId !== task.parentId) { const fresh = this.repo.get(quest); if (fresh) this.emit(fresh); }
     }
     this.life.changed(current, task, by);
-    return view;
+    return task.kind === 'quest' && isFinished(current.status) ? this.views([this.require(id)])[0] : view; // its to-dos reopened after `view`
   }
 
   /**
@@ -271,7 +271,7 @@ export class TaskServiceImpl implements TaskService {
     });
     const view = this.emit(task);
     this.life.finished(task, by, before);
-    return view;
+    return task.kind === 'quest' ? this.views([this.require(id)])[0] : view; // its to-dos ended after `view`
   }
 
   /**
