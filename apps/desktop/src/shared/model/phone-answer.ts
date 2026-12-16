@@ -38,10 +38,6 @@ export interface PhoneAnswerSettings {
   port?: number;
 }
 
-/** The fields the person's setup gives (the skill fills these), and the ones Autark makes. */
-export const PHONE_INPUT_FIELDS = ['provider', 'receivingNumber', 'accountSid', 'authTokenRef', 'publicUrl', 'agentId', 'hours', 'language', 'answer'] as const;
-export const PHONE_GENERATED_FIELDS = ['routeId', 'port'] as const;
-
 export const E164 = /^\+[1-9]\d{6,14}$/;
 export const TWILIO_ACCOUNT_SID = /^AC[0-9a-fA-F]{32}$/;
 export const ROUTE_ID = /^[A-Za-z0-9_-]{22}$/;

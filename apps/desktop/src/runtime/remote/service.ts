@@ -48,6 +48,7 @@ export interface RemoteDeps {
   joinedCompany?(company: string, person?: string): void;
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(input: NewPerson): string;
+  joinedPc?(personId: string, device: { id: string; name: string }): void;
   /** Stores an accepted phone (pwa/service.ts pairPhone; P8: no token). */
   addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string };
   /** Older rows of a phone with this name that its pairing could replace (pwa/service.ts twinsOf; main 9b75c069). */
@@ -108,7 +109,7 @@ export class RemoteService {
       link: (accepted) => acceptDevice({
         db: deps.db, log: deps.log, company: deps.company, numbers,
         addPc: (info, row) => { deps.mesh.add(info, { side: 'inviter', ...row }); },
-        ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}),
+        ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}), ...(deps.joinedPc ? { joinedPc: deps.joinedPc } : {}),
         companyName: () => deps.companyName(), ...(deps.linked ? { linked: deps.linked } : {}),
       }, accepted),
       shown: (view) => deps.notify?.(view),

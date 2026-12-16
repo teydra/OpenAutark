@@ -7,8 +7,6 @@
 
 import { normalHost } from '../browser/hosts.ts';
 
-export type SiteScope = 'website' | 'app';
-
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 
 /** 'https://www.GitHub.com/feed', 'www.github.com:443' or 'github.com/x' → 'github.com'; undefined without a host. */
@@ -34,9 +32,4 @@ export function normalScopeId(scope: string, scopeId: string | undefined): strin
   if (scope === 'website') return websiteId(scopeId);
   if (scope === 'app') return appId(scopeId);
   return scopeId;
-}
-
-/** What a website or app scope id must look like (refusals of save and remember). */
-export function scopeIdHint(scope: SiteScope): string {
-  return scope === 'website' ? "the site's host (e.g. github.com) or a page URL" : "the app's process name (e.g. excel)";
 }

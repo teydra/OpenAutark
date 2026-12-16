@@ -93,7 +93,7 @@ function parts(fail: ReadonlySet<string> = new Set()) {
   };
   const core = {
     services: {
-      accounts: { dispose: later('accounts.dispose') }, apps: { stop: later('apps.stop') }, db: { close: sync('db.close') },
+      paths: { temp: path.join(import.meta.dirname, 'no-such-tmp') }, accounts: { dispose: later('accounts.dispose') }, apps: { stop: later('apps.stop') }, db: { close: sync('db.close') },
       dataLifecycle: { stop: sync('dataLifecycle.stop') }, rootWatcher: { stop: sync('rootWatcher.stop') },
     },
     dispatcher: { stop: later('dispatcher.stop') },

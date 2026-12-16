@@ -36,8 +36,6 @@ export const ORIGINS = {
 
 /** The source key of a connected app ('app:<appId>'). */
 export const appSource = (appId: string): string => `app:${appId}`;
-/** The source key of a schedule ('schedule:<id>'). */
-export const scheduleSource = (scheduleId: string): string => `schedule:${scheduleId}`;
 
 /** Longest stored label; longer labels are cut (labels are UI lines, not content). */
 export const ORIGIN_LABEL_MAX = 120;

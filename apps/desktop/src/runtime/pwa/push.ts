@@ -99,14 +99,6 @@ interface SubscriptionRow { id: string; endpoint: string; data: string; device_i
 /** Kinds pushed with Urgency high (the push service delivers them at once, also to a dozing phone). */
 const URGENT: ReadonlySet<PushMessage['kind']> = new Set<PushMessage['kind']>(['important', 'todo', 'blocker']);
 
-/** The owner's subscriptions here: the owner's own and those of devices with a live device token (never people's). */
-export function ownerSubscriptions(db: Db, now: number): number {
-  return Number(db.get<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM push_subscriptions p WHERE p.device_id IS NULL OR EXISTS (SELECT 1 FROM tokens t WHERE t.device_id = p.device_id
-       AND t.kind = 'device' AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?))`, [now],
-  )?.n ?? 0);
-}
-
 /**
  * One push to one subscription: `payload` encrypted for it, signed with `authorization` (the VAPID key it was made
  * under), sent. 'gone': the push service no longer knows it (404/410); else delivered, or the status it was refused with.
@@ -194,11 +186,6 @@ export class PushService {
 
   count(): number {
     return Number(this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM push_subscriptions')?.n ?? 0);
-  }
-
-  /** Subscriptions that may carry the owner's alerts: the owner's own and those of devices with a live device token (never people's). */
-  ownerCount(): number {
-    return ownerSubscriptions(this.db, this.clock.now());
   }
 
   /**

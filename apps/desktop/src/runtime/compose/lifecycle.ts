@@ -15,6 +15,7 @@ import type { Network } from './network.ts';
 import { stopCalls } from '../calls/wiring.ts';
 import { stopCalendar } from './calendar.ts';
 import { closeCatalogs } from '../library/catalog.ts';
+import { clearBrowserTmp } from '../secrets/browser-copy.ts';
 import type { Core } from './services.ts';
 
 /**
@@ -64,6 +65,7 @@ export function stopSteps(core: Core, network: Network): StopStep[] {
     { name: 'browser', run: () => network.browser.close?.() },
     { name: 'computer', run: () => network.computer.dispose?.() },
     { name: 'rpc', run: () => network.rpc.close() },
+    { name: 'browser copies', run: () => clearBrowserTmp(s.paths.temp) }, // after rpc: no import can start anymore
     { name: 'devices', run: () => network.devices?.stop() }, // the meeting server connection, connect requests and LAN answers
     { name: 'peer', run: () => network.peer.close() },
     { name: 'http', run: () => network.http.close() },

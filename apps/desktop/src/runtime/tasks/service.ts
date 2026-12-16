@@ -355,9 +355,6 @@ export class TaskServiceImpl implements TaskService {
   /** True while a turn runs on this task (the live activity) – with `agentId`, a turn of that agent. */
   isRunning(id: string, agentId?: string): boolean { return this.activity.running(id, agentId); }
 
-  /** True while any agent runs a turn in this chat. */
-  chatRunning(conversationId: string): boolean { return this.activity.working(conversationId).length > 0; }
-
   /** To-dos, progress, chat title, whether a turn runs on it and what it used so far (tasks/views.ts). */
   views(tasks: Task[]): TaskView[] {
     return taskViews(this.repo, (conversationId?: string) => conversationId ? chatTitleFor(this.s, conversationId, HUMAN_ID) : '', id => this.activity.running(id), tasks,

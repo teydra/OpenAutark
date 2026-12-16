@@ -45,8 +45,6 @@ export interface MemoryEntry extends MemoryFile {
 export const memoryId = (rel: string): string => rel.replace(/\//g, ':');
 /** True for the id of a memory file (a database row's id is `kn_…`). */
 export const isFileId = (id: string): boolean => /\.md$/i.test(id);
-/** A file's name makes it an entry (no _folder.md, nothing hidden). */
-export const isEntryName = (rel: string): boolean => !/^[._]/.test(path.posix.basename(rel));
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' ? value.trim() || undefined : typeof value === 'number' || typeof value === 'boolean' ? String(value) : undefined);
 

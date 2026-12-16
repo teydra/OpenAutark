@@ -42,6 +42,7 @@ test('real numbers – a Company ID join: the new person is a user with the next
   assert.equal(b.numbers.userOf('human')?.n, 1, "the company's CEO is user 1 on the member's device too");
   assert.equal(a.repo.get(b.identity.deviceId)?.personId, bea.ref);
   assert.equal(b.repo.get(a.identity.deviceId)?.joinedAs, 'employee');
+  assert.deepEqual(a.joined, [bea.ref], 'the person is in now, not only invited');
   assert.ok(a.mesh.online(b.identity.deviceId), 'linked');
 });
 

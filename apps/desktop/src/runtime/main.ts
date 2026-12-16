@@ -24,6 +24,7 @@ import { createNetwork, type Network } from './compose/network.ts';
 import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts';
 import { firstDirect, keepArchivedDirects } from './chat/direct.ts';
 import { recordStart } from './system/install-record.ts';
+import { clearBrowserTmp } from './secrets/browser-copy.ts';
 import { sendUpdateNote } from './system/update-note.ts';
 import { giveTeamFaceTasks } from './org/own-face.ts';
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
@@ -96,6 +97,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // database; a v2 backup's skills go back into the workspace (MM8).
   await restoreAtStart(paths, log, options.host);
   using startupLease = startupOwnership(paths.data);
+  clearBrowserTmp(paths.temp); // what a crash left of a browser login import
 
   let port = 0;
   const core = await createCore({ host: options.host, paths, log, version: options.version, fakeEngine: options.fakeEngine, launchToken: options.launchToken, baseUrl: () => `http://127.0.0.1:${port}` });

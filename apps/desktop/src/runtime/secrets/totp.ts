@@ -133,15 +133,6 @@ export function toOtpauth(params: TotpParams): string {
   return `otpauth://totp/key?secret=${params.base32}&algorithm=${params.algorithm}&digits=${params.digits}&period=${params.period}`;
 }
 
-/** How the key may be written in text the redactor checks: upper, lower, in groups of 4 (space or dash). */
-export function seedVariants(params: Pick<TotpParams, 'base32'>): string[] {
-  const upper = params.base32;
-  const groups = upper.match(/.{1,4}/g) ?? [upper];
-  const out = new Set<string>();
-  for (const form of [upper, groups.join(' '), groups.join('-')]) { out.add(form); out.add(form.toLowerCase()); }
-  return [...out];
-}
-
 /** What may stand between the characters of a written key: spaces (also no-break and thin ones), tabs and dashes. */
 const SEPARATOR = String.raw`[ \t\u00a0\u2000-\u200a\u202f\u205f\u3000-]`;
 const SEPARATORS = new RegExp(`${SEPARATOR}+`);

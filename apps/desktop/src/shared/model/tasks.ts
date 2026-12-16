@@ -220,14 +220,6 @@ export function askedBy(task: Pick<Task, 'createdBy' | 'assignedBy'>, who: strin
 export const TODO_REPEATS = ['daily', 'weekdays', 'weekly'] as const;
 export type TodoRepeat = (typeof TODO_REPEATS)[number];
 
-/** Every task of the lists once by id, a quest's to-dos (its steps) included; of two copies the newer (rev) wins. */
-export function everyTask(...lists: ReadonlyArray<readonly TaskView[]>): Map<string, Task> {
-  const byId = new Map<string, Task>();
-  const put = (task: Task) => { const known = byId.get(task.id); if (!known || task.rev > known.rev) byId.set(task.id, task); };
-  for (const list of lists) for (const task of list) { put(task); for (const step of task.steps ?? []) put(step); }
-  return byId;
-}
-
 /** The wait a person's Stop leaves (`who` stopped it): nothing runs on the task until they or its owner move it on. */
 export function pausedWait(who: string, since: number): TaskWait {
   return { on: 'paused', who, why: 'Paused', since };

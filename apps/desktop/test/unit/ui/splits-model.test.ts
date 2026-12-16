@@ -14,7 +14,7 @@ import type { SplitGroupView, SplitStatus, SplitView } from '../../../src/shared
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import {
   RECENT_MS, SIDEBAR_GROUPS, changedAgents, elapsedText, groupCounts, groupDone, groupForCall, isActiveGroup, isLiveGroup,
-  partLabel, partOf, runGroups, runningByAgent, sidebarGroups, splitDuration, splitIconKind, splitModelText, splitRunKeys, tokensText,
+  partLabel, partOf, runGroups, sidebarGroups, splitDuration, splitIconKind, splitModelText, splitRunKeys, tokensText,
 } from '../../../src/ui/splits/split-text.ts';
 import { applyGroup, applyGroups, findSplit, groupsOfRun, loadSplits, splitGroups } from '../../../src/ui/splits/split-model.ts';
 import { liveStatus } from '../../../src/ui/chat/live-text.ts';
@@ -130,9 +130,8 @@ test('a group is live while started with a part not settled', () => {
   assert.ok(isLiveGroup(later) && !isLiveGroup(settled) && !isLiveGroup(pending));
 });
 
-test('running splits per agent come from the live activity; a key changes only when a split starts or ends', () => {
+test('the live activity gives a key per agent, which changes only when a split starts or ends', () => {
   const active = [activityEntry('run_main'), splitEntry('run_s1', 'sg_1', 1), splitEntry('run_s2', 'sg_1', 2), splitEntry('run_a', 'sg_9', 1, { agentId: 'ag_ava' })];
-  assert.deepEqual([...runningByAgent(active)], [['ag_mira', 2], ['ag_ava', 1]]);
   const before = splitRunKeys(active);
   const noted = splitRunKeys(active.map((entry) => ({ ...entry, note: 'Running a command' })));
   assert.deepEqual(changedAgents(before, noted), [], 'a new step changes nothing');
@@ -150,16 +149,14 @@ test('the chat: the header line folds a group into one', () => {
   assert.equal(liveStatus(undefined, two, nameOf), 'Ava, Mira: 2 of 5 parts working +1', 'one line per group');
 });
 
-test('the agent\'s own run ignores its split runs, which still make it work; the sidebar counts them', () => {
+test('the agent\'s own run ignores its split runs, which still make it work', () => {
   const previous = activity.value;
   try {
     activity.value = [splitEntry('run_s1', 'sg_1', 1), splitEntry('run_s2', 'sg_1', 2), activityEntry('run_main', { conversationId: 'c9' })];
     assert.equal(ownRun('ag_mira')?.runId, 'run_main', 'the main turn, never a split\'s run');
-    assert.equal(runningByAgent(activity.value).get('ag_mira'), 2);
     activity.value = [splitEntry('run_s1', 'sg_1', 1)];
     assert.equal(ownRun('ag_mira'), undefined, 'only splits run: no own run');
     assert.equal(isWorking('ag_mira'), true, 'but it works');
-    assert.equal(runningByAgent(activity.value).get('ag_mira'), 1);
   } finally {
     activity.value = previous;
   }
