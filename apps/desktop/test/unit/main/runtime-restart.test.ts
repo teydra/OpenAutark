@@ -236,6 +236,22 @@ test('one boot deadline per child: a stale timer never kills the successor, a re
   assert.equal([...h.timers.values()].at(-1)!.ms, BOOT_TIMEOUT_MS, 'a restore miss is not a slow boot');
 });
 
+test('one pending timer: a start or a quit during the crash backoff leaves no backoff behind', async () => {
+  const h = harness();
+  h.host.start();
+  h.children[0].exit(1); // backoff armed
+  h.host.start();
+  assert.deepEqual([...h.timers.values()].map(timer => timer.ms), [BOOT_TIMEOUT_MS], 'only the new child\'s deadline');
+
+  const q = harness();
+  q.host.start();
+  q.children[0].exit(1);
+  await q.host.stop('quit');
+  assert.equal(q.timers.size, 0);
+  assert.equal(q.children.length, 1);
+  assert.equal(q.statuses.at(-1)?.state, 'stopped');
+});
+
 test('host services refuse the runtime.* ops (RuntimeHost answers them)', async () => {
   const services = new HostServices({} as HostServicesDeps);
   for (const op of ['runtime.restart', 'runtime.booting'] as const) {
