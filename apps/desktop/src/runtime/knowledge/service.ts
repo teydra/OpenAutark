@@ -119,6 +119,8 @@ export class KnowledgeStore implements KnowledgeService {
     const rel = input.path ? this.tree.fileRel(input.path) : this.tree.slot(this.tree.rel(input.folder ?? 'company'), title);
     if (input.pinned !== undefined) this.pinTarget(rel, input.pinned); // before anything is written
     const old = this.tree.read(rel);
+    // A file that is there but cannot be read is not a new note: writing would destroy what it holds.
+    if (!old && this.tree.exists(rel)) throw new WorkforceError('conflict', `${rel} is there but cannot be read as a note (not UTF-8 text, or too large), so it was not replaced. Save it as UTF-8 text, or write to another path.`);
     const description = input.description === undefined ? old?.description : this.redact(input.description.replace(/\s+/g, ' ').trim()) || undefined;
     const kind = input.kind ?? old?.kind;
     const tags = input.tags ?? old?.tags;
