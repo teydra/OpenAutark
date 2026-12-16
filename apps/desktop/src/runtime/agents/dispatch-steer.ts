@@ -67,6 +67,7 @@ import { steeredClosingLine } from './closing-line.ts'; // 09.12.2026, task 3.4.
 import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered line that suggested Ultra keeps its note
 import type { EngineId } from '../../shared/model/providers.ts';
 import type { OfferedLines, TurnControl } from './turn-types.ts';
+import { appendContext } from '../context/context-file.ts';
 
 const MAX_LINES = 50;
 const MAX_BODY = 2000;
@@ -215,7 +216,7 @@ async function push(services: RuntimeServices, run: SteeredRun, text: string, no
   }
   if (!ok && pending) run.control.unconfirmed?.delete(pending); // not offered: the cursor below does not move either
   if (!ok || !stillRunning()) return 'refused';
-  try { services.runs.item(run.runId, { kind: 'note', data: note, effectStatus: 'none' }); } catch { /* audit is best effort */ }
+  try { services.runs.item(run.runId, { kind: 'note', data: note, effectStatus: 'none' }); appendContext(services.paths?.data, run.agentId, { kind: 'input', at: services.clock.now(), zone: services.settings.get().profile.timezone, facts: ['mid-turn'], text: services.secrets.redact(text) }); } catch { /* audit and record are best effort */ }
   return 'all';
 }
 

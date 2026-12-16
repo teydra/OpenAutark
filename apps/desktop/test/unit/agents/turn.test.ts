@@ -16,6 +16,8 @@ import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attemp
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
+import { rawContext } from '../../../src/runtime/context/raw.ts';
+import { steerRelay } from '../../../src/runtime/agents/dispatch-steer.ts';
 import type { EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -198,26 +200,31 @@ test('attachments are extracted before the delta; a failed extraction does not s
   assert.deepEqual(h.contextCalls, []);
 });
 
-test('context.md gets what is sent appended: the system prompt once while unchanged, then each turn\'s input with the live context first', async () => {
+test('the raw context shows what the engine was sent on the last turn; context.md gets the same appended', async () => {
   const h = setup();
   const temp = tempDir('wf-context-turn-');
   try {
     mkdirSync(path.join(temp.dir, 'agents', h.tom.id), { recursive: true });
     Object.assign(h.services.paths, { data: temp.dir });
+    h.services.router = { route: async () => h.route } as typeof h.services.router;
+    const sent: EngineTurnInput[] = [];
+    const steered = { agentId: h.tom.id, control: { engine: { id: 'claude', steer: async () => true } } };
+    h.state.script = async (input) => { sent.push(input); await steerRelay(h.services, { ...steered, runId: input.runId } as never, 'And this', 'now', () => true); return { text: 'Ready.', stop: 'done' }; };
     const file = path.join(temp.dir, 'agents', h.tom.id, 'context.md');
-    const plan = (await planTurn(h.services, h.request()))!;
-    const turn = await buildTurn(h.services, plan, h.request(), h.route, []);
+    h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'First question' });
+    await new TurnExecutor(() => h.services).execute(h.request());
     const first = readFileSync(file, 'utf8');
-    assert.match(first, /^----- system prompt · \d{4}-\d\d-\d\d \d\d:\d\d · [0-9a-f]{12}\n/);
-    assert.ok(first.includes(`\n${turn.prompt.stable}\n\n----- input · `), first.slice(0, 500));
-    assert.ok(first.includes(`\n<live>\n${turn.prompt.volatile}\n</live>`), 'the live context opens the input');
-    const text = turn.input.map((part) => (part.type === 'text' ? part.text : '')).join('');
-    assert.ok(first.includes(text), 'the turn input as it goes out');
-    await buildTurn(h.services, (await planTurn(h.services, h.request()))!, h.request(), h.route, []);
-    const second = readFileSync(file, 'utf8');
-    assert.ok(second.startsWith(first), 'appended, not rewritten');
-    assert.equal(second.match(/^----- system prompt · /gm)?.length, 1, 'the unchanged system prompt is not written again');
-    assert.equal(second.match(/^----- input · /gm)?.length, 2);
+    h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Second question' });
+    await new TurnExecutor(() => h.services).execute(h.request({ runId: 'run_2' }));
+    const real = sent.at(-1)!;
+    const part = (await rawContext(h.services, h.tom.id))[0]!;
+    const text = [`<live>\n${real.system.volatile}\n</live>`, ...real.input.map((item) => (item.type === 'text' ? item.text : ''))].join('\n\n');
+    assert.equal(part.file, path.join(temp.dir, 'agents', h.tom.id, 'last-request.md'));
+    const blocks = part.text.split(/^----- .*\n/m).slice(1).map((block) => block.replace(/\n{1,2}$/, ''));
+    assert.deepEqual([blocks[0], blocks[1], ...blocks.slice(3)], [real.system.stable, text, 'And this'], 'system prompt, input and the line steered in, as the engine got them, the last turn only (block 3: the tools)');
+    const all = readFileSync(file, 'utf8');
+    assert.ok(all.startsWith(first), 'context.md is appended, not rewritten');
+    assert.ok(all.includes(`\n${text}\n`), 'and holds the same input');
   } finally { temp.cleanup(); }
 });
 
