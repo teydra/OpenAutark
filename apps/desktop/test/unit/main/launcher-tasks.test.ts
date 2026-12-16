@@ -93,7 +93,7 @@ test('Task Scheduler accepts both variants (validate only – nothing is registe
   mkdirSync(dir, { recursive: true });
   const files = [null, NOW + 365 * 24 * 60 * MIN].map((due, index) => {
     const file = path.join(dir, `task-${index}.xml`);
-    writeFileSync(file, windowsTaskXml({ name: 'Autark', user, executable: "C:\\Programs\\W & O'Co\\Workforce.exe", due }), 'utf8');
+    writeFileSync(file, windowsTaskXml({ name: 'Autark', user, executable: "C:\\Programs\\W & O'Co\\Workforce.exe", due, wake: due !== null }), 'utf8');
     return file;
   });
   const script = [
@@ -172,6 +172,27 @@ test('Windows: an update quit writes the one time trigger at the next due work, 
   await armDueStart(true, 'update', failing.deps);
   assert.match(failing.lines[0], /launcher task not created: failed/);
   assert.ok(!existsSync(path.join(failing.deps.dataDir, 'launcher.json')), 'not recorded: the next quit tries again');
+});
+
+test('"Wake this PC for scheduled work": while the app runs the trigger follows the next due work with WakeToRun; off, nothing is armed', async () => {
+  const h = harness('win32', 'win-wake');
+  const creates = () => h.calls.filter((call) => call[1] === '/Create').length;
+  h.due(NOW + 120 * MIN);
+  await armDueStart(true, 'running', h.deps);
+  assert.equal(creates(), 0, 'off: a running app arms nothing');
+  const wake = { ...h.deps, wake: true };
+  await applyLauncher(true, wake);
+  assert.match(h.xmls[0], /<WakeToRun>true<\/WakeToRun>/);
+  await armDueStart(true, 'running', wake);
+  assert.equal(creates(), 2);
+  assert.match(h.xmls[1], /<WakeToRun>true<\/WakeToRun>/);
+  assert.match(h.xmls[1], /<StartBoundary>2026-10-25T14:00:00Z<\/StartBoundary>/);
+  await armDueStart(true, 'running', wake);
+  assert.equal(creates(), 2, 'the same time: no schtasks process');
+  await armDueStart(true, 'person', wake);
+  assert.doesNotMatch(h.xmls.at(-1)!, /<TimeTrigger>/, 'the person quits: the trigger goes (14.11.2026)');
+  await armDueStart(false, 'running', wake);
+  assert.equal(creates(), 3, 'without "Start with Windows" there is no task to arm');
 });
 
 test('Windows: a refused task is logged and retried at the next start; development and test mode register nothing', async () => {

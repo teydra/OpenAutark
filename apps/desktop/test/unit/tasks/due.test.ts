@@ -174,6 +174,29 @@ test('an agent\'s task wakes its owner when its time comes: once, and a wait on 
   assert.equal(h.tasks.get(task.id)!.status, 'open');
 });
 
+test('work that runs late because the PC slept says so on the task and in the wake; on time it says nothing', () => {
+  const h = harness();
+  h.org.add(agent('ag_ida', 'Ida'));
+  const times = watcherOf(h);
+  const onTime = h.tasks.create({ title: 'On time', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at: h.clock.now() + H });
+  h.clock.advance(H);
+  times.ring();
+  assert.equal(h.tasks.get(onTime.id)!.ledger.facts, undefined, 'on time: no note');
+  const task = h.tasks.create({ title: 'Send the report', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at: h.clock.now() + H });
+  h.clock.advance(3 * H); // asleep through its time
+  times.start(); // the power resume
+  times.ring();
+  assert.deepEqual(h.tasks.get(task.id)!.ledger.facts, ['Ran 2 h late: the PC was asleep.']);
+  const wake = h.wakeRows().find((row) => row.task_id === task.id && row.reason === 'schedule')!;
+  assert.match(wake.note!, /Ran 2 h late: the PC was asleep\./);
+  const todo = h.tasks.create({ title: 'Call Paul', assigneeKind: 'human', createdBy: HUMAN_ID, at: h.clock.now() + H });
+  h.clock.advance(H + 20 * M);
+  times.start();
+  h.clock.advance(SETTLE_MS);
+  assert.equal(times.ring(), 1);
+  assert.deepEqual(h.tasks.get(todo.id)!.ledger.facts, [`Ran ${20 + SETTLE_MS / M} min late: the PC was asleep.`]);
+});
+
 test('a repeating task: an agent\'s moves on as it wakes; "done" ends a round, not the task', () => {
   const h = harness();
   h.org.add(agent('ag_ida', 'Ida'));
