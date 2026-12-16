@@ -115,7 +115,7 @@ export class KnowledgeStore implements KnowledgeService {
     const title = this.redact(input.title.trim());
     const text = this.redact(input.text.trim());
     if (!title || !text) throw new WorkforceError('bad_request', 'A memory note needs a title and a text.');
-    const rel = input.path ? this.tree.fileRel(input.path) : this.titled(this.tree.rel(input.folder ?? 'company'), title);
+    const rel = input.path ? this.tree.fileRel(input.path) : this.tree.slot(this.tree.rel(input.folder ?? 'company'), title);
     if (input.pinned !== undefined) this.pinTarget(rel, input.pinned); // before anything is written
     const old = this.tree.read(rel);
     const description = input.description === undefined ? old?.description : this.redact(input.description.replace(/\s+/g, ' ').trim()) || undefined;
@@ -138,12 +138,6 @@ export class KnowledgeStore implements KnowledgeService {
     this.noteBlobs(rel);
     this.bus?.emit('knowledge.upserted', itemOfEntry({ ...next, path: rel }));
     return { path: rel, outcome: old ? 'updated' : 'created', ...(old && old.text !== text ? { replaced: old.text } : {}) };
-  }
-
-  /** Where the note of this title lies in `folder` (pinned or not), else where a new one goes. */
-  private titled(folder: string, title: string): string {
-    const pinned = this.tree.slot([folder, PINNED_DIR].filter(Boolean).join('/'), title);
-    return this.tree.exists(pinned) ? pinned : this.tree.slot(folder, title);
   }
 
   memoryForget(file: string): { removed: boolean } {

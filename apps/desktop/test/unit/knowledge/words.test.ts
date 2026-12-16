@@ -1,6 +1,6 @@
 // The word index (knowledge/words.ts): bm25 over folded title, description and text with the title weighing most, scores relative
 // to the best kept hit, `keep` picks the hits, sync reads only a new or changed text and drops what is gone. No word lists: a
-// word most texts hold says nothing and is left out; long words match by their stem.
+// word most texts hold says nothing and is left out; words match by their stem.
 // Owns: these assertions only. Never: files, models or the runtime.
 
 import { test } from 'node:test';
@@ -55,4 +55,11 @@ test('a word most texts hold is left out; folding and stems find other forms', (
   ]);
   assert.deepEqual(index.search('the Giessereien', 5).map((hit) => hit.id), ['foundry'], 'ß folded, the plural stemmed, "the" says nothing');
   assert.deepEqual(queryTerms('?!'), []);
+});
+
+test('words of five and six letters are stemmed like longer ones', () => {
+  const index = new WordIndex();
+  index.sync([doc('rule', 'Rule', ''), doc('agent', 'Agent', '')]);
+  assert.deepEqual(index.search('rules', 5).map((hit) => hit.id), ['rule']);
+  assert.deepEqual(index.search('agents', 5).map((hit) => hit.id), ['agent']);
 });

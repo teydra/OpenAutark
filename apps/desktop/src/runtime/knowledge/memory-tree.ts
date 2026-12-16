@@ -272,18 +272,16 @@ export class MemoryTree {
     if (moved.kind === 'ok') this.writes?.wrote(target, moved.text);
   }
 
-  /**
-   * The file `title` belongs to in `folder`: the file holding this title. `fresh` (a new item that is no update): another
-   * title or other text on that name takes the next free name, the same title and text is that file again.
-   */
-  slot(folder: string, title: string, fresh?: { text: string }): string {
+  /** The file `title` belongs to in `folder`: the one holding it there or in the place's pinned/, else the next name free in both. */
+  slot(folder: string, title: string): string {
     const key = foldText(title);
     const base = slugOf(title);
     for (let index = 1; index < 1000; index++) {
       const rel = [folder, `${base}${index === 1 ? '' : `-${index}`}.md`].filter(Boolean).join('/');
-      const entry = this.read(rel);
-      if (!entry) { if (!this.exists(rel)) return rel; continue; }
-      if (foldText(entry.title) === key && (!fresh || entry.text.trim() === fresh.text.trim())) return rel;
+      const both = [rel, withPinned(rel, true)];
+      const held = both.find((at) => { const entry = this.read(at); return entry && foldText(entry.title) === key; });
+      if (held) return held;
+      if (!both.some((at) => this.exists(at))) return rel;
     }
     throw new WorkforceError('conflict', 'Too many memory files with this title in this folder.');
   }
