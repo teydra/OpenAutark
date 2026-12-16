@@ -328,7 +328,7 @@ const meeting = defineTool<MeetingArgs>({
         if (!writer || 'reason' in writer) { // a local entry: nobody outside is told
           if (writer && (invited?.length || ask || args.calendar)) return failure(writer.reason); // the reason carries its way out (sources/writes.ts)
           if (args.company && (invited?.length || ask)) return failure('A company calendar entry invites nobody and makes no link; write it into a connected calendar for that.');
-          const notes = [args.where?.trim() || online, args.notes?.trim()].filter(Boolean).join('\n'); // a local entry's place is a line of its notes
+          const notes = [...new Set([args.where?.trim(), online, args.notes?.trim()])].filter(Boolean).join('\n'); // a local entry's place and link are lines of its notes
           const event = calendar.create({ ownerId: args.company ? COMPANY_CALENDAR : HUMAN_ID, title: args.title.trim(), notes, ...times }, ctx.agent.id);
           return json({ ok: true, entry: agentEntry(event, undefined, tz) });
         }
@@ -351,6 +351,10 @@ const meeting = defineTool<MeetingArgs>({
         if (row.ownerId !== HUMAN_ID && row.ownerId !== COMPANY_CALENDAR) return failure('This entry is not the person\'s.');
         if (args.action === 'answer') return failure('This entry has no invitation to answer.');
         if (args.action === 'cancel') { calendar.remove(id, ctx.agent.id); return json({ ok: true }); }
+        // ok only for what move stores: a to-do block takes its time, a local entry also title and notes.
+        if (row.kind === 'todo' && (args.title || args.notes !== undefined || args.where !== undefined || online)) return failure('This is a to-do: only its time moves here. Change its text with tasks.update.');
+        if (invited?.length || dropped?.length || ask) return failure("This entry is only in Autark's calendar: it invites nobody and makes no link. For that, create the meeting in a connected calendar, then cancel this entry.");
+        if (args.where !== undefined || online) return failure('This entry keeps place and link in its notes: pass notes with the whole new text, place and link included (it replaces the old notes).');
         const times = timesOf(args, now, tz, row);
         if (typeof times === 'string') return failure(times);
         const changed = calendar.move(id, times.startAt, times.endAt, row.rev, ctx.agent.id,
