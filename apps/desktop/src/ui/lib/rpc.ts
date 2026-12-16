@@ -23,8 +23,8 @@
 // for the connection (rpc-queue.ts; the desktop window's before its runtime first answered: until it does), then rejects
 // 'unavailable' with NOT_SENT – none of it went out (D6, 19.11.).
 // Liveness of an open socket (browser, Android, iPhone): the PC sends it a frame at least every 15 s (its beat,
-// runtime/http/keepalive.ts – a page cannot see pings). A call that heard nothing back for ANSWER_QUIET_MS – no frame of
-// any kind since it went out; one deadline for all calls, any frame clears it – sends the one probe (3 s for the ping), so a half-open socket under a waiting call
+// runtime/http/keepalive.ts – a page cannot see pings). A call that got no answer for ANSWER_QUIET_MS – one deadline for
+// all calls, only an answer clears it (a beat or an event proves the way in only) – sends the one probe (3 s for the ping), so a half-open socket under a waiting call
 // is replaced within seconds, never minutes; an idle socket that hears nothing for SILENT_MS (shared/api/protocol.ts) is
 // replaced too; while a file's bytes are on the way (MOVING) neither cuts before MOVING_LIMIT silent minutes. The new
 // socket reloads everything (rpc.open). The desktop port reports its own end.
@@ -92,7 +92,7 @@ const topics = new Map<Topic, number>();
 let transport: Transport | null = null;
 let nextId = 1;
 let failures = 0; // reconnect attempts since the runtime last answered
-let answerDue: ReturnType<typeof setTimeout> | undefined; // the one answer deadline: armed by the first call since the last frame
+let answerDue: ReturnType<typeof setTimeout> | undefined; // the one answer deadline: armed by the first call since the last answer
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let started = false;
 let connecting = false; // one connect attempt at a time
@@ -103,7 +103,7 @@ let probing = false; // one liveness probe at a time
 let reloadOnAnswer = false; // refresh(): the probe's answer reloads everything
 let everOpen = false; // the connection was open once in this page life
 const OPEN_LIMIT = OPEN_LIMIT_MS;
-/** A call that heard no frame at all for this long since it went out probes the socket (probe: 3 s more for the answer). */
+/** A call that got no answer for this long since it went out probes the socket (probe: 3 s more for the answer). */
 export const ANSWER_QUIET_MS = 4_000;
 const PROBE_MS = 3_000;
 /**
@@ -123,7 +123,6 @@ const epochs = new RuntimeEpochs();
 
 function handleFrame(raw: unknown): void {
   failures = 0; // the runtime answered: this connection was accepted
-  clearTimeout(answerDue); answerDue = undefined; // heard: the calls out so far wait without a deadline
   if (refused.peek() !== null) { refused.value = null; refusals.answered(); }
   let frame = raw;
   if (typeof raw === 'string') {
@@ -140,6 +139,7 @@ function handleFrame(raw: unknown): void {
     const entry = pending.get(frame.id);
     if (!entry) return;
     pending.delete(frame.id);
+    clearTimeout(answerDue); answerDue = undefined; // answered: the calls out so far wait without a deadline
     if (frame.error) entry.reject(new RpcError(frame.error));
     else entry.resolve(frame.result);
   }
@@ -162,7 +162,7 @@ function onOpen(next: Transport): void {
   emitLocal('rpc.open');
 }
 
-/** A call went out (phone/browser): unless the one deadline already runs, no frame at all for ANSWER_QUIET_MS runs the health entry. */
+/** A call went out (phone/browser): unless the one deadline already runs, no answer for ANSWER_QUIET_MS runs the health entry. */
 function watchAnswer(): void {
   if (bridge || answerDue) return;
   answerDue = setTimeout(() => { answerDue = undefined; if (pending.size) health(false); }, ANSWER_QUIET_MS);
