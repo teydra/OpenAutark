@@ -2,8 +2,8 @@
 // dark round dot with the white Autark mark, phoneuse/TodoButton.java) in the lead cell of the phone's top row, left of
 // the section title (lib/header.tsx places it where a phone row has no Back). Grabbed and pulled a little away
 // (bubble-pull.ts) the bubble comes out under the finger and follows it until the finger lifts; a press without a drag
-// (a keyboard, a screen reader) brings it out at its last place. While the bubble is out the icon is faint and pulls
-// nothing (one bubble). It shows only where the app said it has phone use ({t:'bubble.state'}, native-port.ts) – never
+// (a keyboard, a screen reader) brings it out at its last place. While the bubble is out the icon is faint, pulls
+// nothing (one bubble) and a tap puts the bubble back in ({t:'bubble.back'}; S9 16.12.2026: the icon is its one switch). It shows only where the app said it has phone use ({t:'bubble.state'}, native-port.ts) – never
 // in a browser, the iPhone web app or a build without phone use.
 // Owns: the icon, its gesture's wiring to the port and the state signal. Never: the bubble (the app) or the header's grid.
 
@@ -54,11 +54,11 @@ function BubbleHandle() {
   };
   return (
     <button
-      ref={button} type="button" class="bubble-handle" aria-label={out ? 'Your bubble is out' : 'Pull your bubble out'} aria-disabled={out || undefined}
-      title={out ? 'Your bubble is out' : 'Pull out your bubble'}
+      ref={button} type="button" class="bubble-handle" aria-label={out ? 'Put your bubble back' : 'Pull your bubble out'} aria-pressed={out}
+      title={out ? 'Put your bubble back' : 'Pull out your bubble'}
       style={{
         width: `${ICON_SIZE}px`, height: `${ICON_SIZE}px`, margin: 0, padding: 0, border: 0, borderRadius: '50%', background: BUBBLE_BG,
-        display: 'grid', placeItems: 'center', touchAction: 'none', opacity: out ? 0.35 : 1, cursor: out ? 'default' : 'grab',
+        display: 'grid', placeItems: 'center', touchAction: 'none', opacity: out ? 0.35 : 1, cursor: out ? 'pointer' : 'grab',
       }}
       onPointerDown={(event) => {
         if (out) return;
@@ -69,7 +69,7 @@ function BubbleHandle() {
       onPointerMove={(event) => step(event, 'move')}
       onPointerUp={(event) => step(event, 'up')}
       onPointerCancel={(event) => step(event, 'cancel')}
-      onClick={() => { if (!out && !dragged.current) sendNative({ t: 'bubble.pull' }); dragged.current = false; }}
+      onClick={() => { if (!dragged.current) sendNative({ t: out ? 'bubble.back' : 'bubble.pull' }); dragged.current = false; }}
     >
       <svg width="20" height="20" viewBox="0 0 512 512" aria-hidden="true">
         {MARK_PATHS.map((d) => <path fill="#fff" d={d} />)}
