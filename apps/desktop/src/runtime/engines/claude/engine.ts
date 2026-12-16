@@ -75,8 +75,9 @@ import { gateSteer, secureService, type SecurityLookup } from '../codex/native-g
 
 export { CLAUDE_MODELS } from './models.ts';
 
-/** Claude Code's answer to --resume with an id it no longer has (2.1.303: `errors: ["No conversation found with session ID: …"]`, verified live 23.10.). */
-const MISSING_SESSION = /no conversation found|session .*not found/i;
+/** Claude Code's answer to --resume with an id it no longer has (2.1.303: `errors: ["No conversation found with session ID: …"]`, verified live 23.10.),
+ *  and since 2.1.341 to a session begun under another sign-in – nothing sent, a new session goes on (texts read from claude.exe 2.1.348, 16.12.). */
+const MISSING_SESSION = /no conversation found|session .*not found|session belongs to another account|session can.t continue on your current sign-in|different organization, workspace, or account from the one this session began on/i;
 // 16.12.2026 (claudeissues 34120): one item in the transcript the API refuses on every resume – an image too large, a thinking
 // block it no longer accepts – poisons the session; it is renewed like a lost one (turn.ts: once, before any tool, no loop).
 const POISONED = /image exceeds|image dimensions exceed|could not process image|signature`? in `?thinking`? block|redacted_thinking`? blocks? .{0,80}cannot be modified/i;
