@@ -115,6 +115,13 @@ export function withPinned(rel: string, pinned: boolean): string {
   return [folderOfScope(scope, scopeId), PINNED_DIR, name].join('/');
 }
 
+/** Where a note lies unpinned: in the folder it was pinned from (`folder:`, while it lies in that folder's pinned place), else in its own. */
+export function unpinnedPath(rel: string, entry?: MemoryEntry): string {
+  const folder = entry?.extra?.folder;
+  const from = typeof folder === 'string' ? withPinned(path.posix.join(folder, path.posix.basename(rel)), false) : '';
+  return from && !/^\.\.|\\/.test(from) && withPinned(from, true) === rel ? from : withPinned(rel, false);
+}
+
 /** The entry as a knowledge item (the old API's shape). */
 export function itemOfEntry(entry: MemoryEntry): KnowledgeItem {
   const match = entry.source ? SOURCE.exec(entry.source) : undefined;
@@ -288,10 +295,10 @@ export class MemoryTree {
     const taken = new Set([folder, path.posix.dirname(withPinned(at(1), true))]
       .flatMap((dir) => this.entries(dir)).flatMap((entry) => { const found = name.exec(entry.name); return found ? [Number(found[1] ?? 1)] : []; }));
     for (const rel of [...taken].sort((a, b) => a - b).map(at)) {
-      // A topic folder shares the place's pinned/ with others: a note there is this folder's only if it says it came from it.
+      // A topic folder shares the place's pinned/ with others: a note there is the folder's it came from.
       const held = [rel, withPinned(rel, true)].find((found) => {
         const entry = this.read(found);
-        return entry && foldText(entry.title) === key && (found === rel || withPinned(found, false) === rel || entry.extra?.folder === folder);
+        return entry && foldText(entry.title) === key && unpinnedPath(found, entry) === withPinned(rel, false);
       });
       if (held) return held;
     }

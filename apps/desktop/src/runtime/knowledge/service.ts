@@ -17,7 +17,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { agentReach } from './acl.ts';
 import { forgetBlobsBelow, noteBlobs, scanChanged } from './memory-blobs.ts';
 import {
-  MEMORY_ENTRY, MemoryTree, PINNED_DIR, folderOfScope, folderOfWholeScope, holdsAt, itemOfEntry, memoryId, sameEntry, scopeOfPath, withPinned, type MemoryEntry,
+  MEMORY_ENTRY, MemoryTree, PINNED_DIR, folderOfScope, folderOfWholeScope, holdsAt, itemOfEntry, memoryId, sameEntry, scopeOfPath, unpinnedPath, withPinned, type MemoryEntry,
 } from './memory-tree.ts';
 import { normalScopeId } from './scope-id.ts';
 import { openKnowledge, type Opened } from './open.ts';
@@ -214,7 +214,7 @@ export class KnowledgeStore implements KnowledgeService {
     if (pinned && !['global', 'space', 'agent', 'conversation'].includes(scopeOfPath(rel).scope)) {
       throw new WorkforceError('bad_request', 'A pinned note reaches the prompt only for the company, a branch, an agent or a chat (company/, branches/<space>/, agents/<id>/, chats/<chat>/). Nothing was changed.');
     }
-    const target = withPinned(rel, pinned);
+    const target = pinned ? withPinned(rel, true) : unpinnedPath(rel, this.tree.read(rel));
     if (target !== rel && this.tree.exists(target)) throw new WorkforceError('conflict', `There already is a note ${target}. Nothing was changed.`);
     return target;
   }
