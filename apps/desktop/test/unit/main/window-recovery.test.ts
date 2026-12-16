@@ -4,7 +4,7 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MAX_RELOADS, PageReload, RendererRecovery, WINDOW_MS, stuckDialog } from '../../../src/main/window-recovery.ts';
+import { MAX_RELOADS, RendererRecovery, WINDOW_MS, pageReload, stuckDialog } from '../../../src/main/window-recovery.ts';
 
 test('a crash reloads; too many within a minute stop and ask; reset starts over', () => {
   let now = 0;
@@ -26,16 +26,15 @@ test('clean exits and killed processes are left alone; a blocked renderer is nev
   assert.deepEqual(stuckDialog('repeated').buttons, ['Try again', 'Close window']);
 });
 
-// PageReload: the one way the page is loaded; a pending delayed reload never adds a second load.
+// pageReload: the one way the page is loaded; a pending delayed reload never adds a second load.
 function reloader(alive = () => true) {
   mock.timers.reset();
   mock.timers.enable({ apis: ['setTimeout'] });
   const loads: string[] = [];
-  const logs: string[] = [];
   let now = 0;
   const recovery = new RendererRecovery({ now: () => now });
-  const reload = new PageReload({ recovery, load: () => { loads.push('load'); return Promise.resolve(); }, alive, log: (line) => logs.push(line) });
-  return { reload, recovery, loads, logs };
+  const reload = pageReload(recovery, () => (alive() ? Promise.resolve(loads.push('load')) : undefined), () => {});
+  return { reload, recovery, loads };
 }
 
 test('a crash reload waits its delay; an asked-for reload meanwhile loads once and the waiting one is gone', () => {
@@ -49,7 +48,7 @@ test('a crash reload waits its delay; an asked-for reload meanwhile loads once a
   mock.timers.reset();
 });
 
-test('closing the window drops a waiting reload; a destroyed window is not loaded', () => {
+test('closing the window drops a waiting reload; without a window nothing is loaded', () => {
   const closed = reloader();
   closed.reload.run({ delayMs: 1000 });
   closed.reload.cancel();
@@ -74,7 +73,7 @@ test('only a fresh reload resets the crash count', () => {
   mock.timers.reset();
 });
 
-test('window.ts loads the page through PageReload only', () => {
+test('window.ts loads the page through pageReload only', () => {
   const source = readFileSync(new URL('../../../src/main/window.ts', import.meta.url), 'utf8');
   assert.equal(source.match(/loadURL\(/g)?.length, 1);
   assert.doesNotMatch(source, /recovery\.reset\(/);

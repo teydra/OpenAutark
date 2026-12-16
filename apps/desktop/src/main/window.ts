@@ -19,7 +19,7 @@ import type { RendererLink } from './renderer-link.ts';
 import { mainFrameNavigation, subFrameNavigationAllowed, windowOpenDecision } from './security.ts';
 import { titleBarColors, titleBarOverlay, trafficLightPosition } from './title-bar.ts';
 import { MIN_HEIGHT, MIN_WIDTH, clampBounds } from './window-state.ts';
-import { PageReload, RendererRecovery, stuckDialog, type CrashStep } from './window-recovery.ts';
+import { pageReload, RendererRecovery, stuckDialog, type CrashStep } from './window-recovery.ts';
 import { VoiceHold } from './window-voice.ts';
 import { revealWhenReady } from './window-reveal.ts';
 import { askInBox } from './box-window.ts';
@@ -47,7 +47,7 @@ export class MainWindow {
   private window: BrowserWindow | null = null;
   private state: WindowState;
   private readonly recovery = new RendererRecovery({ now: () => Date.now() });
-  private readonly reload = new PageReload({ recovery: this.recovery, load: () => this.window?.loadURL(APP_URL) ?? Promise.resolve(), alive: () => Boolean(this.browserWindow), log: (line) => this.deps.log(line) });
+  private readonly reload = pageReload(this.recovery, () => this.browserWindow?.loadURL(APP_URL), (line) => this.deps.log(line));
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   /** The UI's layout (IPC titleBarLayout); a new window starts in columns until its page reports. */
   private captionLayout: TitleBarLayout = 'columns';

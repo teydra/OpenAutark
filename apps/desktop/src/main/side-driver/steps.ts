@@ -38,6 +38,7 @@ let groupSeq = 0;
 /** A fresh object group for one act call, so two acts on the same tab never free each other's nodes. */
 export function newStepGroup(): string { return `${GROUP}-${(groupSeq = (groupSeq + 1) % 1e9)}`; }
 const stale = (ref: string) => new SideError(`The element ${ref} is not on the page any more – take a new snapshot.`);
+const noSize = (ref: string) => new SideError(`The element ${ref} is not visible on the page (it has no size there).`);
 
 interface Node { objectId: string; backendNodeId: number }
 
@@ -123,19 +124,24 @@ async function inside(ctx: StepContext, node: Node, ref: string, x: number, y: n
   return null;
 }
 
-async function target(ctx: StepContext, step: SideActStep, action: PointerAction): Promise<{ point: Point; node?: Node }> {
-  if (step.ref) {
-    const node = await resolve(ctx, step.ref);
-    const box = step.x !== undefined && step.y !== undefined ? await inside(ctx, node, step.ref, step.x, step.y) : await center(ctx, node);
-    if (!box) throw new SideError(`The element ${step.ref} is not visible on the page (it has no size there).`);
-    await moveTo(ctx, box, box.size, action, step.ref);
-    return { point: box, node };
+/** Where a step acts, without moving there: a ref (its center, or x/y inside it) or a point of the visible page. */
+async function place(ctx: StepContext, ref: string | undefined, x: number | undefined, y: number | undefined, what = ''): Promise<{ point: Point; size: number; node?: Node }> {
+  if (ref) {
+    const node = await resolve(ctx, ref);
+    const box = x !== undefined && y !== undefined ? await inside(ctx, node, ref, x, y) : await center(ctx, node);
+    if (!box) throw noSize(ref);
+    return { point: { x: box.x, y: box.y }, size: box.size, node };
   }
   const view = await viewport(ctx);
-  if (step.x! > view.width || step.y! > view.height) throw new SideError(`The point ${Math.round(step.x!)},${Math.round(step.y!)} is outside the visible page (${Math.round(view.width)}×${Math.round(view.height)}).`);
-  const point = { x: step.x!, y: step.y! };
-  await moveTo(ctx, point, 24, action);
-  return { point };
+  if (x! > view.width || y! > view.height) throw new SideError(`The ${what}point ${Math.round(x!)},${Math.round(y!)} is outside the visible page (${Math.round(view.width)}×${Math.round(view.height)}).`);
+  return { point: { x: x!, y: y! }, size: 24 };
+}
+
+/** `place`, then the pointer goes there. */
+async function target(ctx: StepContext, step: SideActStep, action: PointerAction): Promise<{ point: Point; node?: Node }> {
+  const at = await place(ctx, step.ref, step.x, step.y);
+  await moveTo(ctx, at.point, at.size, action, step.ref);
+  return at;
 }
 
 async function click(ctx: StepContext, point: Point, button: 'left' | 'right', count: 1 | 2): Promise<void> {
@@ -164,19 +170,8 @@ const DRAG_SETTLE_MS = 100;
 async function drag(ctx: StepContext, step: SideActStep): Promise<void> {
   const began = ctx.now();
   const personCame = () => ctx.tab.personAt >= began;
-  const view = await viewport(ctx);
-  const place = async (ref: string | undefined, x: number | undefined, y: number | undefined, what: string): Promise<{ point: Point; size: number }> => {
-    if (ref) {
-      const node = await resolve(ctx, ref);
-      const box = x !== undefined && y !== undefined ? await inside(ctx, node, ref, x, y) : await center(ctx, node);
-      if (!box) throw new SideError(`The element ${ref} is not visible on the page (it has no size there).`);
-      return { point: { x: box.x, y: box.y }, size: box.size };
-    }
-    if (x! > view.width || y! > view.height) throw new SideError(`The ${what} point ${Math.round(x!)},${Math.round(y!)} is outside the visible page (${Math.round(view.width)}×${Math.round(view.height)}).`);
-    return { point: { x: x!, y: y! }, size: 24 };
-  };
-  const from = await place(step.ref, step.x, step.y, 'start');
-  const to = await place(step.toRef, step.toX, step.toY, 'end');
+  const from = await place(ctx, step.ref, step.x, step.y, 'start ');
+  const to = await place(ctx, step.toRef, step.toX, step.toY, 'end ');
   let at: Point = from.point;
   let down = false;
   let arrived = false;
@@ -239,7 +234,7 @@ async function focusForTyping(ctx: StepContext, ref: string): Promise<boolean> {
   if (info.editable) { await focus(ctx, ref); return !info.direct; }
   if (info.disabled) throw new SideError(`The element ${ref} is disabled.`);
   const box = await center(ctx, node);
-  if (!box) throw new SideError(`The element ${ref} is not visible on the page (it has no size there).`);
+  if (!box) throw noSize(ref);
   await moveTo(ctx, box, box.size, 'click', ref);
   await click(ctx, box, 'left', 1);
   return false;
@@ -351,7 +346,7 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
       if (out.error === 'disabled') throw new SideError(`The element ${step.ref} is disabled.`);
       if (out.error === 'radio') throw new SideError(`A radio button cannot be unchecked – check another one of its group.`);
       if (out.click) {
-        if (!box) throw new SideError(`The element ${step.ref} is not visible on the page (it has no size there).`);
+        if (!box) throw noSize(step.ref!);
         await click(ctx, box, 'left', 1);
       } else if (!out.ok) throw new SideError(`The element ${step.ref} did not change to ${want ? 'checked' : 'unchecked'}.`);
       return;
@@ -364,7 +359,7 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
       await ctx.sleep(250); // smooth scrolling settles
       return;
     }
-    case 'scroll_into_view': { const node = await resolve(ctx, step.ref!); if (!(await center(ctx, node))) throw new SideError(`The element ${step.ref} is not visible on the page (it has no size there).`); return; }
+    case 'scroll_into_view': { const node = await resolve(ctx, step.ref!); if (!(await center(ctx, node))) throw noSize(step.ref!); return; }
     case 'back': await history(ctx, -1); return;
     case 'forward': await history(ctx, 1); return;
     case 'reload': await cdp.send('Page.reload', {}); return;
