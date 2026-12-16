@@ -10,6 +10,8 @@ import { deadlineAnswer } from '../../../src/shared/blocks/catalog.ts';
 import { validateBlock } from '../../../src/shared/blocks/validate.ts';
 import { repairNotesOf } from '../../../src/runtime/agents/repair-notes.ts';
 import { TaskTimes } from '../../../src/runtime/tasks/due.ts';
+import { dayZone } from '../../../src/runtime/day/clock.ts';
+import { addDays, wallOf, wallTime } from '../../../src/shared/text/when.ts';
 import { center, company } from '../task-center/fixture.ts';
 
 const H = 3_600_000;
@@ -103,4 +105,45 @@ test('a stored ask with a deadline but no recommended option only rings – it n
   const after = h.tasks.get(todo.id)!;
   assert.equal(after.status, 'open');
   assert.equal(after.ledger.ringedAt, at, 'it rang as a to-do does');
+});
+
+test('a deadline at midnight and a timer just after it hold – they never wait for the start of work', async () => {
+  const h = setup();
+  const zone = dayZone(h.services as Parameters<typeof dayZone>[0]);
+  const midnight = wallTime(addDays(wallOf(h.clock.now(), zone).date, 1), 0, zone);
+  const id = String((await h.ask({ deadline: new Date(midnight).toISOString() })).data?.taskId);
+  const timer = h.tasks.create({ title: 'Tea', assigneeKind: 'human', createdBy: 'ag_tom', widget: { type: 'timer', label: 'Tea', at: new Date(midnight + 30_000).toISOString() } });
+  h.clock.advance(midnight - h.clock.now());
+  h.run();
+  assert.equal(h.tasks.get(id)!.status, 'done', 'the deadline is 00:00');
+  assert.equal(h.times.next(h.clock.now()), midnight + 30_000);
+  h.clock.advance(30_000);
+  h.run();
+  assert.equal(h.tasks.get(timer.id)!.ledger.ringedAt, midnight + 30_000);
+});
+
+test('"Later" before the deadline reminds then, and the deadline still counts', async () => {
+  const h = setup();
+  const id = String((await h.ask()).data?.taskId);
+  const deadline = h.tasks.get(id)!.at!;
+  h.tasks.snooze(id, h.clock.now() + H);
+  h.clock.advance(H);
+  h.run();
+  assert.equal(h.tasks.get(id)!.status, 'open', 'the reminder answers nothing');
+  assert.equal(h.tasks.get(id)!.at, deadline, 'its time is the deadline again');
+  assert.equal(h.times.next(h.clock.now()), deadline);
+  h.clock.advance(H);
+  h.run();
+  assert.deepEqual(h.tasks.get(id)!.result?.answer, { choice: 'Sectigo OV' });
+});
+
+test('the PC slept through the reminder and the deadline: the recommended option still counts', async () => {
+  const h = setup();
+  const id = String((await h.ask()).data?.taskId);
+  h.tasks.snooze(id, h.clock.now() + H);
+  h.clock.advance(3 * H);
+  h.run();
+  h.clock.advance(H);
+  h.run();
+  assert.equal(h.tasks.get(id)!.status, 'done');
 });
