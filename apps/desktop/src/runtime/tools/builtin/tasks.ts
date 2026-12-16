@@ -279,7 +279,7 @@ const updateTool = defineTool<UpdateArgs>({
       result: { type: 'string', maxLength: 4000, description: 'Done: what came out, in a few lines the person reads; dropped: why.' },
       evidence: {
         type: 'array', maxItems: 30, description: 'What shows the result: files, links, checks.',
-        items: { type: 'object', properties: { kind: { type: 'string', enum: ['file', 'link', 'tool', 'check', 'note', 'screenshot'] }, label: { type: 'string', minLength: 1 }, ref: { type: 'string' } }, required: ['kind', 'label'] },
+        items: { type: 'object', properties: { kind: { type: 'string', enum: ['file', 'link', 'tool', 'check', 'note', 'screenshot'] }, label: { type: 'string', minLength: 1 }, ref: { type: 'string' }, passed: { type: 'boolean', description: 'a check: did it pass on exactly this build or target (ref: its output); only a passed one shows as Verified' } }, required: ['kind', 'label'] },
       },
       alsoHandled: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 20, description: "Done or dropped: side work and fixes I did on the way that everyone should know, one line each – our team's report." },
       quiet: { type: 'boolean', description: 'Done or dropped: I close it without a notice to anyone – nobody waits to hear about it.' },

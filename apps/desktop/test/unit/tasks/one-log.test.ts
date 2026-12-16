@@ -53,7 +53,7 @@ test('a part\'s room is its top task\'s: its events stand there naming the part,
   assert.equal(h.chats.lead(h.job.id), 'ag_max', 'a give of a part leaves the lead alone');
   assert.ok(h.members(h.job.id).includes('ag_leo'), 'the new owner of the part is in the room');
   h.tasks.finish(h.sign.id, { status: 'done', summary: 'Signed.' }, 'ag_leo');
-  assert.ok(h.lines(h.job.id).some((line) => line.taskId === h.sign.id && line.body === 'Done: Sign the build'), 'a line that names the part keeps its words');
+  assert.ok(h.lines(h.job.id).some((line) => line.taskId === h.sign.id && line.body === 'Sign the build · Done · Signed.'), 'a line that names the part keeps its words');
   assert.equal(h.chats.get(h.sign.id), undefined, 'the part has no room of its own');
 });
 

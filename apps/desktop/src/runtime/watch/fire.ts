@@ -52,7 +52,7 @@ export function fireWatch(s: WatchDeps, id: string, changed: string): boolean {
   const task = watch ? s.tasks.get(id) : undefined;
   if (!watch || !task || isPaused(task)) return false;
   try {
-    s.wakes.wake({ agentId: watch.ownerId, reason: 'schedule', taskId: id, coalesceKey: `watch:${id}`, note: `What I watch for "${excerpt(task.title, 80)}" (${id}) changed. ${changed}` });
+    s.wakes.wake({ agentId: watch.ownerId, reason: 'schedule', taskId: id, coalesceKey: `watch:${id}`, note: `What I watch for "${excerpt(task.title, 80)}" (${id}) changed. ${changed} Nothing that matters in it: I post nothing – its history keeps that I ran.` });
     return true;
   } catch (error) {
     s.log?.error('watch fire failed', { taskId: id, error: String(error) });

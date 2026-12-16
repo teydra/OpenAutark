@@ -71,6 +71,7 @@ import { markApplied } from './compact.ts';
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
+import { threadEvent } from '../tasks/thread.ts';
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { appendContext } from '../context/context-file.ts'; // CEO 15.12.2026
 import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
@@ -300,6 +301,9 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     // Progress: the task moved (status or result) or a call did something (turn-types.ts effectful).
     const used = attempt.tools ?? [];
     const moved = task !== undefined && (task.status !== plan.task.status || JSON.stringify(task.result ?? null) !== JSON.stringify(plan.task.result ?? null));
+    // 16.12.2026: a time or watch run that posted nothing and moved nothing leaves one quiet line in the task's history, no more
+    if (request.reason === 'schedule' && stop === 'done' && !plan.split && task && !moved && !used.some((use) => use.name.endsWith('tasks.add'))
+      && !services.db.get("SELECT 1 FROM messages WHERE run_id = ? AND kind = 'text'", [request.runId])) threadEvent(services, task.id, 'Ran · nothing new', agentId);
     const names = [...new Set(used.filter(effectful).map((use) => use.name))];
     const approach = [summaryOf(finalMessage?.body ?? said)?.trim(), names.length ? `used ${names.join(', ')}` : ''].filter(Boolean).join(' · ') || undefined;
     try {

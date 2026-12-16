@@ -83,6 +83,8 @@ export class Notifications implements NotificationService {
   }
 
   notify(input: NotificationInput): void {
+    // an ask is one notice, its to-do's with the buttons: its line in the room right after adds none (and would replace it on the phone)
+    if (input.kind === 'reply' && this.deps.clock.now() - (this.recent.get(`todo:${input.taskId}`) ?? -Infinity) < DEDUPE_MS) return;
     const clean: NotificationInput = {
       ...input,
       title: input.title.slice(0, 120),

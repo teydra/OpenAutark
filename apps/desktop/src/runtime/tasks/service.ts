@@ -257,10 +257,12 @@ export class TaskServiceImpl implements TaskService {
     const named = input.status === 'dropped' && by !== before.assigneeId && by !== HUMAN_ID && by !== SYSTEM_ID;
     const summary = named ? `Dropped by ${nameOf(this.s, by)}: ${input.summary.trim()}` : input.summary.trim();
     const now = this.s.clock.now();
+    const checks = (input.evidence ?? []).filter((item) => item.passed !== undefined);
+    const verified = input.status === 'done' && checks.some((item) => item.kind === 'check' && item.ref) && checks.every((item) => item.passed);
     const task = this.mutate(id, draft => {
       draft.status = input.status;
       draft.result = {
-        summary, evidence: input.evidence ?? [], verification: human ? 'reported_by_human' : 'claimed_by_agent',
+        summary, evidence: input.evidence ?? [], verification: human ? 'reported_by_human' : verified ? 'verified' : 'claimed_by_agent',
         ...(input.alsoHandled?.length ? { alsoHandled: input.alsoHandled } : {}), ...(input.followUps?.length ? { followUps: input.followUps } : {}),
         ...(input.answer !== undefined ? { answer: input.answer } : {}), ...(input.quiet ? { quiet: true as const } : {}),
       };

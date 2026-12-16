@@ -72,7 +72,7 @@ test('FIXREAL2 2: a person\'s to-do its maker closes as done says "Done" in its 
   h.org.add(agent('ag_tessa', 'Tessa'));
   const papers = h.tasks.create({ title: 'Steuerunterlagen und Belege zusammentragen', assigneeKind: 'human', createdBy: 'ag_tessa' });
   h.tasks.finish(papers.id, { status: 'done', summary: 'Belege sind zusammengetragen.' }, 'ag_tessa');
-  assert.equal(h.lines(papers.id).at(-1), 'Done: Steuerunterlagen und Belege zusammentragen', 'done on the person\'s word is no withdrawal');
+  assert.equal(h.lines(papers.id).at(-1), 'Done · Belege sind zusammengetragen.', 'done on the person\'s word is no withdrawal');
   const form = h.tasks.create({ title: 'Formular ausfüllen', assigneeKind: 'human', createdBy: 'ag_tessa' });
   h.tasks.finish(form.id, { status: 'dropped', summary: 'Nicht mehr nötig' }, 'ag_tessa');
   assert.ok(!h.lines(form.id).some((line) => line?.startsWith('Dropped:')), 'its maker withdrew it: no line');
