@@ -35,7 +35,7 @@ import { markAddressed } from './addressed.ts'; // privacy fix 15.11.2026: which
 import { isDirect } from './direct.ts';
 import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
 import { isPersonMention } from './mentions.ts';
-import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, topAgents } from './group-wake.ts';
+import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, reminderHolder, topAgents } from './group-wake.ts';
 import { replyModeOf, replyModeSplit } from './reply-modes.ts';
 import { runWorked } from './worked.ts';
 
@@ -134,19 +134,19 @@ export class DeliveryRouter {
     const tops = topAgents(this.s.org, memberAgents.filter(id => id !== message.authorId));
     const woken = tops.length ? tops.filter(id => pickable.includes(id)) : pickable.length ? [this.fallback(conversationId, pickable)] : [];
     this.wakeAll(message, woken, { note: GROUP_NOTE, own: false, evidence });
-    if (message.authorKind === 'human') this.nudgeLater(message, memberAgents.filter(id => id !== message.authorId));
+    if (message.authorKind === 'human') this.nudgeLater(message, members);
   }
 
   /**
    * 06.12.2026 (owner: "dass sie Selbstinitiative greifen, wenn niemand es tut"): a person's line that names no one gets
-   * one nudge to the chat's lead (else its first agent) after NUDGE_MS – withdrawn by the first agent line in that chat
+   * one nudge after NUDGE_MS to the agent reminderHolder names – withdrawn by the first agent line in that chat
    * (withdrawNudge). One per chat: a second line meanwhile merges into the same wake (its earlier due time stays).
    */
-  private nudgeLater(message: Message, agents: string[]): void {
-    if (!agents.length) return;
-    const lead = this.fallback(message.conversationId, agents);
+  private nudgeLater(message: Message, members: Member[]): void {
+    const holder = reminderHolder(this.s, message.conversationId, members);
+    if (!holder) return;
     this.s.wakes.wake({
-      agentId: lead, reason: 'review', conversationId: message.conversationId, note: nudgeNote(message.seq),
+      agentId: holder, reason: 'review', conversationId: message.conversationId, note: nudgeNote(message.seq),
       dueAt: this.s.clock.now() + NUDGE_MS, coalesceKey: nudgeKey(message.conversationId),
     });
   }

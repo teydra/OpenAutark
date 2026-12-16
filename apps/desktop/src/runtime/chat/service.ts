@@ -57,6 +57,7 @@ import {
 import { MessageRepo, messageIdFor } from './message-repo.ts';
 import { deleteMessage, demoteMessage, editMessage } from './message-edits.ts';
 import { pickLead } from './lead.ts';
+import { reminderHolder } from './group-wake.ts';
 import { changeMembers } from './members-change.ts';
 import { mentionCandidates } from './mentions.ts';
 import { agentBody, postAgentMessage, quietUnlessPerson, type AnswerFinal } from './publish-message.ts';
@@ -71,7 +72,7 @@ import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
-export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage'>>;
+export type ChatDeps = CoreDeps & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'usage' | 'wakes'>>;
 
 type SendInput = Parameters<ChatService['send']>[0];
 
@@ -145,8 +146,10 @@ export class ChatServiceImpl implements ChatService {
 
   setMembers(id: string, change: { add?: string[]; remove?: string[]; lead?: string }, by: string, options: { quiet?: boolean } = {}): Member[] {
     const conversation = this.require(id);
-    const leadBefore = this.convs.members(id).find(m => m.role === 'lead')?.memberId;
+    const before = this.convs.members(id);
+    const leadBefore = before.find(m => m.role === 'lead')?.memberId;
     const changed = changeMembers({ db: this.s.db, convs: this.convs, org: this.s.org, nameOf: (memberId) => this.nameOf(memberId) }, conversation, change, by, this.s.clock.now());
+    if (this.s.wakes) reminderHolder({ chats: this, wakes: this.s.wakes }, id, before); // the pending nudge follows the lead, and leaves with no one
     const lines = options.quiet ? [] : changed; // a task's thread: its event line says it (tasks/thread.ts)
     const lead = this.convs.members(id).find(m => m.role === 'lead')?.memberId;
     if (!options.quiet && change.lead && lead === change.lead && lead !== leadBefore) lines.push({ type: 'lead_changed', text: `${this.nameOf(lead)} leads this chat now`, details: { memberId: lead, by } });
