@@ -199,3 +199,51 @@ test('the person\'s lines go to a session once: a resumed one gets the turn\'s n
   const next = volatileDelta([{ name: 'now', text: '## Now\n09:05' }, { name: 'orders', text: '## The person\'s words to me\nA\nB' }], first.sections);
   assert.equal(next.text, '## Now\n09:05');
 });
+
+/** A line of the person in `conversationId`, read by the agent, a second after the one before. */
+function said(h: ReturnType<typeof world>, conversationId: string, body: string) {
+  h.clock.advance(1_000);
+  const line = h.chats.send({ conversationId, authorId: HUMAN_ID, body });
+  h.chats.markRead(conversationId, AGENT, line.seq);
+  return line;
+}
+
+test('a line the person edits is open again, taken out or replaced; a finished unchanged one stays out', async () => {
+  const h = world();
+  const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID, title: 'Planning' });
+  const [finished, unchanged, old, by] = ['Review the last draft.', 'Book the room.', 'Ship on Friday.', 'Wait for the review instead.']
+    .map((body) => said(h, chat.id, body));
+  const open = (id: string, body: string) => new RegExp(`^${id} .*${escape(body)}$`, 'm');
+  const settle = { done: [finished.id, unchanged.id], replaced: [{ id: old.id, by: by.id }] };
+  await compact(h.services, settle);
+  h.clock.advance(1_000);
+  h.chats.edit(finished.id, 'Review the amended draft tomorrow.', HUMAN_ID);
+  h.chats.edit(old.id, 'Ship on Monday.', HUMAN_ID);
+  await compact(h.services, { handover: HANDOVER });
+  const text = reads(h.services);
+  assert.match(text, open(finished.id, 'Review the amended draft tomorrow.'), 'the finished request, amended, is open again');
+  assert.match(text, open(old.id, 'Ship on Monday.'), 'so is the replaced one');
+  assert.doesNotMatch(text, /\(replaces /, 'the newer line replaced the old words, not these');
+  assert.doesNotMatch(text, new RegExp(`^${unchanged.id} `, 'm'), 'what did not change stays out');
+  // The new words can be settled like any line.
+  await compact(h.services, settle);
+  const after = ordersSection(h.services, AGENT);
+  assert.doesNotMatch(after, new RegExp(`^(${finished.id}|${unchanged.id}|${old.id}) `, 'm'));
+  assert.match(after, new RegExp(`^${by.id} \\(replaces ${old.id}\\) `, 'm'));
+});
+
+test('the search for a turn never brings back a line a newer one replaced; chat search and restore still read it', async () => {
+  const h = world();
+  const chat = h.chats.create({ agentIds: [AGENT], createdBy: HUMAN_ID, title: 'Planning' });
+  const others = ['sheet', 'mail', 'folder'].map((where) => said(h, chat.id, `The numbers for the Orchidbudget of this quarter are all kept in the ${where}, please look there first.`));
+  const old = said(h, chat.id, 'Orchidbudget: ship Friday.');
+  const by = said(h, chat.id, 'Wait for the review instead.');
+  h.clock.advance(1_000);
+  await compact(h.services, { handover: HANDOVER, replaced: [{ id: old.id, by: by.id }] });
+  const turn = () => freshStart(h.services, { agentId: AGENT, thread: MAIN_THREAD, focus: 'Orchidbudget' }) ?? '';
+  const text = turn();
+  assert.doesNotMatch(text, /ship Friday/, 'the replaced words do not come back by themselves');
+  for (const line of others) assert.ok(text.includes(line.body), `all three places go to lines that still hold: ${line.body}`);
+  assert.ok(h.services.chats.search('Orchidbudget', { memberId: AGENT }).some((hit) => hit.message.id === old.id), 'chat search finds it');
+  assert.match(originalItem(h.services, AGENT, old.id) ?? '', /ship Friday/, 'restore reads it');
+});
