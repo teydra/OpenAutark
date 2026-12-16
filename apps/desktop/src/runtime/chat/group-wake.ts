@@ -16,7 +16,7 @@ import { replyModeOf } from './reply-modes.ts';
  * The wake note of an un-addressed group line (read by the agent in its own voice). The dispatcher treats a wake with
  * it like a plain line wake (agents/dispatch-groups.ts plainNote).
  */
-export const GROUP_NOTE = 'The newest line here names no one: it is for the one whose matter it is. I answer it with a <chat> block if it is mine – my closing words stay in my run log –, otherwise I stay silent: "not me" is noise. If no one claims it, the lead checks once.';
+export const GROUP_NOTE = 'A line here that names no one is for the one whose matter it is. If it is mine, I answer it with a <chat> block – my closing words do not reach it –, otherwise I stay silent on it: "not me" is noise. If no one claims it, the lead checks once.';
 
 /** How long a person's un-addressed group line may stand without any agent's line before the lead is nudged. */
 export const NUDGE_MS = 5 * 60_000;

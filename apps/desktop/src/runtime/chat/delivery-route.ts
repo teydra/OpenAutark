@@ -81,7 +81,6 @@ export class DeliveryRouter {
 
   route(message: Message, members: Member[], important: boolean, external: string[], evidence?: WakeInitiatorEvidence): void {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
-    if (message.authorKind === 'agent') this.withdrawNudge(message, members); // 06.12.2026: one of us spoke here – the lead's nudge is moot
     const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId).map(m => m.memberId);
     const agentLike = message.authorKind === 'agent' || isExternalAgent(message.authorId); // C8
     const mentioned = message.mentions.filter(id => agents.includes(id));
@@ -165,7 +164,7 @@ export class DeliveryRouter {
   }
 
   /** Any agent's line in the chat answers the waiting nudge: it is withdrawn for every agent member (the lead may have changed). */
-  private withdrawNudge(message: Message, members: Member[]): void {
+  withdrawNudge(message: Message, members: Member[]): void {
     const cancel = this.s.wakes.cancelKey?.bind(this.s.wakes);
     if (!cancel) return;
     for (const member of members) {
