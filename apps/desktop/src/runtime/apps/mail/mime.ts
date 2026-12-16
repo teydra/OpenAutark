@@ -1,6 +1,6 @@
 // B-053 track D: reading one RFC 5322 message – headers (unfolded, encoded words decoded), multipart/* nested up to
-// 12 levels, base64 / quoted-printable / 7bit / 8bit bodies, charsets, and what an agent reads: the text/plain part
-// (else the text/html part as plain text) and the list of attachments (name, type, size – never their content).
+// 12 levels, base64 / quoted-printable / 7bit / 8bit bodies, charsets, and what an agent reads: every readable part in
+// order (of alternatives text/plain, else text/html as plain text) and the attachments (name, type, size – no content).
 // A truncated message (a size-limited fetch) parses as far as it goes.
 // Owns: this parse (pure). Never: returns an attachment's bytes, or treats a message text as an instruction.
 
@@ -20,9 +20,9 @@ export interface ParsedMail {
   messageId?: string;
   inReplyTo?: string;
   references: string[];
-  /** The readable text: text/plain, else text/html turned into plain text. */
+  /** The readable text; text/html is turned into plain text. */
   text: string;
-  /** The text came from an HTML part. */
+  /** Some of the text came from an HTML part. */
   fromHtml: boolean;
   attachments: MailAttachment[];
 }
@@ -36,6 +36,8 @@ function splitEntity(raw: Buffer): Entity {
   let skip = 4;
   const lf = raw.indexOf('\n\n');
   if (lf >= 0 && (at < 0 || lf < at)) { at = lf; skip = 2; }
+  // A part without headers starts with the empty line that ends them.
+  if (raw[0] === 10) { at = 0; skip = 1; } else if (raw[0] === 13 && raw[1] === 10) { at = 0; skip = 2; }
   const head = (at < 0 ? raw : raw.subarray(0, at)).toString('latin1');
   const body = at < 0 ? Buffer.alloc(0) : raw.subarray(at + skip);
   const headers = new Map<string, string[]>();
@@ -45,13 +47,13 @@ function splitEntity(raw: Buffer): Entity {
     if (colon > 0) {
       const name = current.slice(0, colon).trim().toLowerCase();
       // Raw header bytes may be UTF-8 (RFC 6532); latin1 kept them 1:1, so re-read them as UTF-8 when valid.
-      const value = latin1Utf8(current.slice(colon + 1).trim());
+      const value = latin1Utf8(current.slice(colon + 1)).trim(); // trim only now: byte A0 ends "à"
       headers.set(name, [...(headers.get(name) ?? []), value]);
     }
     current = '';
   };
   for (const line of head.split(/\r?\n/)) {
-    if (/^[ \t]/.test(line) && current) current += ` ${line.trim()}`;
+    if (/^[ \t]/.test(line) && current) current += ` ${line.trimStart()}`;
     else { flush(); current = line; }
   }
   flush();
@@ -95,39 +97,44 @@ function splitMultipart(body: Buffer, boundary: string): Buffer[] {
   return parts;
 }
 
-interface Collected { plain?: string; html?: string; attachments: MailAttachment[] }
+interface Body { text: string; html: boolean }
 
-function walk(entity: Entity, out: Collected, depth: number): void {
+/** One body out of a multipart's: of alternatives the best one with content (plain first), else all with content. */
+function readable(bodies: Body[], alternative: boolean): Body | undefined {
+  const full = bodies.filter((b) => b.text.trim());
+  if (alternative) return full.find((b) => !b.html) ?? full[0] ?? bodies[0];
+  if (full.length < 2) return full[0] ?? bodies[0];
+  return { text: full.map((b) => b.text).join('\n\n'), html: full.some((b) => b.html) };
+}
+
+/** The readable body of an entity; its attachments, and those of every part below it, are added to the list. */
+function walk(entity: Entity, attachments: MailAttachment[], depth: number): Body | undefined {
   const type = headerParams(first(entity.headers, 'content-type') ?? 'text/plain');
   const disposition = headerParams(first(entity.headers, 'content-disposition') ?? '');
   const mime = type.value || 'text/plain';
   if (mime.startsWith('multipart/') && type.params.boundary && depth < MAX_DEPTH) {
-    for (const part of splitMultipart(entity.body, type.params.boundary)) walk(splitEntity(part), out, depth + 1);
-    return;
+    const bodies = splitMultipart(entity.body, type.params.boundary).flatMap((part) => walk(splitEntity(part), attachments, depth + 1) ?? []);
+    return readable(bodies, mime === 'multipart/alternative');
   }
   const name = disposition.params.filename ?? type.params.name;
   const isText = mime === 'text/plain' || mime === 'text/html';
   if (disposition.value === 'attachment' || (name && !isText) || (!isText && !mime.startsWith('multipart/'))) {
     const size = decodeBody(entity).length;
-    out.attachments.push({ name: name ?? (mime === 'message/rfc822' ? 'message.eml' : 'attachment'), type: mime, size });
+    attachments.push({ name: name ?? (mime === 'message/rfc822' ? 'message.eml' : 'attachment'), type: mime, size });
     return;
   }
   if (!isText) return;
   const text = decodeCharset(decodeBody(entity), type.params.charset ?? 'utf-8');
-  if (mime === 'text/plain' && out.plain === undefined) out.plain = text;
-  else if (mime === 'text/html' && out.html === undefined) out.html = text;
-  else if (mime === 'text/plain') out.plain += `\n\n${text}`;
+  return mime === 'text/html' ? { text: htmlToText(text), html: true } : { text, html: false };
 }
 
 const ids = (value: string | undefined): string[] => value?.match(/<[^<>\s]+>/g) ?? [];
 
 export function parseMessage(raw: Buffer): ParsedMail {
   const root = splitEntity(raw);
-  const collected: Collected = { attachments: [] };
-  walk(root, collected, 0);
+  const attachments: MailAttachment[] = [];
+  const body = walk(root, attachments, 0);
   const h = root.headers;
-  const fromHtml = collected.plain === undefined && collected.html !== undefined;
-  const text = collected.plain ?? (collected.html !== undefined ? htmlToText(collected.html) : '');
   return {
     headers: h,
     subject: decodeWords(first(h, 'subject') ?? ''),
@@ -139,9 +146,9 @@ export function parseMessage(raw: Buffer): ParsedMail {
     messageId: ids(first(h, 'message-id'))[0],
     inReplyTo: ids(first(h, 'in-reply-to'))[0],
     references: ids(first(h, 'references')),
-    text: text.replace(/\r\n/g, '\n'),
-    fromHtml,
-    attachments: collected.attachments,
+    text: (body?.text ?? '').replace(/\r\n/g, '\n'),
+    fromHtml: body?.html ?? false,
+    attachments,
   };
 }
 
