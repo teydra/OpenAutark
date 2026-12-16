@@ -192,9 +192,10 @@ export function astring(value: string): ImapArg {
 export const mailboxArg = (name: string): ImapArg => astring(encodeMailboxName(name));
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** SEARCH date (d-Mon-yyyy) from 'YYYY-MM-DD' or any Date-parsable text; undefined when it is no date. */
+/** SEARCH date (d-Mon-yyyy) from 'YYYY-MM-DD'; undefined when it is no such day. */
 export function searchDate(value: string): string | undefined {
-  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value);
-  if (Number.isNaN(date.getTime())) return undefined;
+  const date = new Date(`${value}T00:00:00Z`);
+  // Date rolls 2026-02-29 over into March: a day that does not come back as written is no date.
+  if (Number.isNaN(date.getTime()) || !date.toISOString().startsWith(`${value}T`)) return undefined;
   return `${date.getUTCDate()}-${MONTHS[date.getUTCMonth()]}-${date.getUTCFullYear()}`;
 }

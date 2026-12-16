@@ -42,7 +42,7 @@ function addressArg(args: Args, key: string, required = false): MailAddress[] {
   if (items.some((v) => typeof v !== 'string')) throw new MailError(`${key} must be addresses.`);
   const list: MailAddress[] = [];
   for (const item of items as string[]) {
-    const parsed = parseAddressList(item);
+    const parsed = parseAddressList(item, true);
     if ((item.trim() && !parsed.length) || parsed.some((a) => !EMAIL.test(a.address))) throw new MailError(`${key} has something that is not an email address.`);
     list.push(...parsed);
   }
