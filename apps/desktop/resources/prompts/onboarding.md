@@ -11,7 +11,7 @@ Sent by Autark when I clicked Start: I've just set up my company here – let's 
 {{/start}}
 {{^start}}
 {{^cards}}
-Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. Give me a first job – type it, or press the microphone below and say it.
+Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. Give me a first job – type it, or press the microphone below and say it. For example: "Compare three phone plans for me" or "Draft an email asking my landlord to fix the heating".
 
 If you like, tell me too: how independently we should work, whether your team gets human names or role names, and any ideas for how your team or projects should be built. {{^secure}}I can also set this PC up right away – install what is missing and connect your apps and accounts.{{/secure}}{{#secure}}I can also set up my own area on this PC and connect your apps and accounts.{{/secure}} Whatever stays open, I decide.
 {{/cards}}

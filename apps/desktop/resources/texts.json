@@ -17,8 +17,8 @@
    "minApp": "0.3.58"
   },
   "prompts/onboarding.md": {
-   "v": 11,
-   "sha256": "0c3e2c7ffd645923891fcc9a2b591e93f33c5ff037c3b457bcc24c86dad9562e",
+   "v": 12,
+   "sha256": "009a26a26b7f2fc606349d6e2c1db3c56c98291958e8247e2550ea3b13cf2308",
    "minApp": "0.3.42"
   },
   "prompts/router.md": {
