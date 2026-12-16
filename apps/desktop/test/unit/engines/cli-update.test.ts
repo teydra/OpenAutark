@@ -225,3 +225,13 @@ test('Gemini updates only in global npm, never over a different install', async 
   assert.equal(await updateCli('gemini-cli', other.deps), 'app');
   assert.deepEqual(other.lines(), []);
 });
+
+test('a failed turn names its CLI version change for a day afterwards (round 10)', async () => {
+  const { noteCliUpdate, cliUpdateNote } = await import('../../../src/runtime/engines/cli-update-note.ts');
+  const at = Date.UTC(2026, 11, 16, 8, 0);
+  assert.equal(cliUpdateNote('kimi-cli', at), undefined);
+  noteCliUpdate('kimi-cli', 'Kimi CLI', '1.0.0', '1.1.0', at);
+  assert.equal(cliUpdateNote('kimi-cli', at + 60_000), '(Kimi CLI updated itself from 1.0.0 to 1.1.0 at 2026-12-16 08:00 UTC – the new version may cause this.)');
+  assert.equal(cliUpdateNote('kimi-cli', at + 25 * 60 * 60_000), undefined);
+  assert.equal(cliUpdateNote('claude', at + 60_000), undefined);
+});
