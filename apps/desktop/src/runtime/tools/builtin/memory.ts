@@ -48,7 +48,7 @@ const write = defineTool<WriteArgs>({
     try {
       const written = ctx.services.knowledge.memoryWrite({
         ...(args.path ? { path: args.path } : { folder: placeOf(args.folder ?? `agents/${ctx.agent.id}`) }),
-        title: args.title, text: args.text, description: args.description, tags: args.tags, validTo,
+        title: args.title, text: args.text, description: args.description, tags: args.tags, validTo, pinned: args.pinned,
         source: args.source ?? `run:${ctx.runId}`, by: ctx.agent.id,
       });
       const path = args.pinned === undefined ? written.path : ctx.services.knowledge.pin(memoryId(written.path), args.pinned).id.replace(/:/g, '/');

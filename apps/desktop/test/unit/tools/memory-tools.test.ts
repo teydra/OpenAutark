@@ -26,7 +26,8 @@ function world(t: { after(fn: () => void): void }) {
   services.modes = { get: () => ({ key: 'general' }) } as unknown as RuntimeServices['modes'];
   services.skills = { list: () => [], indexFor: () => [] } as unknown as RuntimeServices['skills'];
   const run = async (name: string, args: Record<string, unknown>) => tool(name).run(args as never, ctxFor(h));
-  return { run, clock: h.clock as unknown as { advance(ms: number): number } };
+  const textAt = (file: string) => services.knowledge.memoryRead(file)?.text;
+  return { run, textAt, clock: h.clock as unknown as { advance(ms: number): number } };
 }
 
 test('validTo hides a note from that day; a rewrite without it brings it back; a bad date is refused', async (t) => {
@@ -84,4 +85,42 @@ test('a website folder is stored under its host; pinned moves the note into pinn
   assert.equal((made.structured as { path: string }).path, 'company/websites/github.com/login.md');
   const pinned = await run('memory.write', { title: 'Name', text: 'Call me Toni.', description: 'Every turn.', pinned: true });
   assert.equal((pinned.structured as { path: string }).path, 'agents/ag_tom/pinned/name.md');
+});
+
+/** Two titles with one file name: C++ lies pinned at company/pinned/c.md, C# unpinned at company/c.md. */
+async function twins(t: { after(fn: () => void): void }) {
+  const w = world(t);
+  const write = (args: Record<string, unknown>) => w.run('memory.write', { folder: 'company', description: 'Coding.', ...args });
+  await write({ title: 'C++', text: 'cpp original', pinned: true });
+  await write({ title: 'C#', text: 'cs original' });
+  const both = () => [w.textAt('company/pinned/c.md'), w.textAt('company/c.md')];
+  assert.deepEqual(both(), ['cpp original', 'cs original']);
+  return { ...w, write, both };
+}
+
+test('a pin that would fail writes nothing: rewrite by path, both directions', async (t) => {
+  const { write, both } = await twins(t);
+  for (const [file, title, pinned] of [['company/c.md', 'C#', true], ['company/pinned/c.md', 'C++', false]] as const) {
+    const out = await write({ path: file, title, text: 'changed', pinned });
+    assert.equal(out.isError, true);
+    assert.deepEqual(both(), ['cpp original', 'cs original']);
+    assert.match(textOf(out), /There already is a note .*c\.md\. Nothing was changed\./);
+  }
+});
+
+test('a pin that would fail writes nothing: a new note, and a rewrite by title', async (t) => {
+  const { write, both, textAt } = await twins(t);
+  assert.equal((await write({ path: 'company/tools/c.md', title: 'F#', text: 'new', pinned: true })).isError, true);
+  assert.equal(textAt('company/tools/c.md'), undefined);
+  assert.equal((await write({ title: 'C++', text: 'changed', pinned: false })).isError, true);
+  assert.deepEqual(both(), ['cpp original', 'cs original']);
+});
+
+test('a rewrite with a free place writes, then pins or unpins', async (t) => {
+  const { run, textAt } = world(t);
+  const write = async (text: string, pinned: boolean) => (await run('memory.write', { title: 'Name', text, description: 'Every turn.', pinned })).structured as { path: string };
+  for (const [text, pinned, at] of [['Toni.', true, 'pinned/name.md'], ['Tony.', true, 'pinned/name.md'], ['Ton.', false, 'name.md'], ['T.', true, 'pinned/name.md']] as const) {
+    assert.equal((await write(text, pinned)).path, `agents/ag_tom/${at}`);
+    assert.equal(textAt(`agents/ag_tom/${at}`), text);
+  }
 });

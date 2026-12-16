@@ -37,6 +37,8 @@ export interface MemoryWriteInput {
   tags?: string[];
   source?: string;
   validTo?: number;
+  /** The caller pins or unpins it next: a move that cannot happen refuses the write. */
+  pinned?: boolean;
 }
 
 export interface MemoryWriteResult {
