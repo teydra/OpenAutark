@@ -26,6 +26,10 @@ const TURNS_MAX = 2000;
 const LINE_CHARS = 200;
 /** A teammate's note ranks a little below one's own or the company's. */
 const TEAMMATE = 0.8;
+/** What the agent opened (knowledge.open) in the last week ranks up to this much higher, the newest most: it decides near ties, never
+ *  a clearly better word match. The opens are read from the tool calls the runs already keep. */
+const OPENED_BONUS = 0.05;
+const OPENED_SPAN = 7 * 24 * 3600_000;
 
 interface Note { mtime: number; text: WordText; line: string; updated: number; validTo?: number }
 interface Doc extends WordDoc { line?: string; kind: SearchHit['kind'] }
@@ -113,18 +117,39 @@ export class Searcher {
       const note = this.notes.get(rel)!;
       return reach(rel) && !(note.validTo !== undefined && note.validTo <= now);
     };
+    let opened = new Map<string, number>();
+    try { opened = this.openedLately(by.agentId, now); } catch { /* no runs to read: plain word ranking */ }
+    const lately = (hit: SearchHit): SearchHit => {
+      const at = opened.get(hit.id);
+      return at ? { ...hit, score: hit.score + OPENED_BONUS * Math.max(0, 1 - (now - at) / OPENED_SPAN) } : hit;
+    };
     return this.knowledge.search(query, limit, keep).map(({ id, score }) => {
       const doc = byId.get(id)!;
       const text = doc.text();
-      if (doc.kind !== 'note') return { id: mine.get(id)!.id, kind: doc.kind, title: text.title, line: excerpt(text.description || text.body, LINE_CHARS), score };
+      if (doc.kind !== 'note') return lately({ id: mine.get(id)!.id, kind: doc.kind, title: text.title, line: excerpt(text.description || text.body, LINE_CHARS), score });
       const rel = id.slice(5);
       const [top, owner] = rel.split('/');
       const mate = top === 'agents' ? mates.get(owner) : undefined;
-      return {
+      return lately({
         id: `note:${memoryId(rel)}`, kind: 'note' as const, title: mate ? `${text.title} (${mate}'s note)` : text.title,
         line: excerpt(doc.line!.replace(/\s+/g, ' '), LINE_CHARS), when: this.notes.get(rel)!.updated, score: mate ? score * TEAMMATE : score,
-      };
+      });
     });
+  }
+
+  /** Hit id → when the agent last opened it, this week; a skill opened by its bare name counts as `skill:<name>`. */
+  private openedLately(agentId: string, now: number): Map<string, number> {
+    const opened = new Map<string, number>();
+    for (const row of this.db.all<{ args: string; at: number }>(
+      `SELECT json_extract(i.data, '$.args') AS args, MAX(i.created_at) AS at FROM runs r JOIN run_items i ON i.run_id = r.id
+        WHERE r.agent_id = ? AND r.started_at > ? AND i.kind = 'tool_call' AND i.name = 'knowledge.open' GROUP BY args`, [agentId, now - OPENED_SPAN])) {
+      let id = '';
+      try { id = String((JSON.parse(row.args) as { id?: unknown }).id ?? '').trim(); } catch { continue; } // a cut preview: no id
+      if (!id) continue;
+      const key = id.includes(':') ? id : `skill:${id}`;
+      opened.set(key, Math.max(row.at, opened.get(key) ?? 0));
+    }
+    return opened;
   }
 
   private addSkills(agentId: string, docs: Doc[], mine: Map<string, { id: string }>): void {
