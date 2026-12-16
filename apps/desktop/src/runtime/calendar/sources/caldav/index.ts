@@ -100,7 +100,7 @@ export class CaldavCalendar implements Provider {
     if (!row) {
       if (!state.writeHref) throw new WorkforceError('forbidden', this.cannotWrite(source)!);
       const uid = `autark-${randomUUID()}`;
-      const ref = `${state.writeHref.replace(/\/?$/, '/')}${uid}.ics`;
+      const ref = state.writeHref.replace(/\/?(\?.*)?$/, `/${uid}.ics$1`); // a query stays behind the file name
       const text = buildEvent(input, uid, state.address, zone, now);
       const answer = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', 'if-none-match': '*' } });
       this.checkWrite(answer.status);
