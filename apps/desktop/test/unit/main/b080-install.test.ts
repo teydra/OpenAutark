@@ -49,7 +49,7 @@ test('installFile: the drain in order, then the relaunch helper with this instal
   assert.equal(h.launches[0].env.AUTARK_UPDATE_INSTALLER, INSTALLER);
   assert.equal(h.launches[0].env.AUTARK_UPDATE_PID, '4242');
   assert.equal(h.launches[0].env.AUTARK_UPDATE_EXE, EXE);
-  assert.equal(h.updates.draining, true, 'the quit after it does not drain again');
+  assert.equal(h.updates.phase, 'drained', 'the quit after it does not drain again');
   h.updates.dispose();
 });
 
@@ -65,10 +65,10 @@ test('installFile: an app that does not end after the quit request takes its wor
   const dog = timers.find((timer) => timer.ms === INSTALL_FILE_WATCHDOG_MS);
   assert.ok(dog, 'a watchdog is armed with the quit request');
   assert.ok(INSTALL_FILE_WATCHDOG_MS > 45_000 && INSTALL_FILE_WATCHDOG_MS < 60_000, "after the helper's 45 s wait, under the 60 s asked for");
-  assert.equal(h.updates.draining, true, 'until then the runtime stays stopped');
+  assert.equal(h.updates.phase, 'drained', 'until then the runtime stays stopped');
   dog.fn();
   assert.deepEqual(h.order, ['drafts', 'pause', 'stop', 'spawn', 'quit', 'start'], 'the runtime starts again');
-  assert.equal(h.updates.draining, false);
+  assert.equal(h.updates.phase, 'active');
   assert.ok(logs.some((line) => /INSTALL FAILED: the app did not end within 50 s/.test(line)), 'said loudly in main.log');
   assert.ok(logs.includes('update install cancelled; resumed'));
   dog.fn();
@@ -84,7 +84,7 @@ test('installFile: a committed, drained quit cannot resume the runtime while the
   h.updates.commitQuit();
   assert.equal(fns.length, 1);
   fns[0]!();
-  assert.equal(h.updates.draining, true);
+  assert.equal(h.updates.phase, 'committed', 'no rollback after the commit');
   assert.deepEqual(h.order, ['drafts', 'pause', 'stop', 'spawn', 'quit']);
 });
 
@@ -101,7 +101,7 @@ test('installFile: watchdog is armed before an asynchronous helper callback whos
   const dog = timers.find((timer) => timer.ms === INSTALL_FILE_WATCHDOG_MS);
   assert.ok(dog, 'timer survives the asynchronous quit exception');
   dog.fn();
-  assert.equal(h.updates.draining, false);
+  assert.equal(h.updates.phase, 'active');
   assert.equal(h.order.filter((entry) => entry === 'start').length, 1);
   h.updates.dispose();
 });
@@ -116,7 +116,7 @@ test('installFile: a helper that cannot start arms no watchdog, and a cancel by 
   const fns: Array<() => void> = [];
   later.deps.setTimer = (fn, ms) => { if (ms === INSTALL_FILE_WATCHDOG_MS) fns.push(fn); return 0; };
   await later.updates.installFile(INSTALLER);
-  (later.updates as unknown as { cancelInstall(): void }).cancelInstall(); // the update service's own watchdog got there first
+  (later.updates as unknown as { rollback(): void }).rollback(); // the update service's own watchdog got there first
   fns[0]();
   assert.equal(later.order.filter((entry) => entry === 'start').length, 1, 'the runtime started once, not twice');
   for (const h of [failing, later]) h.updates.dispose();
@@ -139,7 +139,7 @@ test('installFile: a missing file or macOS refuses before any drain; a helper th
   const failing = installing('win32', 'fails');
   await failing.updates.installFile(INSTALLER);
   assert.deepEqual(failing.order, ['drafts', 'pause', 'stop', 'spawn', 'start'], 'the drained runtime starts again');
-  assert.equal(failing.updates.draining, false);
+  assert.equal(failing.updates.phase, 'active');
   for (const h of [missing, mac, linux, failing, kept]) h.updates.dispose();
 });
 

@@ -212,7 +212,7 @@ test('desktop wiring: the manual download goes through the injected opener; only
   await updates.service.check();
   await updates.apply();
   assert.deepEqual(opened, [downloadURL('darwin', 'arm64')]);
-  assert.equal(updates.draining, false, 'a manual download never drains the app');
+  assert.equal(updates.phase, 'active', 'a manual download never drains the app');
   updates.dispose();
   // The injected opener (desktop.ts passes electron's shell) only ever gets an https address.
   const passed: string[] = [];

@@ -232,7 +232,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       companies, current: company, now: Date.now, visible: () => appWindow?.browserWindow?.isVisible() ?? false, spawn: spawnApp, quit: () => stop.requestStop(),
       call: (dir, id) => callCompany(dir, 'companies.remove', { id }), sweep: () => { void sweepCompanies(); },
     }) : undefined,
-    ...wireRepair(paths.data, company, options.testData, () => !!updates?.draining || !!runMarks.by, () => stop.requestStop()),
+    ...wireRepair(paths.data, company, options.testData, () => (updates?.phase ?? 'active') !== 'active', () => stop.requestStop()),
     update: () => updateFromElsewhere(updates, line => log.line(line)), // 19.11.2026: app.update / system.update {device}
     // B-080: app.install / system.install – a build installed the way an update installs (updates-wiring.ts installFile)
     install: async installer => {
