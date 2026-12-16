@@ -73,6 +73,12 @@ test("start(): the start line as the person's, the Manager's greeting right belo
   assert.deepEqual(h.settings.get().onboarding, { completed: true, step: 'done' });
 });
 
+test('the greeting names two example jobs, so a new person sees what a job looks like', () => {
+  const h = withServices(harness());
+  const { answer } = setupLines(h.services);
+  assert.match(answer, /For example: "Compare three [^"]+" or "Draft an email [^"]+"\./);
+});
+
 test("the person's answer is the first turn: one 'message' wake with no note, one group", () => {
   const h = withServices(harness());
   const { conversationId } = h.onboarding.start();
