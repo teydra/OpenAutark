@@ -1,5 +1,6 @@
 // The sync's health for STATUS.md (root/status.ts writes the line): per device of this company how many lines of this
-// device's change list it has not taken yet, and when it last asked. Read from this device's own store only.
+// device's change list it has not taken yet, and when it last asked; behindSince puts the lag on the device line (mesh.ts view).
+// Read from this device's own store only.
 // Owns: those facts. Never: writes anything or asks another device.
 
 import type { RuntimeServices } from '../../contracts.ts';
@@ -19,4 +20,22 @@ export function syncHealth(s: Pick<RuntimeServices, 'db' | 'numbers'>): Array<{ 
     const has = kv.get<Has>(HAS_NS, String(device.n));
     return { n: device.n, name: device.name, behind: feed.count(has?.after ?? 0), ...(has ? { linkedAt: has.at } : {}), ...(has?.unread ? { unread: has.unread } : {}) };
   });
+}
+
+/** How long a device may lag before its line says so: normal syncing catches up well inside it (no flicker). */
+export const BEHIND_SHOW_MS = 5 * 60_000;
+
+/** Round 16 (CEO: "links break after longer use"): since when device n has not been up to date – it has lines of this
+ *  device's list left or could not read some, and its last complete ask is older than BEHIND_SHOW_MS; else undefined. */
+export function behindSince(db: RuntimeServices['db'], n: number | undefined, now: number): number | undefined {
+  if (n === undefined) return undefined;
+  const has = new KvRepo(db).get<Has>(HAS_NS, String(n));
+  if (!has || now - has.at < BEHIND_SHOW_MS) return undefined;
+  return has.unread || new Feed(db, () => 0).count(has.after ?? 0) > 0 ? has.at : undefined;
+}
+
+/** The device view's part of it (devices/mesh.ts view): `behindSince` for a lagging device, nothing for this one. */
+export function behindOf(db: RuntimeServices['db'], device: { self: boolean; n?: number }, now: number): { behindSince?: number } {
+  const since = device.self ? undefined : behindSince(db, device.n, now);
+  return since ? { behindSince: since } : {};
 }

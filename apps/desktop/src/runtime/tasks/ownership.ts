@@ -22,7 +22,7 @@ import { causeOf, type RestartCause, restartNote } from '../agents/restart-note.
 import { AUTOMATIC_REASONS } from '../agents/restart-guard.ts';
 import { isOutage } from '../agents/outages.ts';
 import { KvRepo } from '../store/kv.ts';
-import { backgroundRunning } from '../tools/builtin/command.ts';
+import { backgroundRunning, recoverBackground } from '../tools/builtin/command.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';
@@ -161,6 +161,7 @@ export class TaskOwnership implements OwnershipService {
         continued++;
       }
     }
+    try { recoverBackground(this.s); } catch (error) { this.s.log?.warn('background commands not recovered', { error: String(error) }); }
     this.giveAsksTheirLine();
     this.pass();
     this.endDoneWaits();

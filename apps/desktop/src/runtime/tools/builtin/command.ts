@@ -13,10 +13,14 @@
 // PATH (on Windows never system32's WF.msc) and AUTARK_DATA names this data folder; B-080: Codex's rg last on PATH
 // (Windows) and PYTHONUTF8=1 come from the same env. B-085: AUTARK_AGENT = the calling agent (its `wf` writes as it),
 // never for a linked PC's call (that agent is not one of this runtime's).
-// 16.12.2026: `background` (runInBackground) returns at once and wakes the agent on its task when the command ends.
+// 16.12.2026: `background` (runInBackground) returns at once and wakes the agent on its task when the command ends;
+// one kv row per running one, so a restart before its end wakes the agent once with "outcome unknown" (recoverBackground).
 // Owns: the env checks, the spawn, the collection and the exit text. Never: logs the env or a value.
 
+import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
+import type { RuntimeServices } from '../../contracts.ts';
+import { KvRepo } from '../../store/kv.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { agentEnv, asAgent } from '../../engines/wf-shim.ts';
@@ -64,6 +68,27 @@ export function backgroundRunning(agentId: string, taskId?: string): boolean {
   return (background.get(`${agentId} ${taskId ?? ''}`) ?? 0) > 0;
 }
 
+const BACKGROUND_NS = 'shell.background';
+type BackgroundRow = { agentId: string; command: string; taskId?: string; conversationId?: string };
+
+/** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
+ *  once – its outcome is unknown, never rerun blindly – and its row goes. Returns how many woke. */
+export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes'> & Partial<Pick<RuntimeServices, 'log'>>): number {
+  const kv = new KvRepo(s.db);
+  let woken = 0;
+  for (const { key, value } of kv.list<BackgroundRow>(BACKGROUND_NS)) {
+    try {
+      if (value?.agentId) {
+        s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
+          note: `Autark restarted while my background command "${value.command}" ran; its outcome is unknown – I check its result before running it again.` });
+        woken++;
+      }
+      kv.delete(BACKGROUND_NS, key);
+    } catch (error) { s.log?.warn('background command not recovered', { error: String(error) }); }
+  }
+  return woken;
+}
+
 /** Starts the command without waiting; when it ends, its agent is woken on the task it came from with the exit code and
  *  last lines. Same limits as a waited command, not ended with the turn. No polling. */
 export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string> }): ToolOutput {
@@ -71,6 +96,12 @@ export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { co
   const taskId = ctx.taskId ?? ctx.split?.parentTaskId;
   const key = `${agentId} ${taskId ?? ''}`;
   background.set(key, (background.get(key) ?? 0) + 1);
+  const target = taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {};
+  const command = input.command.slice(0, 120);
+  // One kv row while it runs: a restart before it ends wakes its agent once (recoverBackground) instead of never.
+  const row = `${key} ${randomUUID()}`;
+  const kv = ctx.services.db ? new KvRepo(ctx.services.db) : undefined;
+  try { kv?.set(BACKGROUND_NS, row, { agentId, command, ...target }, Date.now()); } catch (error) { ctx.services.log?.warn('background command not recorded', { error: String(error) }); }
   const ended = (text: string) => {
     const left = (background.get(key) ?? 1) - 1;
     if (left > 0) background.set(key, left); else background.delete(key);
@@ -78,8 +109,8 @@ export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { co
     const tail = [lines[0], ...lines.slice(1).slice(-20)].join('\n').slice(-2000);
     try {
       // 'schedule': automatic, as a watch's wake – it counts against the task's brake
-      ctx.services.wakes.wake({ agentId, reason: 'schedule', ...(taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {}),
-        note: `My background command "${input.command.slice(0, 120)}" ended – ${tail}` });
+      ctx.services.wakes.wake({ agentId, reason: 'schedule', ...target, note: `My background command "${command}" ended – ${tail}` });
+      kv?.delete(BACKGROUND_NS, row); // only after the wake is stored: a wake lost in shutdown leaves the row for the next start
     } catch (error) { ctx.services.log?.warn('background command wake failed', { error: String(error) }); }
   };
   void runCommand(shell, { ...ctx, signal: new AbortController().signal }, input)

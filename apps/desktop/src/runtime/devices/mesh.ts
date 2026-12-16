@@ -35,6 +35,7 @@ import { BYE_METHOD, awayOf, isLeft, sayBye, type ByeReason } from './away.ts';
 import { sendWake, wakeKey, type Waker } from './wake.ts';
 import { EVERY_LINK, MeshMethods, type LinkKind, type MethodOptions } from './mesh-methods.ts';
 import { belowFloor, outdatedError, tooOldHere } from './floor.ts';
+import { behindOf } from './sync/health.ts';
 
 export type { Timers };
 export { EVERY_LINK, type LinkKind } from './mesh-methods.ts';
@@ -428,7 +429,7 @@ export class DeviceMesh implements DeviceService {
 
   private view(record: DeviceRecord): Device { // G: the connection now (link-quality.ts); P2: below the floor, with its version; P4: whose it is
     const userName = record.user === undefined ? undefined : this.deps.userName?.(record.user);
-    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}) }));
+    const device = withLink(publicDevice({ ...record, status: this.statusOf(record), ...(userName ? { userName } : {}), ...behindOf(this.deps.db, record, this.deps.clock.now()) }));
     return this.updateOnly(record.id) ? { ...device, outdated: record.caps.version ? { version: record.caps.version } : {} } : device;
   }
 
