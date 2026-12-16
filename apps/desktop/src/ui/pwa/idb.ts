@@ -9,6 +9,8 @@
 // waits for a PC is kept as the person wrote it, a pasted key included, until a PC has it), or
 // keeps a take after it was sent, retaken or discarded.
 
+import { serialQueue } from '../../shared/serial.ts';
+
 const DB_NAME = 'workforce-pwa';
 const STORE = 'kv';
 
@@ -118,12 +120,7 @@ export function isStaleTake(value: unknown, now: number): boolean {
 }
 
 // Take writes run one after another, so a quick Retake or Send never races the save before it.
-let queue: Promise<unknown> = Promise.resolve();
-function serial<T>(task: () => Promise<T>): Promise<T> {
-  const run = queue.then(task, task);
-  queue = run.catch(() => undefined);
-  return run;
-}
+const serial = serialQueue();
 
 const sweepStale = () => idbSweep(TAKE_PREFIX, (value) => isStaleTake(value, Date.now()));
 

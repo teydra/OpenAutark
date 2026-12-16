@@ -10,6 +10,7 @@
 
 import { PHONE_FILE_MAX, toBase64 } from '../lib/files.ts';
 import { hasNativePort, nativeValue, sendNative } from './native-port.ts';
+import { serialQueue } from '../../shared/serial.ts';
 
 export const CHUNK_BYTES = 512 * 1024;
 /** What an app that names no limit takes in one save (Android up to 0.3.38, the iPhone app). */
@@ -29,14 +30,8 @@ export function safeName(name: string): string {
   return base.slice(-120) || 'download';
 }
 
-let queue: Promise<unknown> = Promise.resolve();
-
-/** One file at a time: `run` starts when the save before it ended. */
-function queued(run: () => Promise<boolean>): Promise<boolean> {
-  const result = queue.then(run);
-  queue = result.catch(() => undefined); // the queue itself never rejects
-  return result;
-}
+/** One file at a time: a save starts when the one before it ended. */
+const queued = serialQueue();
 
 /** Takes a file's next bytes and sends them on in the app's chunks; `size` is the whole file's. False: the port is gone. */
 export type PhonePut = (bytes: Uint8Array, size: number) => boolean;

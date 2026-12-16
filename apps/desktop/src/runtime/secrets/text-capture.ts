@@ -28,18 +28,13 @@ import type { Handler, HandlerTable, MethodSpec } from '../rpc/table.ts';
 import type { JsonSchema } from '../tools/types.ts';
 import { secretKind } from './capture.ts';
 import { newEntryId } from './entry-id.ts';
+import { serialQueue } from '../../shared/serial.ts';
 
 type Services = Pick<RuntimeServices, 'secrets' | 'chats'>;
 interface Piece { value: string; name: string; kind: SecretInfo['kind'] }
 
-let queue: Promise<unknown> = Promise.resolve();
-
 /** One capture at a time (see the header). */
-function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  const next = queue.then(work, work);
-  queue = next.catch(() => undefined);
-  return next;
-}
+const inTurn = serialQueue();
 
 const HANDLE = /secret:\/\/[A-Za-z0-9_-]+/g;
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

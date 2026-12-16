@@ -13,8 +13,6 @@
 
 import os from 'node:os';
 import path from 'node:path';
-import v8 from 'node:v8';
-import vm from 'node:vm';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { AUDIO_TAGGER } from '../../shared/model/local-speech-models.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -25,6 +23,7 @@ import { ensureTagger } from '../voice/local/auto.ts';
 import { installModel, type DownloadFetch, type InstallDeps } from '../voice/local/download.ts';
 import { MIN_FREE_SHARE, SMALL_MODEL_MB } from '../voice/local/engine.ts';
 import { isInstalled, modelDir } from '../voice/local/store.ts';
+import { collectGarbage } from '../system/gc.ts';
 
 const RATE = 16_000;
 /** A label counts in a window from this probability on; a window's top label already from WEAK. */
@@ -109,13 +108,6 @@ export function soundsText(labels: readonly SoundLabel[]): string[] {
   });
 }
 
-let gc: (() => void) | undefined;
-function collectGarbage(): void {
-  try {
-    gc ??= (globalThis as { gc?: () => void }).gc ?? (v8.setFlagsFromString('--expose-gc'), vm.runInNewContext('gc') as () => void);
-    gc();
-  } catch { /* the memory returns at the next natural collection */ }
-}
 
 const NOT_DOWNLOADED = `${AUDIO_TAGGER.label}, the local sound model, is not downloaded on this PC yet.`;
 

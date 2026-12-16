@@ -53,6 +53,7 @@ import '../contracts/people.ts';
 import { hasMarks, markedForAgent, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { headAndTail, WHOLE_CHARS } from '../tools/outputs.ts';
 import { otherSide } from '../calls/call-row.ts';
+import { durationClock } from '../../shared/text/media-ref.ts';
 
 
 export const BODY_CAP = 6000;
@@ -198,15 +199,6 @@ function sizeText(bytes: number): string {
   return `${bytes} B`;
 }
 
-/** "0:42", "12:05", "1:02:03". */
-export function durationText(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, '0');
-  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
-}
-
 function mediaRow(ctx: RenderContext, fileId: string): ReturnType<MediaRepo['get']> {
   try { return new MediaRepo(ctx.services.db).get(fileId); } catch { return undefined; }
 }
@@ -216,6 +208,9 @@ function savedLines(info: ReturnType<MediaRepo['get']>): string[] {
   const description = info?.description?.trim();
   return [...(description ? [`Description: ${neutralize(excerpt(description, DESCRIPTION_CAP))}`] : []), ...(info?.tags?.length ? [`Tags: ${neutralize(info.tags.join(', '))}`] : [])];
 }
+
+/** The length as the context names it: to the nearest second. */
+export const durationText = (ms: number): string => durationClock(Math.round(ms / 1000) * 1000);
 
 /** A recording: header with duration, library description/tags, then transcript, pending line or why there is none. */
 function recordingLines(ctx: RenderContext, file: Attachment, where: string, texts: AttachmentTexts | undefined): { lines: string[]; pending: boolean } {

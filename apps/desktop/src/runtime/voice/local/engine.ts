@@ -17,8 +17,6 @@
 
 import os from 'node:os';
 import path from 'node:path';
-import v8 from 'node:v8';
-import vm from 'node:vm';
 import type { Logger } from '../../contracts.ts';
 import type { HeardSegment, HeardWord } from '../../../shared/api/methods-app.ts';
 import { SILERO_VAD, type LocalSpeechModel } from '../../../shared/model/local-speech-models.ts';
@@ -30,6 +28,7 @@ import { realTimers } from '../../flow/timers.ts';
 import { recognizerConfig, sherpa, threadsFor, ttsConfig, vadConfig, type SherpaAddon, type SherpaRecognizer, type SherpaResult, type SherpaTts, type SherpaVad } from './addon.ts';
 import { packSpeech, padFor, piecesOf, quietCuts, RATE, WHOLE_SECONDS, type Piece, type Span } from './segments.ts';
 import { isInstalled, modelDir } from './store.ts';
+import { collectGarbage } from '../../system/gc.ts';
 
 export const IDLE_MS = LOCAL_MODEL_IDLE_MS;
 /** B-058 G4: models whose memory estimate is at most this always load (Windows pages them in). */
@@ -59,14 +58,6 @@ export interface EngineDeps {
  */
 interface Resident { model: LocalSpeechModel; value: SherpaRecognizer | SherpaTts | null; queue: Promise<unknown>; idle: IdleStop; language?: string }
 
-let gc: (() => void) | undefined;
-/** V8's collector: the native models' memory returns only when their handles are collected. */
-function collectGarbage(): void {
-  try {
-    gc ??= (globalThis as { gc?: () => void }).gc ?? (v8.setFlagsFromString('--expose-gc'), vm.runInNewContext('gc') as () => void);
-    gc();
-  } catch { /* without a collector the memory returns at the next natural GC */ }
-}
 
 /** How a voice speaks (`sid`: the speaker; `language`: one of the model's languages). */
 interface SpeakOptions { sid?: number; language: string; speed?: number; steps?: number }

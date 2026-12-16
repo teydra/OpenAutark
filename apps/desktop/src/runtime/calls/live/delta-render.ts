@@ -6,6 +6,7 @@
 
 import { CALL_DELTA_TOKENS, type CallDelta, type CallDeltaLine, type CallStopState } from '../../../shared/model/call-live.ts';
 import type { CallShare } from '../../../shared/model/call-share.ts';
+import { oneLine } from '../../../shared/text/step-label.ts';
 
 /** About four characters a token – the budget's estimate. */
 export const CHARS_PER_TOKEN = 4;
@@ -41,10 +42,7 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / CHARS_PER_TOKEN);
 }
 
-function clip(text: string, max = LINE_CHARS): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
+const clip = (text: string, max = LINE_CHARS): string => oneLine(text, max);
 
 function quote(text: string): string {
   return `"${clip(text).replace(/"/g, "'")}"`;

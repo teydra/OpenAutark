@@ -4,6 +4,8 @@
 
 import { isHtmlFile } from '../../shared/files/html-page.ts';
 import { fileSize } from '../lib/format.ts';
+import { durationClock } from '../../shared/text/media-ref.ts';
+export { durationClock as durationLabel };
 
 export type ViewKind = 'image' | 'video' | 'audio' | 'pdf' | 'file';
 
@@ -36,20 +38,11 @@ export function textKind(mime: string, name: string): TextKind | null {
 /** The most of a text file the Media tab reads (files.read); a longer one says so and offers Save. */
 export const TEXT_VIEW_MAX = 2 * 1024 * 1024;
 
-/** "0:42", "3:05", "1:02:09". Whole seconds rounded down, as a player's own clock shows them (14.9 s is 0:14 there and here). */
-export function durationLabel(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, '0');
-  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
-}
-
 /** Measured facts joined by " · "; empty when nothing is known. */
 export function mediaFacts(info: { width?: number; height?: number; durationMs?: number; pages?: number; size?: number }): string {
   const parts: string[] = [];
   if (info.width && info.height) parts.push(`${info.width}×${info.height}`);
-  if (info.durationMs) parts.push(durationLabel(info.durationMs));
+  if (info.durationMs) parts.push(durationClock(info.durationMs));
   if (info.pages) parts.push(info.pages === 1 ? '1 page' : `${info.pages} pages`);
   if (info.size !== undefined) parts.push(fileSize(info.size));
   return parts.join(' · ');

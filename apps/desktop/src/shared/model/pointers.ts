@@ -10,6 +10,7 @@
 // Owns: the shapes, the surface keys and the text line for agents. Never: behaviour or storage.
 
 import type { MotionStep } from './pointer-motion.ts';
+import { oneLine as clip } from '../text/step-label.ts';
 
 /** A pointer older than this is gone (no event needed to remove it); viewers draw every pointer this long. */
 export const POINTER_TTL_MS = 15_000;
@@ -75,11 +76,6 @@ export function liveFor(point: PointerPoint, now: number): boolean {
 function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   return s < 2 ? 'just now' : s < 90 ? `${s} s ago` : `${Math.round(s / 60)} min ago`;
-}
-
-function clip(text: string, max: number): string {
-  const one = text.replace(/\s+/g, ' ').trim();
-  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
 }
 
 /** What the pointer is over: 'button "Pay" [ref=e31] (div.card > button.pay)', a selector alone, or undefined. */

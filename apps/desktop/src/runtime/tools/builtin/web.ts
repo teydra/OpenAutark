@@ -28,7 +28,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
 import { defineTool } from './util.ts';
 import { siteListed, siteOf } from '../../../shared/model/security-settings.ts';
-import { webSearchTool, type SearchFetch } from './web-search.ts';
+import { decodeEntities, webSearchTool, type SearchFetch } from './web-search.ts';
 import type { BrowserRead } from '../../browser/read-page.ts';
 import type { SecurityService } from '../../security/service.ts';
 import { readUpTo } from '../../../shared/bytes.ts';
@@ -126,7 +126,6 @@ export async function readPageFor(security: SecurityService | undefined, agentId
   if (!answer.response.ok) throw new Error(`HTTP ${answer.response.status}`);
   return bodyText(answer.raw, answer.response.headers.get('content-type') ?? '');
 }
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 /** Crude but robust HTML → text: drops scripts/styles/nav chrome, keeps headings and links. */
 export function htmlToText(html: string): string {
@@ -138,13 +137,7 @@ export function htmlToText(html: string): string {
     .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article)[^>]*>/gi, '\n')
     .replace(/<li[^>]*>/gi, '\n- ')
     .replace(/<[^>]+>/g, ' ');
-  value = value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
-    if (code[0] === '#') {
-      const point = code[1]?.toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-      return Number.isFinite(point) && point > 0 && point < 0x110000 ? String.fromCodePoint(point) : ' ';
-    }
-    return ENTITIES[code.toLowerCase()] ?? match;
-  });
+  value = decodeEntities(value);
   return value.replace(/[ \t\f\v\r]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
