@@ -24,7 +24,7 @@ import type { SpawnFn } from '../../../src/runtime/system/supervisor.ts';
 import type { Account, EngineId, ProviderId } from '../../../src/shared/model/providers.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { NO_MODEL_MESSAGE } from '../../../src/runtime/routing/router.ts';
-import { cliRowView, needsSignIn, providerGroup, SIGN_OUT, signInHint } from '../../../src/ui/settings/providers.ts';
+import { detectedView, needsSignIn, providerGroup, SIGN_OUT, signInHint } from '../../../src/ui/settings/providers.ts';
 import { PROVIDER_NAMES } from '../../../src/shared/model/providers.ts';
 import { account as routedAccount, agent, mode, setup as routing } from '../models/harness.ts';
 import { acpAgent, fakeFinder, fakeSpawn, testSupervisor, tick, turnInput } from './fakes.ts';
@@ -192,7 +192,7 @@ test('acp providers: a Copilot CLI that answers a missing sign-in with another e
   await h.settle();
   const found = report.clis.find((cli) => cli.provider === 'copilot')!;
   assert.equal(found.loggedIn, undefined, 'the scan cannot tell');
-  assert.equal(cliRowView(found, h.accounts.list())?.action, 'add', 'Settings offers Add');
+  assert.equal(detectedView(found), undefined, 'no row of its own: its tile adds it (accounts.add checks the sign-in)');
   const copilot = await h.accounts.add({ provider: 'copilot' });
   assert.equal(copilot.state, 'error');
   const windows = h.scripted.other.calls.filter((call) => /powershell\.exe$/i.test(call.command));
@@ -202,22 +202,19 @@ test('acp providers: a Copilot CLI that answers a missing sign-in with another e
   await h.registry.dispose();
 });
 
-test('acp providers: the "On this PC" row and the plan group in Settings', () => {
+test('acp providers: the scan\'s exceptions and the plan group in Settings', () => {
   const found = { provider: 'gemini-cli' as const, path: '/bin/gemini', version: '0.9.0', loggedIn: true };
   const own: Account = { id: 'acc_g', provider: 'gemini-cli', label: 'Gemini CLI', auth: 'cli', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1 };
-  assert.deepEqual(cliRowView(found, [own]), { name: 'Gemini CLI', hint: 'Signed in · 0.9.0', action: undefined, account: own });
-  assert.equal(cliRowView(found, [{ ...own, state: 'needs_login' }])?.action, 'sign-in', 'the account\'s live state wins over the scan');
-  assert.equal(cliRowView({ ...found, dismissed: true }, [])?.action, 'add-again');
-  assert.deepEqual(cliRowView({ provider: 'copilot', path: '/bin/copilot', loggedIn: false }, []), { name: 'Copilot CLI', hint: 'Not signed in', action: 'sign-in', account: undefined });
-  // The scan could not tell the sign-in (a slow first start, an unexpected answer): 'add' checks it and signs in when needed – the only way in.
-  assert.deepEqual(cliRowView({ provider: 'copilot', path: '/bin/copilot' }, []), { name: 'Copilot CLI', hint: 'Installed', action: 'add', account: undefined });
-  assert.equal(cliRowView({ ...found, loggedIn: undefined, dismissed: true }, [])?.action, 'add', 'also after it was removed');
-  assert.equal(cliRowView({ ...found, loggedIn: undefined }, [{ ...own, state: 'error' }])?.action, undefined, 'its account is listed with its own state');
-  // A plan with its own homes adds through Add account, never 'add'; its status command did not answer (runtime gaps 23.10.): it says so and offers a new scan.
-  assert.deepEqual(cliRowView({ provider: 'codex', path: '/bin/codex' }, []), { name: 'Codex', hint: 'Installed · sign-in unknown', action: 'check', account: undefined });
-  assert.equal(cliRowView({ provider: 'claude', path: '/bin/claude', version: '2.1.303', loggedIn: true }, [])?.action, undefined, 'a known login: nothing to check');
-  assert.deepEqual(cliRowView({ provider: 'gemini-cli' }, []), { name: 'Gemini CLI', hint: 'Not installed', action: 'install', account: undefined }, 'AF-024: Autark installs Gemini CLI');
-  assert.deepEqual(cliRowView({ provider: 'codex' }, []), { name: 'Codex', hint: 'Not installed', action: 'install', account: undefined });
+  assert.equal(detectedView(found), undefined, 'a signed-in program has nothing to offer: its tile adds it');
+  assert.deepEqual(detectedView({ ...found, dismissed: true }), { name: 'Gemini CLI', hint: 'Signed in · not used by Autark · 0.9.0', action: 'add-again' });
+  assert.equal(detectedView({ ...found, loggedIn: undefined, dismissed: true }), undefined, 'a removed login whose sign-in is unknown: its tile, not Add again');
+  assert.equal(detectedView({ provider: 'copilot', path: '/bin/copilot', loggedIn: false }), undefined, 'signing in is the tile');
+  assert.equal(detectedView({ provider: 'copilot', path: '/bin/copilot' }), undefined, 'an ACP plan whose sign-in is unknown: the tile adds it');
+  // Codex / Claude Code: their status command did not answer (runtime gaps 23.10.): it says so and offers a new scan.
+  assert.deepEqual(detectedView({ provider: 'codex', path: '/bin/codex' }), { name: 'Codex', hint: 'Installed · sign-in unknown', action: 'check' });
+  assert.equal(detectedView({ provider: 'claude', path: '/bin/claude', version: '2.1.303', loggedIn: true }), undefined, 'a known login: nothing to check');
+  assert.equal(detectedView({ provider: 'gemini-cli' }), undefined, 'a missing program has no row: its tile installs it (AF-024)');
+  assert.equal(detectedView({ provider: 'codex', dismissed: true, loggedIn: true }), undefined, 'not installed: nothing to add again');
   assert.deepEqual([providerGroup('gemini-cli'), providerGroup('copilot'), PROVIDER_NAMES.copilot], ['plans', 'plans', 'Copilot CLI']);
   assert.deepEqual([SIGN_OUT.has('gemini-cli'), SIGN_OUT.has('copilot'), SIGN_OUT.has('codex')], [false, false, true]);
   assert.match(signInHint('copilot'), /type \/login/);

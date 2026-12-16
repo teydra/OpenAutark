@@ -25,7 +25,7 @@ import { Bus } from '../../../src/runtime/bus.ts';
 import { ManualClock } from '../fakes.ts';
 import type { SpawnFn } from '../../../src/runtime/system/supervisor.ts';
 import { INSTALLABLE_CLIS, isAcpPlan } from '../../../src/shared/model/providers.ts';
-import { cliRowView, INSTALLABLE, needsSignIn, PC_CLIS, providerGroup, SIGN_IN, SIGN_OUT, signInHint } from '../../../src/ui/settings/providers.ts';
+import { detectedView, needsSignIn, PC_CLIS, providerGroup, SIGN_IN, SIGN_OUT, signInHint } from '../../../src/ui/settings/providers.ts';
 import { PROVIDER_NAMES } from '../../../src/shared/model/providers.ts';
 import { account, acpAgent, fakeFinder, fakeSpawn, testSupervisor, tick } from './fakes.ts';
 
@@ -71,9 +71,8 @@ test('grok: Settings lists the plan, installs it and signs it in in a terminal',
   assert.equal(ownHomes('grok-cli'), true, 'several accounts side by side');
   assert.deepEqual([PROVIDER_NAMES['grok-cli'], providerGroup('grok-cli'), SIGN_IN['grok-cli'], SIGN_OUT.has('grok-cli')], ['Grok Build', 'plans', 'terminal', false]);
   assert.ok(PC_CLIS.includes('grok-cli'), 'On this PC lists it');
-  assert.ok(INSTALLABLE.has('grok-cli') && INSTALLABLE_CLIS.includes('grok-cli'), 'Autark installs it');
-  assert.deepEqual(cliRowView({ provider: 'grok-cli' }, []), { name: 'Grok Build', hint: 'Not installed', action: 'install', account: undefined });
-  assert.equal(cliRowView({ provider: 'grok-cli', path: '/bin/grok', loggedIn: false }, []).action, 'sign-in');
+  assert.ok(INSTALLABLE_CLIS.includes('grok-cli'), 'Autark installs it');
+  assert.equal(detectedView({ provider: 'grok-cli', path: '/bin/grok', loggedIn: false }), undefined, 'its tile installs and signs in');
   assert.equal(needsSignIn(account({ provider: 'grok-cli', state: 'needs_login' })), true);
   assert.match(signInHint('grok-cli'), /SuperGrok or X Premium\+/);
   assert.match(signInHint('grok-cli', true), /on your PC/);

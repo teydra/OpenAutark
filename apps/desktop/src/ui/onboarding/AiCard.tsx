@@ -1,6 +1,6 @@
-// The first run's AI card: the model setup Settings › Models shows too (settings/ModelSetup.tsx – the plans on this
-// PC with their state, a Sign in on each plan's row, and the buttons API key and Local server – the API key button opens
-// the one connection form, provider → key → Test), without the use rows. Continue goes to the next card and
+// The first run's AI card: the same model setup as Settings › Models (settings/ModelSetup.tsx – found logins, the nine
+// tiles, My plans; `connections` only names plans as people know them and gives a failed key or server Enter again /
+// Remove), without the use rows. Continue goes to the next card and
 // waits until a model can answer: a plan, an API key or a local server all count. B-085: Back returns to the choice
 // card (ChoiceCard.tsx).
 // 30.11.2026 (Felix, Konrad's decision on Mika's first-minute finding, task_mp9q72bg: "Your data lives on your PC" must not

@@ -22,14 +22,14 @@ const STUBS: Record<string, string> = {
     export const accounts = signal([]); export const settings = signal({ preferences: {} }); export const signInFailures = signal({});
     export const forgetSignInFailure = () => {}; export const loadModels = async () => {};`,
   'lib/rpc.ts': `export const rpc = { call: (method, params) => {
-      calls.push([method, params?.provider ?? params?.key]);
+      calls.push([method, params?.provider ?? params?.key, ...(params?.detected ? ['detected'] : []), ...(params?.force ? ['force'] : [])]);
       if (method === 'accounts.declineFound' || method === 'accounts.useFound') {
         const found = report.found.flatMap((f) => f.key !== params.key ? [f] : method === 'accounts.declineFound' ? [{ ...f, declined: true }] : []);
         Object.assign(report, { found });
         return Promise.resolve({});
       }
       if (method === 'accounts.detect') return Promise.resolve({ ...report });
-      if (method === 'accounts.list') return Promise.resolve([]);
+      if (method === 'accounts.list') return Promise.resolve(list);
       return new Promise(() => {}); // an install or a sign-in stays under way
     } };`,
   'lib/ui.tsx': `import { h } from 'preact';
@@ -47,9 +47,13 @@ const STUBS: Record<string, string> = {
   'onboarding/sign-in-link.tsx': empty('SignInLink'),
   'settings/away-sign-in.ts': empty('openAwaySignIn'),
   'settings/account-actions.ts': empty('signInStarted'),
-  'settings/account-forms.tsx': empty('ConnectionForm'),
-  'settings/AccountRow.tsx': empty('AccountRow'),
-  'settings/ConnectionRow.tsx': empty('ConnectionRow'),
+  // the one inline form, a plan login's row with its "+ API key" and a first-run key row with Enter again: just what ModelSetup hands them
+  'settings/account-forms.tsx': `import { h } from 'preact';
+    export const ConnectionForm = (p) => h('div', { class: 'connection-form', 'data-form': [p.kind, p.plan?.accountId, p.again ? 'again' : undefined].filter(Boolean).join(' ') });`,
+  'settings/AccountRow.tsx': `import { h } from 'preact';
+    export const AccountRow = (p) => h('div', { class: 'account-row' }, p.account.label, p.onAddKey && h('button', { class: 'add-key', onClick: p.onAddKey }, '+ API key'));`,
+  'settings/ConnectionRow.tsx': `import { h } from 'preact';
+    export const ConnectionRow = (p) => h('div', { class: 'connection-row' }, p.account.label, h('button', { class: 'enter-again', onClick: () => p.onAgain({ kind: 'api', service: 'openai' }) }, 'Enter again'));`,
   'settings/SignInSheet.tsx': empty('SignInSheet'),
 };
 
@@ -109,15 +113,15 @@ async function until(check: () => boolean, label: string): Promise<void> {
   assert.ok(check(), label);
 }
 
-/** The three plan programs missing from the PC, unless `found` says there is a login to offer. */
-async function setup(props: object, found: object[] = []) {
+/** By default the three plan programs missing from the PC; `found`: logins to offer, `clis`: the scan's programs, `list`: the accounts. */
+async function setup(props: object, more: { found?: object[]; clis?: object[]; list?: object[] } = {}) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), { body, createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data) });
   const calls: unknown[] = [];
-  const report = { clis: [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'antigravity' }], localServers: [], envKeys: [], found, checkedAt: 1 };
+  const report = { clis: more.clis ?? [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'antigravity' }], localServers: [], envKeys: [], found: more.found ?? [], checkedAt: 1 };
   /** The flow's six-minute install deadline must not keep the test process alive. */
   const timer = (run: () => void, ms?: number) => { const id = setTimeout(run, ms); (id as unknown as { unref?: () => void }).unref?.(); return id; };
-  const context: Record<string, any> = { document, console, calls, report, setTimeout: timer, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => timer(run, 0), cancelAnimationFrame: clearTimeout };
+  const context: Record<string, any> = { document, console, calls, report, list: more.list ?? [], setTimeout: timer, clearTimeout, queueMicrotask, requestAnimationFrame: (run: () => void) => timer(run, 0), cancelAnimationFrame: clearTimeout };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const root = body.appendChild(new Node('div'));
@@ -134,9 +138,11 @@ async function setup(props: object, found: object[] = []) {
   const tile = (name: string) => tiles().find((one) => withClass(one, 'model-setup-tile-name')[0]!.textContent === name)!;
   const status = () => withClass(root, 'model-setup-status')[0]!.textContent;
   const part = (name: string) => withClass(root, name)[0];
+  const forms = () => withClass(root, 'connection-form').map((form) => form.attributes['data-form']);
+  const button = (text: string) => buttonsIn(root).find((one) => one.textContent === text)!;
   await until(() => calls.some((call) => (call as string[])[0] === 'accounts.list'), 'the scan is in');
   await tick();
-  return { rows, tiles, names, tile, status, part, calls };
+  return { rows, tiles, names, tile, status, part, calls, forms, button, buttonsIn, withClass, root };
 }
 
 const shown = (rows: Array<{ label: string; hint: string; buttons: Node[] }>) => rows.map((row) => [row.label, row.hint, row.buttons.map((button) => button.textContent).join(', ')]);
@@ -158,10 +164,10 @@ test('a plan tile starts that plan\'s flow: add installs the missing program, bu
 });
 
 test('fresh offers above the tiles move under My plans after Not here, where Use still works', async () => {
-  const card = await setup({}, [
+  const card = await setup({}, { found: [
     { key: 'k1', provider: 'codex', where: 'this-pc', email: 'a@example.com' },
     { key: 'k2', provider: 'claude', where: 'other-company', company: 'Studio', declined: true },
-  ]);
+  ] });
   const fresh = () => card.rows(card.part('model-setup-found')!);
   const later = () => card.rows(card.part('model-setup-plans')!);
   const choices = () => JSON.parse(JSON.stringify(card.calls)).filter(([method]: string[]) => method?.endsWith('Found'));
@@ -176,6 +182,65 @@ test('fresh offers above the tiles move under My plans after Not here, where Use
   await until(() => later().length === 1, 'Use removes that offer');
   assert.deepEqual(choices(), [['accounts.declineFound', 'k1'], ['accounts.useFound', 'k1']]);
 });
+
+// Seam 1 (16.12.2026): the first run's card and Settings › Models are one ModelSetup – the same action matrix holds in both.
+const HOSTS = [['first run', { connections: true }], ['Settings', {}]] as const;
+/** Codex installed but its status command did not answer (Check again); Grok's login removed by the person (Add again); Copilot installed. */
+const SCAN = [{ provider: 'claude' }, { provider: 'codex', path: '/bin/codex' }, { provider: 'antigravity' },
+  { provider: 'grok-cli', path: '/bin/grok', loggedIn: true, dismissed: true }, { provider: 'kimi-cli' }, { provider: 'gemini-cli' }, { provider: 'copilot', path: '/bin/copilot' }];
+const byClass = (card: Awaited<ReturnType<typeof setup>>, provider: string) => card.withClass(card.root, `tile-${provider}`)[0]!;
+const added = (card: Awaited<ReturnType<typeof setup>>) => JSON.parse(JSON.stringify(card.calls)).filter(([method]: string[]) => method === 'accounts.add' || method === 'accounts.detect');
+
+for (const [host, props] of HOSTS) {
+  test(`${host}: every tile adds through one path, the scan's two exceptions each offer their one action`, async () => {
+    const card = await setup(props, { clis: SCAN });
+    const before = added(card).length;
+    for (const provider of ['claude', 'grok-cli', 'kimi-cli', 'gemini-cli', 'copilot']) byClass(card, provider).click();
+    await until(() => added(card).some(([method, provider]: string[]) => method === 'accounts.add' && provider === 'claude'), 'the Claude flow adds');
+    assert.deepEqual(added(card).slice(before).filter(([method]: string[]) => method === 'accounts.add').map(([, provider]: string[]) => provider).sort(),
+      ['claude', 'copilot', 'gemini-cli', 'grok-cli', 'kimi-cli'], 'a plan tile signs in through its flow, the other programs through accounts.add (it installs)');
+    // no row per program: only the removed Grok login and Codex's unknown sign-in stand under My plans
+    assert.deepEqual(shown(card.rows(card.part('model-setup-plans')!)), [
+      ['Codex', 'Installed · sign-in unknown', 'Check again'],
+      ['Grok Build', 'Signed in · not used by Autark', 'Add again'],
+    ]);
+    card.button('Add again').click();
+    card.button('Check again').click();
+    await until(() => added(card).some(([method, , flag]: string[]) => method === 'accounts.detect' && flag === 'force'), 'Check again scans anew');
+    assert.ok(added(card).some((call: string[]) => JSON.stringify(call) === '["accounts.add","grok-cli","detected"]'), 'Add again adopts the removed login, only on its own button');
+  });
+
+  test(`${host}: API key and Local server open one inline form, never two`, async () => {
+    const card = await setup(props, { clis: SCAN });
+    assert.deepEqual(card.forms(), []);
+    byClass(card, 'api').click();
+    await until(() => card.forms().length === 1, 'the key form opens');
+    assert.deepEqual(card.forms(), ['api']);
+    byClass(card, 'local').click();
+    await until(() => card.forms()[0] === 'local', 'the server form replaces it');
+    assert.equal(card.forms().length, 1);
+    byClass(card, 'local').click();
+    await until(() => card.forms().length === 0, 'its tile again closes it');
+  });
+
+  test(`${host}: a connected plan adds another profile through its tile, takes a key under its row, and a key repairs inline`, async () => {
+    const plan = { id: 'acc_codex', provider: 'codex', label: 'Codex', auth: 'cli', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 1 };
+    const key = { id: 'acc_key', provider: 'openai', label: 'OpenAI', auth: 'api_key', state: 'key_refused', priority: 0, enabled: true, detected: false, createdAt: 1 };
+    const card = await setup(props, { clis: SCAN, list: [plan, key] });
+    const codex = byClass(card, 'codex');
+    assert.equal(card.withClass(codex, 'model-setup-tile-state')[0]?.textContent, 'Connected');
+    assert.ok(!card.rows().some((row) => row.label === 'Codex'), 'a connected program has no detected row');
+    codex.click();
+    await until(() => added(card).some(([method, provider]: string[]) => method === 'accounts.add' && provider === 'codex'), 'the same tile adds another login');
+    card.button('+ API key').click();
+    await until(() => card.forms()[0] === 'api acc_codex', 'the key form opens under that plan');
+    if (host === 'first run') {
+      card.button('Enter again').click();
+      await until(() => card.forms()[0] === 'api again', 'a failed key is entered again in the same one form');
+    }
+    assert.equal(card.forms().length, 1);
+  });
+}
 
 test('Settings names the programs; Copilot without its CLI says what to do, in the status line', async () => {
   const models = await setup({});
