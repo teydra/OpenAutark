@@ -152,6 +152,19 @@ test('the first ring after the update (or on a new PC) is not swallowed: a time 
   assert.equal(h.notified.filter((note) => note.kind === 'todo' && note.title === 'Due: Water the plants').length, 1);
 });
 
+test('every accepted duration arms its timer: "90s" and "1h30m" ring at their deadline, an explicit time wins', () => {
+  const h = setup();
+  const start = h.clock.now();
+  const short = h.timer({ duration: '90s' }, 'Steep the tea');
+  const long = h.timer({ duration: '1h30m' }, 'Roast');
+  assert.deepEqual([short.at, long.at], [start + 90_000, start + 90 * M]);
+  h.at(start + 90_000);
+  assert.deepEqual([h.rings('Steep the tea'), h.rings('Roast')], [1, 0]);
+  h.at(start + 90 * M);
+  assert.equal(h.rings('Roast'), 1);
+  assert.equal(h.timer({ at: new Date(start + 3 * H).toISOString(), duration: '90s' }, 'Both').at, start + 3 * H);
+});
+
 test('a day without a time rings once at the start of that working day, not at its midnight', () => {
   const h = setup();
   const zone = dayZone({}); // the harness has no settings: the process zone, as the ring reads it
