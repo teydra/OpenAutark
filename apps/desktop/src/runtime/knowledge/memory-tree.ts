@@ -143,7 +143,7 @@ export function formatEntry(entry: Omit<MemoryEntry, 'path'>): string {
   const lines = [`title: ${scalar(entry.title)}`];
   if (entry.description) lines.push(`description: ${scalar(entry.description)}`);
   if (entry.kind) lines.push(`kind: ${entry.kind}`);
-  if (entry.tags?.length) lines.push(`tags: [${entry.tags.map(scalar).join(', ')}]`);
+  if (entry.tags?.length) lines.push(`tags: ${entry.tags.some((tag) => /[,"]/.test(tag)) ? JSON.stringify(entry.tags) : `[${entry.tags.map(scalar).join(', ')}]`}`);
   lines.push(`updated: ${new Date(entry.updated).toISOString()}`);
   if (entry.source) lines.push(`source: ${scalar(entry.source)}`);
   if (entry.validFrom !== undefined) lines.push(`valid-from: ${new Date(entry.validFrom).toISOString()}`);
@@ -248,11 +248,14 @@ export class MemoryTree {
     return read.kind === 'ok' ? read.text : undefined;
   }
 
-  /** Writes the entry; the file's time is `entry.updated`, so its time and its `updated` line tell one story. */
+  /** Writes the entry; the file's time is `entry.updated`, so its time and its `updated` line tell one story. A rewrite within
+   *  one clock tick gets the next millisecond: search tells a changed file by its time. */
   write(rel: string, entry: Omit<MemoryEntry, 'path'>): void {
     const file = this.abs(rel);
+    const before = Math.round(statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0);
     writeAtomic(file, formatEntry(entry), this.writes);
-    try { utimesSync(file, new Date(entry.updated), new Date(entry.updated)); } catch { /* the time stays the write's */ }
+    const stamp = new Date(before >= entry.updated && before - entry.updated < EDIT_SLACK_MS ? before + 1 : entry.updated);
+    try { utimesSync(file, stamp, stamp); } catch { /* the time stays the write's */ }
   }
 
   remove(rel: string): void {

@@ -180,3 +180,26 @@ test('without a root the tree lies next to the database file', (t) => {
   store.memoryWrite({ title: 'Hier', text: 'x' });
   assert.ok(existsSync(path.join(dir, 'memory', 'company', 'hier.md')));
 });
+
+test('tags with a comma or a quote are read back as written, and writing them again changes nothing', (t) => {
+  const { store } = world(t);
+  for (const tags of [['Vienna, AT', 'EU'], ['12" vinyl, used', 'a"b', 'EU']]) {
+    const note = { title: 'Regions', text: 'Office', tags };
+    const made = store.memoryWrite(note);
+    assert.deepEqual(store.memoryRead(made.path)!.tags, tags);
+    assert.equal(store.memoryWrite(note).outcome, 'unchanged');
+  }
+});
+
+test('rewrites within one clock tick are all found by the next search', async (t) => {
+  const { store } = world(t);
+  const hits = async (word: string) => (await store.search(word, 8, { agentId: 'ag_a' })).length;
+  let old = 'Cinnamon';
+  store.memoryWrite({ title: 'Recipe', text: old });
+  assert.equal(await hits(old), 1);
+  for (const word of ['Marzipan', 'Liquorice', 'Nutmeg']) {
+    store.memoryWrite({ title: 'Recipe', text: word });
+    assert.deepEqual([await hits(word), await hits(old)], [1, 0], word);
+    old = word;
+  }
+});
