@@ -25,6 +25,7 @@ import { HumanAvatar } from '../lib/avatar.tsx';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
 import { setPhoneAudio, usePhoneAudio } from '../lib/phone-audio.ts';
+import { setHotword, useHotword } from '../lib/hotword.ts';
 import { isPersonSession } from '../lib/people.ts';
 import { bridge, os } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
@@ -61,6 +62,7 @@ export function GeneralPage() {
   const remote = !bridge && !locked; // my secure phone changes the PC's behaviour from here
   const onPc = (hint: string) => (remote ? `On your PC: ${hint}` : hint);
   const phoneAudio = usePhoneAudio();
+  const wake = useHotword();
   const bash = bashRowView(systemInfo.value); // task_ss5jx8n6: a Windows PC where no bash runs
 
   const pickPhoto = () => {
@@ -132,6 +134,11 @@ export function GeneralPage() {
         {phoneAudio && ( // 28.11.2026 (task_ce8270pp): this phone's own switch, kept by the Android app (lib/phone-audio.ts)
           <Row label={phoneAudio.title} hint={phoneAudio.text} disabled={!phoneAudio.available}>
             <Toggle label={phoneAudio.title} checked={phoneAudio.on && phoneAudio.available} disabled={!phoneAudio.available} onChange={(on) => { setPhoneAudio(on); }} />
+          </Row>
+        )}
+        {wake && ( // 16.12.2026: "Hey Autark" opens the bubble listening, kept by the Android app (lib/hotword.ts)
+          <Row label={wake.title} hint={wake.text} disabled={!wake.available}>
+            <Toggle label={wake.title} checked={wake.on && wake.available} disabled={!wake.available} onChange={(on) => { setHotword(on); }} />
           </Row>
         )}
         {bridge && ( // 26.11.2026, owner: no "Enter sends" on the phone – it is a keyboard setting of the PC
