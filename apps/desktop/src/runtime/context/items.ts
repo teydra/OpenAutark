@@ -10,7 +10,7 @@ import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { MAIN_THREAD, threadKey } from '../../shared/model/origin.ts';
 import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
-import { cutNote, deviceOf, headOf } from '../tools/outputs.ts';
+import { cutText, deviceOf } from '../tools/outputs.ts';
 
 export interface ContextItem {
   id: string;
@@ -116,9 +116,6 @@ export function originalItem(services: RuntimeServices, agentId: string, id: str
   if (typeof blob === 'string' && services.files) {
     try { stored = services.files.path(blob); output = readFileSync(stored, 'utf8'); } catch { stored = undefined; output += '\n(the full output is no longer stored)'; }
   }
-  if (output.length > ORIGINAL_CHARS) {
-    const { head, nextLine } = headOf(output, ORIGINAL_CHARS);
-    output = `${head}${cutNote(output, head, nextLine, stored, deviceOf(services.numbers))}`;
-  }
+  if (output.length > ORIGINAL_CHARS) output = cutText(output, stored, deviceOf(services.numbers), ORIGINAL_CHARS);
   return services.secrets.redact(`${call.name} ${call.args} → ${output}`);
 }
