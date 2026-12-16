@@ -15,7 +15,7 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { heldSubs, localSubs, ownerHeld, ownKey, pushTo } from './held.ts';
+import { ownerSubs, pushTo } from './held.ts';
 import type { PushFetch } from './push.ts';
 import { pushTarget } from './push.ts';
 
@@ -92,10 +92,7 @@ export async function clearChat(s: Pick<RuntimeServices, 'db' | 'host' | 'clock'
 
 /** A call ends independently of its chat's unread messages: close exactly its own notification tag. */
 export async function clearNotice(s: Pick<RuntimeServices, 'db' | 'host' | 'clock' | 'log'> & Partial<Pick<RuntimeServices, 'numbers'>>, tag: string, fetch?: PushFetch, note?: PushedNote & { url: string }): Promise<number> {
-  const own = await ownKey(s);
-  const now = s.clock.now();
-  const targets = [...(own ? localSubs(s.db, own.pub, now) : []).filter((sub) => !sub.person), ...ownerHeld(s, heldSubs(s.db))]
-    .filter((sub) => !isApplePush(sub.endpoint));
+  const targets = (await ownerSubs(s)).filter((sub) => !isApplePush(sub.endpoint));
   const older = note ? { tag, url: note.url, title: note.title, body: note.body, silent: true, ...(note.id ? { id: note.id } : {}) } : {};
   return pushTo(s, targets, { clear: tag, ...older }, { fetch });
 }

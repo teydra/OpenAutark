@@ -97,7 +97,17 @@ export function isPushServiceEndpoint(endpoint: string): boolean {
 interface SubscriptionRow { id: string; endpoint: string; data: string; device_id: string | null; scope: string | null }
 
 /** Kinds pushed with Urgency high (the push service delivers them at once, also to a dozing phone). */
-const URGENT: ReadonlySet<PushMessage['kind']> = new Set<PushMessage['kind']>(['important', 'todo', 'blocker']);
+export const URGENT: ReadonlySet<PushMessage['kind']> = new Set<PushMessage['kind']>(['important', 'todo', 'blocker']);
+
+/** What the service worker gets for a notice – one shape, whether this PC's own subscription or one held for another PC. */
+export function pushPayload(message: PushMessage, options: { chat?: boolean; silent?: boolean } = {}): Record<string, unknown> {
+  return {
+    kind: message.kind, title: message.title.slice(0, 120), body: message.body.slice(0, 240),
+    conversationId: message.conversationId, taskId: message.taskId, id: message.buttons?.length ? message.taskId : message.id,
+    ...pushTarget(message, { chat: options.chat }), ...closeAfter(message), ...(options.silent ? { silent: true } : {}),
+    ...(message.buttons?.length ? { buttons: message.buttons } : {}),
+  };
+}
 
 /**
  * One push to one subscription: `payload` encrypted for it, signed with `authorization` (the VAPID key it was made
@@ -225,11 +235,7 @@ export class PushService {
   private async post(targets: Array<{ row: SubscriptionRow; chat: boolean }>, message: PushMessage, silent = false): Promise<number> {
     if (!targets.length) return 0;
     const vapid = await this.vapid();
-    const payload = (chat: boolean) => Buffer.from(JSON.stringify({
-      kind: message.kind, title: message.title.slice(0, 120), body: message.body.slice(0, 240),
-      conversationId: message.conversationId, taskId: message.taskId, id: message.buttons?.length ? message.taskId : message.id, ...pushTarget(message, { chat }), ...closeAfter(message), ...(silent ? { silent: true } : {}),
-      ...(message.buttons?.length ? { buttons: message.buttons } : {}),
-    }));
+    const payload = (chat: boolean) => Buffer.from(JSON.stringify(pushPayload(message, { chat, silent })));
     let delivered = 0;
     await Promise.all(targets.map(async ({ row, chat }) => {
       const sub = json<PushSubscriptionData | undefined>(row.data, undefined);

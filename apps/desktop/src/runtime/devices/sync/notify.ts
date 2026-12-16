@@ -11,26 +11,17 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Pushed } from '../../notify/service.ts';
-import { closeAfter, pushTarget } from '../../pwa/push.ts';
+import { pushPayload, URGENT } from '../../pwa/push.ts';
 import { heldSubs, ownerHeld, pushTo } from '../../pwa/held.ts';
 
-const URGENT = new Set(['important', 'todo', 'blocker']);
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 type Services = Pick<RuntimeServices, 'db' | 'devices' | 'log' | 'host' | 'clock'> & Partial<Pick<RuntimeServices, 'numbers'>>;
-
-/** The pushed payload as pwa/push.ts builds it, so the service worker treats both alike. */
-function payloadOf(pushed: Pushed): Record<string, unknown> {
-  return {
-    kind: pushed.kind, title: pushed.title.slice(0, 120), body: pushed.body.slice(0, 240), conversationId: pushed.conversationId, taskId: pushed.taskId,
-    id: pushed.id, ...pushTarget(pushed), ...closeAfter(pushed), ...(pushed.silent ? { silent: true } : {}),
-  };
-}
 
 /** A notification that pushed here: to the held phones of my other PCs. */
 export function relayNotification(s: Services, pushed: Pushed): void {
   try {
     const targets = ownerHeld(s, heldSubs(s.db));
-    if (targets.length) void pushTo(s, targets, payloadOf(pushed), { urgent: URGENT.has(pushed.kind) }).catch((error: unknown) => s.log.debug('held push failed', { error: errorText(error) }));
+    if (targets.length) void pushTo(s, targets, pushPayload(pushed, { silent: pushed.silent }), { urgent: URGENT.has(pushed.kind) }).catch((error: unknown) => s.log.debug('held push failed', { error: errorText(error) }));
   } catch (error) {
     s.log.debug('notification not relayed', { error: errorText(error) });
   }

@@ -86,6 +86,13 @@ export function ownerHeld(s: Partial<Pick<RuntimeServices, 'numbers'>>, subs: He
   });
 }
 
+/** Every phone and browser of the owner this PC can push to: its own subscriptions and those held from my other PCs. */
+export async function ownerSubs(s: Pick<Services, 'db' | 'host' | 'clock'> & Partial<Pick<RuntimeServices, 'numbers'>>): Promise<HeldSub[]> {
+  const now = s.clock.now();
+  const own = await ownKey(s);
+  return [...(own ? localSubs(s.db, own.pub, now) : []).filter((sub) => !sub.person), ...ownerHeld(s, heldSubs(s.db))];
+}
+
 /**
  * Sends `payload` to each target under its own key (a target whose key this PC does not hold is skipped); a held
  * subscription the push service no longer knows (404/410) is dropped here. Returns how many were delivered.

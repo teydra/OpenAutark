@@ -33,7 +33,7 @@ import { callRoster } from './live/call-people.ts';
 import { keepOpenRow } from './open-rows.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
-import { heldSubs, localSubs, ownerHeld, ownKey, pushTo, type HeldSub } from '../pwa/held.ts';
+import { ownerSubs, pushTo, type HeldSub } from '../pwa/held.ts';
 import type { PushFetch } from '../pwa/push.ts';
 import { isSeat, links } from '../devices/sync/home.ts';
 import { pushTarget } from '../pwa/push.ts';
@@ -134,7 +134,7 @@ export class Rings {
     if (chosen) this.alerts.set(id, chosen);
     const row = s.chats.send({ conversationId: request.conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text }, call: record } });
     keepOpenRow(this.s, row.id, true); // a stop while it rings: the next start ends it (missed)
-    const all = await this.phones().catch(() => [] as HeldSub[]);
+    const all = await ownerSubs(s).catch(() => [] as HeldSub[]);
     const phones = chosen ? all.filter((sub) => (sub.deviceId ? chosen.some((one) => one.device === sub.deviceId) : Boolean(request.everyPhone))) : all;
     const loudness = (sub: HeldSub): RingAlert | undefined => chosen?.find((one) => one.device === sub.deviceId)?.alert ?? request.alert ?? 'sound';
     const { url } = pushTarget({ kind: 'important', conversationId: request.conversationId });
@@ -388,14 +388,6 @@ export class Rings {
       const row = quiet(() => s.chats.message(id), undefined);
       if (row) this.seen(row, false);
     }
-  }
-
-  /** Every phone of the person this PC pushes to: its own owner subscriptions and those held for the other PCs. */
-  private async phones(): Promise<HeldSub[]> {
-    const s = this.s;
-    const now = s.clock.now();
-    const own = await ownKey(s);
-    return [...(own ? localSubs(s.db, own.pub, now) : []).filter((sub) => !sub.person), ...ownerHeld(s, heldSubs(s.db))];
   }
 
   /** A ringing call, or a running one whose PC is this one or reachable (a stopped PC's row would stay "running"). */
