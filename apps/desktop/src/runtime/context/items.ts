@@ -10,6 +10,7 @@ import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { MAIN_THREAD, threadKey } from '../../shared/model/origin.ts';
 import { renderContext } from './delta.ts';
 import { renderMessages } from './render.ts';
+import { cutNote, deviceOf, headOf } from '../tools/outputs.ts';
 
 export interface ContextItem {
   id: string;
@@ -85,26 +86,29 @@ export function itemText(services: RuntimeServices, agentId: string, item: Conte
   return `${name} ${short}${output ? ` → ${output}` : ''}`;
 }
 
-/** The exact original of an item of this agent: a message of a chat it is in, or one of its own tool calls. */
+/** The exact original of an item of this agent: a message of a chat it is in, or one of its own tool calls – found by its
+ *  id however old its run. An output past ORIGINAL_CHARS shows its head and names the stored file files.read reads on in. */
 export function originalItem(services: RuntimeServices, agentId: string, id: string): string | undefined {
   const message = services.chats.message(id);
   if (message) {
     if (!services.chats.members(message.conversationId).some((member) => member.memberId === agentId)) return undefined;
     return itemText(services, agentId, { id, at: message.createdAt, message }, true);
   }
-  for (const run of services.runs.list(agentId, 500)) {
-    const found = callItems(services.runs.items(run.id)).find((item) => item.id === id);
-    if (!found) continue;
-    const call = found.call!;
-    // What a search found in other chats is not replayed: the rights may have changed since.
-    if (call.name === 'chat.search') return `${call.name} ${call.args} → (search results are not replayed: search again)`;
-    const blob = call.data.outputBlob ?? (call.data.blobIds as string[] | undefined)?.[0];
-    let output = call.output;
-    if (typeof blob === 'string' && services.files) {
-      try { output = readFileSync(services.files.path(blob), 'utf8'); } catch { output += '\n(the full output is no longer stored)'; }
-    }
-    if (output.length > ORIGINAL_CHARS) output = `${output.slice(0, ORIGINAL_CHARS)}\n… ${output.length - ORIGINAL_CHARS} more characters`;
-    return services.secrets.redact(`${call.name} ${call.args} → ${output}`);
+  const run = services.db.get<{ run_id: string }>('SELECT run_id FROM run_items WHERE id = ?', [id])?.run_id;
+  if (!run || services.runs.get(run)?.agentId !== agentId) return undefined;
+  const call = callItems(services.runs.items(run)).find((item) => item.id === id)?.call;
+  if (!call) return undefined;
+  // What a search found in other chats is not replayed: the rights may have changed since.
+  if (call.name === 'chat.search') return `${call.name} ${call.args} → (search results are not replayed: search again)`;
+  const blob = call.data.outputBlob ?? (call.data.blobIds as string[] | undefined)?.[0];
+  let output = call.output;
+  let stored: string | undefined;
+  if (typeof blob === 'string' && services.files) {
+    try { stored = services.files.path(blob); output = readFileSync(stored, 'utf8'); } catch { stored = undefined; output += '\n(the full output is no longer stored)'; }
   }
-  return undefined;
+  if (output.length > ORIGINAL_CHARS) {
+    const { head, nextLine } = headOf(output, ORIGINAL_CHARS);
+    output = `${head}${cutNote(output, head, nextLine, stored, deviceOf(services.numbers))}`;
+  }
+  return services.secrets.redact(`${call.name} ${call.args} → ${output}`);
 }
