@@ -6,8 +6,7 @@
 // - one card a line, at most one a day, and none while the last card is still the newest line of its chat (never two
 //   cards stacked);
 // - the Manager offers each once in its first chat on its home PC, after a first reply (onboarding/first-answer.ts).
-//   Synced message IDs track offers across PCs. For the star, starState also reads the person's synced to-do even
-//   when the message is gone and this PC has no local history.
+//   Synced message IDs track offers across PCs. The star record survives deletion of both the message and to-do.
 // Owns: which offers exist, when one may show, and its line. Never: acts on an answer (each offer's own reader does:
 // github/star.ts; the password import is the Manager's, skills/browser-accounts).
 
@@ -18,7 +17,7 @@ import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.t
 import { todos } from '../agents/chat-line.ts';
 import { messageIdFor } from '../chat/message-repo.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
-import { starState } from '../github/star.ts';
+import { starShown, starState } from '../github/star.ts';
 import { cardsText } from '../onboarding/brief.ts';
 import { firstAnswer, type FirstAnswer } from '../onboarding/first-answer.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -98,6 +97,7 @@ export function offerMoment(s: Services): string | undefined {
       const body = offer.card(s);
       if (!body) continue;
       const message = s.chats.send({ conversationId: chat.id, body, authorId: manager.id, authorKind: 'agent', clientId: `offer:${offer.id}` });
+      if (offer.id === 'github-star') starShown(s);
       kv.set(NS, KEY, { ids: [...shown.ids, offer.id] } satisfies Shown, now); // first: a failing to-do must not post it again
       todos(s, message);
       return offer.id;

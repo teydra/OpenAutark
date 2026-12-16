@@ -19,6 +19,7 @@ import { BRIEF_MAX } from '../../../src/runtime/onboarding/brief.ts';
 import { agent, harness, tick } from '../chat/harness.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 
 const RESOURCES = path.join(import.meta.dirname, '../../../resources');
 
@@ -42,8 +43,8 @@ function setup(options: { token?: string } = {}) {
   const deps: StarDeps = { token: async () => ('token' in options ? options.token : 'gho_test'), fetch: net.fetch };
   const chat = h.chats.create({ title: 'Start', agentIds: ['ag_lena'], createdBy: HUMAN_ID });
   /** Lena posts `body`; its ask blocks become the person's to-dos (as tasks/human.ts does for every agent line). */
-  const post = (body: string) => {
-    const message = h.chats.send({ conversationId: chat.id, body, authorId: 'ag_lena', authorKind: 'agent' });
+  const post = (body: string, conversationId = chat.id) => {
+    const message = h.chats.send({ conversationId, body, authorId: 'ag_lena', authorKind: 'agent' });
     const blocks = uiBlocksOf(body);
     return h.tasks.ingestBlocks(message, blocks.map((item) => item.block), blocks.map((item) => item.index));
   };
@@ -141,6 +142,73 @@ test('no, a decline or typed words: recorded as no, no call, never asked into a 
   }
 });
 
+test('a legacy no without completed_at stays first after updated_at changes', async (t) => {
+  const { h, s, deps, net, post } = setup();
+  const first = post(greeting()).find(isStarTodo)!;
+  h.tasks.answer({ taskId: first.id, answer: { choice: 'no' }, by: HUMAN_ID });
+  h.clock.advance(1000);
+  const second = post(greeting()).find(isStarTodo)!;
+  h.tasks.answer({ taskId: second.id, answer: { choice: 'yes' }, by: HUMAN_ID });
+  h.db.run('UPDATE tasks SET completed_at = NULL, updated_at = ? WHERE id = ?', [h.clock.now() + 1000, first.id]);
+  t.after(startStar(s, deps));
+  await tick();
+  assert.equal(starConsent(s)?.taskId, first.id);
+  assert.equal(starConsent(s)?.answer, 'no');
+  assert.deepEqual(net.calls, []);
+});
+
+test('a synced first yes repairs a cached later no and stars only once', async (t) => {
+  const { h, s, deps, net, post } = setup();
+  const later = post(greeting()).find(isStarTodo)!;
+  h.clock.advance(1000);
+  const other = h.chats.create({ title: 'Other', agentIds: ['ag_lena'], createdBy: HUMAN_ID });
+  const first = post(greeting(), other.id).find(isStarTodo)!;
+  assert.notEqual(first.id, later.id);
+  h.tasks.answer({ taskId: first.id, answer: { choice: 'yes' }, by: HUMAN_ID });
+  h.clock.advance(1000);
+  h.tasks.answer({ taskId: later.id, answer: { choice: 'no' }, by: HUMAN_ID });
+  const cache = new KvRepo(h.db);
+  cache.set('github', 'star-consent', { answer: 'no', taskId: later.id, at: h.clock.now() }, 1);
+  t.after(startStar(s, deps));
+  t.after(startStar(s, deps));
+  await tick();
+  assert.equal(starConsent(s)?.answer, 'yes');
+  assert.equal(starConsent(s)?.taskId, first.id);
+  assert.equal(net.calls.length, 1);
+  cache.delete('github', 'star-consent');
+  assert.equal(await starOpenAutark(s, deps), 'already');
+  assert.ok(starConsent(s)?.starredAt);
+  assert.equal(net.calls.length, 1);
+});
+
+test('an open synced star to-do blocks a stale cached yes', async () => {
+  const { h, s, deps, net, post } = setup();
+  post(greeting());
+  new KvRepo(h.db).set('github', 'star-consent', { answer: 'yes', at: 1 }, 1);
+  assert.equal(await starOpenAutark(s, deps), 'no-consent');
+  assert.equal(starState(s), 'shown');
+  assert.deepEqual(net.calls, []);
+});
+
+test('an earlier no arriving during sign-in cancels the pending star', async () => {
+  const source = setup();
+  const first = source.post(greeting()).find(isStarTodo)!;
+  source.h.tasks.answer({ taskId: first.id, answer: { choice: 'no' }, by: HUMAN_ID });
+  const table = TABLE.get('tasks')!;
+  const row = readRow(source.h.services, table, first.id, 'dev_source');
+  assert.ok(row);
+  const { h, s, deps, net, post } = setup();
+  h.clock.advance(1000);
+  const second = post(greeting()).find(isStarTodo)!;
+  h.tasks.answer({ taskId: second.id, answer: { choice: 'yes' }, by: HUMAN_ID });
+  new KvRepo(h.db).set('github', 'star-consent', { answer: 'yes', taskId: second.id, at: h.clock.now() }, 1);
+  const pending = starOpenAutark(s, deps);
+  table.write!(row, { s: h.services, first: false }, false);
+  assert.equal(await pending, 'no-consent');
+  assert.equal(starConsent(s)?.answer, 'no');
+  assert.deepEqual(net.calls, []);
+});
+
 test('a dropped star to-do still decides when a later yes arrives after takeover', async (t) => {
   const { h, s, deps, net, opened, post } = setup();
   new DevicesRepo(h.db).upsert({ id: 'dev_tower', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'fp_tower', addresses: [], caps: {}, status: 'online', self: false });
@@ -164,6 +232,7 @@ test('a dropped star to-do still decides when a later yes arrives after takeover
   new KvRepo(h.db).set('github', 'star-consent', { answer: 'yes', taskId: next.id, at: 1 }, 1);
   assert.equal(starState(s), 'no');
   assert.equal(await starOpenAutark(s, deps), 'no-consent', 'a stale local yes cannot override the first answer');
+  assert.equal(starConsent(s)?.answer, 'no');
   assert.deepEqual([net.calls, opened], [[], []]);
 });
 
@@ -198,9 +267,15 @@ test('a PC that is not the Manager\'s home: records nothing, stars nothing, open
 });
 
 test('yes without a GitHub sign-in: the repository page opens, no call', async () => {
-  const { h, s, deps, net, opened } = setup({ token: undefined });
-  await answerStar(s, deps, { id: 'tsk_1', status: 'done', result: { answer: { choice: 'yes' } } } as never);
+  const { h, s, deps, net, opened, post } = setup({ token: undefined });
+  const todo = post(greeting()).find(isStarTodo)!;
+  const answered = h.tasks.answer({ taskId: todo.id, answer: { choice: 'yes' }, by: HUMAN_ID });
+  assert.ok(answered);
+  await answerStar(s, deps, answered);
+  new KvRepo(h.db).set('github', 'star-consent', { answer: 'no', at: 1 }, 1);
+  await answerStar(s, deps, answered);
   assert.equal(starConsent(h.services)?.answer, 'yes');
+  assert.ok(starConsent(s)?.openedAt);
   assert.deepEqual(net.calls, []);
   assert.deepEqual(opened, [STAR_REPO_URL]);
 });

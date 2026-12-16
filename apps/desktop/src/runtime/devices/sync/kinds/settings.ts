@@ -10,6 +10,7 @@
 
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { SettingsPatch } from '../../../../shared/model/system.ts';
+import { onStarChange, STAR_UNIT, takeStar } from '../../../github/star-record.ts';
 import { unknownKeys } from '../../../settings/validate.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { addPart, FREE, KEPT, MAX_KEPT, MAX_KEPT_CHARS, pick, plain, settingsPatch, syncedSettings, travels, unitOf, type Kept, type Plain } from '../settings.ts';
@@ -60,6 +61,7 @@ export function settingsKind(s: RuntimeServices): Kind {
     write: (name, state, ctx) => {
       if (!travels(name)) return; // this PC's own (an older PC's unit of the security section …): never taken
       const value = state.value ?? null;
+      if (name === STAR_UNIT) { takeStar(s, value); return 'kept'; } // internal unit, never editable in settings.json
       const unit = unitOf(name);
       if (!unit) { // a newer version's unit: kept as it came, while there is room
         const room = kept();
@@ -79,7 +81,9 @@ export function settingsKind(s: RuntimeServices): Kind {
     emit: () => {}, // the store announces settings.updated
     listen: (changed: Changed) => {
       adopt();
-      return s.bus.on('settings.updated', () => { for (const name of Object.keys(shared())) changed('settings', name); });
+      const offStar = onStarChange(s, () => changed('settings', STAR_UNIT));
+      const off = s.bus.on('settings.updated', () => { for (const name of Object.keys(shared())) changed('settings', name); });
+      return () => { offStar(); off(); };
     },
   };
 }

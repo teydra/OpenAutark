@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { offerMoment, QUIET_MS } from '../../../src/runtime/offers/offers.ts';
-import { isStarTodo } from '../../../src/runtime/github/star.ts';
+import { isStarTodo, starOpenAutark, starState, startStar } from '../../../src/runtime/github/star.ts';
 import { startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
@@ -19,6 +19,8 @@ import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { STAR_BLOCK_ID } from '../../../src/shared/model/github.ts';
 import { agent } from '../chat/harness.ts';
+import { link, makePc, Net, settle } from '../devices/sync-net.ts';
+import { withSettings } from '../devices/sync-kinds-rig.ts';
 import { OWNER, PHONE, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
@@ -90,6 +92,58 @@ test('one a day, never under an unanswered card, each once; the star card become
   assert.equal(offerMoment(f.s), undefined, 'nothing is asked twice');
   assert.equal(f.cards().length, 2);
   assert.equal(f.tasks.list().filter(isStarTodo).length, 1);
+});
+
+test('one star card across a restart and takeover, even after the task and message are deleted', async (t) => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
+  for (const pc of [a, b]) {
+    withSettings(pc, { onboarding: { completed: true, step: 'done' } });
+    pc.h.services.prompts = new PromptTemplates(() => path.join(RESOURCES, 'prompts'));
+    pc.h.org.add(agent('ag_boss', 'Boss', { mode: 'manager', template: 'manager' }));
+    pc.restart();
+    t.after(() => pc.detach());
+  }
+  const s = a.h.services;
+  const chat = findOrCreateDirect(s, HUMAN_ID, 'ag_boss', { createdBy: HUMAN_ID });
+  t.after(startFirstAnswer(s, () => undefined));
+  t.after(startStar(s, { token: async () => 'test', fetch: async () => new Response(null, { status: 204 }) }));
+  const say = (body: string) => s.chats.send({ conversationId: chat, body, authorId: HUMAN_ID, authorKind: 'human', deliver: false });
+  say('When is the appointment?');
+  s.chats.send({ conversationId: chat, body: 'Tuesday at 9.', authorId: 'ag_boss', authorKind: 'agent', runId: 'run_1' });
+  a.h.clock.advance(QUIET_MS + 1);
+  assert.equal(offerMoment(s), 'browser-passwords');
+  say('Skip passwords');
+  a.h.clock.advance(DAY + 1);
+  assert.equal(offerMoment(s), 'github-star');
+  const todo = a.h.tasks.list().find(isStarTodo);
+  assert.ok(todo?.messageId);
+  say('Thanks');
+  link(a, b);
+  await settle();
+  assert.equal(starState(b.h.services), 'shown');
+  a.h.tasks.answer({ taskId: todo.id, answer: { choice: 'yes' }, by: HUMAN_ID });
+  await settle();
+  b.restart();
+  const home = b.h.services;
+  const kv = new KvRepo(home.db);
+  for (const [ns, key] of [['offers', 'shown'], ['github', 'star-consent'], ['onboarding', 'first-answer']]) assert.equal(kv.has(ns, key), false);
+  t.after(startFirstAnswer(home, () => undefined));
+  b.h.clock.advance(3 * DAY);
+  assert.equal(offerMoment(home), undefined);
+  assert.deepEqual(b.h.tasks.list().filter(isStarTodo).map(task => task.id), [todo.id]);
+  assert.equal(home.chats.messages(chat).filter(m => m.body.includes(STAR_BLOCK_ID)).length, 1);
+
+  // The new home has the shared record even without its own star observer or either source row.
+  b.h.tasks.remove(todo.id, HUMAN_ID);
+  home.chats.removeMessage(todo.messageId, HUMAN_ID);
+  b.h.clock.advance(DAY);
+  assert.equal(offerMoment(home), undefined);
+  assert.equal(home.chats.messages(chat).filter(m => m.body.includes(STAR_BLOCK_ID)).length, 0);
+  assert.equal(b.h.tasks.list().some(isStarTodo), false);
+  assert.equal(starState(home), 'yes');
+  assert.equal(await starOpenAutark(home, { token: async () => assert.fail('already starred on A') }), 'already');
 });
 
 for (const status of ['dropped', 'done', 'open'] as const) {
