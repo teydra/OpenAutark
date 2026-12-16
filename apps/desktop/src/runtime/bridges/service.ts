@@ -77,6 +77,8 @@ export class Bridges implements BridgesApi, OwnerLinkApi {
     if (this.shutdown.signal.aborted || this.resumed) return;
     this.listen();
     const rows = this.repo().list();
+    // They take lines from now on; each is sent once resume has tracked its bridge.
+    for (const row of rows) this.live.set(row.id, { bridge: publicBridge(row), botId: '', ownerUserId: row.ownerUserId });
     this.resumed = rows.length ? this.resume(rows) : Promise.resolve();
   }
 
@@ -157,11 +159,10 @@ export class Bridges implements BridgesApi, OwnerLinkApi {
       byBot.set(botIdOf(token), entry);
     }
     for (const [botId, entry] of byBot) {
-      const stream = this.streams.ensure(botId, entry.token, maxCursor(entry.rows));
-      for (const row of entry.rows) {
-        const fresh = this.repo().get(row.id); // disconnected while the vault answered?
-        if (fresh) this.track(stream, fresh);
-      }
+      const rows = entry.rows.flatMap((row) => this.repo().get(row.id) ?? []); // disconnected while the vault answered?
+      if (!rows.length) continue;
+      const stream = this.streams.ensure(botId, entry.token, maxCursor(rows));
+      for (const row of rows) this.track(stream, row);
     }
   }
 
@@ -185,6 +186,7 @@ export class Bridges implements BridgesApi, OwnerLinkApi {
     const host: RouteHost = {
       services: () => this.s(), owners: this.owners, migrate: (id, chatId) => this.migrate(id, chatId),
       target: (id) => { const live = this.live.get(id); return live && { id, ...live }; },
+      failed: (id) => { this.sendErrors.set(id, 'A Telegram message could not be added to this chat.'); this.refresh(id); },
     };
     for (const update of updates) routeUpdate(host, stream, update);
   }
@@ -207,7 +209,7 @@ export class Bridges implements BridgesApi, OwnerLinkApi {
       if (live.bridge.conversationId !== message.conversationId) continue;
       chunks ??= outboundChunks(this.s(), message);
       const text = chunks;
-      this.queues.push(id, () => this.deliver(id, text));
+      this.queues.push(id, async () => { await this.resumed; await this.deliver(id, text); });
     }
   }
 
